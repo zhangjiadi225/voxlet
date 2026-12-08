@@ -1,5 +1,4 @@
 import {
-  BUILTIN_PALETTES,
   characterToActorRig,
   compileVoxelSource,
   resolveModelSource,
@@ -876,9 +875,7 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
 
   const resolvedPalette: FlexiblePalette | undefined = paletteProp
     ? { ...paletteProp }
-    : character
-      ? { ...BUILTIN_PALETTES[character.defaultPalette ?? 'ink']?.[theme] }
-      : undefined;
+    : undefined;
 
   const effectiveRig: ActorRigSpec =
     rigProp ??

@@ -224,18 +224,20 @@ export interface RenderStyleOptions {
 ## 5. Validation Profiles & Backward Compatibility
 
 ### Validation Profiles (`ValidationProfile`)
-- **`avatar-strict`** (default for `validateCharacterGeometry` / `validateMotionClipContinuity` / `voxlet-craft`): Enforces `16×16×16` orthographic IoU `>= 0.85`, zero stray voxels, grounded base (`z <= 2`), eye anchor support, loop seam invariance, and smooth 60fps transitions.
+- **`avatar-strict`** (default for `validateCharacterGeometry` / `validateMotionClipContinuity`): Enforces `16×16×16` orthographic IoU `>= 0.85`, zero stray voxels, grounded base (`z <= 2`), eye anchor support, loop seam invariance, and smooth 60fps transitions.
 - **`freeform`**: Verifies structural soundness only (valid positive dimensions, exact RGBA byte lengths, non-empty keyframes sorted by `t`, acyclic `parts` hierarchy) without blocking creative shapes, arbitrary sizes, or open-ended animations.
 
-### Backward Compatibility Matrix
+### Zero-Preset Pure Kernel & Backward Compatibility
 
-| Legacy API / Asset | Compatibility Strategy |
+`@voxlet/core` ships with **zero built-in characters, palettes, or business-specific clips** (`VoxletRegistry` starts empty). Legacy schemas (`CharacterSpec`, `VoxelViews`, `carveVoxelStack`, `bakeAtlasRgba`) remain supported at the type and compiler level for callers that bring their own orthographic assets.
+
+| API / Schema | Support Status |
 | :--- | :--- |
-| `CharacterSpec` & `VoxelViews` | Preserved unchanged; compiled via `ortho-views` / `characterToActorRig` |
-| `BUILTIN_PACKS` (6 characters) & `UNIVERSAL_CLIPS` | Preserved unchanged; validated continuously in tests & `validate:skill` |
-| `VoxletActorController` | Existing constructor & `setState`/`dispatch`/`runSequence`/`sample` signatures preserved; extended to accept `ActorRigSpec` |
-| `<VoxletCanvas />` | Existing props preserved; adds optional `rig`, `camera`, `renderStyle`, `plugins`, `artTickHz` |
-| `carveVoxelStack` & `bakeAtlasRgba` | Preserved unchanged in `voxelCarver.ts` |
+| `ActorRigSpec` & `VoxelModelSpec` | Primary open single-asset schema (arbitrary `W×D×H`, multi-part, slice frames) |
+| `CharacterSpec` & `VoxelViews` | Supported via `ortho-views` / `characterToActorRig` adapter when provided by caller |
+| `VoxletActorController` | Pure state/command/timeline evaluator (falls back to neutral `createRestClip` when clip missing) |
+| `<VoxletCanvas />` | Accepts `rig`, `camera`, `renderStyle`, `plugins`, and renders cleanly even when empty |
+| `carveVoxelStack` & `bakeAtlasRgba` | Preserved in `voxelCarver.ts` |
 
 ---
 

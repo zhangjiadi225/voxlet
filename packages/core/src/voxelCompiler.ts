@@ -9,7 +9,6 @@ import type {
   VoxelSource,
   VoxelViews,
 } from './types.js';
-import { BUILTIN_PALETTES } from './packs/palettes.js';
 
 export interface CompileVoxelOptions {
   palette?: FlexiblePalette;
@@ -267,7 +266,14 @@ function compileRgbaSlices(
 }
 
 function defaultPaletteFallback(): FlexiblePalette {
-  return { ...BUILTIN_PALETTES.ink.dark };
+  return {
+    o: '#18181b',
+    b: '#e4e4e7',
+    s: '#a1a1aa',
+    h: '#ffffff',
+    a: '#38bdf8',
+    e: '#09090b',
+  };
 }
 
 export function compileVoxelSource(

@@ -14,72 +14,139 @@ if (!fs.existsSync(coreDist)) {
 
 const core = await import(pathToFileURL(coreDist).href);
 
-function validateCharacter(ch, errors, summary) {
-  const geo = core.validateCharacterGeometry(ch.views);
-  summary.charactersChecked++;
-  if (!geo.valid) {
-    geo.errors.forEach((e) => errors.push(`[Geometry] ${ch.packId}/${ch.id}: ${e}`));
+function parseArgs(argv) {
+  let profile = 'freeform';
+  const files = [];
+  let builtin = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--builtin') {
+      builtin = true;
+    } else if (a === '--profile' && argv[i + 1]) {
+      profile = argv[++i];
+    } else if (a.startsWith('--profile=')) {
+      profile = a.slice('--profile='.length);
+    } else {
+      files.push(a);
+    }
+  }
+  return { profile, files, builtin };
+}
+
+function validateCharacter(ch, errors, summary, profile) {
+  if (profile === 'avatar-strict') {
+    const geo = core.validateCharacterGeometry(ch.views);
+    summary.assetsChecked++;
+    if (!geo.valid) {
+      geo.errors.forEach((e) => errors.push(`[Geometry] ${ch.packId ?? ''}/${ch.id}: ${e}`));
+    }
+  } else {
+    summary.assetsChecked++;
   }
 
   for (const clip of Object.values(ch.customClips ?? {})) {
-    const cont = core.validateMotionClipContinuity(clip);
+    const cont = core.validateMotionClipContinuity(clip, profile);
     summary.clipsChecked++;
     if (!cont.valid) {
       cont.errors.forEach((e) => errors.push(`[Clip Seam] ${ch.id}/${clip.id}: ${e}`));
     }
   }
 
-  const seq = [
-    { type: 'state', id: 'idle', holdMs: 350 },
-    { type: 'state', id: 'thinking', holdMs: 500 },
-    ...(ch.signatureCommands ?? []).map((cmd) => ({ type: 'command', id: cmd, holdMs: 1200 })),
-    { type: 'state', id: 'working:code', holdMs: 550 },
-    { type: 'state', id: 'failed', holdMs: 550 },
-    { type: 'command', id: 'wave', holdMs: 950 },
-    { type: 'state', id: 'idle', holdMs: 400 },
-  ];
-  const tr = core.validateTransitionSmoothness(ch, seq);
-  summary.transitionsChecked++;
-  if (!tr.valid) {
-    tr.errors.forEach((e) => errors.push(`[Transition] ${ch.id}: ${e}`));
+  if (profile === 'avatar-strict') {
+    const seq = [
+      { type: 'state', id: 'rest', holdMs: 350 },
+      ...(ch.signatureCommands ?? []).map((cmd) => ({ type: 'command', id: cmd, holdMs: 1200 })),
+      { type: 'state', id: 'rest', holdMs: 400 },
+    ];
+    const tr = core.validateTransitionSmoothness(ch, seq);
+    summary.transitionsChecked++;
+    if (!tr.valid) {
+      tr.errors.forEach((e) => errors.push(`[Transition] ${ch.id}: ${e}`));
+    }
   }
 }
 
-const args = process.argv.slice(2);
+function runKernelSelfCheck(errors, summary) {
+  const sampleRig = {
+    id: 'kernel-selfcheck-rig',
+    parts: [
+      {
+        id: 'base',
+        offset: { x: 0, y: 0, z: 0 },
+        model: {
+          id: 'base-m',
+          source: {
+            kind: 'indexed-slices',
+            dimensions: { width: 8, depth: 8, height: 4 },
+            slices: [
+              Array.from({ length: 8 }, () => 'aaaaaaaa'),
+              Array.from({ length: 8 }, () => 'aaaaaaaa'),
+            ],
+            palette: { a: '#e4e4e7' },
+          },
+        },
+      },
+    ],
+    clips: {
+      spin: {
+        id: 'spin',
+        name: 'Spin',
+        mode: 'loop',
+        durationMs: 1000,
+        blendInMs: 100,
+        blendOutMs: 100,
+        spinYawTurns: 1,
+        keyframes: [
+          { t: 0, dx: 0, dy: 0, tilt: 0, scaleX: 1, scaleY: 1, stretchZ: 1, yaw: 0 },
+          { t: 1, dx: 0, dy: 0, tilt: 0, scaleX: 1, scaleY: 1, stretchZ: 1, yaw: 0 },
+        ],
+      },
+    },
+  };
+
+  const rigReport = core.validateActorRig(sampleRig, 'freeform');
+  summary.assetsChecked++;
+  if (!rigReport.valid) errors.push(...rigReport.errors);
+
+  const strictClipReport = core.validateMotionClipContinuity(sampleRig.clips.spin, 'avatar-strict');
+  summary.clipsChecked++;
+  if (!strictClipReport.valid) errors.push(...strictClipReport.errors);
+}
+
+const { profile, files, builtin } = parseArgs(process.argv.slice(2));
 const errors = [];
 const summary = {
-  charactersChecked: 0,
+  profile,
+  assetsChecked: 0,
   clipsChecked: 0,
   transitionsChecked: 0,
 };
 
-if (args.length === 0 || args.includes('--builtin')) {
-  for (const clip of Object.values(core.UNIVERSAL_CLIPS)) {
-    const res = core.validateMotionClipContinuity(clip);
-    summary.clipsChecked++;
-    if (!res.valid) {
-      res.errors.forEach((e) => errors.push(`[Universal Clip] ${clip.id}: ${e}`));
-    }
-  }
-  for (const pack of Object.values(core.BUILTIN_PACKS)) {
-    for (const ch of Object.values(pack.characters)) {
-      validateCharacter(ch, errors, summary);
-    }
-  }
+if (builtin || files.length === 0) {
+  runKernelSelfCheck(errors, summary);
 } else {
-  for (const targetPath of args) {
+  for (const targetPath of files) {
     const resolved = path.resolve(process.cwd(), targetPath);
     const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    if (parsed.views && parsed.id) {
-      validateCharacter(parsed, errors, summary);
+    if (parsed.parts || parsed.rootModel) {
+      const rep = core.validateActorRig(parsed, profile);
+      summary.assetsChecked++;
+      if (!rep.valid) errors.push(...rep.errors);
+    } else if (parsed.source || parsed.frames) {
+      const rep = core.validateVoxelModel(parsed, profile);
+      summary.assetsChecked++;
+      if (!rep.valid) errors.push(...rep.errors);
+    } else if (parsed.views && parsed.id) {
+      validateCharacter(parsed, errors, summary, profile);
     } else if (parsed.character && parsed.character.views) {
-      validateCharacter(parsed.character, errors, summary);
+      validateCharacter(parsed.character, errors, summary, profile);
     } else if (parsed.characters) {
       for (const ch of Object.values(parsed.characters)) {
-        validateCharacter(ch, errors, summary);
+        validateCharacter(ch, errors, summary, profile);
       }
     } else if (parsed.keyframes && parsed.id) {
-      const res = core.validateMotionClipContinuity(parsed);
+      const res = core.validateMotionClipContinuity(parsed, profile);
       summary.clipsChecked++;
       if (!res.valid) {
         res.errors.forEach((e) => errors.push(`[Clip] ${parsed.id}: ${e}`));

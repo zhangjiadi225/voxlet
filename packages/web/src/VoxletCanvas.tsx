@@ -1,6 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
-  BUILTIN_PALETTES,
   VoxletActorController,
   defaultRegistry,
   type ActorRigSpec,
@@ -28,8 +27,8 @@ export interface VoxletCanvasHandle {
 
 export interface VoxletCanvasProps {
   size?: number;
-  character?: CharacterSpec;
   rig?: ActorRigSpec;
+  character?: CharacterSpec;
   palette?: PaletteSlots | FlexiblePalette;
   paletteId?: string;
   theme?: ThemeMode;
@@ -60,12 +59,12 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
   function VoxletCanvas(props, ref) {
     const {
       size = 64,
-      character: charProp,
       rig: rigProp,
+      character: charProp,
       palette: paletteProp,
-      paletteId = 'ink',
+      paletteId,
       theme = 'dark',
-      stateId = 'idle',
+      stateId = 'rest',
       renderMode = 'stack',
       camera,
       renderStyle,
@@ -88,12 +87,9 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
       style,
     } = props;
 
-    const character = rigProp
-      ? undefined
-      : (charProp ?? defaultRegistry.getCharacter('pixel-buddy', 'catbot'));
-    const palette =
+    const resolvedPalette =
       paletteProp ??
-      (BUILTIN_PALETTES[paletteId] ?? BUILTIN_PALETTES.ink)[theme];
+      (paletteId ? defaultRegistry.getPalette(paletteId)?.[theme] : undefined);
 
     const hostRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -102,7 +98,7 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
 
     if (!controllerRef.current) {
       controllerRef.current = new VoxletActorController(
-        rigProp ?? character!,
+        rigProp ?? charProp ?? null,
         stateId,
         defaultRegistry.getGlobalClipsMap(),
         typeof performance !== 'undefined' ? performance.now() : 0
@@ -129,10 +125,12 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
     useEffect(() => {
       if (rigProp) {
         controllerRef.current?.setRig(rigProp);
-      } else if (character) {
-        controllerRef.current?.setCharacter(character);
+      } else if (charProp) {
+        controllerRef.current?.setCharacter(charProp);
+      } else {
+        controllerRef.current?.setRig(null);
       }
-    }, [rigProp, character]);
+    }, [rigProp, charProp]);
 
     useEffect(() => {
       const now = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -207,21 +205,20 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
           overrideClip: curProps.overrideClip,
         });
 
-        const curRig = curProps.rig;
-        const curChar = curRig ? undefined : (curProps.character ?? character);
+        const curTheme = curProps.theme ?? 'dark';
         const curPalette =
           curProps.palette ??
-          (BUILTIN_PALETTES[curProps.paletteId ?? 'ink'] ?? BUILTIN_PALETTES.ink)[
-            curProps.theme ?? 'dark'
-          ];
+          (curProps.paletteId
+            ? defaultRegistry.getPalette(curProps.paletteId)?.[curTheme]
+            : resolvedPalette);
         const hz = curProps.renderStyle?.artTickHz ?? curProps.artTickHz ?? 8;
 
         renderVoxletToCanvas(canvas, {
           size: curProps.size ?? 64,
-          character: curChar,
-          rig: curRig,
+          rig: curProps.rig,
+          character: curProps.rig ? undefined : curProps.character,
           palette: curPalette,
-          theme: curProps.theme ?? 'dark',
+          theme: curTheme,
           renderMode: curProps.renderMode ?? 'stack',
           camera: curProps.camera,
           renderStyle: curProps.renderStyle,
@@ -242,7 +239,7 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
       });
       drawOnce(performance.now(), 60);
       return unsub;
-    }, [rigProp, character]);
+    }, [rigProp, charProp, resolvedPalette]);
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!interactiveTurntable) return;

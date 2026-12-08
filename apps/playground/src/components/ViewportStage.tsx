@@ -1,22 +1,22 @@
 import React, { useState } from 'react';
 import { VoxletCanvas, type VoxletCanvasHandle } from '@voxlet/web';
 import type {
-  CharacterSpec,
+  ActorRigSpec,
   EvaluatedFrame,
   MotionClip,
-  PaletteSlots,
   RenderMode,
+  RenderStyleOptions,
   ThemeMode,
+  ViewCamera,
 } from '@voxlet/core';
-import { Box, Grid, Pause, Play, RotateCcw, SunMoon } from 'lucide-react';
+import { Box, Grid, Pause, Play, RotateCcw, SunMoon, Upload } from 'lucide-react';
 
 interface ViewportStageProps {
   canvasRef: React.RefObject<VoxletCanvasHandle | null>;
-  character: CharacterSpec;
-  lightPalette: PaletteSlots;
-  darkPalette: PaletteSlots;
+  rig: ActorRigSpec;
+  camera: ViewCamera;
+  renderStyle: RenderStyleOptions;
   theme: ThemeMode;
-  stateId: string;
   renderMode: RenderMode;
   reduceMotion: boolean;
   paused: boolean;
@@ -24,23 +24,23 @@ interface ViewportStageProps {
   speedScale: number;
   ampScale: number;
   overrideClip: MotionClip | null;
-  layerMute: Partial<Record<'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5', boolean>>;
   frameSample: EvaluatedFrame | null;
   fps: number;
+  totalVoxels: number;
   onFrameSample: (frame: EvaluatedFrame, fps: number) => void;
   onToggleRenderMode: () => void;
   onToggleTheme: () => void;
   onTogglePause: () => void;
   onSpeedChange: (speed: number) => void;
+  onOpenImportStrip: () => void;
 }
 
 export const ViewportStage: React.FC<ViewportStageProps> = ({
   canvasRef,
-  character,
-  lightPalette,
-  darkPalette,
+  rig,
+  camera,
+  renderStyle,
   theme,
-  stateId,
   renderMode,
   reduceMotion,
   paused,
@@ -48,21 +48,24 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   speedScale,
   ampScale,
   overrideClip,
-  layerMute,
   frameSample,
   fps,
+  totalVoxels,
   onFrameSample,
   onToggleRenderMode,
   onToggleTheme,
   onTogglePause,
   onSpeedChange,
+  onOpenImportStrip,
 }) => {
-  const [zoom, setZoom] = useState(196);
+  const [stageSize, setStageSize] = useState(210);
   const [explode, setExplode] = useState(0);
   const [showGuides, setShowGuides] = useState(true);
   const [autoTurntable, setAutoTurntable] = useState(false);
 
-  const activePalette = theme === 'dark' ? darkPalette : lightPalette;
+  const yawDeg = frameSample
+    ? Math.round((((frameSample.pose.yaw + (camera.yaw ?? 0)) * 180) / Math.PI))
+    : 19;
 
   return (
     <main className={`viewport-root ${theme === 'light' ? 'light-stage' : ''}`}>
@@ -104,30 +107,35 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
         <div className="topbar-center">
           <button type="button" className="chip-btn" onClick={onTogglePause}>
             {paused ? <Play size={12} /> : <Pause size={12} />}
-            <span>{paused ? '继续' : '暂停'}</span>
+            <span>{paused ? '播放' : '暂停'}</span>
           </button>
-          {[0.25, 0.5, 1, 1.5].map((sp) => (
+          {[0.25, 0.5, 1, 2].map((spd) => (
             <button
-              key={sp}
+              key={spd}
               type="button"
-              className={`chip-btn mono ${speedScale === sp ? 'active' : ''}`}
-              onClick={() => onSpeedChange(sp)}
+              className={`chip-btn ${speedScale === spd ? 'active' : ''}`}
+              onClick={() => onSpeedChange(spd)}
             >
-              {sp}x
+              {spd}x
             </button>
           ))}
         </div>
 
         <div className="topbar-right">
-          <span style={{ fontSize: 11, color: '#9b9ba6', whiteSpace: 'nowrap' }}>层展</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={Math.round(explode * 100)}
-            onChange={(e) => setExplode(Number(e.target.value) / 100)}
-            style={{ width: 64, accentColor: '#f59e0b' }}
-          />
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#9b9ba6' }}
+          >
+            <span>层展</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value={explode}
+              onChange={(e) => setExplode(Number(e.target.value))}
+              style={{ width: 62, accentColor: '#f59e0b' }}
+            />
+          </label>
           <button type="button" className="chip-btn" onClick={onToggleTheme}>
             <SunMoon size={12} />
             <span>{theme === 'dark' ? '深色' : '浅色'}</span>
@@ -138,32 +146,28 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
       <div
         className="viewport-canvas-area"
         onWheel={(e) => {
-          setZoom((z) => Math.max(96, Math.min(280, z - e.deltaY * 0.15)));
+          setStageSize((s) => Math.max(96, Math.min(340, s - Math.sign(e.deltaY) * 14)));
         }}
       >
         <div className="viewport-telemetry mono">
           <div>
-            CLIP: <strong style={{ color: '#f59e0b' }}>{frameSample?.clipId ?? stateId}</strong>{' '}
-            {frameSample?.isCommandActive ? '(CMD)' : '(STATE)'}{' '}
-            {frameSample?.isBlending ? '· BLEND' : ''}
+            CLIP: <span style={{ color: '#38bdf8' }}>{frameSample?.clipId ?? 'rest'}</span> ·
+            PARTS: {rig.parts?.length ?? 0} · VOXELS: {totalVoxels}
           </div>
           <div>
-            FPS: {fps} · YAW: {frameSample ? (frameSample.pose.yaw * (180 / Math.PI)).toFixed(0) : 0}° · DY:{' '}
-            {frameSample ? frameSample.pose.dy.toFixed(2) : '0.00'}
+            FPS: {fps} · YAW: {yawDeg}° · PITCH: {(camera.pitchScale ?? 0.68).toFixed(2)} · ZOOM:{' '}
+            {(camera.zoom ?? 1).toFixed(2)}x
           </div>
-          <div>
-            SCALE: {frameSample ? `${frameSample.pose.scaleX.toFixed(2)}×${frameSample.pose.scaleY.toFixed(2)}` : '1.00×1.00'} ·
-            DRAG: 360° 拖拽 / 滚轮缩放 ({zoom}px)
-          </div>
+          <div>DRAG: 360° 拖拽 · 滚轮视口缩放 ({stageSize}px)</div>
         </div>
 
         <VoxletCanvas
           ref={canvasRef}
-          size={zoom}
-          character={character}
-          palette={activePalette}
+          size={stageSize}
+          rig={rig}
+          camera={camera}
+          renderStyle={renderStyle}
           theme={theme}
-          stateId={stateId}
           renderMode={renderMode}
           reduceMotion={reduceMotion}
           interactiveTurntable
@@ -175,93 +179,21 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
           ampScale={ampScale}
           showGuides={showGuides}
           overrideClip={overrideClip}
-          layerMute={layerMute}
           onFrameSample={onFrameSample}
         />
 
-        <div className="multi-size-dock">
-          <div className="size-strip">
-            <div className="size-sample light-pill">
-              <VoxletCanvas
-                size={24}
-                character={character}
-                palette={lightPalette}
-                theme="light"
-                stateId={stateId}
-                renderMode={renderMode}
-                reduceMotion={reduceMotion}
-                paused={paused}
-                scrubTimeMs={scrubTimeMs}
-                speedScale={speedScale}
-                ampScale={ampScale}
-                overrideClip={overrideClip}
-              />
-              <span className="mono" style={{ fontSize: 11 }}>
-                24pt 顶栏/浅底
-              </span>
+        {totalVoxels === 0 && (
+          <div className="blank-stage-hint">
+            <div style={{ fontWeight: 600, fontSize: 13 }}>空白画布 · 自由创作</div>
+            <div style={{ fontSize: 11, color: '#a1a1aa' }}>
+              在左侧 Z 切片画板涂色，或导入一张 PNG 叠片条带
             </div>
-
-            <div className="size-sample dark-pill">
-              <VoxletCanvas
-                size={24}
-                character={character}
-                palette={darkPalette}
-                theme="dark"
-                stateId={stateId}
-                renderMode={renderMode}
-                reduceMotion={reduceMotion}
-                paused={paused}
-                scrubTimeMs={scrubTimeMs}
-                speedScale={speedScale}
-                ampScale={ampScale}
-                overrideClip={overrideClip}
-              />
-              <span className="mono" style={{ fontSize: 11 }}>
-                24pt 深底
-              </span>
-            </div>
-
-            <div className="size-sample dark-pill">
-              <VoxletCanvas
-                size={28}
-                character={character}
-                palette={darkPalette}
-                theme="dark"
-                stateId={stateId}
-                renderMode={renderMode}
-                reduceMotion={reduceMotion}
-                paused={paused}
-                scrubTimeMs={scrubTimeMs}
-                speedScale={speedScale}
-                ampScale={ampScale}
-                overrideClip={overrideClip}
-              />
-              <span className="mono" style={{ fontSize: 11 }}>
-                28pt 列表
-              </span>
-            </div>
-
-            <div className="size-sample light-pill">
-              <VoxletCanvas
-                size={44}
-                character={character}
-                palette={lightPalette}
-                theme="light"
-                stateId={stateId}
-                renderMode={renderMode}
-                reduceMotion={reduceMotion}
-                paused={paused}
-                scrubTimeMs={scrubTimeMs}
-                speedScale={speedScale}
-                ampScale={ampScale}
-                overrideClip={overrideClip}
-              />
-              <span className="mono" style={{ fontSize: 11 }}>
-                44pt 挂件
-              </span>
-            </div>
+            <button type="button" className="chip-btn active" onClick={onOpenImportStrip}>
+              <Upload size={12} />
+              <span>导入 PNG 叠片条带</span>
+            </button>
           </div>
-        </div>
+        )}
       </div>
     </main>
   );

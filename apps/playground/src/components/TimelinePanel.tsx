@@ -1,300 +1,500 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  REST_POSE,
   validateMotionClipContinuity,
-  type EasingName,
+  type EasingSpec,
+  type EvaluatedFrame,
   type Keyframe,
   type MotionClip,
+  type PartKeyframe,
+  type RigPartSpec,
 } from '@voxlet/core';
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Play, Plus, Trash2 } from 'lucide-react';
+import { createNeutralPartKeyframe } from '../studioState';
 
 interface TimelinePanelProps {
-  availableClips: MotionClip[];
+  clips: MotionClip[];
   activeClip: MotionClip;
+  parts: RigPartSpec[];
+  frameSample: EvaluatedFrame | null;
   scrubTimeMs: number | null;
   onSelectClip: (clipId: string) => void;
-  onCreateCustomClip: () => void;
+  onAddClip: () => void;
+  onDeleteClip: (clipId: string) => void;
   onUpdateClip: (nextClip: MotionClip) => void;
   onScrubTime: (ms: number | null) => void;
-  onPreviewClip: (clip: MotionClip) => void;
 }
 
-const TRACKS: Array<{ key: keyof Keyframe; label: string }> = [
-  { key: 'dy', label: 'dy (高度)' },
-  { key: 'dx', label: 'dx (横移)' },
-  { key: 'tilt', label: 'tilt (倾角)' },
-  { key: 'scaleY', label: 'scaleY' },
-  { key: 'yaw', label: 'yaw (旋转)' },
-];
+type TrackTarget = '__root__' | string;
 
 export const TimelinePanel: React.FC<TimelinePanelProps> = ({
-  availableClips,
+  clips,
   activeClip,
+  parts,
+  frameSample,
   scrubTimeMs,
   onSelectClip,
-  onCreateCustomClip,
+  onAddClip,
+  onDeleteClip,
   onUpdateClip,
   onScrubTime,
-  onPreviewClip,
 }) => {
-  const [selectedKfIdx, setSelectedKfIdx] = useState(0);
-  const safeIdx = Math.min(selectedKfIdx, Math.max(0, activeClip.keyframes.length - 1));
-  const selectedKf = activeClip.keyframes[safeIdx];
+  const [trackTarget, setTrackTarget] = useState<TrackTarget>('__root__');
+  const [selectedKfIdx, setSelectedKfIdx] = useState<number>(0);
+
+  useEffect(() => {
+    if (trackTarget !== '__root__' && !parts.some((p) => p.id === trackTarget)) {
+      setTrackTarget('__root__');
+    }
+  }, [parts, trackTarget]);
+
+  const isRootTrack = trackTarget === '__root__';
+  const activePart = !isRootTrack ? parts.find((p) => p.id === trackTarget) : undefined;
+  const partFrameKeys = activePart ? Object.keys(activePart.model.frames ?? {}) : [];
+
+  const trackKeyframes: Array<Keyframe | PartKeyframe> = useMemo(() => {
+    if (isRootTrack) return activeClip.keyframes;
+    return activeClip.partTracks?.[trackTarget] ?? [];
+  }, [activeClip, isRootTrack, trackTarget]);
+
+  const safeIdx = Math.min(Math.max(0, selectedKfIdx), Math.max(0, trackKeyframes.length - 1));
+  const selectedKf = trackKeyframes[safeIdx];
 
   const continuity = useMemo(
-    () => validateMotionClipContinuity(activeClip),
+    () => validateMotionClipContinuity(activeClip, 'freeform'),
     [activeClip]
   );
 
-  const playheadRatio =
+  const playheadNorm =
     scrubTimeMs !== null
-      ? Math.max(0, Math.min(1, (scrubTimeMs % activeClip.durationMs) / activeClip.durationMs))
-      : 0;
+      ? Math.max(0, Math.min(1, scrubTimeMs / Math.max(16, activeClip.durationMs)))
+      : (frameSample?.clipProgress ?? 0);
 
-  const updateKeyframeField = <K extends keyof Keyframe>(key: K, val: Keyframe[K]) => {
-    const nextKfs = activeClip.keyframes.map((kf, idx) =>
-      idx === safeIdx ? { ...kf, [key]: val } : kf
-    );
-    nextKfs.sort((a, b) => a.t - b.t);
-    onUpdateClip({ ...activeClip, keyframes: nextKfs });
+  const handleRulerPointer = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    onScrubTime(Math.round(ratio * activeClip.durationMs));
   };
 
-  const addKeyframe = () => {
-    const newT = scrubTimeMs !== null
-      ? Number(((scrubTimeMs % activeClip.durationMs) / activeClip.durationMs).toFixed(2))
-      : 0.5;
-    const base = selectedKf ?? { t: newT, ...REST_POSE };
-    const nextKfs = [...activeClip.keyframes, { ...base, t: newT }].sort((a, b) => a.t - b.t);
-    onUpdateClip({ ...activeClip, keyframes: nextKfs });
+  const commitTrackKeyframes = (nextKfs: Array<Keyframe | PartKeyframe>) => {
+    const sorted = [...nextKfs].sort((a, b) => a.t - b.t);
+    if (isRootTrack) {
+      onUpdateClip({ ...activeClip, keyframes: sorted as Keyframe[] });
+    } else {
+      onUpdateClip({
+        ...activeClip,
+        partTracks: {
+          ...(activeClip.partTracks ?? {}),
+          [trackTarget]: sorted as PartKeyframe[],
+        },
+      });
+    }
   };
 
-  const deleteSelectedKeyframe = () => {
-    if (activeClip.keyframes.length <= 2) return;
-    const nextKfs = activeClip.keyframes.filter((_, idx) => idx !== safeIdx);
-    onUpdateClip({ ...activeClip, keyframes: nextKfs });
+  const updateField = (patch: Partial<Keyframe & PartKeyframe>) => {
+    if (!selectedKf) return;
+    const next = trackKeyframes.map((kf, idx) => (idx === safeIdx ? { ...kf, ...patch } : kf));
+    commitTrackKeyframes(next);
+  };
+
+  const handleAddKeyframe = () => {
+    const t = Number(playheadNorm.toFixed(3));
+    const newKf: Keyframe | PartKeyframe = isRootTrack
+      ? {
+          t,
+          ease: 'easeInOutSine',
+          dx: 0,
+          dy: 0,
+          y: 0,
+          z: 0,
+          tilt: 0,
+          scaleX: 1,
+          scaleY: 1,
+          stretchZ: 1,
+          yaw: 0.34,
+          opacity: 1,
+          explode: 0,
+        }
+      : createNeutralPartKeyframe(t);
+    const next = [...trackKeyframes, newKf].sort((a, b) => a.t - b.t);
+    commitTrackKeyframes(next);
+    setSelectedKfIdx(Math.max(0, next.findIndex((k) => k === newKf)));
+  };
+
+  const handleDeleteKeyframe = () => {
+    if (!selectedKf) return;
+    if (isRootTrack && trackKeyframes.length <= 1) return;
+    const next = trackKeyframes.filter((_, i) => i !== safeIdx);
+    commitTrackKeyframes(next);
     setSelectedKfIdx(Math.max(0, safeIdx - 1));
   };
 
-  const closeLoopSeam = () => {
-    if (activeClip.keyframes.length === 0) return;
-    const first = activeClip.keyframes[0];
-    const nextKfs = [...activeClip.keyframes];
-    if (activeClip.mode === 'loop') {
-      nextKfs[nextKfs.length - 1] = {
-        ...first,
-        t: 1,
-      };
-    } else {
-      nextKfs[0] = { ...REST_POSE, t: 0, ease: first.ease ?? 'easeOutCubic' };
-      nextKfs[nextKfs.length - 1] = { ...REST_POSE, t: 1, ease: 'easeOutCubic' };
-    }
-    onUpdateClip({
-      ...activeClip,
-      spinYawTurns:
-        activeClip.spinYawTurns !== undefined ? Math.round(activeClip.spinYawTurns) : undefined,
-      keyframes: nextKfs,
-    });
+  const easeSelectValue = (() => {
+    const e = selectedKf?.ease;
+    if (!e) return 'easeInOutSine';
+    if (typeof e === 'string') return e;
+    if (e.type === 'step') return '__step__';
+    if (e.type === 'cubic-bezier') return '__bezier__';
+    return 'easeInOutSine';
+  })();
+
+  const handleEaseChange = (val: string) => {
+    let nextEase: EasingSpec;
+    if (val === '__step__') nextEase = { type: 'step', steps: 4 };
+    else if (val === '__bezier__') nextEase = { type: 'cubic-bezier', x1: 0.22, y1: 1, x2: 0.36, y2: 1 };
+    else nextEase = val;
+    updateField({ ease: nextEase });
   };
 
   return (
     <section className="timeline-dock">
       <div className="timeline-head">
         <div className="topbar-left">
-          <span style={{ fontSize: 11, fontWeight: 600, color: '#9b9ba6' }}>
-            ACTION &amp; TIMELINE
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#9b9ba6', letterSpacing: '0.04em' }}>
+            TIMELINE
           </span>
           <select
             className="studio-select"
             value={activeClip.id}
             onChange={(e) => {
-              setSelectedKfIdx(0);
               onSelectClip(e.target.value);
+              setSelectedKfIdx(0);
             }}
           >
-            {availableClips.map((c) => (
+            {clips.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.mode})
               </option>
             ))}
           </select>
-          <button type="button" className="chip-btn active" onClick={onCreateCustomClip}>
+
+          <button type="button" className="chip-btn" onClick={onAddClip}>
             <Plus size={11} />
-            <span>新建精灵专属动作</span>
+            <span>新建动作</span>
           </button>
-          <button type="button" className="chip-btn accent-green" onClick={() => onPreviewClip(activeClip)}>
-            <span>试播当前动作</span>
-          </button>
-          <button
-            type="button"
-            className={`chip-btn ${scrubTimeMs !== null ? 'active' : ''}`}
-            onClick={() => onScrubTime(scrubTimeMs === null ? 0 : null)}
+
+          {clips.length > 1 && (
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => onDeleteClip(activeClip.id)}
+              title="删除当前动作"
+            >
+              <Trash2 size={11} />
+            </button>
+          )}
+
+          <select
+            className="studio-select"
+            value={trackTarget}
+            onChange={(e) => {
+              setTrackTarget(e.target.value);
+              setSelectedKfIdx(0);
+            }}
           >
-            <span>{scrubTimeMs === null ? '进入时间轴搓帧' : '退出搓帧'}</span>
-          </button>
+            <option value="__root__">轨道: Root (整体)</option>
+            {parts.map((p) => (
+              <option key={p.id} value={p.id}>
+                轨道: Part · {p.id}
+              </option>
+            ))}
+          </select>
+
+          {scrubTimeMs !== null && (
+            <button type="button" className="chip-btn accent-green" onClick={() => onScrubTime(null)}>
+              <Play size={11} />
+              <span>恢复播放</span>
+            </button>
+          )}
         </div>
 
         <div className="topbar-right">
+          <label className="mono" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
+            <span>时长ms</span>
+            <input
+              type="number"
+              className="studio-input"
+              style={{ width: 68, padding: '2px 5px' }}
+              step="50"
+              min={100}
+              value={activeClip.durationMs}
+              onChange={(e) =>
+                onUpdateClip({ ...activeClip, durationMs: Math.max(100, Number(e.target.value)) })
+              }
+            />
+          </label>
+          <select
+            className="studio-select"
+            value={activeClip.mode}
+            onChange={(e) =>
+              onUpdateClip({ ...activeClip, mode: e.target.value as MotionClip['mode'] })
+            }
+          >
+            <option value="loop">loop</option>
+            <option value="once">once</option>
+            <option value="pingpong">pingpong</option>
+            <option value="hold">hold</option>
+          </select>
           <span className={`status-badge ${continuity.valid ? 'pass' : 'warn'}`}>
-            {continuity.valid ? '首尾帧对齐 PASS' : '接缝存在跳变'}
+            {continuity.valid ? 'TIMELINE OK' : 'INVALID'}
           </span>
-          <button type="button" className="chip-btn accent-orange active" onClick={closeLoopSeam}>
-            <Sparkles size={11} />
-            <span>一键首尾闭合</span>
-          </button>
         </div>
       </div>
 
       <div className="timeline-body">
+        {/* Left: Dope Sheet Tracks */}
         <div className="dope-sheet">
-          <div
-            className="dope-ruler"
-            onPointerDown={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-              onScrubTime(Math.round(ratio * activeClip.durationMs));
-            }}
-          >
-            <div className="dope-playhead" style={{ left: `${playheadRatio * 100}%` }} />
+          <div className="dope-ruler" onClick={handleRulerPointer} title="点击拖放时间游标">
+            <div className="dope-playhead" style={{ left: `${playheadNorm * 100}%` }} />
             <div
               className="mono"
               style={{
                 position: 'absolute',
-                right: 6,
+                right: 8,
                 top: 3,
                 fontSize: 10,
                 color: '#9b9ba6',
                 pointerEvents: 'none',
               }}
             >
-              0ms — {activeClip.durationMs}ms (blendIn {activeClip.blendInMs}ms / out {activeClip.blendOutMs}ms)
+              {Math.round(playheadNorm * activeClip.durationMs)}ms / {activeClip.durationMs}ms
             </div>
           </div>
 
-          {TRACKS.map((tr) => (
-            <div className="dope-track" key={tr.key}>
-              <div className="dope-track-label mono">{tr.label}</div>
-              <div className="dope-track-lane">
-                {activeClip.keyframes.map((kf, idx) => (
-                  <button
-                    key={`${tr.key}-${idx}`}
-                    type="button"
-                    className={`kf-diamond ${idx === safeIdx ? 'selected' : ''}`}
-                    style={{ left: `${kf.t * 100}%` }}
-                    title={`KF #${idx} (t=${kf.t})`}
-                    onClick={() => {
-                      setSelectedKfIdx(idx);
-                      onScrubTime(Math.round(kf.t * activeClip.durationMs));
-                    }}
-                  />
-                ))}
-              </div>
+          <div
+            className="dope-track"
+            onClick={() => {
+              setTrackTarget('__root__');
+              setSelectedKfIdx(0);
+            }}
+          >
+            <div className="dope-track-label mono" style={{ color: isRootTrack ? '#fbbf24' : undefined }}>
+              Root ({activeClip.keyframes.length})
             </div>
-          ))}
+            <div className="dope-track-lane">
+              {activeClip.keyframes.map((kf, idx) => (
+                <button
+                  key={`root-${idx}`}
+                  type="button"
+                  className={`kf-diamond ${isRootTrack && safeIdx === idx ? 'selected' : ''}`}
+                  style={{ left: `${Math.max(0, Math.min(1, kf.t)) * 100}%` }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTrackTarget('__root__');
+                    setSelectedKfIdx(idx);
+                    onScrubTime(Math.round(kf.t * activeClip.durationMs));
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {parts.map((part) => {
+            const kfs = activeClip.partTracks?.[part.id] ?? [];
+            const isActive = trackTarget === part.id;
+            return (
+              <div
+                key={part.id}
+                className="dope-track"
+                onClick={() => {
+                  setTrackTarget(part.id);
+                  setSelectedKfIdx(0);
+                }}
+              >
+                <div
+                  className="dope-track-label mono"
+                  style={{ color: isActive ? '#38bdf8' : undefined }}
+                >
+                  {part.id} ({kfs.length})
+                </div>
+                <div className="dope-track-lane">
+                  {kfs.map((kf, idx) => (
+                    <button
+                      key={`${part.id}-${idx}`}
+                      type="button"
+                      className={`kf-diamond ${isActive && safeIdx === idx ? 'selected' : ''}`}
+                      style={{ left: `${Math.max(0, Math.min(1, kf.t)) * 100}%` }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTrackTarget(part.id);
+                        setSelectedKfIdx(idx);
+                        onScrubTime(Math.round(kf.t * activeClip.durationMs));
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
+        {/* Right: Keyframe Inspector */}
         <div className="kf-inspector">
           <div className="section-title">
             <span className="mono">
-              KF #{safeIdx} (t={selectedKf?.t ?? 0})
+              {isRootTrack ? 'Root' : trackTarget} ·{' '}
+              {selectedKf ? `KF #${safeIdx} (t=${selectedKf.t.toFixed(2)})` : '无关键帧'}
             </span>
             <div style={{ display: 'flex', gap: 4 }}>
-              <button type="button" className="chip-btn" onClick={addKeyframe}>
-                <Plus size={10} />
+              <button type="button" className="chip-btn" onClick={handleAddKeyframe}>
+                <Plus size={11} />
                 <span>加帧</span>
               </button>
-              <button type="button" className="chip-btn" onClick={deleteSelectedKeyframe}>
-                <Trash2 size={10} />
-              </button>
+              {selectedKf && (!isRootTrack || trackKeyframes.length > 1) && (
+                <button type="button" className="chip-btn" onClick={handleDeleteKeyframe}>
+                  <Trash2 size={11} />
+                </button>
+              )}
             </div>
           </div>
 
-          {selectedKf && (
-            <div className="kf-grid mono">
-              <label className="kf-field">
-                <span>dy</span>
-                <input
-                  type="number"
-                  step="0.2"
-                  value={selectedKf.dy ?? 0}
-                  onChange={(e) => updateKeyframeField('dy', Number(e.target.value))}
-                />
-              </label>
-              <label className="kf-field">
-                <span>tilt</span>
-                <input
-                  type="number"
-                  step="0.02"
-                  value={selectedKf.tilt ?? 0}
-                  onChange={(e) => updateKeyframeField('tilt', Number(e.target.value))}
-                />
-              </label>
-              <label className="kf-field">
-                <span>scaleY</span>
-                <input
-                  type="number"
-                  step="0.02"
-                  value={selectedKf.scaleY ?? 1}
-                  onChange={(e) => updateKeyframeField('scaleY', Number(e.target.value))}
-                />
-              </label>
-              <label className="kf-field">
-                <span>yaw</span>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={selectedKf.yaw ?? 0.34}
-                  onChange={(e) => updateKeyframeField('yaw', Number(e.target.value))}
-                />
-              </label>
-              <label className="kf-field">
-                <span>duration</span>
-                <input
-                  type="number"
-                  step="50"
-                  min={200}
-                  value={activeClip.durationMs}
-                  onChange={(e) =>
-                    onUpdateClip({ ...activeClip, durationMs: Math.max(200, Number(e.target.value)) })
-                  }
-                />
-              </label>
-              <label className="kf-field">
-                <span>mode</span>
+          {selectedKf ? (
+            <>
+              <div className="kf-grid">
+                <label className="kf-field">
+                  <span>t (0..1)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={1}
+                    value={selectedKf.t}
+                    onChange={(e) =>
+                      updateField({ t: Math.max(0, Math.min(1, Number(e.target.value))) })
+                    }
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>{isRootTrack ? 'dx' : 'x'}</span>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={isRootTrack ? ((selectedKf as Keyframe).dx ?? 0) : ((selectedKf as PartKeyframe).x ?? 0)}
+                    onChange={(e) =>
+                      updateField(
+                        isRootTrack
+                          ? { dx: Number(e.target.value) }
+                          : { x: Number(e.target.value) }
+                      )
+                    }
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>{isRootTrack ? 'dy (上负)' : 'z (上正)'}</span>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={isRootTrack ? ((selectedKf as Keyframe).dy ?? 0) : ((selectedKf as PartKeyframe).z ?? 0)}
+                    onChange={(e) =>
+                      updateField(
+                        isRootTrack
+                          ? { dy: Number(e.target.value) }
+                          : { z: Number(e.target.value) }
+                      )
+                    }
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>yaw (rad)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={selectedKf.yaw ?? (isRootTrack ? 0.34 : 0)}
+                    onChange={(e) => updateField({ yaw: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>tilt (rad)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={selectedKf.tilt ?? 0}
+                    onChange={(e) => updateField({ tilt: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>explode</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={2}
+                    value={selectedKf.explode ?? 0}
+                    onChange={(e) => updateField({ explode: Math.max(0, Number(e.target.value)) })}
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>scaleX</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0.1}
+                    value={selectedKf.scaleX ?? 1}
+                    onChange={(e) => updateField({ scaleX: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>scaleY</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0.1}
+                    value={selectedKf.scaleY ?? 1}
+                    onChange={(e) => updateField({ scaleY: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="kf-field">
+                  <span>opacity</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    max={1}
+                    value={selectedKf.opacity ?? 1}
+                    onChange={(e) =>
+                      updateField({ opacity: Math.max(0, Math.min(1, Number(e.target.value))) })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2 }}>
                 <select
                   className="studio-select"
-                  value={activeClip.mode}
-                  onChange={(e) =>
-                    onUpdateClip({
-                      ...activeClip,
-                      mode: e.target.value as MotionClip['mode'],
-                    })
-                  }
+                  style={{ flex: 1, padding: '3px 5px', fontSize: 11 }}
+                  value={easeSelectValue}
+                  onChange={(e) => handleEaseChange(e.target.value)}
                 >
-                  <option value="loop">loop</option>
-                  <option value="once">once</option>
-                  <option value="pingpong">pingpong</option>
+                  <option value="linear">linear</option>
+                  <option value="easeInOutSine">easeInOutSine</option>
+                  <option value="easeOutCubic">easeOutCubic</option>
+                  <option value="easeInOutCubic">easeInOutCubic</option>
+                  <option value="easeOutBack">easeOutBack</option>
+                  <option value="__step__">step(4)</option>
+                  <option value="__bezier__">cubic-bezier</option>
                 </select>
-              </label>
+
+                {!isRootTrack && partFrameKeys.length > 0 && (
+                  <select
+                    className="studio-select"
+                    style={{ width: 92, padding: '3px 5px', fontSize: 11 }}
+                    value={selectedKf.frameId ?? ''}
+                    onChange={(e) => updateField({ frameId: e.target.value || undefined })}
+                  >
+                    <option value="">默认帧</option>
+                    {partFrameKeys.map((fk) => (
+                      <option key={fk} value={fk}>
+                        帧: {fk}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="mono" style={{ fontSize: 10, color: '#9b9ba6', paddingTop: 6 }}>
+              当前轨道暂无关键帧，点击右上角「+ 加帧」开始编排部件动画。
             </div>
           )}
-
-          <div className="mono" style={{ fontSize: 10, color: '#9b9ba6' }}>
-            缓动:
-            <select
-              className="studio-select"
-              style={{ marginLeft: 6, padding: '2px 5px' }}
-              value={typeof selectedKf?.ease === 'string' ? selectedKf.ease : 'easeInOutSine'}
-              onChange={(e) => updateKeyframeField('ease', e.target.value as EasingName)}
-            >
-              <option value="linear">linear</option>
-              <option value="easeInOutSine">easeInOutSine</option>
-              <option value="easeOutCubic">easeOutCubic</option>
-              <option value="easeInOutCubic">easeInOutCubic</option>
-              <option value="easeOutBack">easeOutBack</option>
-            </select>
-            {' · '}
-            接缝 Δdy={continuity.seamDelta.dy.toFixed(2)}
-          </div>
         </div>
       </div>
     </section>

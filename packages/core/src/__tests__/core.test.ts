@@ -1,43 +1,115 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILTIN_PACKS,
-  BUILTIN_PALETTES,
-  UNIVERSAL_CLIPS,
+  REST_POSE,
   VoxletActorController,
-  aggregateStates,
+  VoxletRegistry,
   bakeAtlasRgba,
   carveVoxelStack,
-  defaultRegistry,
   formatVoxletUri,
   isVoxletUri,
   parseVoxletUri,
-  resolvePaletteSlots,
   resolveSpriteMetrics,
   validateCharacterGeometry,
   validateMotionClipContinuity,
   validateTransitionSmoothness,
+  type CharacterSpec,
+  type MotionClip,
+  type PaletteSlots,
 } from '../index.js';
 
-describe('@voxlet/core protocol & LOD', () => {
+function createCubeCharacter(): CharacterSpec {
+  const blockRows = Array.from({ length: 16 }, (_, r) =>
+    r >= 3 && r <= 14 ? '....bbbbbbbb....' : '................'
+  );
+  const topRows = Array.from({ length: 16 }, (_, y) =>
+    y >= 4 && y <= 11 ? '....bbbbbbbb....' : '................'
+  );
+
+  return {
+    id: 'test-cube',
+    name: 'Test Cube',
+    packId: 'test-pack',
+    supportsExpression: false,
+    defaultPalette: 'neutral',
+    views: {
+      front: blockRows,
+      back: blockRows,
+      side: blockRows,
+      top: topRows,
+    },
+    customClips: {
+      bounce: {
+        id: 'bounce',
+        name: 'Bounce',
+        mode: 'loop',
+        durationMs: 1000,
+        blendInMs: 120,
+        blendOutMs: 120,
+        keyframes: [
+          { t: 0, ...REST_POSE },
+          { t: 0.5, dx: 0, dy: -2, tilt: 0.05, scaleX: 0.96, scaleY: 1.05, stretchZ: 1.04, yaw: REST_POSE.yaw },
+          { t: 1, ...REST_POSE },
+        ],
+      },
+      pulse: {
+        id: 'pulse',
+        name: 'Pulse',
+        mode: 'once',
+        durationMs: 600,
+        blendInMs: 100,
+        blendOutMs: 120,
+        keyframes: [
+          { t: 0, ...REST_POSE },
+          { t: 0.5, dx: 0, dy: -1, tilt: 0, scaleX: 1.08, scaleY: 0.94, stretchZ: 0.95, yaw: REST_POSE.yaw },
+          { t: 1, ...REST_POSE },
+        ],
+      },
+      spin: {
+        id: 'spin',
+        name: 'Spin',
+        mode: 'once',
+        durationMs: 700,
+        blendInMs: 100,
+        blendOutMs: 120,
+        spinYawTurns: 1,
+        keyframes: [
+          { t: 0, ...REST_POSE },
+          { t: 1, ...REST_POSE },
+        ],
+      },
+    },
+  };
+}
+
+describe('@voxlet/core protocol, registry & LOD', () => {
   it('parses and formats voxlet: and pixel: URIs', () => {
-    const uri = formatVoxletUri({ packId: 'pixel-buddy', charId: 'catbot', paletteId: 'ink' });
-    expect(uri).toBe('voxlet:pixel-buddy/catbot?palette=ink');
+    const uri = formatVoxletUri({ packId: 'studio', charId: 'hero', paletteId: 'amber' });
+    expect(uri).toBe('voxlet:studio/hero?palette=amber');
     expect(isVoxletUri(uri)).toBe(true);
-    expect(isVoxletUri('pixel:cyber-core/terminal?palette=emerald')).toBe(true);
+    expect(isVoxletUri('pixel:custom/rig?palette=neon')).toBe(true);
     expect(isVoxletUri('https://example.com/a.png')).toBe(false);
 
     expect(parseVoxletUri(uri)).toEqual({
       scheme: 'voxlet',
-      packId: 'pixel-buddy',
-      charId: 'catbot',
-      paletteId: 'ink',
+      packId: 'studio',
+      charId: 'hero',
+      paletteId: 'amber',
     });
-    expect(parseVoxletUri('pixel:cyber-core/terminal')).toEqual({
+    expect(parseVoxletUri('pixel:custom/rig')).toEqual({
       scheme: 'pixel',
-      packId: 'cyber-core',
-      charId: 'terminal',
+      packId: 'custom',
+      charId: 'rig',
       paletteId: undefined,
     });
+  });
+
+  it('starts with a pure empty registry with zero preset characters or clips', () => {
+    const reg = new VoxletRegistry();
+    expect(reg.listPacks()).toEqual([]);
+    expect(reg.listPalettes()).toEqual([]);
+    expect(reg.listClips()).toEqual([]);
+    expect(reg.listRigs()).toEqual([]);
+    expect(reg.getCharacter('any', 'none')).toBeUndefined();
   });
 
   it('computes zero-CLS bleed metrics and 3-tier LOD', () => {
@@ -53,102 +125,76 @@ describe('@voxlet/core protocol & LOD', () => {
     expect(m96.lod).toBe('stage');
     expect(m96.canvasSize).toBe(96 + Math.round(96 * 0.42) * 2);
   });
-
-  it('aggregates multiple session states by priority', () => {
-    expect(aggregateStates(['idle', 'streaming', 'working:code'])).toBe('working:code');
-    expect(aggregateStates(['streaming', 'awaiting-approval', 'failed'])).toBe('awaiting-approval');
-    expect(aggregateStates([])).toBe('idle');
-  });
 });
 
-describe('@voxlet/core carving, palettes & built-in geometry validation', () => {
-  it('carves 16 slices and bakes deterministic RGBA atlas bytes', () => {
-    const catbot = defaultRegistry.getCharacter('pixel-buddy', 'catbot');
-    const carved = carveVoxelStack(catbot.views);
+describe('@voxlet/core orthographic carving & strict geometry validation', () => {
+  it('carves 16 slices, bakes RGBA atlas bytes, and passes avatar-strict geometry', () => {
+    const cube = createCubeCharacter();
+    const carved = carveVoxelStack(cube.views);
     expect(carved.slices).toHaveLength(16);
-    expect(carved.voxelCount).toBeGreaterThan(200);
+    expect(carved.voxelCount).toBe(12 * 8 * 8);
 
-    const lightPalette = resolvePaletteSlots('ink', 'light');
-    expect(lightPalette.b).toBe(BUILTIN_PALETTES.ink.light.b);
-    const atlas = bakeAtlasRgba(catbot.views, lightPalette, 'test:catbot:ink:light');
+    const palette: PaletteSlots = {
+      o: '#18181b',
+      b: '#e4e4e7',
+      s: '#a1a1aa',
+      h: '#ffffff',
+      a: '#38bdf8',
+      e: '#09090b',
+    };
+    const atlas = bakeAtlasRgba(cube.views, palette, 'test:cube:neutral');
     expect(atlas.atlasRgba.byteLength).toBe(16 * 16 * 16 * 4);
     expect(atlas.flatRgba.byteLength).toBe(16 * 16 * 4);
-  });
 
-  it('passes strict geometry & IoU checks for all built-in characters', () => {
-    for (const pack of Object.values(BUILTIN_PACKS)) {
-      for (const char of Object.values(pack.characters)) {
-        const report = validateCharacterGeometry(char.views);
-        expect(report.errors, `${pack.id}/${char.id}: ${report.errors.join('; ')}`).toEqual([]);
-        expect(report.valid).toBe(true);
-        expect(report.strayVoxelCount).toBe(0);
-        expect(report.meanIoU).toBeGreaterThanOrEqual(0.85);
-      }
-    }
+    const report = validateCharacterGeometry(cube.views);
+    expect(report.errors).toEqual([]);
+    expect(report.valid).toBe(true);
+    expect(report.strayVoxelCount).toBe(0);
+    expect(report.meanIoU).toBeGreaterThanOrEqual(0.85);
   });
 });
 
 describe('@voxlet/core motion clips, seams & transition smoothness', () => {
-  it('verifies loop seam closure and one-shot return across ALL universal & character clips', () => {
-    for (const clip of Object.values(UNIVERSAL_CLIPS)) {
-      const report = validateMotionClipContinuity(clip);
-      expect(report.errors, `Universal clip ${clip.id}: ${report.errors.join('; ')}`).toEqual([]);
+  it('verifies loop seam closure, once return, and smooth 60fps transitions', () => {
+    const cube = createCubeCharacter();
+    for (const clip of Object.values(cube.customClips ?? {})) {
+      const report = validateMotionClipContinuity(clip, 'avatar-strict');
+      expect(report.errors, `${clip.id}: ${report.errors.join('; ')}`).toEqual([]);
       expect(report.valid).toBe(true);
     }
 
-    for (const pack of Object.values(BUILTIN_PACKS)) {
-      for (const char of Object.values(pack.characters)) {
-        for (const clip of Object.values(char.customClips ?? {})) {
-          const report = validateMotionClipContinuity(clip);
-          expect(report.errors, `${char.id}/${clip.id}: ${report.errors.join('; ')}`).toEqual([]);
-          expect(report.valid).toBe(true);
-        }
-      }
-    }
-  });
-
-  it('guarantees zero-snap transitions across ALL built-in characters & signature commands at 60fps', () => {
-    for (const pack of Object.values(BUILTIN_PACKS)) {
-      for (const ch of Object.values(pack.characters)) {
-        const seq = [
-          { type: 'state' as const, id: 'idle', holdMs: 350 },
-          { type: 'state' as const, id: 'thinking', holdMs: 500 },
-          ...(ch.signatureCommands ?? []).map((cmd) => ({
-            type: 'command' as const,
-            id: cmd,
-            holdMs: 1200,
-          })),
-          { type: 'state' as const, id: 'working:code', holdMs: 550 },
-          { type: 'state' as const, id: 'failed', holdMs: 550 },
-          { type: 'command' as const, id: 'wave', holdMs: 950 },
-          { type: 'state' as const, id: 'idle', holdMs: 400 },
-        ];
-        const report = validateTransitionSmoothness(ch, seq);
-        expect(report.errors, `${ch.id}: ${report.errors.join('; ')}`).toEqual([]);
-        expect(report.valid).toBe(true);
-      }
-    }
+    const seq = [
+      { type: 'state' as const, id: 'rest', holdMs: 250 },
+      { type: 'state' as const, id: 'bounce', holdMs: 550 },
+      { type: 'command' as const, id: 'pulse', holdMs: 700 },
+      { type: 'command' as const, id: 'spin', holdMs: 800 },
+      { type: 'state' as const, id: 'rest', holdMs: 300 },
+    ];
+    const tr = validateTransitionSmoothness(cube, seq);
+    expect(tr.errors).toEqual([]);
+    expect(tr.valid).toBe(true);
   });
 
   it('freezes dynamic motion under reduceMotion and resumes cleanly via command queue', () => {
-    const owl = defaultRegistry.getCharacter('pixel-buddy', 'owl');
-    const ctrl = new VoxletActorController(owl, 'thinking', UNIVERSAL_CLIPS, 0);
+    const cube = createCubeCharacter();
+    const globalClips: Record<string, MotionClip> = { ...cube.customClips };
+    const ctrl = new VoxletActorController(cube, 'bounce', globalClips, 0);
 
     const fStatic1 = ctrl.sample({ nowMs: 100, reduceMotion: true });
     const fStatic2 = ctrl.sample({ nowMs: 900, reduceMotion: true });
     expect(fStatic1.pose).toEqual(fStatic2.pose);
     expect(fStatic1.needsContinuousFrame).toBe(false);
 
-    ctrl.runSequence(['jump', 'owl:head_360'], 1000);
+    ctrl.runSequence(['pulse', 'spin'], 1000);
     const duringFirst = ctrl.sample({ nowMs: 1200 });
-    expect(duringFirst.clipId).toBe('jump');
+    expect(duringFirst.clipId).toBe('pulse');
     expect(duringFirst.isCommandActive).toBe(true);
 
-    const duringSecond = ctrl.sample({ nowMs: 1850 });
-    expect(duringSecond.clipId).toBe('owl:head_360');
+    const duringSecond = ctrl.sample({ nowMs: 1750 });
+    expect(duringSecond.clipId).toBe('spin');
 
-    const afterDone = ctrl.sample({ nowMs: 3600 });
-    expect(afterDone.clipId).toBe('thinking');
+    const afterDone = ctrl.sample({ nowMs: 2600 });
+    expect(afterDone.clipId).toBe('bounce');
     expect(afterDone.isCommandActive).toBe(false);
   });
 });

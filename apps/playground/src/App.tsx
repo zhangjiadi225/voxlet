@@ -1,252 +1,303 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  BUILTIN_PACKS,
-  BUILTIN_PALETTES,
-  REST_POSE,
-  UNIVERSAL_CLIPS,
-  defaultRegistry,
-  formatVoxletUri,
-  validateCharacterGeometry,
-  type CharacterSpec,
-  type DualThemePalette,
-  type EvaluatedFrame,
-  type MotionClip,
-  type PaletteSlots,
-  type PixelCell,
-  type RenderMode,
-  type ThemeMode,
-  type VoxelViews,
+import React, { useMemo, useRef, useState } from 'react';
+import type {
+  ActorRigSpec,
+  EvaluatedFrame,
+  MotionClip,
+  RenderMode,
+  RenderStyleOptions,
+  RigPartSpec,
+  ThemeMode,
+  ViewCamera,
+  VoxelDimensions,
+  VoxelSource,
 } from '@voxlet/core';
 import type { VoxletCanvasHandle } from '@voxlet/web';
-import { Check, Copy, Download, Upload } from 'lucide-react';
+import { Check, Copy, Download, FilePlus2, ImagePlus, Upload } from 'lucide-react';
+import { ImportStripModal } from './components/ImportStripModal';
 import { InspectorPanel } from './components/InspectorPanel';
-import { ModelerPanel } from './components/ModelerPanel';
+import { SliceModelerPanel } from './components/SliceModelerPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { ViewportStage } from './components/ViewportStage';
-
-function cloneChar(c: CharacterSpec): CharacterSpec {
-  return JSON.parse(JSON.stringify(c)) as CharacterSpec;
-}
+import {
+  cloneVoxelSource,
+  countRigVoxels,
+  createBlankClip,
+  createBlankIndexedSource,
+  createBlankPart,
+  createBlankRig,
+  getPartFrameSource,
+  parseRigFromJson,
+  resizeIndexedSource,
+  serializeRigToJson,
+} from './studioState';
 
 export const App: React.FC = () => {
-  const initialChars = useMemo(() => {
-    const map: Record<string, CharacterSpec> = {};
-    Object.values(BUILTIN_PACKS).forEach((p) => {
-      Object.values(p.characters).forEach((ch) => {
-        map[`${p.id}/${ch.id}`] = cloneChar(ch);
-      });
-    });
-    return map;
-  }, []);
+  const [rig, setRig] = useState<ActorRigSpec>(() => createBlankRig({ width: 16, depth: 16, height: 16 }));
+  const [activePartId, setActivePartId] = useState<string>('body');
+  const [activeFrameId, setActiveFrameId] = useState<string>('f0');
+  const [activeClipId, setActiveClipId] = useState<string>('clip_1');
 
-  const [characters, setCharacters] = useState<Record<string, CharacterSpec>>(initialChars);
-  const [selectedKey, setSelectedKey] = useState<string>('pixel-buddy/catbot');
-  const [palettes, setPalettes] = useState<Record<string, DualThemePalette>>(() =>
-    JSON.parse(JSON.stringify(BUILTIN_PALETTES))
-  );
-  const [paletteId, setPaletteId] = useState<string>('ink');
+  const [camera, setCamera] = useState<ViewCamera>({
+    yaw: 0,
+    pitchScale: 0.68,
+    sliceSpacing: 1,
+    zoom: 1,
+    roll: 0,
+  });
+  const [renderStyle, setRenderStyle] = useState<RenderStyleOptions>({
+    subSliceSteps: 2,
+    depthShading: { min: 0.83, max: 1.05 },
+  });
+
   const [theme, setTheme] = useState<ThemeMode>('dark');
-  const [stateId, setStateId] = useState<string>('idle');
   const [renderMode, setRenderMode] = useState<RenderMode>('stack');
-  const [reduceMotion, setReduceMotion] = useState<boolean>(false);
   const [paused, setPaused] = useState<boolean>(false);
   const [scrubTimeMs, setScrubTimeMs] = useState<number | null>(null);
   const [speedScale, setSpeedScale] = useState<number>(1);
-  const [ampScale, setAmpScale] = useState<number>(1);
-  const [layerMute, setLayerMute] = useState<Partial<Record<'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5', boolean>>>({});
-
-  const [globalClips, setGlobalClips] = useState<Record<string, MotionClip>>(() =>
-    JSON.parse(JSON.stringify(UNIVERSAL_CLIPS))
-  );
-  const [activeClipId, setActiveClipId] = useState<string>('idle');
-  const [previewOverrideClip, setPreviewOverrideClip] = useState<MotionClip | null>(null);
-
   const [frameSample, setFrameSample] = useState<EvaluatedFrame | null>(null);
   const [fps, setFps] = useState<number>(60);
-  const [commandLog, setCommandLog] = useState<string[]>([]);
-  const [copiedUri, setCopiedUri] = useState(false);
 
-  const [modalMode, setModalMode] = useState<'import' | 'export' | null>(null);
-  const [jsonBuffer, setJsonBuffer] = useState('');
+  const [stripModalOpen, setStripModalOpen] = useState<boolean>(false);
+  const [jsonModalMode, setJsonModalMode] = useState<'import' | 'export' | null>(null);
+  const [jsonBuffer, setJsonBuffer] = useState<string>('');
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [copiedJson, setCopiedJson] = useState<boolean>(false);
 
-  const viewportCanvasRef = useRef<VoxletCanvasHandle | null>(null);
-  const currentChar = characters[selectedKey] ?? defaultRegistry.getCharacter('pixel-buddy', 'catbot');
-  const currentPalette = palettes[paletteId] ?? palettes.ink;
-
-  const geometryReport = useMemo(
-    () => validateCharacterGeometry(currentChar.views),
-    [currentChar.views]
-  );
-
-  const availableClips = useMemo(() => {
-    const custom = Object.values(currentChar.customClips ?? {});
-    return [...custom, ...Object.values(globalClips)];
-  }, [currentChar.customClips, globalClips]);
-
+  const canvasRef = useRef<VoxletCanvasHandle | null>(null);
+  const parts = rig.parts ?? [];
+  const clips = useMemo(() => Object.values(rig.clips ?? {}), [rig.clips]);
   const activeClip =
-    currentChar.customClips?.[activeClipId] ??
-    globalClips[activeClipId] ??
-    globalClips[stateId] ??
-    globalClips.idle;
+    rig.clips?.[activeClipId] ?? clips[0] ?? createBlankClip('clip_1', 'Motion 1');
 
-  const uri = formatVoxletUri({
-    packId: currentChar.packId,
-    charId: currentChar.id,
-    paletteId,
-  });
+  const totalVoxels = useMemo(() => countRigVoxels(rig), [rig]);
 
-  const handleSelectCharacter = (key: string) => {
-    setSelectedKey(key);
-    const ch = characters[key];
-    if (ch) {
-      setPaletteId(ch.defaultPalette);
-      setActiveClipId(ch.signatureCommands?.[0] ?? 'idle');
-      setPreviewOverrideClip(null);
-      setScrubTimeMs(null);
+  const handleNewBlank = () => {
+    const fresh = createBlankRig({ width: 16, depth: 16, height: 16 });
+    setRig(fresh);
+    setActivePartId('body');
+    setActiveFrameId('f0');
+    setActiveClipId('clip_1');
+    setScrubTimeMs(null);
+  };
+
+  const handleSelectPart = (partId: string) => {
+    setActivePartId(partId);
+    const p = parts.find((item) => item.id === partId);
+    if (p) {
+      const fId = p.model.defaultFrameId ?? Object.keys(p.model.frames ?? {})[0] ?? 'f0';
+      setActiveFrameId(fId);
     }
   };
 
-  const handlePaintCell = useCallback(
-    (view: keyof VoxelViews, x: number, y: number, brush: PixelCell, mirrorX: boolean) => {
-      setCharacters((prev) => {
-        const cur = prev[selectedKey];
-        if (!cur) return prev;
-        const rows = [...cur.views[view]];
-        const rowChars = rows[y].split('');
-        rowChars[x] = brush;
-        if (mirrorX) {
-          const mx = 15 - x;
-          rowChars[mx] = brush;
-        }
-        rows[y] = rowChars.join('');
+  const handleAddPart = () => {
+    let idx = parts.length + 1;
+    let id = `part_${idx}`;
+    while (parts.some((p) => p.id === id)) {
+      idx++;
+      id = `part_${idx}`;
+    }
+    const newPart = createBlankPart(id, { width: 16, depth: 16, height: 16 }, activePartId || undefined);
+    setRig((prev) => ({
+      ...prev,
+      parts: [...(prev.parts ?? []), newPart],
+    }));
+    setActivePartId(id);
+    setActiveFrameId('f0');
+  };
+
+  const handleDeletePart = (partId: string) => {
+    if (parts.length <= 1) return;
+    const nextParts = parts
+      .filter((p) => p.id !== partId)
+      .map((p) => (p.parentId === partId ? { ...p, parentId: undefined } : p));
+    setRig((prev) => ({ ...prev, parts: nextParts }));
+    if (activePartId === partId && nextParts[0]) {
+      handleSelectPart(nextParts[0].id);
+    }
+  };
+
+  const handleAddFrame = () => {
+    const part = parts.find((p) => p.id === activePartId);
+    if (!part) return;
+    const frames = { ...(part.model.frames ?? {}) };
+    let idx = Object.keys(frames).length;
+    let nextId = `f${idx}`;
+    while (frames[nextId]) {
+      idx++;
+      nextId = `f${idx}`;
+    }
+    const { source } = getPartFrameSource(part, activeFrameId);
+    frames[nextId] = source ? cloneVoxelSource(source) : createBlankIndexedSource();
+    setRig((prev) => ({
+      ...prev,
+      parts: (prev.parts ?? []).map((p) =>
+        p.id === part.id ? { ...p, model: { ...p.model, frames } } : p
+      ),
+    }));
+    setActiveFrameId(nextId);
+  };
+
+  const handleDeleteFrame = (frameId: string) => {
+    const part = parts.find((p) => p.id === activePartId);
+    if (!part || !part.model.frames) return;
+    const keys = Object.keys(part.model.frames);
+    if (keys.length <= 1) return;
+    const nextFrames = { ...part.model.frames };
+    delete nextFrames[frameId];
+    const fallback = Object.keys(nextFrames)[0];
+    setRig((prev) => ({
+      ...prev,
+      parts: (prev.parts ?? []).map((p) =>
+        p.id === part.id
+          ? {
+              ...p,
+              model: {
+                ...p.model,
+                defaultFrameId: p.model.defaultFrameId === frameId ? fallback : p.model.defaultFrameId,
+                frames: nextFrames,
+              },
+            }
+          : p
+      ),
+    }));
+    setActiveFrameId(fallback);
+  };
+
+  const handleUpdatePartSource = (partId: string, frameId: string, nextSource: VoxelSource) => {
+    setRig((prev) => ({
+      ...prev,
+      parts: (prev.parts ?? []).map((p) => {
+        if (p.id !== partId) return p;
         return {
-          ...prev,
-          [selectedKey]: {
-            ...cur,
-            views: { ...cur.views, [view]: rows },
+          ...p,
+          model: {
+            ...p.model,
+            defaultFrameId: p.model.defaultFrameId ?? frameId,
+            frames: {
+              ...(p.model.frames ?? {}),
+              [frameId]: nextSource,
+            },
           },
         };
-      });
-    },
-    [selectedKey]
-  );
-
-  const handleResetViews = () => {
-    const [packId, charId] = selectedKey.split('/');
-    const orig = BUILTIN_PACKS[packId]?.characters[charId];
-    if (!orig) return;
-    setCharacters((prev) => ({
-      ...prev,
-      [selectedKey]: { ...prev[selectedKey], views: cloneChar(orig).views },
+      }),
     }));
   };
 
-  const handleSelectState = (nextState: string) => {
-    setPreviewOverrideClip(null);
-    setScrubTimeMs(null);
-    setStateId(nextState);
-    setActiveClipId(nextState);
-    viewportCanvasRef.current?.setState(nextState);
-    setCommandLog((prev) => [`state -> ${nextState}`, ...prev].slice(0, 12));
-  };
-
-  const handleDispatchCommand = (cmdId: string) => {
-    setPreviewOverrideClip(null);
-    setScrubTimeMs(null);
-    setActiveClipId(cmdId);
-    viewportCanvasRef.current?.dispatch(cmdId);
-    setCommandLog((prev) => [`cmd -> ${cmdId}`, ...prev].slice(0, 12));
-  };
-
-  const handleRunSequence = (cmdIds: string[]) => {
-    setPreviewOverrideClip(null);
-    setScrubTimeMs(null);
-    viewportCanvasRef.current?.runSequence(cmdIds);
-    setCommandLog((prev) => [`seq -> ${cmdIds.join(' > ')}`, ...prev].slice(0, 12));
-  };
-
-  const handleCreateCustomClip = () => {
-    const newId = `${currentChar.id}:custom_${Object.keys(currentChar.customClips ?? {}).length + 1}`;
-    const newClip: MotionClip = {
-      id: newId,
-      name: `${currentChar.id} · 自定义动作`,
-      mode: 'once',
-      durationMs: 850,
-      blendInMs: 110,
-      blendOutMs: 160,
-      expression: 'happy',
-      prop: null,
-      semanticColor: 'accent',
-      keyframes: [
-        { t: 0, ...REST_POSE, ease: 'easeOutCubic' },
-        { t: 0.3, ...REST_POSE, dy: 0.7, scaleX: 1.16, scaleY: 0.82, ease: 'easeOutCubic' },
-        { t: 0.6, ...REST_POSE, dy: -4.6, tilt: 0.14, scaleX: 0.92, scaleY: 1.14, ease: 'easeInOutSine' },
-        { t: 1, ...REST_POSE, ease: 'easeOutCubic' },
-      ],
-      effects: [{ type: 'confetti', count: 8 }],
-      reduceMotionPose: { ...REST_POSE },
-    };
-    setCharacters((prev) => ({
+  const handleUpdatePartMeta = (partId: string, updater: (p: RigPartSpec) => RigPartSpec) => {
+    setRig((prev) => ({
       ...prev,
-      [selectedKey]: {
-        ...prev[selectedKey],
-        signatureCommands: [...(prev[selectedKey].signatureCommands ?? []), newId],
-        customClips: { ...(prev[selectedKey].customClips ?? {}), [newId]: newClip },
-      },
+      parts: (prev.parts ?? []).map((p) => (p.id === partId ? updater(p) : p)),
     }));
-    setActiveClipId(newId);
-    setPreviewOverrideClip(newClip);
+  };
+
+  const handleResizePartDimensions = (partId: string, dims: VoxelDimensions) => {
+    const part = parts.find((p) => p.id === partId);
+    if (!part) return;
+    const frames = { ...(part.model.frames ?? {}) };
+    const { frameId, source } = getPartFrameSource(part, activeFrameId);
+    if (source?.kind === 'indexed-slices') {
+      frames[frameId] = resizeIndexedSource(source, dims);
+    } else {
+      frames[frameId] = createBlankIndexedSource(dims);
+    }
+    setRig((prev) => ({
+      ...prev,
+      parts: (prev.parts ?? []).map((p) =>
+        p.id === partId ? { ...p, model: { ...p.model, frames } } : p
+      ),
+    }));
+  };
+
+  const handleImportStripSource = (
+    source: Extract<VoxelSource, { kind: 'rgba-slices' }>,
+    asNewPart: boolean
+  ) => {
+    if (asNewPart) {
+      let idx = parts.length + 1;
+      let id = `strip_${idx}`;
+      while (parts.some((p) => p.id === id)) {
+        idx++;
+        id = `strip_${idx}`;
+      }
+      const newPart: RigPartSpec = {
+        id,
+        offset: { x: 0, y: 0, z: 0 },
+        zBias: 0,
+        model: {
+          id: `${id}-model`,
+          name: id,
+          defaultFrameId: 'f0',
+          frames: { f0: source },
+        },
+      };
+      setRig((prev) => ({ ...prev, parts: [...(prev.parts ?? []), newPart] }));
+      setActivePartId(id);
+      setActiveFrameId('f0');
+    } else {
+      handleUpdatePartSource(activePartId, activeFrameId, source);
+    }
+  };
+
+  const handleAddClip = () => {
+    let idx = clips.length + 1;
+    let id = `clip_${idx}`;
+    while (rig.clips?.[id]) {
+      idx++;
+      id = `clip_${idx}`;
+    }
+    const nextClip = createBlankClip(id, `Motion ${idx}`);
+    setRig((prev) => ({
+      ...prev,
+      clips: { ...(prev.clips ?? {}), [id]: nextClip },
+    }));
+    setActiveClipId(id);
+    setScrubTimeMs(null);
+  };
+
+  const handleDeleteClip = (clipId: string) => {
+    if (clips.length <= 1) return;
+    const nextClips = { ...(rig.clips ?? {}) };
+    delete nextClips[clipId];
+    const nextId = Object.keys(nextClips)[0];
+    setRig((prev) => ({ ...prev, clips: nextClips }));
+    if (nextId) setActiveClipId(nextId);
   };
 
   const handleUpdateClip = (nextClip: MotionClip) => {
-    if (currentChar.customClips?.[nextClip.id]) {
-      setCharacters((prev) => ({
-        ...prev,
-        [selectedKey]: {
-          ...prev[selectedKey],
-          customClips: { ...(prev[selectedKey].customClips ?? {}), [nextClip.id]: nextClip },
-        },
-      }));
-    } else {
-      setGlobalClips((prev) => ({ ...prev, [nextClip.id]: nextClip }));
-    }
-    setPreviewOverrideClip(nextClip);
+    setRig((prev) => ({
+      ...prev,
+      clips: { ...(prev.clips ?? {}), [nextClip.id]: nextClip },
+    }));
   };
 
-  const handleOpenExport = () => {
-    setJsonBuffer(
-      JSON.stringify(
-        {
-          uri,
-          character: currentChar,
-          palette: currentPalette,
-        },
-        null,
-        2
-      )
-    );
-    setModalMode('export');
+  const handleOpenExportJson = () => {
+    setJsonError(null);
+    setJsonBuffer(serializeRigToJson(rig));
+    setJsonModalMode('export');
   };
 
-  const handleApplyImport = () => {
+  const handleOpenImportJson = () => {
+    setJsonError(null);
+    setJsonBuffer('');
+    setJsonModalMode('import');
+  };
+
+  const handleApplyJsonImport = () => {
     try {
-      const parsed = JSON.parse(jsonBuffer) as {
-        character?: CharacterSpec;
-        palette?: DualThemePalette;
-      };
-      if (parsed.character && parsed.character.views) {
-        const ch = parsed.character;
-        const key = `${ch.packId || 'custom'}/${ch.id}`;
-        setCharacters((prev) => ({ ...prev, [key]: ch }));
-        setSelectedKey(key);
+      const nextRig = parseRigFromJson(jsonBuffer);
+      setRig(nextRig);
+      const firstPart = nextRig.parts?.[0];
+      if (firstPart) {
+        setActivePartId(firstPart.id);
+        setActiveFrameId(
+          firstPart.model.defaultFrameId ?? Object.keys(firstPart.model.frames ?? {})[0] ?? 'f0'
+        );
       }
-      if (parsed.palette && parsed.palette.id) {
-        setPalettes((prev) => ({ ...prev, [parsed.palette!.id]: parsed.palette! }));
-        setPaletteId(parsed.palette.id);
-      }
-      setModalMode(null);
-    } catch {
-      // Keep modal open on invalid JSON
+      const firstClipId = Object.keys(nextRig.clips ?? {})[0];
+      if (firstClipId) setActiveClipId(firstClipId);
+      setJsonModalMode(null);
+    } catch (err) {
+      setJsonError((err as Error).message);
     }
   };
 
@@ -258,163 +309,129 @@ export const App: React.FC = () => {
             <span className="brand-cube">V</span>
             <span>Voxlet Studio</span>
           </div>
-          <select
-            className="studio-select"
-            value={selectedKey}
-            onChange={(e) => handleSelectCharacter(e.target.value)}
-          >
-            {Object.entries(characters).map(([key, ch]) => (
-              <option key={key} value={key}>
-                {ch.packId} / {ch.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="chip-btn mono"
-            onClick={() => {
-              navigator.clipboard?.writeText(uri);
-              setCopiedUri(true);
-              setTimeout(() => setCopiedUri(false), 1400);
-            }}
-          >
-            {copiedUri ? <Check size={11} color="#4ade80" /> : <Copy size={11} />}
-            <span>{uri}</span>
+          <input
+            className="studio-input"
+            style={{ width: 170 }}
+            value={rig.name ?? rig.id}
+            onChange={(e) => setRig((prev) => ({ ...prev, name: e.target.value }))}
+            title="资产名称"
+          />
+          <button type="button" className="chip-btn" onClick={handleNewBlank}>
+            <FilePlus2 size={12} />
+            <span>新建空白</span>
+          </button>
+          <button type="button" className="chip-btn" onClick={() => setStripModalOpen(true)}>
+            <ImagePlus size={12} />
+            <span>导入 PNG 叠片</span>
           </button>
         </div>
 
         <div className="topbar-center">
-          <span className={`status-badge ${geometryReport.valid ? 'pass' : 'warn'}`}>
-            几何 IoU {(geometryReport.meanIoU * 100).toFixed(0)}% · 噪点 {geometryReport.strayVoxelCount}
+          <span className="status-badge pass mono">
+            OPEN ENGINE · {parts.length} parts · {totalVoxels} voxels
           </span>
         </div>
 
         <div className="topbar-right">
-          <button
-            type="button"
-            className={`chip-btn accent-orange ${reduceMotion ? 'active' : ''}`}
-            onClick={() => setReduceMotion((v) => !v)}
-          >
-            <span>Reduce Motion: {reduceMotion ? 'ON' : 'OFF'}</span>
-          </button>
-          <button
-            type="button"
-            className="chip-btn"
-            onClick={() => {
-              setJsonBuffer('');
-              setModalMode('import');
-            }}
-          >
-            <Upload size={11} />
+          <button type="button" className="chip-btn" onClick={handleOpenImportJson}>
+            <Upload size={12} />
             <span>导入 JSON</span>
           </button>
-          <button type="button" className="chip-btn active" onClick={handleOpenExport}>
-            <Download size={11} />
-            <span>导出资产包</span>
+          <button type="button" className="chip-btn" onClick={handleOpenExportJson}>
+            <Download size={12} />
+            <span>导出资产</span>
           </button>
         </div>
       </header>
 
       <div className="workspace-main">
-        <ModelerPanel
-          views={currentChar.views}
-          palette={currentPalette[theme]}
-          geometryReport={geometryReport}
-          onPaintCell={handlePaintCell}
-          onResetViews={handleResetViews}
+        <SliceModelerPanel
+          parts={parts}
+          activePartId={activePartId}
+          activeFrameId={activeFrameId}
+          onSelectPart={handleSelectPart}
+          onAddPart={handleAddPart}
+          onDeletePart={handleDeletePart}
+          onSelectFrame={setActiveFrameId}
+          onAddFrame={handleAddFrame}
+          onDeleteFrame={handleDeleteFrame}
+          onUpdatePartSource={handleUpdatePartSource}
+          onOpenImportStrip={() => setStripModalOpen(true)}
         />
 
         <ViewportStage
-          canvasRef={viewportCanvasRef}
-          character={currentChar}
-          lightPalette={currentPalette.light}
-          darkPalette={currentPalette.dark}
+          canvasRef={canvasRef}
+          rig={rig}
+          camera={camera}
+          renderStyle={renderStyle}
           theme={theme}
-          stateId={stateId}
           renderMode={renderMode}
-          reduceMotion={reduceMotion}
+          reduceMotion={false}
           paused={paused}
           scrubTimeMs={scrubTimeMs}
           speedScale={speedScale}
-          ampScale={ampScale}
-          overrideClip={previewOverrideClip}
-          layerMute={layerMute}
+          ampScale={1}
+          overrideClip={activeClip}
           frameSample={frameSample}
           fps={fps}
-          onFrameSample={(f, curFps) => {
-            setFrameSample(f);
-            setFps(curFps);
+          totalVoxels={totalVoxels}
+          onFrameSample={(frame, nextFps) => {
+            setFrameSample(frame);
+            setFps(nextFps);
           }}
           onToggleRenderMode={() => setRenderMode((m) => (m === 'stack' ? 'flat' : 'stack'))}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onTogglePause={() => setPaused((p) => !p)}
           onSpeedChange={setSpeedScale}
+          onOpenImportStrip={() => setStripModalOpen(true)}
         />
 
         <InspectorPanel
-          character={currentChar}
-          stateId={stateId}
-          paletteId={paletteId}
-          theme={theme}
-          lightPalette={currentPalette.light}
-          darkPalette={currentPalette.dark}
-          ampScale={ampScale}
-          layerMute={layerMute}
-          commandLog={commandLog}
-          onSelectState={handleSelectState}
-          onDispatchCommand={handleDispatchCommand}
-          onRunSequence={handleRunSequence}
-          onAmpScaleChange={setAmpScale}
-          onToggleLayerMute={(layer) =>
-            setLayerMute((prev) => ({ ...prev, [layer]: !prev[layer] }))
-          }
-          onSelectPalettePreset={(id) => setPaletteId(id)}
-          onChangePaletteSlot={(slot, hex) =>
-            setPalettes((prev) => ({
-              ...prev,
-              [paletteId]: {
-                ...prev[paletteId],
-                [theme]: { ...prev[paletteId][theme], [slot]: hex },
-              },
-            }))
-          }
+          rig={rig}
+          activePartId={activePartId}
+          activeFrameId={activeFrameId}
+          camera={camera}
+          renderStyle={renderStyle}
+          onUpdatePartMeta={handleUpdatePartMeta}
+          onResizePartDimensions={handleResizePartDimensions}
+          onChangeCamera={setCamera}
+          onChangeRenderStyle={setRenderStyle}
+          onResetView={() => {
+            setCamera({ yaw: 0, pitchScale: 0.68, sliceSpacing: 1, zoom: 1, roll: 0 });
+            canvasRef.current?.resetTurntable();
+          }}
         />
       </div>
 
       <TimelinePanel
-        availableClips={availableClips}
+        clips={clips}
         activeClip={activeClip}
+        parts={parts}
+        frameSample={frameSample}
         scrubTimeMs={scrubTimeMs}
         onSelectClip={(id) => {
           setActiveClipId(id);
-          if (currentChar.customClips?.[id]) {
-            setPreviewOverrideClip(currentChar.customClips[id]);
-          } else {
-            setPreviewOverrideClip(null);
-            setStateId(id);
-            viewportCanvasRef.current?.setState(id);
-          }
+          setScrubTimeMs(null);
         }}
-        onCreateCustomClip={handleCreateCustomClip}
+        onAddClip={handleAddClip}
+        onDeleteClip={handleDeleteClip}
         onUpdateClip={handleUpdateClip}
         onScrubTime={setScrubTimeMs}
-        onPreviewClip={(clip) => {
-          setScrubTimeMs(null);
-          setPreviewOverrideClip(null);
-          if (clip.mode === 'once') {
-            viewportCanvasRef.current?.dispatch(clip.id);
-          } else {
-            viewportCanvasRef.current?.setState(clip.id);
-          }
-        }}
       />
 
-      {modalMode && (
-        <div className="modal-backdrop" onClick={() => setModalMode(null)}>
+      {stripModalOpen && (
+        <ImportStripModal
+          onClose={() => setStripModalOpen(false)}
+          onImportSource={handleImportStripSource}
+        />
+      )}
+
+      {jsonModalMode && (
+        <div className="modal-backdrop" onClick={() => setJsonModalMode(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head">
-              <span>{modalMode === 'export' ? '导出 Voxlet 角色资产 JSON' : '导入 Voxlet 角色 / 色板 JSON'}</span>
-              <button className="chip-btn" onClick={() => setModalMode(null)}>
+              <span>{jsonModalMode === 'export' ? '导出 ActorRigSpec JSON' : '导入 ActorRigSpec JSON'}</span>
+              <button type="button" className="chip-btn" onClick={() => setJsonModalMode(null)}>
                 关闭
               </button>
             </div>
@@ -422,20 +439,32 @@ export const App: React.FC = () => {
               <textarea
                 className="modal-textarea"
                 value={jsonBuffer}
+                readOnly={jsonModalMode === 'export'}
                 onChange={(e) => setJsonBuffer(e.target.value)}
-                placeholder="粘贴 { character: ..., palette?: ... } JSON"
+                placeholder="粘贴 ActorRigSpec JSON..."
               />
+              {jsonError && (
+                <div className="mono" style={{ fontSize: 11, color: '#f87171' }}>
+                  {jsonError}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                {modalMode === 'export' ? (
+                {jsonModalMode === 'export' ? (
                   <button
+                    type="button"
                     className="chip-btn active"
-                    onClick={() => navigator.clipboard?.writeText(jsonBuffer)}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(jsonBuffer);
+                      setCopiedJson(true);
+                      setTimeout(() => setCopiedJson(false), 1200);
+                    }}
                   >
-                    复制 JSON
+                    {copiedJson ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedJson ? '已复制' : '复制 JSON'}</span>
                   </button>
                 ) : (
-                  <button className="chip-btn active" onClick={handleApplyImport}>
-                    导入并应用到工作区
+                  <button type="button" className="chip-btn active" onClick={handleApplyJsonImport}>
+                    导入到画布
                   </button>
                 )}
               </div>

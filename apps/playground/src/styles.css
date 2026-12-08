@@ -675,3 +675,144 @@ button {
   color: #e4e4e7;
   resize: vertical;
 }
+
+/* Open Studio Additions */
+.outliner-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.outliner-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.outliner-item:hover {
+  background: var(--bg-hover);
+}
+
+.outliner-item.active {
+  border-color: var(--accent-blue);
+  background: color-mix(in srgb, var(--accent-blue) 14%, var(--bg-panel));
+}
+
+.icon-mini-btn {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  color: var(--text-muted);
+  border-radius: 3px;
+}
+
+.icon-mini-btn:hover {
+  color: var(--accent-red);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.z-nav-row {
+  display: grid;
+  grid-template-columns: 28px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+}
+
+.z-nav-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent-blue);
+}
+
+.slice-canvas {
+  display: block;
+  margin: 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: #101013;
+  cursor: crosshair;
+  touch-action: none;
+  image-rendering: pixelated;
+}
+
+.color-edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.color-edit-row input[type='color'] {
+  width: 22px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.emissive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.style-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rgba-badge {
+  font-size: 10px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent-blue) 14%, var(--bg-panel));
+  border: 1px solid color-mix(in srgb, var(--accent-blue) 40%, transparent);
+  color: #bae6fd;
+}
+
+.strip-upload-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.strip-upload-box:hover {
+  border-color: var(--accent-blue);
+  color: var(--text);
+}
+
+.blank-stage-hint {
+  position: absolute;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: rgba(18, 18, 22, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(8px);
+}

@@ -15,7 +15,6 @@ import { REST_POSE } from './types.js';
 import { angleDiff } from './motion/math.js';
 import { evaluateClipAtNormalizedT } from './motion/evaluator.js';
 import { VoxletActorController } from './motion/controller.js';
-import { UNIVERSAL_CLIPS } from './motion/universalClips.js';
 import { carveVoxelStack, normalizeGridRows } from './voxelCarver.js';
 import { resolveModelSource } from './voxelCompiler.js';
 
@@ -307,10 +306,11 @@ export function validateMotionClipContinuity(
 }
 
 export function validateTransitionSmoothness(
-  character: CharacterSpec,
-  sequence: Array<{ type: 'state' | 'command'; id: string; holdMs: number }>
+  actor: CharacterSpec | ActorRigSpec,
+  sequence: Array<{ type: 'state' | 'command'; id: string; holdMs: number }>,
+  globalClips: Record<string, MotionClip> = {}
 ): TransitionReport {
-  const controller = new VoxletActorController(character, 'idle', UNIVERSAL_CLIPS, 0);
+  const controller = new VoxletActorController(actor, 'rest', globalClips, 0);
   const errors: string[] = [];
   let nowMs = 0;
   let prev = controller.sample({ nowMs }).pose;

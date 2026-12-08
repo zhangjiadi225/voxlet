@@ -2,7 +2,6 @@ import type { ActorRigSpec, CharacterSpec, EvaluatedFrame, MotionClip, Pose } fr
 import { REST_POSE } from '../types.js';
 import { angleDiff, applyEasing, blendPose, clonePose, lerp, wrapAngle } from './math.js';
 import { evaluateClip } from './evaluator.js';
-import { UNIVERSAL_CLIPS } from './universalClips.js';
 
 export interface ControllerSampleOptions {
   nowMs?: number;
@@ -14,12 +13,25 @@ export interface ControllerSampleOptions {
   overrideClip?: MotionClip | null;
 }
 
+export function createRestClip(id = 'rest'): MotionClip {
+  return {
+    id,
+    name: id,
+    mode: 'hold',
+    durationMs: 1000,
+    blendInMs: 120,
+    blendOutMs: 120,
+    keyframes: [{ t: 0, ...REST_POSE }],
+    reduceMotionPose: { ...REST_POSE },
+  };
+}
+
 function isCharacterSpec(target: CharacterSpec | ActorRigSpec): target is CharacterSpec {
   return 'views' in target;
 }
 
 export class VoxletActorController {
-  private stateId = 'idle';
+  private stateId = 'rest';
   private stateEnterMs = 0;
   private commandQueue: string[] = [];
   private activeCommandId: string | null = null;
@@ -39,15 +51,17 @@ export class VoxletActorController {
   private globalClips: Record<string, MotionClip>;
 
   constructor(
-    actor: CharacterSpec | ActorRigSpec,
-    initialState = 'idle',
-    globalClips: Record<string, MotionClip> = UNIVERSAL_CLIPS,
+    actor: CharacterSpec | ActorRigSpec | null = null,
+    initialState = 'rest',
+    globalClips: Record<string, MotionClip> = {},
     nowMs = 0
   ) {
-    if (isCharacterSpec(actor)) {
-      this.character = actor;
-    } else {
-      this.rig = actor;
+    if (actor) {
+      if (isCharacterSpec(actor)) {
+        this.character = actor;
+      } else {
+        this.rig = actor;
+      }
     }
     this.globalClips = globalClips;
     this.stateId = initialState;
@@ -55,14 +69,18 @@ export class VoxletActorController {
     this.lastSampleMs = nowMs;
   }
 
-  public setCharacter(character: CharacterSpec): void {
+  public setCharacter(character: CharacterSpec | null): void {
     this.character = character;
     this.rig = null;
   }
 
-  public setRig(rig: ActorRigSpec): void {
+  public setRig(rig: ActorRigSpec | null): void {
     this.rig = rig;
     this.character = null;
+  }
+
+  public setGlobalClips(clips: Record<string, MotionClip>): void {
+    this.globalClips = clips;
   }
 
   public getState(): string {
@@ -90,7 +108,7 @@ export class VoxletActorController {
       custom?.[mappedId] ??
       this.globalClips[mappedId] ??
       this.globalClips[clipOrStateId] ??
-      UNIVERSAL_CLIPS.idle
+      createRestClip(clipOrStateId)
     );
   }
 
