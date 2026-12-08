@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './protocol.js';
 export * from './lod.js';
 export * from './voxelCarver.js';
+export * from './voxelCompiler.js';
 export * from './motion/math.js';
 export * from './motion/evaluator.js';
 export * from './motion/universalClips.js';

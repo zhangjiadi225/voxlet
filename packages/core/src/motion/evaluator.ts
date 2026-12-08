@@ -1,6 +1,25 @@
-import type { EvaluatedFrame, MotionClip, Pose } from '../types.js';
-import { REST_POSE } from '../types.js';
-import { applyEasing, blendPose, fillPoseFromKeyframe, wrapAngle } from './math.js';
+import type {
+  ActorRigSpec,
+  ClipEventSpec,
+  EvaluatedFrame,
+  EvaluatedPartFrame,
+  MotionClip,
+  PartKeyframe,
+  Pose,
+  RigPartSpec,
+  Transform3D,
+} from '../types.js';
+import { REST_POSE, REST_TRANSFORM_3D } from '../types.js';
+import {
+  applyEasing,
+  blendPose,
+  blendTransform3D,
+  composePartTransform,
+  fillPoseFromKeyframe,
+  fillTransform3DFromKeyframe,
+  lerp,
+  wrapAngle,
+} from './math.js';
 
 export interface EvaluateClipOptions {
   reduceMotion?: boolean;
@@ -9,46 +28,111 @@ export interface EvaluateClipOptions {
   speedScale?: number;
   ampScale?: number;
   isCommandActive?: boolean;
+  rig?: ActorRigSpec;
+  prevNormT?: number;
 }
 
-export function evaluateClipAtNormalizedT(
-  clip: MotionClip,
-  rawT: number,
-  ampScale = 1
-): Pose {
-  const t = Math.max(0, Math.min(1, rawT));
-  const kfs = clip.keyframes;
-  if (kfs.length === 0) return { ...REST_POSE };
-  if (kfs.length === 1) return fillPoseFromKeyframe(kfs[0], REST_POSE);
+const PART_NEUTRAL_TRANSFORM: Transform3D = {
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0,
+  tilt: 0,
+  scaleX: 1,
+  scaleY: 1,
+  stretchZ: 1,
+  opacity: 1,
+};
 
+function toNormalizedTime(rawT: number, durationMs: number, timeUnit?: 'normalized' | 'ms'): number {
+  if (timeUnit === 'ms') {
+    return Math.max(0, Math.min(1, rawT / Math.max(16, durationMs)));
+  }
+  return rawT;
+}
+
+function findBracketingPair<T extends { t: number }>(
+  kfs: T[],
+  t: number,
+  durationMs: number,
+  timeUnit?: 'normalized' | 'ms'
+): { prev: T; next: T; t0: number; t1: number } {
   let prev = kfs[0];
   let next = kfs[kfs.length - 1];
+  let t0 = toNormalizedTime(prev.t, durationMs, timeUnit);
+  let t1 = toNormalizedTime(next.t, durationMs, timeUnit);
 
   for (let i = 0; i < kfs.length - 1; i++) {
-    if (t >= kfs[i].t && t <= kfs[i + 1].t) {
+    const aT = toNormalizedTime(kfs[i].t, durationMs, timeUnit);
+    const bT = toNormalizedTime(kfs[i + 1].t, durationMs, timeUnit);
+    if (t >= aT && t <= bT) {
       prev = kfs[i];
       next = kfs[i + 1];
+      t0 = aT;
+      t1 = bT;
       break;
     }
   }
-  if (t <= kfs[0].t) {
+  const firstT = toNormalizedTime(kfs[0].t, durationMs, timeUnit);
+  const lastT = toNormalizedTime(kfs[kfs.length - 1].t, durationMs, timeUnit);
+  if (t <= firstT) {
     prev = kfs[0];
     next = kfs[0];
-  } else if (t >= kfs[kfs.length - 1].t) {
+    t0 = firstT;
+    t1 = firstT;
+  } else if (t >= lastT) {
     prev = kfs[kfs.length - 1];
     next = kfs[kfs.length - 1];
+    t0 = lastT;
+    t1 = lastT;
+  }
+  return { prev, next, t0, t1 };
+}
+
+interface RootSampleDetail {
+  pose: Pose;
+  y: number;
+  z: number;
+  opacity: number;
+  explode: number;
+  frameId?: string;
+}
+
+function evaluateRootDetail(clip: MotionClip, rawT: number, ampScale = 1): RootSampleDetail {
+  const t = Math.max(0, Math.min(1, rawT));
+  const kfs = clip.keyframes;
+  if (kfs.length === 0) {
+    return { pose: { ...REST_POSE }, y: 0, z: 0, opacity: 1, explode: 0 };
+  }
+  if (kfs.length === 1) {
+    const k = kfs[0];
+    const pose = fillPoseFromKeyframe(k, REST_POSE);
+    return {
+      pose,
+      y: k.y ?? 0,
+      z: k.z ?? -pose.dy,
+      opacity: k.opacity ?? 1,
+      explode: k.explode ?? 0,
+      frameId: k.frameId,
+    };
   }
 
+  const { prev, next, t0, t1 } = findBracketingPair(kfs, t, clip.durationMs, clip.timeUnit);
   const p0 = fillPoseFromKeyframe(prev, REST_POSE);
   const p1 = fillPoseFromKeyframe(next, REST_POSE);
-  const span = next.t - prev.t;
-  const localT = span > 1e-6 ? (t - prev.t) / span : 0;
+  const span = t1 - t0;
+  const localT = span > 1e-6 ? (t - t0) / span : 0;
   const eased = applyEasing(next.ease ?? prev.ease, localT);
   const pose = blendPose(p0, p1, eased);
 
   if (clip.spinYawTurns && clip.spinYawTurns !== 0) {
     pose.yaw = wrapAngle(pose.yaw + clip.spinYawTurns * Math.PI * 2 * t);
   }
+
+  const y = lerp(prev.y ?? 0, next.y ?? 0, eased) * ampScale;
+  const z = lerp(prev.z ?? -p0.dy, next.z ?? -p1.dy, eased) * ampScale;
+  const opacity = Math.max(0, Math.min(1, lerp(prev.opacity ?? 1, next.opacity ?? 1, eased)));
+  const explode = Math.max(0, lerp(prev.explode ?? 0, next.explode ?? 0, eased));
 
   if (ampScale !== 1) {
     pose.dx *= ampScale;
@@ -59,7 +143,131 @@ export function evaluateClipAtNormalizedT(
     pose.stretchZ = 1 + (pose.stretchZ - 1) * ampScale;
   }
 
-  return pose;
+  return {
+    pose,
+    y,
+    z,
+    opacity,
+    explode,
+    frameId: prev.frameId ?? next.frameId,
+  };
+}
+
+export function evaluateClipAtNormalizedT(
+  clip: MotionClip,
+  rawT: number,
+  ampScale = 1
+): Pose {
+  return evaluateRootDetail(clip, rawT, ampScale).pose;
+}
+
+export function evaluatePartTrackAtT(
+  keyframes: PartKeyframe[],
+  rawT: number,
+  clipDurationMs: number,
+  timeUnit?: 'normalized' | 'ms',
+  ampScale = 1
+): { transform: Transform3D; frameId?: string; explode: number } {
+  const t = Math.max(0, Math.min(1, rawT));
+  if (keyframes.length === 0) {
+    return { transform: { ...PART_NEUTRAL_TRANSFORM }, explode: 0 };
+  }
+  if (keyframes.length === 1) {
+    const k = keyframes[0];
+    return {
+      transform: fillTransform3DFromKeyframe(k, PART_NEUTRAL_TRANSFORM),
+      frameId: k.frameId,
+      explode: k.explode ?? 0,
+    };
+  }
+
+  const { prev, next, t0, t1 } = findBracketingPair(keyframes, t, clipDurationMs, timeUnit);
+  const tr0 = fillTransform3DFromKeyframe(prev, PART_NEUTRAL_TRANSFORM);
+  const tr1 = fillTransform3DFromKeyframe(next, PART_NEUTRAL_TRANSFORM);
+  const span = t1 - t0;
+  const localT = span > 1e-6 ? (t - t0) / span : 0;
+  const eased = applyEasing(next.ease ?? prev.ease, localT);
+  const transform = blendTransform3D(tr0, tr1, eased);
+
+  if (ampScale !== 1) {
+    transform.x *= ampScale;
+    transform.y *= ampScale;
+    transform.z *= ampScale;
+    transform.tilt *= ampScale;
+    transform.scaleX = 1 + (transform.scaleX - 1) * ampScale;
+    transform.scaleY = 1 + (transform.scaleY - 1) * ampScale;
+    transform.stretchZ = 1 + (transform.stretchZ - 1) * ampScale;
+  }
+
+  return {
+    transform,
+    frameId: prev.frameId ?? next.frameId,
+    explode: Math.max(0, lerp(prev.explode ?? 0, next.explode ?? 0, eased)),
+  };
+}
+
+export function evaluateRigParts(
+  rig: ActorRigSpec,
+  clip: MotionClip,
+  normT: number,
+  rootTransform: Transform3D,
+  rootExplode: number,
+  ampScale = 1
+): EvaluatedPartFrame[] {
+  const parts = rig.parts;
+  if (!parts || parts.length === 0) return [];
+
+  const partMap = new Map<string, RigPartSpec>();
+  parts.forEach((p) => partMap.set(p.id, p));
+
+  const resolved = new Map<string, EvaluatedPartFrame>();
+  const visiting = new Set<string>();
+
+  const resolvePart = (part: RigPartSpec): EvaluatedPartFrame => {
+    const cached = resolved.get(part.id);
+    if (cached) return cached;
+
+    if (visiting.has(part.id)) {
+      // Cycle guard: attach directly to root
+      const track = clip.partTracks?.[part.id] ?? [];
+      const local = evaluatePartTrackAtT(track, normT, clip.durationMs, clip.timeUnit, ampScale);
+      const world = composePartTransform(rootTransform, local.transform, part.offset);
+      const res: EvaluatedPartFrame = {
+        partId: part.id,
+        model: part.model,
+        frameId: local.frameId ?? part.model.defaultFrameId,
+        worldTransform: world,
+        explode: Math.max(rootExplode, local.explode),
+        zBias: part.zBias ?? 0,
+      };
+      resolved.set(part.id, res);
+      return res;
+    }
+
+    visiting.add(part.id);
+    let parentWorld = rootTransform;
+    if (part.parentId && partMap.has(part.parentId)) {
+      parentWorld = resolvePart(partMap.get(part.parentId)!).worldTransform;
+    }
+    visiting.delete(part.id);
+
+    const track = clip.partTracks?.[part.id] ?? [];
+    const local = evaluatePartTrackAtT(track, normT, clip.durationMs, clip.timeUnit, ampScale);
+    const worldTransform = composePartTransform(parentWorld, local.transform, part.offset);
+
+    const out: EvaluatedPartFrame = {
+      partId: part.id,
+      model: part.model,
+      frameId: local.frameId ?? part.model.defaultFrameId,
+      worldTransform,
+      explode: Math.max(rootExplode, local.explode),
+      zBias: part.zBias ?? 0,
+    };
+    resolved.set(part.id, out);
+    return out;
+  };
+
+  return parts.map((part) => resolvePart(part));
 }
 
 export function computeNormalizedClipProgress(clip: MotionClip, elapsedMs: number): number {
@@ -71,7 +279,29 @@ export function computeNormalizedClipProgress(clip: MotionClip, elapsedMs: numbe
     const cycle = (((elapsedMs % (dur * 2)) + dur * 2) % (dur * 2)) / dur;
     return cycle <= 1 ? cycle : 2 - cycle;
   }
+  // Both 'once' and 'hold' clamp cleanly to [0, 1]
   return Math.max(0, Math.min(1, elapsedMs / dur));
+}
+
+function collectTriggeredEvents(
+  clip: MotionClip,
+  prevNormT: number | undefined,
+  curNormT: number
+): ClipEventSpec[] | undefined {
+  if (!clip.events || clip.events.length === 0 || prevNormT === undefined) return undefined;
+  const dur = Math.max(16, clip.durationMs);
+  const out: ClipEventSpec[] = [];
+
+  for (const ev of clip.events) {
+    const evT = toNormalizedTime(ev.t, dur, clip.timeUnit);
+    if (curNormT >= prevNormT) {
+      if (evT > prevNormT && evT <= curNormT) out.push(ev);
+    } else if (clip.mode === 'loop') {
+      // Wrapped around loop seam
+      if (evT > prevNormT || evT <= curNormT) out.push(ev);
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function evaluateClip(
@@ -87,10 +317,12 @@ export function evaluateClip(
 
   let pose: Pose;
   let normT: number;
+  let rootDetail: RootSampleDetail;
 
   if (reduceMotion) {
     const staticT = 0;
-    const base = evaluateClipAtNormalizedT(clip, staticT, 1);
+    rootDetail = evaluateRootDetail(clip, staticT, 1);
+    const base = rootDetail.pose;
     pose = {
       dx: clip.reduceMotionPose?.dx ?? base.dx,
       dy: clip.reduceMotionPose?.dy ?? base.dy,
@@ -103,7 +335,8 @@ export function evaluateClip(
     normT = 0;
   } else {
     normT = computeNormalizedClipProgress(clip, scaledElapsed);
-    pose = evaluateClipAtNormalizedT(clip, normT, ampScale);
+    rootDetail = evaluateRootDetail(clip, normT, ampScale);
+    pose = rootDetail.pose;
     if (opts.autoTurntable && Math.abs(customYawOffset) < 0.001) {
       pose.yaw = wrapAngle(pose.yaw + (scaledElapsed / 1000) * 0.65);
     }
@@ -111,10 +344,34 @@ export function evaluateClip(
 
   pose.yaw = wrapAngle(pose.yaw + customYawOffset);
 
+  const rootTransform: Transform3D = {
+    x: pose.dx,
+    y: rootDetail.y,
+    z: rootDetail.z,
+    yaw: pose.yaw,
+    tilt: pose.tilt,
+    scaleX: pose.scaleX,
+    scaleY: pose.scaleY,
+    stretchZ: pose.stretchZ,
+    opacity: rootDetail.opacity,
+  };
+
+  const parts =
+    opts.rig && opts.rig.parts && opts.rig.parts.length > 0
+      ? evaluateRigParts(opts.rig, clip, normT, rootTransform, rootDetail.explode, ampScale)
+      : undefined;
+
+  const triggeredEvents = !reduceMotion
+    ? collectTriggeredEvents(clip, opts.prevNormT, normT)
+    : undefined;
+
   const jumpHeight = Math.max(0, Math.min(1, -pose.dy / 6));
   const needsContinuousFrame =
     !reduceMotion &&
-    (clip.id !== 'idle' || (clip.effects?.length ?? 0) > 0 || Boolean(opts.autoTurntable));
+    (clip.id !== 'idle' ||
+      (clip.effects?.length ?? 0) > 0 ||
+      Boolean(opts.autoTurntable) ||
+      Boolean(parts && parts.length > 0));
 
   return {
     pose,
@@ -130,5 +387,12 @@ export function evaluateClip(
     needsContinuousFrame,
     isBlending: false,
     isCommandActive: opts.isCommandActive ?? false,
+    frameId: rootDetail.frameId ?? opts.rig?.rootModel?.defaultFrameId,
+    explode: rootDetail.explode,
+    opacity: rootDetail.opacity,
+    parts,
+    triggeredEvents,
   };
 }
+
+export { REST_TRANSFORM_3D };

@@ -1,4 +1,4 @@
-import type { CharacterSpec, EvaluatedFrame, MotionClip, Pose } from '../types.js';
+import type { ActorRigSpec, CharacterSpec, EvaluatedFrame, MotionClip, Pose } from '../types.js';
 import { REST_POSE } from '../types.js';
 import { angleDiff, applyEasing, blendPose, clonePose, lerp, wrapAngle } from './math.js';
 import { evaluateClip } from './evaluator.js';
@@ -14,6 +14,10 @@ export interface ControllerSampleOptions {
   overrideClip?: MotionClip | null;
 }
 
+function isCharacterSpec(target: CharacterSpec | ActorRigSpec): target is CharacterSpec {
+  return 'views' in target;
+}
+
 export class VoxletActorController {
   private stateId = 'idle';
   private stateEnterMs = 0;
@@ -27,17 +31,24 @@ export class VoxletActorController {
   private blendStartMs = 0;
   private blendDurationMs = 0;
   private lastSampleMs = 0;
+  private lastClipId: string | null = null;
+  private lastNormT: number | undefined = undefined;
 
-  private character: CharacterSpec;
+  private character: CharacterSpec | null = null;
+  private rig: ActorRigSpec | null = null;
   private globalClips: Record<string, MotionClip>;
 
   constructor(
-    character: CharacterSpec,
+    actor: CharacterSpec | ActorRigSpec,
     initialState = 'idle',
     globalClips: Record<string, MotionClip> = UNIVERSAL_CLIPS,
     nowMs = 0
   ) {
-    this.character = character;
+    if (isCharacterSpec(actor)) {
+      this.character = actor;
+    } else {
+      this.rig = actor;
+    }
     this.globalClips = globalClips;
     this.stateId = initialState;
     this.stateEnterMs = nowMs;
@@ -46,22 +57,37 @@ export class VoxletActorController {
 
   public setCharacter(character: CharacterSpec): void {
     this.character = character;
+    this.rig = null;
+  }
+
+  public setRig(rig: ActorRigSpec): void {
+    this.rig = rig;
+    this.character = null;
   }
 
   public getState(): string {
     return this.stateId;
   }
 
+  private getStateOverrides(): Record<string, string> | undefined {
+    return this.rig?.stateMap ?? this.character?.stateOverrides;
+  }
+
+  private getCustomClips(): Record<string, MotionClip> | undefined {
+    return this.rig?.clips ?? this.character?.customClips;
+  }
+
   public getActiveClipId(): string {
     if (this.activeCommandId) return this.activeCommandId;
-    return this.character.stateOverrides?.[this.stateId] ?? this.stateId;
+    return this.getStateOverrides()?.[this.stateId] ?? this.stateId;
   }
 
   public resolveClip(clipOrStateId: string): MotionClip {
-    const mappedId = this.character.stateOverrides?.[clipOrStateId] ?? clipOrStateId;
+    const mappedId = this.getStateOverrides()?.[clipOrStateId] ?? clipOrStateId;
+    const custom = this.getCustomClips();
     return (
-      this.character.customClips?.[clipOrStateId] ??
-      this.character.customClips?.[mappedId] ??
+      custom?.[clipOrStateId] ??
+      custom?.[mappedId] ??
       this.globalClips[mappedId] ??
       this.globalClips[clipOrStateId] ??
       UNIVERSAL_CLIPS.idle
@@ -77,18 +103,13 @@ export class VoxletActorController {
 
   public setState(nextState: string, nowMs = this.lastSampleMs): void {
     if (this.stateId === nextState && !this.activeCommandId) return;
-    const prevState = this.stateId;
     this.stateId = nextState;
     this.stateEnterMs = nowMs;
-
-    if (nextState === 'completed-unread' && prevState !== 'completed-unread') {
-      // Optionally fire quick celebratory sequence when transitioning into completed-unread?
-      // The state's own clip provides immediate shockwave + confetti + bounce cleanly blended.
-    }
 
     if (!this.activeCommandId) {
       const targetClip = this.resolveClip(nextState);
       this.captureBlendOrigin(nowMs, targetClip.blendInMs);
+      this.lastNormT = undefined;
     }
   }
 
@@ -97,6 +118,7 @@ export class VoxletActorController {
     this.activeCommandId = commandId;
     this.commandQueue = [];
     this.commandStartMs = nowMs;
+    this.lastNormT = undefined;
     this.captureBlendOrigin(nowMs, cmdClip.blendInMs);
   }
 
@@ -112,6 +134,7 @@ export class VoxletActorController {
     const targetClip = this.resolveClip(this.stateId);
     this.activeCommandId = null;
     this.commandQueue = [];
+    this.lastNormT = undefined;
     this.captureBlendOrigin(nowMs, targetClip.blendOutMs);
   }
 
@@ -122,24 +145,30 @@ export class VoxletActorController {
 
     if (opts.overrideClip) {
       const elapsed = Math.max(0, nowMs - this.stateEnterMs);
+      const prevT = this.lastClipId === opts.overrideClip.id ? this.lastNormT : undefined;
       const frame = evaluateClip(opts.overrideClip, elapsed, {
         reduceMotion: opts.reduceMotion,
         customYawOffset: opts.customYawOffset,
         autoTurntable: opts.autoTurntable,
         speedScale,
         ampScale: opts.ampScale,
-        isCommandActive: opts.overrideClip.mode === 'once',
+        isCommandActive: opts.overrideClip.mode === 'once' || opts.overrideClip.mode === 'hold',
+        rig: this.rig ?? undefined,
+        prevNormT: prevT,
       });
+      this.lastClipId = opts.overrideClip.id;
+      this.lastNormT = frame.clipProgress;
       this.lastLivePose = clonePose(frame.pose);
       return frame;
     }
 
-    // Advance active one-shot command queue cleanly
+    // Advance active one-shot command queue cleanly ('hold' stays on final frame until cleared/replaced)
     if (this.activeCommandId) {
       const cmdClip = this.resolveClip(this.activeCommandId);
       const elapsed = (nowMs - this.commandStartMs) * speedScale;
       if (cmdClip.mode === 'once' && elapsed >= cmdClip.durationMs) {
         this.captureBlendOrigin(nowMs, cmdClip.blendOutMs);
+        this.lastNormT = undefined;
         if (this.commandQueue.length > 0) {
           this.activeCommandId = this.commandQueue.shift()!;
           this.commandStartMs = nowMs;
@@ -156,6 +185,7 @@ export class VoxletActorController {
     const clipStartMs = isCommandActive ? this.commandStartMs : this.stateEnterMs;
     const elapsedMs = Math.max(0, nowMs - clipStartMs);
 
+    const prevT = this.lastClipId === activeClip.id ? this.lastNormT : undefined;
     const frame = evaluateClip(activeClip, elapsedMs, {
       reduceMotion: opts.reduceMotion,
       customYawOffset: opts.customYawOffset,
@@ -163,7 +193,11 @@ export class VoxletActorController {
       speedScale,
       ampScale: opts.ampScale,
       isCommandActive,
+      rig: this.rig ?? undefined,
+      prevNormT: prevT,
     });
+    this.lastClipId = activeClip.id;
+    this.lastNormT = frame.clipProgress;
 
     if (this.blendFromPose && !opts.reduceMotion && this.blendDurationMs > 0) {
       const rawBlend = (nowMs - this.blendStartMs) / this.blendDurationMs;

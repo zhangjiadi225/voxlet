@@ -11,6 +11,14 @@ export type EasingName =
   | 'easeInOutCubic'
   | 'easeOutBack';
 
+export type EasingFunction = (t: number) => number;
+
+export type EasingSpec =
+  | EasingName
+  | { type: 'cubic-bezier'; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'step'; steps: number }
+  | (string & {});
+
 export type ExpressionKind =
   | 'neutral'
   | 'happy'
@@ -28,6 +36,52 @@ export interface VoxelViews {
   back: string[];
   side: string[];
   top: string[];
+}
+
+export interface VoxelDimensions {
+  width: number;
+  depth: number;
+  height: number;
+}
+
+export type FlexiblePalette = Record<string, string>;
+
+export type VoxelSource =
+  | {
+      kind: 'ortho-views';
+      views: VoxelViews;
+      palette?: FlexiblePalette;
+    }
+  | {
+      kind: 'indexed-slices';
+      dimensions: VoxelDimensions;
+      slices: string[][];
+      palette: FlexiblePalette;
+      emissiveKeys?: string[];
+    }
+  | {
+      kind: 'rgba-slices';
+      dimensions: VoxelDimensions;
+      rgba: Uint8Array;
+    };
+
+export interface VoxelModelSpec {
+  id: string;
+  name?: string;
+  pivot?: { x: number; y: number; z: number };
+  source?: VoxelSource;
+  frames?: Record<string, VoxelSource>;
+  defaultFrameId?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface BakedVoxelStack {
+  width: number;
+  depth: number;
+  height: number;
+  slicesRgba: Uint8Array[];
+  flatRgba?: Uint8Array;
+  cacheKey: string;
 }
 
 export interface PaletteSlots {
@@ -56,16 +110,52 @@ export interface Pose {
   yaw: number;
 }
 
+export interface Transform3D {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  tilt: number;
+  scaleX: number;
+  scaleY: number;
+  stretchZ: number;
+  opacity: number;
+}
+
+export const REST_TRANSFORM_3D: Transform3D = {
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0.34,
+  tilt: 0,
+  scaleX: 1,
+  scaleY: 1,
+  stretchZ: 1,
+  opacity: 1,
+};
+
+export interface PartKeyframe extends Partial<Transform3D> {
+  t: number;
+  ease?: EasingSpec;
+  frameId?: string;
+  explode?: number;
+}
+
 export interface Keyframe {
   t: number;
-  ease?: EasingName;
+  ease?: EasingSpec;
   dx?: number;
   dy?: number;
+  y?: number;
+  z?: number;
   tilt?: number;
   scaleX?: number;
   scaleY?: number;
   stretchZ?: number;
   yaw?: number;
+  opacity?: number;
+  frameId?: string;
+  explode?: number;
 }
 
 export type ClipEffectSpec =
@@ -81,13 +171,29 @@ export type ClipEffectSpec =
   | { type: 'zzz_float' }
   | { type: 'badge'; kind: 'dots' | 'alert' | 'check' | 'error' };
 
-export type ClipPlayMode = 'loop' | 'once' | 'pingpong';
+export interface CustomEffectSpec {
+  type: string;
+  fromT?: number;
+  toT?: number;
+  params?: Record<string, unknown>;
+}
+
+export type AnyEffectSpec = ClipEffectSpec | CustomEffectSpec;
+
+export interface ClipEventSpec {
+  t: number;
+  name: string;
+  payload?: unknown;
+}
+
+export type ClipPlayMode = 'loop' | 'once' | 'pingpong' | 'hold';
 
 export interface MotionClip {
   id: string;
   name: string;
   mode: ClipPlayMode;
   durationMs: number;
+  timeUnit?: 'normalized' | 'ms';
   blendInMs: number;
   blendOutMs: number;
   expression?: ExpressionKind;
@@ -95,8 +201,59 @@ export interface MotionClip {
   semanticColor?: SemanticTone;
   spinYawTurns?: number;
   keyframes: Keyframe[];
-  effects?: ClipEffectSpec[];
+  partTracks?: Record<string, PartKeyframe[]>;
+  effects?: AnyEffectSpec[];
+  events?: ClipEventSpec[];
   reduceMotionPose?: Partial<Pose>;
+  meta?: Record<string, unknown>;
+}
+
+export type OpenMotionClip = MotionClip;
+
+export interface RigPartSpec {
+  id: string;
+  parentId?: string;
+  model: VoxelModelSpec;
+  offset: { x: number; y: number; z: number };
+  zBias?: number;
+}
+
+export interface ActorRigSpec {
+  id: string;
+  name?: string;
+  rootModel?: VoxelModelSpec;
+  parts?: RigPartSpec[];
+  clips?: Record<string, MotionClip>;
+  stateMap?: Record<string, string>;
+  supportsExpression?: boolean;
+  meta?: Record<string, unknown>;
+}
+
+export interface ViewCamera {
+  yaw?: number;
+  pitchScale?: number;
+  sliceSpacing?: number;
+  zoom?: number;
+  roll?: number;
+}
+
+export interface RenderStyleOptions {
+  outline?: false | { color: string; width: number };
+  shadow?: false | { color: string; opacity?: number };
+  depthShading?: false | { min: number; max: number };
+  subSliceSteps?: number;
+  artTickHz?: number;
+}
+
+export type ValidationProfile = 'avatar-strict' | 'freeform';
+
+export interface EvaluatedPartFrame {
+  partId: string;
+  model: VoxelModelSpec;
+  frameId?: string;
+  worldTransform: Transform3D;
+  explode: number;
+  zBias: number;
 }
 
 export interface CharacterSpec {
@@ -125,13 +282,18 @@ export interface EvaluatedFrame {
   expression: ExpressionKind;
   prop: PropKind;
   semanticColor: SemanticTone;
-  effects: ClipEffectSpec[];
+  effects: AnyEffectSpec[];
   clipId: string;
   clipProgress: number;
   elapsedMs: number;
   needsContinuousFrame: boolean;
   isBlending: boolean;
   isCommandActive: boolean;
+  frameId?: string;
+  explode?: number;
+  opacity?: number;
+  parts?: EvaluatedPartFrame[];
+  triggeredEvents?: ClipEventSpec[];
 }
 
 export interface VoxletUri {

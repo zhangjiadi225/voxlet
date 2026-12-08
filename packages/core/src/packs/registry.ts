@@ -1,12 +1,21 @@
-import type { CharacterSpec, DualThemePalette, MotionClip, StylePack } from '../types.js';
+import type {
+  ActorRigSpec,
+  CharacterSpec,
+  DualThemePalette,
+  EasingFunction,
+  MotionClip,
+  StylePack,
+} from '../types.js';
 import { BUILTIN_PACKS } from './builtinPacks.js';
 import { BUILTIN_PALETTES } from './palettes.js';
 import { UNIVERSAL_CLIPS } from '../motion/universalClips.js';
+import { getRegisteredEasing, registerEasing as registerGlobalEasing } from '../motion/math.js';
 
 export class VoxletRegistry {
   private packs = new Map<string, StylePack>();
   private palettes = new Map<string, DualThemePalette>();
   private clips = new Map<string, MotionClip>();
+  private rigs = new Map<string, ActorRigSpec>();
 
   constructor() {
     Object.values(BUILTIN_PACKS).forEach((p) => this.packs.set(p.id, p));
@@ -24,6 +33,26 @@ export class VoxletRegistry {
 
   public registerClip(clip: MotionClip): void {
     this.clips.set(clip.id, clip);
+  }
+
+  public registerRig(rig: ActorRigSpec): void {
+    this.rigs.set(rig.id, rig);
+  }
+
+  public getRig(rigId: string): ActorRigSpec | undefined {
+    return this.rigs.get(rigId);
+  }
+
+  public listRigs(): ActorRigSpec[] {
+    return Array.from(this.rigs.values());
+  }
+
+  public registerEasing(name: string, fn: EasingFunction): void {
+    registerGlobalEasing(name, fn);
+  }
+
+  public getEasing(name: string): EasingFunction | undefined {
+    return getRegisteredEasing(name);
   }
 
   public getPack(packId: string): StylePack | undefined {

@@ -1,14 +1,33 @@
 import {
-  bakeAtlasRgba,
+  BUILTIN_PALETTES,
+  characterToActorRig,
+  compileVoxelSource,
+  resolveModelSource,
   resolveSpriteMetrics,
+  type ActorRigSpec,
+  type AnyEffectSpec,
   type CharacterSpec,
   type ClipEffectSpec,
   type EvaluatedFrame,
+  type EvaluatedPartFrame,
+  type FlexiblePalette,
   type PaletteSlots,
   type RenderMode,
+  type RenderStyleOptions,
   type SemanticTone,
+  type SpriteMetrics,
   type ThemeMode,
+  type ViewCamera,
+  type VoxelModelSpec,
+  type VoxelSource,
 } from '@voxlet/core';
+import {
+  defaultWebRegistry,
+  type EffectRenderEnv,
+  type RenderPhase,
+  type RenderPlugin,
+  type WebRenderRegistry,
+} from './extensions.js';
 
 export interface SemanticPalette {
   primary: string;
@@ -24,40 +43,74 @@ export interface SemanticPalette {
   outline: string;
 }
 
-export interface RenderOptions {
+export interface DrawVoxletOptions {
+  originX: number;
+  originY: number;
   size: number;
-  character: CharacterSpec;
-  palette: PaletteSlots;
-  theme: ThemeMode;
-  renderMode: RenderMode;
   frame: EvaluatedFrame;
+  character?: CharacterSpec;
+  rig?: ActorRigSpec;
+  palette?: PaletteSlots | FlexiblePalette;
+  theme?: ThemeMode;
+  renderMode?: RenderMode;
+  camera?: ViewCamera;
+  renderStyle?: RenderStyleOptions;
   explode?: number;
   layerMute?: Partial<Record<'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5', boolean>>;
   showGuides?: boolean;
   reduceMotion?: boolean;
   artTick?: number;
+  plugins?: RenderPlugin[];
+  effectRegistry?: WebRenderRegistry;
+  cacheKey?: string;
+}
+
+export interface RenderOptions {
+  size: number;
+  character?: CharacterSpec;
+  rig?: ActorRigSpec;
+  palette?: PaletteSlots | FlexiblePalette;
+  theme: ThemeMode;
+  renderMode: RenderMode;
+  frame: EvaluatedFrame;
+  camera?: ViewCamera;
+  renderStyle?: RenderStyleOptions;
+  explode?: number;
+  layerMute?: Partial<Record<'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5', boolean>>;
+  showGuides?: boolean;
+  reduceMotion?: boolean;
+  artTick?: number;
+  plugins?: RenderPlugin[];
+  effectRegistry?: WebRenderRegistry;
   cacheKey?: string;
 }
 
 interface BitmapCacheEntry {
+  width: number;
+  depth: number;
+  height: number;
   slices: HTMLCanvasElement[];
-  flat: HTMLCanvasElement;
+  flat?: HTMLCanvasElement;
 }
 
-const BITMAP_CACHE_MAX = 32;
+const BITMAP_CACHE_MAX = 64;
 const bitmapCache = new Map<string, BitmapCacheEntry>();
 
 let sharedStackBuf: HTMLCanvasElement | null = null;
 let sharedOutlineBuf: HTMLCanvasElement | null = null;
 
-function getScratchBuffers(w: number, h: number): [HTMLCanvasElement, HTMLCanvasElement] {
+function getScratchBuffers(minW: number, minH: number): [HTMLCanvasElement, HTMLCanvasElement] {
+  const w = Math.max(1, Math.ceil(minW));
+  const h = Math.max(1, Math.ceil(minH));
   if (!sharedStackBuf) sharedStackBuf = document.createElement('canvas');
   if (!sharedOutlineBuf) sharedOutlineBuf = document.createElement('canvas');
-  if (sharedStackBuf.width !== w || sharedStackBuf.height !== h) {
-    sharedStackBuf.width = w;
-    sharedStackBuf.height = h;
-    sharedOutlineBuf.width = w;
-    sharedOutlineBuf.height = h;
+  if (sharedStackBuf.width < w || sharedStackBuf.height < h) {
+    const nextW = Math.max(sharedStackBuf.width, w);
+    const nextH = Math.max(sharedStackBuf.height, h);
+    sharedStackBuf.width = nextW;
+    sharedStackBuf.height = nextH;
+    sharedOutlineBuf.width = nextW;
+    sharedOutlineBuf.height = nextH;
   }
   return [sharedStackBuf, sharedOutlineBuf];
 }
@@ -79,26 +132,68 @@ export function getSemanticPalette(theme: ThemeMode): SemanticPalette {
   };
 }
 
-function rgbaToCanvas(bytes: Uint8Array, byteOffset: number): HTMLCanvasElement {
+function rgbaToCanvas(bytes: Uint8Array, width: number, height: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = 16;
-  c.height = 16;
+  c.width = width;
+  c.height = height;
   const ctx = c.getContext('2d');
   if (ctx) {
-    const img = ctx.createImageData(16, 16);
-    img.data.set(bytes.subarray(byteOffset, byteOffset + 1024));
+    const img = ctx.createImageData(width, height);
+    const expected = width * height * 4;
+    if (bytes.byteLength >= expected) {
+      img.data.set(bytes.subarray(0, expected));
+    } else {
+      img.data.set(bytes);
+    }
     ctx.putImageData(img, 0, 0);
   }
   return c;
 }
 
-function getSliceBitmaps(
-  character: CharacterSpec,
-  palette: PaletteSlots,
-  cacheKey?: string
-): BitmapCacheEntry {
-  const viewKey = `${character.views.front.join('')}|${character.views.side.join('')}|${character.views.top.join('')}|${character.views.back.join('')}`;
-  const fullKey = `${cacheKey ?? character.id}:${palette.o}${palette.b}${palette.s}${palette.h}${palette.a}${palette.e}:${viewKey}`;
+function computeSourceFingerprint(source: VoxelSource): string {
+  if (source.kind === 'ortho-views') {
+    return `ortho:${source.views.front.join('')}|${source.views.side.join('')}|${source.views.top.join('')}|${source.views.back.join('')}`;
+  }
+  if (source.kind === 'indexed-slices') {
+    const d = source.dimensions;
+    const pKey = Object.entries(source.palette)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(',');
+    return `idx:${d.width}x${d.depth}x${d.height}:${pKey}:${source.slices.map((s) => s.join('')).join('|')}`;
+  }
+  const d = source.dimensions;
+  // Lightweight hash of rgba bytes for cache key
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(source.rgba.byteLength / 256));
+  for (let i = 0; i < source.rgba.byteLength; i += step) {
+    hash ^= source.rgba[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return `rgba:${d.width}x${d.depth}x${d.height}:${source.rgba.byteLength}:${hash >>> 0}`;
+}
+
+function getModelBitmaps(
+  model: VoxelModelSpec,
+  frameId: string | undefined,
+  palette: FlexiblePalette | undefined,
+  depthShading: false | { min: number; max: number } | undefined,
+  cacheKeyPrefix?: string
+): BitmapCacheEntry | null {
+  const source = resolveModelSource(model, frameId);
+  if (!source) return null;
+
+  const palKey = palette
+    ? Object.entries(palette)
+        .map(([k, v]) => `${k}:${v}`)
+        .join(',')
+    : '';
+  const shadeKey =
+    depthShading === false
+      ? 'noshade'
+      : depthShading
+        ? `${depthShading.min}-${depthShading.max}`
+        : 'defshade';
+  const fullKey = `${cacheKeyPrefix ?? model.id}:${frameId ?? model.defaultFrameId ?? 'default'}:${palKey}:${shadeKey}:${computeSourceFingerprint(source)}`;
 
   if (bitmapCache.has(fullKey)) {
     const hit = bitmapCache.get(fullKey)!;
@@ -107,14 +202,20 @@ function getSliceBitmaps(
     return hit;
   }
 
-  const baked = bakeAtlasRgba(character.views, palette);
-  const slices: HTMLCanvasElement[] = [];
-  for (let z = 0; z < 16; z++) {
-    slices.push(rgbaToCanvas(baked.atlasRgba, z * 1024));
-  }
+  const baked = compileVoxelSource(source, {
+    palette,
+    depthShading,
+    cacheKey: fullKey,
+  });
+
+  const slices = baked.slicesRgba.map((bytes) => rgbaToCanvas(bytes, baked.width, baked.depth));
+  const flat = baked.flatRgba ? rgbaToCanvas(baked.flatRgba, baked.width, baked.height) : undefined;
   const entry: BitmapCacheEntry = {
+    width: baked.width,
+    depth: baked.depth,
+    height: baked.height,
     slices,
-    flat: rgbaToCanvas(baked.flatRgba, 0),
+    flat,
   };
 
   if (bitmapCache.size >= BITMAP_CACHE_MAX) {
@@ -145,18 +246,23 @@ function resolveToneColor(tone: SemanticTone | undefined, sem: SemanticPalette):
 
 function drawViewportGuides(
   ctx: CanvasRenderingContext2D,
-  metrics: ReturnType<typeof resolveSpriteMetrics>
+  originX: number,
+  originY: number,
+  effectiveSize: number
 ): void {
+  const metrics = resolveSpriteMetrics(effectiveSize);
+  const offsetX = originX - metrics.baseCx;
+  const offsetY = originY - metrics.groundY;
   const { bleed, size, groundY, baseCx, unit } = metrics;
+
   ctx.save();
-  // Isometric floor diamond grid
+  ctx.translate(offsetX, offsetY);
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.rect(bleed, bleed, size, size);
   ctx.stroke();
 
-  // Isometric ground plane lines
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.26)';
   ctx.beginPath();
   ctx.moveTo(baseCx - size * 0.45, groundY);
@@ -165,7 +271,6 @@ function drawViewportGuides(
   ctx.lineTo(baseCx, groundY + size * 0.08);
   ctx.stroke();
 
-  // Eye anchor zone y=6..8
   const eyeTop = groundY - unit * 11;
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
   ctx.setLineDash([3, 3]);
@@ -232,18 +337,47 @@ function drawOrbitEffect(
   }
 }
 
+function isBuiltinEffect(eff: AnyEffectSpec): eff is ClipEffectSpec {
+  return (
+    eff.type === 'orbits' ||
+    eff.type === 'radar_arcs' ||
+    eff.type === 'progress_arc' ||
+    eff.type === 'pulse_ring' ||
+    eff.type === 'shockwave' ||
+    eff.type === 'code_sparks' ||
+    eff.type === 'confetti' ||
+    eff.type === 'laser_beam' ||
+    eff.type === 'glitch_bars' ||
+    eff.type === 'zzz_float' ||
+    eff.type === 'badge'
+  );
+}
+
 function drawBackEffects(
   ctx: CanvasRenderingContext2D,
   frame: EvaluatedFrame,
-  metrics: ReturnType<typeof resolveSpriteMetrics>,
+  localMetrics: SpriteMetrics,
+  offsetX: number,
+  offsetY: number,
   sem: SemanticPalette,
-  allowMotion: boolean
+  allowMotion: boolean,
+  env: EffectRenderEnv,
+  registry: WebRenderRegistry
 ): void {
-  const { baseCx, midY, size } = metrics;
+  const baseCx = localMetrics.baseCx + offsetX;
+  const midY = localMetrics.midY + offsetY;
+  const { size } = localMetrics;
   const elapsedSec = frame.elapsedMs / 1000;
   const lw = Math.max(1.5, size * 0.075);
 
   frame.effects.forEach((eff) => {
+    const custom = registry.getEffect(eff.type, 'back');
+    if (custom) {
+      custom.draw(ctx, eff, env);
+      return;
+    }
+    if (!isBuiltinEffect(eff)) return;
+
     if (eff.type === 'radar_arcs') {
       const waves = eff.waves ?? 2;
       const speed = eff.speed ?? 1.15;
@@ -251,7 +385,7 @@ function drawBackEffects(
       ctx.strokeStyle = resolveToneColor(eff.color ?? 'info', sem);
       ctx.lineWidth = lw;
       for (let i = 0; i < waves; i++) {
-        const p = allowMotion ? ((elapsedSec * speed + i / waves) % 1) : 0.42;
+        const p = allowMotion ? (elapsedSec * speed + i / waves) % 1 : 0.42;
         const r = size * (0.36 + p * 0.38);
         ctx.globalAlpha = allowMotion ? Math.max(0, (1 - p) * 0.85) : 0.65;
         ctx.beginPath();
@@ -265,7 +399,7 @@ function drawBackEffects(
     } else if (eff.type === 'progress_arc') {
       const r = size * 0.56;
       const startAngle = allowMotion ? elapsedSec * (eff.speed ?? 4.4) : -Math.PI * 0.5;
-      const sweep = allowMotion ? (eff.arcRadians ?? Math.PI * 1.15) : Math.PI * 1.35;
+      const sweep = allowMotion ? eff.arcRadians ?? Math.PI * 1.15 : Math.PI * 1.35;
       const col = resolveToneColor(eff.color ?? 'success', sem);
       ctx.save();
       ctx.strokeStyle = col;
@@ -282,7 +416,7 @@ function drawBackEffects(
       ctx.stroke();
       ctx.restore();
     } else if (eff.type === 'pulse_ring') {
-      const p = allowMotion ? ((elapsedSec * (eff.speed ?? 1)) % 1) : 0.45;
+      const p = allowMotion ? (elapsedSec * (eff.speed ?? 1)) % 1 : 0.45;
       ctx.save();
       ctx.strokeStyle = resolveToneColor(eff.color ?? 'warning', sem);
       ctx.lineWidth = lw;
@@ -328,23 +462,63 @@ function drawProp(
   if (propType === 'search') {
     const ox = Math.sin(frame * 1.5) * unit * 1.4;
     ctx.fillStyle = sem.outline;
-    ctx.fillRect(Math.round(hx + ox - unit * 2), Math.round(hy - unit * 3), Math.ceil(unit * 4.5), Math.ceil(unit * 4.5));
+    ctx.fillRect(
+      Math.round(hx + ox - unit * 2),
+      Math.round(hy - unit * 3),
+      Math.ceil(unit * 4.5),
+      Math.ceil(unit * 4.5)
+    );
     ctx.fillStyle = sem.info;
-    ctx.fillRect(Math.round(hx + ox - unit * 1.2), Math.round(hy - unit * 2.2), Math.ceil(unit * 2.8), Math.ceil(unit * 2.8));
+    ctx.fillRect(
+      Math.round(hx + ox - unit * 1.2),
+      Math.round(hy - unit * 2.2),
+      Math.ceil(unit * 2.8),
+      Math.ceil(unit * 2.8)
+    );
     ctx.fillStyle = sem.white;
-    ctx.fillRect(Math.round(hx + ox - unit * 0.8), Math.round(hy - unit * 1.8), Math.ceil(unit * 1.1), Math.ceil(unit * 1.1));
+    ctx.fillRect(
+      Math.round(hx + ox - unit * 0.8),
+      Math.round(hy - unit * 1.8),
+      Math.ceil(unit * 1.1),
+      Math.ceil(unit * 1.1)
+    );
     ctx.fillStyle = sem.outline;
-    ctx.fillRect(Math.round(hx + ox + unit * 1.8), Math.round(hy + unit * 0.8), Math.ceil(unit * 1.6), Math.ceil(unit * 2.2));
+    ctx.fillRect(
+      Math.round(hx + ox + unit * 1.8),
+      Math.round(hy + unit * 0.8),
+      Math.ceil(unit * 1.6),
+      Math.ceil(unit * 2.2)
+    );
   } else {
     ctx.fillStyle = sem.outline;
-    ctx.fillRect(Math.round(hx - unit * 2.8), Math.round(hy - unit * 3), Math.ceil(unit * 5.6), Math.ceil(unit * 4.4));
+    ctx.fillRect(
+      Math.round(hx - unit * 2.8),
+      Math.round(hy - unit * 3),
+      Math.ceil(unit * 5.6),
+      Math.ceil(unit * 4.4)
+    );
     ctx.fillStyle = '#09090b';
-    ctx.fillRect(Math.round(hx - unit * 2.1), Math.round(hy - unit * 2.3), Math.ceil(unit * 4.2), Math.ceil(unit * 3));
+    ctx.fillRect(
+      Math.round(hx - unit * 2.1),
+      Math.round(hy - unit * 2.3),
+      Math.ceil(unit * 4.2),
+      Math.ceil(unit * 3)
+    );
     ctx.fillStyle = sem.success;
     const w1 = (frame % 2 === 0 ? 2.6 : 1.5) * unit;
-    ctx.fillRect(Math.round(hx - unit * 1.6), Math.round(hy - unit * 1.7), Math.ceil(w1), Math.ceil(unit * 0.7));
+    ctx.fillRect(
+      Math.round(hx - unit * 1.6),
+      Math.round(hy - unit * 1.7),
+      Math.ceil(w1),
+      Math.ceil(unit * 0.7)
+    );
     if (frame !== 3) {
-      ctx.fillRect(Math.round(hx - unit * 1.6), Math.round(hy - unit * 0.5), Math.ceil(unit * 1.8), Math.ceil(unit * 0.7));
+      ctx.fillRect(
+        Math.round(hx - unit * 1.6),
+        Math.round(hy - unit * 0.5),
+        Math.ceil(unit * 1.8),
+        Math.ceil(unit * 0.7)
+      );
     }
   }
 }
@@ -352,19 +526,24 @@ function drawProp(
 function drawBadge(
   ctx: CanvasRenderingContext2D,
   kind: 'dots' | 'alert' | 'check' | 'error',
-  metrics: ReturnType<typeof resolveSpriteMetrics>,
+  metrics: SpriteMetrics,
+  offsetX: number,
+  offsetY: number,
   sem: SemanticPalette,
   allowMotion: boolean,
   elapsedMs: number,
   artTick: number
 ): void {
-  const { bleed, size, badgeRadius, badgeCenterX, badgeCenterY } = metrics;
+  const { bleed, size, badgeRadius } = metrics;
+  const badgeCenterX = metrics.badgeCenterX + offsetX;
+  const badgeCenterY = metrics.badgeCenterY + offsetY;
+
   if (kind === 'dots') {
     const u = Math.max(1, size / 24);
     const w = Math.max(12, Math.round(u * 10.5));
     const h = Math.max(6, Math.round(u * 5.2));
-    const x = Math.round(bleed + size * 0.74);
-    const y = Math.round(bleed - size * 0.14);
+    const x = Math.round(bleed + offsetX + size * 0.74);
+    const y = Math.round(bleed + offsetY - size * 0.14);
     ctx.save();
     ctx.fillStyle = sem.surface;
     ctx.beginPath();
@@ -438,23 +617,38 @@ function drawBadge(
 function drawForegroundFx(
   ctx: CanvasRenderingContext2D,
   frame: EvaluatedFrame,
-  metrics: ReturnType<typeof resolveSpriteMetrics>,
+  metrics: SpriteMetrics,
+  offsetX: number,
+  offsetY: number,
   sem: SemanticPalette,
   allowMotion: boolean,
   artTick: number,
   showL0: boolean,
   showL4: boolean,
-  showL5: boolean
+  showL5: boolean,
+  env: EffectRenderEnv,
+  registry: WebRenderRegistry
 ): void {
-  const { bleed, size, baseCx, midY, unit, lod } = metrics;
+  const { bleed, size, unit, lod } = metrics;
+  const baseCx = metrics.baseCx + offsetX;
+  const midY = metrics.midY + offsetY;
+  const absBleedX = bleed + offsetX;
+  const absBleedY = bleed + offsetY;
   const elapsedSec = frame.elapsedMs / 1000;
 
   frame.effects.forEach((eff) => {
+    const custom = registry.getEffect(eff.type, 'front');
+    if (custom) {
+      if (showL5) custom.draw(ctx, eff, env);
+      return;
+    }
+    if (!isBuiltinEffect(eff)) return;
+
     if (eff.type === 'orbits' && showL0 && lod !== 'micro') {
       drawOrbitEffect(ctx, true, eff, baseCx, midY, size, sem, allowMotion, elapsedSec);
     } else if (eff.type === 'badge' && showL4) {
       if (eff.kind !== 'dots' || lod !== 'micro') {
-        drawBadge(ctx, eff.kind, metrics, sem, allowMotion, frame.elapsedMs, artTick);
+        drawBadge(ctx, eff.kind, metrics, offsetX, offsetY, sem, allowMotion, frame.elapsedMs, artTick);
       }
     } else if (eff.type === 'code_sparks' && showL5 && allowMotion) {
       const count = eff.count ?? 4;
@@ -467,7 +661,7 @@ function drawForegroundFx(
             Math.sin(i * 4.1 + life * 6) * 0.08) *
           size;
         const sx = baseCx + spread * (0.5 + life * 0.7);
-        const sy = bleed + size * 0.14 - size * (0.04 + life * 0.42);
+        const sy = absBleedY + size * 0.14 - size * (0.04 + life * 0.42);
         ctx.save();
         ctx.globalAlpha = Math.max(0, (1 - life) * 0.95);
         ctx.fillStyle = i % 2 === 0 ? col : '#a7f3d0';
@@ -485,7 +679,10 @@ function drawForegroundFx(
           const speed = size * (0.45 + (i % 3) * 0.18);
           const px = baseCx + Math.cos(ang) * speed * age;
           const py =
-            bleed + size * 0.36 + (Math.sin(ang) * speed * 0.8 - size * 0.35) * age + size * 0.36 * age * age;
+            absBleedY +
+            size * 0.36 +
+            (Math.sin(ang) * speed * 0.8 - size * 0.35) * age +
+            size * 0.36 * age * age;
           ctx.save();
           ctx.globalAlpha = Math.max(0, 1 - age);
           ctx.fillStyle = colors[i % colors.length];
@@ -499,7 +696,7 @@ function drawForegroundFx(
       const active = !allowMotion || (frame.clipProgress >= fromT && frame.clipProgress <= toT);
       if (active) {
         const beamLen = size * 0.75;
-        const eyeY = bleed + size * 0.45 + frame.pose.dy * metrics.scaleUnit;
+        const eyeY = absBleedY + size * 0.45 + frame.pose.dy * metrics.scaleUnit;
         const leftX = baseCx - unit * 2.2;
         const rightX = baseCx + unit * 2.2;
         ctx.save();
@@ -529,10 +726,15 @@ function drawForegroundFx(
       ctx.save();
       for (let i = 0; i < 3; i++) {
         const offset = Math.sin(tick * 7.3 + i * 3.1) * size * 0.25;
-        const y = bleed + size * (0.22 + ((tick * 17 + i * 29) % 60) / 100);
+        const y = absBleedY + size * (0.22 + ((tick * 17 + i * 29) % 60) / 100);
         ctx.fillStyle = i === 0 ? '#22d3ee' : i === 1 ? '#f43f5e' : '#a855f7';
         ctx.globalAlpha = 0.72;
-        ctx.fillRect(Math.round(baseCx - size * 0.4 + offset), Math.round(y), Math.round(size * 0.8), Math.max(2, Math.round(unit)));
+        ctx.fillRect(
+          Math.round(baseCx - size * 0.4 + offset),
+          Math.round(y),
+          Math.round(size * 0.8),
+          Math.max(2, Math.round(unit))
+        );
       }
       ctx.restore();
     } else if (eff.type === 'zzz_float' && showL5) {
@@ -541,30 +743,586 @@ function drawForegroundFx(
       ctx.fillStyle = sem.accent;
       ctx.font = `700 ${Math.max(8, Math.round(size * 0.22))}px ui-monospace, monospace`;
       ctx.globalAlpha = allowMotion ? Math.sin(p * Math.PI) : 0.85;
-      ctx.fillText('Z', Math.round(bleed + size * (0.82 + p * 0.14)), Math.round(bleed + size * (0.22 - p * 0.28)));
+      ctx.fillText(
+        'Z',
+        Math.round(absBleedX + size * (0.82 + p * 0.14)),
+        Math.round(absBleedY + size * (0.22 - p * 0.28))
+      );
       ctx.restore();
     }
   });
 }
 
-export function renderVoxletToCanvas(canvas: HTMLCanvasElement, opts: RenderOptions): void {
+function drawBitmapStack(
+  sctx: CanvasRenderingContext2D,
+  bitmaps: BitmapCacheEntry,
+  centerX: number,
+  centerY: number,
+  effectiveSize: number,
+  refDim: number,
+  yaw: number,
+  stretchZ: number,
+  explode: number,
+  opacity: number,
+  isStack: boolean,
+  lod: SpriteMetrics['lod'],
+  camera: Required<ViewCamera>,
+  renderStyle: RenderStyleOptions
+): number {
+  const maxDim = Math.max(1, refDim);
+  const voxelUnit = (effectiveSize * 0.84) / maxDim;
+  const spriteW = bitmaps.width * voxelUnit * (15.8 / 16);
+  const spriteD = bitmaps.depth * voxelUnit * (15.8 / 16);
+  let topSurfaceY = centerY - bitmaps.height * voxelUnit * 0.45;
+
+  sctx.save();
+  if (opacity < 1) sctx.globalAlpha *= opacity;
+
+  if (!isStack && bitmaps.flat) {
+    const flatW = bitmaps.width * voxelUnit * (15.6 / 16);
+    const flatH = bitmaps.height * voxelUnit * (15.6 / 16);
+    sctx.translate(centerX, centerY);
+    sctx.drawImage(bitmaps.flat, -flatW * 0.5, -flatH * 0.5, flatW, flatH);
+    topSurfaceY = centerY - flatH * 0.45;
+    sctx.restore();
+    return topSurfaceY;
+  }
+
+  const h = bitmaps.height;
+  const step = lod === 'standard' && h >= 16 ? 2 : 1;
+  const defaultSub = explode > 0.04 ? 1 : 2;
+  const subSteps = Math.max(1, Math.min(4, renderStyle.subSliceSteps ?? defaultSub));
+  const baseSlicePitch = (effectiveSize / 29) * (16 / maxDim);
+  const sliceStepPx =
+    baseSlicePitch * stretchZ * (1 + explode * 2.1) * camera.sliceSpacing;
+  const startY = centerY + ((h - 1) * 0.5) * sliceStepPx * 0.44;
+
+  for (let z = 0; z < h; z += step) {
+    const sliceBmp = bitmaps.slices[z];
+    if (!sliceBmp) continue;
+    for (let sub = 0; sub < subSteps; sub++) {
+      const fracZ = z + (sub / subSteps) * step;
+      const sliceY = startY - fracZ * sliceStepPx;
+      sctx.save();
+      sctx.translate(centerX, sliceY);
+      sctx.scale(1, camera.pitchScale);
+      sctx.rotate(yaw);
+      sctx.drawImage(sliceBmp, -spriteW * 0.5, -spriteD * 0.5, spriteW, spriteD);
+      sctx.restore();
+      topSurfaceY = sliceY - spriteD * 0.32;
+    }
+  }
+
+  sctx.restore();
+  return topSurfaceY;
+}
+
+function runPlugins(
+  plugins: RenderPlugin[],
+  phase: RenderPhase,
+  context: Parameters<RenderPlugin['render']>[0]
+): void {
+  for (const plugin of plugins) {
+    if (plugin.phase === phase) {
+      plugin.render(context);
+    }
+  }
+}
+
+export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOptions): void {
   const {
+    originX,
+    originY,
     size,
     character,
-    palette,
-    theme,
-    renderMode,
+    rig: rigProp,
+    palette: paletteProp,
+    theme = 'dark',
+    renderMode = 'stack',
     frame,
-    explode = 0,
+    explode: explodeProp = 0,
     layerMute = {},
     showGuides = false,
     reduceMotion = false,
     artTick = 0,
+    plugins: extraPlugins = [],
+    effectRegistry = defaultWebRegistry,
     cacheKey,
   } = opts;
 
+  const camera: Required<ViewCamera> = {
+    yaw: opts.camera?.yaw ?? 0,
+    pitchScale: opts.camera?.pitchScale ?? 0.68,
+    sliceSpacing: opts.camera?.sliceSpacing ?? 1,
+    zoom: opts.camera?.zoom ?? 1,
+    roll: opts.camera?.roll ?? 0,
+  };
+  const renderStyle: RenderStyleOptions = opts.renderStyle ?? {};
+  const effectiveSize = Math.max(16, size * camera.zoom);
+  const metrics = resolveSpriteMetrics(effectiveSize);
+  const { bleed, canvasSize, scaleUnit, unit, baseCx, baseCy, groundY, lod } = metrics;
+  const offsetX = originX - baseCx;
+  const offsetY = originY - groundY;
+
+  const sem = getSemanticPalette(theme);
+  const allowMotion = !reduceMotion;
+  const showLayer = (layer: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5'): boolean => {
+    if (layerMute[layer]) return false;
+    if (lod === 'micro' && (layer === 'L0' || layer === 'L2' || layer === 'L3' || layer === 'L5')) {
+      return false;
+    }
+    return true;
+  };
+
+  const resolvedPalette: FlexiblePalette | undefined = paletteProp
+    ? { ...paletteProp }
+    : character
+      ? { ...BUILTIN_PALETTES[character.defaultPalette ?? 'ink']?.[theme] }
+      : undefined;
+
+  const effectiveRig: ActorRigSpec =
+    rigProp ??
+    (character
+      ? characterToActorRig(character, resolvedPalette)
+      : { id: 'empty-rig' });
+
+  const combinedPlugins = [...effectRegistry.listPlugins(), ...extraPlugins];
+  const pluginCtx = {
+    ctx,
+    originX,
+    originY,
+    size: effectiveSize,
+    frame,
+    camera,
+    metrics,
+    sem,
+  };
+  const effectEnv: EffectRenderEnv = {
+    metrics,
+    sem,
+    allowMotion,
+    artTick,
+    originX,
+    originY,
+    camera,
+    frame,
+  };
+
+  if (showGuides) {
+    drawViewportGuides(ctx, originX, originY, effectiveSize);
+  }
+
+  const curCx = originX + frame.pose.dx * scaleUnit;
+  const curGroundY = originY + frame.pose.dy * scaleUnit;
+
+  // L0: Floor shadow, semantic aura & back rings/orbits
+  if (showLayer('L0') && renderStyle.shadow !== false) {
+    const toneColor =
+      frame.clipId === 'idle' ? null : resolveToneColor(frame.semanticColor, sem);
+    if (toneColor && character) {
+      ctx.save();
+      ctx.globalAlpha = allowMotion ? 0.24 + Math.sin(frame.elapsedMs / 240) * 0.1 : 0.28;
+      ctx.fillStyle = toneColor;
+      ctx.beginPath();
+      ctx.ellipse(curCx, originY + 1, effectiveSize * 0.34, effectiveSize * 0.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const shadowColor =
+      typeof renderStyle.shadow === 'object' ? renderStyle.shadow.color : sem.shadow;
+    const shadowAlphaMul =
+      typeof renderStyle.shadow === 'object' && renderStyle.shadow.opacity !== undefined
+        ? renderStyle.shadow.opacity
+        : 1;
+
+    ctx.save();
+    ctx.globalAlpha = frame.shadowOpacity * shadowAlphaMul;
+    ctx.fillStyle = shadowColor;
+    ctx.beginPath();
+    ctx.ellipse(
+      curCx,
+      originY + 1,
+      effectiveSize * 0.28 * frame.shadowScale,
+      effectiveSize * 0.075 * frame.shadowScale,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+
+    if (lod !== 'micro') {
+      drawBackEffects(ctx, frame, metrics, offsetX, offsetY, sem, allowMotion, effectEnv, effectRegistry);
+    }
+  } else if (showLayer('L0') && lod !== 'micro') {
+    drawBackEffects(ctx, frame, metrics, offsetX, offsetY, sem, allowMotion, effectEnv, effectRegistry);
+  }
+
+  runPlugins(combinedPlugins, 'before-body', pluginCtx);
+
+  const rootOpacity = frame.opacity ?? 1;
+  const rootExplode = Math.max(explodeProp, frame.explode ?? 0);
+
+  // Ground-pivoted transform unifying L1 (voxel body/parts) + L2 (expressions) + L3 (props)
+  ctx.save();
+  if (rootOpacity < 1) ctx.globalAlpha *= rootOpacity;
+  ctx.translate(curCx, curGroundY);
+  ctx.rotate(frame.pose.tilt + camera.roll);
+  ctx.scale(frame.pose.scaleX, frame.pose.scaleY);
+  ctx.translate(-baseCx, -groundY);
+
+  let topSurfaceY = baseCy - unit * 7.5;
+
+  if (showLayer('L1')) {
+    const isStack = renderMode === 'stack' && lod !== 'micro';
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 3);
+    const hasParts = Boolean(frame.parts && frame.parts.length > 0);
+    // Use generous scratch margin when exploded or multi-part so parts don't clip
+    const extraPad = rootExplode > 0.05 || hasParts ? Math.round(effectiveSize * 0.45) : 0;
+    const bufCanvasSize = canvasSize + extraPad * 2;
+    const targetW = Math.round(bufCanvasSize * dpr);
+    const targetH = Math.round(bufCanvasSize * dpr);
+
+    const [stackBuf, outlineBuf] = getScratchBuffers(targetW, targetH);
+    const sctx = stackBuf.getContext('2d')!;
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sctx.clearRect(0, 0, bufCanvasSize, bufCanvasSize);
+    sctx.imageSmoothingEnabled = false;
+
+    const bufCx = baseCx + extraPad;
+    const bufCy = baseCy + extraPad;
+
+    if (hasParts && frame.parts) {
+      // Multi-part depth-sorted rendering
+      const partsWithBmp: Array<{
+        part: EvaluatedPartFrame;
+        bmp: BitmapCacheEntry;
+        viewX: number;
+        viewY: number;
+      }> = [];
+      let maxPartDim = 16;
+
+      for (const part of frame.parts) {
+        const bmp = getModelBitmaps(
+          part.model,
+          part.frameId,
+          resolvedPalette,
+          renderStyle.depthShading,
+          cacheKey ? `${cacheKey}:${part.partId}` : part.model.id
+        );
+        if (!bmp) continue;
+        maxPartDim = Math.max(maxPartDim, bmp.width, bmp.depth, bmp.height);
+        const cosC = Math.cos(camera.yaw);
+        const sinC = Math.sin(camera.yaw);
+        const relX = part.worldTransform.x - frame.pose.dx;
+        const relY = part.worldTransform.y;
+        const viewX = relX * cosC - relY * sinC;
+        const viewY = relX * sinC + relY * cosC;
+        partsWithBmp.push({ part, bmp, viewX, viewY });
+      }
+
+      partsWithBmp.sort((a, b) => {
+        if (Math.abs(a.viewY - b.viewY) > 1e-4) return a.viewY - b.viewY;
+        if (Math.abs(a.part.worldTransform.z - b.part.worldTransform.z) > 1e-4) {
+          return a.part.worldTransform.z - b.part.worldTransform.z;
+        }
+        return a.part.zBias - b.part.zBias;
+      });
+
+      const voxelUnit = (effectiveSize * 0.84) / maxPartDim;
+      const baseSlicePitch = (effectiveSize / 29) * (16 / maxPartDim);
+
+      for (const { part, bmp, viewX, viewY } of partsWithBmp) {
+        const px = bufCx + viewX * voxelUnit;
+        const py =
+          bufCy +
+          viewY * voxelUnit * camera.pitchScale -
+          (part.worldTransform.z + frame.pose.dy) * baseSlicePitch * camera.sliceSpacing;
+
+        sctx.save();
+        sctx.translate(px, py);
+        if (part.worldTransform.tilt !== frame.pose.tilt) {
+          sctx.rotate(part.worldTransform.tilt - frame.pose.tilt);
+        }
+        const relSx = part.worldTransform.scaleX / Math.max(1e-4, frame.pose.scaleX);
+        const relSy = part.worldTransform.scaleY / Math.max(1e-4, frame.pose.scaleY);
+        if (Math.abs(relSx - 1) > 1e-4 || Math.abs(relSy - 1) > 1e-4) {
+          sctx.scale(relSx, relSy);
+        }
+        const topY = drawBitmapStack(
+          sctx,
+          bmp,
+          0,
+          0,
+          effectiveSize,
+          maxPartDim,
+          part.worldTransform.yaw + camera.yaw,
+          part.worldTransform.stretchZ,
+          Math.max(explodeProp, part.explode),
+          part.worldTransform.opacity,
+          isStack,
+          lod,
+          camera,
+          renderStyle
+        );
+        topSurfaceY = Math.min(topSurfaceY, py + topY - extraPad);
+        sctx.restore();
+      }
+    } else if (effectiveRig.rootModel) {
+      const bitmaps = getModelBitmaps(
+        effectiveRig.rootModel,
+        frame.frameId,
+        resolvedPalette,
+        renderStyle.depthShading,
+        cacheKey ?? effectiveRig.id
+      );
+      if (bitmaps) {
+        const refDim = Math.max(bitmaps.width, bitmaps.depth, bitmaps.height);
+        const topY = drawBitmapStack(
+          sctx,
+          bitmaps,
+          bufCx,
+          bufCy,
+          effectiveSize,
+          refDim,
+          frame.pose.yaw + camera.yaw,
+          frame.pose.stretchZ,
+          rootExplode,
+          1,
+          isStack,
+          lod,
+          camera,
+          renderStyle
+        );
+        topSurfaceY = topY - extraPad;
+      }
+    }
+
+    if (renderStyle.outline === false) {
+      ctx.drawImage(
+        stackBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad,
+        -extraPad,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+    } else {
+      const outlineColor =
+        typeof renderStyle.outline === 'object' ? renderStyle.outline.color : sem.outline;
+      const off =
+        typeof renderStyle.outline === 'object'
+          ? renderStyle.outline.width
+          : effectiveSize >= 48
+            ? 1.5
+            : 1;
+
+      const octx = outlineBuf.getContext('2d')!;
+      octx.setTransform(1, 0, 0, 1, 0, 0);
+      octx.globalCompositeOperation = 'source-over';
+      octx.clearRect(0, 0, targetW, targetH);
+      octx.drawImage(stackBuf, 0, 0, targetW, targetH, 0, 0, targetW, targetH);
+      octx.globalCompositeOperation = 'source-in';
+      octx.fillStyle = outlineColor;
+      octx.fillRect(0, 0, targetW, targetH);
+
+      ctx.drawImage(
+        outlineBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad - off,
+        -extraPad,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+      ctx.drawImage(
+        outlineBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad + off,
+        -extraPad,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+      ctx.drawImage(
+        outlineBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad,
+        -extraPad - off,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+      ctx.drawImage(
+        outlineBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad,
+        -extraPad + off,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+      ctx.drawImage(
+        stackBuf,
+        0,
+        0,
+        targetW,
+        targetH,
+        -extraPad,
+        -extraPad,
+        bufCanvasSize,
+        bufCanvasSize
+      );
+    }
+  }
+
+  const supportsExp = character?.supportsExpression ?? effectiveRig.supportsExpression ?? false;
+  if (showLayer('L2') && supportsExp) {
+    const exp = frame.expression;
+    const isBlinking = allowMotion && frame.clipId === 'idle' && artTick % 26 === 25;
+    const facingFront = renderMode === 'flat' || Math.cos(frame.pose.yaw + camera.yaw) > 0.45;
+    if (facingFront && (exp !== 'neutral' || isBlinking)) {
+      const fy = topSurfaceY + unit * 4.2;
+      const fx = baseCx + Math.sin(frame.pose.yaw + camera.yaw) * unit * 2.2;
+      if (isBlinking || exp === 'sleepy') {
+        ctx.fillStyle = sem.ink;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.4),
+          Math.round(fy),
+          Math.ceil(unit * 1.6),
+          Math.ceil(unit * 0.7)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 0.8),
+          Math.round(fy),
+          Math.ceil(unit * 1.6),
+          Math.ceil(unit * 0.7)
+        );
+      } else if (exp === 'happy') {
+        ctx.fillStyle = sem.success;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.5),
+          Math.round(fy - unit * 0.5),
+          Math.ceil(unit * 1.5),
+          Math.ceil(unit)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 1.0),
+          Math.round(fy - unit * 0.5),
+          Math.ceil(unit * 1.5),
+          Math.ceil(unit)
+        );
+      } else if (exp === 'alert') {
+        ctx.fillStyle = sem.warning;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.3),
+          Math.round(fy - unit * 0.8),
+          Math.ceil(unit * 1.3),
+          Math.ceil(unit * 1.7)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 1.0),
+          Math.round(fy - unit * 0.8),
+          Math.ceil(unit * 1.3),
+          Math.ceil(unit * 1.7)
+        );
+      } else if (exp === 'dizzy') {
+        ctx.fillStyle = sem.error;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.4),
+          Math.round(fy - unit * 0.3),
+          Math.ceil(unit * 1.5),
+          Math.ceil(unit * 0.8)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 0.9),
+          Math.round(fy + unit * 0.3),
+          Math.ceil(unit * 1.5),
+          Math.ceil(unit * 0.8)
+        );
+      } else if (exp === 'laser') {
+        ctx.fillStyle = sem.error;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.5),
+          Math.round(fy - unit * 0.5),
+          Math.ceil(unit * 1.8),
+          Math.ceil(unit * 1.4)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 0.7),
+          Math.round(fy - unit * 0.5),
+          Math.ceil(unit * 1.8),
+          Math.ceil(unit * 1.4)
+        );
+      } else {
+        ctx.fillStyle = sem.info;
+        ctx.fillRect(
+          Math.round(fx - unit * 2.3),
+          Math.round(fy),
+          Math.ceil(unit * 1.6),
+          Math.ceil(unit * 0.8)
+        );
+        ctx.fillRect(
+          Math.round(fx + unit * 0.7),
+          Math.round(fy),
+          Math.ceil(unit * 1.6),
+          Math.ceil(unit * 0.8)
+        );
+      }
+    }
+  }
+
+  if (showLayer('L3') && frame.prop) {
+    drawProp(
+      ctx,
+      frame.prop,
+      baseCx + unit * 6.4,
+      baseCy + unit * 1.2,
+      unit * 0.95,
+      allowMotion ? artTick : 0,
+      sem
+    );
+  }
+
+  ctx.restore();
+
+  runPlugins(combinedPlugins, 'after-body', pluginCtx);
+
+  drawForegroundFx(
+    ctx,
+    frame,
+    metrics,
+    offsetX,
+    offsetY,
+    sem,
+    allowMotion,
+    artTick,
+    showLayer('L0'),
+    showLayer('L4'),
+    showLayer('L5'),
+    effectEnv,
+    effectRegistry
+  );
+
+  runPlugins(combinedPlugins, 'after-fx', pluginCtx);
+}
+
+export function renderVoxletToCanvas(canvas: HTMLCanvasElement, opts: RenderOptions): void {
+  const { size } = opts;
   const metrics = resolveSpriteMetrics(size);
-  const { bleed, canvasSize, scaleUnit, unit, baseCx, baseCy, groundY, slicePitchBase, lod } = metrics;
+  const { bleed, canvasSize, baseCx, groundY } = metrics;
   const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 3);
   const targetW = Math.round(canvasSize * dpr);
   const targetH = Math.round(canvasSize * dpr);
@@ -584,171 +1342,9 @@ export function renderVoxletToCanvas(canvas: HTMLCanvasElement, opts: RenderOpti
   ctx.clearRect(0, 0, canvasSize, canvasSize);
   ctx.imageSmoothingEnabled = false;
 
-  const sem = getSemanticPalette(theme);
-  const allowMotion = !reduceMotion;
-  const showLayer = (layer: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5'): boolean => {
-    if (layerMute[layer]) return false;
-    if (lod === 'micro' && (layer === 'L0' || layer === 'L2' || layer === 'L3' || layer === 'L5')) {
-      return false;
-    }
-    return true;
-  };
-
-  if (showGuides) {
-    drawViewportGuides(ctx, metrics);
-  }
-
-  const curCx = baseCx + frame.pose.dx * scaleUnit;
-  const bitmaps = getSliceBitmaps(character, palette, cacheKey);
-
-  // L0: Floor shadow, semantic aura & back rings/orbits
-  if (showLayer('L0')) {
-    const toneColor =
-      frame.clipId === 'idle' ? null : resolveToneColor(frame.semanticColor, sem);
-    if (toneColor) {
-      ctx.save();
-      ctx.globalAlpha = allowMotion ? 0.24 + Math.sin(frame.elapsedMs / 240) * 0.1 : 0.28;
-      ctx.fillStyle = toneColor;
-      ctx.beginPath();
-      ctx.ellipse(curCx, groundY + 1, size * 0.34, size * 0.1, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.globalAlpha = frame.shadowOpacity;
-    ctx.fillStyle = sem.shadow;
-    ctx.beginPath();
-    ctx.ellipse(
-      curCx,
-      groundY + 1,
-      size * 0.28 * frame.shadowScale,
-      size * 0.075 * frame.shadowScale,
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-    ctx.restore();
-
-    if (lod !== 'micro') {
-      drawBackEffects(ctx, frame, metrics, sem, allowMotion);
-    }
-  }
-
-  // Ground-pivoted transform unifying L1 (voxel body) + L2 (expressions) + L3 (props)
-  ctx.save();
-  ctx.translate(curCx, groundY + frame.pose.dy * scaleUnit);
-  ctx.rotate(frame.pose.tilt);
-  ctx.scale(frame.pose.scaleX, frame.pose.scaleY);
-  ctx.translate(-baseCx, -groundY);
-
-  let topSurfaceY = baseCy - unit * 7.5;
-
-  if (showLayer('L1')) {
-    const [stackBuf, outlineBuf] = getScratchBuffers(targetW, targetH);
-    const sctx = stackBuf.getContext('2d')!;
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.clearRect(0, 0, canvasSize, canvasSize);
-    sctx.imageSmoothingEnabled = false;
-
-    const isStack = renderMode === 'stack' && lod !== 'micro';
-    if (!isStack) {
-      const drawSize = unit * 15.6;
-      sctx.save();
-      sctx.translate(baseCx, baseCy);
-      sctx.drawImage(bitmaps.flat, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
-      sctx.restore();
-      topSurfaceY = baseCy - drawSize * 0.45;
-    } else {
-      const step = lod === 'standard' ? 2 : 1;
-      const subSteps = explode > 0.04 ? 1 : 2;
-      const spriteW = unit * 15.8;
-      const sliceStepPx = slicePitchBase * frame.pose.stretchZ * (1 + explode * 2.1);
-      const startY = baseCy + 7.5 * sliceStepPx * 0.44;
-      for (let z = 0; z < 16; z += step) {
-        const sliceBmp = bitmaps.slices[z];
-        for (let sub = 0; sub < subSteps; sub++) {
-          const fracZ = z + (sub / subSteps) * step;
-          const sliceY = startY - fracZ * sliceStepPx;
-          sctx.save();
-          sctx.translate(baseCx, sliceY);
-          sctx.scale(1, 0.68);
-          sctx.rotate(frame.pose.yaw);
-          sctx.drawImage(sliceBmp, -spriteW * 0.5, -spriteW * 0.5, spriteW, spriteW);
-          sctx.restore();
-          topSurfaceY = sliceY - spriteW * 0.32;
-        }
-      }
-    }
-
-    const octx = outlineBuf.getContext('2d')!;
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.clearRect(0, 0, targetW, targetH);
-    octx.globalCompositeOperation = 'source-over';
-    octx.drawImage(stackBuf, 0, 0);
-    octx.globalCompositeOperation = 'source-in';
-    octx.fillStyle = sem.outline;
-    octx.fillRect(0, 0, targetW, targetH);
-
-    const off = size >= 48 ? 1.5 : 1;
-    ctx.drawImage(outlineBuf, -off, 0, canvasSize, canvasSize);
-    ctx.drawImage(outlineBuf, off, 0, canvasSize, canvasSize);
-    ctx.drawImage(outlineBuf, 0, -off, canvasSize, canvasSize);
-    ctx.drawImage(outlineBuf, 0, off, canvasSize, canvasSize);
-    ctx.drawImage(stackBuf, 0, 0, canvasSize, canvasSize);
-  }
-
-  if (showLayer('L2') && character.supportsExpression) {
-    const exp = frame.expression;
-    const isBlinking = allowMotion && frame.clipId === 'idle' && artTick % 26 === 25;
-    const facingFront = renderMode === 'flat' || Math.cos(frame.pose.yaw) > 0.45;
-    if (facingFront && (exp !== 'neutral' || isBlinking)) {
-      const fy = topSurfaceY + unit * 4.2;
-      const fx = baseCx + Math.sin(frame.pose.yaw) * unit * 2.2;
-      if (isBlinking || exp === 'sleepy') {
-        ctx.fillStyle = sem.ink;
-        ctx.fillRect(Math.round(fx - unit * 2.4), Math.round(fy), Math.ceil(unit * 1.6), Math.ceil(unit * 0.7));
-        ctx.fillRect(Math.round(fx + unit * 0.8), Math.round(fy), Math.ceil(unit * 1.6), Math.ceil(unit * 0.7));
-      } else if (exp === 'happy') {
-        ctx.fillStyle = sem.success;
-        ctx.fillRect(Math.round(fx - unit * 2.5), Math.round(fy - unit * 0.5), Math.ceil(unit * 1.5), Math.ceil(unit));
-        ctx.fillRect(Math.round(fx + unit * 1.0), Math.round(fy - unit * 0.5), Math.ceil(unit * 1.5), Math.ceil(unit));
-      } else if (exp === 'alert') {
-        ctx.fillStyle = sem.warning;
-        ctx.fillRect(Math.round(fx - unit * 2.3), Math.round(fy - unit * 0.8), Math.ceil(unit * 1.3), Math.ceil(unit * 1.7));
-        ctx.fillRect(Math.round(fx + unit * 1.0), Math.round(fy - unit * 0.8), Math.ceil(unit * 1.3), Math.ceil(unit * 1.7));
-      } else if (exp === 'dizzy') {
-        ctx.fillStyle = sem.error;
-        ctx.fillRect(Math.round(fx - unit * 2.4), Math.round(fy - unit * 0.3), Math.ceil(unit * 1.5), Math.ceil(unit * 0.8));
-        ctx.fillRect(Math.round(fx + unit * 0.9), Math.round(fy + unit * 0.3), Math.ceil(unit * 1.5), Math.ceil(unit * 0.8));
-      } else if (exp === 'laser') {
-        ctx.fillStyle = sem.error;
-        ctx.fillRect(Math.round(fx - unit * 2.5), Math.round(fy - unit * 0.5), Math.ceil(unit * 1.8), Math.ceil(unit * 1.4));
-        ctx.fillRect(Math.round(fx + unit * 0.7), Math.round(fy - unit * 0.5), Math.ceil(unit * 1.8), Math.ceil(unit * 1.4));
-      } else {
-        ctx.fillStyle = sem.info;
-        ctx.fillRect(Math.round(fx - unit * 2.3), Math.round(fy), Math.ceil(unit * 1.6), Math.ceil(unit * 0.8));
-        ctx.fillRect(Math.round(fx + unit * 0.7), Math.round(fy), Math.ceil(unit * 1.6), Math.ceil(unit * 0.8));
-      }
-    }
-  }
-
-  if (showLayer('L3') && frame.prop) {
-    drawProp(ctx, frame.prop, baseCx + unit * 6.4, baseCy + unit * 1.2, unit * 0.95, allowMotion ? artTick : 0, sem);
-  }
-
-  ctx.restore();
-
-  drawForegroundFx(
-    ctx,
-    frame,
-    metrics,
-    sem,
-    allowMotion,
-    artTick,
-    showLayer('L0'),
-    showLayer('L4'),
-    showLayer('L5')
-  );
+  drawVoxlet(ctx, {
+    ...opts,
+    originX: baseCx,
+    originY: groundY,
+  });
 }

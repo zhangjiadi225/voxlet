@@ -3,13 +3,18 @@ import {
   BUILTIN_PALETTES,
   VoxletActorController,
   defaultRegistry,
+  type ActorRigSpec,
   type CharacterSpec,
   type EvaluatedFrame,
+  type FlexiblePalette,
   type MotionClip,
   type PaletteSlots,
   type RenderMode,
+  type RenderStyleOptions,
   type ThemeMode,
+  type ViewCamera,
 } from '@voxlet/core';
+import type { RenderPlugin } from './extensions.js';
 import { renderVoxletToCanvas } from './renderer.js';
 import { sharedScheduler } from './scheduler.js';
 
@@ -24,11 +29,16 @@ export interface VoxletCanvasHandle {
 export interface VoxletCanvasProps {
   size?: number;
   character?: CharacterSpec;
-  palette?: PaletteSlots;
+  rig?: ActorRigSpec;
+  palette?: PaletteSlots | FlexiblePalette;
   paletteId?: string;
   theme?: ThemeMode;
   stateId?: string;
   renderMode?: RenderMode;
+  camera?: ViewCamera;
+  renderStyle?: RenderStyleOptions;
+  plugins?: RenderPlugin[];
+  artTickHz?: number;
   reduceMotion?: boolean;
   interactiveTurntable?: boolean;
   autoTurntable?: boolean;
@@ -51,11 +61,16 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
     const {
       size = 64,
       character: charProp,
+      rig: rigProp,
       palette: paletteProp,
       paletteId = 'ink',
       theme = 'dark',
       stateId = 'idle',
       renderMode = 'stack',
+      camera,
+      renderStyle,
+      plugins,
+      artTickHz,
       reduceMotion = false,
       interactiveTurntable = false,
       autoTurntable = false,
@@ -73,7 +88,9 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
       style,
     } = props;
 
-    const character = charProp ?? defaultRegistry.getCharacter('pixel-buddy', 'catbot');
+    const character = rigProp
+      ? undefined
+      : (charProp ?? defaultRegistry.getCharacter('pixel-buddy', 'catbot'));
     const palette =
       paletteProp ??
       (BUILTIN_PALETTES[paletteId] ?? BUILTIN_PALETTES.ink)[theme];
@@ -85,7 +102,7 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
 
     if (!controllerRef.current) {
       controllerRef.current = new VoxletActorController(
-        character,
+        rigProp ?? character!,
         stateId,
         defaultRegistry.getGlobalClipsMap(),
         typeof performance !== 'undefined' ? performance.now() : 0
@@ -110,8 +127,12 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
     }, [paused]);
 
     useEffect(() => {
-      controllerRef.current?.setCharacter(character);
-    }, [character]);
+      if (rigProp) {
+        controllerRef.current?.setRig(rigProp);
+      } else if (character) {
+        controllerRef.current?.setCharacter(character);
+      }
+    }, [rigProp, character]);
 
     useEffect(() => {
       const now = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -186,25 +207,31 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
           overrideClip: curProps.overrideClip,
         });
 
-        const curChar = curProps.character ?? character;
+        const curRig = curProps.rig;
+        const curChar = curRig ? undefined : (curProps.character ?? character);
         const curPalette =
           curProps.palette ??
           (BUILTIN_PALETTES[curProps.paletteId ?? 'ink'] ?? BUILTIN_PALETTES.ink)[
             curProps.theme ?? 'dark'
           ];
+        const hz = curProps.renderStyle?.artTickHz ?? curProps.artTickHz ?? 8;
 
         renderVoxletToCanvas(canvas, {
           size: curProps.size ?? 64,
           character: curChar,
+          rig: curRig,
           palette: curPalette,
           theme: curProps.theme ?? 'dark',
           renderMode: curProps.renderMode ?? 'stack',
+          camera: curProps.camera,
+          renderStyle: curProps.renderStyle,
+          plugins: curProps.plugins,
           frame,
           explode: curProps.explode ?? 0,
           layerMute: curProps.layerMute,
           showGuides: curProps.showGuides,
           reduceMotion: curProps.reduceMotion,
-          artTick: Math.floor(effectiveNow / 125),
+          artTick: Math.floor((effectiveNow / 1000) * hz),
         });
 
         curProps.onFrameSample?.(frame, fps);
@@ -215,7 +242,7 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
       });
       drawOnce(performance.now(), 60);
       return unsub;
-    }, [character]);
+    }, [rigProp, character]);
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (!interactiveTurntable) return;

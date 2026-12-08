@@ -283,7 +283,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <select
               className="studio-select"
               style={{ marginLeft: 6, padding: '2px 5px' }}
-              value={selectedKf?.ease ?? 'easeInOutSine'}
+              value={typeof selectedKf?.ease === 'string' ? selectedKf.ease : 'easeInOutSine'}
               onChange={(e) => updateKeyframeField('ease', e.target.value as EasingName)}
             >
               <option value="linear">linear</option>

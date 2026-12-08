@@ -1,10 +1,14 @@
 import type {
+  ActorRigSpec,
   CharacterSpec,
   ClipContinuityReport,
   GeometryReport,
   MotionClip,
   Pose,
   TransitionReport,
+  ValidationProfile,
+  VoxelModelSpec,
+  VoxelSource,
   VoxelViews,
 } from './types.js';
 import { REST_POSE } from './types.js';
@@ -13,6 +17,14 @@ import { evaluateClipAtNormalizedT } from './motion/evaluator.js';
 import { VoxletActorController } from './motion/controller.js';
 import { UNIVERSAL_CLIPS } from './motion/universalClips.js';
 import { carveVoxelStack, normalizeGridRows } from './voxelCarver.js';
+import { resolveModelSource } from './voxelCompiler.js';
+
+export interface AssetValidationReport {
+  valid: boolean;
+  profile: ValidationProfile;
+  errors: string[];
+  warnings: string[];
+}
 
 function computeIoU(expected: boolean[][], projected: boolean[][]): number {
   let inter = 0;
@@ -189,7 +201,10 @@ function poseDelta(a: Pose, b: Pose) {
   };
 }
 
-export function validateMotionClipContinuity(clip: MotionClip): ClipContinuityReport {
+export function validateMotionClipContinuity(
+  clip: MotionClip,
+  profile: ValidationProfile = 'avatar-strict'
+): ClipContinuityReport {
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -213,6 +228,19 @@ export function validateMotionClipContinuity(clip: MotionClip): ClipContinuityRe
 
   const pStart = evaluateClipAtNormalizedT(clip, 0, 1);
   const pEnd = evaluateClipAtNormalizedT(clip, 1, 1);
+
+  if (profile === 'freeform') {
+    if (clip.durationMs <= 0) {
+      errors.push(`Clip "${clip.id}" durationMs must be > 0.`);
+    }
+    return {
+      clipId: clip.id,
+      valid: errors.length === 0,
+      seamDelta: poseDelta(pStart, pEnd),
+      errors,
+      warnings,
+    };
+  }
 
   if (clip.mode === 'loop') {
     const delta = poseDelta(pStart, pEnd);
@@ -245,7 +273,7 @@ export function validateMotionClipContinuity(clip: MotionClip): ClipContinuityRe
     };
   }
 
-  // One-shot or pingpong clip: check rest-pose return envelope & blend durations
+  // One-shot, hold, or pingpong clip: check rest-pose return envelope & blend durations
   const deltaToRestStart = poseDelta(REST_POSE, pStart);
   const deltaToRestEnd = poseDelta(REST_POSE, pEnd);
   const maxEndDrift = Math.max(
@@ -327,5 +355,156 @@ export function validateTransitionSmoothness(
     valid: errors.length === 0,
     maxDeltaPerFrame,
     errors,
+  };
+}
+
+function validateSourceStructure(
+  source: VoxelSource,
+  label: string,
+  profile: ValidationProfile,
+  errors: string[],
+  warnings: string[]
+): void {
+  if (source.kind === 'ortho-views') {
+    if (
+      source.views.front.length === 0 ||
+      source.views.back.length === 0 ||
+      source.views.side.length === 0 ||
+      source.views.top.length === 0
+    ) {
+      errors.push(`${label}: ortho-views requires non-empty front, back, side, and top arrays.`);
+      return;
+    }
+    if (profile === 'avatar-strict') {
+      const geo = validateCharacterGeometry(source.views);
+      errors.push(...geo.errors.map((e) => `${label}: ${e}`));
+      warnings.push(...geo.warnings.map((w) => `${label}: ${w}`));
+    }
+    return;
+  }
+
+  const { width, depth, height } = source.dimensions;
+  if (width <= 0 || depth <= 0 || height <= 0 || !Number.isFinite(width + depth + height)) {
+    errors.push(`${label}: dimensions must be positive numbers (${width}x${depth}x${height}).`);
+    return;
+  }
+
+  if (source.kind === 'indexed-slices') {
+    if (source.slices.length === 0) {
+      errors.push(`${label}: indexed-slices requires at least 1 slice.`);
+    }
+  } else {
+    const expectedBytes = width * depth * height * 4;
+    if (source.rgba.byteLength < expectedBytes) {
+      errors.push(
+        `${label}: rgba-slices byteLength ${source.rgba.byteLength} is smaller than expected ${expectedBytes}.`
+      );
+    }
+  }
+}
+
+export function validateVoxelModel(
+  model: VoxelModelSpec,
+  profile: ValidationProfile = 'freeform'
+): AssetValidationReport {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!model.id) {
+    errors.push('VoxelModelSpec must define a non-empty id.');
+  }
+  const primary = resolveModelSource(model);
+  if (!primary) {
+    errors.push(`Model "${model.id || 'unnamed'}" must provide either source or at least one entry in frames.`);
+  } else {
+    if (model.source) {
+      validateSourceStructure(model.source, `model(${model.id}).source`, profile, errors, warnings);
+    }
+    if (model.frames) {
+      for (const [frameKey, src] of Object.entries(model.frames)) {
+        validateSourceStructure(
+          src,
+          `model(${model.id}).frames[${frameKey}]`,
+          profile,
+          errors,
+          warnings
+        );
+      }
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    profile,
+    errors,
+    warnings,
+  };
+}
+
+export function validateActorRig(
+  rig: ActorRigSpec,
+  profile: ValidationProfile = 'freeform'
+): AssetValidationReport {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!rig.id) {
+    errors.push('ActorRigSpec must define a non-empty id.');
+  }
+  if (!rig.rootModel && (!rig.parts || rig.parts.length === 0)) {
+    errors.push(`Rig "${rig.id || 'unnamed'}" must provide either rootModel or parts.`);
+  }
+
+  if (rig.rootModel) {
+    const res = validateVoxelModel(rig.rootModel, profile);
+    errors.push(...res.errors);
+    warnings.push(...res.warnings);
+  }
+
+  if (rig.parts && rig.parts.length > 0) {
+    const ids = new Set<string>();
+    const parentOf = new Map<string, string | undefined>();
+    for (const part of rig.parts) {
+      if (ids.has(part.id)) {
+        errors.push(`Rig "${rig.id}" has duplicate part id "${part.id}".`);
+      }
+      ids.add(part.id);
+      parentOf.set(part.id, part.parentId);
+      const res = validateVoxelModel(part.model, profile);
+      errors.push(...res.errors);
+      warnings.push(...res.warnings);
+    }
+
+    for (const part of rig.parts) {
+      if (part.parentId && !ids.has(part.parentId)) {
+        errors.push(`Rig part "${part.id}" references missing parentId "${part.parentId}".`);
+      }
+      // Cycle detection
+      const seen = new Set<string>([part.id]);
+      let cur = part.parentId;
+      while (cur) {
+        if (seen.has(cur)) {
+          errors.push(`Rig "${rig.id}" contains a parent cycle involving part "${cur}".`);
+          break;
+        }
+        seen.add(cur);
+        cur = parentOf.get(cur);
+      }
+    }
+  }
+
+  if (rig.clips) {
+    for (const clip of Object.values(rig.clips)) {
+      const rep = validateMotionClipContinuity(clip, profile);
+      errors.push(...rep.errors);
+      warnings.push(...rep.warnings);
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    profile,
+    errors,
+    warnings,
   };
 }
