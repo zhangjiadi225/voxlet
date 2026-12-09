@@ -129,7 +129,19 @@ if (builtin || files.length === 0) {
   for (const targetPath of files) {
     const resolved = path.resolve(process.cwd(), targetPath);
     const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    if (parsed.parts || parsed.rootModel) {
+    if (parsed.kind === 'voxlet-asset') {
+      const bundle = core.parseVoxletBundle(parsed);
+      const rep = core.validateActorRig(bundle.rig, profile);
+      summary.assetsChecked++;
+      if (!rep.valid) errors.push(...rep.errors);
+    } else if (parsed.kind === 'voxlet-motion') {
+      const motion = core.parseMotionBundle(parsed);
+      const res = core.validateMotionClipContinuity(motion.clip, profile);
+      summary.clipsChecked++;
+      if (!res.valid) {
+        res.errors.forEach((e) => errors.push(`[Motion Bundle] ${motion.clip.id}: ${e}`));
+      }
+    } else if (parsed.parts || parsed.rootModel) {
       const rep = core.validateActorRig(parsed, profile);
       summary.assetsChecked++;
       if (!rep.valid) errors.push(...rep.errors);

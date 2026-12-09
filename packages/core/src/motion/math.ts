@@ -165,6 +165,12 @@ export function fillTransform3DFromKeyframe(
     z: kf.z ?? fallback.z,
     yaw: kf.yaw ?? fallback.yaw,
     tilt: kf.tilt ?? fallback.tilt,
+    pitch: kf.pitch ?? fallback.pitch ?? 0,
+    roll: kf.roll ?? fallback.roll ?? 0,
+    twistYaw: kf.twistYaw ?? fallback.twistYaw ?? 0,
+    tx: kf.tx ?? fallback.tx ?? 0,
+    ty: kf.ty ?? fallback.ty ?? 0,
+    tz: kf.tz ?? fallback.tz ?? 0,
     scaleX: kf.scaleX ?? fallback.scaleX,
     scaleY: kf.scaleY ?? fallback.scaleY,
     stretchZ: kf.stretchZ ?? fallback.stretchZ,
@@ -180,6 +186,12 @@ export function blendTransform3D(a: Transform3D, b: Transform3D, t: number): Tra
     z: lerp(a.z, b.z, u),
     yaw: lerpAngleShortest(a.yaw, b.yaw, u),
     tilt: lerp(a.tilt, b.tilt, u),
+    pitch: lerp(a.pitch ?? 0, b.pitch ?? 0, u),
+    roll: lerp(a.roll ?? 0, b.roll ?? 0, u),
+    twistYaw: lerp(a.twistYaw ?? 0, b.twistYaw ?? 0, u),
+    tx: lerp(a.tx ?? 0, b.tx ?? 0, u),
+    ty: lerp(a.ty ?? 0, b.ty ?? 0, u),
+    tz: lerp(a.tz ?? 0, b.tz ?? 0, u),
     scaleX: lerp(a.scaleX, b.scaleX, u),
     scaleY: lerp(a.scaleY, b.scaleY, u),
     stretchZ: lerp(a.stretchZ, b.stretchZ, u),
@@ -196,17 +208,36 @@ export function composePartTransform(
   const oy = (offset.y + local.y) * parent.scaleY;
   const oz = (offset.z + local.z) * parent.stretchZ;
 
+  const pRoll = parent.roll ?? 0;
+  const pPitch = parent.pitch ?? 0;
+  const cosR = Math.cos(pRoll);
+  const sinR = Math.sin(pRoll);
+  const x1 = ox * cosR + oz * sinR;
+  const z1 = -ox * sinR + oz * cosR;
+
+  const cosP = Math.cos(pPitch);
+  const sinP = Math.sin(pPitch);
+  const y2 = oy * cosP + z1 * sinP;
+  const z2 = -oy * sinP + z1 * cosP;
+
   const cosY = Math.cos(parent.yaw);
   const sinY = Math.sin(parent.yaw);
-  const rx = ox * cosY - oy * sinY;
-  const ry = ox * sinY + oy * cosY;
+  const rx = x1 * cosY - y2 * sinY;
+  const ry = x1 * sinY + y2 * cosY;
+  const rz = z2;
 
   return {
     x: parent.x + rx,
     y: parent.y + ry,
-    z: parent.z + oz,
+    z: parent.z + rz,
     yaw: wrapAngle(parent.yaw + local.yaw),
     tilt: parent.tilt + local.tilt,
+    pitch: pPitch + (local.pitch ?? 0),
+    roll: pRoll + (local.roll ?? 0),
+    twistYaw: local.twistYaw ?? 0,
+    tx: local.tx ?? 0,
+    ty: local.ty ?? 0,
+    tz: local.tz ?? 0,
     scaleX: parent.scaleX * local.scaleX,
     scaleY: parent.scaleY * local.scaleY,
     stretchZ: parent.stretchZ * local.stretchZ,

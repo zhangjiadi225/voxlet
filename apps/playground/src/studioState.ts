@@ -1,11 +1,15 @@
 import {
+  mergeMotionIntoRig,
+  parseMotionBundle,
+  parseVoxletBundle,
   resolveModelSource,
+  serializeMotionBundle,
+  serializeVoxletBundle,
   type ActorRigSpec,
   type MotionClip,
   type PartKeyframe,
   type RigPartSpec,
   type VoxelDimensions,
-  type VoxelModelSpec,
   type VoxelSource,
 } from '@voxlet/core';
 
@@ -271,6 +275,9 @@ export function createNeutralPartKeyframe(t: number): PartKeyframe {
     z: 0,
     yaw: 0,
     tilt: 0,
+    pitch: 0,
+    roll: 0,
+    twistYaw: 0,
     scaleX: 1,
     scaleY: 1,
     stretchZ: 1,
@@ -279,103 +286,53 @@ export function createNeutralPartKeyframe(t: number): PartKeyframe {
   };
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
+export function serializeRigToJson(rig: ActorRigSpec, defaultClipId?: string): string {
+  return serializeVoxletBundle({
+    schemaVersion: 1,
+    kind: 'voxlet-asset',
+    meta: {
+      id: rig.id,
+      name: rig.name ?? rig.id,
+      version: '0.1.0',
+    },
+    rig,
+    clips: rig.clips,
+    defaultClipId,
+  });
 }
 
-function base64ToUint8(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
+export function serializeClipToMotionJson(clip: MotionClip): string {
+  return serializeMotionBundle({
+    schemaVersion: 1,
+    kind: 'voxlet-motion',
+    meta: {
+      id: clip.id,
+      name: clip.name ?? clip.id,
+      version: '0.1.0',
+    },
+    clip,
+    expectedParts: clip.partTracks ? Object.keys(clip.partTracks) : undefined,
+  });
 }
 
-function encodeModelForJson(model: VoxelModelSpec): unknown {
-  const serializeSource = (src?: VoxelSource) => {
-    if (!src) return undefined;
-    if (src.kind === 'rgba-slices') {
-      return {
-        kind: 'rgba-slices',
-        dimensions: src.dimensions,
-        rgbaBase64: uint8ToBase64(src.rgba),
-      };
+export type ImportedPayload =
+  | { kind: 'asset'; rig: ActorRigSpec; defaultClipId?: string }
+  | { kind: 'motion'; clip: MotionClip };
+
+export function parseStudioImportJson(text: string): ImportedPayload {
+  const raw = JSON.parse(text) as Record<string, unknown>;
+  if (raw && typeof raw === 'object') {
+    if (
+      raw.kind === 'voxlet-motion' ||
+      (typeof raw.id === 'string' && Array.isArray(raw.keyframes))
+    ) {
+      const motion = parseMotionBundle(raw);
+      return { kind: 'motion', clip: motion.clip };
     }
-    return src;
-  };
-  return {
-    ...model,
-    source: serializeSource(model.source),
-    frames: model.frames
-      ? Object.fromEntries(
-          Object.entries(model.frames).map(([k, v]) => [k, serializeSource(v)])
-        )
-      : undefined,
-  };
-}
-
-function decodeModelFromJson(raw: VoxelModelSpec): VoxelModelSpec {
-  const parseSource = (src: unknown): VoxelSource | undefined => {
-    if (!src || typeof src !== 'object') return undefined;
-    const obj = src as Record<string, unknown>;
-    if (obj.kind === 'rgba-slices' && typeof obj.rgbaBase64 === 'string') {
-      return {
-        kind: 'rgba-slices',
-        dimensions: obj.dimensions as VoxelDimensions,
-        rgba: base64ToUint8(obj.rgbaBase64),
-      };
-    }
-    if (obj.kind === 'rgba-slices' && Array.isArray(obj.rgba)) {
-      return {
-        kind: 'rgba-slices',
-        dimensions: obj.dimensions as VoxelDimensions,
-        rgba: new Uint8Array(obj.rgba as number[]),
-      };
-    }
-    return src as VoxelSource;
-  };
-  return {
-    ...raw,
-    source: parseSource(raw.source),
-    frames: raw.frames
-      ? Object.fromEntries(
-          Object.entries(raw.frames)
-            .map(([k, v]) => [k, parseSource(v)])
-            .filter((entry): entry is [string, VoxelSource] => Boolean(entry[1]))
-        )
-      : undefined,
-  };
-}
-
-export function serializeRigToJson(rig: ActorRigSpec): string {
-  const payload = {
-    ...rig,
-    rootModel: rig.rootModel ? encodeModelForJson(rig.rootModel) : undefined,
-    parts: rig.parts?.map((p) => ({
-      ...p,
-      model: encodeModelForJson(p.model),
-    })),
-  };
-  return JSON.stringify(payload, null, 2);
-}
-
-export function parseRigFromJson(text: string): ActorRigSpec {
-  const parsed = JSON.parse(text) as ActorRigSpec;
-  if (!parsed || typeof parsed !== 'object' || !parsed.id) {
-    throw new Error('JSON 缺少必需字段 id (ActorRigSpec)');
+    const bundle = parseVoxletBundle(raw);
+    return { kind: 'asset', rig: bundle.rig, defaultClipId: bundle.defaultClipId };
   }
-  return {
-    ...parsed,
-    rootModel: parsed.rootModel ? decodeModelFromJson(parsed.rootModel) : undefined,
-    parts: parsed.parts?.map((p) => ({
-      ...p,
-      model: decodeModelFromJson(p.model),
-    })),
-  };
+  throw new Error('无效的 Voxlet JSON 格式');
 }
+
+export { mergeMotionIntoRig };

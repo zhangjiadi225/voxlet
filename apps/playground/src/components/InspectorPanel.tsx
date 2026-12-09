@@ -243,7 +243,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <span>俯仰 pitch</span>
             <input
               type="range"
-              min="0.2"
+              min="0.15"
               max="1"
               step="0.02"
               value={camera.pitchScale ?? 0.68}
@@ -302,15 +302,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <span>子切片采样</span>
             <input
               type="range"
-              min="1"
-              max="4"
+              min="0"
+              max="5"
               step="1"
-              value={renderStyle.subSliceSteps ?? 2}
-              onChange={(e) =>
-                onChangeRenderStyle({ ...renderStyle, subSliceSteps: Number(e.target.value) })
-              }
+              value={renderStyle.subSliceSteps ?? 0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onChangeRenderStyle({ ...renderStyle, subSliceSteps: val === 0 ? undefined : val });
+              }}
             />
-            <span className="mono">{renderStyle.subSliceSteps ?? 2}x</span>
+            <span className="mono">
+              {renderStyle.subSliceSteps ? `${renderStyle.subSliceSteps}x` : 'Auto'}
+            </span>
           </label>
 
           <div className="style-toggle-row">
@@ -402,6 +405,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }
             />
             <span>高度明暗渐变 (Depth Shading)</span>
+          </label>
+
+          <label className="emissive-toggle">
+            <input
+              type="checkbox"
+              checked={Boolean(renderStyle.showSkeleton)}
+              onChange={(e) =>
+                onChangeRenderStyle({
+                  ...renderStyle,
+                  showSkeleton: e.target.checked,
+                })
+              }
+            />
+            <span>骨骼叠层 (Skeleton Overlay)</span>
           </label>
         </div>
 

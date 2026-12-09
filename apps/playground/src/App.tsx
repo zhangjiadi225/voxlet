@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActorRigSpec,
   EvaluatedFrame,
@@ -12,7 +12,7 @@ import type {
   VoxelSource,
 } from '@voxlet/core';
 import type { VoxletCanvasHandle } from '@voxlet/web';
-import { Check, Copy, Download, FilePlus2, ImagePlus, Upload } from 'lucide-react';
+import { Check, Copy, Download, FilePlus2, ImagePlus, Link2, Upload, X } from 'lucide-react';
 import { ImportStripModal } from './components/ImportStripModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SliceModelerPanel } from './components/SliceModelerPanel';
@@ -26,27 +26,41 @@ import {
   createBlankPart,
   createBlankRig,
   getPartFrameSource,
-  parseRigFromJson,
+  mergeMotionIntoRig,
+  parseStudioImportJson,
   resizeIndexedSource,
+  serializeClipToMotionJson,
   serializeRigToJson,
 } from './studioState';
 
+function downloadTextFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export const App: React.FC = () => {
-  const [rig, setRig] = useState<ActorRigSpec>(() => createBlankRig({ width: 16, depth: 16, height: 16 }));
+  const [rig, setRig] = useState<ActorRigSpec>(() =>
+    createBlankRig({ width: 16, depth: 16, height: 16 })
+  );
   const [activePartId, setActivePartId] = useState<string>('body');
   const [activeFrameId, setActiveFrameId] = useState<string>('f0');
   const [activeClipId, setActiveClipId] = useState<string>('clip_1');
 
   const [camera, setCamera] = useState<ViewCamera>({
     yaw: 0,
-    pitchScale: 0.68,
+    pitchScale: 0.26,
     sliceSpacing: 1,
     zoom: 1,
     roll: 0,
   });
   const [renderStyle, setRenderStyle] = useState<RenderStyleOptions>({
-    subSliceSteps: 2,
-    depthShading: { min: 0.83, max: 1.05 },
+    outline: { color: '#0b1020', width: 1 },
+    depthShading: false,
   });
 
   const [theme, setTheme] = useState<ThemeMode>('dark');
@@ -59,9 +73,12 @@ export const App: React.FC = () => {
 
   const [stripModalOpen, setStripModalOpen] = useState<boolean>(false);
   const [jsonModalMode, setJsonModalMode] = useState<'import' | 'export' | null>(null);
+  const [exportKind, setExportKind] = useState<'asset' | 'motion'>('asset');
   const [jsonBuffer, setJsonBuffer] = useState<string>('');
+  const [urlInput, setUrlInput] = useState<string>('');
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const canvasRef = useRef<VoxletCanvasHandle | null>(null);
   const parts = rig.parts ?? [];
@@ -71,6 +88,58 @@ export const App: React.FC = () => {
 
   const totalVoxels = useMemo(() => countRigVoxels(rig), [rig]);
 
+  const applyImportedText = useCallback((rawText: string) => {
+    const parsed = parseStudioImportJson(rawText);
+    if (parsed.kind === 'motion') {
+      setRig((prev) => mergeMotionIntoRig(prev, parsed.clip));
+      setActiveClipId(parsed.clip.id);
+      setScrubTimeMs(null);
+      setStatusNotice(`已合并动作: ${parsed.clip.name || parsed.clip.id}`);
+      return;
+    }
+    const nextRig = parsed.rig;
+    setRig(nextRig);
+    const firstPart = nextRig.parts?.[0];
+    if (firstPart) {
+      setActivePartId(firstPart.id);
+      setActiveFrameId(
+        firstPart.model.defaultFrameId ?? Object.keys(firstPart.model.frames ?? {})[0] ?? 'f0'
+      );
+    }
+    const nextClipId = parsed.defaultClipId ?? Object.keys(nextRig.clips ?? {})[0];
+    if (nextClipId) setActiveClipId(nextClipId);
+    setScrubTimeMs(null);
+    setStatusNotice(`已加载资产: ${nextRig.name ?? nextRig.id}`);
+  }, []);
+
+  const loadFromUrl = useCallback(
+    async (targetUrl: string) => {
+      const resp = await fetch(targetUrl);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} (${targetUrl})`);
+      }
+      const text = await resp.text();
+      applyImportedText(text);
+    },
+    [applyImportedText]
+  );
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const assetUrl = params.get('asset');
+    const motionUrl = params.get('motion');
+    if (!assetUrl && !motionUrl) return;
+
+    (async () => {
+      try {
+        if (assetUrl) await loadFromUrl(assetUrl);
+        if (motionUrl) await loadFromUrl(motionUrl);
+      } catch (err) {
+        setStatusNotice(`URL 加载失败: ${(err as Error).message}`);
+      }
+    })();
+  }, [loadFromUrl]);
+
   const handleNewBlank = () => {
     const fresh = createBlankRig({ width: 16, depth: 16, height: 16 });
     setRig(fresh);
@@ -78,6 +147,7 @@ export const App: React.FC = () => {
     setActiveFrameId('f0');
     setActiveClipId('clip_1');
     setScrubTimeMs(null);
+    setStatusNotice(null);
   };
 
   const handleSelectPart = (partId: string) => {
@@ -96,7 +166,11 @@ export const App: React.FC = () => {
       idx++;
       id = `part_${idx}`;
     }
-    const newPart = createBlankPart(id, { width: 16, depth: 16, height: 16 }, activePartId || undefined);
+    const newPart = createBlankPart(
+      id,
+      { width: 16, depth: 16, height: 16 },
+      activePartId || undefined
+    );
     setRig((prev) => ({
       ...prev,
       parts: [...(prev.parts ?? []), newPart],
@@ -272,37 +346,68 @@ export const App: React.FC = () => {
 
   const handleOpenExportJson = () => {
     setJsonError(null);
-    setJsonBuffer(serializeRigToJson(rig));
+    setExportKind('asset');
+    setJsonBuffer(serializeRigToJson(rig, activeClip.id));
     setJsonModalMode('export');
+  };
+
+  const handleSwitchExportKind = (kind: 'asset' | 'motion') => {
+    setExportKind(kind);
+    setJsonBuffer(
+      kind === 'asset'
+        ? serializeRigToJson(rig, activeClip.id)
+        : serializeClipToMotionJson(activeClip)
+    );
   };
 
   const handleOpenImportJson = () => {
     setJsonError(null);
     setJsonBuffer('');
+    setUrlInput('');
     setJsonModalMode('import');
   };
 
   const handleApplyJsonImport = () => {
     try {
-      const nextRig = parseRigFromJson(jsonBuffer);
-      setRig(nextRig);
-      const firstPart = nextRig.parts?.[0];
-      if (firstPart) {
-        setActivePartId(firstPart.id);
-        setActiveFrameId(
-          firstPart.model.defaultFrameId ?? Object.keys(firstPart.model.frames ?? {})[0] ?? 'f0'
-        );
-      }
-      const firstClipId = Object.keys(nextRig.clips ?? {})[0];
-      if (firstClipId) setActiveClipId(firstClipId);
+      applyImportedText(jsonBuffer);
       setJsonModalMode(null);
     } catch (err) {
       setJsonError((err as Error).message);
     }
   };
 
+  const handleFetchFromUrl = async () => {
+    if (!urlInput.trim()) return;
+    setJsonError(null);
+    try {
+      await loadFromUrl(urlInput.trim());
+      setJsonModalMode(null);
+    } catch (err) {
+      setJsonError((err as Error).message);
+    }
+  };
+
+  const handleDropOnShell = async (e: React.DragEvent<HTMLDivElement>) => {
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (!file.name.endsWith('.json')) return;
+    e.preventDefault();
+    try {
+      const text = await file.text();
+      applyImportedText(text);
+    } catch (err) {
+      setStatusNotice(`拖放导入失败: ${(err as Error).message}`);
+    }
+  };
+
   return (
-    <div className="studio-shell">
+    <div
+      className="studio-shell"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={handleDropOnShell}
+    >
       <header className="topbar">
         <div className="topbar-left">
           <div className="brand-mark">
@@ -330,12 +435,20 @@ export const App: React.FC = () => {
           <span className="status-badge pass mono">
             OPEN ENGINE · {parts.length} parts · {totalVoxels} voxels
           </span>
+          {statusNotice && (
+            <span className="status-badge warn mono">
+              <span>{statusNotice}</span>
+              <button type="button" className="icon-mini-btn" onClick={() => setStatusNotice(null)}>
+                <X size={10} />
+              </button>
+            </span>
+          )}
         </div>
 
         <div className="topbar-right">
           <button type="button" className="chip-btn" onClick={handleOpenImportJson}>
             <Upload size={12} />
-            <span>导入 JSON</span>
+            <span>导入资产/动作</span>
           </button>
           <button type="button" className="chip-btn" onClick={handleOpenExportJson}>
             <Download size={12} />
@@ -397,7 +510,7 @@ export const App: React.FC = () => {
           onChangeCamera={setCamera}
           onChangeRenderStyle={setRenderStyle}
           onResetView={() => {
-            setCamera({ yaw: 0, pitchScale: 0.68, sliceSpacing: 1, zoom: 1, roll: 0 });
+            setCamera({ yaw: 0, pitchScale: 0.26, sliceSpacing: 1, zoom: 1, roll: 0 });
             canvasRef.current?.resetTurntable();
           }}
         />
@@ -430,18 +543,57 @@ export const App: React.FC = () => {
         <div className="modal-backdrop" onClick={() => setJsonModalMode(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head">
-              <span>{jsonModalMode === 'export' ? '导出 ActorRigSpec JSON' : '导入 ActorRigSpec JSON'}</span>
+              <span>
+                {jsonModalMode === 'export'
+                  ? exportKind === 'asset'
+                    ? '导出便携资产包 (*.voxlet.json)'
+                    : '导出独立动作包 (*.motion.json)'
+                  : '导入 .voxlet.json / .motion.json / URL'}
+              </span>
               <button type="button" className="chip-btn" onClick={() => setJsonModalMode(null)}>
                 关闭
               </button>
             </div>
             <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {jsonModalMode === 'export' ? (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`chip-btn ${exportKind === 'asset' ? 'active' : ''}`}
+                    onClick={() => handleSwitchExportKind('asset')}
+                  >
+                    完整资产包 (.voxlet.json)
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${exportKind === 'motion' ? 'active' : ''}`}
+                    onClick={() => handleSwitchExportKind('motion')}
+                  >
+                    仅当前动作 (.motion.json)
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="studio-input"
+                    style={{ flex: 1 }}
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    placeholder="输入远程 .voxlet.json 或 .motion.json URL..."
+                  />
+                  <button type="button" className="chip-btn" onClick={handleFetchFromUrl}>
+                    <Link2 size={12} />
+                    <span>URL 加载</span>
+                  </button>
+                </div>
+              )}
+
               <textarea
                 className="modal-textarea"
                 value={jsonBuffer}
                 readOnly={jsonModalMode === 'export'}
                 onChange={(e) => setJsonBuffer(e.target.value)}
-                placeholder="粘贴 ActorRigSpec JSON..."
+                placeholder="粘贴 .voxlet.json / .motion.json，或直接把文件拖进工作台窗口..."
               />
               {jsonError && (
                 <div className="mono" style={{ fontSize: 11, color: '#f87171' }}>
@@ -450,21 +602,40 @@ export const App: React.FC = () => {
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 {jsonModalMode === 'export' ? (
-                  <button
-                    type="button"
-                    className="chip-btn active"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(jsonBuffer);
-                      setCopiedJson(true);
-                      setTimeout(() => setCopiedJson(false), 1200);
-                    }}
-                  >
-                    {copiedJson ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copiedJson ? '已复制' : '复制 JSON'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => {
+                        const slug = (rig.id || 'asset').replace(/[^a-z0-9-_]/gi, '-');
+                        const filename =
+                          exportKind === 'asset'
+                            ? `${slug}.voxlet.json`
+                            : `${activeClip.id}.motion.json`;
+                        downloadTextFile(filename, jsonBuffer);
+                      }}
+                    >
+                      <Download size={12} />
+                      <span>
+                        下载 {exportKind === 'asset' ? '.voxlet.json' : '.motion.json'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn active"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(jsonBuffer);
+                        setCopiedJson(true);
+                        setTimeout(() => setCopiedJson(false), 1200);
+                      }}
+                    >
+                      {copiedJson ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedJson ? '已复制' : '复制 JSON'}</span>
+                    </button>
+                  </>
                 ) : (
                   <button type="button" className="chip-btn active" onClick={handleApplyJsonImport}>
-                    导入到画布
+                    导入到工作台
                   </button>
                 )}
               </div>

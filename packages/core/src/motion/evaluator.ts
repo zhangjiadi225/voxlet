@@ -20,6 +20,7 @@ import {
   lerp,
   wrapAngle,
 } from './math.js';
+import { solveTwoBoneIK } from './ik.js';
 
 export interface EvaluateClipOptions {
   reduceMotion?: boolean;
@@ -38,6 +39,12 @@ const PART_NEUTRAL_TRANSFORM: Transform3D = {
   z: 0,
   yaw: 0,
   tilt: 0,
+  pitch: 0,
+  roll: 0,
+  twistYaw: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
   scaleX: 1,
   scaleY: 1,
   stretchZ: 1,
@@ -149,7 +156,7 @@ function evaluateRootDetail(clip: MotionClip, rawT: number, ampScale = 1): RootS
     z,
     opacity,
     explode,
-    frameId: prev.frameId ?? next.frameId,
+    frameId: (localT >= 1 - 1e-6 ? next.frameId : prev.frameId) ?? prev.frameId ?? next.frameId,
   };
 }
 
@@ -194,6 +201,12 @@ export function evaluatePartTrackAtT(
     transform.y *= ampScale;
     transform.z *= ampScale;
     transform.tilt *= ampScale;
+    transform.pitch = (transform.pitch ?? 0) * ampScale;
+    transform.roll = (transform.roll ?? 0) * ampScale;
+    transform.twistYaw = (transform.twistYaw ?? 0) * ampScale;
+    transform.tx = (transform.tx ?? 0) * ampScale;
+    transform.ty = (transform.ty ?? 0) * ampScale;
+    transform.tz = (transform.tz ?? 0) * ampScale;
     transform.scaleX = 1 + (transform.scaleX - 1) * ampScale;
     transform.scaleY = 1 + (transform.scaleY - 1) * ampScale;
     transform.stretchZ = 1 + (transform.stretchZ - 1) * ampScale;
@@ -201,7 +214,7 @@ export function evaluatePartTrackAtT(
 
   return {
     transform,
-    frameId: prev.frameId ?? next.frameId,
+    frameId: (localT >= 1 - 1e-6 ? next.frameId : prev.frameId) ?? prev.frameId ?? next.frameId,
     explode: Math.max(0, lerp(prev.explode ?? 0, next.explode ?? 0, eased)),
   };
 }
@@ -255,6 +268,44 @@ export function evaluateRigParts(
     const local = evaluatePartTrackAtT(track, normT, clip.durationMs, clip.timeUnit, ampScale);
     const worldTransform = composePartTransform(parentWorld, local.transform, part.offset);
 
+    let limbJoints: EvaluatedPartFrame['limbJoints'];
+    if (part.limb) {
+      const root: [number, number, number] = [worldTransform.x, worldTransform.y, worldTransform.z];
+      const lx = part.limb.restTarget.x + (local.transform.tx ?? 0);
+      const ly = part.limb.restTarget.y + (local.transform.ty ?? 0);
+      const lz = (part.limb.restTarget.z + (local.transform.tz ?? 0)) * worldTransform.stretchZ;
+      const cosY = Math.cos(worldTransform.yaw);
+      const sinY = Math.sin(worldTransform.yaw);
+      const end: [number, number, number] = [
+        root[0] + lx * cosY - ly * sinY,
+        root[1] + lx * sinY + ly * cosY,
+        root[2] + lz,
+      ];
+      let mid: [number, number, number] | undefined;
+      if (part.limb.lowerLength && part.limb.lowerLength > 0) {
+        const bh = part.limb.bendHint ?? { x: 0, y: 1, z: 0 };
+        const worldHint: [number, number, number] = [
+          bh.x * cosY - bh.y * sinY,
+          bh.x * sinY + bh.y * cosY,
+          bh.z,
+        ];
+        mid = solveTwoBoneIK(
+          root,
+          end,
+          part.limb.upperLength * worldTransform.stretchZ,
+          part.limb.lowerLength * worldTransform.stretchZ,
+          worldHint
+        );
+      }
+      limbJoints = {
+        root,
+        mid,
+        end,
+        samplesPerSegment: part.limb.samplesPerSegment,
+        flatSlices: part.limb.flatSlices ?? true,
+      };
+    }
+
     const out: EvaluatedPartFrame = {
       partId: part.id,
       model: part.model,
@@ -262,6 +313,7 @@ export function evaluateRigParts(
       worldTransform,
       explode: Math.max(rootExplode, local.explode),
       zBias: part.zBias ?? 0,
+      ...(limbJoints ? { limbJoints } : {}),
     };
     resolved.set(part.id, out);
     return out;
@@ -350,8 +402,10 @@ export function evaluateClip(
     z: rootDetail.z,
     yaw: pose.yaw,
     tilt: pose.tilt,
-    scaleX: pose.scaleX,
-    scaleY: pose.scaleY,
+    pitch: 0,
+    roll: 0,
+    scaleX: 1,
+    scaleY: 1,
     stretchZ: pose.stretchZ,
     opacity: rootDetail.opacity,
   };

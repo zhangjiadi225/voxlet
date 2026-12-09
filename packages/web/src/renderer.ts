@@ -13,6 +13,7 @@ import {
   type PaletteSlots,
   type RenderMode,
   type RenderStyleOptions,
+  type RigPartSpec,
   type SemanticTone,
   type SpriteMetrics,
   type ThemeMode,
@@ -252,7 +253,7 @@ function drawViewportGuides(
   const metrics = resolveSpriteMetrics(effectiveSize);
   const offsetX = originX - metrics.baseCx;
   const offsetY = originY - metrics.groundY;
-  const { bleed, size, groundY, baseCx, unit } = metrics;
+  const { bleed, size, groundY, baseCx } = metrics;
 
   ctx.save();
   ctx.translate(offsetX, offsetY);
@@ -269,11 +270,6 @@ function drawViewportGuides(
   ctx.moveTo(baseCx, bleed + size * 0.12);
   ctx.lineTo(baseCx, groundY + size * 0.08);
   ctx.stroke();
-
-  const eyeTop = groundY - unit * 11;
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-  ctx.setLineDash([3, 3]);
-  ctx.strokeRect(baseCx - unit * 3.5, eyeTop, unit * 7, unit * 3);
   ctx.restore();
 }
 
@@ -972,11 +968,12 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
   let topSurfaceY = baseCy - unit * 7.5;
 
   if (showLayer('L1')) {
+    const skeletonShapes: Array<{ pts: Array<[number, number]>; isLimb: boolean }> = [];
     const isStack = renderMode === 'stack' && lod !== 'micro';
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 3);
     const hasParts = Boolean(frame.parts && frame.parts.length > 0);
     // Use generous scratch margin when exploded or multi-part so parts don't clip
-    const extraPad = rootExplode > 0.05 || hasParts ? Math.round(effectiveSize * 0.45) : 0;
+    const extraPad = rootExplode > 0.05 || hasParts ? Math.round(effectiveSize * 0.52) : 0;
     const bufCanvasSize = canvasSize + extraPad * 2;
     const targetW = Math.round(bufCanvasSize * dpr);
     const targetH = Math.round(bufCanvasSize * dpr);
@@ -991,16 +988,49 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
     const bufCy = baseCy + extraPad;
 
     if (hasParts && frame.parts) {
-      // Multi-part depth-sorted rendering
+      // Multi-part world-Z interleaved depth-sorted rendering anchored at anatomical joint pivots
       const partsWithBmp: Array<{
         part: EvaluatedPartFrame;
         bmp: BitmapCacheEntry;
         viewX: number;
         viewY: number;
+        relX: number;
+        relY: number;
+        partZ: number;
+        pivotX: number;
+        pivotY: number;
+        pivotZ: number;
       }> = [];
-      let maxPartDim = 16;
+
+      const rigPartsList = effectiveRig.parts ?? [];
+      const restPartMap = new Map<string, RigPartSpec>(rigPartsList.map((p) => [p.id, p]));
+      const restPosMap = new Map<string, { x: number; y: number; z: number }>();
+      const restVisiting = new Set<string>();
+      const resolveRestPos = (p: RigPartSpec): { x: number; y: number; z: number } => {
+        const cached = restPosMap.get(p.id);
+        if (cached) return cached;
+        if (restVisiting.has(p.id)) return { ...p.offset };
+        restVisiting.add(p.id);
+        const parentPos =
+          p.parentId && restPartMap.has(p.parentId)
+            ? resolveRestPos(restPartMap.get(p.parentId)!)
+            : { x: 0, y: 0, z: 0 };
+        restVisiting.delete(p.id);
+        const out = {
+          x: parentPos.x + p.offset.x,
+          y: parentPos.y + p.offset.y,
+          z: parentPos.z + p.offset.z,
+        };
+        restPosMap.set(p.id, out);
+        return out;
+      };
+
+      let minWorldZ = 0;
+      let maxWorldZ = 16;
+      let rigMaxHoriz = 16;
 
       for (const part of frame.parts) {
+        if (part.worldTransform.opacity <= 0.005) continue;
         const bmp = getModelBitmaps(
           part.model,
           part.frameId,
@@ -1009,62 +1039,442 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
           cacheKey ? `${cacheKey}:${part.partId}` : part.model.id
         );
         if (!bmp) continue;
-        maxPartDim = Math.max(maxPartDim, bmp.width, bmp.depth, bmp.height);
-        const cosC = Math.cos(camera.yaw);
-        const sinC = Math.sin(camera.yaw);
+
+        const pivot = part.model.pivot;
+        const pivotX = pivot?.x ?? 0.5;
+        const pivotY = pivot?.y ?? 0.5;
+        const pivotZ = pivot?.z ?? 0;
+
         const relX = part.worldTransform.x - frame.pose.dx;
         const relY = part.worldTransform.y;
+        const partZ = part.worldTransform.z + frame.pose.dy;
+        const cosC = Math.cos(camera.yaw);
+        const sinC = Math.sin(camera.yaw);
         const viewX = relX * cosC - relY * sinC;
         const viewY = relX * sinC + relY * cosC;
-        partsWithBmp.push({ part, bmp, viewX, viewY });
+
+        const restPart = restPartMap.get(part.partId);
+        const restPos = restPart ? resolveRestPos(restPart) : { x: relX, y: relY, z: partZ };
+        const restBottomZ = restPos.z - pivotZ * bmp.height;
+        const restTopZ = restBottomZ + bmp.height;
+        const restCenterX = restPos.x + (0.5 - pivotX) * bmp.width;
+        const restCenterY = restPos.y + (0.5 - pivotY) * bmp.depth;
+
+        minWorldZ = Math.min(minWorldZ, restBottomZ);
+        maxWorldZ = Math.max(maxWorldZ, restTopZ);
+        rigMaxHoriz = Math.max(
+          rigMaxHoriz,
+          bmp.width + Math.abs(restCenterX) * 2,
+          bmp.depth + Math.abs(restCenterY) * 2
+        );
+        if (restPart?.limb) {
+          const endX = restPos.x + restPart.limb.restTarget.x;
+          const endY = restPos.y + restPart.limb.restTarget.y;
+          const endZ = restPos.z + restPart.limb.restTarget.z;
+          minWorldZ = Math.min(minWorldZ, restPos.z, endZ);
+          maxWorldZ = Math.max(maxWorldZ, restPos.z, endZ);
+          rigMaxHoriz = Math.max(
+            rigMaxHoriz,
+            bmp.width + Math.abs(endX) * 2,
+            bmp.depth + Math.abs(endY) * 2
+          );
+        }
+
+        partsWithBmp.push({
+          part,
+          bmp,
+          viewX,
+          viewY,
+          relX,
+          relY,
+          partZ,
+          pivotX,
+          pivotY,
+          pivotZ,
+        });
       }
 
-      partsWithBmp.sort((a, b) => {
-        if (Math.abs(a.viewY - b.viewY) > 1e-4) return a.viewY - b.viewY;
-        if (Math.abs(a.part.worldTransform.z - b.part.worldTransform.z) > 1e-4) {
-          return a.part.worldTransform.z - b.part.worldTransform.z;
-        }
-        return a.part.zBias - b.part.zBias;
-      });
+      if (partsWithBmp.length > 0) {
+        const rigSpanZ = Math.max(16, maxWorldZ - minWorldZ);
+        const refDim = Math.max(rigSpanZ, rigMaxHoriz * 0.92);
+        const voxelUnit = (effectiveSize * 0.92) / refDim;
+        const clampedPitch = Math.max(0.05, Math.min(0.99, camera.pitchScale));
+        const baseSlicePitch = voxelUnit * Math.sqrt(Math.max(0.08, 1 - clampedPitch * clampedPitch));
+        const baseZ0Y = groundY + extraPad - baseSlicePitch * 1.0;
 
-      const voxelUnit = (effectiveSize * 0.84) / maxPartDim;
-      const baseSlicePitch = (effectiveSize / 29) * (16 / maxPartDim);
+        if (!isStack) {
+          const sortedFlat = [...partsWithBmp].sort((a, b) => {
+            const aPartYaw = a.part.worldTransform.yaw + camera.yaw;
+            const bPartYaw = b.part.worldTransform.yaw + camera.yaw;
+            const aViewY =
+              a.viewY +
+              (0.5 - a.pivotX) * a.bmp.width * Math.sin(aPartYaw) +
+              (0.5 - a.pivotY) * a.bmp.depth * Math.cos(aPartYaw);
+            const bViewY =
+              b.viewY +
+              (0.5 - b.pivotX) * b.bmp.width * Math.sin(bPartYaw) +
+              (0.5 - b.pivotY) * b.bmp.depth * Math.cos(bPartYaw);
+            if (Math.abs(aViewY - bViewY) > 1e-4) return aViewY - bViewY;
+            const aMidZ = a.partZ + (0.5 - a.pivotZ) * a.bmp.height;
+            const bMidZ = b.partZ + (0.5 - b.pivotZ) * b.bmp.height;
+            if (Math.abs(aMidZ - bMidZ) > 1e-4) return aMidZ - bMidZ;
+            return a.part.zBias - b.part.zBias;
+          });
+          for (const { part, bmp, viewX, viewY, partZ, pivotX, pivotZ } of sortedFlat) {
+            if (!bmp.flat) continue;
+            const flatW = bmp.width * voxelUnit * (15.6 / 16);
+            const flatH = bmp.height * voxelUnit * (15.6 / 16);
+            const px = bufCx + viewX * voxelUnit;
+            const midWorldZ = partZ + (0.5 - pivotZ) * bmp.height * part.worldTransform.stretchZ;
+            const py =
+              baseZ0Y -
+              midWorldZ * voxelUnit * 0.78 +
+              viewY * voxelUnit * 0.15;
+            const relTilt = part.worldTransform.tilt - frame.pose.tilt;
+            const rollOffset = part.worldTransform.roll ?? 0;
+            const totalFlatRot = relTilt + rollOffset;
+            sctx.save();
+            if (part.worldTransform.opacity < 1) sctx.globalAlpha *= part.worldTransform.opacity;
+            sctx.translate(px, py);
+            if (Math.abs(totalFlatRot) > 1e-4) {
+              sctx.rotate(totalFlatRot);
+            }
+            sctx.scale(part.worldTransform.scaleX, part.worldTransform.scaleY);
+            sctx.drawImage(bmp.flat, -flatW * pivotX, -flatH * 0.5, flatW, flatH);
+            topSurfaceY = Math.min(topSurfaceY, py - flatH * 0.5 - extraPad);
+            sctx.restore();
+          }
+        } else {
+          const step = lod === 'standard' && rigSpanZ >= 16 ? 2 : 1;
+          const autoSub =
+            rootExplode > 0.04
+              ? 1
+              : Math.max(
+                  2,
+                  Math.min(5, Math.ceil(voxelUnit * Math.max(1, camera.sliceSpacing) * 1.15))
+                );
+          const subSteps =
+            renderStyle.subSliceSteps !== undefined
+              ? Math.max(1, Math.min(6, renderStyle.subSliceSteps))
+              : autoSub;
 
-      for (const { part, bmp, viewX, viewY } of partsWithBmp) {
-        const px = bufCx + viewX * voxelUnit;
-        const py =
-          bufCy +
-          viewY * voxelUnit * camera.pitchScale -
-          (part.worldTransform.z + frame.pose.dy) * baseSlicePitch * camera.sliceSpacing;
+          interface SliceDrawItem {
+            entry: (typeof partsWithBmp)[number];
+            localZ: number;
+            sliceBmp: HTMLCanvasElement;
+            spriteW: number;
+            spriteD: number;
+            pivotLocalZ: number;
+            pivotScreenX: number;
+            pivotScreenY: number;
+            partStretchZ: number;
+            partPitch: number;
+            partRoll: number;
+            partYaw: number;
+            cosPY: number;
+            sinPY: number;
+            sliceYaw: number;
+            sliceCosY: number;
+            sliceSinY: number;
+            relTilt: number;
+            hasRelTilt: boolean;
+            screenTilt: number;
+            hasScreenTilt: boolean;
+            cosTilt: number;
+            sinTilt: number;
+            relSx: number;
+            relSy: number;
+            explodeMul: number;
+            sortLayer: number;
+            sortViewY: number;
+            sortWorldZ: number;
+          }
 
-        sctx.save();
-        sctx.translate(px, py);
-        if (part.worldTransform.tilt !== frame.pose.tilt) {
-          sctx.rotate(part.worldTransform.tilt - frame.pose.tilt);
+          const sliceDraws: SliceDrawItem[] = [];
+
+          for (const entry of partsWithBmp) {
+            const { part, bmp, viewX, viewY, partZ, pivotX, pivotY, pivotZ } = entry;
+            const spriteW = bmp.width * voxelUnit * (15.8 / 16);
+            const spriteD = bmp.depth * voxelUnit * (15.8 / 16);
+            const partExplode = Math.max(explodeProp, part.explode);
+            const explodeMul = 1 + partExplode * 0.85;
+            const relSx = part.worldTransform.scaleX;
+            const relSy = part.worldTransform.scaleY;
+            const partStretchZ = part.worldTransform.stretchZ;
+            const partPitch = part.worldTransform.pitch ?? 0;
+            const partRoll = part.worldTransform.roll ?? 0;
+            const partYaw = part.worldTransform.yaw + camera.yaw;
+            const cosPY = Math.cos(partYaw);
+            const sinPY = Math.sin(partYaw);
+            const sinR = Math.sin(partRoll);
+            const cosR = Math.cos(partRoll);
+            const sinP = Math.sin(partPitch);
+            const cosP = Math.cos(partPitch);
+            const relTilt = part.worldTransform.tilt - frame.pose.tilt;
+            const hasRelTilt = Math.abs(relTilt) > 1e-4;
+            // Compute screen-space rigid tilt of the part's +Z axis from 3D pitch/roll + relTilt
+            const uDx = sinR;
+            const uDy = cosR * sinP;
+            const uDz = cosR * cosP;
+            const uViewX = uDx * cosPY - uDy * sinPY;
+            const uViewY = uDx * sinPY + uDy * cosPY;
+            const uScreenX = uViewX * voxelUnit;
+            const uScreenUp =
+              uDz * baseSlicePitch * camera.sliceSpacing - uViewY * voxelUnit * camera.pitchScale;
+            const sinRelT = hasRelTilt ? Math.sin(relTilt) : 0;
+            const cosRelT = hasRelTilt ? Math.cos(relTilt) : 1;
+            const rotScreenX = uScreenX * cosRelT + uScreenUp * sinRelT;
+            const rotScreenUp = -uScreenX * sinRelT + uScreenUp * cosRelT;
+            const screenTilt = Math.atan2(rotScreenX, rotScreenUp);
+            const hasScreenTilt = Math.abs(screenTilt) > 1e-4;
+            const pivotLocalZ = pivotZ * bmp.height;
+            const pivotScreenX = bufCx + viewX * voxelUnit;
+            const pivotScreenY =
+              baseZ0Y -
+              partZ * explodeMul * baseSlicePitch * camera.sliceSpacing +
+              viewY * voxelUnit * camera.pitchScale;
+            const cxOff = (0.5 - pivotX) * bmp.width;
+            const cyOff = (0.5 - pivotY) * bmp.depth;
+
+            if (part.limbJoints) {
+              const lj = part.limbJoints;
+              const segments: Array<[[number, number, number], [number, number, number]]> = lj.mid
+                ? [
+                    [lj.root, lj.mid],
+                    [lj.mid, lj.end],
+                  ]
+                : [[lj.root, lj.end]];
+              const totalSegs = segments.length;
+              const cosC = Math.cos(camera.yaw);
+              const sinC = Math.sin(camera.yaw);
+
+              segments.forEach(([a, b], segIdx) => {
+                const segLen = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+                const samples = lj.samplesPerSegment ?? Math.max(3, Math.ceil(segLen));
+                for (let i = 0; i < samples; i++) {
+                  const u = (i + 0.5) / samples;
+                  const globalU = (segIdx + u) / totalSegs;
+                  const sliceIdx =
+                    bmp.height <= 1
+                      ? 0
+                      : Math.max(
+                          0,
+                          Math.min(bmp.height - 1, Math.round((1 - globalU) * (bmp.height - 1)))
+                        );
+                  const sliceBmp = bmp.slices[sliceIdx];
+                  if (!sliceBmp) continue;
+
+                  const wx = a[0] + (b[0] - a[0]) * u;
+                  const wy = a[1] + (b[1] - a[1]) * u;
+                  const wz = a[2] + (b[2] - a[2]) * u;
+                  const sRelX = wx - frame.pose.dx;
+                  const sRelY = wy;
+                  const sViewX = sRelX * cosC - sRelY * sinC;
+                  const sViewY = sRelX * sinC + sRelY * cosC;
+                  const sampleWorldZ = wz + frame.pose.dy;
+                  const sampleScreenX = bufCx + sViewX * voxelUnit;
+                  const sampleScreenY =
+                    baseZ0Y -
+                    sampleWorldZ * explodeMul * baseSlicePitch * camera.sliceSpacing +
+                    sViewY * voxelUnit * camera.pitchScale;
+                  const sSortWorldZ = sampleWorldZ * explodeMul;
+
+                  sliceDraws.push({
+                    entry,
+                    localZ: sliceIdx,
+                    sliceBmp,
+                    spriteW,
+                    spriteD,
+                    pivotLocalZ: sliceIdx,
+                    pivotScreenX: sampleScreenX,
+                    pivotScreenY: sampleScreenY,
+                    partStretchZ: 1,
+                    partPitch: 0,
+                    partRoll: 0,
+                    partYaw,
+                    cosPY,
+                    sinPY,
+                    sliceYaw: partYaw,
+                    sliceCosY: cosPY,
+                    sliceSinY: sinPY,
+                    relTilt: 0,
+                    hasRelTilt: false,
+                    screenTilt: 0,
+                    hasScreenTilt: false,
+                    cosTilt: 1,
+                    sinTilt: 0,
+                    relSx,
+                    relSy,
+                    explodeMul,
+                    sortLayer: Math.floor(sSortWorldZ / step),
+                    sortViewY: sViewY,
+                    sortWorldZ: sSortWorldZ,
+                  });
+                }
+              });
+              continue;
+            }
+
+            const partTwistYaw = part.worldTransform.twistYaw ?? 0;
+
+            for (let localZ = 0; localZ < bmp.height; localZ += step) {
+              const sliceBmp = bmp.slices[localZ];
+              if (!sliceBmp) continue;
+              const twistFrac =
+                partTwistYaw !== 0 && bmp.height > 1
+                  ? (localZ - pivotLocalZ) / (bmp.height - 1)
+                  : 0;
+              const sliceYaw = partYaw + twistFrac * partTwistYaw;
+              const sliceCosY = sliceYaw === partYaw ? cosPY : Math.cos(sliceYaw);
+              const sliceSinY = sliceYaw === partYaw ? sinPY : Math.sin(sliceYaw);
+              const dzMid = (localZ + 0.5 * step - pivotLocalZ) * partStretchZ;
+              const dxL = dzMid * sinR;
+              const dz1 = dzMid * cosR;
+              const dyL = dz1 * sinP;
+              const dz2 = dz1 * cosP;
+              const sortWorldZ = (partZ + dz2) * explodeMul;
+              const sortViewY =
+                viewY + (cxOff + dxL) * sliceSinY + (cyOff + dyL) * sliceCosY;
+              const sortLayer = Math.floor(sortWorldZ / step);
+
+              sliceDraws.push({
+                entry,
+                localZ,
+                sliceBmp,
+                spriteW,
+                spriteD,
+                pivotLocalZ,
+                pivotScreenX,
+                pivotScreenY,
+                partStretchZ,
+                partPitch,
+                partRoll,
+                partYaw,
+                cosPY,
+                sinPY,
+                sliceYaw,
+                sliceCosY,
+                sliceSinY,
+                relTilt,
+                hasRelTilt,
+                screenTilt,
+                hasScreenTilt,
+                cosTilt: cosRelT,
+                sinTilt: sinRelT,
+                relSx,
+                relSy,
+                explodeMul,
+                sortLayer,
+                sortViewY,
+                sortWorldZ,
+              });
+            }
+          }
+
+          sliceDraws.sort((a, b) => {
+            if (a.sortLayer !== b.sortLayer) return a.sortLayer - b.sortLayer;
+            if (Math.abs(a.sortViewY - b.sortViewY) > 1e-3) return a.sortViewY - b.sortViewY;
+            if (a.entry.part.zBias !== b.entry.part.zBias) {
+              return a.entry.part.zBias - b.entry.part.zBias;
+            }
+            return a.sortWorldZ - b.sortWorldZ;
+          });
+
+          for (const item of sliceDraws) {
+            const {
+              entry,
+              localZ,
+              sliceBmp,
+              spriteW,
+              spriteD,
+              pivotLocalZ,
+              pivotScreenX,
+              pivotScreenY,
+              partStretchZ,
+              partPitch,
+              partRoll,
+              sliceYaw,
+              sliceCosY,
+              sliceSinY,
+              relTilt,
+              hasRelTilt,
+              screenTilt,
+              hasScreenTilt,
+              cosTilt,
+              sinTilt,
+              relSx,
+              relSy,
+              explodeMul,
+            } = item;
+            const { part, pivotX, pivotY } = entry;
+            const sinR = Math.sin(partRoll);
+            const cosR = Math.cos(partRoll);
+            const sinP = Math.sin(partPitch);
+            const cosP = Math.cos(partPitch);
+
+            for (let sub = 0; sub < subSteps; sub++) {
+              const dz = (localZ + (sub / subSteps) * step - pivotLocalZ) * partStretchZ;
+              const dxL = dz * sinR;
+              const dz1 = dz * cosR;
+              const dyL = dz1 * sinP;
+              const dz2 = dz1 * cosP;
+              const shiftViewX = dxL * sliceCosY - dyL * sliceSinY;
+              const shiftViewY = dxL * sliceSinY + dyL * sliceCosY;
+              const hPx = dz2 * explodeMul * baseSlicePitch * camera.sliceSpacing;
+              const sliceX =
+                pivotScreenX + shiftViewX * voxelUnit + (hasRelTilt ? hPx * sinTilt : 0);
+              const sliceY =
+                pivotScreenY -
+                (hasRelTilt ? hPx * cosTilt : hPx) +
+                shiftViewY * voxelUnit * camera.pitchScale;
+
+              sctx.save();
+              if (part.worldTransform.opacity < 1) sctx.globalAlpha *= part.worldTransform.opacity;
+              sctx.translate(sliceX, sliceY);
+              if (hasScreenTilt) {
+                sctx.rotate(screenTilt);
+              }
+              sctx.scale(relSx, relSy * camera.pitchScale);
+              sctx.rotate(sliceYaw);
+              sctx.drawImage(sliceBmp, -spriteW * pivotX, -spriteD * pivotY, spriteW, spriteD);
+              sctx.restore();
+              topSurfaceY = Math.min(topSurfaceY, sliceY - spriteD * 0.32 - extraPad);
+            }
+          }
         }
-        const relSx = part.worldTransform.scaleX / Math.max(1e-4, frame.pose.scaleX);
-        const relSy = part.worldTransform.scaleY / Math.max(1e-4, frame.pose.scaleY);
-        if (Math.abs(relSx - 1) > 1e-4 || Math.abs(relSy - 1) > 1e-4) {
-          sctx.scale(relSx, relSy);
+
+        if (renderStyle.showSkeleton) {
+          const cosC = Math.cos(camera.yaw);
+          const sinC = Math.sin(camera.yaw);
+          const projPt = (wx: number, wy: number, wz: number): [number, number] => {
+            const rx = wx - frame.pose.dx;
+            const ry = wy;
+            const vx = rx * cosC - ry * sinC;
+            const vy = rx * sinC + ry * cosC;
+            const worldZ = wz + frame.pose.dy;
+            const sx = baseCx + vx * voxelUnit;
+            const sy =
+              groundY -
+              baseSlicePitch * 1.0 -
+              worldZ * (1 + rootExplode * 0.85) * baseSlicePitch * camera.sliceSpacing +
+              vy * voxelUnit * camera.pitchScale;
+            return [sx, sy];
+          };
+          for (const { part } of partsWithBmp) {
+            if (part.limbJoints) {
+              const lj = part.limbJoints;
+              const pts: Array<[number, number]> = [projPt(lj.root[0], lj.root[1], lj.root[2])];
+              if (lj.mid) pts.push(projPt(lj.mid[0], lj.mid[1], lj.mid[2]));
+              pts.push(projPt(lj.end[0], lj.end[1], lj.end[2]));
+              skeletonShapes.push({ pts, isLimb: true });
+            } else {
+              skeletonShapes.push({
+                pts: [projPt(part.worldTransform.x, part.worldTransform.y, part.worldTransform.z)],
+                isLimb: false,
+              });
+            }
+          }
         }
-        const topY = drawBitmapStack(
-          sctx,
-          bmp,
-          0,
-          0,
-          effectiveSize,
-          maxPartDim,
-          part.worldTransform.yaw + camera.yaw,
-          part.worldTransform.stretchZ,
-          Math.max(explodeProp, part.explode),
-          part.worldTransform.opacity,
-          isStack,
-          lod,
-          camera,
-          renderStyle
-        );
-        topSurfaceY = Math.min(topSurfaceY, py + topY - extraPad);
-        sctx.restore();
       }
     } else if (effectiveRig.rootModel) {
       const bitmaps = getModelBitmaps(
@@ -1114,8 +1524,8 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
       const off =
         typeof renderStyle.outline === 'object'
           ? renderStyle.outline.width
-          : effectiveSize >= 48
-            ? 1.5
+          : effectiveSize >= 120
+            ? 1
             : 1;
 
       const octx = outlineBuf.getContext('2d')!;
@@ -1182,6 +1592,29 @@ export function drawVoxlet(ctx: CanvasRenderingContext2D, opts: DrawVoxletOption
         bufCanvasSize,
         bufCanvasSize
       );
+    }
+
+    if (renderStyle.showSkeleton && skeletonShapes.length > 0) {
+      ctx.save();
+      ctx.lineWidth = 1.6;
+      for (const shape of skeletonShapes) {
+        if (shape.isLimb && shape.pts.length >= 2) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(shape.pts[0][0], shape.pts[0][1]);
+          for (let i = 1; i < shape.pts.length; i++) {
+            ctx.lineTo(shape.pts[i][0], shape.pts[i][1]);
+          }
+          ctx.stroke();
+        }
+        ctx.fillStyle = shape.isLimb ? '#fbbf24' : '#38bdf8';
+        for (const [jx, jy] of shape.pts) {
+          ctx.beginPath();
+          ctx.arc(jx, jy, shape.isLimb ? 2.4 : 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
     }
   }
 

@@ -476,6 +476,17 @@ export function validateActorRig(
     }
 
     for (const part of rig.parts) {
+      if (part.limb) {
+        if (!Number.isFinite(part.limb.upperLength) || part.limb.upperLength <= 0) {
+          errors.push(`Rig part "${part.id}" limb.upperLength must be > 0.`);
+        }
+        if (
+          part.limb.lowerLength !== undefined &&
+          (!Number.isFinite(part.limb.lowerLength) || part.limb.lowerLength < 0)
+        ) {
+          errors.push(`Rig part "${part.id}" limb.lowerLength must be >= 0.`);
+        }
+      }
       if (part.parentId && !ids.has(part.parentId)) {
         errors.push(`Rig part "${part.id}" references missing parentId "${part.parentId}".`);
       }
@@ -489,6 +500,24 @@ export function validateActorRig(
         }
         seen.add(cur);
         cur = parentOf.get(cur);
+      }
+    }
+
+    if (rig.clips) {
+      const partById = new Map<string, typeof rig.parts[number]>(rig.parts.map((p) => [p.id, p]));
+      for (const clip of Object.values(rig.clips)) {
+        if (!clip.partTracks) continue;
+        for (const [partId, track] of Object.entries(clip.partTracks)) {
+          const targetPart = partById.get(partId);
+          if (!targetPart) continue;
+          for (const kf of track) {
+            if (kf.frameId && !targetPart.model.frames?.[kf.frameId]) {
+              errors.push(
+                `Clip "${clip.id}" partTrack "${partId}" references missing frameId "${kf.frameId}".`
+              );
+            }
+          }
+        }
       }
     }
   }

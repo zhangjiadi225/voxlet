@@ -1,40 +1,59 @@
-# Voxlet Motion Consistency & First/Last-Frame Seam Specification
+# Voxlet Motion Continuity, Spine Twist & IK Specification (v2)
 
-## 1. Universal Clips vs Character-Specific Clips
+## 1. Open Motion Clip Schema (`MotionClip` / `*.motion.json`)
 
-- **Universal Clips** (`idle`, `thinking`, `working:search`, `working:code`, `streaming`, `awaiting-approval`, `completed-unread`, `failed`, `sleeping`, plus triggers `celebrate`, `wave`, `jump`) belong to the core engine so every sprite inherits cohesive state behavior automatically.
-- **Character Overrides (`stateOverrides`) & Signature Commands (`customClips`)** travel inside `CharacterSpec`:
-  - Prefix signature clip IDs with `<charId>:` (e.g. `catbot:laser_eyes`, `owl:head_360`, `terminal:bsod_glitch`).
-  - Keep `supportsExpression` and ground-pivoted transforms (`dx`, `dy`, `tilt`, `scaleX`, `scaleY`, `stretchZ`, `yaw`) consistent across universal and bespoke actions.
+```ts
+export interface PartKeyframe {
+  t: number;            // 0..1 (normalized) or ms when clip.timeUnit === 'ms'
+  ease?: EasingSpec;    // linear | easeInOutSine | easeOutCubic | easeInOutCubic | easeOutBack | step | cubic-bezier
+  x?: number; y?: number; z?: number;
+  yaw?: number;         // radians around world Z
+  tilt?: number;        // 2D screen tilt around ground/pivot
+  pitch?: number;       // local forward/back rotation (+pitch tips +Z toward +Y front)
+  roll?: number;        // local side rotation (+roll tips +Z toward +X right)
+  twistYaw?: number;    // progressive Z twist across part height (bottom -> top)
+  tx?: number; ty?: number; tz?: number; // IK target deltas (voxels) for part.limb
+  scaleX?: number; scaleY?: number; stretchZ?: number;
+  opacity?: number;
+  frameId?: string;     // flipbook slice swap (e.g. 'f1_blink')
+  explode?: number;
+}
+```
 
-## 2. Loop Seam Closure Rules (`mode: "loop"`)
+### Canonical Cross-Character Part Names (for Portable `.motion.json` Packs)
+- `body` (root/torso), `head`, `hair_back`, `tail`, `arm_l`, `arm_r`, `leg_l`, `leg_r`.
+- Portable motions can remap keys on import via `mergeMotionIntoRig(rig, clip, partAlias)`.
 
-Looping state clips restart cleanly from `t = 1` back to `t = 0`. A loop is valid ONLY if:
+---
 
-1. **Pose Continuity (`pose(t=0) === pose(t=1)`)**:
-   - `|dx(1) - dx(0)| <= 0.15`
-   - `|dy(1) - dy(0)| <= 0.15`
-   - `|tilt(1) - tilt(0)| <= 0.03`
-   - `|scaleX(1) - scaleX(0)| <= 0.03`, `|scaleY(1) - scaleY(0)| <= 0.03`, `|stretchZ(1) - stretchZ(0)| <= 0.03`
-   - Shortest-arc `|angleDiff(yaw(0), yaw(1))| <= 0.05 rad`
-2. **Integer Spin Turns**:
-   - Continuous 360° turntable spins in a loop MUST use `spinYawTurns: 1` (or integer `2`, `-1`, etc.) rather than setting keyframe `yaw` from `0` to `6.28`, ensuring exact modulo `2π` equivalence without wrap-around snaps.
-3. **Volume Preservation Rule**:
-   - When squashing (`scaleY < 1`), widen `scaleX > 1` proportionally (`scaleY = 0.80` -> `scaleX ~ 1.16`); when stretching upward (`scaleY > 1`), slim `scaleX < 1` so voxel volume reads organic and snappy.
+## 2. Sprite-Stacking Kinematics Best Practices
 
-## 3. First/Last Frame Transition Continuity (`state <-> command` & `state <-> state`)
+1. **Feet Grounding**:
+   - In standing/idle clips, keep root `dy = 0` and apply breathing through `stretchZ` (`1.00 -> 1.018`), slight volume compensation (`scaleX` / `scaleY`), and head/arm/tail micro-motion.
+   - Only lift root `dy < 0` during airborne walk apexes or jumps (`happy-hop`).
+2. **Torso Progressive Twist (`twistYaw`)**:
+   - During walking or expressive waves, apply `twistYaw` on `body`/`torso` (`±0.10 .. ±0.18` rad) so hips counter-rotate naturally against shoulders rather than turning like a rigid statue.
+3. **2-Bone IK Limbs (`part.limb`)**:
+   - Drive feet/hands smoothly using local end-effector deltas `(tx, ty, tz)`.
+   - The solver computes `mid` (knee/elbow) from `upperLength`, `lowerLength`, and `bendHint` (`+Y` for knees, `-Y` for elbows), then renders flat horizontal cross-section slices along `root -> mid -> end` with zero tilt-smearing.
+4. **Natural Chibi Blinking & Micro-Timing**:
+   - Trigger `f1_blink` cleanly for ~70–120ms near `t = 0.72..0.80` of an `idle-breath` loop (or mid-stride in longer walk cycles), returning cleanly to `f0` before `t = 1.0`.
+   - Note: `evaluatePartTrackAtT` treats exact keyframe timestamps (`localT >= 1 - 1e-6`) inclusively on `frameId`, so `{ t: 0.72, frameId: 'f1_blink' }, { t: 0.79, frameId: 'f0' }` triggers reliably.
 
-Whenever `VoxletActorController` switches clips (`setState`, `dispatch`, or `runSequence`), the transition follows two invariants:
+---
 
-1. **Live Pose Snapshot Blending**:
-   - On clip change, the controller captures the exact current `Pose` (`blendFromPose`) rather than forcing `REST_POSE`, and eases across `blendInMs` (typically `90..220ms`) using `easeOutCubic` + **shortest-arc yaw interpolation** (`lerpAngleShortest`).
-2. **One-Shot Rest Envelope (`mode: "once"`)**:
-   - One-shot command triggers MUST start near `REST_POSE` (`t = 0`) and settle cleanly back to `REST_POSE` (`t = 1`, `dy` drift `<= 0.6`, `tilt` drift `<= 0.12`) with `blendInMs >= 80` and `blendOutMs >= 100`.
-   - When the command completes at `durationMs`, `VoxletActorController` automatically blends back over `blendOutMs` into the active underlying state loop without a single dropped or popping frame.
+## 3. Loop Seam & Clip Transition Continuity
 
-## 4. Quantitative 60fps Smoothness Thresholds
+- **Loop Mode (`mode: "loop"`)**:
+  - Root `keyframes` and all `partTracks` must match identically between `t = 0` and `t = 1` (`|Δdx|,|Δdy| <= 0.15`, `|Δtilt| <= 0.03`, `|Δyaw| <= 0.05 rad`).
+  - 360° spins MUST use integer `spinYawTurns` (`1`, `2`, `-1`) with neutral start/end `yaw`.
+- **Smooth Clip Switching & Scrubbing**:
+  - `VoxletActorController` snapshots both root `Pose` and every part's `worldTransform` + `limbJoints` when switching states/commands, blending across `blendInMs` cleanly without popping limbs.
+  - Interactive timeline scrubbers must pass clip-local `overrideElapsedMs` so scrubbing evaluates exact clip progress regardless of page uptime.
 
-Simulated at `16.67ms` frame steps across any transition sequence (`validateTransitionSmoothness`):
-- `max |Δdy / frame| <= 2.2`
-- `max |angleDiff(Δyaw) / frame| <= 0.75 rad`
-- `max |ΔscaleY / frame| <= 0.18`
+---
+
+## 4. Quantitative Validation Gates
+
+1. `validate-voxlet.mjs`: verifies `freeform` structural validity, `PartKeyframe.frameId` existence, `limb.upperLength > 0`, and loop seam closure.
+2. `render-qa.py`: renders `turnaround.png`, `<clip>-sheet.png` (8 frames), and `<clip>.gif` deterministically so visual continuity, ground contact, and IK joints are inspected before shipping.

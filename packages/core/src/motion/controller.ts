@@ -1,6 +1,23 @@
-import type { ActorRigSpec, CharacterSpec, EvaluatedFrame, MotionClip, Pose } from '../types.js';
+import type {
+  ActorRigSpec,
+  CharacterSpec,
+  EvaluatedFrame,
+  EvaluatedPartFrame,
+  MotionClip,
+  Pose,
+  Transform3D,
+} from '../types.js';
 import { REST_POSE } from '../types.js';
-import { angleDiff, applyEasing, blendPose, clonePose, lerp, wrapAngle } from './math.js';
+import {
+  angleDiff,
+  applyEasing,
+  blendPose,
+  blendTransform3D,
+  clonePose,
+  cloneTransform3D,
+  lerp,
+  wrapAngle,
+} from './math.js';
 import { evaluateClip } from './evaluator.js';
 
 export interface ControllerSampleOptions {
@@ -11,6 +28,8 @@ export interface ControllerSampleOptions {
   speedScale?: number;
   ampScale?: number;
   overrideClip?: MotionClip | null;
+  /** Clip-local elapsed time in ms (ignores stateEnterMs & speedScale when scrubbing). */
+  overrideElapsedMs?: number;
 }
 
 export function createRestClip(id = 'rest'): MotionClip {
@@ -23,6 +42,32 @@ export function createRestClip(id = 'rest'): MotionClip {
     blendOutMs: 120,
     keyframes: [{ t: 0, ...REST_POSE }],
     reduceMotionPose: { ...REST_POSE },
+  };
+}
+
+interface PartBlendSnapshot {
+  tr: Transform3D;
+  limbJoints?: EvaluatedPartFrame['limbJoints'];
+}
+
+function lerpVec3(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+}
+
+function cloneLimbJoints(
+  joints?: EvaluatedPartFrame['limbJoints']
+): EvaluatedPartFrame['limbJoints'] | undefined {
+  if (!joints) return undefined;
+  return {
+    root: [...joints.root],
+    mid: joints.mid ? [...joints.mid] : undefined,
+    end: [...joints.end],
+    samplesPerSegment: joints.samplesPerSegment,
+    flatSlices: joints.flatSlices,
   };
 }
 
@@ -39,6 +84,8 @@ export class VoxletActorController {
 
   private lastLivePose: Pose = clonePose(REST_POSE);
   private blendFromPose: Pose | null = null;
+  private lastLiveParts: Map<string, PartBlendSnapshot> | null = null;
+  private blendFromParts: Map<string, PartBlendSnapshot> | null = null;
   private blendUnwrappedTargetYaw: number | null = null;
   private blendStartMs = 0;
   private blendDurationMs = 0;
@@ -114,9 +161,35 @@ export class VoxletActorController {
 
   private captureBlendOrigin(nowMs: number, blendInMs: number): void {
     this.blendFromPose = clonePose(this.lastLivePose);
+    this.blendFromParts = this.lastLiveParts
+      ? new Map(
+          Array.from(this.lastLiveParts.entries()).map(([id, snap]) => [
+            id,
+            {
+              tr: cloneTransform3D(snap.tr),
+              limbJoints: cloneLimbJoints(snap.limbJoints),
+            },
+          ])
+        )
+      : null;
     this.blendUnwrappedTargetYaw = null;
     this.blendStartMs = nowMs;
     this.blendDurationMs = Math.max(120, blendInMs);
+  }
+
+  private recordLastLiveParts(frame: EvaluatedFrame): void {
+    if (frame.parts && frame.parts.length > 0) {
+      const nextMap = new Map<string, PartBlendSnapshot>();
+      for (const p of frame.parts) {
+        nextMap.set(p.partId, {
+          tr: cloneTransform3D(p.worldTransform),
+          limbJoints: cloneLimbJoints(p.limbJoints),
+        });
+      }
+      this.lastLiveParts = nextMap;
+    } else {
+      this.lastLiveParts = null;
+    }
   }
 
   public setState(nextState: string, nowMs = this.lastSampleMs): void {
@@ -162,13 +235,16 @@ export class VoxletActorController {
     this.lastSampleMs = nowMs;
 
     if (opts.overrideClip) {
-      const elapsed = Math.max(0, nowMs - this.stateEnterMs);
+      const hasOverrideElapsed = opts.overrideElapsedMs !== undefined;
+      const elapsed = hasOverrideElapsed
+        ? Math.max(0, opts.overrideElapsedMs!)
+        : Math.max(0, nowMs - this.stateEnterMs);
       const prevT = this.lastClipId === opts.overrideClip.id ? this.lastNormT : undefined;
       const frame = evaluateClip(opts.overrideClip, elapsed, {
         reduceMotion: opts.reduceMotion,
         customYawOffset: opts.customYawOffset,
         autoTurntable: opts.autoTurntable,
-        speedScale,
+        speedScale: hasOverrideElapsed ? 1 : speedScale,
         ampScale: opts.ampScale,
         isCommandActive: opts.overrideClip.mode === 'once' || opts.overrideClip.mode === 'hold',
         rig: this.rig ?? undefined,
@@ -177,6 +253,7 @@ export class VoxletActorController {
       this.lastClipId = opts.overrideClip.id;
       this.lastNormT = frame.clipProgress;
       this.lastLivePose = clonePose(frame.pose);
+      this.recordLastLiveParts(frame);
       return frame;
     }
 
@@ -201,14 +278,17 @@ export class VoxletActorController {
       ? this.resolveClip(this.activeCommandId!)
       : this.resolveClip(this.stateId);
     const clipStartMs = isCommandActive ? this.commandStartMs : this.stateEnterMs;
-    const elapsedMs = Math.max(0, nowMs - clipStartMs);
+    const hasOverrideElapsed = opts.overrideElapsedMs !== undefined;
+    const elapsedMs = hasOverrideElapsed
+      ? Math.max(0, opts.overrideElapsedMs!)
+      : Math.max(0, nowMs - clipStartMs);
 
     const prevT = this.lastClipId === activeClip.id ? this.lastNormT : undefined;
     const frame = evaluateClip(activeClip, elapsedMs, {
       reduceMotion: opts.reduceMotion,
       customYawOffset: opts.customYawOffset,
       autoTurntable: opts.autoTurntable,
-      speedScale,
+      speedScale: hasOverrideElapsed ? 1 : speedScale,
       ampScale: opts.ampScale,
       isCommandActive,
       rig: this.rig ?? undefined,
@@ -232,15 +312,36 @@ export class VoxletActorController {
         frame.pose.yaw = wrapAngle(
           lerp(this.blendFromPose.yaw, this.blendUnwrappedTargetYaw, eased)
         );
+        if (frame.parts && this.blendFromParts) {
+          for (const part of frame.parts) {
+            const fromSnap = this.blendFromParts.get(part.partId);
+            if (fromSnap) {
+              part.worldTransform = blendTransform3D(fromSnap.tr, part.worldTransform, eased);
+              if (fromSnap.limbJoints && part.limbJoints) {
+                part.limbJoints = {
+                  ...part.limbJoints,
+                  root: lerpVec3(fromSnap.limbJoints.root, part.limbJoints.root, eased),
+                  end: lerpVec3(fromSnap.limbJoints.end, part.limbJoints.end, eased),
+                  mid:
+                    fromSnap.limbJoints.mid && part.limbJoints.mid
+                      ? lerpVec3(fromSnap.limbJoints.mid, part.limbJoints.mid, eased)
+                      : part.limbJoints.mid,
+                };
+              }
+            }
+          }
+        }
         frame.isBlending = true;
         frame.needsContinuousFrame = true;
       } else {
         this.blendFromPose = null;
+        this.blendFromParts = null;
         this.blendUnwrappedTargetYaw = null;
       }
     }
 
     this.lastLivePose = clonePose(frame.pose);
+    this.recordLastLiveParts(frame);
     return frame;
   }
 }

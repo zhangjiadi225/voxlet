@@ -116,6 +116,16 @@ export interface Transform3D {
   z: number;
   yaw: number;
   tilt: number;
+  /** Local X-axis forward/back tilt in radians (+pitch tips +Z toward +Y front). */
+  pitch?: number;
+  /** Local Y-axis side-to-side tilt in radians (+roll tips +Z toward +X right). */
+  roll?: number;
+  /** Progressive yaw twist in radians from bottom to top slices of a part (hips -> shoulders). */
+  twistYaw?: number;
+  /** Local IK target X/Y/Z offset deltas in voxels when the part uses RigLimbSpec. */
+  tx?: number;
+  ty?: number;
+  tz?: number;
   scaleX: number;
   scaleY: number;
   stretchZ: number;
@@ -128,6 +138,12 @@ export const REST_TRANSFORM_3D: Transform3D = {
   z: 0,
   yaw: 0.34,
   tilt: 0,
+  pitch: 0,
+  roll: 0,
+  twistYaw: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
   scaleX: 1,
   scaleY: 1,
   stretchZ: 1,
@@ -210,12 +226,22 @@ export interface MotionClip {
 
 export type OpenMotionClip = MotionClip;
 
+export interface RigLimbSpec {
+  upperLength: number;
+  lowerLength?: number;
+  restTarget: { x: number; y: number; z: number };
+  bendHint?: { x: number; y: number; z: number };
+  samplesPerSegment?: number;
+  flatSlices?: boolean;
+}
+
 export interface RigPartSpec {
   id: string;
   parentId?: string;
   model: VoxelModelSpec;
   offset: { x: number; y: number; z: number };
   zBias?: number;
+  limb?: RigLimbSpec;
 }
 
 export interface ActorRigSpec {
@@ -243,6 +269,7 @@ export interface RenderStyleOptions {
   depthShading?: false | { min: number; max: number };
   subSliceSteps?: number;
   artTickHz?: number;
+  showSkeleton?: boolean;
 }
 
 export type ValidationProfile = 'avatar-strict' | 'freeform';
@@ -254,6 +281,13 @@ export interface EvaluatedPartFrame {
   worldTransform: Transform3D;
   explode: number;
   zBias: number;
+  limbJoints?: {
+    root: [number, number, number];
+    mid?: [number, number, number];
+    end: [number, number, number];
+    samplesPerSegment?: number;
+    flatSlices: boolean;
+  };
 }
 
 export interface CharacterSpec {
@@ -347,3 +381,49 @@ export const REST_POSE: Pose = {
   stretchZ: 1,
   yaw: 0.34,
 };
+
+export interface VoxletAssetMeta {
+  id: string;
+  name: string;
+  version?: string;
+  author?: string;
+  license?: string;
+  tags?: string[];
+  description?: string;
+  preview?: string;
+}
+
+export interface VoxletBundle {
+  schemaVersion: 1;
+  kind: 'voxlet-asset';
+  meta: VoxletAssetMeta;
+  rig: ActorRigSpec;
+  clips?: Record<string, MotionClip>;
+  defaultClipId?: string;
+}
+
+export interface VoxletMotionBundle {
+  schemaVersion: 1;
+  kind: 'voxlet-motion';
+  meta: VoxletAssetMeta;
+  clip: MotionClip;
+  expectedParts?: string[];
+}
+
+export interface VoxletRegistryEntry {
+  id: string;
+  name: string;
+  kind: 'asset' | 'motion';
+  path: string;
+  tags?: string[];
+  author?: string;
+  preview?: string;
+  dimensions?: VoxelDimensions;
+}
+
+export interface VoxletRegistryManifest {
+  schemaVersion: 1;
+  updatedAt?: string;
+  assets: VoxletRegistryEntry[];
+  motions: VoxletRegistryEntry[];
+}

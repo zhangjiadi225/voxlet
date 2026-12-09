@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
+  REST_TRANSFORM_3D,
   VoxletActorController,
   VoxletRegistry,
   applyEasing,
   clearCompiledStackCache,
   clearRegisteredEasings,
   compileVoxelSource,
+  composePartTransform,
   evaluateClip,
+  mergeMotionIntoRig,
+  parseMotionBundle,
   parseSpriteStackStrip,
+  parseVoxletBundle,
   registerEasing,
+  serializeMotionBundle,
+  serializeVoxletBundle,
+  solveTwoBoneIK,
   validateActorRig,
   validateMotionClipContinuity,
   validateVoxelModel,
@@ -342,5 +350,328 @@ describe('@voxlet/core validation profiles (freeform vs avatar-strict)', () => {
       },
     };
     expect(validateVoxelModel(badRgbaModel, 'freeform').valid).toBe(false);
+  });
+});
+
+describe('@voxlet/core portable VoxletBundle & MotionBundle exchange', () => {
+  it('round-trips indexed & rgba-slices bundles and merges standalone motions with partAlias', () => {
+    const rgba = new Uint8Array([255, 10, 20, 255, 0, 255, 128, 255, 1, 2, 3, 255, 4, 5, 6, 255]);
+    const rig: ActorRigSpec = {
+      id: 'mecha-unit',
+      name: 'Mecha Unit',
+      parts: [
+        {
+          id: 'chassis',
+          offset: { x: 0, y: 0, z: 0 },
+          model: {
+            id: 'chassis-m',
+            frames: {
+              f0: {
+                kind: 'rgba-slices',
+                dimensions: { width: 2, depth: 2, height: 1 },
+                rgba,
+              },
+            },
+          },
+        },
+        {
+          id: 'turret',
+          parentId: 'chassis',
+          offset: { x: 0, y: 0, z: 4 },
+          model: {
+            id: 'turret-m',
+            source: {
+              kind: 'indexed-slices',
+              dimensions: { width: 2, depth: 2, height: 1 },
+              slices: [['aa', 'aa']],
+              palette: { a: '#38bdf8' },
+            },
+          },
+        },
+      ],
+    };
+
+    const json = serializeVoxletBundle({
+      schemaVersion: 1,
+      kind: 'voxlet-asset',
+      meta: { id: 'mecha-unit', name: 'Mecha Unit', author: 'studio', license: 'MIT' },
+      rig,
+    });
+    const parsedBundle = parseVoxletBundle(json);
+    expect(parsedBundle.kind).toBe('voxlet-asset');
+    expect(parsedBundle.meta.author).toBe('studio');
+    const restoredSrc = parsedBundle.rig.parts?.[0].model.frames?.f0;
+    expect(restoredSrc?.kind).toBe('rgba-slices');
+    if (restoredSrc?.kind === 'rgba-slices') {
+      expect(Array.from(restoredSrc.rgba)).toEqual(Array.from(rgba));
+    }
+
+    const walkClip: MotionClip = {
+      id: 'stride',
+      name: 'Stride',
+      mode: 'loop',
+      durationMs: 800,
+      blendInMs: 100,
+      blendOutMs: 100,
+      keyframes: [
+        { t: 0, dx: 0 },
+        { t: 1, dx: 0 },
+      ],
+      partTracks: {
+        body: [
+          { t: 0, z: 0 },
+          { t: 0.5, z: 1 },
+          { t: 1, z: 0 },
+        ],
+        head: [
+          { t: 0, yaw: -0.2 },
+          { t: 1, yaw: 0.2 },
+        ],
+      },
+    };
+
+    const motionJson = serializeMotionBundle({
+      schemaVersion: 1,
+      kind: 'voxlet-motion',
+      meta: { id: 'stride', name: 'Stride' },
+      clip: walkClip,
+      expectedParts: ['body', 'head'],
+    });
+    const parsedMotion = parseMotionBundle(motionJson);
+    expect(parsedMotion.clip.id).toBe('stride');
+
+    const merged = mergeMotionIntoRig(parsedBundle.rig, parsedMotion.clip, {
+      body: 'chassis',
+      head: 'turret',
+    });
+    expect(merged.clips?.stride.partTracks?.chassis).toHaveLength(3);
+    expect(merged.clips?.stride.partTracks?.turret).toHaveLength(2);
+    expect(merged.clips?.stride.partTracks?.body).toBeUndefined();
+  });
+
+  it('supports 3D parent pitch/roll composition, avoids double root scaling, and blends part transforms on clip switches', () => {
+    const parent = {
+      ...REST_TRANSFORM_3D,
+      x: 0,
+      y: 0,
+      z: 10,
+      yaw: 0,
+      pitch: Math.PI / 2,
+      roll: 0,
+    };
+    const childLocal = { ...REST_TRANSFORM_3D, yaw: 0, pitch: 0.25, roll: -0.1 };
+    const composed = composePartTransform(parent, childLocal, { x: 0, y: 0, z: 4 });
+    // +pitch rotates +Z toward +Y: z=4 rotated by pi/2 gives y=+4, z=10
+    expect(composed.y).toBeCloseTo(4, 4);
+    expect(composed.z).toBeCloseTo(10, 4);
+    expect(composed.pitch).toBeCloseTo(Math.PI / 2 + 0.25, 4);
+    expect(composed.roll).toBeCloseTo(-0.1, 4);
+
+    const rig: ActorRigSpec = {
+      id: 'squash-test',
+      parts: [
+        {
+          id: 'torso',
+          offset: { x: 0, y: 0, z: 0 },
+          model: {
+            id: 'torso-m',
+            source: {
+              kind: 'indexed-slices',
+              dimensions: { width: 4, depth: 4, height: 4 },
+              slices: [['aaaa', 'aaaa', 'aaaa', 'aaaa']],
+              palette: { a: '#ffffff' },
+            },
+          },
+        },
+        {
+          id: 'head',
+          parentId: 'torso',
+          offset: { x: 0, y: 0, z: 8 },
+          model: {
+            id: 'head-m',
+            source: {
+              kind: 'indexed-slices',
+              dimensions: { width: 4, depth: 4, height: 4 },
+              slices: [['aaaa', 'aaaa', 'aaaa', 'aaaa']],
+              palette: { a: '#ffffff' },
+            },
+          },
+        },
+      ],
+      clips: {
+        idle: {
+          id: 'idle',
+          name: 'Idle',
+          mode: 'loop',
+          durationMs: 1000,
+          blendInMs: 200,
+          blendOutMs: 200,
+          keyframes: [{ t: 0, dx: 0, dy: 0, scaleX: 1.25, scaleY: 0.8, stretchZ: 1, yaw: 0 }],
+          partTracks: {
+            head: [{ t: 0, pitch: 0, roll: 0 }],
+          },
+        },
+        wave: {
+          id: 'wave',
+          name: 'Wave',
+          mode: 'loop',
+          durationMs: 1000,
+          blendInMs: 200,
+          blendOutMs: 200,
+          keyframes: [{ t: 0, dx: 0, dy: 0, scaleX: 1, scaleY: 1, stretchZ: 1, yaw: 0 }],
+          partTracks: {
+            head: [{ t: 0, pitch: 0.6, roll: -0.4 }],
+          },
+        },
+      },
+    };
+
+    const evaluated = evaluateClip(rig.clips!.idle, 0, { rig });
+    const headPart = evaluated.parts?.find((p) => p.partId === 'head');
+    // Root 2D squash scaleX/scaleY stays on frame.pose so part offsets do not double-scale
+    expect(evaluated.pose.scaleX).toBeCloseTo(1.25, 4);
+    expect(headPart?.worldTransform.scaleX).toBeCloseTo(1, 4);
+    expect(headPart?.worldTransform.scaleY).toBeCloseTo(1, 4);
+
+    const ctrl = new VoxletActorController(rig, 'idle', {}, 0);
+    ctrl.sample({ nowMs: 0 });
+    ctrl.setState('wave', 100);
+    const midBlend = ctrl.sample({ nowMs: 200 });
+    const blendedHead = midBlend.parts?.find((p) => p.partId === 'head');
+    expect(midBlend.isBlending).toBe(true);
+    expect(blendedHead?.worldTransform.pitch).toBeCloseTo(0.3, 3);
+    expect(blendedHead?.worldTransform.roll).toBeCloseTo(-0.2, 3);
+
+    // overrideElapsedMs scrubs overrideClip at exact clip-local time regardless of stateEnterMs or speedScale
+    const lateCtrl = new VoxletActorController(rig, 'idle', {}, 5000);
+    const scrubbed = lateCtrl.sample({
+      nowMs: 5000,
+      speedScale: 2,
+      overrideClip: rig.clips!.wave,
+      overrideElapsedMs: 616,
+    });
+    expect(scrubbed.clipProgress).toBeCloseTo(0.616, 4);
+    const scrubbedHead = scrubbed.parts?.find((p) => p.partId === 'head');
+    expect(scrubbedHead?.worldTransform.pitch).toBeCloseTo(0.6, 4);
+  });
+
+  it('solves 2-bone IK limbs, preserves twistYaw & blink frames, and validates frameId & limb specs', () => {
+    const mid = solveTwoBoneIK([0, 0, 12], [0, 3, 2], 7, 7, [0, 1, 0]);
+    const upperDist = Math.hypot(mid[0] - 0, mid[1] - 0, mid[2] - 12);
+    const lowerDist = Math.hypot(0 - mid[0], 3 - mid[1], 2 - mid[2]);
+    expect(upperDist).toBeCloseTo(7, 4);
+    expect(lowerDist).toBeCloseTo(7, 4);
+    expect(mid[1]).toBeGreaterThan(1.5); // knee bends forward toward +Y bendHint
+
+    const makeBox = (id: string, withBlink = false): VoxelModelSpec => ({
+      id,
+      defaultFrameId: 'f0',
+      frames: {
+        f0: {
+          kind: 'indexed-slices',
+          dimensions: { width: 4, depth: 4, height: 4 },
+          slices: [['aaaa', 'aaaa', 'aaaa', 'aaaa']],
+          palette: { a: '#ffffff' },
+        },
+        ...(withBlink
+          ? {
+              f1_blink: {
+                kind: 'indexed-slices',
+                dimensions: { width: 4, depth: 4, height: 4 },
+                slices: [['bbbb', 'bbbb', 'bbbb', 'bbbb']],
+                palette: { b: '#38bdf8' },
+              },
+            }
+          : {}),
+      },
+    });
+
+    const ikRig: ActorRigSpec = {
+      id: 'walker-ik',
+      parts: [
+        { id: 'torso', offset: { x: 0, y: 0, z: 10 }, model: makeBox('torso') },
+        { id: 'head', parentId: 'torso', offset: { x: 0, y: 0, z: 6 }, model: makeBox('head', true) },
+        {
+          id: 'leg_l',
+          parentId: 'torso',
+          offset: { x: -3, y: 0, z: 0 },
+          limb: {
+            upperLength: 7,
+            lowerLength: 7,
+            restTarget: { x: 0, y: 0, z: -10 },
+            bendHint: { x: 0, y: 1, z: 0 },
+            samplesPerSegment: 6,
+            flatSlices: true,
+          },
+          model: makeBox('leg_l'),
+        },
+      ],
+      clips: {
+        stride: {
+          id: 'stride',
+          name: 'Stride',
+          mode: 'loop',
+          durationMs: 1000,
+          blendInMs: 100,
+          blendOutMs: 100,
+          keyframes: [
+            { t: 0, dx: 0, dy: 0, yaw: 0 },
+            { t: 1, dx: 0, dy: 0, yaw: 0 },
+          ],
+          partTracks: {
+            torso: [
+              { t: 0, twistYaw: 0.2 },
+              { t: 1, twistYaw: 0.2 },
+            ],
+            head: [
+              { t: 0, frameId: 'f0' },
+              { t: 0.5, frameId: 'f1_blink' },
+              { t: 1, frameId: 'f0' },
+            ],
+            leg_l: [
+              { t: 0, ty: 3, tz: 2 },
+              { t: 1, ty: 3, tz: 2 },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(validateActorRig(ikRig, 'freeform').valid).toBe(true);
+
+    const f50 = evaluateClip(ikRig.clips!.stride, 500, { rig: ikRig });
+    const torso = f50.parts?.find((p) => p.partId === 'torso');
+    const head = f50.parts?.find((p) => p.partId === 'head');
+    const legL = f50.parts?.find((p) => p.partId === 'leg_l');
+    expect(torso?.worldTransform.twistYaw).toBeCloseTo(0.2, 4);
+    expect(head?.frameId).toBe('f1_blink');
+    expect(legL?.limbJoints?.root).toEqual([-3, 0, 10]);
+    expect(legL?.limbJoints?.end).toEqual([-3, 3, 2]);
+    expect(legL?.limbJoints?.mid).toBeDefined();
+
+    // Validator rejects missing frameId or invalid limb.upperLength <= 0
+    const badRig: ActorRigSpec = {
+      ...ikRig,
+      parts: [
+        ikRig.parts![0],
+        ikRig.parts![1],
+        {
+          ...ikRig.parts![2],
+          limb: { upperLength: 0, restTarget: { x: 0, y: 0, z: -10 } },
+        },
+      ],
+      clips: {
+        stride: {
+          ...ikRig.clips!.stride,
+          partTracks: {
+            head: [{ t: 0, frameId: 'nonexistent_frame' }],
+          },
+        },
+      },
+    };
+    const badReport = validateActorRig(badRig, 'freeform');
+    expect(badReport.valid).toBe(false);
+    expect(badReport.errors.some((e) => e.includes('upperLength'))).toBe(true);
+    expect(badReport.errors.some((e) => e.includes('nonexistent_frame'))).toBe(true);
   });
 });

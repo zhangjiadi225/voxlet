@@ -107,12 +107,22 @@ export interface BakedVoxelStack {
 Replaces single-rigid-body-only `Pose` and closed enums with hierarchical multi-part rigging, slice frame swapping, explode keyframes, millisecond timing, and custom easings/effects.
 
 ```ts
+export interface RigLimbSpec {
+  upperLength: number;
+  lowerLength?: number; // enables analytic 2-bone IK solver
+  restTarget: { x: number; y: number; z: number };
+  bendHint?: { x: number; y: number; z: number };
+  samplesPerSegment?: number;
+  flatSlices?: boolean;
+}
+
 export interface RigPartSpec {
   id: string;
   parentId?: string;
   model: VoxelModelSpec;
   offset: { x: number; y: number; z: number };
   zBias?: number;
+  limb?: RigLimbSpec;
 }
 
 export interface ActorRigSpec {
@@ -132,6 +142,12 @@ export interface Transform3D {
   z: number;
   yaw: number;
   tilt: number;
+  pitch?: number;
+  roll?: number;
+  twistYaw?: number; // progressive Z twist across slice height (bottom -> top)
+  tx?: number;       // local IK end-effector target deltas (when limb is set)
+  ty?: number;
+  tz?: number;
   scaleX: number;
   scaleY: number;
   stretchZ: number;
@@ -182,9 +198,9 @@ export interface OpenMotionClip {
 ```
 
 ### Key Evaluation Behaviors
-- **External Clock Purity**: `VoxletActorController.sample({ nowMs })` and `evaluateClip(clip, elapsedMs, opts)` depend strictly on caller-supplied timestamps. Hosts can run at 60/120fps `rAF` or step deterministically at arbitrary FPS for offline rendering.
-- **Hold Mode**: Clips with `mode: 'hold'` freeze on their final keyframe (`t = 1`) instead of popping back to the underlying state when dispatched as commands.
-- **Hierarchical Parts**: `evaluateRigParts` resolves parts topologically (parent before child), rotating child offsets by parent `yaw` and scaling by parent `scaleX/scaleY/stretchZ`.
+- **External Clock Purity**: `VoxletActorController.sample({ nowMs, overrideElapsedMs })` and `evaluateClip(clip, elapsedMs, opts)` depend strictly on caller-supplied timestamps. Hosts can run at 60/120fps `rAF` or scrub deterministically via `overrideElapsedMs`.
+- **Hold Mode & Multi-Part Blending**: Clips with `mode: 'hold'` freeze on their final keyframe (`t = 1`). Clip switches blend root `Pose`, part `worldTransform`, and `limbJoints` smoothly across `blendInMs`.
+- **Hierarchical Parts & 2-Bone IK**: `evaluateRigParts` resolves parts topologically, rotating child offsets by parent `yaw`/`pitch`/`roll`, and solves analytic 2-bone IK (`solveTwoBoneIK`) when `part.limb` is defined.
 
 ---
 
@@ -207,6 +223,7 @@ export interface RenderStyleOptions {
   depthShading?: false | { min: number; max: number };
   subSliceSteps?: number;
   artTickHz?: number;
+  showSkeleton?: boolean;
 }
 ```
 
@@ -241,6 +258,16 @@ export interface RenderStyleOptions {
 
 ---
 
-## 6. Roadmap
+## 6. Portable Asset & Motion Distribution (`assets/` + `VoxletBundle`)
+
+To separate creative content from the zero-preset engine kernel (`@voxlet/core` / `@voxlet/web`), shareable assets and reusable animations live outside the engine packages using self-contained exchange formats:
+
+- **`VoxletBundle` (`*.voxlet.json`)**: Portable single-file asset package (`schemaVersion: 1`, `kind: 'voxlet-asset'`, `meta`, `rig`, optional `clips`, `defaultClipId`). Binary `rgba-slices` buffers serialize cleanly via base64 (`serializeVoxletBundle` / `parseVoxletBundle`).
+- **`VoxletMotionBundle` (`*.motion.json`)**: Standalone motion clip (`schemaVersion: 1`, `kind: 'voxlet-motion'`, `meta`, `clip`, `expectedParts`) that can be attached to any compatible rig via `mergeMotionIntoRig(rig, clip, partAlias?)`.
+- **`assets/` Registry**: Houses `assets/registry.json`, shared `assets/motions/*.motion.json`, and self-contained `assets/characters/<slug>/voxlet.json` bundles for direct CDN/URL sharing (`?asset=<URL>&motion=<URL>`).
+
+---
+
+## 7. Roadmap
 - **Phase 1 (Implemented)**: Open data model (`ortho-views`, `indexed-slices`, `rgba-slices`, `parseSpriteStackStrip`), hierarchical `ActorRigSpec` & `OpenMotionClip` (`partTracks`, `frameId`, `explode`, `hold`, `timeUnit: 'ms'`, custom easings, events), `drawVoxlet(ctx, ...)` bring-your-own-context renderer, `ViewCamera`, `RenderStyleOptions`, `WebRenderRegistry`, and `freeform` vs `avatar-strict` validation.
 - **Phase 2 (Future / Optional)**: Pure-TS MagicaVoxel `.vox` parser, Playground importers & camera/style inspector controls, and single-asset PNG-sequence / WebM export helpers.

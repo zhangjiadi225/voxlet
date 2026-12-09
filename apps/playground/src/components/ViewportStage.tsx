@@ -58,7 +58,7 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   onSpeedChange,
   onOpenImportStrip,
 }) => {
-  const [stageSize, setStageSize] = useState(210);
+  const [stageSize, setStageSize] = useState(280);
   const [explode, setExplode] = useState(0);
   const [showGuides, setShowGuides] = useState(true);
   const [autoTurntable, setAutoTurntable] = useState(false);
@@ -146,7 +146,7 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
       <div
         className="viewport-canvas-area"
         onWheel={(e) => {
-          setStageSize((s) => Math.max(96, Math.min(340, s - Math.sign(e.deltaY) * 14)));
+          setStageSize((s) => Math.max(110, Math.min(400, s - Math.sign(e.deltaY) * 14)));
         }}
       >
         <div className="viewport-telemetry mono">

@@ -203,6 +203,7 @@ export const VoxletCanvas = React.forwardRef<VoxletCanvasHandle, VoxletCanvasPro
           speedScale: curProps.speedScale,
           ampScale: curProps.ampScale,
           overrideClip: curProps.overrideClip,
+          overrideElapsedMs: curProps.scrubTimeMs ?? undefined,
         });
 
         const curTheme = curProps.theme ?? 'dark';

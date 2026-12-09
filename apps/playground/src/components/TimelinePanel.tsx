@@ -411,6 +411,57 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     onChange={(e) => updateField({ tilt: Number(e.target.value) })}
                   />
                 </label>
+                {!isRootTrack && (
+                  <>
+                    <label className="kf-field">
+                      <span>pitch (rad)</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={(selectedKf as PartKeyframe).pitch ?? 0}
+                        onChange={(e) => updateField({ pitch: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label className="kf-field">
+                      <span>roll (rad)</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={(selectedKf as PartKeyframe).roll ?? 0}
+                        onChange={(e) => updateField({ roll: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label className="kf-field">
+                      <span>twist (rad)</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={(selectedKf as PartKeyframe).twistYaw ?? 0}
+                        onChange={(e) => updateField({ twistYaw: Number(e.target.value) })}
+                      />
+                    </label>
+                    {activePart && activePart.model.frames && Object.keys(activePart.model.frames).length > 1 && (
+                      <label className="kf-field">
+                        <span>frameId</span>
+                        <select
+                          className="studio-select"
+                          style={{ padding: '2px 4px', fontSize: 11 }}
+                          value={(selectedKf as PartKeyframe).frameId ?? ''}
+                          onChange={(e) =>
+                            updateField({ frameId: e.target.value ? e.target.value : undefined })
+                          }
+                        >
+                          <option value="">(default)</option>
+                          {Object.keys(activePart.model.frames).map((fid) => (
+                            <option key={fid} value={fid}>
+                              {fid}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </>
+                )}
                 <label className="kf-field">
                   <span>explode</span>
                   <input
