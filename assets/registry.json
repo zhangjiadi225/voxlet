@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-09",
+  "assets": [
+    {
+      "id": "voxbot",
+      "name": "VoxBot (Retro CRT Hover-Bot)",
+      "kind": "asset",
+      "path": "assets/characters/voxbot/voxbot.voxlet.json",
+      "tags": [
+        "hard-surface",
+        "robot",
+        "crt",
+        "mascot",
+        "sprite-stack"
+      ],
+      "author": "Voxlet",
+      "preview": "assets/characters/voxbot/preview.png",
+      "dimensions": {
+        "width": 24,
+        "depth": 20,
+        "height": 33
+      }
+    }
+  ],
+  "motions": []
+}
