@@ -7,9 +7,10 @@ use std::time::Instant;
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 use voxlet_compiler::{
-    bake_mesh_file_to_outputs, compile_scene_file, dissect_layers_to_pack,
-    dissect_spritesheet_to_pack, load_asset_pack, parse_clip_specs, validate_asset_pack,
-    validate_world_bundle, DissectSpriteOptions, LayerSpec,
+    bake_mesh_file_to_outputs, compile_scene_file, dissect_actions_to_pack, dissect_dir_to_pack,
+    dissect_layers_to_pack, dissect_spritesheet_to_pack, load_asset_pack, parse_clip_specs,
+    validate_asset_pack, validate_world_bundle, DissectActionsOptions, DissectSpriteOptions,
+    LayerSpec, SpriteActionInput, SpriteAlignMode,
 };
 use voxlet_format::{
     ActorBehavior, SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC,
@@ -22,7 +23,9 @@ fn print_usage() {
     eprintln!(
         "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\
          Usage:\n\
-         \x20 voxlet dissect-sprite <image> --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR | --auto-slice --target-height 128 --world-height 24 --clips \"idle:0-3,...\" --fps 6 --bg-tolerance 38]\n\
+         \x20 voxlet dissect-sprite <image> --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR | --auto-slice | --manifest <meta.json> --target-height 128 --world-height 24 --clips \"idle:0-3,...\" --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38]\n\
+         \x20 voxlet dissect-sprite --action <clip_id>:<src1[,src2...]>[:<manifest.json>] ... --out-pack <dir> [--out-scene <dir> --id <name> --target-height 128 --world-height 24 --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38]\n\
+         \x20 voxlet dissect-sprite --from-dir <dir> [--states s1,s2,...] --out-pack <dir> [--out-scene <dir> --id <name> --target-height 128 --world-height 24 --fps 2 --align auto|union|per-frame --bg-tolerance 38]\n\
          \x20 voxlet dissect-layers --layer <name:path:y:z:h[:sway]> ... --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38]\n\
          \x20 voxlet bake-mesh <model.glb|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 128]\n\
          \x20 voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>\n\
@@ -74,8 +77,58 @@ fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+fn parse_align_mode(s: &str) -> Result<SpriteAlignMode, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "auto" => Ok(SpriteAlignMode::Auto),
+        "union" => Ok(SpriteAlignMode::Union),
+        "per-frame" | "per_frame" | "perframe" => Ok(SpriteAlignMode::PerFrame),
+        other => Err(format!(
+            "invalid --align '{other}', expected auto, union, or per-frame"
+        )),
+    }
+}
+
+fn parse_action_spec(spec: &str) -> Result<SpriteActionInput, String> {
+    let (clip_id, rest) = spec
+        .split_once(':')
+        .ok_or_else(|| format!("invalid --action '{spec}', expected clip_id:src1[,src2...][:manifest.json]"))?;
+    let clip_id = clip_id.trim();
+    if clip_id.is_empty() {
+        return Err(format!("empty clip_id in --action '{spec}'"));
+    }
+    let (sources_part, manifest_path) = if let Some((left, right)) = rest.rsplit_once(':') {
+        if right.trim().to_ascii_lowercase().ends_with(".json") && !left.is_empty() {
+            (left, Some(PathBuf::from(right.trim())))
+        } else {
+            (rest, None)
+        }
+    } else {
+        (rest, None)
+    };
+    let sources: Vec<PathBuf> = sources_part
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if sources.is_empty() {
+        return Err(format!("no source images in --action '{spec}'"));
+    }
+    Ok(SpriteActionInput {
+        clip_id: clip_id.to_string(),
+        sources,
+        manifest_path,
+        grid: None,
+        fps: None,
+    })
+}
+
 fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
     let mut image_path: Option<PathBuf> = None;
+    let mut from_dir: Option<PathBuf> = None;
+    let mut states_str: Option<String> = None;
+    let mut actions: Vec<SpriteActionInput> = Vec::new();
+    let mut manifest_path: Option<PathBuf> = None;
     let mut out_pack: Option<PathBuf> = None;
     let mut out_scene: Option<PathBuf> = None;
     let mut id: String = "sprite".into();
@@ -84,7 +137,10 @@ fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
     let mut target_height: u32 = 128;
     let mut world_height_voxels: f32 = 24.0;
     let mut clips_str: Option<String> = None;
-    let mut fps: u8 = 6;
+    let mut fps: f32 = 6.0;
+    let mut stride: usize = 1;
+    let mut max_frames: Option<usize> = None;
+    let mut align: SpriteAlignMode = SpriteAlignMode::Auto;
     let mut bg_tolerance: f32 = 38.0;
 
     let mut i = 0;
@@ -101,6 +157,27 @@ fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
             "--id" => {
                 i += 1;
                 id = args.get(i).ok_or("missing --id")?.to_string();
+            }
+            "--action" => {
+                i += 1;
+                let spec = args
+                    .get(i)
+                    .ok_or("missing --action clip_id:src1[,src2...][:manifest.json]")?;
+                actions.push(parse_action_spec(spec)?);
+            }
+            "--from-dir" => {
+                i += 1;
+                from_dir = Some(PathBuf::from(args.get(i).ok_or("missing --from-dir <dir>")?));
+            }
+            "--states" => {
+                i += 1;
+                states_str = Some(args.get(i).ok_or("missing --states s1,s2,...")?.to_string());
+            }
+            "--manifest" => {
+                i += 1;
+                manifest_path = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --manifest <meta.json>")?,
+                ));
             }
             "--grid" => {
                 i += 1;
@@ -144,6 +221,27 @@ fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
                     .parse()
                     .map_err(|_| "invalid --fps")?;
             }
+            "--stride" => {
+                i += 1;
+                stride = args
+                    .get(i)
+                    .ok_or("missing --stride")?
+                    .parse()
+                    .map_err(|_| "invalid --stride")?;
+            }
+            "--max-frames" => {
+                i += 1;
+                max_frames = Some(
+                    args.get(i)
+                        .ok_or("missing --max-frames")?
+                        .parse()
+                        .map_err(|_| "invalid --max-frames")?,
+                );
+            }
+            "--align" => {
+                i += 1;
+                align = parse_align_mode(args.get(i).ok_or("missing --align")?)?;
+            }
             "--bg-tolerance" => {
                 i += 1;
                 bg_tolerance = args
@@ -160,31 +258,77 @@ fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let img = image_path.ok_or("missing <image> path")?;
     let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
-    let clips = if let Some(cs) = clips_str {
-        parse_clip_specs(&cs)?
-    } else {
-        Vec::new()
-    };
-
     let t0 = Instant::now();
-    let rep = dissect_spritesheet_to_pack(
-        &img,
-        &pack_dir,
-        out_scene.as_deref(),
-        &DissectSpriteOptions {
-            id: id.clone(),
-            grid,
-            auto_slice,
-            target_height,
-            clips,
-            fps,
-            bg_tolerance,
-            world_height_voxels,
-        },
-    )
-    .map_err(|e| e.to_string())?;
+
+    let rep = if !actions.is_empty() {
+        dissect_actions_to_pack(
+            &pack_dir,
+            out_scene.as_deref(),
+            &DissectActionsOptions {
+                id: id.clone(),
+                actions,
+                target_height,
+                world_height_voxels,
+                default_fps: fps,
+                max_frames_per_action: max_frames,
+                stride,
+                bg_tolerance,
+                align,
+            },
+        )
+        .map_err(|e| e.to_string())?
+    } else if let Some(dir) = from_dir {
+        let states_filter: Option<Vec<String>> = states_str.map(|s| {
+            s.split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect()
+        });
+        dissect_dir_to_pack(
+            &dir,
+            states_filter.as_deref(),
+            &pack_dir,
+            out_scene.as_deref(),
+            &DissectSpriteOptions {
+                id: id.clone(),
+                target_height,
+                world_height_voxels,
+                fps,
+                bg_tolerance,
+                align,
+                ..DissectSpriteOptions::default()
+            },
+        )
+        .map_err(|e| e.to_string())?
+    } else {
+        let img = image_path.ok_or("missing <image> path (or --action / --from-dir)")?;
+        let clips = if let Some(cs) = clips_str {
+            parse_clip_specs(&cs)?
+        } else {
+            Vec::new()
+        };
+        dissect_spritesheet_to_pack(
+            &img,
+            &pack_dir,
+            out_scene.as_deref(),
+            &DissectSpriteOptions {
+                id: id.clone(),
+                grid,
+                auto_slice,
+                target_height,
+                clips,
+                fps,
+                bg_tolerance,
+                world_height_voxels,
+                max_frames_per_action: max_frames,
+                stride,
+                align,
+                manifest_path,
+            },
+        )
+        .map_err(|e| e.to_string())?
+    };
 
     println!(
         "Dissected '{id}' spritesheet -> {} in {:.1} ms\n  frames: {} ({}x{} RGBA8 lossless), bg_key: {:?}, clips: [{}]",

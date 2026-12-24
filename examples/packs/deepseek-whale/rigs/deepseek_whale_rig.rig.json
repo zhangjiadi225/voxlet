@@ -24,7 +24,7 @@
         "PixelCard": {
           "card_id": "deepseek_whale_card",
           "size_voxels": [
-            21.175001,
+            24.5,
             28.0
           ]
         }
@@ -34,7 +34,7 @@
   "clips": [
     {
       "id": "idle",
-      "duration_ms": 666,
+      "duration_ms": 10000,
       "mode": "Loop",
       "art_tick_hz": 0,
       "tracks": [
@@ -70,7 +70,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.25,
+              "t": 0.0625,
               "translation": [
                 0.0,
                 0.0,
@@ -98,7 +98,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.5,
+              "t": 0.125,
               "translation": [
                 0.0,
                 0.0,
@@ -126,7 +126,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.75,
+              "t": 0.1875,
               "translation": [
                 0.0,
                 0.0,
@@ -154,48 +154,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 1.0,
-              "translation": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "rotation_quat": [
-                0.0,
-                0.0,
-                0.0,
-                1.0
-              ],
-              "scale": [
-                1.0,
-                1.0,
-                1.0
-              ],
-              "twist_yaw": 0.0,
-              "bend": 0.0,
-              "ik_target_delta": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "frame_index": 0,
-              "easing": "StepHold"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "think",
-      "duration_ms": 666,
-      "mode": "Loop",
-      "art_tick_hz": 0,
-      "tracks": [
-        {
-          "bone_id": "sprite_body",
-          "keyframes": [
-            {
-              "t": 0.0,
+              "t": 0.25,
               "translation": [
                 0.0,
                 0.0,
@@ -223,7 +182,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.25,
+              "t": 0.3125,
               "translation": [
                 0.0,
                 0.0,
@@ -251,7 +210,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.5,
+              "t": 0.375,
               "translation": [
                 0.0,
                 0.0,
@@ -279,7 +238,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.75,
+              "t": 0.4375,
               "translation": [
                 0.0,
                 0.0,
@@ -307,48 +266,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 1.0,
-              "translation": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "rotation_quat": [
-                0.0,
-                0.0,
-                0.0,
-                1.0
-              ],
-              "scale": [
-                1.0,
-                1.0,
-                1.0
-              ],
-              "twist_yaw": 0.0,
-              "bend": 0.0,
-              "ik_target_delta": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "frame_index": 4,
-              "easing": "StepHold"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "eat_rice",
-      "duration_ms": 666,
-      "mode": "Loop",
-      "art_tick_hz": 0,
-      "tracks": [
-        {
-          "bone_id": "sprite_body",
-          "keyframes": [
-            {
-              "t": 0.0,
+              "t": 0.5,
               "translation": [
                 0.0,
                 0.0,
@@ -376,7 +294,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.25,
+              "t": 0.5625,
               "translation": [
                 0.0,
                 0.0,
@@ -404,7 +322,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.5,
+              "t": 0.625,
               "translation": [
                 0.0,
                 0.0,
@@ -432,7 +350,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.75,
+              "t": 0.6875,
               "translation": [
                 0.0,
                 0.0,
@@ -460,48 +378,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 1.0,
-              "translation": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "rotation_quat": [
-                0.0,
-                0.0,
-                0.0,
-                1.0
-              ],
-              "scale": [
-                1.0,
-                1.0,
-                1.0
-              ],
-              "twist_yaw": 0.0,
-              "bend": 0.0,
-              "ik_target_delta": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "frame_index": 8,
-              "easing": "StepHold"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "pout",
-      "duration_ms": 666,
-      "mode": "Loop",
-      "art_tick_hz": 0,
-      "tracks": [
-        {
-          "bone_id": "sprite_body",
-          "keyframes": [
-            {
-              "t": 0.0,
+              "t": 0.75,
               "translation": [
                 0.0,
                 0.0,
@@ -529,7 +406,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.25,
+              "t": 0.8125,
               "translation": [
                 0.0,
                 0.0,
@@ -557,7 +434,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.5,
+              "t": 0.875,
               "translation": [
                 0.0,
                 0.0,
@@ -585,7 +462,7 @@
               "easing": "StepHold"
             },
             {
-              "t": 0.75,
+              "t": 0.9375,
               "translation": [
                 0.0,
                 0.0,
@@ -637,7 +514,1474 @@
                 0.0,
                 0.0
               ],
-              "frame_index": 12,
+              "frame_index": 0,
+              "easing": "StepHold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "coding",
+      "duration_ms": 10000,
+      "mode": "Loop",
+      "art_tick_hz": 0,
+      "tracks": [
+        {
+          "bone_id": "sprite_body",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 16,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.0625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 17,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 18,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.1875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 19,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.25,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 20,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.3125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 21,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 22,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.4375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 23,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 24,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 25,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 26,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.6875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 27,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.75,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 28,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.8125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 29,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 30,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.9375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 31,
+              "easing": "StepHold"
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 16,
+              "easing": "StepHold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eat_rice",
+      "duration_ms": 10000,
+      "mode": "Loop",
+      "art_tick_hz": 0,
+      "tracks": [
+        {
+          "bone_id": "sprite_body",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 32,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.0625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 33,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 34,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.1875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 35,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.25,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 36,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.3125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 37,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 38,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.4375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 39,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 40,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 41,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 42,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.6875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 43,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.75,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 44,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.8125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 45,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 46,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.9375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 47,
+              "easing": "StepHold"
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 32,
+              "easing": "StepHold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pout",
+      "duration_ms": 10000,
+      "mode": "Loop",
+      "art_tick_hz": 0,
+      "tracks": [
+        {
+          "bone_id": "sprite_body",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 48,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.0625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 49,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 50,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.1875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 51,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.25,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 52,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.3125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 53,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 54,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.4375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 55,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 56,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.5625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 57,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.625,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 58,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.6875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 59,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.75,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 60,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.8125,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 61,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.875,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 62,
+              "easing": "StepHold"
+            },
+            {
+              "t": 0.9375,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 63,
+              "easing": "StepHold"
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "frame_index": 48,
               "easing": "StepHold"
             }
           ]

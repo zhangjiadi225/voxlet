@@ -202,7 +202,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
         let ds_rep = validate_asset_pack(&ds_pack, &limits);
         assert!(ds_rep.is_valid(), "deepseek-whale errors: {:?}", ds_rep.errors);
         assert!(ds_pack.cards[0].is_true_color());
-        assert_eq!(ds_pack.cards[0].frame_count(), 16);
+        assert_eq!(ds_pack.cards[0].frame_count(), 64);
         assert_eq!(ds_pack.rigs[0].clips.len(), 4);
 
         let ds_scene_path = root.join("examples/scenes/deepseek-whale-stage/scene.json");
@@ -265,9 +265,10 @@ fn dissector_2d_2_5d_and_sparse_surface_glb_baker_work_cleanly() {
             auto_slice: false,
             target_height: 24,
             clips: parse_clip_specs("idle:0-1").unwrap(),
-            fps: 6,
+            fps: 6.0,
             bg_tolerance: 38.0,
             world_height_voxels: 16.0,
+            ..DissectSpriteOptions::default()
         },
     )
     .unwrap();

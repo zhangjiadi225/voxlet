@@ -23,9 +23,11 @@ pub use recipe::{
     compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
 };
 pub use sprite_dissector::{
-    dissect_layers_to_pack, dissect_spritesheet_to_pack, parse_clip_specs,
-    remove_background_floodfill, tight_alpha_bbox, DissectClipSpec, DissectSpriteOptions,
-    DissectSpriteReport, LayerSpec,
+    dissect_actions_to_pack, dissect_dir_to_pack, dissect_layers_to_pack,
+    dissect_spritesheet_to_pack, parse_clip_specs, parse_sprite_manifest,
+    remove_background_floodfill, subsample_frames, tight_alpha_bbox, DissectActionsOptions,
+    DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect, LayerSpec,
+    ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
 };
 pub use validator::{validate_asset_pack, validate_world_bundle, ValidationReport};
 

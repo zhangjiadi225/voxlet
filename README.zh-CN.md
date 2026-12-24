@@ -6,45 +6,70 @@
 
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-DEA584?logo=rust&logoColor=white)](./Cargo.toml)
 [![wgpu](https://img.shields.io/badge/GPU-wgpu_24_(Metal_%C2%B7_Vulkan_%C2%B7_DX12_%C2%B7_WebGPU)-5C7CFA)](./crates/voxlet-gpu)
-[![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-大肥鱼_611_FPS_%C2%B7_稀疏球壳_318_FPS_%C2%B7_820人长卷_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.zh-CN.md)
+[![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-大肥鱼_613_FPS_%C2%B7_稀疏球壳_318_FPS_%C2%B7_820人长卷_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.zh-CN.md)
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_原生直连-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
 
 **[English](./README.md)** · **简体中文** · **[📊 官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
 
-[DeepSeek 大肥鱼精灵还原](#-deepseek-大肥鱼二次元真彩精灵拆解与动作还原) · [建模级 3D 稀疏表面烘焙](#-建模级-3d-外表面稀疏微体素烘焙) · [拆解与烘焙 CLI](#-开箱即用零浪费-token-的-2d--25d--3d-拆解工具) · [清明上河图长卷](#-宏大长卷示例清明上河图汴水虹桥) · [性能实测](#-官方实测性能摘要) · [跨平台架构](#-跨平台支持与宿主接入)
+[DeepSeek 大肥鱼资产包](#-deepseek-大肥鱼二次元真彩精灵资产包) · [Playground 交互工作台](#-交互式-playgroundappsstudio) · [Agent Skills 使用与生产指南](#-ai-agent-skills-与目录导航) · [建模级 3D 稀疏表面烘焙](#-建模级-3d-外表面稀疏微体素烘焙) · [清明上河图长卷](#-宏大长卷示例清明上河图汴水虹桥) · [性能实测](#-官方实测性能摘要)
 
 </div>
 
 ---
 
-## 🐋 DeepSeek 大肥鱼二次元真彩精灵拆解与动作还原（`examples/packs/deepseek-whale`）
+## 🐋 DeepSeek 大肥鱼二次元真彩精灵资产包（`examples/packs/deepseek-whale`）
 
-告别低精度代码凑方块和 255 色索引失真！以下 **DeepSeek“大肥鱼”（蓝发呆毛、鲸鳍耳饰、深蓝白女仆装、圆润蓝鲸尾）** 四套动作完全由真实 4×4 精灵图输入 **`voxlet dissect-sprite`** 一条命令（**耗时仅 `29.4 ms`**）自动完成：绿幕洪泛抠图 + 2px 抗溢色去边 + 头部重心基线对齐 + 无损 **RGBA8 真彩 `PixelCardAsset`** + 16 帧/4 动作骨骼状态机打包，再由本机 Metal GPU 原生 `upscale = 1` 直出（**实测 `611 FPS` / CPU 仅 `0.002 ms`**）：
+直接基于社区真实 DeepSeek 女仆鲸鱼娘精灵图（`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`），经 **`voxlet dissect-sprite`** 拆解为 **64 帧 `140×160` 无损 RGBA8 资产包**（`idle` / `coding` / `eat_rice` / `pout`），在 Apple M4 Metal 原生 `upscale = 1` 下实测 **`613 FPS` / CPU 仅 `0.002 ms`**：
 
 <div align="center">
 
-| **原生真彩昼景 (`upscale=1`)** | **待机呼吸摇尾 (`idle`)** | **R1 深度思考 (`think`)** | **炫白米饭 (`eat_rice`)** | **傲娇鼓腮 (`pout`)** |
+| **原生真彩昼景 (`upscale=1`)** | **待机呼吸 (`idle`)** | **敲代码 (`coding`)** | **炫白米饭 (`eat_rice`)** | **傲娇转身 (`pout`)** |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="./docs/media/deepseek-whale-showcase.png" width="160" alt="DeepSeek 大肥鱼原生真彩立绘" /> | <img src="./docs/media/deepseek-whale-idle.gif" width="160" alt="大肥鱼待机摇尾" /> | <img src="./docs/media/deepseek-whale-think.gif" width="160" alt="大肥鱼思考亮灯泡" /> | <img src="./docs/media/deepseek-whale-eat-rice.gif" width="160" alt="大肥鱼炫白米饭" /> | <img src="./docs/media/deepseek-whale-pout.gif" width="160" alt="大肥鱼傲娇鼓腮" /> |
-| <sub>`121×160` 无损 RGBA8<br>零色带、零绿边</sub> | <sub>`idle` · 4 帧循环<br>轻呼吸与鲸尾摆动</sub> | <sub>`think` · 4 帧循环<br>托腮思考 + 发光灯泡</sub> | <sub>`eat_rice` · 4 帧循环<br>端碗举筷炫白米饭</sub> | <sub>`pout` · 4 帧循环<br>叉腰鼓腮“别叫我大肥鱼”</sub> |
+| <img src="./docs/media/deepseek-whale-showcase.png" width="160" alt="DeepSeek 大肥鱼原生真彩立绘" /> | <img src="./docs/media/deepseek-whale-idle.gif" width="160" alt="大肥鱼待机呼吸" /> | <img src="./docs/media/deepseek-whale-coding.gif" width="160" alt="大肥鱼敲代码" /> | <img src="./docs/media/deepseek-whale-eat-rice.gif" width="160" alt="大肥鱼炫白米饭" /> | <img src="./docs/media/deepseek-whale-pout.gif" width="160" alt="大肥鱼傲娇转身" /> |
+| <sub>`140×160` 无损 RGBA8<br>零色带、零黑边</sub> | <sub>`idle` · 16 帧循环<br>闭眼呼吸待机</sub> | <sub>`coding` · 16 帧循环<br>掏笔记本发光想点子</sub> | <sub>`eat_rice` · 16 帧循环<br>端热腾腾白米饭</sub> | <sub>`pout` · 16 帧循环<br>侧身傲娇鼓腮</sub> |
 
 </div>
+
+> **素材许可说明**：Voxlet 引擎代码采用 MIT / Apache-2.0 协议；`examples/packs/deepseek-whale/` 与 `docs/media/deepseek-whale-*` 中的大肥鱼立绘与渲染预览属于**第三方社区非商用素材（CC BY-NC-SA 4.0 / 须署名上游）**，署名包括：上善无形、ZipZipPipe、`lokicorvus/crosspet`、`hunmer/aboutme-pets`、`PC2005-cloud/dsh-pet`。完整声明见 [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md)。如需重新拉取或切换为 `crosspet` 10 状态立绘模式，可运行 `./examples/packs/deepseek-whale/fetch-and-build.sh --source crosspet`。
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // Web 端替换为 '@voxlet/web' 的 <VoxletStage />
 
-export function DeepSeekCompanion({ state }: { state: 'idle' | 'think' | 'eat_rice' | 'pout' }) {
+export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_rice' | 'pout' }) {
   return (
     <VoxletView
       style={{ width: 160, height: 160 }}
-      bundleUri="file:///.../deepseek-whale-stage.vxc" // 16 帧真彩 RGBA8 动画，611 FPS（CPU 0.002 ms）
+      bundleUri="file:///.../deepseek-whale-stage.vxc" // 64 帧真彩 RGBA8 动画，613 FPS（CPU 0.002 ms）
       packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: state }}
     />
   );
 }
 ```
+
+---
+
+## 🎮 交互式 Playground（`apps/studio`）
+
+内置多场景 **Voxlet Playground**，一键体验 **DeepSeek 大肥鱼**、**清明上河图·虹桥** 与 **临水酒肆**：
+
+```bash
+pnpm run playground
+```
+
+- 自动编译 3 个官方 `.vxc` 场景包到 `apps/studio/public/` 并启动 Vite；
+- 若已安装 `wasm-bindgen-cli` 并运行 `pnpm run build:wasm`，浏览器内直接启用 **WebGPU 实时渲染**（拖拽/缩放/旋转/动作与昼夜切换）；未构建 WASM 时自动平滑回退到**实机 Metal GPU 渲染预览模式**，依然可实时切换场景、动作 clip 与昼夜光照，绝无白屏。
+
+---
+
+## 🤖 AI Agent Skills 与目录导航
+
+| 文档 / Skill | 职责说明 |
+| :--- | :--- |
+| [`AGENTS.md`](./AGENTS.md) | 仓库目录总图、核心约束与 Skill 路由表 |
+| [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) | **使用指南**：全部 8 个 CLI 子命令、Playground 启动、RN/Web/iOS/Android 接入与 `HostPacket` 协议 |
+| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **生产指南**：2D 精灵、2.5D 分层、3D 稀疏表面烘焙、大世界编排配方与强制视觉 QA 检查清单 |
 
 ---
 
@@ -70,12 +95,27 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'think' | 'eat_ri
 所有资产导入与拆解全部内置为纯 Rust 高速 CLI 子命令，无需手写冗长 JSON 或让大模型凭空拼方块：
 
 ```bash
-# 1. 2D 精灵表拆解：自动洪泛抠图 + 2px 抗溢色 + 头部重心基线对齐 + 切帧/动作骨骼一键生成
+# 1a. 多动作元数据精灵表拆解（直读 aboutme-pets / dsh-pet 与 aldegad/sprite-gen JSON）
+#     内置软透明线性色彩反混去绿边、孤立噪点清理、--stride/--max-frames 等比抽帧、
+#     预乘 Alpha Lanczos3 缩放与 --align auto|union|per-frame 对齐
+./target/release/voxlet dissect-sprite \
+  --action idle:idle.webp:idle.json \
+  --action coding:coding.webp:coding.json \
+  --id deepseek_whale --max-frames 16 --target-height 160 --world-height 28 --align auto \
+  --out-pack examples/packs/deepseek-whale/.fetched/pack \
+  --out-scene examples/packs/deepseek-whale/.fetched/scene
+
+# 1b. 多状态独立透明立绘目录一键打包（如 lokicorvus/crosspet characters/deepseek/）
+./target/release/voxlet dissect-sprite \
+  --from-dir raw_crosspet --states idle,thinking,writing,swim,eat \
+  --id deepseek_crosspet --target-height 160 --world-height 28 --fps 2 \
+  --out-pack target/crosspet-pack --out-scene target/crosspet-scene
+
+# 1c. 单张绿幕/网格精灵表拆解（支持 --grid CxR、--auto-slice 或 --manifest meta.json）
 ./target/release/voxlet dissect-sprite sheet.png \
-  --id deepseek_whale --grid 4x4 --target-height 160 --world-height 28 \
-  --clips "idle:0-3,think:4-7,eat_rice:8-11,pout:12-15" --fps 6 --bg-tolerance 70 \
-  --out-pack examples/packs/deepseek-whale \
-  --out-scene examples/scenes/deepseek-whale-stage
+  --id hero --grid 4x4 --target-height 160 --world-height 28 \
+  --clips "idle:0-3,think:4-7" --fps 6 --bg-tolerance 70 \
+  --out-pack target/hero-pack --out-scene target/hero-scene
 
 # 2. 2.5D 多图层拆解：自动抠图并按景深排布（支持完整的 yaw/pitch/roll 平面关节摇曳）
 ./target/release/voxlet dissect-layers --id diorama \
@@ -114,7 +154,7 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'think' | 'eat_ri
 
 | 负载场景 | 输出分辨率 (`upscale`) | 角色 / 物体数 | CPU 模拟 (`p50`) | 含 GPU 同步总帧耗时 (`p50`) | 稳定帧率 (`p50`) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **DeepSeek 大肥鱼真彩精灵 (`deepseek-whale-stage`)** | `520×520` (`1×` 原生) | **1**（16 帧 RGBA8） | **`0.002 ms`** | **`1.637 ms`** | **611 FPS** |
+| **DeepSeek 大肥鱼真彩精灵 (`deepseek-whale-stage`)** | `520×520` (`1×` 原生) | **1**（64 帧 RGBA8） | **`0.002 ms`** | **`1.631 ms`** | **613 FPS** |
 | **128³ 稀疏微体素球壳 (`test_planet.vxc`)** | `520×520` (`1×` 原生) | **1**（66,156 表面体素） | **`0.001 ms`** | **`3.145 ms`** | **318 FPS** |
 | **清明上河图·虹桥（默认 68 角色）** | `1920×1080` (`2×`) | **68**（607 OBB 块） | **`0.173 ms`** | **`3.423 ms`** | **292 FPS** |
 | **清明上河图满卷规模（820 角色）** | `1920×1080` (`2×`) | **820**（7,214 OBB 块） | **`1.181 ms`** | **`9.074 ms`** | **110 FPS** |

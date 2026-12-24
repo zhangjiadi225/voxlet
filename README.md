@@ -6,45 +6,70 @@
 
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-DEA584?logo=rust&logoColor=white)](./Cargo.toml)
 [![wgpu](https://img.shields.io/badge/GPU-wgpu_24_(Metal_%C2%B7_Vulkan_%C2%B7_DX12_%C2%B7_WebGPU)-5C7CFA)](./crates/voxlet-gpu)
-[![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-Sprite_611_FPS_%C2%B7_Sparse_Surface_318_FPS_%C2%B7_820_Actors_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.md)
+[![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-Sprite_613_FPS_%C2%B7_Sparse_Surface_318_FPS_%C2%B7_820_Actors_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.md)
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_Native_Surface-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
 
 **English** · **[简体中文](./README.zh-CN.md)** · **[📊 Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
 
-[DeepSeek Whale-Girl Sprite](#-deepseek-whale-girl-大肥鱼-true-color-sprite-restoration) · [3D Sparse Surface Baking](#-modeling-grade-3d-sparse-micro-voxel-surface-baking) · [Dissection CLI](#-zero-token-waste-2d--25d--3d-dissection-cli) · [Qingming Example](#-macro-world-example-qingming-rainbow-bridge) · [Benchmarks](#-verified-performance-summary) · [Cross-Platform](#-cross-platform-matrix)
+[DeepSeek Whale-Girl Sprite](#-deepseek-whale-girl-大肥鱼-true-color-sprite-pack) · [Playground](#-interactive-playground-appsstudio) · [Agent Skills](#-ai-agent-skills--repository-guide) · [3D Sparse Surface Baking](#-modeling-grade-3d-sparse-micro-voxel-surface-baking) · [Qingming Example](#-macro-world-example-qingming-rainbow-bridge) · [Benchmarks](#-verified-performance-summary)
 
 </div>
 
 ---
 
-## 🐋 DeepSeek Whale-Girl ("大肥鱼") True-Color Sprite Restoration (`examples/packs/deepseek-whale`)
+## 🐋 DeepSeek Whale-Girl ("大肥鱼") True-Color Sprite Pack (`examples/packs/deepseek-whale`)
 
-Instead of crude programmer-art blocks or lossy 255-color palette clamping, the 4×4 DeepSeek whale-maid spritesheet below was processed directly through **`voxlet dissect-sprite`** (**`29.4 ms`** end-to-end): automatic border-seeded BFS chroma-key removal + 2px anti-halo edge defringing + head-centered baseline alignment + lossless **RGBA8 `PixelCardAsset`** + 16-frame / 4-clip rig & stage generation—rendered at native `upscale = 1` on Metal GPU (**`611 FPS` / `0.002 ms` CPU**):
+Built directly from the real community DeepSeek whale-maid spritesheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`) via **`voxlet dissect-sprite`**: **64 lossless `140×160` RGBA8 frames** across 4 clips (`idle`, `coding`, `eat_rice`, `pout`), rendered on Apple M4 Metal at native `upscale = 1` (**`613 FPS` / `0.002 ms` CPU**):
 
 <div align="center">
 
-| **Native RGBA8 Daylight (`upscale=1`)** | **`idle` (Tail Wag)** | **`think` (R1 Sparkle)** | **`eat_rice` (炫白米饭)** | **`pout` (Tsundere)** |
+| **Native RGBA8 Daylight (`upscale=1`)** | **`idle` (待机呼吸)** | **`coding` (敲代码)** | **`eat_rice` (炫白米饭)** | **`pout` (傲娇转身)** |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="./docs/media/deepseek-whale-showcase.png" width="160" alt="DeepSeek Whale-Girl True-Color Render" /> | <img src="./docs/media/deepseek-whale-idle.gif" width="160" alt="Idle tail wag" /> | <img src="./docs/media/deepseek-whale-think.gif" width="160" alt="Thinking lightbulb" /> | <img src="./docs/media/deepseek-whale-eat-rice.gif" width="160" alt="Eating steaming white rice" /> | <img src="./docs/media/deepseek-whale-pout.gif" width="160" alt="Puffed-cheek pout" /> |
-| <sub>`121×160` lossless RGBA8<br>zero color banding</sub> | <sub>`idle` · 4-frame loop<br>breathing & tail wag</sub> | <sub>`think` · 4-frame loop<br>hand on chin + lightbulb</sub> | <sub>`eat_rice` · 4-frame loop<br>rice bowl & chopsticks</sub> | <sub>`pout` · 4-frame loop<br>hands on hips pout</sub> |
+| <img src="./docs/media/deepseek-whale-showcase.png" width="160" alt="DeepSeek Whale-Girl True-Color Render" /> | <img src="./docs/media/deepseek-whale-idle.gif" width="160" alt="Idle breathing" /> | <img src="./docs/media/deepseek-whale-coding.gif" width="160" alt="Coding laptop" /> | <img src="./docs/media/deepseek-whale-eat-rice.gif" width="160" alt="Eating white rice" /> | <img src="./docs/media/deepseek-whale-pout.gif" width="160" alt="Tsundere pout" /> |
+| <sub>`140×160` lossless RGBA8<br>zero color banding</sub> | <sub>`idle` · 16-frame loop<br>breathing & eye blink</sub> | <sub>`coding` · 16-frame loop<br>laptop & idea sparkle</sub> | <sub>`eat_rice` · 16-frame loop<br>steaming rice bowl</sub> | <sub>`pout` · 16-frame loop<br>side-profile pout</sub> |
 
 </div>
+
+> **Asset License Notice:** Voxlet's engine code is MIT / Apache-2.0 licensed, whereas the bundled DeepSeek "大肥鱼" artwork and previews (`examples/packs/deepseek-whale/` & `docs/media/deepseek-whale-*`) are **third-party community assets under CC BY-NC-SA 4.0 / non-commercial + attribution terms** (credits: 上善无形, ZipZipPipe, `lokicorvus/crosspet`, `hunmer/aboutme-pets`, `PC2005-cloud/dsh-pet`). See [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md). Refresh or switch to `crosspet` 10-state mode via `./examples/packs/deepseek-whale/fetch-and-build.sh --source crosspet`.
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // or <VoxletStage /> from '@voxlet/web'
 
-export function DeepSeekCompanion({ state }: { state: 'idle' | 'think' | 'eat_rice' | 'pout' }) {
+export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_rice' | 'pout' }) {
   return (
     <VoxletView
       style={{ width: 160, height: 160 }}
-      bundleUri="file:///.../deepseek-whale-stage.vxc" // 16-frame RGBA8 animation @ 611 FPS (0.002 ms CPU)
+      bundleUri="file:///.../deepseek-whale-stage.vxc" // 64-frame RGBA8 animation @ 613 FPS (0.002 ms CPU)
       packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: state }}
     />
   );
 }
 ```
+
+---
+
+## 🎮 Interactive Playground (`apps/studio`)
+
+A zero-blank-screen multi-scene Playground bundling **DeepSeek 大肥鱼**, **Qingming Rainbow Bridge**, and **Waterside Tavern**:
+
+```bash
+pnpm run playground
+```
+
+- Compiles all 3 official `.vxc` bundles into `apps/studio/public/` and starts Vite.
+- Supports live **WebGPU WASM** rendering (run `pnpm run build:wasm` with `wasm-bindgen-cli`) and automatically falls back to **real Metal GPU preview mode** (`docs/media/*`) with interactive clip switching (`idle` / `coding` / `eat_rice` / `pout`), camera presets, and Day/Night slider.
+
+---
+
+## 🤖 AI Agent Skills & Repository Guide
+
+| Doc / Skill | Purpose |
+| :--- | :--- |
+| [`AGENTS.md`](./AGENTS.md) | Repository directory map, invariants, and skill routing table |
+| [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) | **Usage Guide**: all 8 CLI subcommands, Playground, React Native/Web integration, `HostPacket`, cross-platform packaging |
+| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **Production Guide**: 2D sprite, 2.5D layered cutout, 3D sparse surface, & macro world recipes + visual QA checklist |
 
 ---
 
@@ -68,12 +93,27 @@ To approach high-poly 3D modeling fidelity inside a voxel raymarcher, Voxlet sto
 ## 🛠️ Zero-Token-Waste 2D / 2.5D / 3D Dissection CLI
 
 ```bash
-# 1. Dissect 2D spritesheet -> lossless RGBA8 Asset Pack + Showcase Scene
+# 1a. Multi-action manifest-driven spritesheets (aboutme-pets / dsh-pet & aldegad/sprite-gen)
+#     Supports soft-alpha chroma unmixing, isolated dot cleanup, --stride, --max-frames,
+#     premultiplied Lanczos3 resampling, and --align auto|union|per-frame
+./target/release/voxlet dissect-sprite \
+  --action idle:idle.webp:idle.json \
+  --action coding:coding.webp:coding.json \
+  --id deepseek_whale --max-frames 16 --target-height 160 --world-height 28 --align auto \
+  --out-pack examples/packs/deepseek-whale/.fetched/pack \
+  --out-scene examples/packs/deepseek-whale/.fetched/scene
+
+# 1b. Multi-state transparent character folder (e.g. lokicorvus/crosspet characters/deepseek/)
+./target/release/voxlet dissect-sprite \
+  --from-dir raw_crosspet --states idle,thinking,writing,swim,eat \
+  --id deepseek_crosspet --target-height 160 --world-height 28 --fps 2 \
+  --out-pack target/crosspet-pack --out-scene target/crosspet-scene
+
+# 1c. Single chroma-key spritesheet (--grid CxR, --auto-slice, or --manifest meta.json)
 ./target/release/voxlet dissect-sprite sheet.png \
-  --id deepseek_whale --grid 4x4 --target-height 160 --world-height 28 \
-  --clips "idle:0-3,think:4-7,eat_rice:8-11,pout:12-15" --fps 6 --bg-tolerance 70 \
-  --out-pack examples/packs/deepseek-whale \
-  --out-scene examples/scenes/deepseek-whale-stage
+  --id hero --grid 4x4 --target-height 160 --world-height 28 \
+  --clips "idle:0-3,think:4-7" --fps 6 --bg-tolerance 70 \
+  --out-pack target/hero-pack --out-scene target/hero-scene
 
 # 2. Dissect 2.5D layered cutouts -> depth-ordered cards with full yaw/pitch/roll articulation
 ./target/release/voxlet dissect-layers --id diorama \
@@ -112,7 +152,7 @@ Measured on **Apple M4** (`macOS 26.6.2`, `rustc 1.100.1 --release`, native Meta
 
 | Workload | Output Res (`upscale`) | Actors / Surface | CPU Sim (`p50`) | Total Sync Frame (`p50`) | Sustained FPS (`p50`) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **DeepSeek Whale-Girl True-Color Sprite** | `520×520` (`1×` native) | **1** (16-frame RGBA8) | **`0.002 ms`** | **`1.637 ms`** | **611 FPS** |
+| **DeepSeek Whale-Girl True-Color Sprite** | `520×520` (`1×` native) | **1** (64-frame RGBA8) | **`0.002 ms`** | **`1.631 ms`** | **613 FPS** |
 | **128³ Sparse Micro-Voxel Surface Sphere** | `520×520` (`1×` native) | **1** (66,156 voxels) | **`0.001 ms`** | **`3.145 ms`** | **318 FPS** |
 | **Qingming Rainbow Bridge (Default)** | `1920×1080` (`2×`) | **68** (607 OBB bricks) | **`0.173 ms`** | **`3.423 ms`** | **292 FPS** |
 | **Full Qingming Scroll Census Scale** | `1920×1080` (`2×`) | **820** (7,214 OBB bricks) | **`1.181 ms`** | **`9.074 ms`** | **110 FPS** |

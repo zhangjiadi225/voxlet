@@ -159,6 +159,27 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     }, [bundleBytes]);
 
+    const initialBundleUrlRef = useRef(bundleUrl);
+    useEffect(() => {
+      if (!bundleUrl || bundleBytes || !engineRef.current) return;
+      if (bundleUrl === initialBundleUrlRef.current) return;
+      initialBundleUrlRef.current = bundleUrl;
+      let cancelled = false;
+      (async () => {
+        try {
+          const resp = await fetch(bundleUrl);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${bundleUrl}`);
+          const buf = new Uint8Array(await resp.arrayBuffer());
+          if (!cancelled) engineRef.current?.loadVxc(buf);
+        } catch (err) {
+          if (!cancelled) onError?.((err as Error).message);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [bundleUrl, bundleBytes]);
+
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas || typeof ResizeObserver === 'undefined') return;

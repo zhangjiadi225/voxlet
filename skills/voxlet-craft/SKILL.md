@@ -1,59 +1,49 @@
 ---
 name: voxlet-craft
-description: Design, compile, choreograph, and GPU-QA reusable Voxlet Asset Packs (`pack.json` / `.vxpack`) and hybrid pixel/voxel worlds (`scene.json` / `.vxc`) using the domain-agnostic Rust `voxlet` CLI.
+description: Produce, dissect, bake, choreograph, and GPU-QA high-quality Voxlet Asset Packs (`pack.json` / `.vxpack`) and hybrid pixel/voxel worlds (`scene.json` / `.vxc`) using zero-token-waste Rust CLI tools.
 ---
 
-# Voxlet Craft v5 — Dissection, Sparse Surface Baking & Hybrid Pixel World Skill
+# Voxlet Craft — Asset & World Production Guide (生产指南)
 
-Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel world & choreography engine** running natively across **iOS (`VoxletKit.xcframework` / Metal)**, **Android (`voxlet.aar` / Vulkan)**, **React Native (`@voxlet/react-native`)**, **Web (`@voxlet/web` WASM + WebGPU)**, and **Headless GPU CLI (`voxlet`)**.
+Use this skill whenever **creating, importing, dissecting, baking, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse micro-voxel outer surfaces, Asset Packs, or living voxel scrolls.
 
-**Golden Rule**:
-1. Never hardcode theme-specific palettes, models, or rigs into engine crates (`crates/*`).
-2. **Never fabricate low-res programmer art with crude math loops.** Author high-quality assets using real source artwork or 3D meshes fed through the built-in zero-token-waste CLI tools:
-   - **2D Animated Spritesheets** → `voxlet dissect-sprite` (auto background removal, grid or component slicing, head-centered baseline alignment, lossless true-color RGBA8 `PixelCardAsset`, stepped-frame `MotionClip3D` rig + showcase scene).
-   - **2.5D Layered Cutouts** → `voxlet dissect-layers` (auto cutout extraction, depth-ordered cards with full `yaw/pitch/roll` articulation).
-   - **3D Modeling Outer Surfaces** → `voxlet bake-mesh` (`.glb` / `.obj` → 2-level `8×8×8` `SparseSurfaceVolume` with true-color RGB8 + smooth octahedral-encoded vertex normals + empty-space-skipping 3D-DDA).
-3. Never consider an Asset Pack or choreographed scene finished until `voxlet check` passes with zero errors AND you have visually inspected the GPU-rendered sheets produced by `voxlet render-qa`!
+> To **use** the CLI, embed Voxlet in apps, or launch the Playground, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
 
----
+## Golden Rules
 
-## 1. Zero-Token-Waste Asset Dissection & Baking Commands
+1. **Zero crude math art**: Never invent realistic characters or organic illustrations with procedural voxel ellipsoid/box loops. Feed real artwork or 3D meshes (`.glb`/`.obj`) through Voxlet's Rust CLI tools.
+2. **Engine stays domain-agnostic**: Put palettes, cards, rigs, and scenes in `examples/packs/<name>/` and `examples/scenes/<name>/` — never hardcode theme logic in `crates/*`.
+3. **Preserve upstream licenses**: Always include `NOTICE.md` when importing third-party artwork (e.g. CC BY-NC-SA 4.0 / non-commercial attribution terms).
+4. **Mandatory Visual QA Gate**: No asset or scene is done until `voxlet check` passes with 0 errors AND you have visually inspected every output image from `voxlet render-qa`.
 
-```bash
-# 2D True-Color Spritesheet -> Asset Pack + Showcase Scene
-voxlet dissect-sprite sheet.png --id hero --grid 4x4 --target-height 128 --world-height 24 \
-  --clips "idle:0-3,think:4-7,eat:8-11,pout:12-15" --fps 6 \
-  --out-pack examples/packs/hero --out-scene examples/scenes/hero-stage
+## Asset Pipeline Decision Matrix
 
-# 2.5D Depth-Layered Cutouts -> True-Color Layered Stage
-voxlet dissect-layers --id diorama \
-  --layer bg:back.png:12:0:36:0.01 \
-  --layer fg:char.png:0:0:22:0.03 \
-  --out-pack examples/packs/diorama --out-scene examples/scenes/diorama-stage
+| Need | Pipeline | CLI Command | Output |
+| :--- | :--- | :--- | :--- |
+| Animated 2D anime / pixel character | **Pipeline A** (2D Sprite) | `voxlet dissect-sprite` (`--action` / `--from-dir` / `--grid`) | Lossless RGBA8 `PixelCardAsset` + multi-clip rig |
+| Parallax cutout illustration / diorama | **Pipeline B** (2.5D Layered) | `voxlet dissect-layers` | Depth-ordered RGBA8 cards with `roll` sway |
+| High-detail 3D prop / statue / character | **Pipeline C** (3D Surface Shell) | `voxlet bake-mesh` (`.glb`/`.obj`) | `8×8×8` `SparseSurfaceVolume` + octahedral smooth normals |
+| Multi-building living world / scroll | **Pipeline D** (Macro World) | Hand-authored `pack.json` + `scene.json` + `voxlet build` | Greedy `32³` chunks + splines + `director_cues` |
 
-# 3D .glb / .obj Mesh -> Sparse 8^3 Micro-Voxel Surface Shell (.vxpack + .vxc)
-voxlet bake-mesh model.glb --id model --resolution 128 \
-  --out-pack target/model.vxpack --out-scene target/model.vxc
-```
+## Standard Production Loop
 
----
+1. **Prepare real source inputs** (transparent WebP/PNG spritesheets + manifests, chroma-key sheets, cutout layers, or textured `.glb`/`.obj`).
+2. **Run the zero-token-waste tool** (`dissect-sprite`, `dissect-layers`, or `bake-mesh`). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
+3. **Validate & compile**:
+   ```bash
+   ./target/release/voxlet check examples/packs/<pack>/pack.json
+   ./target/release/voxlet build examples/scenes/<scene>/scene.json --out target/<scene>.vxc
+   ./target/release/voxlet check target/<scene>.vxc
+   ```
+4. **GPU Visual QA**:
+   ```bash
+   ./target/release/voxlet render-qa target/<scene>.vxc --out target/qa \
+     --width 520 --height 520 --upscale 1 --clip idle
+   ```
+   Open and inspect `scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, and `living-scroll.gif` against [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md).
+5. **Benchmark** (optional for heavy scenes): `./target/release/voxlet bench target/<scene>.vxc`.
 
-## 2. Build, Check, Benchmark & GPU Visual QA Gate
+## Reference Files
 
-```bash
-# 1. Validate & compile an Asset Pack into a redistributable LZ4 .vxpack v2 binary
-cargo run --release -p voxlet-cli -- check examples/packs/song-bianjing/pack.json
-cargo run --release -p voxlet-cli -- pack-build examples/packs/song-bianjing/pack.json --out target/song-bianjing.vxpack
-
-# 2. Compile & validate a scene consuming the Asset Pack into a compact LZ4 .vxc v2 bundle
-cargo run --release -p voxlet-cli -- build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
-cargo run --release -p voxlet-cli -- check target/qingming.vxc
-
-# 3. Render deterministic headless Metal/Vulkan wgpu QA sheets & looping GIF
-cargo run --release -p voxlet-cli -- render-qa target/qingming.vxc --out target/qa --width 1440 --height 720 --upscale 2
-
-# 4. Run 820-actor full-scroll scale GPU benchmark
-cargo run --release -p voxlet-cli -- bench target/qingming.vxc --actors 820 --frames 180
-```
-
-Inspect `scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, and `living-scroll.gif` via visual inspection before shipping.
+- [`references/pipeline-recipes.md`](./references/pipeline-recipes.md) — Exact copy-paste SOPs for Pipelines A, B, C, and D
+- [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md) — Visual defect diagnosis table, alignment/alpha tuning, and license compliance checklist

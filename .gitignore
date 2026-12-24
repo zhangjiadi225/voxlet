@@ -8,5 +8,6 @@ native/android/.gradle/
 native/android/src/main/jniLibs/
 apps/studio/public/*.vxc
 apps/studio/public/wasm/
+examples/packs/deepseek-whale/.fetched/
 .DS_Store
 *.tsbuildinfo

@@ -1,0 +1,69 @@
+---
+name: voxlet-usage
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI subcommands, interactive Playground, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket control, and iOS/Android/Web builds.
+---
+
+# Voxlet Usage Guide (使用指南)
+
+Use this skill when running the `voxlet` CLI, launching the interactive Playground, integrating Voxlet into React Native / Web / iOS / Android apps, sending `HostPacket` commands, or packaging cross-platform artifacts.
+
+> To **produce** 2D sprites, 2.5D cutouts, 3D baked meshes, Asset Packs, or choreographed worlds, use [`skills/voxlet-craft/SKILL.md`](../voxlet-craft/SKILL.md) instead.
+
+## Quick Architecture Overview
+
+Voxlet combines **4 rendering primitives** inside a single `.vxc` v2 bundle (LZ4 + FNV64 checksum):
+1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
+2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells with RGB8 + 2-byte octahedral smooth normals.
+3. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: Palette-indexed wind banners/foliage OR lossless **true-color RGBA8** animated sprites with full `yaw/pitch/roll` articulation.
+4. **Spatial Choreography (`director_cues`)**: Spline patrol actors, water reflection/buoyancy, day/night LUT blending, and camera tours.
+
+## 1. Build & Run the CLI
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo build --release -p voxlet-cli
+./target/release/voxlet --help
+```
+
+Check and benchmark existing official examples:
+```bash
+./target/release/voxlet check examples/packs/deepseek-whale/pack.json
+./target/release/voxlet check examples/scenes/deepseek-whale-stage/scene.json
+./target/release/voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
+./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
+```
+
+See [`references/cli-reference.md`](./references/cli-reference.md) for every subcommand and flag.
+
+## 2. Launch the Interactive Playground
+
+```bash
+# Compiles official .vxc bundles into apps/studio/public/, copies WASM glue if present, and starts Vite
+pnpm run playground
+
+# Or compile bundles only (CI / headless check)
+bash apps/studio/prepare-playground.sh --build-only
+```
+
+If `/wasm/voxlet_ffi.js` is not built or the browser lacks WebGPU, the Playground automatically falls back to **实机渲染预览** mode using real Metal GPU renders from `docs/media/` while still letting you switch scenes, action clips, and day/night lighting. To enable live in-browser WebGPU rendering, install `wasm-bindgen-cli` and run `pnpm run build:wasm`.
+
+## 3. Embed in React Native / Web / Native Apps
+
+- **React Native / Expo**: `<VoxletView bundleUri="..." packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} />` from `@voxlet/react-native`.
+- **Web (WASM + WebGPU)**: `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={1} />` from `@voxlet/web`.
+
+See [`references/host-integration.md`](./references/host-integration.md) for full props, `VoxletHostPacket` / `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web}` commands.
+
+## 4. Verification Commands
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm run build:ts
+```
+
+## Reference Files
+
+- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 8 `voxlet` CLI subcommands
+- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, `HostPacket`, and `VoxletLimits` integration guide
