@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const docsMediaDir = path.resolve(__dirname, '../../docs/media');
 const wasmDir = path.resolve(__dirname, '../../packages/web/wasm');
+const factoryOutDir = path.resolve(__dirname, '../../examples/factory/out');
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
@@ -14,6 +15,8 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.json': 'application/json; charset=utf-8',
+  '.vxc': 'application/octet-stream',
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
@@ -60,10 +63,19 @@ function voxletAssetsPlugin(): Plugin {
     configureServer(server) {
       mountStaticDir(server, '/media', docsMediaDir);
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
+      mountStaticDir(server, '/factory', factoryOutDir);
     },
     closeBundle() {
       copyDirFlat(docsMediaDir, path.resolve(__dirname, 'dist/media'));
       copyDirFlat(wasmDir, path.resolve(__dirname, 'dist/voxlet-wasm'));
+      if (fs.existsSync(factoryOutDir)) {
+        const outFactory = path.resolve(__dirname, 'dist/factory');
+        fs.mkdirSync(outFactory, { recursive: true });
+        const rep = path.join(factoryOutDir, 'factory-report.json');
+        if (fs.existsSync(rep)) fs.copyFileSync(rep, path.join(outFactory, 'factory-report.json'));
+        copyDirFlat(path.join(factoryOutDir, 'bundles'), path.join(outFactory, 'bundles'));
+        copyDirFlat(path.join(factoryOutDir, 'qa'), path.join(outFactory, 'qa'));
+      }
     },
   };
 }

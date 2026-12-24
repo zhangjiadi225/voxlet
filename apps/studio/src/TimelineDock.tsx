@@ -5,6 +5,7 @@ import type {
   VoxletInspectionMeta,
   VoxletPlaybackTelemetry,
 } from '@voxlet/web';
+import type { StudioAsset } from './scenes';
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 const BORDER = '1px solid #232d3f';
@@ -47,6 +48,7 @@ function rgbaToDataUrl(
 export interface TimelineDockProps {
   height: number;
   onResizeHeight: (nextHeight: number) => void;
+  selectedAsset?: StudioAsset;
   meta: VoxletInspectionMeta | null;
   activeClip: VoxletInspectionClip | null;
   telemetry: VoxletPlaybackTelemetry | null;
@@ -68,6 +70,7 @@ export interface TimelineDockProps {
 export const TimelineDock: React.FC<TimelineDockProps> = ({
   height,
   onResizeHeight,
+  selectedAsset,
   meta,
   activeClip,
   telemetry,
@@ -187,6 +190,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
   const particles = frameParticles ?? telemetry?.particles ?? null;
   const playheadX = Math.max(0, Math.min(totalTrackW, progress * totalTrackW));
+  const is3dVoxel = selectedAsset?.category === '3d-voxel';
 
   const toolbarBtnStyle: React.CSSProperties = {
     background: '#151c29',
@@ -402,7 +406,185 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         </div>
       </div>
 
-      {/* Main Dock Split: Left Timeline + Filmstrip | Right Particle Data */}
+      {/* Main Dock Split: 3D Sparse Volume Telemetry OR 2D NLE Filmstrip + Particle Data */}
+      {is3dVoxel ? (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: '1fr 330px',
+            overflow: 'hidden',
+            fontFamily: MONO,
+          }}
+        >
+          <div
+            style={{
+              padding: '14px 18px',
+              background: '#0c1018',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                style={{
+                  fontSize: 10,
+                  padding: '2px 7px',
+                  borderRadius: 3,
+                  background: '#16304c',
+                  border: '1px solid #2f5f8f',
+                  color: '#7dd3fc',
+                }}
+              >
+                {selectedAsset?.isMacroScene ? '3D LIVING WORLD' : '3D SHOWROOM STAGE'}
+              </span>
+              <span style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 600 }}>
+                {selectedAsset?.label}
+              </span>
+              <span style={{ fontSize: 10.5, color: '#64748b' }}>
+                {selectedAsset?.isMacroScene
+                  ? '32³ greedy chunks · 68 articulated actors · water reflection · choreography'
+                  : '2-level 8×8×8 sparse shell · 4 studio lights · 3D skeletal animations'}
+              </span>
+            </div>
+
+            {/* Interactive 3D Animation Progress Scrubber */}
+            <div
+              onPointerDown={(e) => {
+                scrubbingRef.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const r = e.currentTarget.getBoundingClientRect();
+                onSeekProgress(Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(r.width, 1))));
+              }}
+              onPointerMove={(e) => {
+                if (!scrubbingRef.current) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                onSeekProgress(Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(r.width, 1))));
+              }}
+              onPointerUp={(e) => {
+                if (scrubbingRef.current) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                  scrubbingRef.current = false;
+                }
+              }}
+              style={{
+                position: 'relative',
+                height: 30,
+                borderRadius: 3,
+                background: 'linear-gradient(90deg, #16263d 0%, #1c314e 50%, #16263d 100%)',
+                border: '1px solid #284266',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0 12px',
+                fontSize: 10.5,
+                color: '#93c5fd',
+                cursor: 'ew-resize',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: `${Math.round(progress * 100)}%`,
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  borderRight: '2px solid #38bdf8',
+                  pointerEvents: 'none',
+                }}
+              />
+              <span style={{ position: 'relative', zIndex: 1 }}>
+                {selectedAsset?.isMacroScene
+                  ? 'WORLD TIMELINE · Drag to scrub · Clip / Choreography Active'
+                  : `ANIM TRACK · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s Loop`}
+              </span>
+              <span style={{ position: 'relative', zIndex: 1, color: '#38bdf8' }}>
+                LMB Orbit · RMB Pan · WASD/QE Fly · R Reset
+              </span>
+            </div>
+
+            <div style={{ fontSize: 10, color: '#64748b' }}>
+              {selectedAsset?.notice}
+            </div>
+          </div>
+
+          <div
+            style={{
+              borderLeft: BORDER,
+              background: '#111620',
+              padding: '10px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 10, color: '#94a3b8', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
+              {selectedAsset?.isMacroScene ? '3D World Telemetry' : 'Sparse Micro-Voxel Stats'}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {selectedAsset?.isMacroScene ? (
+                <>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>WORLD CHUNKS</div>
+                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>76</div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>RIGGED ACTORS</div>
+                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>68</div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>DYNAMIC BRICKS</div>
+                    <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>607</div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
+                    <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
+                      {(selectedAsset?.vxcKb ?? 63.3).toFixed(1)} KB
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>ACTIVE VOXELS</div>
+                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>
+                      {(selectedAsset?.voxels ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BLOCK OCCUPANCY</div>
+                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>
+                      {(selectedAsset?.occupancyPct ?? 0).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>GRID DIMS</div>
+                    <div style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 600 }}>
+                      {selectedAsset?.resolution ?? '—'}
+                    </div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
+                    <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
+                      {(selectedAsset?.vxcKb ?? 0).toFixed(1)} KB
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+            {selectedAsset?.benchFps ? (
+              <div style={{ fontSize: 10, color: '#64748b' }}>
+                Apple M4 Metal Bench: <span style={{ color: '#22c55e' }}>{selectedAsset.benchFps.toFixed(0)} FPS</span> (1280×720)
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
       <div
         style={{
           flex: 1,
@@ -850,6 +1032,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           )}
         </div>
       </div>
+      )}
     </footer>
   );
 };

@@ -105,6 +105,7 @@ pub struct DissectActionsOptions {
     pub target_height: u32,
     pub world_height_voxels: f32,
     pub default_fps: f32,
+    pub output_fps: Option<f32>,
     pub max_frames_per_action: Option<usize>,
     pub stride: usize,
     pub bg_tolerance: f32,
@@ -1448,6 +1449,7 @@ pub fn dissect_actions_to_pack(
 
         let (subsampled, eff_fps) =
             subsample_frames(raw_frames, base_fps, opts.stride, opts.max_frames_per_action);
+        let final_fps = opts.output_fps.unwrap_or(eff_fps);
         let start_frame = all_raw_frames.len();
         all_raw_frames.extend(subsampled);
         let end_frame_incl = all_raw_frames.len().saturating_sub(1);
@@ -1455,7 +1457,7 @@ pub fn dissect_actions_to_pack(
             id: action.clip_id.clone(),
             start_frame,
             end_frame_incl,
-            fps: eff_fps,
+            fps: final_fps,
         });
     }
 

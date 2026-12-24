@@ -11,6 +11,7 @@ import {
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 import {
   CLIP_FRIENDLY_LABELS,
+  SHOWROOM_3D_PRESETS,
   STUDIO_ASSETS,
   type StudioAsset,
   type StudioAssetCategory,
@@ -89,9 +90,12 @@ export const App: React.FC = () => {
   const [playheadT, setPlayheadT] = useState<number>(-1);
   const animTimerRef = useRef<number | null>(null);
 
-  // Deformer state
+  // Deformer & 3D Camera state
   const [deformAmount, setDeformAmount] = useState<number>(0);
   const [effectMode, setEffectMode] = useState<'shatter' | 'implode'>('shatter');
+  const [dragMode, setDragMode] = useState<'pan' | 'orbit'>('pan');
+  const [tourPlaying, setTourPlaying] = useState<boolean>(false);
+  const [activePresetId, setActivePresetId] = useState<string>('sprite_overview');
 
   const activeInspectionClip = useMemo(() => {
     const clips = inspectionMeta?.clips ?? [];
@@ -140,6 +144,74 @@ export const App: React.FC = () => {
   useEffect(() => {
     pushTransitionConfig(curve, durationMs, subframeSmooth, clipMorph, arcStrength);
   }, [curve, durationMs, subframeSmooth, clipMorph, arcStrength, pushTransitionConfig]);
+
+  // Load manufactured factory assets from /factory/factory-report.json when available
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const resp = await fetch('/factory/factory-report.json');
+        if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) return;
+        const report = (await resp.json()) as {
+          jobs?: Array<{
+            id: string;
+            kind: string;
+            label?: string;
+            license?: string;
+            check_ok?: boolean;
+            vxc_bytes?: number;
+            frames?: number;
+            active_voxels?: number;
+            occupancy_pct?: number;
+            resolution?: string;
+            fps_p50?: number;
+          }>;
+        };
+        if (cancelled || !Array.isArray(report.jobs)) return;
+        const factoryAssets: StudioAsset[] = report.jobs
+          .filter((j) => j.check_ok && j.id !== 'deepseek_whale')
+          .map((j) => {
+            const isMesh = j.kind === 'mesh';
+            const vxcKb = (j.vxc_bytes ?? 0) / 1024;
+            const res = j.resolution ?? '';
+            return {
+              id: `factory-${j.id}`,
+              label: j.id,
+              category: isMesh ? '3d-voxel' : '2d-sprite',
+              specBadge: isMesh
+                ? `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
+                : `${j.frames ?? 0}f · ${res} RGBA8`,
+              bundleUrl: `/factory/bundles/${j.id}.vxc`,
+              upscale: isMesh ? 1 : 2,
+              actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
+              defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
+              dayImage: `/factory/qa/${j.id}.png`,
+              nightImage: `/factory/qa/${j.id}.png`,
+              clips: [],
+              notice: `${j.license ?? 'Open'} · ${j.label ?? j.id} · ${vxcKb.toFixed(1)} KB .vxc`,
+              voxels: j.active_voxels,
+              occupancyPct: j.occupancy_pct,
+              resolution: res,
+              vxcKb,
+              benchFps: j.fps_p50,
+              cameraPresets: isMesh ? SHOWROOM_3D_PRESETS : undefined,
+            };
+          });
+        if (factoryAssets.length > 0 && !cancelled) {
+          setAssets((prev) => {
+            const existingIds = new Set(prev.map((a) => a.id));
+            const fresh = factoryAssets.filter((a) => !existingIds.has(a.id));
+            return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          });
+        }
+      } catch {
+        // Optional factory catalog not present; stay with default hero asset.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Detect WebGPU & WASM glue up front
   useEffect(() => {
@@ -293,7 +365,7 @@ export const App: React.FC = () => {
     [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
   );
 
-  // Keyboard transport shortcuts: Space (play/pause), Left/Right (step frame)
+  // Keyboard transport & 3D camera movement: Space, Left/Right, WASD (pan), Q/E (orbit), R (reset)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -312,11 +384,28 @@ export const App: React.FC = () => {
         e.preventDefault();
         const maxIdx = Math.max(0, (activeInspectionClip?.frameCount ?? 1) - 1);
         seekFrame(Math.min(maxIdx, (telemetry?.localFrameIdx ?? 0) + 1), true);
+      } else if (e.code === 'KeyW') {
+        stageRef.current?.sendPacket({ cmd: 'panCamera', dx: 0, dy: 6 });
+      } else if (e.code === 'KeyS') {
+        stageRef.current?.sendPacket({ cmd: 'panCamera', dx: 0, dy: -6 });
+      } else if (e.code === 'KeyA') {
+        stageRef.current?.sendPacket({ cmd: 'panCamera', dx: -6, dy: 0 });
+      } else if (e.code === 'KeyD') {
+        stageRef.current?.sendPacket({ cmd: 'panCamera', dx: 6, dy: 0 });
+      } else if (e.code === 'KeyQ') {
+        stageRef.current?.sendPacket({ cmd: 'orbitCamera', dyaw: -0.09, dpitch: 0 });
+      } else if (e.code === 'KeyE') {
+        stageRef.current?.sendPacket({ cmd: 'orbitCamera', dyaw: 0.09, dpitch: 0 });
+      } else if (e.code === 'KeyR') {
+        const p = selectedAsset.defaultPreset ?? (selectedAsset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview');
+        setTourPlaying(false);
+        setActivePresetId(p);
+        stageRef.current?.sendPacket({ cmd: 'selectPreset', id: p });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeInspectionClip?.frameCount, seekFrame, telemetry?.localFrameIdx]);
+  }, [activeInspectionClip?.frameCount, seekFrame, selectedAsset.category, selectedAsset.defaultPreset, telemetry?.localFrameIdx]);
 
   const replayMorph = () => {
     const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
@@ -364,6 +453,25 @@ export const App: React.FC = () => {
     setFallbackReason(null);
     setTimeout(refreshInspection, 120);
   };
+
+  const selectAsset = useCallback((asset: StudioAsset) => {
+    setSelectedAssetId(asset.id);
+    setViewMode('live');
+    setFallbackReason(null);
+    setInspectionMeta(null);
+    setTelemetry(null);
+    setFrameParticles(null);
+    setDeformAmount(0);
+    setPaused(false);
+    setTourPlaying(false);
+    setDragMode(asset.category === '3d-voxel' ? 'orbit' : 'pan');
+    setActivePresetId(
+      asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
+    );
+    particlesCacheRef.current.clear();
+    lastTelemetryKeyRef.current = '';
+    setCacheEpoch((e) => e + 1);
+  }, []);
 
   const handleEvents = (events: VoxletEngineEvent[]) => {
     for (const ev of events) {
@@ -449,9 +557,11 @@ export const App: React.FC = () => {
             }}
           >
             {selectedAsset.label} ·{' '}
-            {inspectionMeta
-              ? `${inspectionMeta.totalFrames}f · ${inspectionMeta.cardWidth}×${inspectionMeta.cardHeight} RGBA8`
-              : selectedAsset.specBadge}
+            {selectedAsset.category === '3d-voxel'
+              ? selectedAsset.specBadge
+              : inspectionMeta && inspectionMeta.totalFrames > 0
+                ? `${inspectionMeta.totalFrames}f · ${inspectionMeta.cardWidth}×${inspectionMeta.cardHeight} RGBA8`
+                : selectedAsset.specBadge}
           </span>
         </div>
 
@@ -573,11 +683,7 @@ export const App: React.FC = () => {
                   return (
                     <button
                       key={asset.id}
-                      onClick={() => {
-                        setSelectedAssetId(asset.id);
-                        setViewMode('live');
-                        setFallbackReason(null);
-                      }}
+                      onClick={() => selectAsset(asset)}
                       style={{
                         width: '100%',
                         padding: '6px 7px',
@@ -762,6 +868,7 @@ export const App: React.FC = () => {
               bundleUrl={selectedAsset.bundleUrl}
               bundleBytes={selectedAsset.bundleBytes ?? null}
               pixelUpscale={selectedAsset.upscale}
+              defaultDragMode={dragMode}
               paused={paused}
               onEvents={handleEvents}
               onFpsSample={setFps}
@@ -803,7 +910,8 @@ export const App: React.FC = () => {
           >
             <div>
               <span style={{ color: viewMode === 'live' ? '#22c55e' : '#f59e0b' }}>●</span>{' '}
-              {viewMode === 'live' ? 'WEBGPU LIVE' : 'METAL REF'} · LMB Pan · RMB Orbit · Wheel Zoom
+              {viewMode === 'live' ? 'WEBGPU LIVE' : 'METAL REF'} ·{' '}
+              {dragMode === 'orbit' ? 'LMB Orbit · RMB Pan' : 'LMB Pan · RMB Orbit'} · WASD/QE · Wheel Zoom
             </div>
             <div style={{ color: '#94a3b8' }}>
               {fallbackReason ?? statusText} · clip={activeClipId} · F
@@ -816,6 +924,46 @@ export const App: React.FC = () => {
 
           {/* Top-Right Quick Viewport Actions */}
           <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 5 }}>
+            {selectedAsset.category === '3d-voxel' && (
+              <>
+                <button
+                  onClick={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
+                  style={{
+                    background: dragMode === 'orbit' ? 'rgba(22, 48, 76, 0.90)' : 'rgba(11, 14, 20, 0.82)',
+                    color: dragMode === 'orbit' ? '#7dd3fc' : '#cbd5e1',
+                    border: `1px solid ${dragMode === 'orbit' ? '#38bdf8' : '#232d3f'}`,
+                    borderRadius: 3,
+                    padding: '4px 8px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {dragMode === 'orbit' ? 'Mode: Orbit' : 'Mode: Pan'}
+                </button>
+                <button
+                  onClick={() => {
+                    setTourPlaying((t) => {
+                      const next = !t;
+                      stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: next });
+                      return next;
+                    });
+                  }}
+                  style={{
+                    background: tourPlaying ? 'rgba(22, 48, 76, 0.90)' : 'rgba(11, 14, 20, 0.82)',
+                    color: tourPlaying ? '#fbbf24' : '#cbd5e1',
+                    border: `1px solid ${tourPlaying ? '#f59e0b' : '#232d3f'}`,
+                    borderRadius: 3,
+                    padding: '4px 8px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {tourPlaying ? '■ Stop Tour' : '▶ Auto Tour'}
+                </button>
+              </>
+            )}
             <button
               onClick={() => {
                 const next = nightBlend >= 0.5 ? 0 : 1;
@@ -837,7 +985,11 @@ export const App: React.FC = () => {
             </button>
             <button
               onClick={() => {
-                const firstPreset = 'sprite_overview';
+                const firstPreset =
+                  selectedAsset.defaultPreset ??
+                  (selectedAsset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview');
+                setTourPlaying(false);
+                setActivePresetId(firstPreset);
                 stageRef.current?.sendPacket({ cmd: 'selectPreset', id: firstPreset });
               }}
               style={{
@@ -884,6 +1036,40 @@ export const App: React.FC = () => {
             fontSize: 12,
           }}
         >
+          {/* 0. Camera Presets (for 3D scenes & showroom models) */}
+          {selectedAsset.cameraPresets && selectedAsset.cameraPresets.length > 0 && (
+            <div style={panelSectionStyle}>
+              <div style={sectionTitleStyle}>Camera Presets · 机位</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                {selectedAsset.cameraPresets.map((preset) => {
+                  const active = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      onClick={() => {
+                        setTourPlaying(false);
+                        setActivePresetId(preset.id);
+                        stageRef.current?.sendPacket({ cmd: 'selectPreset', id: preset.id });
+                      }}
+                      style={{
+                        background: active ? '#172740' : '#141a26',
+                        color: active ? '#7dd3fc' : '#cbd5e1',
+                        border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                        borderRadius: 3,
+                        padding: '5px 6px',
+                        fontSize: 10,
+                        fontFamily: MONO,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* 1. Pixel Flow & Morph */}
           <div style={panelSectionStyle}>
             <div style={sectionTitleStyle}>Pixel Flow &amp; Morph</div>
@@ -1051,6 +1237,7 @@ export const App: React.FC = () => {
       <TimelineDock
         height={timelineHeight}
         onResizeHeight={setTimelineHeight}
+        selectedAsset={selectedAsset}
         meta={inspectionMeta}
         activeClip={activeInspectionClip}
         telemetry={telemetry}

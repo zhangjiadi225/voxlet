@@ -1,5 +1,10 @@
 export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel';
 
+export interface StudioCameraPreset {
+  id: string;
+  label: string;
+}
+
 export interface StudioClip {
   id: string;
   label: string;
@@ -20,6 +25,14 @@ export interface StudioAsset {
   nightImage: string;
   clips: StudioClip[];
   notice: string;
+  voxels?: number;
+  occupancyPct?: number;
+  resolution?: string;
+  vxcKb?: number;
+  benchFps?: number;
+  defaultPreset?: string;
+  cameraPresets?: StudioCameraPreset[];
+  isMacroScene?: boolean;
 }
 
 export const CLIP_FRIENDLY_LABELS: Record<string, string> = {
@@ -27,7 +40,18 @@ export const CLIP_FRIENDLY_LABELS: Record<string, string> = {
   coding: '敲代码',
   eat_rice: '炫白米饭',
   pout: '傲娇转身',
+  violin: '小提琴演奏',
+  hero_idle: '悬浮展示',
+  turntable: '360° 展台旋转',
+  inspect_tilt: '俯仰环绕检视',
 };
+
+export const SHOWROOM_3D_PRESETS: StudioCameraPreset[] = [
+  { id: 'surface_overview', label: 'Hero 3/4' },
+  { id: 'low_hero', label: '低机位' },
+  { id: 'side_profile', label: '正侧视' },
+  { id: 'top_down', label: '俯视蓝图' },
+];
 
 export const STUDIO_ASSETS: StudioAsset[] = [
   {
@@ -47,6 +71,7 @@ export const STUDIO_ASSETS: StudioAsset[] = [
       { id: 'pout', label: 'pout · 傲娇转身', frames: 32, previewGif: '/media/deepseek-whale-pout.gif' },
     ],
     notice: 'CC BY-NC-SA 4.0 · 上善无形 / ZipZipPipe / dsh-pet / aboutme-pets',
+    defaultPreset: 'sprite_overview',
   },
 ];
 

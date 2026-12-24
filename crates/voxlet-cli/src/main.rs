@@ -274,6 +274,7 @@ fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
                 target_height,
                 world_height_voxels,
                 default_fps: fps,
+                output_fps: None,
                 max_frames_per_action: max_frames,
                 stride,
                 bg_tolerance,
@@ -1223,6 +1224,7 @@ fn run_single_batch_job(
                     target_height: job["target_height"].as_u64().unwrap_or(160) as u32,
                     world_height_voxels: job["world_height"].as_f64().unwrap_or(28.0) as f32,
                     default_fps: job["fps"].as_f64().unwrap_or(10.0) as f32,
+                    output_fps: job["output_fps"].as_f64().map(|v| v as f32),
                     max_frames_per_action: job["max_frames"].as_u64().map(|v| v as usize),
                     stride: job["stride"].as_u64().unwrap_or(1) as usize,
                     bg_tolerance: job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32,
@@ -1618,6 +1620,8 @@ fn cmd_batch(args: &[String]) -> Result<(), String> {
             if !qa_tiles.is_empty() {
                 let cols = if qa_tiles.len() <= 4 {
                     qa_tiles.len()
+                } else if qa_tiles.len() == 9 {
+                    3
                 } else {
                     5
                 };

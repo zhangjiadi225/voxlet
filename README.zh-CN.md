@@ -56,25 +56,25 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 <div align="center">
 
-<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="10 个真实异构素材批量工厂 Metal GPU 质检拼图" />
+<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="9 个 AAA 级异构素材批量工厂 Metal GPU 质检拼图" />
 
 <sub>
-  <b>实机 Metal GPU 质检拼图 — 10 / 10 全部通过（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
-  上排：<code>deepseek_whale</code> (128f)、<code>claude_pet</code> (128f)、<code>gemini_pet</code> (128f)、<code>qwen_pet</code> (128f)、<code>gemini_antigravity</code> (6f) ·
-  下排：<code>claude_crosspet</code> (6f)、<code>Avocado.glb</code> (28.9k 体素)、<code>Lantern.glb</code> (10.2k 体素)、<code>BoomBox.glb</code> (68.2k 体素)、<code>Fox.glb</code> (12.7k 体素)
+  <b>实机 Metal GPU 质检拼图 — 9 / 9 全部通过（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
+  第 1–2 排：<code>deepseek_whale</code>、<code>claude_pet</code>、<code>gemini_pet</code>、<code>qwen_pet</code>、<code>gpt_pet</code>、<code>kimi_pet</code>（均 128 帧 @ 10 FPS） ·
+  第 3 排（<code>320³</code> AAA 影棚级 PBR）：<code>CarConcept.glb</code>（<b>480k 体素</b>，清漆金属超跑）、<code>Nailong.glb</code>（<b>173k 体素</b>，3D 奶龙）、<code>DeepSeek-chan.vrm</code>（<b>318k 体素</b>，3D 大肥鱼 VRM）
 </sub>
 
 </div>
 
-| 指标 | Apple M4 Metal 实测值（`1280×720`, `upscale=2`） |
+| 指标 | Apple M4 Metal 实测值（`1280×720`, `upscale=1`） |
 | :--- | :--- |
-| **10 个异构素材 CPU 并行总耗时** | **`1.94 s`**（10 线程，**`5.15 assets/s`**，相对单核 `6.73 s` 加速 **`3.47×`**） |
-| **GPU 质检拼图（10 张渲染+拼接）** | **`258.5 ms`** |
-| **总产出内容规模** | **`524` 帧 RGBA8** + **`120,048` 个稀疏 3D 表面体素** |
-| **体积压缩比** | **`56.5 MB` 原始 → `22.7 MB` `.vxc`（`0.40×`）** · 3D 模型压缩 **2.4×–148×**（`Lantern`: `9.3 MB → 63 KB`） |
-| **运行时稳定帧率** | 全部 10 个素材均为 **`611–634 FPS`**（`p50 = 1.58–1.64 ms`, `p95 = 1.63–1.75 ms`） |
+| **9 个全明星 AAA 资产并行总耗时** | **`2.42 s`**（9 线程，**`3.71 assets/s`**，相对单核 `11.63 s` 加速 **`4.80×`**） |
+| **GPU 质检拼图（9 张 `480×480` + 拼接）** | **`1.25 s`**（含暗调影棚 PBR 展台与 4 盏点光源） |
+| **总产出内容规模** | **`768` 帧 RGBA8** + **`971,432` 个稀疏 3D PBR 微体素** |
+| **体积压缩比** | **`106.2 MB` 原始 → `38.9 MB` `.vxc`（`0.37×`）** · 3D 主角压缩 **4.1×–13.9×**（`DeepSeek-chan.vrm`: `32.8 MB → 2.77 MB`） |
+| **运行时稳定帧率** | 8/9 资产 **`613–621 FPS`**（31.8 万体素 `deepseek_whale_3d` **`311 FPS`**），Chrome WebGPU 实机 **`90–120 FPS`** |
 
-> **第三方素材署名说明**：`Avocado.glb`、`Lantern.glb`、`BoomBox.glb`（**CC0**）与 `Fox.glb`（**CC-BY 4.0**）来自 [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets)；2D 角色精灵表来自社区项目 `hunmer/aboutme-pets` 与 `lokicorvus/crosspet`（**CC BY-NC-SA 4.0**，仅限非商用并须署名，未打包进引擎核心 crate）。
+> **第三方素材署名说明**：`CarConcept.glb`（**CC-BY 4.0**）来自 [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets)；`DeepSeek-chan.vrm`（**CC BY-NC-SA 4.0**）来自 [`tegnike/deepseek-chan-vrm`](https://github.com/tegnike/deepseek-chan-vrm)；`nailong.fbx` 仅作本地非商用演示引用自 [`Lipeilin0307/Slacker-A-little-interesting-game`](https://github.com/Lipeilin0307/Slacker-A-little-interesting-game)；6 个 128 帧 2D 角色精灵表来自社区项目 `hunmer/aboutme-pets`（**CC BY-NC-SA 4.0**，仅限非商用并须署名，未打包进引擎核心 crate）。
 
 ---
 

@@ -23,8 +23,8 @@ fi
 
 mkdir -p "$PUB_DIR"
 
-# Remove legacy multi-scene bundles so Studio focuses strictly on the single hero asset.
-rm -f "$PUB_DIR/qingming-rainbow-bridge.vxc" "$PUB_DIR/waterside-tavern.vxc"
+# Remove obsolete scene bundles while keeping the DeepSeek hero sprite + factory assets.
+rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc"
 
 echo "Compiling deepseek-whale-stage.vxc (128f RGBA8) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \

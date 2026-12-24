@@ -56,25 +56,25 @@ One manifest drives a **multi-core CPU dissection/baking stage**, **schema valid
 
 <div align="center">
 
-<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="10-Asset Heterogeneous Factory Contact Sheet (Metal GPU QA)" />
+<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="9-Asset AAA Factory Contact Sheet (Metal GPU QA)" />
 
 <sub>
-  <b>Real Metal GPU QA Contact Sheet — 10 / 10 passed via <code>./examples/factory/run-factory-bench.sh</code></b><br />
-  Top: <code>deepseek_whale</code> (128f), <code>claude_pet</code> (128f), <code>gemini_pet</code> (128f), <code>qwen_pet</code> (128f), <code>gemini_antigravity</code> (6f) ·
-  Bottom: <code>claude_crosspet</code> (6f), <code>Avocado.glb</code> (28.9k vox), <code>Lantern.glb</code> (10.2k vox), <code>BoomBox.glb</code> (68.2k vox), <code>Fox.glb</code> (12.7k vox)
+  <b>Real Metal GPU QA Contact Sheet — 9 / 9 passed via <code>./examples/factory/run-factory-bench.sh</code></b><br />
+  Row 1–2: <code>deepseek_whale</code>, <code>claude_pet</code>, <code>gemini_pet</code>, <code>qwen_pet</code>, <code>gpt_pet</code>, <code>kimi_pet</code> (128f each @ 10 FPS) ·
+  Row 3 (<code>320³</code> AAA Studio PBR): <code>CarConcept.glb</code> (<b>480k vox</b>, metallic clearcoat), <code>Nailong.glb</code> (<b>173k vox</b>, plush PBR), <code>DeepSeek-chan.vrm</code> (<b>318k vox</b>, VRM 1.0 anime whale-maid)
 </sub>
 
 </div>
 
-| Metric | Measured (Apple M4 Metal, `1280×720`, `upscale=2`) |
+| Metric | Measured (Apple M4 Metal, `1280×720`, `upscale=1`) |
 | :--- | :--- |
-| **Throughput (10 heterogeneous assets)** | **`1.94 s`** across 10 CPU threads (**`5.15 assets/s`**, **`3.47×`** speedup vs `6.73 s` 1-thread) |
-| **GPU QA + Contact Sheet** | **`258.5 ms`** total (all 10 renders + stitch) |
-| **Total Content** | **`524` RGBA8 frames** + **`120,048` sparse 3D surface voxels** |
-| **Payload Compression** | **`56.5 MB` raw → `22.7 MB` `.vxc` (`0.40×`)** · 3D GLBs shrink **2.4×–148×** (`Lantern`: `9.3 MB → 63 KB`) |
-| **Sustained Runtime FPS** | **`611–634 FPS`** (`p50 = 1.58–1.64 ms`, `p95 = 1.63–1.75 ms`) across every single asset |
+| **Throughput (9 all-star AAA assets)** | **`2.42 s`** across 9 CPU threads (**`3.71 assets/s`**, **`4.80×`** speedup vs `11.63 s` 1-thread) |
+| **GPU QA Contact Sheet (9 × `480×480` + stitch)** | **`1.25 s`** total (including dark studio PBR showrooms & 4 point lights) |
+| **Total Content** | **`768` RGBA8 frames** + **`971,432` sparse 3D PBR micro-voxels** |
+| **Payload Compression** | **`106.2 MB` raw → `38.9 MB` `.vxc` (`0.37×`)** · 3D heroes shrink **4.1×–13.9×** (`DeepSeek-chan.vrm`: `32.8 MB → 2.77 MB`) |
+| **Sustained Runtime FPS** | **`613–621 FPS`** on 8/9 assets (**`311 FPS`** on `318k`-voxel `deepseek_whale_3d`), live **Chrome WebGPU `90–120 FPS`** |
 
-> **Third-Party Asset Credits**: `Avocado.glb`, `Lantern.glb`, `BoomBox.glb` are **CC0** and `Fox.glb` is **CC-BY 4.0** from [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets). The 2D AI-pet spritesheets are third-party community assets under **CC BY-NC-SA 4.0** from `hunmer/aboutme-pets` & `lokicorvus/crosspet` (non-commercial + attribution required; never bundled in core engine crates).
+> **Third-Party Asset Credits**: `CarConcept.glb` (**CC-BY 4.0**) is from [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets); `DeepSeek-chan.vrm` (**CC BY-NC-SA 4.0**) is from [`tegnike/deepseek-chan-vrm`](https://github.com/tegnike/deepseek-chan-vrm); `nailong.fbx` is referenced from [`Lipeilin0307/Slacker-A-little-interesting-game`](https://github.com/Lipeilin0307/Slacker-A-little-interesting-game) for local non-commercial demo use only. The 6× 128-frame 2D AI-pet spritesheets are third-party community assets under **CC BY-NC-SA 4.0** from `hunmer/aboutme-pets` (non-commercial + attribution required; never bundled in core engine crates).
 
 ---
 

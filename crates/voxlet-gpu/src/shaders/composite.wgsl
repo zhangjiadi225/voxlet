@@ -107,6 +107,148 @@ fn shade_pixel_lit(albedo: vec3<f32>, emissive: f32, normal: vec3<f32>, ao: f32,
     return clamp(lit_rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+const PI_F: f32 = 3.14159265;
+
+fn distribution_ggx(ndoth: f32, rough: f32) -> f32 {
+    let a = rough * rough;
+    let a2 = a * a;
+    let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    return a2 / max(PI_F * denom * denom, 1e-5);
+}
+
+fn geometry_schlick_ggx(ndotx: f32, rough: f32) -> f32 {
+    let r = rough + 1.0;
+    let k = (r * r) * 0.125;
+    return ndotx / max(ndotx * (1.0 - k) + k, 1e-5);
+}
+
+fn fresnel_schlick(cos_t: f32, f0: vec3<f32>) -> vec3<f32> {
+    let m = clamp(1.0 - cos_t, 0.0, 1.0);
+    let m2 = m * m;
+    return f0 + (vec3<f32>(1.0) - f0) * (m2 * m2 * m);
+}
+
+fn fresnel_schlick_rough(cos_t: f32, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+    let m = clamp(1.0 - cos_t, 0.0, 1.0);
+    let m2 = m * m;
+    return f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * (m2 * m2 * m);
+}
+
+fn eval_pbr_light(
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    radiance: vec3<f32>,
+    diffuse_albedo: vec3<f32>,
+    f0: vec3<f32>,
+    rough: f32,
+    clearcoat: f32,
+) -> vec3<f32> {
+    let ndotl = max(dot(n, l), 0.0);
+    if (ndotl <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let ndotv = max(dot(n, v), 0.001);
+    let h = normalize(v + l);
+    let ndoth = max(dot(n, h), 0.0);
+    let hdotv = max(dot(h, v), 0.0);
+
+    let ndf = distribution_ggx(ndoth, rough);
+    let g = geometry_schlick_ggx(ndotv, rough) * geometry_schlick_ggx(ndotl, rough);
+    let f = fresnel_schlick(hdotv, f0);
+    let spec = (ndf * g * f) / max(4.0 * ndotv * ndotl, 1e-4);
+    let kd = (vec3<f32>(1.0) - f);
+    var res = (kd * diffuse_albedo / PI_F + spec) * radiance * ndotl;
+
+    if (clearcoat > 0.01) {
+        let cc_ndf = distribution_ggx(ndoth, 0.07);
+        let cc_g = geometry_schlick_ggx(ndotv, 0.07) * geometry_schlick_ggx(ndotl, 0.07);
+        let cc_f = fresnel_schlick(hdotv, vec3<f32>(0.04));
+        let cc_spec = (cc_ndf * cc_g * cc_f) / max(4.0 * ndotv * ndotl, 1e-4);
+        res += cc_spec * radiance * ndotl * clearcoat * 0.72;
+    }
+    return res;
+}
+
+fn shade_pbr_studio(
+    albedo_srgb: vec3<f32>,
+    emissive: f32,
+    normal: vec3<f32>,
+    metallic: f32,
+    roughness: f32,
+    world_pos: vec3<f32>,
+) -> vec3<f32> {
+    let night = u_cam.viewport_time.w;
+    let albedo = pow(max(albedo_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));
+    let n = normalize(normal);
+    let v = normalize(-u_cam.cam_forward.xyz);
+    let ndotv = max(dot(n, v), 0.001);
+    let rough = clamp(roughness, 0.05, 1.0);
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let diffuse_albedo = albedo * (1.0 - metallic);
+    let clearcoat = smoothstep(0.42, 0.14, rough);
+
+    // 3-point studio lighting
+    let l_key = normalize(mix(vec3<f32>(-0.50, -0.58, 0.64), vec3<f32>(-0.35, -0.50, 0.79), night));
+    let rad_key = mix(vec3<f32>(2.35, 2.28, 2.18), vec3<f32>(0.85, 1.05, 1.45), night);
+    let l_fill = normalize(vec3<f32>(0.72, -0.35, 0.58));
+    let rad_fill = mix(vec3<f32>(0.68, 0.78, 0.96), vec3<f32>(0.32, 0.48, 0.82), night);
+    let l_rim = normalize(vec3<f32>(0.35, 0.78, 0.52));
+    let rad_rim = mix(vec3<f32>(1.15, 1.22, 1.40), vec3<f32>(0.95, 1.25, 1.85), night);
+
+    var color = eval_pbr_light(n, v, l_key, rad_key, diffuse_albedo, f0, rough, clearcoat)
+        + eval_pbr_light(n, v, l_fill, rad_fill, diffuse_albedo, f0, rough, clearcoat * 0.5)
+        + eval_pbr_light(n, v, l_rim, rad_rim, diffuse_albedo, f0, rough, clearcoat);
+
+    // Scene point lights (showroom bollards)
+    let light_cnt = i32(u_cam.wind_params.w);
+    if (light_cnt > 0) {
+        let p_boost = mix(0.35, 1.45, night);
+        for (var li = 0; li < light_cnt; li = li + 1) {
+            let lgt = s_lights[li];
+            let to_l = lgt.pos_radius.xyz - world_pos;
+            let dist = length(to_l);
+            if (dist < lgt.pos_radius.w && dist > 1e-3) {
+                let att = clamp(1.0 - dist / lgt.pos_radius.w, 0.0, 1.0);
+                let l_rad = lgt.color_intensity.rgb * (att * att * lgt.color_intensity.w * p_boost);
+                color += eval_pbr_light(n, v, to_l / dist, l_rad, diffuse_albedo, f0, rough, clearcoat);
+            }
+        }
+    }
+
+    // Procedural studio hemisphere diffuse IBL
+    let sky_col = mix(vec3<f32>(0.76, 0.84, 0.98), vec3<f32>(0.18, 0.28, 0.52), night);
+    let ground_col = mix(vec3<f32>(0.24, 0.26, 0.32), vec3<f32>(0.06, 0.08, 0.14), night);
+    color += mix(ground_col, sky_col, n.z * 0.5 + 0.5) * diffuse_albedo * mix(0.68, 0.30, night);
+
+    // Procedural studio softbox specular IBL
+    let r = reflect(-v, n);
+    let horizon = exp(-abs(r.z) * 5.0);
+    let overhead = smoothstep(0.32, 0.68, r.z);
+    let strip_x = smoothstep(0.62, 0.22, abs(r.x));
+    let softbox = select(0.0, 1.0, r.z > 0.62) * strip_x * 1.4;
+    let ibl_sky = mix(vec3<f32>(0.82, 0.90, 1.04), vec3<f32>(0.26, 0.42, 0.78), night);
+    let ibl_hor = mix(vec3<f32>(0.42, 0.48, 0.60), vec3<f32>(0.14, 0.22, 0.42), night);
+    let env_rad = ibl_hor * horizon * 0.7 + ibl_sky * (overhead * 0.85 + softbox) + ground_col * max(-r.z, 0.0) * 0.45;
+    let fres_env = fresnel_schlick_rough(ndotv, f0, rough);
+    color += env_rad * fres_env * (1.0 - rough * 0.78);
+    if (clearcoat > 0.01) {
+        let cc_fres = fresnel_schlick_rough(ndotv, vec3<f32>(0.04), 0.08);
+        color += env_rad * cc_fres * clearcoat * 0.85;
+    }
+
+    // Grazing Fresnel rim sheen for crisp AAA silhouette separation
+    let rim_pow = pow(1.0 - ndotv, 4.0);
+    color += mix(vec3<f32>(0.48, 0.62, 0.86), vec3<f32>(0.36, 0.62, 1.0), night) * rim_pow * mix(0.22, 0.42, night);
+
+    // Emissive HDR glow (headlights, taillights, neon strips)
+    color += albedo * emissive * mix(1.8, 3.4, night);
+
+    // ACES filmic tone mapping + sRGB encode
+    let mapped = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
+    return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+}
+
 @fragment
 fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(i32(u_cam.viewport_time.x), i32(u_cam.viewport_time.y));
@@ -150,6 +292,9 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 }
                 final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
             }
+        } else if (center_mat_kind == 8) {
+            let metallic = clamp((nao.a - 0.04) / 0.96, 0.0, 1.0);
+            final_rgb = shade_pbr_studio(alb.rgb, alb.a, center_normal, metallic, idm.w, wpos);
         } else {
             final_rgb = shade_pixel_lit(alb.rgb, alb.a, center_normal, nao.a, wpos, px);
         }
@@ -235,7 +380,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
-    if (center_group > 1 && center_mat_kind != 7) {
+    if (center_group > 1 && center_mat_kind != 7 && center_mat_kind != 8) {
         let offsets = array<vec2<i32>, 4>(
             vec2<i32>(-1, 0),
             vec2<i32>( 1, 0),

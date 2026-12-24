@@ -882,7 +882,7 @@ mod wasm_bindings {
             surface.configure(&device, &config);
 
             let renderer = VoxletGpuRenderer::with_device(device, queue, format, pixel_upscale);
-            let mut runtime = VoxletEngineRuntime::new(128, pixel_upscale);
+            let mut runtime = VoxletEngineRuntime::new(256, pixel_upscale);
             runtime.gpu = Some(EmbeddedSurfaceState {
                 instance,
                 surface,

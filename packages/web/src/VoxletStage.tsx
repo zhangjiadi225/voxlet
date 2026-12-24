@@ -28,6 +28,7 @@ export interface VoxletStageProps {
   pixelUpscale?: number;
   paused?: boolean;
   interactive?: boolean;
+  defaultDragMode?: 'pan' | 'orbit';
   onEvents?: (events: VoxletEngineEvent[]) => void;
   onFpsSample?: (fps: number) => void;
   onError?: (message: string) => void;
@@ -45,6 +46,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       pixelUpscale = 2,
       paused = false,
       interactive = true,
+      defaultDragMode = 'pan',
       onEvents,
       onFpsSample,
       onError,
@@ -256,13 +258,16 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           touchAction: 'none',
           ...style,
         }}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           if (!interactive) return;
+          const altToggle = e.shiftKey || e.button === 2;
+          const orbit = defaultDragMode === 'orbit' ? !altToggle : altToggle;
           draggingRef.current = {
             active: true,
             x: e.clientX,
             y: e.clientY,
-            orbit: e.shiftKey || e.button === 2,
+            orbit,
           };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}

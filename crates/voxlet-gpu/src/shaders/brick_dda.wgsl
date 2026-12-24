@@ -182,7 +182,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
         var hit_norm = local_normal;
         var hit_rough = 0.72;
         var hit_emissive = 0.0;
-        let max_steps = min(1024, (dims_i.x + dims_i.y + dims_i.z) * 2 + 16);
+        var hit_metallic = 0.0;
+        let max_steps = min(2560, (dims_i.x + dims_i.y + dims_i.z) * 2 + 32);
 
         for (var i = 0; i < max_steps; i = i + 1) {
             if (t_cur > t_exit || cell.x < 0 || cell.y < 0 || cell.z < 0 || cell.x >= dims_i.x || cell.y >= dims_i.y || cell.z >= dims_i.z) {
@@ -229,11 +230,16 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
             let lz = cell.z & 7;
             let w_idx = blocks_base + block_id * 1024u + u32(((lz * 8 + ly) * 8 + lx) * 2);
             let rgba_w = s_voxel_pool[w_idx];
-            if ((rgba_w >> 24u) > 0u) {
+            let alpha_u = rgba_w >> 24u;
+            if (alpha_u > 0u) {
                 let norm_w = s_voxel_pool[w_idx + 1u];
                 hit = true;
                 hit_rgba = unpack4x8unorm(rgba_w).rgb;
+                hit_metallic = f32(255u - alpha_u) / 254.0;
                 hit_norm = oct_decode(norm_w & 255u, (norm_w >> 8u) & 255u);
+                if (dot(hit_norm, safe_rd) > 0.0) {
+                    hit_norm = -hit_norm;
+                }
                 hit_rough = f32((norm_w >> 16u) & 255u) / 255.0;
                 hit_emissive = f32((norm_w >> 24u) & 255u) / 255.0;
                 break;
@@ -278,8 +284,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
         var out: RaymarchedGbufferOutput;
         out.depth = compute_ortho_depth(hit_world);
         out.albedo_emissive = vec4<f32>(hit_rgba, hit_emissive);
-        out.normal_ao = vec4<f32>(world_normal * 0.5 + 0.5, 0.96);
-        out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 0.0, hit_rough);
+        out.normal_ao = vec4<f32>(world_normal * 0.5 + 0.5, 0.04 + hit_metallic * 0.96);
+        out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 8.0 / 16.0, hit_rough);
         return out;
     }
 
