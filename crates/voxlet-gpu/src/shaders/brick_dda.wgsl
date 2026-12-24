@@ -132,9 +132,9 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
     let rd_vox = rd_bone;
 
     let safe_rd = select(
-        select(rd_vox, vec3<f32>(1e-6), abs(rd_vox) < vec3<f32>(1e-6) && rd_vox >= vec3<f32>(0.0)),
+        select(rd_vox, vec3<f32>(1e-6), (abs(rd_vox) < vec3<f32>(1e-6)) & (rd_vox >= vec3<f32>(0.0))),
         vec3<f32>(-1e-6),
-        abs(rd_vox) < vec3<f32>(1e-6) && rd_vox < vec3<f32>(0.0)
+        (abs(rd_vox) < vec3<f32>(1e-6)) & (rd_vox < vec3<f32>(0.0))
     );
     let inv_rd = 1.0 / safe_rd;
 

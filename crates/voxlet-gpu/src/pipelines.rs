@@ -1,6 +1,7 @@
 //! Declarative `wgpu` BindGroupLayouts and RenderPipelines for all 5 hybrid pixel stages.
 
 use crate::mesher::ChunkVertex;
+use crate::morph::MorphPixelGpu;
 use crate::types::{BrickInstanceGpu, CardInstanceGpu};
 
 const UNIFIED_WGSL_SOURCE: &str = concat!(
@@ -22,6 +23,8 @@ pub(crate) struct VoxletPipelines {
     pub chunk_pipeline: wgpu::RenderPipeline,
     pub brick_pipeline: wgpu::RenderPipeline,
     pub card_pipeline: wgpu::RenderPipeline,
+    pub shatter_pipeline: wgpu::RenderPipeline,
+    pub morph_pipeline: wgpu::RenderPipeline,
     pub composite_pipeline: wgpu::RenderPipeline,
     pub blit_pipeline: wgpu::RenderPipeline,
 }
@@ -35,9 +38,9 @@ pub(crate) fn create_voxlet_pipelines(
         source: wgpu::ShaderSource::Wgsl(UNIFIED_WGSL_SOURCE.into()),
     });
 
-    let storage_ro = |binding: u32| wgpu::BindGroupLayoutEntry {
+    let storage_ro = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: vis,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
@@ -59,9 +62,9 @@ pub(crate) fn create_voxlet_pipelines(
                 },
                 count: None,
             },
-            storage_ro(1),
-            storage_ro(2),
-            storage_ro(3),
+            storage_ro(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            storage_ro(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            storage_ro(3, wgpu::ShaderStages::FRAGMENT),
         ],
     });
 
@@ -238,7 +241,7 @@ pub(crate) fn create_voxlet_pipelines(
                     array_stride: std::mem::size_of::<CardInstanceGpu>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
-                        1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4
+                        1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4, 5 => Uint32x4
                     ],
                 },
             ],
@@ -247,6 +250,68 @@ pub(crate) fn create_voxlet_pipelines(
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_card"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let shatter_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-card-shatter-pipeline"),
+        layout: Some(&geom_pll),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_card_shatter"),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<CardInstanceGpu>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4, 5 => Uint32x4
+                ],
+            }],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_card_shatter"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let morph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-card-morph-pipeline"),
+        layout: Some(&geom_pll),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_card_morph"),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<MorphPixelGpu>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32x2
+                ],
+            }],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_card_shatter"),
             targets: &gbuf_targets,
             compilation_options: Default::default(),
         }),
@@ -329,6 +394,8 @@ pub(crate) fn create_voxlet_pipelines(
         chunk_pipeline,
         brick_pipeline,
         card_pipeline,
+        shatter_pipeline,
+        morph_pipeline,
         composite_pipeline,
         blit_pipeline,
     }

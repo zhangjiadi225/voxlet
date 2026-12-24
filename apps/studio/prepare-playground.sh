@@ -23,13 +23,12 @@ fi
 
 mkdir -p "$PUB_DIR"
 
-echo "Compiling official Playground .vxc bundles into apps/studio/public/ ..."
+# Remove legacy multi-scene bundles so Studio focuses strictly on the single hero asset.
+rm -f "$PUB_DIR/qingming-rainbow-bridge.vxc" "$PUB_DIR/waterside-tavern.vxc"
+
+echo "Compiling deepseek-whale-stage.vxc (128f RGBA8) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
   --out "$PUB_DIR/deepseek-whale-stage.vxc"
-"$BIN" build "$REPO_ROOT/examples/scenes/qingming-rainbow-bridge/scene.json" \
-  --out "$PUB_DIR/qingming-rainbow-bridge.vxc"
-"$BIN" build "$REPO_ROOT/examples/scenes/waterside-tavern/scene.json" \
-  --out "$PUB_DIR/waterside-tavern.vxc"
 
 if [[ -d "$REPO_ROOT/packages/web/wasm" ]] && [[ -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   rm -rf "$PUB_DIR/wasm"
@@ -37,11 +36,11 @@ if [[ -d "$REPO_ROOT/packages/web/wasm" ]] && [[ -f "$REPO_ROOT/packages/web/was
   cp -R "$REPO_ROOT/packages/web/wasm/." "$PUB_DIR/wasm/"
   echo "Copied WebGPU WASM glue -> apps/studio/public/wasm/"
 else
-  echo "Note: packages/web/wasm/voxlet_ffi.js not found. Playground will auto-enable Metal GPU preview fallback (install wasm-bindgen-cli and run 'pnpm run build:wasm' for live browser WebGPU)."
+  echo "Note: packages/web/wasm/voxlet_ffi.js not found. Run 'pnpm run build:wasm' for live browser WebGPU."
 fi
 
 if [[ "$BUILD_ONLY" -eq 1 ]]; then
-  echo "Playground bundles ready in $PUB_DIR"
+  echo "Studio bundle ready in $PUB_DIR"
   exit 0
 fi
 

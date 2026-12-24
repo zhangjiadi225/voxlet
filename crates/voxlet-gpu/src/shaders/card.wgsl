@@ -5,6 +5,7 @@ struct CardInstanceIn {
     @location(2) size_pivot: vec4<f32>,
     @location(3) tex_meta: vec4<u32>,
     @location(4) wind_pitch: vec4<f32>,
+    @location(5) blend_meta: vec4<u32>,
 };
 
 struct CardVsOut {
@@ -13,6 +14,7 @@ struct CardVsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) tex_meta: vec4<u32>,
+    @location(4) @interpolate(flat) blend_meta: vec4<u32>,
 };
 
 @vertex
@@ -78,6 +80,7 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     out.world_normal = normal;
     out.uv = vec2<f32>(quad_uv.x, 1.0 - quad_uv.y);
     out.tex_meta = inst.tex_meta;
+    out.blend_meta = inst.blend_meta;
     return out;
 }
 
@@ -94,12 +97,22 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     var out: RaymarchedGbufferOutput;
     out.depth = compute_ortho_depth(in.world_pos);
     if (is_rgba) {
-        let rgba_word = s_voxel_pool[in.tex_meta.z + u32(ty * w + tx)];
-        let rgba = unpack4x8unorm(rgba_word);
-        if (rgba.a < 0.5) {
+        let pix_idx = u32(ty * w + tx);
+        let dst_rgba = unpack4x8unorm(s_voxel_pool[in.tex_meta.z + pix_idx]);
+        let b = f32(in.blend_meta.y) / 65535.0;
+        var out_rgb = dst_rgba.rgb;
+        if (b > 0.002 && b < 0.998 && in.blend_meta.x != in.tex_meta.z) {
+            let src_rgba = unpack4x8unorm(s_voxel_pool[in.blend_meta.x + pix_idx]);
+            let a_mix = mix(src_rgba.a, dst_rgba.a, b);
+            if (a_mix < 0.5) {
+                discard;
+            }
+            let premul = mix(src_rgba.rgb * src_rgba.a, dst_rgba.rgb * dst_rgba.a, b);
+            out_rgb = premul / max(a_mix, 0.001);
+        } else if (dst_rgba.a < 0.5) {
             discard;
         }
-        out.albedo_emissive = vec4<f32>(rgba.rgb, 0.0);
+        out.albedo_emissive = vec4<f32>(out_rgb, 0.0);
         out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
         out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
         return out;
@@ -116,5 +129,322 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     out.albedo_emissive = vec4<f32>(base_col, slot.params.x);
     out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 0.92);
     out.id_mat = vec4<f32>(id_rg.x, id_rg.y, slot.params.w / 16.0, slot.params.y);
+    return out;
+}
+
+// ============================================================================
+// Pass 1D: Real-Time 3D GPU Pixel Shatter & Magnet Reassembly
+// Explodes every opaque pixel of a card into an orbiting 3D micro-voxel cloud
+// with radial wave delay, helical swirl, gravity, floor bounce & sparkle.
+// ============================================================================
+
+struct ShatterVsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) color_emissive: vec4<f32>,
+    @location(3) @interpolate(flat) mat_meta: vec4<f32>, // xy = outline_id, z = mat_kind, w = roughness
+};
+
+fn shatter_hash(n: u32) -> f32 {
+    var x = n ^ 0x9e3779b9u;
+    x = x * 0x85ebca6bu;
+    x = x ^ (x >> 13u);
+    x = x * 0xc2b2ae35u;
+    x = x ^ (x >> 16u);
+    return f32(x & 0x00ffffffu) / f32(0x01000000u);
+}
+
+@vertex
+fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> ShatterVsOut {
+    var empty: ShatterVsOut;
+    empty.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    empty.world_pos = vec3<f32>(0.0);
+    empty.world_normal = vec3<f32>(0.0, 0.0, 1.0);
+    empty.color_emissive = vec4<f32>(0.0);
+    empty.mat_meta = vec4<f32>(0.0);
+
+    let pid = vid / 6u;
+    let corner = vid % 6u;
+    let w = max(inst.tex_meta.x, 1u);
+    let h = max(inst.tex_meta.y, 1u);
+    let px = pid % w;
+    let py = pid / w;
+    if (py >= h) {
+        return empty;
+    }
+
+    let is_rgba = (inst.tex_meta.w & 128u) != 0u;
+    var rgb = vec3<f32>(0.0);
+    var mat_kind = 7.0 / 16.0;
+    var roughness = 0.78;
+    var base_emissive = 0.0;
+
+    if (is_rgba) {
+        let rgba_word = s_voxel_pool[inst.tex_meta.z + pid];
+        let rgba = unpack4x8unorm(rgba_word);
+        if (rgba.a < 0.5) {
+            return empty;
+        }
+        rgb = rgba.rgb;
+    } else {
+        let mat_idx = read_pool_byte(inst.tex_meta.z + pid);
+        if (mat_idx == 0u) {
+            return empty;
+        }
+        let slot = resolve_material_color(mat_idx);
+        rgb = mix(slot.day_rgba.rgb, slot.night_rgba.rgb, u_cam.viewport_time.w * 0.55);
+        base_emissive = slot.params.x;
+        roughness = slot.params.y;
+        mat_kind = slot.params.w / 16.0;
+    }
+
+    let facing = inst.tex_meta.w & 127u;
+    let size = inst.size_pivot.xy;
+    let piv = inst.size_pivot.zw;
+    let uv_x = (f32(px) + 0.5) / f32(w);
+    let uv_y = 1.0 - (f32(py) + 0.5) / f32(h);
+    let local_xy = (vec2<f32>(uv_x, uv_y) - piv) * size;
+
+    let yaw = inst.anchor_yaw.w;
+    let pitch = inst.wind_pitch.z;
+    let roll = inst.wind_pitch.w;
+    let cam_r = normalize(u_cam.cam_right.xyz);
+    let cam_u = normalize(u_cam.cam_up.xyz);
+
+    var right_dir = cam_r;
+    var up_dir = cam_u;
+    var normal = normalize(-u_cam.cam_forward.xyz);
+
+    if (facing == 0u) {
+        let cr = cos(roll);
+        let sr = sin(roll);
+        right_dir = cam_r * cr + cam_u * sr;
+        up_dir = -cam_r * sr + cam_u * cr;
+    } else {
+        let cy = cos(yaw);
+        let sy = sin(yaw);
+        let cp = cos(pitch);
+        let sp = sin(pitch);
+        let cr = cos(roll);
+        let sr = sin(roll);
+        right_dir = normalize(vec3<f32>(cy * cp, sy * cp, -sp));
+        normal = normalize(-vec3<f32>(cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, cp * sr));
+        up_dir = normalize(vec3<f32>(cy * sp * cr + sy * sr, sy * sp * cr - cy * sr, cp * cr));
+    }
+
+    let base_pos = inst.anchor_yaw.xyz + right_dir * local_xy.x + up_dir * local_xy.y;
+
+    // Deterministic per-pixel 3D explosion vector + radial wave peel delay
+    let seed = (px * 73856093u) ^ (py * 19349663u) ^ (inst.tex_meta.w * 83492791u);
+    let r1 = shatter_hash(seed + 1u);
+    let r2 = shatter_hash(seed + 2u);
+    let r3 = shatter_hash(seed + 3u);
+
+    let from_center = vec2<f32>(uv_x - 0.5, uv_y - 0.5);
+    let radial_len = length(from_center);
+    let radial_dir = select(vec2<f32>(r1 - 0.5, r2 - 0.5), from_center / max(radial_len, 0.001), radial_len > 0.01);
+
+    let t = clamp(u_cam.effect_params.x, 0.0, 1.0);
+    let phase = u_cam.effect_params.y;
+    let is_implode = u_cam.effect_params.w > 0.5;
+
+    // 6-vertex quad corner offset in camera plane
+    var corner_uv = vec2<f32>(0.0, 0.0);
+    if (corner == 1u) {
+        corner_uv = vec2<f32>(1.0, 0.0);
+    } else if (corner == 2u || corner == 4u) {
+        corner_uv = vec2<f32>(1.0, 1.0);
+    } else if (corner == 5u) {
+        corner_uv = vec2<f32>(0.0, 1.0);
+    }
+
+    var world_center = base_pos;
+    var pixel_sz = max(size.x / f32(w), size.y / f32(h));
+    var out_rgb = rgb;
+    var out_emissive = base_emissive;
+
+    if (is_implode) {
+        // Vortex singularity: outer pixels peel in first and spiral into one glowing center point.
+        let card_center = inst.anchor_yaw.xyz
+            + right_dir * (size.x * (0.5 - piv.x))
+            + up_dir * (size.y * (0.5 - piv.y));
+        let local_offset = vec2<f32>(
+            local_xy.x - size.x * (0.5 - piv.x),
+            local_xy.y - size.y * (0.5 - piv.y)
+        );
+        let outer_delay = clamp(1.0 - radial_len * 1.45, 0.0, 1.0) * 0.28 + r3 * 0.08;
+        let local_t = clamp(t * 1.18 - outer_delay * 0.28, 0.0, 1.0);
+        let r_scale = pow(max(1.0 - local_t, 0.0), 1.45);
+        let twist = local_t * (4.2 + r1 * 2.4) + phase * 1.4 * local_t * (1.0 - local_t);
+        let ct = cos(twist);
+        let st = sin(twist);
+        let rx = (local_offset.x * ct - local_offset.y * st) * r_scale;
+        let ry = (local_offset.x * st + local_offset.y * ct) * r_scale;
+        let funnel_z = sin(local_t * 3.14159) * (r2 - 0.5) * 10.0 * (1.0 - local_t);
+        world_center = card_center + right_dir * rx + up_dir * ry + normal * funnel_z;
+
+        let t_glow = pow(local_t, 2.0);
+        pixel_sz = pixel_sz * (1.0 + 0.65 * sin(local_t * 3.14159) + 3.6 * pow(local_t, 3.0));
+        out_rgb = mix(rgb, vec3<f32>(0.22, 0.44, 1.0), t_glow * 0.90);
+        out_emissive = clamp(base_emissive + pow(local_t, 1.4) * 0.95, 0.0, 1.0);
+    } else {
+        let delay = clamp(1.0 - radial_len * 1.5, 0.0, 1.0) * 0.35 + r3 * 0.15;
+        let local_t = clamp((t * 1.25 - delay * 0.25), 0.0, 1.0);
+
+        // Tight, cinematic 3D burst radius so the whole colorful voxel cloud stays inside the viewport
+        let spread_xy = (5.0 + r1 * 10.5) * (0.45 + radial_len * 1.15);
+        let depth_scatter = (r2 - 0.5) * 18.0; // ±9 voxels real 3D cloud thickness for 3D orbiting
+        let swirl_ang = (r3 * 6.28318) + phase * (1.8 + r1 * 1.4) * local_t;
+
+        var disp = right_dir * (radial_dir.x * spread_xy + cos(swirl_ang) * 2.2 * local_t)
+            + up_dir * (radial_dir.y * spread_xy * 0.8 + (r3 - 0.25) * 7.5)
+            + normal * (depth_scatter + sin(swirl_ang) * 2.8 * local_t);
+
+        // Upward pop impulse + gentle parabolic gravity arc
+        let pop_z = 9.0 * local_t * (1.0 - local_t * 0.85) - 5.5 * local_t * local_t;
+        world_center = base_pos + disp * local_t + vec3<f32>(0.0, 0.0, pop_z);
+
+        // Floor bounce at stage ground plane
+        let floor_z = u_cam.effect_params.z + 0.35;
+        if (world_center.z < floor_z) {
+            world_center.z = floor_z + abs(floor_z - world_center.z) * 0.45;
+        }
+
+        pixel_sz = pixel_sz * (1.0 + 0.95 * sin(local_t * 3.14159));
+        out_emissive = clamp(base_emissive + 0.24 * sin(local_t * 3.14159), 0.0, 1.0);
+    }
+
+    let corner_off = (corner_uv - vec2<f32>(0.5, 0.5)) * pixel_sz;
+    let world_pos = world_center + cam_r * corner_off.x + cam_u * corner_off.y;
+
+    let outline_grp = inst.tex_meta.w >> 8u;
+    let id_rg = encode_outline_id(outline_grp);
+
+    var out: ShatterVsOut;
+    out.clip_pos = u_cam.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_pos = world_pos;
+    out.world_normal = normal;
+    out.color_emissive = vec4<f32>(out_rgb, out_emissive);
+    out.mat_meta = vec4<f32>(id_rg.x, id_rg.y, mat_kind, roughness);
+    return out;
+}
+
+@fragment
+fn fs_card_shatter(in: ShatterVsOut) -> RaymarchedGbufferOutput {
+    var out: RaymarchedGbufferOutput;
+    out.depth = compute_ortho_depth(in.world_pos);
+    out.albedo_emissive = in.color_emissive;
+    out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+    out.id_mat = in.mat_meta;
+    return out;
+}
+
+// ============================================================================
+// Pass 1E: 1-to-1 Color-Matched GPU Pixel Flow Morph (Cross-Clip & Sub-Frame)
+// ============================================================================
+
+@vertex
+fn vs_card_morph(
+    @builtin(vertex_index) vid: u32,
+    @location(0) src_xy: vec2<f32>,
+    @location(1) dst_xy: vec2<f32>,
+    @location(2) rgba_pair: vec2<u32>,
+    @location(3) meta_pad: vec2<u32>,
+) -> ShatterVsOut {
+    var empty: ShatterVsOut;
+    empty.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    empty.world_pos = vec3<f32>(0.0);
+    empty.world_normal = vec3<f32>(0.0, 0.0, 1.0);
+    empty.color_emissive = vec4<f32>(0.0);
+    empty.mat_meta = vec4<f32>(0.0);
+
+    let t_raw = u_cam.morph_params.x;
+    let t_clamped = clamp(t_raw, 0.0, 1.0);
+    let kind = meta_pad.x & 3u;
+
+    var scale = 1.0;
+    if (kind == 1u) {
+        scale = 1.0 - t_clamped;
+    } else if (kind == 2u) {
+        scale = t_clamped;
+    }
+    if (scale < 0.05) {
+        return empty;
+    }
+
+    let size = u_cam.morph_size_pivot.xy;
+    let piv = u_cam.morph_size_pivot.zw;
+    let yaw = u_cam.morph_anchor_yaw.w;
+    let pitch = u_cam.morph_wind_pitch.z;
+    let roll = u_cam.morph_wind_pitch.w;
+    let facing = u32(round(u_cam.morph_params.w)) & 127u;
+
+    let cam_r = normalize(u_cam.cam_right.xyz);
+    let cam_u = normalize(u_cam.cam_up.xyz);
+    var right_dir = cam_r;
+    var up_dir = cam_u;
+    var normal = normalize(-u_cam.cam_forward.xyz);
+
+    if (facing == 0u) {
+        let cr = cos(roll);
+        let sr = sin(roll);
+        right_dir = cam_r * cr + cam_u * sr;
+        up_dir = -cam_r * sr + cam_u * cr;
+    } else {
+        let cy = cos(yaw);
+        let sy = sin(yaw);
+        let cp = cos(pitch);
+        let sp = sin(pitch);
+        let cr = cos(roll);
+        let sr = sin(roll);
+        right_dir = normalize(vec3<f32>(cy * cp, sy * cp, -sp));
+        normal = normalize(-vec3<f32>(cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, cp * sr));
+        up_dir = normalize(vec3<f32>(cy * sp * cr + sy * sr, sy * sp * cr - cy * sr, cp * cr));
+    }
+
+    let seed_f = f32((meta_pad.x >> 8u) & 255u) / 255.0;
+    let delta_uv = dst_xy - src_xy;
+    let move_len = length(delta_uv);
+    let motion_gate = clamp(move_len * 40.0, 0.0, 1.0);
+    let arc_env = sin(t_clamped * 3.14159) * u_cam.morph_params.y;
+    let arc_depth = arc_env * motion_gate * (move_len * 18.0 + seed_f * 2.5) + motion_gate * 0.35 + seed_f * 0.04;
+    let arc_swirl = vec2<f32>(-delta_uv.y, delta_uv.x) * (arc_env * 0.28 * (seed_f - 0.5));
+
+    let cur_uv = mix(src_xy, dst_xy, t_raw) + arc_swirl;
+    let local_xy = (cur_uv - piv) * size;
+    let world_center = u_cam.morph_anchor_yaw.xyz
+        + right_dir * local_xy.x
+        + up_dir * local_xy.y
+        + normal * arc_depth;
+
+    var corner_uv = vec2<f32>(0.0, 0.0);
+    if (vid == 1u) {
+        corner_uv = vec2<f32>(1.0, 0.0);
+    } else if (vid == 2u || vid == 4u) {
+        corner_uv = vec2<f32>(1.0, 1.0);
+    } else if (vid == 5u) {
+        corner_uv = vec2<f32>(0.0, 1.0);
+    }
+    let overlap = mix(1.06, 1.24, motion_gate);
+    let px_boost = 1.0 + arc_env * min(move_len * 2.2, 0.55);
+    let pixel_sz = u_cam.morph_params.z * overlap * scale * px_boost;
+    let corner_off = (corner_uv - vec2<f32>(0.5, 0.5)) * pixel_sz;
+    let world_pos = world_center + cam_r * corner_off.x + cam_u * corner_off.y;
+
+    let src_rgb = unpack4x8unorm(rgba_pair.x).rgb;
+    let dst_rgb = unpack4x8unorm(rgba_pair.y).rgb;
+    let out_rgb = mix(src_rgb, dst_rgb, t_clamped);
+    let sparkle = arc_env * min(move_len * 0.9, 0.18);
+
+    let outline_grp = u32(round(u_cam.morph_wind_pitch.x));
+    let id_rg = encode_outline_id(outline_grp);
+
+    var out: ShatterVsOut;
+    out.clip_pos = u_cam.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_pos = world_pos;
+    out.world_normal = normal;
+    out.color_emissive = vec4<f32>(out_rgb, clamp(sparkle, 0.0, 1.0));
+    out.mat_meta = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
     return out;
 }

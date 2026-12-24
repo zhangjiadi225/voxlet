@@ -35,6 +35,10 @@ pub struct EvaluatedCardInstance {
     pub roll: f32,
     pub card_index: u32,
     pub frame_index: u32,
+    pub prev_frame_index: u32,
+    pub frame_blend: f32,
+    pub morph_arc_strength: f32,
+    pub is_cross_clip_morph: bool,
     pub facing: CardFacing,
     pub wind_phase: f32,
     pub wind_amplitude: f32,
@@ -117,6 +121,56 @@ pub fn sample_bone_track(clip: &MotionClip3D, bone_id: &str, clock_ms: f64) -> B
         },
         easing: next.easing,
     }
+}
+
+/// Samples `(prev_frame_index, next_frame_index, local_u)` for smooth sub-frame pixel flow interpolation.
+pub fn sample_bone_frame_blend(clip: &MotionClip3D, bone_id: &str, clock_ms: f64) -> (u32, u32, f32) {
+    let Some(track) = clip.tracks.iter().find(|t| t.bone_id == bone_id) else {
+        return (0, 0, 0.0);
+    };
+    let kfs = &track.keyframes;
+    if kfs.is_empty() {
+        return (0, 0, 0.0);
+    }
+    if kfs.len() == 1 {
+        let f = kfs[0].frame_index as u32;
+        return (f, f, 0.0);
+    }
+
+    let dur = (clip.duration_ms.max(16)) as f64;
+    let effective_clock = if clip.art_tick_hz > 0 {
+        let step_ms = 1000.0 / (clip.art_tick_hz as f64);
+        (clock_ms / step_ms).floor() * step_ms
+    } else {
+        clock_ms
+    };
+    let norm_t = match clip.mode {
+        LoopMode::Loop => (effective_clock.rem_euclid(dur) / dur) as f32,
+        LoopMode::PingPong => {
+            let cyc = effective_clock.rem_euclid(dur * 2.0) / dur;
+            (if cyc <= 1.0 { cyc } else { 2.0 - cyc }) as f32
+        }
+        LoopMode::Once | LoopMode::Hold => (effective_clock / dur).clamp(0.0, 1.0) as f32,
+    };
+
+    if norm_t <= kfs[0].t {
+        let f = kfs[0].frame_index as u32;
+        return (f, f, 0.0);
+    }
+    let last = kfs.last().unwrap();
+    if norm_t >= last.t {
+        let f = last.frame_index as u32;
+        return (f, f, 0.0);
+    }
+    for i in 0..kfs.len() - 1 {
+        if norm_t >= kfs[i].t && norm_t <= kfs[i + 1].t {
+            let span = (kfs[i + 1].t - kfs[i].t).max(1e-6);
+            let local_u = ((norm_t - kfs[i].t) / span).clamp(0.0, 1.0);
+            return (kfs[i].frame_index as u32, kfs[i + 1].frame_index as u32, local_u);
+        }
+    }
+    let f = last.frame_index as u32;
+    (f, f, 0.0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -259,6 +313,10 @@ pub fn evaluate_actor_skeleton(
                 let card = &cards[c_idx];
                 let (_, _, b_pos) = world_mat.to_scale_rotation_translation();
                 let (e_yaw, e_pitch, e_roll) = world_rot.to_euler(EulerRot::ZYX);
+                let max_frame = card.frame_count().saturating_sub(1) as u32;
+                let (prev_fi, next_fi, local_u) = clip
+                    .map(|c| sample_bone_frame_blend(c, &bone.id, clip_clock_ms))
+                    .unwrap_or((sample.frame_index as u32, sample.frame_index as u32, 0.0));
                 out_cards.push(EvaluatedCardInstance {
                     anchor_world: b_pos,
                     size_voxels: Vec2::from_array(*size_voxels) * spec.scale,
@@ -266,8 +324,11 @@ pub fn evaluate_actor_skeleton(
                     pitch: e_pitch,
                     roll: e_roll,
                     card_index: c_idx as u32,
-                    frame_index: (sample.frame_index as u32)
-                        .min(card.frame_count().saturating_sub(1) as u32),
+                    frame_index: next_fi.min(max_frame),
+                    prev_frame_index: prev_fi.min(max_frame),
+                    frame_blend: local_u,
+                    morph_arc_strength: 0.04,
+                    is_cross_clip_morph: false,
                     facing: card.facing,
                     wind_phase: actor_idx as f32 * 0.9,
                     wind_amplitude: if matches!(card.facing, CardFacing::HangingBanner) {

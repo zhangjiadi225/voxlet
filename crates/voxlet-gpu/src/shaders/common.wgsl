@@ -15,6 +15,11 @@ struct CameraUniform {
     water_deep: vec4<f32>,
     water_shallow: vec4<f32>,
     water_foam: vec4<f32>,
+    effect_params: vec4<f32>,   // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
+    morph_anchor_yaw: vec4<f32>,
+    morph_size_pivot: vec4<f32>,
+    morph_wind_pitch: vec4<f32>,
+    morph_params: vec4<f32>,    // x = frame_blend, y = arc_strength, z = pixel_world_sz, w = facing_code
 };
 
 struct GpuMaterialSlot {

@@ -663,6 +663,8 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     let mut gif_delay_ms: u32 = 120;
     let mut seek_ms: u64 = 2200;
     let mut tour_gif: bool = false;
+    let mut shatter_gif: bool = false;
+    let mut implode_gif: bool = false;
     let mut override_clip: Option<String> = None;
     let mut override_preset: Option<String> = None;
 
@@ -765,6 +767,12 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
             }
             "--tour" => {
                 tour_gif = true;
+            }
+            "--shatter" => {
+                shatter_gif = true;
+            }
+            "--implode" => {
+                implode_gif = true;
             }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
@@ -873,8 +881,13 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
 
         sim.apply_packet(HostPacket::SetTourPlaying { playing: tour_gif });
         sim.reset_and_seek(if tour_gif { 0 } else { 1200 });
+        if implode_gif {
+            sim.apply_packet(HostPacket::TriggerImplode);
+        } else if shatter_gif {
+            sim.apply_packet(HostPacket::TriggerShatter);
+        }
         for fi in 0..gif_frames {
-            let snap = if fi == 0 && tour_gif {
+            let snap = if fi == 0 && (tour_gif || shatter_gif || implode_gif) {
                 sim.evaluate_snapshot()
             } else {
                 sim.step(gif_step_ms)

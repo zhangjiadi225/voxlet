@@ -202,7 +202,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
         let ds_rep = validate_asset_pack(&ds_pack, &limits);
         assert!(ds_rep.is_valid(), "deepseek-whale errors: {:?}", ds_rep.errors);
         assert!(ds_pack.cards[0].is_true_color());
-        assert_eq!(ds_pack.cards[0].frame_count(), 64);
+        assert_eq!(ds_pack.cards[0].frame_count(), 128);
         assert_eq!(ds_pack.rigs[0].clips.len(), 4);
 
         let ds_scene_path = root.join("examples/scenes/deepseek-whale-stage/scene.json");

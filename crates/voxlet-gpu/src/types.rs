@@ -41,6 +41,11 @@ pub struct CameraUniformGpu {
     pub water_deep: [f32; 4],
     pub water_shallow: [f32; 4],
     pub water_foam: [f32; 4],
+    pub effect_params: [f32; 4],    // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
+    pub morph_anchor_yaw: [f32; 4], // xyz = world anchor, w = yaw
+    pub morph_size_pivot: [f32; 4], // xy = size_voxels, zw = pivot_uv
+    pub morph_wind_pitch: [f32; 4], // x = outline_group, y = wind_amp, z = pitch, w = roll
+    pub morph_params: [f32; 4],     // x = frame_blend, y = arc_strength, z = pixel_world_sz, w = facing_code
 }
 
 #[repr(C)]
@@ -82,6 +87,7 @@ pub struct CardInstanceGpu {
     pub size_pivot: [f32; 4],
     pub tex_meta: [u32; 4],
     pub wind_pitch: [f32; 4],
+    pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), zw = reserved
 }
 
 pub(crate) struct GpuChunkMesh {

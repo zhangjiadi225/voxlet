@@ -90,6 +90,16 @@ pub(crate) fn compute_camera_frustum(
         water_deep,
         water_shallow,
         water_foam,
+        effect_params: [
+            snap.shatter_amount,
+            snap.shatter_phase,
+            env.base_ground_z,
+            snap.shatter_mode as f32,
+        ],
+        morph_anchor_yaw: [0.0; 4],
+        morph_size_pivot: [0.0; 4],
+        morph_wind_pitch: [0.0; 4],
+        morph_params: [0.0; 4],
     };
 
     FrustumBasis {

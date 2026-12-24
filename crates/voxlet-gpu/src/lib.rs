@@ -11,6 +11,7 @@
 mod camera_uniform;
 mod gbuffer;
 pub mod mesher;
+pub mod morph;
 mod pipelines;
 mod readback;
 pub mod types;
@@ -25,6 +26,7 @@ use wgpu::util::DeviceExt;
 use crate::camera_uniform::compute_camera_frustum;
 use crate::gbuffer::PixelGbufferTargets;
 use crate::mesher::greedy_mesh_chunk;
+use crate::morph::{build_pixel_morph_table, MorphPixelGpu};
 use crate::pipelines::{create_voxlet_pipelines, VoxletPipelines};
 use crate::readback::readback_texture_rgba8;
 pub use crate::types::{GpuError, RenderStats};
@@ -46,6 +48,8 @@ pub struct VoxletGpuRenderer {
     chunk_pipeline: wgpu::RenderPipeline,
     brick_pipeline: wgpu::RenderPipeline,
     card_pipeline: wgpu::RenderPipeline,
+    shatter_pipeline: wgpu::RenderPipeline,
+    morph_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
 
@@ -65,6 +69,10 @@ pub struct VoxletGpuRenderer {
     brick_inst_cap: usize,
     card_inst_buf: wgpu::Buffer,
     card_inst_cap: usize,
+    morph_inst_buf: wgpu::Buffer,
+    morph_inst_cap: usize,
+    morph_uploaded_key: Option<(usize, usize, usize)>,
+    morph_cache: HashMap<(usize, usize, usize), Vec<MorphPixelGpu>>,
 
     chunk_meshes: Vec<GpuChunkMesh>,
     brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
@@ -127,6 +135,8 @@ impl VoxletGpuRenderer {
             chunk_pipeline,
             brick_pipeline,
             card_pipeline,
+            shatter_pipeline,
+            morph_pipeline,
             composite_pipeline,
             blit_pipeline,
         } = create_voxlet_pipelines(&device, surface_format);
@@ -235,6 +245,13 @@ impl VoxletGpuRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let morph_inst_cap = 32_768usize;
+        let morph_inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("voxlet-morph-inst-buf"),
+            size: (morph_inst_cap * std::mem::size_of::<MorphPixelGpu>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         Self {
             device,
@@ -247,6 +264,8 @@ impl VoxletGpuRenderer {
             chunk_pipeline,
             brick_pipeline,
             card_pipeline,
+            shatter_pipeline,
+            morph_pipeline,
             composite_pipeline,
             blit_pipeline,
             cube_vbuf,
@@ -263,6 +282,10 @@ impl VoxletGpuRenderer {
             brick_inst_cap,
             card_inst_buf,
             card_inst_cap,
+            morph_inst_buf,
+            morph_inst_cap,
+            morph_uploaded_key: None,
+            morph_cache: HashMap::new(),
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
             card_frame_offsets: Vec::new(),
@@ -359,6 +382,8 @@ impl VoxletGpuRenderer {
         }
 
         self.card_frame_offsets.clear();
+        self.morph_cache.clear();
+        self.morph_uploaded_key = None;
         for card in &bundle.cards {
             let facing_base = match card.facing {
                 CardFacing::CameraBillboardYaw => 0u32,
@@ -508,7 +533,96 @@ impl VoxletGpuRenderer {
         let vh = (output_h / self.pixel_upscale).max(16);
         self.ensure_gbuffer(vw, vh);
 
-        let frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+
+        // Prepare optional 1-to-1 GPU pixel morph draw ONLY for explicit cross-clip transitions.
+        let mut morph_draw_count: u32 = 0;
+        if snapshot.shatter_amount <= 0.001 && snapshot.card_instances.len() == 1 {
+            let ci = &snapshot.card_instances[0];
+            if ci.is_cross_clip_morph
+                && ci.prev_frame_index != ci.frame_index
+                && ci.frame_blend.abs() > 0.005
+                && (1.0 - ci.frame_blend).abs() > 0.005
+            {
+                let c_idx = ci.card_index as usize;
+                if let (Some(meta), Some(card)) = (
+                    self.card_frame_offsets.get(c_idx),
+                    bundle.cards.get(c_idx),
+                ) {
+                    let cw = card.width as usize;
+                    let ch = card.height as usize;
+                    let raw_frames = &card.rgba_frames;
+                    if cw > 0 && ch > 0 && !raw_frames.is_empty() {
+                        let fa = (ci.prev_frame_index as usize).min(raw_frames.len() - 1);
+                        let fb = (ci.frame_index as usize).min(raw_frames.len() - 1);
+                        let key = (c_idx, fa, fb);
+                        if !self.morph_cache.contains_key(&key) {
+                            if self.morph_cache.len() >= 32 {
+                                self.morph_cache.clear();
+                                self.morph_uploaded_key = None;
+                            }
+                            let tbl =
+                                build_pixel_morph_table(cw, ch, &raw_frames[fa], &raw_frames[fb]);
+                            self.morph_cache.insert(key, tbl);
+                        }
+                        if let Some(pairs) = self.morph_cache.get(&key) {
+                            if !pairs.is_empty() {
+                                if pairs.len() > self.morph_inst_cap {
+                                    self.morph_inst_cap = pairs.len().next_power_of_two();
+                                    self.morph_inst_buf =
+                                        self.device.create_buffer(&wgpu::BufferDescriptor {
+                                            label: Some("voxlet-morph-inst-buf"),
+                                            size: (self.morph_inst_cap
+                                                * std::mem::size_of::<MorphPixelGpu>())
+                                                as u64,
+                                            usage: wgpu::BufferUsages::VERTEX
+                                                | wgpu::BufferUsages::COPY_DST,
+                                            mapped_at_creation: false,
+                                        });
+                                    self.morph_uploaded_key = None;
+                                }
+                                if self.morph_uploaded_key != Some(key) {
+                                    self.queue.write_buffer(
+                                        &self.morph_inst_buf,
+                                        0,
+                                        bytemuck::cast_slice(pairs),
+                                    );
+                                    self.morph_uploaded_key = Some(key);
+                                }
+                                let px_sz = (ci.size_voxels.x / (cw as f32))
+                                    .max(ci.size_voxels.y / (ch as f32));
+                                frustum.uniform.morph_anchor_yaw = [
+                                    ci.anchor_world.x,
+                                    ci.anchor_world.y,
+                                    ci.anchor_world.z,
+                                    ci.yaw,
+                                ];
+                                frustum.uniform.morph_size_pivot = [
+                                    ci.size_voxels.x,
+                                    ci.size_voxels.y,
+                                    meta.pivot_uv[0],
+                                    meta.pivot_uv[1],
+                                ];
+                                frustum.uniform.morph_wind_pitch = [
+                                    ci.outline_group as f32,
+                                    ci.wind_amplitude,
+                                    ci.pitch,
+                                    ci.roll,
+                                ];
+                                frustum.uniform.morph_params = [
+                                    ci.frame_blend,
+                                    ci.morph_arc_strength,
+                                    px_sz,
+                                    (meta.facing_code & 127) as f32,
+                                ];
+                                morph_draw_count = pairs.len() as u32;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         self.queue
             .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&frustum.uniform));
 
@@ -609,6 +723,9 @@ impl VoxletGpuRenderer {
             }
             let f_off =
                 meta.frame_offsets[(ci.frame_index as usize).min(meta.frame_offsets.len() - 1)];
+            let prev_f_off =
+                meta.frame_offsets[(ci.prev_frame_index as usize).min(meta.frame_offsets.len() - 1)];
+            let blend_u16 = (ci.frame_blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
             gpu_cards.push(CardInstanceGpu {
                 anchor_yaw: [
                     ci.anchor_world.x,
@@ -629,6 +746,7 @@ impl VoxletGpuRenderer {
                     ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
                 ],
                 wind_pitch: [ci.wind_phase, ci.wind_amplitude, ci.pitch, ci.roll],
+                blend_meta: [prev_f_off, blend_u16, 0, 0],
             });
         }
 
@@ -723,11 +841,29 @@ impl VoxletGpuRenderer {
             }
 
             if !gpu_cards.is_empty() {
-                rpass.set_pipeline(&self.card_pipeline);
-                rpass.set_vertex_buffer(0, self.quad_vbuf.slice(..));
-                rpass.set_vertex_buffer(1, self.card_inst_buf.slice(..));
-                rpass.set_index_buffer(self.quad_ibuf.slice(..), wgpu::IndexFormat::Uint16);
-                rpass.draw_indexed(0..6, 0, 0..(gpu_cards.len() as u32));
+                if snapshot.shatter_amount > 0.001 {
+                    rpass.set_pipeline(&self.shatter_pipeline);
+                    rpass.set_vertex_buffer(0, self.card_inst_buf.slice(..));
+                    for (ci_idx, card) in gpu_cards.iter().enumerate() {
+                        let verts = card
+                            .tex_meta[0]
+                            .saturating_mul(card.tex_meta[1])
+                            .saturating_mul(6);
+                        if verts > 0 {
+                            rpass.draw(0..verts, ci_idx as u32..(ci_idx as u32 + 1));
+                        }
+                    }
+                } else if morph_draw_count > 0 {
+                    rpass.set_pipeline(&self.morph_pipeline);
+                    rpass.set_vertex_buffer(0, self.morph_inst_buf.slice(..));
+                    rpass.draw(0..6, 0..morph_draw_count);
+                } else {
+                    rpass.set_pipeline(&self.card_pipeline);
+                    rpass.set_vertex_buffer(0, self.quad_vbuf.slice(..));
+                    rpass.set_vertex_buffer(1, self.card_inst_buf.slice(..));
+                    rpass.set_index_buffer(self.quad_ibuf.slice(..), wgpu::IndexFormat::Uint16);
+                    rpass.draw_indexed(0..6, 0, 0..(gpu_cards.len() as u32));
+                }
             }
         }
 

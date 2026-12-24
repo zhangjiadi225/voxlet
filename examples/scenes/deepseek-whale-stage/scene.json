@@ -1,9 +1,9 @@
 {
   "meta": {
     "id": "deepseek_whale-stage",
-    "title": "DeepSeek 大肥鱼 — True-Color Animated Sprite Stage",
+    "title": "DeepSeek 大肥鱼 — True-Color Animated Sprite Stage (128f)",
     "author": "voxlet dissect-sprite",
-    "description": "64-frame lossless RGBA8 sprite stage compiled from real community DeepSeek whale-maid spritesheets (non-commercial, attribution in pack NOTICE.md)."
+    "description": "128-frame lossless RGBA8 sprite stage compiled from real community DeepSeek whale-maid spritesheets (non-commercial, attribution in pack NOTICE.md)."
   },
   "packs": [
     "../../packs/deepseek-whale/pack.json"

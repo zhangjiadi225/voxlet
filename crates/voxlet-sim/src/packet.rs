@@ -28,6 +28,32 @@ pub enum HostPacket {
     SeekTimeMs { time_ms: u64 },
     /// Switch a specific actor (or `"*"` for all actors) to a named `MotionClip3D` at runtime.
     PlayActorClip { actor_id: String, clip_id: String },
+    /// Scrub a specific actor (or `"*"`) directly to a clip progress (`0.0..1.0`) or exact local keyframe index.
+    SeekActorClip {
+        actor_id: String,
+        clip_id: String,
+        progress: f32,
+        frame_index: Option<u32>,
+    },
+    /// Set manual 3D GPU pixel shatter dispersion (`0.0` intact .. `1.0` exploded cloud).
+    SetShatter { amount: f32 },
+    /// Trigger a deterministic 2.8s burst -> swirl -> magnet-reassemble GPU pixel explosion pulse.
+    TriggerShatter,
+    /// Set manual 3D GPU pixel singularity collapse (`0.0` intact .. `1.0` collapsed center point).
+    SetImplode { amount: f32 },
+    /// Trigger a deterministic 2.8s vortex collapse to a single glowing center point -> restore pulse.
+    TriggerImplode,
+    /// Configure Cubic-Bezier animation curve, sub-frame pixel flow, and cross-clip pixel morphing.
+    SetTransitionConfig {
+        p1x: f32,
+        p1y: f32,
+        p2x: f32,
+        p2y: f32,
+        duration_ms: f32,
+        subframe_smooth: bool,
+        clip_morph: bool,
+        arc_strength: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

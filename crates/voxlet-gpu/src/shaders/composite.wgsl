@@ -119,9 +119,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     let idm = textureLoad(t_id_mat, px, 0);
 
     let silk_base = mix(u_cam.silk_day.rgb, u_cam.silk_night.rgb, night);
-    let grain = (hash21(vec2<f32>(px)) - 0.5) * 0.018
-              + (sin(f32(px.y) * 1.57) * cos(f32(px.x) * 1.57)) * 0.008;
-    var final_rgb = clamp(silk_base + vec3<f32>(grain), vec3<f32>(0.0), vec3<f32>(1.0));
+    var final_rgb = silk_base;
 
     let has_geo = raw_depth < 0.9995 && nao.a > 0.01;
     var effective_depth = raw_depth;

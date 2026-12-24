@@ -3,7 +3,10 @@ import {
   decodeVoxletEvents,
   encodeVoxletPacket,
   type VoxletEngineEvent,
+  type VoxletFrameParticles,
   type VoxletHostPacket,
+  type VoxletInspectionMeta,
+  type VoxletPlaybackTelemetry,
   type WasmVoxletEngineInstance,
   type WasmVoxletModule,
 } from '@voxlet/protocol';
@@ -11,6 +14,10 @@ import {
 export interface VoxletStageHandle {
   sendPacket: (packet: VoxletHostPacket) => void;
   loadVxcBytes: (bytes: Uint8Array) => void;
+  getInspectionMeta: () => VoxletInspectionMeta | null;
+  getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
+  getFrameRgba: (frameIndex: number) => Uint8Array | null;
+  getFrameParticles: (frameIndex: number) => VoxletFrameParticles | null;
 }
 
 export interface VoxletStageProps {
@@ -65,6 +72,40 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           engineRef.current?.loadVxc(bytes);
         } catch (err) {
           onError?.((err as Error).message);
+        }
+      },
+      getInspectionMeta: () => {
+        const raw = engineRef.current?.getInspectionMetaJson?.();
+        if (!raw || raw === '{}') return null;
+        try {
+          return JSON.parse(raw) as VoxletInspectionMeta;
+        } catch {
+          return null;
+        }
+      },
+      getPlaybackTelemetry: () => {
+        const raw = engineRef.current?.getPlaybackTelemetryJson?.();
+        if (!raw || raw === '{}') return null;
+        try {
+          return JSON.parse(raw) as VoxletPlaybackTelemetry;
+        } catch {
+          return null;
+        }
+      },
+      getFrameRgba: (frameIndex: number) => {
+        try {
+          return engineRef.current?.getFrameRgba?.(frameIndex) ?? null;
+        } catch {
+          return null;
+        }
+      },
+      getFrameParticles: (frameIndex: number) => {
+        const raw = engineRef.current?.getFrameParticlesJson?.(frameIndex);
+        if (!raw || raw === 'null') return null;
+        try {
+          return JSON.parse(raw) as VoxletFrameParticles;
+        } catch {
+          return null;
         }
       },
     }));

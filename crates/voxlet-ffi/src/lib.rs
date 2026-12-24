@@ -7,12 +7,14 @@
 //!    Android `TextureView`/`Surface`, driven by `Choreographer` with native touch forwarding.
 //! 3. **WebAssembly (`@voxlet/web`)**: Mounts `wgpu` WebGPU (or WebGL2 fallback) directly onto `<canvas>`.
 
+use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
 use std::ffi::c_void;
 use std::ptr;
 use std::slice;
 
+use serde_json::{json, Value};
 use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::VoxletSimulation;
@@ -30,6 +32,172 @@ pub struct VoxletEngineRuntime {
     pub gpu: Option<EmbeddedSurfaceState>,
     pub pixel_upscale: u32,
     pub last_error: Option<String>,
+    frame_deltas: Vec<u32>,
+    particle_cache: HashMap<u32, Value>,
+}
+
+fn count_frame_pixel_delta(a: &[u8], b: &[u8]) -> u32 {
+    let n = a.len().min(b.len()) / 4;
+    let mut diff = 0u32;
+    for i in 0..n {
+        let o = i * 4;
+        let aa = a[o + 3] >= 128;
+        let ba = b[o + 3] >= 128;
+        let rgb_diff = (a[o] as i32 - b[o] as i32).abs()
+            + (a[o + 1] as i32 - b[o + 1] as i32).abs()
+            + (a[o + 2] as i32 - b[o + 2] as i32).abs();
+        if aa != ba || (aa && rgb_diff > 36) {
+            diff += 1;
+        }
+    }
+    diff
+}
+
+fn compute_frame_particles(
+    width: usize,
+    height: usize,
+    frame: &[u8],
+    delta_from_prev: u32,
+) -> Value {
+    let total_cells = width.saturating_mul(height);
+    if total_cells == 0 || frame.len() < total_cells * 4 {
+        return json!({
+            "width": width,
+            "height": height,
+            "totalCells": total_cells,
+            "activeCount": 0,
+            "coveragePct": 0.0,
+            "bbox": [0, 0, 0, 0],
+            "centroid": [0.0, 0.0],
+            "deltaFromPrev": delta_from_prev,
+            "dominantColors": [],
+            "sampleParticles": [],
+        });
+    }
+
+    let mut active_count = 0u32;
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    let mut sum_x = 0.0f64;
+    let mut sum_y = 0.0f64;
+    let mut buckets: HashMap<u16, (u32, u64, u64, u64)> = HashMap::new();
+    let mut active_coords: Vec<(usize, usize, [u8; 4])> = Vec::with_capacity(total_cells / 2);
+
+    for y in 0..height {
+        let row = y * width;
+        for x in 0..width {
+            let o = (row + x) * 4;
+            let a = frame[o + 3];
+            if a < 128 {
+                continue;
+            }
+            let r = frame[o];
+            let g = frame[o + 1];
+            let b = frame[o + 2];
+            active_count += 1;
+            if x < min_x {
+                min_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y > max_y {
+                max_y = y;
+            }
+            sum_x += x as f64;
+            sum_y += y as f64;
+            let key = (((r >> 4) as u16) << 8) | (((g >> 4) as u16) << 4) | ((b >> 4) as u16);
+            let entry = buckets.entry(key).or_insert((0, 0, 0, 0));
+            entry.0 += 1;
+            entry.1 += r as u64;
+            entry.2 += g as u64;
+            entry.3 += b as u64;
+            active_coords.push((x, y, [r, g, b, a]));
+        }
+    }
+
+    let (bbox, centroid, coverage_pct) = if active_count == 0 {
+        ([0usize, 0, 0, 0], [0.0f64, 0.0], 0.0f64)
+    } else {
+        (
+            [min_x, min_y, max_x, max_y],
+            [
+                ((sum_x / active_count as f64) * 10.0).round() / 10.0,
+                ((sum_y / active_count as f64) * 10.0).round() / 10.0,
+            ],
+            ((active_count as f64 / total_cells as f64) * 1000.0).round() / 10.0,
+        )
+    };
+
+    let mut color_list: Vec<(u32, u8, u8, u8)> = buckets
+        .into_values()
+        .map(|(cnt, sr, sg, sb)| {
+            let c = cnt.max(1) as u64;
+            (cnt, (sr / c) as u8, (sg / c) as u8, (sb / c) as u8)
+        })
+        .collect();
+    color_list.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let dominant_colors: Vec<Value> = color_list
+        .into_iter()
+        .take(6)
+        .map(|(cnt, r, g, b)| {
+            let pct = if active_count > 0 {
+                ((cnt as f64 / active_count as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            json!({
+                "hex": format!("#{r:02x}{g:02x}{b:02x}"),
+                "r": r,
+                "g": g,
+                "b": b,
+                "count": cnt,
+                "pct": pct,
+            })
+        })
+        .collect();
+
+    let max_samples = 120usize;
+    let stride = if active_coords.len() > max_samples {
+        active_coords.len() as f64 / max_samples as f64
+    } else {
+        1.0
+    };
+    let mut sample_particles = Vec::with_capacity(active_coords.len().min(max_samples));
+    let sample_n = active_coords.len().min(max_samples);
+    for s in 0..sample_n {
+        let idx = ((s as f64) * stride).floor() as usize;
+        let idx = idx.min(active_coords.len() - 1);
+        let (x, y, [r, g, b, a]) = active_coords[idx];
+        sample_particles.push(json!({
+            "idx": idx,
+            "x": x,
+            "y": y,
+            "r": r,
+            "g": g,
+            "b": b,
+            "a": a,
+            "hex": format!("#{r:02x}{g:02x}{b:02x}"),
+        }));
+    }
+
+    json!({
+        "width": width,
+        "height": height,
+        "totalCells": total_cells,
+        "activeCount": active_count,
+        "coveragePct": coverage_pct,
+        "bbox": bbox,
+        "centroid": centroid,
+        "deltaFromPrev": delta_from_prev,
+        "dominantColors": dominant_colors,
+        "sampleParticles": sample_particles,
+    })
 }
 
 impl VoxletEngineRuntime {
@@ -44,6 +212,8 @@ impl VoxletEngineRuntime {
             gpu: None,
             pixel_upscale: pixel_upscale.max(1),
             last_error: None,
+            frame_deltas: Vec::new(),
+            particle_cache: HashMap::new(),
         }
     }
 
@@ -53,8 +223,154 @@ impl VoxletEngineRuntime {
         if let Some(gpu) = &mut self.gpu {
             gpu.renderer.upload_bundle(&bundle);
         }
+        self.particle_cache.clear();
+        self.frame_deltas.clear();
+        if let Some(card) = bundle.cards.first() {
+            let frames = &card.rgba_frames;
+            self.frame_deltas.resize(frames.len(), 0);
+            if let Some(rig) = bundle.rigs.first() {
+                for clip in &rig.clips {
+                    let Some(kfs) = clip.tracks.first().map(|t| &t.keyframes) else {
+                        continue;
+                    };
+                    for i in 1..kfs.len() {
+                        let pf = kfs[i - 1].frame_index as usize;
+                        let cf = kfs[i].frame_index as usize;
+                        if pf < frames.len() && cf < frames.len() {
+                            self.frame_deltas[cf] =
+                                count_frame_pixel_delta(&frames[pf], &frames[cf]);
+                        }
+                    }
+                }
+            } else {
+                for i in 1..frames.len() {
+                    self.frame_deltas[i] = count_frame_pixel_delta(&frames[i - 1], &frames[i]);
+                }
+            }
+        }
         self.sim = Some(VoxletSimulation::new(bundle));
         Ok(())
+    }
+
+    pub fn inspection_meta_json(&self) -> String {
+        let Some(sim) = &self.sim else {
+            return "{}".to_string();
+        };
+        let bundle = &sim.bundle;
+        let actor_id = bundle
+            .actors
+            .first()
+            .map(|a| a.id.as_str())
+            .unwrap_or("");
+        let (card_w, card_h, total_frames) = bundle
+            .cards
+            .first()
+            .map(|c| (c.width as u32, c.height as u32, c.frame_count() as u32))
+            .unwrap_or((0, 0, 0));
+        let clips: Vec<Value> = bundle
+            .rigs
+            .first()
+            .map(|rig| {
+                rig.clips
+                    .iter()
+                    .map(|c| {
+                        let keyframe_indices: Vec<u32> = c
+                            .tracks
+                            .first()
+                            .map(|t| t.keyframes.iter().map(|k| k.frame_index as u32).collect())
+                            .unwrap_or_default();
+                        let start_frame = keyframe_indices.first().copied().unwrap_or(0);
+                        json!({
+                            "id": c.id,
+                            "durationMs": c.duration_ms,
+                            "frameCount": keyframe_indices.len().max(1),
+                            "startFrame": start_frame,
+                            "keyframeIndices": keyframe_indices,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        json!({
+            "bundleId": bundle.meta.id,
+            "title": bundle.meta.title,
+            "cardWidth": card_w,
+            "cardHeight": card_h,
+            "totalFrames": total_frames,
+            "actorId": actor_id,
+            "clips": clips,
+            "frameDeltas": self.frame_deltas,
+        })
+        .to_string()
+    }
+
+    pub fn frame_rgba_bytes(&self, frame_index: u32) -> Vec<u8> {
+        let Some(sim) = &self.sim else {
+            return Vec::new();
+        };
+        let Some(card) = sim.bundle.cards.first() else {
+            return Vec::new();
+        };
+        card.rgba_frames
+            .get(frame_index as usize)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn frame_particles_json(&mut self, frame_index: u32) -> String {
+        if let Some(cached) = self.particle_cache.get(&frame_index) {
+            return cached.to_string();
+        }
+        let Some(sim) = &self.sim else {
+            return "null".to_string();
+        };
+        let Some(card) = sim.bundle.cards.first() else {
+            return "null".to_string();
+        };
+        let delta = self
+            .frame_deltas
+            .get(frame_index as usize)
+            .copied()
+            .unwrap_or(0);
+        let computed = card
+            .rgba_frames
+            .get(frame_index as usize)
+            .map(|f| compute_frame_particles(card.width as usize, card.height as usize, f, delta))
+            .unwrap_or_else(|| json!(null));
+        if computed.is_object() {
+            self.particle_cache.insert(frame_index, computed.clone());
+        }
+        computed.to_string()
+    }
+
+    pub fn playback_telemetry_json(&mut self) -> String {
+        let Some(sim) = &self.sim else {
+            return "{}".to_string();
+        };
+        let Some(pb) = sim.primary_actor_playback() else {
+            return "{}".to_string();
+        };
+
+        json!({
+            "actorId": pb.actor_id,
+            "clipId": pb.clip_id,
+            "durationMs": pb.duration_ms,
+            "progress": pb.progress,
+            "clipClockMs": pb.clip_clock_ms,
+            "localFrameIdx": pb.local_frame_idx,
+            "frameCount": pb.frame_count,
+            "globalFrameIdx": pb.global_frame_idx,
+            "prevFrameIdx": pb.prev_frame_idx,
+            "frameBlend": pb.frame_blend,
+            "morphActive": pb.morph_active,
+            "paused": pb.paused,
+            "timeScale": pb.time_scale,
+            "shatterAmount": pb.shatter_amount,
+            "shatterMode": pb.shatter_mode,
+            "particles": null,
+        })
+        .to_string()
     }
 
     pub fn receive_packet(&mut self, json_packet: &str) -> Result<(), String> {
@@ -510,7 +826,7 @@ mod wasm_bindings {
             let width = canvas.width().max(16);
             let height = canvas.height().max(16);
             let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL,
+                backends: wgpu::Backends::BROWSER_WEBGPU,
                 ..Default::default()
             });
             let surface = instance
@@ -524,14 +840,14 @@ mod wasm_bindings {
                     force_fallback_adapter: false,
                 })
                 .await
-                .ok_or_else(|| JsValue::from_str("No WebGPU/WebGL2 adapter available"))?;
+                .ok_or_else(|| JsValue::from_str("No WebGPU adapter available"))?;
 
             let (device, queue) = adapter
                 .request_device(
                     &wgpu::DeviceDescriptor {
                         label: Some("voxlet-web-device"),
                         required_features: wgpu::Features::empty(),
-                        required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                        required_limits: wgpu::Limits::default()
                             .using_resolution(adapter.limits()),
                         memory_hints: wgpu::MemoryHints::Performance,
                     },
@@ -601,6 +917,26 @@ mod wasm_bindings {
                 .step_and_render(dt_ms)
                 .map_err(|e| JsValue::from_str(&e))?;
             Ok(self.runtime.drain_events_json())
+        }
+
+        #[wasm_bindgen(js_name = getInspectionMetaJson)]
+        pub fn get_inspection_meta_json(&self) -> String {
+            self.runtime.inspection_meta_json()
+        }
+
+        #[wasm_bindgen(js_name = getPlaybackTelemetryJson)]
+        pub fn get_playback_telemetry_json(&mut self) -> String {
+            self.runtime.playback_telemetry_json()
+        }
+
+        #[wasm_bindgen(js_name = getFrameRgba)]
+        pub fn get_frame_rgba(&self, frame_index: u32) -> Vec<u8> {
+            self.runtime.frame_rgba_bytes(frame_index)
+        }
+
+        #[wasm_bindgen(js_name = getFrameParticlesJson)]
+        pub fn get_frame_particles_json(&mut self, frame_index: u32) -> String {
+            self.runtime.frame_particles_json(frame_index)
         }
     }
 }

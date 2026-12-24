@@ -68,7 +68,7 @@ case "$SOURCE" in
     "$BIN" dissect-sprite \
       "${ACTION_ARGS[@]}" \
       --id deepseek_whale \
-      --max-frames 16 \
+      --max-frames 32 \
       --target-height 160 \
       --world-height 28 \
       --align auto \
