@@ -11,7 +11,8 @@ export type VoxletHostPacket =
   | { cmd: 'setTourPlaying'; playing: boolean }
   | { cmd: 'setPaused'; paused: boolean }
   | { cmd: 'setTimeScale'; scale: number }
-  | { cmd: 'seekTimeMs'; time_ms: number };
+  | { cmd: 'seekTimeMs'; time_ms: number }
+  | { cmd: 'playActorClip'; actor_id: string; clip_id: string };
 
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }

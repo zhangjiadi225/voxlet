@@ -23,8 +23,8 @@ fn print_usage() {
          \x20 voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>\n\
          \x20 voxlet build <scene.json> --out <bundle.vxc>\n\
          \x20 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc>\n\
-         \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --gif-frames 16]\n\
-         \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080]",
+         \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --clip <clip_id> --gif-frames 16 --gif-width 720 --gif-height 400 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour]\n\
+         \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -246,10 +246,25 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     let mut height: u32 = 640;
     let mut upscale: u32 = 2;
     let mut gif_frames: u32 = 16;
+    let mut gif_width: Option<u32> = None;
+    let mut gif_height: Option<u32> = None;
+    let mut gif_step_ms: f32 = 650.0;
+    let mut gif_delay_ms: u32 = 120;
+    let mut seek_ms: u64 = 2200;
+    let mut tour_gif: bool = false;
+    let mut override_clip: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--clip" => {
+                i += 1;
+                override_clip = Some(
+                    args.get(i)
+                        .ok_or("missing --clip <clip_id>")?
+                        .to_string(),
+                );
+            }
             "--out" | "-o" => {
                 i += 1;
                 out_dir = Some(PathBuf::from(args.get(i).ok_or("missing --out dir")?));
@@ -286,6 +301,51 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
                     .parse()
                     .map_err(|_| "invalid --gif-frames")?;
             }
+            "--gif-width" => {
+                i += 1;
+                gif_width = Some(
+                    args.get(i)
+                        .ok_or("missing --gif-width")?
+                        .parse()
+                        .map_err(|_| "invalid --gif-width")?,
+                );
+            }
+            "--gif-height" => {
+                i += 1;
+                gif_height = Some(
+                    args.get(i)
+                        .ok_or("missing --gif-height")?
+                        .parse()
+                        .map_err(|_| "invalid --gif-height")?,
+                );
+            }
+            "--gif-step-ms" => {
+                i += 1;
+                gif_step_ms = args
+                    .get(i)
+                    .ok_or("missing --gif-step-ms")?
+                    .parse()
+                    .map_err(|_| "invalid --gif-step-ms")?;
+            }
+            "--gif-delay-ms" => {
+                i += 1;
+                gif_delay_ms = args
+                    .get(i)
+                    .ok_or("missing --gif-delay-ms")?
+                    .parse()
+                    .map_err(|_| "invalid --gif-delay-ms")?;
+            }
+            "--seek-ms" => {
+                i += 1;
+                seek_ms = args
+                    .get(i)
+                    .ok_or("missing --seek-ms")?
+                    .parse()
+                    .map_err(|_| "invalid --seek-ms")?;
+            }
+            "--tour" => {
+                tour_gif = true;
+            }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
             }
@@ -305,6 +365,12 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
+    if let Some(cid) = &override_clip {
+        sim.apply_packet(HostPacket::PlayActorClip {
+            actor_id: "*".into(),
+            clip_id: cid.clone(),
+        });
+    }
 
     // 1. Wide Overview — Daylight
     if let Some(overview) = bundle
@@ -315,7 +381,7 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     {
         sim.camera = overview.into();
     }
-    sim.reset_and_seek(2200);
+    sim.reset_and_seek(seek_ms);
     let snap_day = sim.evaluate_snapshot();
     let (rgba_day, stats_day) = renderer
         .render_rgba8_frame(&bundle, &snap_day, width, height)
@@ -369,21 +435,26 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     // 4. Deterministic GPU-Rendered Animated GIF
     let gif_path = out.join("living-scroll.gif");
     if gif_frames > 0 {
-        let gw = 720u32;
-        let gh = 400u32;
+        let gw = gif_width.unwrap_or(720);
+        let gh = gif_height.unwrap_or(400);
         let gif_file = fs::File::create(&gif_path).map_err(|e| e.to_string())?;
         let mut enc = GifEncoder::new_with_speed(gif_file, 10);
         enc.set_repeat(Repeat::Infinite).map_err(|e| e.to_string())?;
 
-        sim.reset_and_seek(1200);
-        let step_ms = 650.0f32;
-        for _ in 0..gif_frames {
-            let snap = sim.step(step_ms);
+        sim.apply_packet(HostPacket::SetTourPlaying { playing: tour_gif });
+        sim.reset_and_seek(if tour_gif { 0 } else { 1200 });
+        for fi in 0..gif_frames {
+            let snap = if fi == 0 && tour_gif {
+                sim.evaluate_snapshot()
+            } else {
+                sim.step(gif_step_ms)
+            };
             let (rgba, _) = renderer
                 .render_rgba8_frame(&bundle, &snap, gw, gh)
                 .map_err(|e| e.to_string())?;
             let img = RgbaImage::from_raw(gw, gh, rgba).unwrap();
-            let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(120, 1));
+            let frame =
+                Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(gif_delay_ms, 1));
             enc.encode_frame(frame).map_err(|e| e.to_string())?;
         }
     }
@@ -411,10 +482,19 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     let mut frames: usize = 180;
     let mut width: u32 = 1920;
     let mut height: u32 = 1080;
+    let mut upscale: u32 = 2;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--upscale" => {
+                i += 1;
+                upscale = args
+                    .get(i)
+                    .ok_or("missing --upscale")?
+                    .parse()
+                    .map_err(|_| "invalid --upscale")?;
+            }
             "--actors" => {
                 i += 1;
                 target_actors = args
@@ -492,7 +572,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let mut renderer = VoxletGpuRenderer::new_headless(2).map_err(|e| e.to_string())?;
+    let mut renderer = VoxletGpuRenderer::new_headless(upscale).map_err(|e| e.to_string())?;
     renderer.upload_bundle(&bundle);
     let out_tex = renderer.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("bench-target"),

@@ -26,6 +26,8 @@ pub enum HostPacket {
     SetTimeScale { scale: f32 },
     /// Scrub deterministically to an exact simulation timestamp in milliseconds.
     SeekTimeMs { time_ms: u64 },
+    /// Switch a specific actor (or `"*"` for all actors) to a named `MotionClip3D` at runtime.
+    PlayActorClip { actor_id: String, clip_id: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

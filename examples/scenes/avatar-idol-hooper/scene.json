@@ -1,0 +1,193 @@
+{
+  "meta": {
+    "id": "avatar-idol-hooper",
+    "title": "练习生·多状态 3D 动态头像 (Idol Hooper Stateful Avatar)",
+    "author": "Voxlet Official Showcase",
+    "description": "Stateful 1:1 3D voxel avatar with runtime-switchable clips: dribble_crossover, dance_tieshankao, and ult_windmill_dunk."
+  },
+  "packs": [
+    "../../packs/iconic-avatars/pack.json"
+  ],
+  "environment": {
+    "world_min": [
+      -24.0,
+      -24.0,
+      0.0
+    ],
+    "world_max": [
+      24.0,
+      24.0,
+      48.0
+    ],
+    "base_ground_z": 3.0,
+    "lights": [
+      {
+        "position": [
+          2.0,
+          -10.0,
+          16.0
+        ],
+        "color_rgb": [
+          0.95,
+          0.88,
+          1.0
+        ],
+        "radius": 34.0,
+        "intensity": 1.35,
+        "flicker_phase": 0.4
+      }
+    ],
+    "night_blend": 0.0,
+    "wind_direction": [
+      0.9,
+      0.2
+    ],
+    "wind_strength": 1.0,
+    "silk_bg_day_rgba": [
+      230,
+      224,
+      214,
+      255
+    ],
+    "silk_bg_night_rgba": [
+      22,
+      24,
+      36,
+      255
+    ]
+  },
+  "world_ops": [
+    {
+      "op": "fill_box",
+      "min": [
+        -8,
+        -8,
+        0
+      ],
+      "max": [
+        8,
+        8,
+        1
+      ],
+      "material": 32
+    },
+    {
+      "op": "dithered_box",
+      "min": [
+        -8,
+        -8,
+        2
+      ],
+      "max": [
+        8,
+        8,
+        2
+      ],
+      "material_primary": 5,
+      "material_alt": 46,
+      "period": 3
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -7,
+        -5,
+        2
+      ],
+      "max": [
+        7,
+        -5,
+        2
+      ],
+      "material": 6
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -7,
+        6,
+        2
+      ],
+      "max": [
+        7,
+        6,
+        2
+      ],
+      "material": 6
+    }
+  ],
+  "actors": [
+    {
+      "id": "hero_avatar",
+      "role_tag": "avatar",
+      "rig_id": "idol_hooper_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        3.0
+      ],
+      "initial_yaw": -1.5708,
+      "scale": 1.0,
+      "surface_mode": "Ground",
+      "outline_group": 100,
+      "behavior": {
+        "Stationary": {
+          "clip_id": "dance_tieshankao",
+          "phase_offset_ms": 0
+        }
+      }
+    }
+  ],
+  "camera_presets": [
+    {
+      "id": "avatar_portrait_overview",
+      "name": "练习生·多状态 3D 动态头像 (Idol Hooper Stateful Avatar)",
+      "target": [
+        0.0,
+        0.0,
+        14.4
+      ],
+      "yaw_rad": 0.22,
+      "pitch_rad": 0.3,
+      "ortho_height_voxels": 37.5
+    }
+  ],
+  "scroll_tour": [
+    {
+      "time_ms": 0,
+      "target": [
+        0.0,
+        0.0,
+        14.4
+      ],
+      "yaw_rad": -0.24,
+      "pitch_rad": 0.29,
+      "ortho_height_voxels": 37.5,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 900,
+      "target": [
+        0.0,
+        0.0,
+        14.4
+      ],
+      "yaw_rad": 0.26,
+      "pitch_rad": 0.31,
+      "ortho_height_voxels": 37.5,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 1800,
+      "target": [
+        0.0,
+        0.0,
+        14.4
+      ],
+      "yaw_rad": -0.24,
+      "pitch_rad": 0.29,
+      "ortho_height_voxels": 37.5,
+      "easing": "EaseInOutSine"
+    }
+  ]
+}

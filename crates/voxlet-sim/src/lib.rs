@@ -51,6 +51,7 @@ struct ActorRuntime {
     roll: f32,
     progress_u: f32,
     active_clip_id: String,
+    override_clip_id: Option<String>,
     clip_clock_ms: f64,
     stop_hold_remaining_ms: f32,
     last_stop_idx: Option<usize>,
@@ -165,6 +166,7 @@ impl VoxletSimulation {
                 roll: 0.0,
                 progress_u,
                 active_clip_id: clip_id,
+                override_clip_id: None,
                 clip_clock_ms,
                 stop_hold_remaining_ms: 0.0,
                 last_stop_idx: None,
@@ -254,6 +256,21 @@ impl VoxletSimulation {
             HostPacket::SeekTimeMs { time_ms } => {
                 self.reset_and_seek(time_ms);
             }
+            HostPacket::PlayActorClip { actor_id, clip_id } => {
+                if actor_id == "*" {
+                    for st in &mut self.actors {
+                        st.override_clip_id = Some(clip_id.clone());
+                        st.active_clip_id = clip_id.clone();
+                        st.clip_clock_ms = 0.0;
+                    }
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    if let Some(st) = self.actors.get_mut(idx) {
+                        st.override_clip_id = Some(clip_id.clone());
+                        st.active_clip_id = clip_id;
+                        st.clip_clock_ms = 0.0;
+                    }
+                }
+            }
         }
     }
 
@@ -265,8 +282,16 @@ impl VoxletSimulation {
         let saved_cam = self.camera;
         let saved_night = self.night_blend;
         let saved_tour = self.tour_playing;
+        let saved_overrides: Vec<Option<String>> =
+            self.actors.iter().map(|a| a.override_clip_id.clone()).collect();
         let fresh = Self::new(self.bundle.clone());
         self.actors = fresh.actors;
+        for (st, ov) in self.actors.iter_mut().zip(saved_overrides) {
+            if let Some(cid) = ov {
+                st.active_clip_id = cid.clone();
+                st.override_clip_id = Some(cid);
+            }
+        }
         self.time_ms = 0;
         self.camera = saved_cam;
         self.night_blend = saved_night;
@@ -322,7 +347,10 @@ impl VoxletSimulation {
             match &spec.behavior {
                 ActorBehavior::Stationary { clip_id, .. } => {
                     let st = &mut self.actors[actor_idx];
-                    st.active_clip_id = clip_id.clone();
+                    st.active_clip_id = st
+                        .override_clip_id
+                        .clone()
+                        .unwrap_or_else(|| clip_id.clone());
                     st.clip_clock_ms += dt_ms as f64;
                 }
                 ActorBehavior::SplinePatrol {
@@ -513,6 +541,8 @@ impl VoxletSimulation {
                         })
                         .unwrap_or(st.yaw);
                     (react_clip.as_str(), y)
+                } else if let Some(ov_clip) = &st.override_clip_id {
+                    (ov_clip.as_str(), st.yaw)
                 } else {
                     (st.active_clip_id.as_str(), st.yaw)
                 };

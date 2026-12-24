@@ -76,4 +76,36 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
         tavern_report.errors
     );
     assert_eq!(tavern.actors.len(), 4);
+
+    // 4. Validate `iconic-avatars` Asset Pack & all 5 official Avatar / All-Star showcase scenes
+    let avatar_pack_path = root.join("examples/packs/iconic-avatars/pack.json");
+    let avatar_pack =
+        load_asset_pack(&avatar_pack_path, &limits).expect("load iconic-avatars pack.json");
+    let avatar_pack_report = validate_asset_pack(&avatar_pack, &limits);
+    assert!(
+        avatar_pack_report.is_valid(),
+        "Iconic avatars pack validation errors: {:?}",
+        avatar_pack_report.errors
+    );
+    assert_eq!(avatar_pack.rigs.len(), 4);
+
+    for scene_slug in [
+        "avatar-trump",
+        "avatar-idol-hooper",
+        "avatar-wukong",
+        "avatar-jensen",
+        "iconic-allstars-stage",
+    ] {
+        let sp = root
+            .join("examples/scenes")
+            .join(scene_slug)
+            .join("scene.json");
+        let compiled = compile_scene_file(&sp, &limits).expect("compile avatar scene");
+        let rep = validate_world_bundle(&compiled, &limits);
+        assert!(
+            rep.is_valid(),
+            "Scene '{scene_slug}' validation errors: {:?}",
+            rep.errors
+        );
+    }
 }
