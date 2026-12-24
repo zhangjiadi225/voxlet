@@ -92,11 +92,20 @@ pub(crate) struct GpuChunkMesh {
     pub index_count: u32,
 }
 
+pub(crate) struct BrickFramePoolMeta {
+    /// Byte offset for dense `u8` `.vox` bricks, or `u32` word offset for sparse surface volumes.
+    pub offset_or_word: u32,
+    pub is_sparse_surface: bool,
+    pub grid_dims: [u16; 3],
+}
+
 pub(crate) struct CardPoolMeta {
     pub width: u32,
     pub height: u32,
     pub pivot_uv: [f32; 2],
+    /// Low 7 bits = `CardFacing` code (0/1/2); bit 7 (`128`) = true-color RGBA8 `u32` word pool.
     pub facing_code: u32,
+    /// Byte offsets for palette-indexed cards, or `u32` word offsets for RGBA8 true-color cards.
     pub frame_offsets: Vec<u32>,
 }
 

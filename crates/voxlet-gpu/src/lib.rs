@@ -29,8 +29,8 @@ use crate::pipelines::{create_voxlet_pipelines, VoxletPipelines};
 use crate::readback::readback_texture_rgba8;
 pub use crate::types::{GpuError, RenderStats};
 use crate::types::{
-    pack_u8_slice_to_u32_words, rgba8_to_f32, BrickInstanceGpu, CameraUniformGpu, CardInstanceGpu,
-    CardPoolMeta, GpuChunkMesh, GpuMaterialSlot, GpuPointLight,
+    pack_u8_slice_to_u32_words, rgba8_to_f32, BrickFramePoolMeta, BrickInstanceGpu,
+    CameraUniformGpu, CardInstanceGpu, CardPoolMeta, GpuChunkMesh, GpuMaterialSlot, GpuPointLight,
 };
 
 pub struct VoxletGpuRenderer {
@@ -67,7 +67,7 @@ pub struct VoxletGpuRenderer {
     card_inst_cap: usize,
 
     chunk_meshes: Vec<GpuChunkMesh>,
-    brick_frame_offsets: Vec<Vec<u32>>,
+    brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
     card_frame_offsets: Vec<CardPoolMeta>,
     light_count: u32,
 
@@ -194,7 +194,7 @@ impl VoxletGpuRenderer {
         });
         let lights_sbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("voxlet-lights-sbuf"),
-            contents: bytemuck::cast_slice(&vec![GpuPointLight::zeroed(); 64]),
+            contents: bytemuck::cast_slice(&vec![GpuPointLight::zeroed(); 256]),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -296,9 +296,9 @@ impl VoxletGpuRenderer {
         self.queue
             .write_buffer(&self.palette_sbuf, 0, bytemuck::cast_slice(&gpu_pal));
 
-        let mut gpu_lights = vec![GpuPointLight::zeroed(); 64];
-        let l_cnt = bundle.environment.lights.len().min(64);
-        for (i, l) in bundle.environment.lights.iter().take(64).enumerate() {
+        let mut gpu_lights = vec![GpuPointLight::zeroed(); 256];
+        let l_cnt = bundle.environment.lights.len().min(256);
+        for (i, l) in bundle.environment.lights.iter().take(256).enumerate() {
             gpu_lights[i] = GpuPointLight {
                 pos_radius: [l.position[0], l.position[1], l.position[2], l.radius.max(1.0)],
                 color_intensity: [l.color_rgb[0], l.color_rgb[1], l.color_rgb[2], l.intensity],
@@ -309,41 +309,90 @@ impl VoxletGpuRenderer {
             .write_buffer(&self.lights_sbuf, 0, bytemuck::cast_slice(&gpu_lights));
 
         let mut pool_bytes: Vec<u8> = Vec::new();
+        let align_pool_u32 = |buf: &mut Vec<u8>| -> u32 {
+            let rem = buf.len() & 3;
+            if rem != 0 {
+                buf.resize(buf.len() + (4 - rem), 0);
+            }
+            (buf.len() >> 2) as u32
+        };
+
         self.brick_frame_offsets.clear();
         for brick in &bundle.bricks {
             let expected = brick.voxel_len();
-            let mut offsets = Vec::with_capacity(brick.frames.len());
+            let mut metas = Vec::with_capacity(brick.frames.len());
             for frame in &brick.frames {
-                let off = pool_bytes.len() as u32;
-                offsets.push(off);
-                if frame.voxels.len() >= expected {
-                    pool_bytes.extend_from_slice(&frame.voxels[..expected]);
+                if let Some(sparse) = &frame.sparse_surface {
+                    let word_off = align_pool_u32(&mut pool_bytes);
+                    let total_words =
+                        sparse.macro_cells.len() + sparse.blocks.iter().map(|b| b.len()).sum::<usize>();
+                    pool_bytes.reserve(total_words * 4);
+                    for &w in &sparse.macro_cells {
+                        pool_bytes.extend_from_slice(&w.to_le_bytes());
+                    }
+                    for blk in &sparse.blocks {
+                        for &w in blk {
+                            pool_bytes.extend_from_slice(&w.to_le_bytes());
+                        }
+                    }
+                    metas.push(BrickFramePoolMeta {
+                        offset_or_word: word_off,
+                        is_sparse_surface: true,
+                        grid_dims: sparse.grid_dims,
+                    });
                 } else {
-                    pool_bytes.extend_from_slice(&frame.voxels);
-                    pool_bytes.resize(off as usize + expected, 0);
+                    let off = pool_bytes.len() as u32;
+                    if frame.voxels.len() >= expected {
+                        pool_bytes.extend_from_slice(&frame.voxels[..expected]);
+                    } else {
+                        pool_bytes.extend_from_slice(&frame.voxels);
+                        pool_bytes.resize(off as usize + expected, 0);
+                    }
+                    metas.push(BrickFramePoolMeta {
+                        offset_or_word: off,
+                        is_sparse_surface: false,
+                        grid_dims: [0, 0, 0],
+                    });
                 }
             }
-            self.brick_frame_offsets.push(offsets);
+            self.brick_frame_offsets.push(metas);
         }
 
         self.card_frame_offsets.clear();
         for card in &bundle.cards {
-            let expected = (card.width as usize) * (card.height as usize);
-            let mut offsets = Vec::with_capacity(card.frames.len());
-            for frame in &card.frames {
-                let off = pool_bytes.len() as u32;
-                offsets.push(off);
-                if frame.len() >= expected {
-                    pool_bytes.extend_from_slice(&frame[..expected]);
-                } else {
-                    pool_bytes.extend_from_slice(frame);
-                    pool_bytes.resize(off as usize + expected, 0);
-                }
-            }
-            let facing_code = match card.facing {
+            let facing_base = match card.facing {
                 CardFacing::CameraBillboardYaw => 0u32,
                 CardFacing::FixedPlane => 1u32,
                 CardFacing::HangingBanner => 2u32,
+            };
+            let (facing_code, offsets) = if card.is_true_color() {
+                let expected_bytes = (card.width as usize) * (card.height as usize) * 4;
+                let mut offsets = Vec::with_capacity(card.rgba_frames.len());
+                for frame in &card.rgba_frames {
+                    let word_off = align_pool_u32(&mut pool_bytes);
+                    offsets.push(word_off);
+                    if frame.len() >= expected_bytes {
+                        pool_bytes.extend_from_slice(&frame[..expected_bytes]);
+                    } else {
+                        pool_bytes.extend_from_slice(frame);
+                        pool_bytes.resize((word_off as usize * 4) + expected_bytes, 0);
+                    }
+                }
+                (facing_base | 128u32, offsets)
+            } else {
+                let expected = (card.width as usize) * (card.height as usize);
+                let mut offsets = Vec::with_capacity(card.frames.len());
+                for frame in &card.frames {
+                    let off = pool_bytes.len() as u32;
+                    offsets.push(off);
+                    if frame.len() >= expected {
+                        pool_bytes.extend_from_slice(&frame[..expected]);
+                    } else {
+                        pool_bytes.extend_from_slice(frame);
+                        pool_bytes.resize(off as usize + expected, 0);
+                    }
+                }
+                (facing_base, offsets)
             };
             self.card_frame_offsets.push(CardPoolMeta {
                 width: card.width as u32,
@@ -479,7 +528,7 @@ impl VoxletGpuRenderer {
             if frames.is_empty() {
                 continue;
             }
-            let f_off = frames[(inst.frame_index as usize).min(frames.len() - 1)];
+            let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
             let w_cols = inst.world_from_local.to_cols_array_2d();
             let inv_cols = inst.local_from_world.to_cols_array_2d();
             let pad = if inst.twist_yaw.abs() > 0.01 {
@@ -487,14 +536,21 @@ impl VoxletGpuRenderer {
             } else {
                 0.25
             };
-            let rp0 = (inst.remap_pair0[0] as u32)
-                | ((inst.remap_pair0[1] as u32) << 8)
-                | ((inst.remap_pair0[2] as u32) << 16)
-                | ((inst.remap_pair0[3] as u32) << 24);
-            let rp1 = (inst.remap_pair1[0] as u32)
-                | ((inst.remap_pair1[1] as u32) << 8)
-                | ((inst.remap_pair1[2] as u32) << 16)
-                | ((inst.remap_pair1[3] as u32) << 24);
+            let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
+                let g0 = (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
+                let g1 = f_meta.grid_dims[2] as u32;
+                (g0, g1, 1.0f32)
+            } else {
+                let p0 = (inst.remap_pair0[0] as u32)
+                    | ((inst.remap_pair0[1] as u32) << 8)
+                    | ((inst.remap_pair0[2] as u32) << 16)
+                    | ((inst.remap_pair0[3] as u32) << 24);
+                let p1 = (inst.remap_pair1[0] as u32)
+                    | ((inst.remap_pair1[1] as u32) << 8)
+                    | ((inst.remap_pair1[2] as u32) << 16)
+                    | ((inst.remap_pair1[3] as u32) << 24);
+                (p0, p1, 0.0f32)
+            };
 
             gpu_bricks.push(BrickInstanceGpu {
                 w_col0: w_cols[0],
@@ -509,7 +565,7 @@ impl VoxletGpuRenderer {
                     inst.dims[0] as u32,
                     inst.dims[1] as u32,
                     inst.dims[2] as u32,
-                    f_off,
+                    f_meta.offset_or_word,
                 ],
                 pivot_outline: [
                     inst.pivot[0],
@@ -517,7 +573,7 @@ impl VoxletGpuRenderer {
                     inst.pivot[2],
                     inst.outline_group as f32,
                 ],
-                deform_params: [inst.twist_yaw, inst.bend, pad, 0.0],
+                deform_params: [inst.twist_yaw, inst.bend, pad, sparse_flag],
                 remap_packed: [rp0, rp1],
             });
         }
@@ -572,7 +628,7 @@ impl VoxletGpuRenderer {
                     f_off,
                     ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
                 ],
-                wind_pitch: [ci.wind_phase, ci.wind_amplitude, ci.pitch, 0.0],
+                wind_pitch: [ci.wind_phase, ci.wind_amplitude, ci.pitch, ci.roll],
             });
         }
 

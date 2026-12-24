@@ -43,7 +43,7 @@ pub(crate) fn compute_camera_frustum(
     let snapped_v = (v_proj / world_per_pixel).round() * world_per_pixel;
     let snapped_target = cam_right * snapped_u + cam_up * snapped_v + cam_forward * w_proj;
 
-    let depth_half = 700.0f32;
+    let depth_half = 2200.0f32;
     let depth_span = depth_half * 2.0;
     let cam_origin = snapped_target - cam_forward * depth_half;
 

@@ -17,7 +17,7 @@ struct CardVsOut {
 
 @vertex
 fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
-    let facing = inst.tex_meta.w & 255u;
+    let facing = inst.tex_meta.w & 127u;
     let size = inst.size_pivot.xy;
     let piv = inst.size_pivot.zw;
     let local_xy = (quad_uv - piv) * size;
@@ -25,13 +25,38 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     let stepped_t = floor(u_cam.viewport_time.z * 12.0) / 12.0;
     let wind_amp = inst.wind_pitch.y * u_cam.wind_params.z;
 
-    var right_dir = vec3<f32>(cos(inst.anchor_yaw.w), sin(inst.anchor_yaw.w), 0.0);
-    let up_dir = vec3<f32>(0.0, 0.0, 1.0);
-    var normal = vec3<f32>(-sin(inst.anchor_yaw.w), cos(inst.anchor_yaw.w), 0.0);
+    let yaw = inst.anchor_yaw.w;
+    let pitch = inst.wind_pitch.z;
+    let roll = inst.wind_pitch.w;
+
+    var right_dir = vec3<f32>(1.0, 0.0, 0.0);
+    var up_dir = vec3<f32>(0.0, 0.0, 1.0);
+    var normal = vec3<f32>(0.0, -1.0, 0.0);
 
     if (facing == 0u) {
-        right_dir = normalize(vec3<f32>(u_cam.cam_right.xy, 0.0));
-        normal = normalize(vec3<f32>(-u_cam.cam_forward.xy, 0.35));
+        // Camera-facing billboard with in-plane 2D `roll` rotation for articulated anime/pixel limbs & sprites.
+        let cam_r = normalize(u_cam.cam_right.xyz);
+        let cam_u = normalize(u_cam.cam_up.xyz);
+        let cr = cos(roll);
+        let sr = sin(roll);
+        right_dir = cam_r * cr + cam_u * sr;
+        up_dir = -cam_r * sr + cam_u * cr;
+        normal = normalize(-u_cam.cam_forward.xyz);
+    } else {
+        // Full 3D ZYX orthonormal basis (`yaw`, `pitch`, `roll`) for FixedPlane / HangingBanner cards.
+        let cy = cos(yaw);
+        let sy = sin(yaw);
+        let cp = cos(pitch);
+        let sp = sin(pitch);
+        let cr = cos(roll);
+        let sr = sin(roll);
+
+        let rx = vec3<f32>(cy * cp, sy * cp, -sp);
+        let ry = vec3<f32>(cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, cp * sr);
+        let rz = vec3<f32>(cy * sp * cr + sy * sr, sy * sp * cr - cy * sr, cp * cr);
+        right_dir = normalize(rx);
+        normal = normalize(-ry);
+        up_dir = normalize(rz);
     }
 
     var sway_offset = vec3<f32>(0.0);
@@ -62,6 +87,24 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let h = i32(in.tex_meta.y);
     let tx = clamp(i32(floor(in.uv.x * f32(w))), 0, w - 1);
     let ty = clamp(i32(floor(in.uv.y * f32(h))), 0, h - 1);
+    let is_rgba = (in.tex_meta.w & 128u) != 0u;
+    let outline_grp = in.tex_meta.w >> 8u;
+    let id_rg = encode_outline_id(outline_grp);
+
+    var out: RaymarchedGbufferOutput;
+    out.depth = compute_ortho_depth(in.world_pos);
+    if (is_rgba) {
+        let rgba_word = s_voxel_pool[in.tex_meta.z + u32(ty * w + tx)];
+        let rgba = unpack4x8unorm(rgba_word);
+        if (rgba.a < 0.5) {
+            discard;
+        }
+        out.albedo_emissive = vec4<f32>(rgba.rgb, 0.0);
+        out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+        out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
+        return out;
+    }
+
     let mat_idx = read_pool_byte(in.tex_meta.z + u32(ty * w + tx));
     if (mat_idx == 0u) {
         discard;
@@ -69,11 +112,7 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
 
     let slot = resolve_material_color(mat_idx);
     let base_col = mix(slot.day_rgba.rgb, slot.night_rgba.rgb, u_cam.viewport_time.w * 0.55);
-    let outline_grp = in.tex_meta.w >> 8u;
-    let id_rg = encode_outline_id(outline_grp);
 
-    var out: RaymarchedGbufferOutput;
-    out.depth = compute_ortho_depth(in.world_pos);
     out.albedo_emissive = vec4<f32>(base_col, slot.params.x);
     out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 0.92);
     out.id_mat = vec4<f32>(id_rg.x, id_rg.y, slot.params.w / 16.0, slot.params.y);

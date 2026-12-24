@@ -84,6 +84,9 @@ fn shade_pixel_lit(albedo: vec3<f32>, emissive: f32, normal: vec3<f32>, ao: f32,
         for (var li = 0; li < light_cnt; li = li + 1) {
             let l = s_lights[li];
             let to_l = l.pos_radius.xyz - world_pos;
+            if (abs(to_l.x) >= l.pos_radius.w || abs(to_l.y) >= l.pos_radius.w) {
+                continue;
+            }
             let dist = length(to_l);
             if (dist < l.pos_radius.w) {
                 let att = clamp(1.0 - dist / l.pos_radius.w, 0.0, 1.0);
@@ -125,9 +128,33 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     var center_group = select(0, decode_group_id(idm.xy), has_geo);
     var center_normal = normalize(nao.xyz * 2.0 - 1.0);
 
+    var center_mat_kind = 0;
     if (has_geo) {
         let wpos = reconstruct_world_pos(px, raw_depth);
-        final_rgb = shade_pixel_lit(alb.rgb, alb.a, center_normal, nao.a, wpos, px);
+        center_mat_kind = i32(round(idm.z * 16.0));
+        if (center_mat_kind == 7) {
+            // Preserve lossless illustration / anime RGB colors in daylight without muddy cel banding.
+            final_rgb = mix(alb.rgb, alb.rgb * vec3<f32>(0.42, 0.48, 0.72), night);
+            let light_cnt = i32(u_cam.wind_params.w);
+            if (night > 0.02 && light_cnt > 0) {
+                var lantern_acc = vec3<f32>(0.0);
+                for (var li = 0; li < light_cnt; li = li + 1) {
+                    let l = s_lights[li];
+                    let to_l = l.pos_radius.xyz - wpos;
+                    if (abs(to_l.x) >= l.pos_radius.w || abs(to_l.y) >= l.pos_radius.w) {
+                        continue;
+                    }
+                    let dist = length(to_l);
+                    if (dist < l.pos_radius.w) {
+                        let att = clamp(1.0 - dist / l.pos_radius.w, 0.0, 1.0);
+                        lantern_acc += l.color_intensity.rgb * (att * att * l.color_intensity.w * night * 0.95);
+                    }
+                }
+                final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
+            }
+        } else {
+            final_rgb = shade_pixel_lit(alb.rgb, alb.a, center_normal, nao.a, wpos, px);
+        }
     }
 
     if (u_cam.water_params.w > 0.5 && abs(u_cam.cam_forward.z) > 1e-4) {
@@ -210,7 +237,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
-    if (center_group > 1) {
+    if (center_group > 1 && center_mat_kind != 7) {
         let offsets = array<vec2<i32>, 4>(
             vec2<i32>(-1, 0),
             vec2<i32>( 1, 0),
@@ -218,8 +245,11 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
             vec2<i32>( 0,  1)
         );
         var is_silhouette = false;
+        var is_self_occ = false;
         var is_crease = false;
-        let depth_thresh = 2.4 / u_cam.cam_origin.w;
+        let self_occ_thresh = max(9.5, u_cam.cam_forward.w * 6.0) / u_cam.cam_origin.w;
+        let crease_thresh = max(2.8, u_cam.cam_forward.w * 2.5) / u_cam.cam_origin.w;
+        let group_eps = 0.35 / u_cam.cam_origin.w;
 
         for (var oi = 0; oi < 4; oi = oi + 1) {
             let npx = clamp(px + offsets[oi], vec2<i32>(0), dims - vec2<i32>(1));
@@ -229,15 +259,14 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
             let n_has = nd < 0.9995 && nnao.a > 0.01;
             let n_grp = select(0, decode_group_id(nidm.xy), n_has);
 
-            if (n_grp != center_group && effective_depth < nd - 0.0002) {
+            if (n_grp != center_group && effective_depth < nd - group_eps) {
                 is_silhouette = true;
                 break;
             }
-            if (effective_depth < nd - depth_thresh) {
-                is_silhouette = true;
-                break;
+            if (n_grp == center_group && effective_depth < nd - self_occ_thresh) {
+                is_self_occ = true;
             }
-            if (n_grp == center_group && abs(effective_depth - nd) < depth_thresh * 0.5) {
+            if (n_grp == center_group && abs(effective_depth - nd) < crease_thresh * 0.5) {
                 let n_norm = normalize(nnao.xyz * 2.0 - 1.0);
                 if (dot(center_normal, n_norm) < 0.45 && center_normal.z > n_norm.z + 0.2) {
                     is_crease = true;
@@ -252,8 +281,10 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 night
             );
             final_rgb = mix(final_rgb, ink_outline, 0.86);
+        } else if (is_self_occ) {
+            final_rgb = final_rgb * 0.78;
         } else if (is_crease) {
-            final_rgb = clamp(final_rgb * 1.08, vec3<f32>(0.0), vec3<f32>(1.0));
+            final_rgb = clamp(final_rgb * 1.06, vec3<f32>(0.0), vec3<f32>(1.0));
         }
     }
 

@@ -16,7 +16,10 @@ use voxlet_format::{
     RigTemplate, VoxletAssetPack, VoxletLimits, VXPACK_MAGIC,
 };
 
-use crate::importers::{import_png_as_pixel_card, parse_magicavoxel_vox, ImportError};
+use crate::importers::{
+    import_png_as_pixel_card, import_png_as_rgba_card, parse_magicavoxel_vox, ImportError,
+};
+use crate::mesh_baker::{bake_mesh_to_sparse_brick, load_mesh_file};
 
 #[derive(Debug, Error)]
 pub enum CompileError {
@@ -118,16 +121,23 @@ pub struct BrickManifestEntry {
     pub file: String,
     #[serde(default = "default_brick_pivot")]
     pub pivot: [f32; 3],
+    /// When `file` is a `.glb` or `.obj` mesh, automatically bake into a 2-level sparse surface shell.
+    #[serde(default)]
+    pub surface_resolution: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CardManifestEntry {
     pub id: String,
     pub file: String,
+    #[serde(default)]
+    pub frames: Vec<String>,
     #[serde(default = "default_card_pivot")]
     pub pivot_uv: [f32; 2],
     #[serde(default)]
     pub facing: CardFacing,
+    #[serde(default)]
+    pub true_color: bool,
 }
 
 /// Source Asset Pack manifest (`pack.json`).
@@ -187,47 +197,85 @@ pub fn compile_asset_pack_from_dir(
 
     let mut bricks = Vec::with_capacity(manifest.bricks.len());
     for entry in &manifest.bricks {
-        let vox_path = base_dir.join(&entry.file);
-        let vox_bytes = fs::read(&vox_path).map_err(|e| CompileError::Io {
-            path: vox_path.display().to_string(),
-            message: e.to_string(),
-        })?;
-        let brick = parse_magicavoxel_vox(
-            &vox_bytes,
-            entry.id.clone(),
-            entry.pivot,
-            if has_explicit_palette {
-                None
-            } else {
-                Some(&mut palette)
-            },
-        )
-        .map_err(|source| CompileError::Import {
-            path: vox_path.display().to_string(),
-            source,
-        })?;
-        bricks.push(brick);
+        let brick_path = base_dir.join(&entry.file);
+        let lower = entry.file.to_ascii_lowercase();
+        if lower.ends_with(".glb") || lower.ends_with(".obj") {
+            let mesh = load_mesh_file(&brick_path)?;
+            let res = entry.surface_resolution.unwrap_or(128);
+            let (mut brick, _) = bake_mesh_to_sparse_brick(&mesh, entry.id.clone(), res);
+            brick.pivot = entry.pivot;
+            bricks.push(brick);
+        } else {
+            let vox_bytes = fs::read(&brick_path).map_err(|e| CompileError::Io {
+                path: brick_path.display().to_string(),
+                message: e.to_string(),
+            })?;
+            let brick = parse_magicavoxel_vox(
+                &vox_bytes,
+                entry.id.clone(),
+                entry.pivot,
+                if has_explicit_palette {
+                    None
+                } else {
+                    Some(&mut palette)
+                },
+            )
+            .map_err(|source| CompileError::Import {
+                path: brick_path.display().to_string(),
+                source,
+            })?;
+            bricks.push(brick);
+        }
     }
 
     let mut cards = Vec::with_capacity(manifest.cards.len());
     for entry in &manifest.cards {
-        let png_path = base_dir.join(&entry.file);
-        let png_bytes = fs::read(&png_path).map_err(|e| CompileError::Io {
-            path: png_path.display().to_string(),
-            message: e.to_string(),
-        })?;
-        let card = import_png_as_pixel_card(
-            &png_bytes,
-            entry.id.clone(),
-            entry.pivot_uv,
-            entry.facing,
-            &palette,
-        )
-        .map_err(|source| CompileError::Import {
-            path: png_path.display().to_string(),
-            source,
-        })?;
-        cards.push(card);
+        if entry.true_color {
+            let frame_paths: Vec<String> = if entry.frames.is_empty() {
+                vec![entry.file.clone()]
+            } else {
+                entry.frames.clone()
+            };
+            let mut raw_bufs = Vec::with_capacity(frame_paths.len());
+            for rel in &frame_paths {
+                let p = base_dir.join(rel);
+                let b = fs::read(&p).map_err(|e| CompileError::Io {
+                    path: p.display().to_string(),
+                    message: e.to_string(),
+                })?;
+                raw_bufs.push(b);
+            }
+            let refs: Vec<&[u8]> = raw_bufs.iter().map(|b| b.as_slice()).collect();
+            let card = import_png_as_rgba_card(
+                &refs,
+                entry.id.clone(),
+                entry.pivot_uv,
+                entry.facing,
+            )
+            .map_err(|source| CompileError::Import {
+                path: base_dir.join(&frame_paths[0]).display().to_string(),
+                source,
+            })?;
+            cards.push(card);
+        } else {
+            let png_path = base_dir.join(&entry.file);
+            let png_bytes = fs::read(&png_path).map_err(|e| CompileError::Io {
+                path: png_path.display().to_string(),
+                message: e.to_string(),
+            })?;
+            let card = import_png_as_pixel_card(
+                &png_bytes,
+                entry.id.clone(),
+                entry.pivot_uv,
+                entry.facing,
+                &palette,
+            )
+            .map_err(|source| CompileError::Import {
+                path: png_path.display().to_string(),
+                source,
+            })?;
+            cards.push(card);
+        }
     }
 
     let mut rigs = Vec::with_capacity(manifest.rigs.len());

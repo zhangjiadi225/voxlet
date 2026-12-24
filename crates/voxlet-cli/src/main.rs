@@ -7,7 +7,9 @@ use std::time::Instant;
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 use voxlet_compiler::{
-    compile_scene_file, load_asset_pack, validate_asset_pack, validate_world_bundle,
+    bake_mesh_file_to_outputs, compile_scene_file, dissect_layers_to_pack,
+    dissect_spritesheet_to_pack, load_asset_pack, parse_clip_specs, validate_asset_pack,
+    validate_world_bundle, DissectSpriteOptions, LayerSpec,
 };
 use voxlet_format::{
     ActorBehavior, SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC,
@@ -20,10 +22,13 @@ fn print_usage() {
     eprintln!(
         "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\
          Usage:\n\
+         \x20 voxlet dissect-sprite <image> --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR | --auto-slice --target-height 128 --world-height 24 --clips \"idle:0-3,...\" --fps 6 --bg-tolerance 38]\n\
+         \x20 voxlet dissect-layers --layer <name:path:y:z:h[:sway]> ... --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38]\n\
+         \x20 voxlet bake-mesh <model.glb|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 128]\n\
          \x20 voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>\n\
          \x20 voxlet build <scene.json> --out <bundle.vxc>\n\
          \x20 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc>\n\
-         \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --clip <clip_id> --gif-frames 16 --gif-width 720 --gif-height 400 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour]\n\
+         \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --gif-width 720 --gif-height 400 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour]\n\
          \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]",
         env!("CARGO_PKG_VERSION")
     );
@@ -67,6 +72,268 @@ fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
         }
     }
     Ok(false)
+}
+
+fn cmd_dissect_sprite(args: &[String]) -> Result<(), String> {
+    let mut image_path: Option<PathBuf> = None;
+    let mut out_pack: Option<PathBuf> = None;
+    let mut out_scene: Option<PathBuf> = None;
+    let mut id: String = "sprite".into();
+    let mut grid: Option<(u32, u32)> = None;
+    let mut auto_slice = false;
+    let mut target_height: u32 = 128;
+    let mut world_height_voxels: f32 = 24.0;
+    let mut clips_str: Option<String> = None;
+    let mut fps: u8 = 6;
+    let mut bg_tolerance: f32 = 38.0;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out-pack" => {
+                i += 1;
+                out_pack = Some(PathBuf::from(args.get(i).ok_or("missing --out-pack dir")?));
+            }
+            "--out-scene" => {
+                i += 1;
+                out_scene = Some(PathBuf::from(args.get(i).ok_or("missing --out-scene dir")?));
+            }
+            "--id" => {
+                i += 1;
+                id = args.get(i).ok_or("missing --id")?.to_string();
+            }
+            "--grid" => {
+                i += 1;
+                let g = args.get(i).ok_or("missing --grid CxR")?;
+                let (cs, rs) = g
+                    .split_once('x')
+                    .or_else(|| g.split_once('X'))
+                    .ok_or("invalid --grid, expected CxR (e.g. 4x4)")?;
+                let cols: u32 = cs.parse().map_err(|_| "invalid grid cols")?;
+                let rows: u32 = rs.parse().map_err(|_| "invalid grid rows")?;
+                grid = Some((cols, rows));
+            }
+            "--auto-slice" => {
+                auto_slice = true;
+            }
+            "--target-height" => {
+                i += 1;
+                target_height = args
+                    .get(i)
+                    .ok_or("missing --target-height")?
+                    .parse()
+                    .map_err(|_| "invalid --target-height")?;
+            }
+            "--world-height" => {
+                i += 1;
+                world_height_voxels = args
+                    .get(i)
+                    .ok_or("missing --world-height")?
+                    .parse()
+                    .map_err(|_| "invalid --world-height")?;
+            }
+            "--clips" => {
+                i += 1;
+                clips_str = Some(args.get(i).ok_or("missing --clips")?.to_string());
+            }
+            "--fps" => {
+                i += 1;
+                fps = args
+                    .get(i)
+                    .ok_or("missing --fps")?
+                    .parse()
+                    .map_err(|_| "invalid --fps")?;
+            }
+            "--bg-tolerance" => {
+                i += 1;
+                bg_tolerance = args
+                    .get(i)
+                    .ok_or("missing --bg-tolerance")?
+                    .parse()
+                    .map_err(|_| "invalid --bg-tolerance")?;
+            }
+            other if !other.starts_with('-') => {
+                image_path = Some(PathBuf::from(other));
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let img = image_path.ok_or("missing <image> path")?;
+    let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
+    let clips = if let Some(cs) = clips_str {
+        parse_clip_specs(&cs)?
+    } else {
+        Vec::new()
+    };
+
+    let t0 = Instant::now();
+    let rep = dissect_spritesheet_to_pack(
+        &img,
+        &pack_dir,
+        out_scene.as_deref(),
+        &DissectSpriteOptions {
+            id: id.clone(),
+            grid,
+            auto_slice,
+            target_height,
+            clips,
+            fps,
+            bg_tolerance,
+            world_height_voxels,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    println!(
+        "Dissected '{id}' spritesheet -> {} in {:.1} ms\n  frames: {} ({}x{} RGBA8 lossless), bg_key: {:?}, clips: [{}]",
+        pack_dir.display(),
+        t0.elapsed().as_secs_f64() * 1000.0,
+        rep.frame_count,
+        rep.frame_size[0],
+        rep.frame_size[1],
+        rep.detected_bg_rgb,
+        rep.clip_ids.join(", ")
+    );
+    Ok(())
+}
+
+fn cmd_dissect_layers(args: &[String]) -> Result<(), String> {
+    let mut id = "layered".to_string();
+    let mut out_pack: Option<PathBuf> = None;
+    let mut out_scene: Option<PathBuf> = None;
+    let mut bg_tolerance: f32 = 38.0;
+    let mut layers: Vec<LayerSpec> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--id" => {
+                i += 1;
+                id = args.get(i).ok_or("missing --id")?.to_string();
+            }
+            "--out-pack" => {
+                i += 1;
+                out_pack = Some(PathBuf::from(args.get(i).ok_or("missing --out-pack")?));
+            }
+            "--out-scene" => {
+                i += 1;
+                out_scene = Some(PathBuf::from(args.get(i).ok_or("missing --out-scene")?));
+            }
+            "--bg-tolerance" => {
+                i += 1;
+                bg_tolerance = args
+                    .get(i)
+                    .ok_or("missing --bg-tolerance")?
+                    .parse()
+                    .map_err(|_| "invalid --bg-tolerance")?;
+            }
+            "--layer" => {
+                i += 1;
+                let spec = args
+                    .get(i)
+                    .ok_or("missing --layer name:path:y:z:h[:sway]")?;
+                let parts: Vec<&str> = spec.split(':').collect();
+                if parts.len() < 5 {
+                    return Err(format!(
+                        "invalid --layer '{spec}', expected name:path:y:z:h[:sway]"
+                    ));
+                }
+                layers.push(LayerSpec {
+                    name: parts[0].into(),
+                    image_path: parts[1].into(),
+                    y_depth: parts[2].parse().map_err(|_| "invalid layer y")?,
+                    z_base: parts[3].parse().map_err(|_| "invalid layer z")?,
+                    height_voxels: parts[4].parse().map_err(|_| "invalid layer height")?,
+                    roll_sway_rad: parts
+                        .get(5)
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0.0),
+                });
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
+    let scene_dir = out_scene.ok_or("--out-scene <dir> is required")?;
+    if layers.is_empty() {
+        return Err("at least one --layer is required".into());
+    }
+    dissect_layers_to_pack(&id, &layers, &pack_dir, &scene_dir, bg_tolerance)
+        .map_err(|e| e.to_string())?;
+    println!(
+        "Dissected {} 2.5D true-color layers -> {} & {}",
+        layers.len(),
+        pack_dir.display(),
+        scene_dir.display()
+    );
+    Ok(())
+}
+
+fn cmd_bake_mesh(args: &[String]) -> Result<(), String> {
+    let mut mesh_path: Option<PathBuf> = None;
+    let mut out_pack: Option<PathBuf> = None;
+    let mut out_scene: Option<PathBuf> = None;
+    let mut id = "baked_mesh".to_string();
+    let mut resolution: u16 = 128;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out-pack" | "-o" => {
+                i += 1;
+                out_pack = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out-pack <pack.vxpack>")?,
+                ));
+            }
+            "--out-scene" => {
+                i += 1;
+                out_scene = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out-scene <scene.vxc>")?,
+                ));
+            }
+            "--id" => {
+                i += 1;
+                id = args.get(i).ok_or("missing --id")?.to_string();
+            }
+            "--resolution" | "--res" => {
+                i += 1;
+                resolution = args
+                    .get(i)
+                    .ok_or("missing --resolution")?
+                    .parse()
+                    .map_err(|_| "invalid --resolution")?;
+            }
+            other if !other.starts_with('-') => {
+                mesh_path = Some(PathBuf::from(other));
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let mp = mesh_path.ok_or("missing <model.glb|model.obj>")?;
+    let op = out_pack.ok_or("--out-pack <pack.vxpack> is required")?;
+    let t0 = Instant::now();
+    let rep = bake_mesh_file_to_outputs(&mp, &op, out_scene.as_deref(), &id, resolution)
+        .map_err(|e| e.to_string())?;
+
+    println!(
+        "Baked sparse surface '{}' -> {} in {:.1} ms\n  dims: {:?}, macro grid: {:?}, occupied 8^3 blocks: {}/{} ({:.1}%), active surface voxels: {}",
+        id,
+        op.display(),
+        t0.elapsed().as_secs_f64() * 1000.0,
+        rep.brick_dims,
+        rep.macro_grid_dims,
+        rep.occupied_blocks,
+        rep.total_blocks,
+        rep.occupancy_ratio * 100.0,
+        rep.active_voxels
+    );
+    Ok(())
 }
 
 fn cmd_pack_build(args: &[String]) -> Result<(), String> {
@@ -253,10 +520,19 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     let mut seek_ms: u64 = 2200;
     let mut tour_gif: bool = false;
     let mut override_clip: Option<String> = None;
+    let mut override_preset: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--preset" => {
+                i += 1;
+                override_preset = Some(
+                    args.get(i)
+                        .ok_or("missing --preset <preset_id>")?
+                        .to_string(),
+                );
+            }
             "--clip" => {
                 i += 1;
                 override_clip = Some(
@@ -372,14 +648,24 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
         });
     }
 
-    // 1. Wide Overview — Daylight
-    if let Some(overview) = bundle
-        .camera_presets
-        .iter()
-        .find(|p| p.id.contains("overview"))
-        .or_else(|| bundle.camera_presets.last())
-    {
-        sim.camera = overview.into();
+    // 1. Wide Overview (or explicit --preset) — Daylight
+    let selected_preset = if let Some(pid) = &override_preset {
+        Some(
+            bundle
+                .camera_presets
+                .iter()
+                .find(|p| p.id == *pid)
+                .ok_or_else(|| format!("camera preset '{pid}' not found in scene"))?,
+        )
+    } else {
+        bundle
+            .camera_presets
+            .iter()
+            .find(|p| p.id.contains("overview"))
+            .or_else(|| bundle.camera_presets.last())
+    };
+    if let Some(p) = selected_preset {
+        sim.camera = p.into();
     }
     sim.reset_and_seek(seek_ms);
     let snap_day = sim.evaluate_snapshot();
@@ -404,10 +690,10 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
         .save(&night_path)
         .map_err(|e| e.to_string())?;
 
-    // 3. 4-Panel Choreography Contact Sheet (uses primary focus preset)
+    // 3. 4-Panel Choreography Contact Sheet (uses --preset or primary focus preset)
     sim.apply_packet(HostPacket::SetNightBlend { value: 0.0 });
-    if let Some(primary) = bundle.camera_presets.first() {
-        sim.camera = primary.into();
+    if let Some(p) = selected_preset.or_else(|| bundle.camera_presets.first()) {
+        sim.camera = p.into();
     }
     let panel_w = 640u32;
     let panel_h = 420u32;
@@ -652,6 +938,9 @@ fn main() {
     };
 
     let res = match sub.as_str() {
+        "dissect-sprite" => cmd_dissect_sprite(rest),
+        "dissect-layers" => cmd_dissect_layers(rest),
+        "bake-mesh" => cmd_bake_mesh(rest),
         "pack-build" => cmd_pack_build(rest),
         "build" => cmd_build(rest),
         "check" => cmd_check(rest),

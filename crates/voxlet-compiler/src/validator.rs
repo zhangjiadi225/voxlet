@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use glam::Quat;
 use voxlet_format::{
     BoneVisual, LoopMode, PixelCardAsset, RigTemplate, VoxelBrickAsset, VoxletAssetPack,
-    VoxletLimits, VoxletWorldBundle,
+    VoxletLimits, VoxletWorldBundle, SURFACE_BLOCK_WORDS, SURFACE_EMPTY_CELL,
 };
 
 #[derive(Debug, Default)]
@@ -50,18 +50,54 @@ fn validate_asset_catalog<'a>(
         }
         let expected = b.voxel_len();
         for f in &b.frames {
-            if f.voxels.len() != expected {
-                rep.errors.push(format!(
-                    "Brick '{}' frame '{}' voxel len {} != expected {}",
-                    b.id,
-                    f.name,
-                    f.voxels.len(),
-                    expected
-                ));
-            }
-            if f.voxels.iter().all(|&v| v == 0) {
-                rep.warnings
-                    .push(format!("Brick '{}' frame '{}' is completely empty", b.id, f.name));
+            if let Some(sparse) = &f.sparse_surface {
+                let expected_macro = (sparse.grid_dims[0] as usize)
+                    * (sparse.grid_dims[1] as usize)
+                    * (sparse.grid_dims[2] as usize);
+                if sparse.macro_cells.len() != expected_macro {
+                    rep.errors.push(format!(
+                        "Brick '{}' frame '{}' sparse macro_cells len {} != expected {}",
+                        b.id,
+                        f.name,
+                        sparse.macro_cells.len(),
+                        expected_macro
+                    ));
+                }
+                for &cell in &sparse.macro_cells {
+                    if cell != SURFACE_EMPTY_CELL && (cell as usize) >= sparse.blocks.len() {
+                        rep.errors.push(format!(
+                            "Brick '{}' frame '{}' sparse macro cell references out-of-range block {}",
+                            b.id, f.name, cell
+                        ));
+                        break;
+                    }
+                }
+                for (bi, blk) in sparse.blocks.iter().enumerate() {
+                    if blk.len() != SURFACE_BLOCK_WORDS {
+                        rep.errors.push(format!(
+                            "Brick '{}' frame '{}' sparse block {} len {} != {}",
+                            b.id,
+                            f.name,
+                            bi,
+                            blk.len(),
+                            SURFACE_BLOCK_WORDS
+                        ));
+                    }
+                }
+            } else {
+                if f.voxels.len() != expected {
+                    rep.errors.push(format!(
+                        "Brick '{}' frame '{}' voxel len {} != expected {}",
+                        b.id,
+                        f.name,
+                        f.voxels.len(),
+                        expected
+                    ));
+                }
+                if f.voxels.iter().all(|&v| v == 0) {
+                    rep.warnings
+                        .push(format!("Brick '{}' frame '{}' is completely empty", b.id, f.name));
+                }
             }
         }
     }
@@ -76,6 +112,24 @@ fn validate_asset_catalog<'a>(
                 "PixelCard '{}' has zero dimensions {}x{}",
                 c.id, c.width, c.height
             ));
+        }
+        if c.frame_count() == 0 {
+            rep.errors
+                .push(format!("PixelCard '{}' has zero frames", c.id));
+        }
+        if c.is_true_color() {
+            let expected_rgba = (c.width as usize) * (c.height as usize) * 4;
+            for (fi, fr) in c.rgba_frames.iter().enumerate() {
+                if fr.len() != expected_rgba {
+                    rep.errors.push(format!(
+                        "PixelCard '{}' rgba frame {} len {} != expected {}",
+                        c.id,
+                        fi,
+                        fr.len(),
+                        expected_rgba
+                    ));
+                }
+            }
         }
     }
 

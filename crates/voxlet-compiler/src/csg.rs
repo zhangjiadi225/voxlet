@@ -638,6 +638,7 @@ impl BrickBuilder {
             frames: vec![VoxelBrickFrame {
                 name: "default".to_string(),
                 voxels: self.voxels,
+                sparse_surface: None,
             }],
         }
     }

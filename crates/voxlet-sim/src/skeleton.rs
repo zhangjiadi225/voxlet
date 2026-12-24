@@ -32,6 +32,7 @@ pub struct EvaluatedCardInstance {
     pub size_voxels: Vec2,
     pub yaw: f32,
     pub pitch: f32,
+    pub roll: f32,
     pub card_index: u32,
     pub frame_index: u32,
     pub facing: CardFacing,
@@ -257,18 +258,23 @@ pub fn evaluate_actor_skeleton(
                 };
                 let card = &cards[c_idx];
                 let (_, _, b_pos) = world_mat.to_scale_rotation_translation();
-                let (e_yaw, e_pitch, _) = world_rot.to_euler(EulerRot::ZYX);
+                let (e_yaw, e_pitch, e_roll) = world_rot.to_euler(EulerRot::ZYX);
                 out_cards.push(EvaluatedCardInstance {
                     anchor_world: b_pos,
                     size_voxels: Vec2::from_array(*size_voxels) * spec.scale,
                     yaw: e_yaw,
                     pitch: e_pitch,
+                    roll: e_roll,
                     card_index: c_idx as u32,
                     frame_index: (sample.frame_index as u32)
-                        .min(card.frames.len().saturating_sub(1) as u32),
+                        .min(card.frame_count().saturating_sub(1) as u32),
                     facing: card.facing,
                     wind_phase: actor_idx as f32 * 0.9,
-                    wind_amplitude: 0.6,
+                    wind_amplitude: if matches!(card.facing, CardFacing::HangingBanner) {
+                        0.6
+                    } else {
+                        0.0
+                    },
                     outline_group: spec.outline_group,
                 });
             }

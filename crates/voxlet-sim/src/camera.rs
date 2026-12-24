@@ -36,7 +36,7 @@ impl CameraState {
     }
 
     pub fn zoom(&mut self, factor: f32) {
-        self.ortho_height_voxels = (self.ortho_height_voxels * factor).clamp(24.0, 320.0);
+        self.ortho_height_voxels = (self.ortho_height_voxels * factor).clamp(16.0, 1600.0);
     }
 
     pub fn orbit(&mut self, dyaw: f32, dpitch: f32) {

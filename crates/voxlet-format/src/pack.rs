@@ -11,7 +11,7 @@ use crate::{
 };
 
 pub const VXPACK_MAGIC: [u8; 4] = *b"VXP1";
-pub const VXPACK_SCHEMA_VERSION: u16 = 1;
+pub const VXPACK_SCHEMA_VERSION: u16 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetPackMeta {

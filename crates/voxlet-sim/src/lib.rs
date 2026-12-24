@@ -508,7 +508,7 @@ impl VoxletSimulation {
                 continue;
             };
             let card_asset = &self.bundle.cards[card_idx];
-            let frame_count = card_asset.frames.len().max(1);
+            let frame_count = card_asset.frame_count().max(1);
             let frame_idx =
                 ((self.time_ms / 180) as usize + pc.outline_group as usize) % frame_count;
             card_instances.push(EvaluatedCardInstance {
@@ -516,6 +516,7 @@ impl VoxletSimulation {
                 size_voxels: Vec2::from_array(pc.size_voxels),
                 yaw: pc.yaw,
                 pitch: pc.pitch,
+                roll: pc.roll,
                 card_index: card_idx as u32,
                 frame_index: frame_idx as u32,
                 facing: card_asset.facing,

@@ -13,11 +13,13 @@ pub mod pack;
 pub use pack::{AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION};
 
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
-pub const VXC_SCHEMA_VERSION: u16 = 1;
+pub const VXC_SCHEMA_VERSION: u16 = 2;
 pub const CHUNK_SIDE: usize = 32;
 pub const SUBBLOCK_SIDE: usize = 8;
 pub const SUBBLOCKS_PER_AXIS: usize = CHUNK_SIDE / SUBBLOCK_SIDE; // 4
 pub const SUBBLOCK_VOXELS: usize = SUBBLOCK_SIDE * SUBBLOCK_SIDE * SUBBLOCK_SIDE; // 512
+pub const SURFACE_EMPTY_CELL: u32 = u32::MAX;
+pub const SURFACE_BLOCK_WORDS: usize = SUBBLOCK_VOXELS * 2; // 512 voxels * (RGBA8 u32 + OctNormal/Rough/Emissive u32)
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -48,11 +50,11 @@ pub struct VoxletLimits {
 impl Default for VoxletLimits {
     fn default() -> Self {
         Self {
-            max_uncompressed_bytes: 96 * 1024 * 1024, // 96 MB mobile budget
-            max_chunks: 2048,
-            max_bricks: 1024,
-            max_actors: 4096,
-            max_instances_per_frame: 32_768,
+            max_uncompressed_bytes: 256 * 1024 * 1024, // 256 MB budget for true-color sprites & sparse surface volumes
+            max_chunks: 4096,
+            max_bricks: 2048,
+            max_actors: 8192,
+            max_instances_per_frame: 65_536,
         }
     }
 }
@@ -68,6 +70,8 @@ pub enum MaterialKind {
     EmissiveLantern = 4,
     SmokeMist = 5,
     SilkGround = 6,
+    /// Lossless RGBA8 illustration/anime sprite card preserving exact original RGB colors in daylight.
+    TrueColorSprite = 7,
 }
 
 /// Single slot in the 256-entry shared pixel material palette (index 0 is always transparent air).
@@ -123,12 +127,89 @@ impl MaterialPalette {
     }
 }
 
-/// One discrete animation/expression frame of a 3D `VoxelBrick` (`W * D * H` palette indices).
+/// Encodes a unit 3D surface normal into 2-byte signed octahedral coordinates (`[0..255]`).
+pub fn encode_octahedral_normal(n: [f32; 3]) -> [u8; 2] {
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    let (mut x, mut y, z) = if len > 1e-6 {
+        (n[0] / len, n[1] / len, n[2] / len)
+    } else {
+        (0.0, 0.0, 1.0)
+    };
+    let l1 = x.abs() + y.abs() + z.abs();
+    x /= l1;
+    y /= l1;
+    if z < 0.0 {
+        let ox = (1.0 - y.abs()) * if x >= 0.0 { 1.0 } else { -1.0 };
+        let oy = (1.0 - x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 };
+        x = ox;
+        y = oy;
+    }
+    [
+        ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((y * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+    ]
+}
+
+/// Decodes 2-byte octahedral coordinates back into a unit 3D normal (mirrors WGSL `oct_decode`).
+pub fn decode_octahedral_normal(oct: [u8; 2]) -> [f32; 3] {
+    let x = (oct[0] as f32 / 255.0) * 2.0 - 1.0;
+    let y = (oct[1] as f32 / 255.0) * 2.0 - 1.0;
+    let z = 1.0 - x.abs() - y.abs();
+    let (mut nx, mut ny) = (x, y);
+    if z < 0.0 {
+        nx = (1.0 - y.abs()) * if x >= 0.0 { 1.0 } else { -1.0 };
+        ny = (1.0 - x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 };
+    }
+    let len = (nx * nx + ny * ny + z * z).sqrt().max(1e-6);
+    [nx / len, ny / len, z / len]
+}
+
+/// 2-level `8×8×8` sparse micro-voxel surface shell volume with true-color RGB8 and smooth normals.
+/// Empty `8³` macro cells store `SURFACE_EMPTY_CELL` (`u32::MAX`) and consume zero leaf block memory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SparseSurfaceVolume {
+    /// Number of `8×8×8` macro cells along `[X, Y, Z]` (voxel span is `<= grid_dims * 8`).
+    pub grid_dims: [u16; 3],
+    /// Flat `gz * (gy * gx) + gy * gx + gx` table mapping macro cell -> leaf block index or `SURFACE_EMPTY_CELL`.
+    pub macro_cells: Vec<u32>,
+    /// Occupied `8×8×8` leaf blocks; each block has `SURFACE_BLOCK_WORDS = 1024` `u32` words
+    /// (`512` interleaved `[rgba8_le_u32, oct_normal_rough_emissive_u32]` pairs).
+    pub blocks: Vec<Vec<u32>>,
+}
+
+impl SparseSurfaceVolume {
+    /// Fraction of macro `8×8×8` cells occupied by surface voxels (`0.0 ..= 1.0`).
+    pub fn occupancy_ratio(&self) -> f32 {
+        if self.macro_cells.is_empty() {
+            return 0.0;
+        }
+        self.blocks.len() as f32 / self.macro_cells.len() as f32
+    }
+
+    /// Total non-empty surface voxel count (`alpha > 0`).
+    pub fn active_voxel_count(&self) -> usize {
+        let mut count = 0usize;
+        for blk in &self.blocks {
+            for pair in blk.as_chunks::<2>().0 {
+                if (pair[0] >> 24) > 0 {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+}
+
+/// One discrete animation/expression frame of a 3D `VoxelBrick` (`W * D * H` palette indices OR sparse surface).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoxelBrickFrame {
     pub name: String,
     /// Flat `z * (depth * width) + y * width + x` array of `u8` palette indices (`0` = empty).
+    /// Empty when `sparse_surface` is `Some`.
     pub voxels: Vec<u8>,
+    /// Optional modeling-grade 2-level sparse true-color + smooth-normal surface shell.
+    #[serde(default)]
+    pub sparse_surface: Option<SparseSurfaceVolume>,
 }
 
 /// Dynamic 3D voxel asset raymarched on GPU via oriented bounding-box (OBB) 3D DDA.
@@ -252,17 +333,37 @@ pub enum CardFacing {
     HangingBanner,
 }
 
-/// 2.5D depth-tested pixel sprite/card asset (palette-indexed crisp pixel art).
+/// 2.5D depth-tested pixel sprite/card asset (palette-indexed OR lossless true-color RGBA8).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PixelCardAsset {
     pub id: String,
     pub width: u16,
     pub height: u16,
-    /// Normalized anchor `[0..1]^2` (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground shrub).
+    /// Normalized anchor `[0..1]^2` (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground sprite).
     pub pivot_uv: [f32; 2],
     pub facing: CardFacing,
-    /// Palette-indexed frames (`width * height` bytes per frame, row 0 = bottom or top -> top-to-bottom standard image order).
+    /// Palette-indexed frames (`width * height` bytes per frame, row 0 = top).
     pub frames: Vec<Vec<u8>>,
+    /// Optional lossless RGBA8 true-color frames (`width * height * 4` bytes per frame, row 0 = top).
+    /// When non-empty, takes precedence over `frames`.
+    #[serde(default)]
+    pub rgba_frames: Vec<Vec<u8>>,
+}
+
+impl PixelCardAsset {
+    #[inline]
+    pub fn is_true_color(&self) -> bool {
+        !self.rgba_frames.is_empty()
+    }
+
+    #[inline]
+    pub fn frame_count(&self) -> usize {
+        if !self.rgba_frames.is_empty() {
+            self.rgba_frames.len()
+        } else {
+            self.frames.len()
+        }
+    }
 }
 
 /// Static/environmental 2.5D pixel card instance placed in the world (e.g., swaying willow fronds, shop banners).
@@ -273,6 +374,8 @@ pub struct PlacedPixelCard {
     pub size_voxels: [f32; 2],
     pub yaw: f32,
     pub pitch: f32,
+    #[serde(default)]
+    pub roll: f32,
     pub wind_phase: f32,
     pub wind_amplitude: f32,
     pub outline_group: u16,

@@ -1,13 +1,19 @@
 pub mod csg;
 pub mod importers;
+pub mod mesh_baker;
 pub mod pack;
 pub mod recipe;
+pub mod sprite_dissector;
 pub mod validator;
 
 pub use csg::{BrickBuilder, RiverEmbankmentSpec, WorldVoxelCanvas};
 pub use importers::{
     encode_magicavoxel_vox, encode_pixel_card_png, import_png_as_pixel_card,
-    parse_magicavoxel_vox, ImportError,
+    import_png_as_rgba_card, parse_magicavoxel_vox, slice_rgba_spritesheet, ImportError,
+};
+pub use mesh_baker::{
+    bake_mesh_file_to_outputs, bake_mesh_to_sparse_brick, load_glb_bytes, load_mesh_file,
+    load_obj_mesh, BakeMeshReport, BakedTriangle, LoadedMesh,
 };
 pub use pack::{
     compile_asset_pack_from_dir, load_asset_pack, AssetPackManifest, BrickManifestEntry,
@@ -15,6 +21,11 @@ pub use pack::{
 };
 pub use recipe::{
     compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
+};
+pub use sprite_dissector::{
+    dissect_layers_to_pack, dissect_spritesheet_to_pack, parse_clip_specs,
+    remove_background_floodfill, tight_alpha_bbox, DissectClipSpec, DissectSpriteOptions,
+    DissectSpriteReport, LayerSpec,
 };
 pub use validator::{validate_asset_pack, validate_world_bundle, ValidationReport};
 
@@ -58,6 +69,7 @@ mod tests {
             pivot_uv: [0.5, 1.0],
             facing: CardFacing::HangingBanner,
             frames: vec![vec![0, 7, 7, 0, 7, 0]],
+            rgba_frames: Vec::new(),
         };
         let png_bytes = encode_pixel_card_png(&card, &pal).unwrap();
         let parsed_card = import_png_as_pixel_card(

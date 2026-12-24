@@ -75,6 +75,7 @@ pub fn parse_magicavoxel_vox(
             frames.push(VoxelBrickFrame {
                 name: format!("f{}", frames.len()),
                 voxels: vol,
+                sparse_surface: None,
             });
         } else if tag == b"RGBA" && content.len() >= 1020 {
             if let Some(pal) = out_palette.as_deref_mut() {
@@ -111,6 +112,7 @@ pub fn parse_magicavoxel_vox(
         frames.push(VoxelBrickFrame {
             name: "f0".into(),
             voxels: vec![0u8; len],
+            sparse_surface: None,
         });
     }
 
@@ -239,7 +241,68 @@ pub fn import_png_as_pixel_card(
         pivot_uv,
         facing,
         frames: vec![indexed],
+        rgba_frames: Vec::new(),
     })
+}
+
+/// Imports one or more PNG/JPEG/WebP image frames losslessly into a true-color RGBA8 `PixelCardAsset`.
+pub fn import_png_as_rgba_card(
+    frames_bytes: &[&[u8]],
+    card_id: impl Into<String>,
+    pivot_uv: [f32; 2],
+    facing: CardFacing,
+) -> Result<PixelCardAsset, ImportError> {
+    if frames_bytes.is_empty() {
+        return Err(ImportError::Image("no image frames provided".into()));
+    }
+    let first = image::load_from_memory(frames_bytes[0])
+        .map_err(|e| ImportError::Image(e.to_string()))?
+        .to_rgba8();
+    let (w, h) = first.dimensions();
+    let mut rgba_frames = Vec::with_capacity(frames_bytes.len());
+    rgba_frames.push(first.into_raw());
+
+    for raw in &frames_bytes[1..] {
+        let img = image::load_from_memory(raw)
+            .map_err(|e| ImportError::Image(e.to_string()))?
+            .to_rgba8();
+        let resized = if img.dimensions() != (w, h) {
+            image::imageops::resize(&img, w, h, image::imageops::FilterType::Nearest)
+        } else {
+            img
+        };
+        rgba_frames.push(resized.into_raw());
+    }
+
+    Ok(PixelCardAsset {
+        id: card_id.into(),
+        width: w as u16,
+        height: h as u16,
+        pivot_uv,
+        facing,
+        frames: Vec::new(),
+        rgba_frames,
+    })
+}
+
+/// Slices a uniform `cols x rows` spritesheet into lossless RGBA8 raw frame buffers.
+pub fn slice_rgba_spritesheet(
+    sheet: &RgbaImage,
+    cols: u32,
+    rows: u32,
+) -> Vec<RgbaImage> {
+    let c = cols.max(1);
+    let r = rows.max(1);
+    let cw = (sheet.width() / c).max(1);
+    let ch = (sheet.height() / r).max(1);
+    let mut out = Vec::with_capacity((c * r) as usize);
+    for ry in 0..r {
+        for cx in 0..c {
+            let view = image::imageops::crop_imm(sheet, cx * cw, ry * ch, cw, ch);
+            out.push(view.to_image());
+        }
+    }
+    out
 }
 
 /// Encodes frame 0 of a 2.5D `PixelCardAsset` as an RGBA8 `.png` sprite using `palette`.

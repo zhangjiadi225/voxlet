@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "id": "deepseek_whale",
+    "name": "deepseek_whale True-Color Sprite Pack",
+    "version": "1.0.0",
+    "author": "voxlet dissect-sprite",
+    "license": "MIT",
+    "description": "Dissected lossless RGBA8 121x160 spritesheet (16 frames, 4 clips).",
+    "tags": [
+      "2d-sprite",
+      "true-color",
+      "dissected"
+    ]
+  },
+  "palette": {
+    "name": "deepseek_whale-stage",
+    "slots": [
+      {
+        "index": 1,
+        "name": "stage_dark",
+        "albedo_rgba": [
+          38,
+          46,
+          68,
+          255
+        ],
+        "night_rgba": [
+          22,
+          28,
+          44,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 205,
+        "wind_weight": 0,
+        "kind": "SilkGround"
+      },
+      {
+        "index": 2,
+        "name": "stage_accent",
+        "albedo_rgba": [
+          77,
+          107,
+          254,
+          255
+        ],
+        "night_rgba": [
+          92,
+          134,
+          255,
+          255
+        ],
+        "emissive": 90,
+        "roughness": 160,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 3,
+        "name": "stage_tile",
+        "albedo_rgba": [
+          52,
+          64,
+          92,
+          255
+        ],
+        "night_rgba": [
+          30,
+          38,
+          58,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 195,
+        "wind_weight": 0,
+        "kind": "SilkGround"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "deepseek_whale_card",
+      "file": "cards/deepseek_whale_f00.png",
+      "frames": [
+        "cards/deepseek_whale_f00.png",
+        "cards/deepseek_whale_f01.png",
+        "cards/deepseek_whale_f02.png",
+        "cards/deepseek_whale_f03.png",
+        "cards/deepseek_whale_f04.png",
+        "cards/deepseek_whale_f05.png",
+        "cards/deepseek_whale_f06.png",
+        "cards/deepseek_whale_f07.png",
+        "cards/deepseek_whale_f08.png",
+        "cards/deepseek_whale_f09.png",
+        "cards/deepseek_whale_f10.png",
+        "cards/deepseek_whale_f11.png",
+        "cards/deepseek_whale_f12.png",
+        "cards/deepseek_whale_f13.png",
+        "cards/deepseek_whale_f14.png",
+        "cards/deepseek_whale_f15.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    }
+  ],
+  "rigs": [
+    "rigs/deepseek_whale_rig.rig.json"
+  ]
+}
