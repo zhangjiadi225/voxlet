@@ -1,0 +1,109 @@
+package expo.modules.voxlet
+
+import android.content.Context
+import android.net.Uri
+import android.view.MotionEvent
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import com.facebook.react.uimanager.events.NativeGestureUtil
+import com.voxlet.VoxletView
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.viewevent.EventDispatcher
+import expo.modules.kotlin.views.ExpoView
+import java.io.File
+
+class VoxletReactNativeModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("VoxletReactNative")
+
+    View(VoxletExpoView::class) {
+      Events("onEvent", "onFailure")
+
+      Prop("bundleUri") { view: VoxletExpoView, uri: String ->
+        view.loadBundleUri(uri)
+      }
+      Prop("packet") { view: VoxletExpoView, packet: String ->
+        view.receivePacket(packet)
+      }
+      Prop("paused") { view: VoxletExpoView, paused: Boolean ->
+        view.setPaused(paused)
+      }
+      Prop("interactive") { view: VoxletExpoView, interactive: Boolean ->
+        view.setInteractive(interactive)
+      }
+      OnViewDestroys { view: VoxletExpoView ->
+        view.destroy()
+      }
+    }
+  }
+}
+
+class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onEvent by EventDispatcher()
+  private val onFailure by EventDispatcher()
+  private var voxletView: VoxletView? = VoxletView(context, maxMemoryMb = 96, pixelUpscale = 2)
+  private var loadedUri: String = ""
+  private var handlingNativeDrag = false
+
+  init {
+    voxletView?.let { child ->
+      child.onError = { message ->
+        post { onFailure(mapOf("message" to message)) }
+      }
+      // Mirror NshTranscriptView touch handoff so React Native cancels outer Pressable/ScrollView tracking
+      child.onGestureCaptured = { ev ->
+        if (!handlingNativeDrag) {
+          handlingNativeDrag = true
+          NativeGestureUtil.notifyNativeGestureStarted(this, ev)
+        }
+      }
+      addView(child, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    val handled = super.dispatchTouchEvent(ev)
+    if (handlingNativeDrag &&
+      (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)
+    ) {
+      handlingNativeDrag = false
+      NativeGestureUtil.notifyNativeGestureEnded(this, ev)
+    }
+    return handled
+  }
+
+  fun loadBundleUri(uri: String) {
+    if (uri.isEmpty() || uri == loadedUri) return
+    loadedUri = uri
+    try {
+      val bytes = when {
+        uri.startsWith("file://") -> File(Uri.parse(uri).path ?: "").readBytes()
+        uri.startsWith("/") -> File(uri).readBytes()
+        else -> context.assets.open(if (uri.endsWith(".vxc")) uri else "$uri.vxc").use { it.readBytes() }
+      }
+      voxletView?.loadVxcBytes(bytes)
+    } catch (e: Throwable) {
+      post { onFailure(mapOf("message" to (e.message ?: "Failed to load .vxc bundle"))) }
+    }
+  }
+
+  fun receivePacket(packet: String) {
+    if (packet.isNotEmpty()) {
+      voxletView?.sendPacket(packet)
+    }
+  }
+
+  fun setPaused(paused: Boolean) {
+    voxletView?.isPaused = paused
+  }
+
+  fun setInteractive(interactive: Boolean) {
+    voxletView?.interactiveGestures = interactive
+  }
+
+  fun destroy() {
+    voxletView?.destroy()
+    voxletView = null
+  }
+}

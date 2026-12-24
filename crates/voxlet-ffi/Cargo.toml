@@ -1,0 +1,28 @@
+[package]
+name = "voxlet-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NSH-inspired cross-platform host FFI for Voxlet (C-ABI for iOS CAMetalLayer, JNI for Android ANativeWindow/TextureView, and wasm-bindgen for WebGPU/WebGL2)"
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+glam.workspace = true
+log.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+voxlet-format.workspace = true
+voxlet-gpu.workspace = true
+voxlet-sim.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-sys = "0.6"

@@ -1,20 +1,13 @@
 {
-  "name": "voxlet-monorepo",
-  "version": "0.1.0",
+  "name": "voxlet-workspace",
   "private": true,
-  "description": "Data-driven 2.5D sprite-stacking voxel engine, Web Canvas renderer, Blender-style workbench, and companion craft skill",
-  "packageManager": "pnpm@12.2.1",
-  "engines": {
-    "node": ">=20"
-  },
+  "version": "0.2.0",
+  "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @voxlet/playground dev",
-    "build": "pnpm --filter @voxlet/core build && pnpm --filter @voxlet/web build && pnpm --filter @voxlet/playground build",
-    "typecheck": "pnpm --filter @voxlet/core typecheck && pnpm --filter @voxlet/web typecheck && pnpm --filter @voxlet/playground typecheck",
-    "test": "pnpm --filter @voxlet/core test",
-    "validate:skill": "node skills/voxlet-craft/scripts/validate-voxlet.mjs --builtin"
-  },
-  "devDependencies": {
-    "typescript": "^5.8.2"
+    "build:wasm": "cargo xtask package-web",
+    "build:ios": "cargo xtask package-ios",
+    "build:ts": "pnpm -r --filter '@voxlet/*' --filter '@voxlet/studio' build",
+    "test:rust": "cargo test --workspace",
+    "dev": "pnpm --filter @voxlet/studio dev"
   }
 }

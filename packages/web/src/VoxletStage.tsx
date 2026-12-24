@@ -1,0 +1,229 @@
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import type {
+  VoxletEngineEvent,
+  VoxletHostPacket,
+  WasmVoxletEngineInstance,
+  WasmVoxletModule,
+} from './protocol.js';
+
+export interface VoxletStageHandle {
+  sendPacket: (packet: VoxletHostPacket) => void;
+  loadVxcBytes: (bytes: Uint8Array) => void;
+}
+
+export interface VoxletStageProps {
+  wasmModuleLoader: () => Promise<WasmVoxletModule>;
+  wasmBinaryUrl?: string;
+  bundleUrl?: string;
+  bundleBytes?: Uint8Array | null;
+  pixelUpscale?: number;
+  paused?: boolean;
+  interactive?: boolean;
+  onEvents?: (events: VoxletEngineEvent[]) => void;
+  onFpsSample?: (fps: number) => void;
+  onError?: (message: string) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>(
+  function VoxletStage(props, ref) {
+    const {
+      wasmModuleLoader,
+      wasmBinaryUrl,
+      bundleUrl,
+      bundleBytes,
+      pixelUpscale = 2,
+      paused = false,
+      interactive = true,
+      onEvents,
+      onFpsSample,
+      onError,
+      className,
+      style,
+    } = props;
+
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const engineRef = useRef<WasmVoxletEngineInstance | null>(null);
+    const pausedRef = useRef(paused);
+    pausedRef.current = paused;
+
+    const sendPacket = (packet: VoxletHostPacket) => {
+      try {
+        engineRef.current?.sendPacket(JSON.stringify(packet));
+      } catch (err) {
+        onError?.((err as Error).message);
+      }
+    };
+
+    useImperativeHandle(ref, () => ({
+      sendPacket,
+      loadVxcBytes: (bytes: Uint8Array) => {
+        try {
+          engineRef.current?.loadVxc(bytes);
+        } catch (err) {
+          onError?.((err as Error).message);
+        }
+      },
+    }));
+
+    useEffect(() => {
+      sendPacket({ cmd: 'setPaused', paused });
+    }, [paused]);
+
+    useEffect(() => {
+      let cancelled = false;
+      let rafId = 0;
+
+      (async () => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        try {
+          const mod = await wasmModuleLoader();
+          if (mod.default) {
+            await mod.default(wasmBinaryUrl);
+          }
+          if (cancelled) return;
+
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.max(64, Math.floor(canvas.clientWidth * dpr));
+          canvas.height = Math.max(64, Math.floor(canvas.clientHeight * dpr));
+
+          const engine = await mod.WasmVoxletEngine.createOnCanvas(canvas, pixelUpscale);
+          if (cancelled) {
+            engine.free?.();
+            return;
+          }
+          engineRef.current = engine;
+
+          if (bundleBytes) {
+            engine.loadVxc(bundleBytes);
+          } else if (bundleUrl) {
+            const resp = await fetch(bundleUrl);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${bundleUrl}`);
+            const buf = new Uint8Array(await resp.arrayBuffer());
+            if (!cancelled) engine.loadVxc(buf);
+          }
+
+          let lastMs = performance.now();
+          let fpsAccum = 0;
+          let fpsFrames = 0;
+
+          const tick = (nowMs: number) => {
+            if (cancelled) return;
+            const dtMs = Math.min(50, Math.max(1, nowMs - lastMs));
+            lastMs = nowMs;
+            fpsFrames += 1;
+            fpsAccum += dtMs;
+            if (fpsAccum >= 500) {
+              onFpsSample?.(Math.round((fpsFrames * 1000) / fpsAccum));
+              fpsFrames = 0;
+              fpsAccum = 0;
+            }
+
+            try {
+              const evJson = engine.stepAndRender(dtMs);
+              if (evJson && onEvents) {
+                const parsed = JSON.parse(evJson) as VoxletEngineEvent[];
+                if (parsed.length > 0) onEvents(parsed);
+              }
+            } catch (err) {
+              onError?.((err as Error).message);
+              return;
+            }
+            rafId = requestAnimationFrame(tick);
+          };
+          rafId = requestAnimationFrame(tick);
+        } catch (err) {
+          if (!cancelled) onError?.((err as Error).message);
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        engineRef.current?.free?.();
+        engineRef.current = null;
+      };
+    }, [pixelUpscale]);
+
+    useEffect(() => {
+      if (bundleBytes && engineRef.current) {
+        try {
+          engineRef.current.loadVxc(bundleBytes);
+        } catch (err) {
+          onError?.((err as Error).message);
+        }
+      }
+    }, [bundleBytes]);
+
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas || typeof ResizeObserver === 'undefined') return;
+      const obs = new ResizeObserver(() => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(64, Math.floor(canvas.clientWidth * dpr));
+        const h = Math.max(64, Math.floor(canvas.clientHeight * dpr));
+        canvas.width = w;
+        canvas.height = h;
+        engineRef.current?.resize(w, h);
+      });
+      obs.observe(canvas);
+      return () => obs.disconnect();
+    }, []);
+
+    const draggingRef = useRef<{ active: boolean; x: number; y: number; orbit: boolean }>({
+      active: false,
+      x: 0,
+      y: 0,
+      orbit: false,
+    });
+
+    return (
+      <canvas
+        ref={canvasRef}
+        className={className}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          imageRendering: 'pixelated',
+          cursor: interactive ? 'grab' : 'default',
+          touchAction: 'none',
+          ...style,
+        }}
+        onPointerDown={(e) => {
+          if (!interactive) return;
+          draggingRef.current = {
+            active: true,
+            x: e.clientX,
+            y: e.clientY,
+            orbit: e.shiftKey || e.button === 2,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!interactive || !draggingRef.current.active) return;
+          const dx = e.clientX - draggingRef.current.x;
+          const dy = e.clientY - draggingRef.current.y;
+          draggingRef.current.x = e.clientX;
+          draggingRef.current.y = e.clientY;
+          if (draggingRef.current.orbit) {
+            sendPacket({ cmd: 'orbitCamera', dyaw: dx * 0.006, dpitch: dy * 0.005 });
+          } else {
+            sendPacket({ cmd: 'panCamera', dx: -dx * 0.18, dy: dy * 0.18 });
+          }
+        }}
+        onPointerUp={() => {
+          draggingRef.current.active = false;
+        }}
+        onWheel={(e) => {
+          if (!interactive) return;
+          e.preventDefault();
+          const factor = e.deltaY > 0 ? 1.08 : 0.92;
+          sendPacket({ cmd: 'zoomCamera', factor });
+        }}
+      />
+    );
+  }
+);

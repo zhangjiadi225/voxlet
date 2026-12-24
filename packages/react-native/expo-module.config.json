@@ -1,0 +1,9 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["VoxletReactNativeModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.voxlet.VoxletReactNativeModule"]
+  }
+}

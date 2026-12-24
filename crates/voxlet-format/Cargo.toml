@@ -1,0 +1,12 @@
+[package]
+name = "voxlet-format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Compact .vxc binary format and universal pixel/voxel world data structures for Voxlet"
+
+[dependencies]
+bincode.workspace = true
+lz4_flex.workspace = true
+serde.workspace = true
+thiserror.workspace = true

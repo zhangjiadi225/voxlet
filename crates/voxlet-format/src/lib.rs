@@ -1,0 +1,794 @@
+//! Universal Pixel World & Asset Container (`.vxc`) for Voxlet.
+//!
+//! Unifies four GPU-native pixel primitives in one compact LZ4-compressed binary bundle:
+//! 1. `VoxelBrick` — Dynamic 3D voxel volumes raymarched via instanced OBB 3D-DDA on the GPU.
+//! 2. `SparseWorldChunk` — `32×32×32` world architecture & terrain chunks (`8×8×8` bitmask sub-blocks).
+//! 3. `PixelCardAsset` — 2.5D depth-tested pixel sprites/billboards (willow leaves, tavern banners, mist).
+//! 4. `EnvironmentSpec` — Bian River flow/water field, multi-layer bridge/street elevation decks, day/night LUTs.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
+pub const VXC_SCHEMA_VERSION: u16 = 1;
+pub const CHUNK_SIDE: usize = 32;
+pub const SUBBLOCK_SIDE: usize = 8;
+pub const SUBBLOCKS_PER_AXIS: usize = CHUNK_SIDE / SUBBLOCK_SIDE; // 4
+pub const SUBBLOCK_VOXELS: usize = SUBBLOCK_SIDE * SUBBLOCK_SIDE * SUBBLOCK_SIDE; // 512
+
+#[derive(Debug, Error)]
+pub enum FormatError {
+    #[error("invalid .vxc magic header")]
+    InvalidMagic,
+    #[error("unsupported .vxc schema version {0} (expected {VXC_SCHEMA_VERSION})")]
+    UnsupportedVersion(u16),
+    #[error("checksum mismatch in .vxc payload (expected {expected:#018x}, actual {actual:#018x})")]
+    ChecksumMismatch { expected: u64, actual: u64 },
+    #[error("bundle exceeds limit: {0}")]
+    LimitExceeded(String),
+    #[error("LZ4 decompression failed: {0}")]
+    Decompress(String),
+    #[error("binary codec error: {0}")]
+    Codec(String),
+}
+
+/// Resource and sandbox guardrails modeled after `NshLimits` for safe mobile/RN embedding.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct VoxletLimits {
+    pub max_uncompressed_bytes: usize,
+    pub max_chunks: usize,
+    pub max_bricks: usize,
+    pub max_actors: usize,
+    pub max_instances_per_frame: usize,
+}
+
+impl Default for VoxletLimits {
+    fn default() -> Self {
+        Self {
+            max_uncompressed_bytes: 96 * 1024 * 1024, // 96 MB mobile budget
+            max_chunks: 2048,
+            max_bricks: 1024,
+            max_actors: 4096,
+            max_instances_per_frame: 32_768,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum MaterialKind {
+    Solid = 0,
+    Water = 1,
+    FoliageWind = 2,
+    ClothBanner = 3,
+    EmissiveLantern = 4,
+    SmokeMist = 5,
+    SilkGround = 6,
+}
+
+/// Single slot in the 256-entry shared pixel material palette (index 0 is always transparent air).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct MaterialSlot {
+    pub albedo_rgba: [u8; 4],
+    pub night_rgba: [u8; 4],
+    pub emissive: u8,
+    pub roughness: u8,
+    pub wind_weight: u8,
+    pub kind: MaterialKind,
+}
+
+impl Default for MaterialSlot {
+    fn default() -> Self {
+        Self {
+            albedo_rgba: [0, 0, 0, 0],
+            night_rgba: [0, 0, 0, 0],
+            emissive: 0,
+            roughness: 200,
+            wind_weight: 0,
+            kind: MaterialKind::Solid,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MaterialPalette {
+    pub name: String,
+    pub slots: Vec<MaterialSlot>, // Up to 256 entries; slot 0 is transparent
+}
+
+impl Default for MaterialPalette {
+    fn default() -> Self {
+        Self {
+            name: "song-silk-default".to_string(),
+            slots: vec![MaterialSlot::default(); 256],
+        }
+    }
+}
+
+impl MaterialPalette {
+    pub fn set_slot(&mut self, index: u8, slot: MaterialSlot) {
+        if self.slots.len() < 256 {
+            self.slots.resize(256, MaterialSlot::default());
+        }
+        self.slots[index as usize] = slot;
+    }
+}
+
+/// One discrete animation/expression frame of a 3D `VoxelBrick` (`W * D * H` palette indices).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoxelBrickFrame {
+    pub name: String,
+    /// Flat `z * (depth * width) + y * width + x` array of `u8` palette indices (`0` = empty).
+    pub voxels: Vec<u8>,
+}
+
+/// Dynamic 3D voxel asset raymarched on GPU via oriented bounding-box (OBB) 3D DDA.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoxelBrickAsset {
+    pub id: String,
+    pub dims: [u16; 3], // [width (X), depth (Y), height (Z)]
+    /// Normalized anatomical joint pivot in `[0..1]^3` (`[0.5, 0.5, 0.0]` = bottom-center).
+    pub pivot: [f32; 3],
+    pub frames: Vec<VoxelBrickFrame>,
+}
+
+impl VoxelBrickAsset {
+    pub fn voxel_len(&self) -> usize {
+        (self.dims[0] as usize) * (self.dims[1] as usize) * (self.dims[2] as usize)
+    }
+}
+
+/// `32×32×32` sparse world architecture/terrain chunk partitioned into `4×4×4 = 64` sub-blocks of `8³`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SparseWorldChunk {
+    pub coord: [i32; 3],
+    /// Bit `b` (`0..64`, `bz * 16 + by * 4 + bx`) is `1` iff that `8×8×8` sub-block contains non-zero voxels.
+    pub occupancy_mask: u64,
+    /// Concatenated `512`-byte blocks ONLY for set bits in `occupancy_mask` (popcount * 512 bytes).
+    pub packed_subblocks: Vec<u8>,
+}
+
+impl SparseWorldChunk {
+    pub fn new_empty(coord: [i32; 3]) -> Self {
+        Self {
+            coord,
+            occupancy_mask: 0,
+            packed_subblocks: Vec::new(),
+        }
+    }
+
+    pub fn from_dense(coord: [i32; 3], dense: &[u8]) -> Self {
+        assert_eq!(dense.len(), CHUNK_SIDE * CHUNK_SIDE * CHUNK_SIDE);
+        let mut mask: u64 = 0;
+        let mut packed = Vec::new();
+        let mut block_buf = [0u8; SUBBLOCK_VOXELS];
+
+        for bz in 0..SUBBLOCKS_PER_AXIS {
+            for by in 0..SUBBLOCKS_PER_AXIS {
+                for bx in 0..SUBBLOCKS_PER_AXIS {
+                    let bit_idx = bz * 16 + by * 4 + bx;
+                    let mut has_solid = false;
+                    for lz in 0..SUBBLOCK_SIDE {
+                        let gz = bz * SUBBLOCK_SIDE + lz;
+                        for ly in 0..SUBBLOCK_SIDE {
+                            let gy = by * SUBBLOCK_SIDE + ly;
+                            for lx in 0..SUBBLOCK_SIDE {
+                                let gx = bx * SUBBLOCK_SIDE + lx;
+                                let v = dense[(gz * CHUNK_SIDE + gy) * CHUNK_SIDE + gx];
+                                block_buf[(lz * SUBBLOCK_SIDE + ly) * SUBBLOCK_SIDE + lx] = v;
+                                if v != 0 {
+                                    has_solid = true;
+                                }
+                            }
+                        }
+                    }
+                    if has_solid {
+                        mask |= 1u64 << bit_idx;
+                        packed.extend_from_slice(&block_buf);
+                    }
+                }
+            }
+        }
+
+        Self {
+            coord,
+            occupancy_mask: mask,
+            packed_subblocks: packed,
+        }
+    }
+
+    pub fn unpack_dense(&self) -> Vec<u8> {
+        let mut dense = vec![0u8; CHUNK_SIDE * CHUNK_SIDE * CHUNK_SIDE];
+        if self.occupancy_mask == 0 {
+            return dense;
+        }
+        let mut cursor = 0usize;
+        for bit_idx in 0..64 {
+            if (self.occupancy_mask & (1u64 << bit_idx)) == 0 {
+                continue;
+            }
+            if cursor + SUBBLOCK_VOXELS > self.packed_subblocks.len() {
+                break;
+            }
+            let sub = &self.packed_subblocks[cursor..cursor + SUBBLOCK_VOXELS];
+            cursor += SUBBLOCK_VOXELS;
+            let bz = bit_idx / 16;
+            let rem = bit_idx % 16;
+            let by = rem / 4;
+            let bx = rem % 4;
+            for lz in 0..SUBBLOCK_SIDE {
+                let gz = bz * SUBBLOCK_SIDE + lz;
+                for ly in 0..SUBBLOCK_SIDE {
+                    let gy = by * SUBBLOCK_SIDE + ly;
+                    for lx in 0..SUBBLOCK_SIDE {
+                        let gx = bx * SUBBLOCK_SIDE + lx;
+                        dense[(gz * CHUNK_SIDE + gy) * CHUNK_SIDE + gx] =
+                            sub[(lz * SUBBLOCK_SIDE + ly) * SUBBLOCK_SIDE + lx];
+                    }
+                }
+            }
+        }
+        dense
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardFacing {
+    /// Rotates around +Z to face camera azimuth while staying upright (foliage clusters, smoke, distant figures).
+    CameraBillboardYaw,
+    /// Fixed plane in world space (lattice screens, calligraphic shop signs, painted murals).
+    FixedPlane,
+    /// Top-hinged cloth banner swaying in GPU wind field (`新酒` tavern flags, willow curtains, lanterns).
+    HangingBanner,
+}
+
+/// 2.5D depth-tested pixel sprite/card asset (palette-indexed crisp pixel art).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PixelCardAsset {
+    pub id: String,
+    pub width: u16,
+    pub height: u16,
+    /// Normalized anchor `[0..1]^2` (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground shrub).
+    pub pivot_uv: [f32; 2],
+    pub facing: CardFacing,
+    /// Palette-indexed frames (`width * height` bytes per frame, row 0 = bottom or top -> top-to-bottom standard image order).
+    pub frames: Vec<Vec<u8>>,
+}
+
+/// Static/environmental 2.5D pixel card instance placed in the world (e.g., swaying willow fronds, shop banners).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlacedPixelCard {
+    pub card_id: String,
+    pub position: [f32; 3],
+    pub size_voxels: [f32; 2],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub wind_phase: f32,
+    pub wind_amplitude: f32,
+    pub outline_group: u16,
+}
+
+/// Elevated walkable deck (e.g. Rainbow Bridge curved arch deck or 2nd-floor tavern balcony)
+/// enabling multi-level actors directly above river boats!
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ElevatedDeckSpan {
+    pub id: String,
+    pub x_min: f32,
+    pub x_max: f32,
+    pub y_min: f32,
+    pub y_max: f32,
+    pub edge_z: f32,
+    pub crown_rise_z: f32,
+    /// `0` = flat balcony, `1` = arch along X, `2` = arch along Y (North-South bridge across East-West river).
+    pub arch_axis: u8,
+}
+
+impl ElevatedDeckSpan {
+    pub fn sample_z(&self, x: f32, y: f32) -> Option<f32> {
+        if x < self.x_min || x > self.x_max || y < self.y_min || y > self.y_max {
+            return None;
+        }
+        match self.arch_axis {
+            1 => {
+                let span = (self.x_max - self.x_min).max(1e-3);
+                let u = ((x - self.x_min) / span).clamp(0.0, 1.0);
+                let arch = (u * std::f32::consts::PI).sin().powf(0.85);
+                Some(self.edge_z + self.crown_rise_z * arch)
+            }
+            2 => {
+                let span = (self.y_max - self.y_min).max(1e-3);
+                let u = ((y - self.y_min) / span).clamp(0.0, 1.0);
+                let arch = (u * std::f32::consts::PI).sin().powf(0.85);
+                Some(self.edge_z + self.crown_rise_z * arch)
+            }
+            _ => Some(self.edge_z + self.crown_rise_z),
+        }
+    }
+}
+
+/// Point light emitter (lanterns, tavern windows, braziers) for quantized cel-stepped night illumination.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PointLightSpec {
+    pub position: [f32; 3],
+    pub color_rgb: [f32; 3],
+    pub radius: f32,
+    pub intensity: f32,
+    pub flicker_phase: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WaterRegionSpec {
+    pub x_min: f32,
+    pub x_max: f32,
+    pub y_min: f32,
+    pub y_max: f32,
+    pub surface_z: f32,
+    pub flow_velocity: [f32; 2],
+    pub deep_color_rgba: [u8; 4],
+    pub shallow_color_rgba: [u8; 4],
+    pub foam_color_rgba: [u8; 4],
+    pub reflection_strength: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnvironmentSpec {
+    pub world_min: [f32; 3],
+    pub world_max: [f32; 3],
+    pub base_ground_z: f32,
+    /// Optional 2D terrain heightfield (`grid_w * grid_d` height values covering `world_min.xy .. world_max.xy`).
+    pub height_grid_dims: [u32; 2],
+    pub height_grid_z: Vec<f32>,
+    pub elevated_decks: Vec<ElevatedDeckSpan>,
+    pub water: Option<WaterRegionSpec>,
+    pub lights: Vec<PointLightSpec>,
+    /// `0.0` = Song Dynasty silk-scroll daylight (`绢本设色`), `1.0` = Bianjing Lantern Night (`元宵灯火`).
+    pub night_blend: f32,
+    pub wind_direction: [f32; 2],
+    pub wind_strength: f32,
+    pub silk_bg_day_rgba: [u8; 4],
+    pub silk_bg_night_rgba: [u8; 4],
+}
+
+impl Default for EnvironmentSpec {
+    fn default() -> Self {
+        Self {
+            world_min: [-200.0, -120.0, 0.0],
+            world_max: [200.0, 120.0, 128.0],
+            base_ground_z: 8.0,
+            height_grid_dims: [0, 0],
+            height_grid_z: Vec::new(),
+            elevated_decks: Vec::new(),
+            water: None,
+            lights: Vec::new(),
+            night_blend: 0.0,
+            wind_direction: [0.85, 0.35],
+            wind_strength: 1.0,
+            silk_bg_day_rgba: [232, 216, 184, 255],   // Warm Song Dynasty aged silk (`绢本底色`)
+            silk_bg_night_rgba: [18, 24, 42, 255],    // Deep Bianjing night indigo
+        }
+    }
+}
+
+/// Analytic 2-bone IK chain specification attached to a rig bone (arms, legs, boat poles).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TwoBoneIkSpec {
+    pub upper_len: f32,
+    pub lower_len: f32,
+    pub rest_target: [f32; 3],
+    pub pole_hint: [f32; 3],
+    pub upper_brick_id: String,
+    pub lower_brick_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum BoneVisual {
+    Empty,
+    Brick {
+        brick_id: String,
+        default_frame: u16,
+    },
+    PixelCard {
+        card_id: String,
+        size_voxels: [f32; 2],
+    },
+    IkLimb(TwoBoneIkSpec),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RigBoneSpec {
+    pub id: String,
+    pub parent_index: Option<u16>,
+    pub rest_offset: [f32; 3],
+    pub rest_rotation_quat: [f32; 4], // [x, y, z, w]
+    pub rest_scale: [f32; 3],
+    pub visual: BoneVisual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EasingKind {
+    Linear,
+    EaseInOutSine,
+    EaseOutCubic,
+    EaseInOutCubic,
+    StepHold,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LoopMode {
+    Loop,
+    Once,
+    Hold,
+    PingPong,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoneKeyframe {
+    pub t: f32, // normalized [0.0 .. 1.0]
+    pub translation: [f32; 3],
+    pub rotation_quat: [f32; 4],
+    pub scale: [f32; 3],
+    pub twist_yaw: f32,
+    pub bend: f32,
+    pub ik_target_delta: [f32; 3],
+    pub frame_index: u16,
+    pub easing: EasingKind,
+}
+
+impl Default for BoneKeyframe {
+    fn default() -> Self {
+        Self {
+            t: 0.0,
+            translation: [0.0, 0.0, 0.0],
+            rotation_quat: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0, 1.0, 1.0],
+            twist_yaw: 0.0,
+            bend: 0.0,
+            ik_target_delta: [0.0, 0.0, 0.0],
+            frame_index: 0,
+            easing: EasingKind::EaseInOutSine,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoneTrack {
+    pub bone_id: String,
+    pub keyframes: Vec<BoneKeyframe>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionClip3D {
+    pub id: String,
+    pub duration_ms: u32,
+    pub mode: LoopMode,
+    /// `0` = continuous 60/120Hz interpolation; `> 0` (e.g. `12`) = crisp pixel-art stepped frame cadence.
+    pub art_tick_hz: u8,
+    pub tracks: Vec<BoneTrack>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RigTemplate {
+    pub id: String,
+    pub bones: Vec<RigBoneSpec>,
+    pub clips: Vec<MotionClip3D>,
+    /// Reference stride speed (voxels/sec) for `walk` clips to eliminate foot-sliding automatically.
+    pub walk_reference_speed: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurfaceMode {
+    /// Snaps to base terrain heightmap (`Ground`).
+    Ground,
+    /// Snaps to named `ElevatedDeckSpan` if inside bounds, falling back to `Ground` on approach ramps.
+    ElevatedOrGround,
+    /// Floats on `WaterRegionSpec.surface_z` with gentle current roll/pitch buoyancy.
+    WaterBuoyant,
+    /// Uses raw world Z without surface clamping (flying birds, hanging lanterns).
+    Free3D,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NavSpline {
+    pub id: String,
+    pub waypoints: Vec<[f32; 3]>,
+    pub closed_loop: bool,
+    pub surface_mode: SurfaceMode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SplineStop {
+    /// Normalized progress `[0.0 .. 1.0]` along the spline where the citizen pauses.
+    pub progress_u: f32,
+    pub hold_ms: u32,
+    pub clip_id: String,
+    pub face_yaw: Option<f32>,
+}
+
+/// Autonomous continuous animation behavior for living crowds, boats, trackers, and merchants.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ActorBehavior {
+    Stationary {
+        clip_id: String,
+        phase_offset_ms: u32,
+    },
+    SplinePatrol {
+        spline_id: String,
+        speed_vps: f32,
+        initial_progress_u: f32,
+        lateral_offset: f32,
+        walk_clip_id: String,
+        stops: Vec<SplineStop>,
+    },
+    /// Towpath trackers (`纤夫`) or escort guards moving in formation with a lead boat/carriage!
+    FormationFollow {
+        leader_actor_id: String,
+        spline_id: String,
+        progress_delta_u: f32,
+        lateral_offset: f32,
+        active_clip_id: String,
+    },
+}
+
+/// Per-actor bone visual override enabling 1 shared rig template + 50 costume/hat/prop bricks -> 800 unique citizens!
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoneVisualOverride {
+    pub bone_id: String,
+    pub brick_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SceneActorSpec {
+    pub id: String,
+    pub role_tag: String,
+    pub rig_id: String,
+    pub initial_position: [f32; 3],
+    pub initial_yaw: f32,
+    pub scale: f32,
+    pub surface_mode: SurfaceMode,
+    pub outline_group: u16,
+    /// Optional palette index remap `(from_slot, to_slot)` for instant costume color variation!
+    pub palette_remap: Vec<(u8, u8)>,
+    pub visual_overrides: Vec<BoneVisualOverride>,
+    pub behavior: ActorBehavior,
+}
+
+/// Multi-actor choreographed story event (e.g. Rainbow Bridge boat mast lowering + bridge crowd gathering!).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DirectorTrigger {
+    /// Fires continuously with smooth envelope `[0..1]` while `actor_id`'s world X is inside `[x_enter .. x_exit]`.
+    ActorXWindow {
+        actor_id: String,
+        x_enter: f32,
+        x_peak_start: f32,
+        x_peak_end: f32,
+        x_exit: f32,
+    },
+    /// Fires on global timeline window `[start_ms .. end_ms]` (modular over `cycle_ms`).
+    TimeWindow {
+        cycle_ms: u32,
+        start_ms: u32,
+        peak_start_ms: u32,
+        peak_end_ms: u32,
+        end_ms: u32,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DirectorAction {
+    /// Smoothly rotates a specific bone (e.g. boat `"mast"` pitching `80°` horizontal to clear Rainbow Bridge!).
+    BoneRotationOverride {
+        actor_id: String,
+        bone_id: String,
+        target_euler_zyx: [f32; 3], // [yaw, pitch, roll] in radians
+    },
+    /// Switches matching actors (by exact ID or `role_tag` prefix) to a dramatic reaction clip & facing target!
+    CrowdReaction {
+        role_tag_match: String,
+        reaction_clip_id: String,
+        look_at_actor_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirectorCueSpec {
+    pub id: String,
+    pub name: String,
+    pub trigger: DirectorTrigger,
+    pub actions: Vec<DirectorAction>,
+}
+
+/// Oblique handscroll camera bookmark & scroll tour configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraPreset {
+    pub id: String,
+    pub name: String,
+    pub target: [f32; 3],
+    /// Horizontal view azimuth (`0` = looking from South bank toward North bank across Bian River).
+    pub yaw_rad: f32,
+    /// Oblique elevation angle (`~0.52 rad` / `30°` classic Song Dynasty handscroll cavalier/isometric angle).
+    pub pitch_rad: f32,
+    /// Visible vertical world span in voxels (orthographic zoom).
+    pub ortho_height_voxels: f32,
+}
+
+impl Default for CameraPreset {
+    fn default() -> Self {
+        Self {
+            id: "overview".to_string(),
+            name: "虹桥全景".to_string(),
+            target: [0.0, 0.0, 18.0],
+            yaw_rad: 0.22,
+            pitch_rad: 0.52,
+            ortho_height_voxels: 115.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraKeyframe {
+    pub time_ms: u32,
+    pub target: [f32; 3],
+    pub yaw_rad: f32,
+    pub pitch_rad: f32,
+    pub ortho_height_voxels: f32,
+    pub easing: EasingKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BundleMetadata {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    pub description: String,
+}
+
+/// Complete self-contained Voxlet World / Asset Bundle (`.vxc`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoxletWorldBundle {
+    pub meta: BundleMetadata,
+    pub palette: MaterialPalette,
+    pub environment: EnvironmentSpec,
+    pub chunks: Vec<SparseWorldChunk>,
+    pub bricks: Vec<VoxelBrickAsset>,
+    pub cards: Vec<PixelCardAsset>,
+    pub placed_cards: Vec<PlacedPixelCard>,
+    pub rigs: Vec<RigTemplate>,
+    pub splines: Vec<NavSpline>,
+    pub actors: Vec<SceneActorSpec>,
+    pub director_cues: Vec<DirectorCueSpec>,
+    pub camera_presets: Vec<CameraPreset>,
+    /// Optional automated handscroll unroll tour (`右起左收`).
+    pub scroll_tour: Vec<CameraKeyframe>,
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+impl VoxletWorldBundle {
+    pub fn validate_limits(&self, limits: &VoxletLimits) -> Result<(), FormatError> {
+        if self.chunks.len() > limits.max_chunks {
+            return Err(FormatError::LimitExceeded(format!(
+                "chunks count {} exceeds limit {}",
+                self.chunks.len(),
+                limits.max_chunks
+            )));
+        }
+        if self.bricks.len() > limits.max_bricks {
+            return Err(FormatError::LimitExceeded(format!(
+                "bricks count {} exceeds limit {}",
+                self.bricks.len(),
+                limits.max_bricks
+            )));
+        }
+        if self.actors.len() > limits.max_actors {
+            return Err(FormatError::LimitExceeded(format!(
+                "actors count {} exceeds limit {}",
+                self.actors.len(),
+                limits.max_actors
+            )));
+        }
+        Ok(())
+    }
+
+    /// Encodes into compact `.vxc` binary container:
+    /// `[4B Magic "VXC1"][2B SchemaVersion][8B FNV64 Checksum][LZ4 Prepend-Size Compressed Payload]`.
+    pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {
+        let raw = bincode::serialize(self).map_err(|e| FormatError::Codec(e.to_string()))?;
+        let checksum = fnv1a_64(&raw);
+        let compressed = lz4_flex::compress_prepend_size(&raw);
+
+        let mut out = Vec::with_capacity(14 + compressed.len());
+        out.extend_from_slice(&VXC_MAGIC);
+        out.extend_from_slice(&VXC_SCHEMA_VERSION.to_le_bytes());
+        out.extend_from_slice(&checksum.to_le_bytes());
+        out.extend_from_slice(&compressed);
+        Ok(out)
+    }
+
+    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits`.
+    pub fn decode_vxc(bytes: &[u8], limits: &VoxletLimits) -> Result<Self, FormatError> {
+        if bytes.len() < 14 || bytes[0..4] != VXC_MAGIC {
+            return Err(FormatError::InvalidMagic);
+        }
+        let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+        if version != VXC_SCHEMA_VERSION {
+            return Err(FormatError::UnsupportedVersion(version));
+        }
+        let expected_checksum = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
+        let payload = &bytes[14..];
+        if payload.len() >= 4 {
+            let uncompressed_len =
+                u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+            if uncompressed_len > limits.max_uncompressed_bytes {
+                return Err(FormatError::LimitExceeded(format!(
+                    "uncompressed bundle size {} exceeds budget {} bytes",
+                    uncompressed_len, limits.max_uncompressed_bytes
+                )));
+            }
+        }
+
+        let raw = lz4_flex::decompress_size_prepended(payload)
+            .map_err(|e| FormatError::Decompress(e.to_string()))?;
+        let actual_checksum = fnv1a_64(&raw);
+        if actual_checksum != expected_checksum {
+            return Err(FormatError::ChecksumMismatch {
+                expected: expected_checksum,
+                actual: actual_checksum,
+            });
+        }
+
+        let bundle: Self =
+            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+        bundle.validate_limits(limits)?;
+        Ok(bundle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sparse_chunk_roundtrip_and_vxc_compression() {
+        let mut dense = vec![0u8; CHUNK_SIDE * CHUNK_SIDE * CHUNK_SIDE];
+        dense[0] = 3;
+        dense[(15 * CHUNK_SIDE + 12) * CHUNK_SIDE + 9] = 42;
+        let chunk = SparseWorldChunk::from_dense([2, 0, 1], &dense);
+        assert_eq!(chunk.occupancy_mask.count_ones(), 2);
+        assert_eq!(chunk.packed_subblocks.len(), 2 * SUBBLOCK_VOXELS);
+        assert_eq!(chunk.unpack_dense(), dense);
+
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "test-scroll".into(),
+                title: "Test Scroll".into(),
+                author: "Voxlet".into(),
+                description: "Unit test bundle".into(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec::default(),
+            chunks: vec![chunk],
+            bricks: vec![],
+            cards: vec![],
+            placed_cards: vec![],
+            rigs: vec![],
+            splines: vec![],
+            actors: vec![],
+            director_cues: vec![],
+            camera_presets: vec![CameraPreset::default()],
+            scroll_tour: vec![],
+        };
+
+        let bytes = bundle.encode_vxc().expect("encode .vxc");
+        let decoded =
+            VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).expect("decode .vxc");
+        assert_eq!(decoded.meta.id, "test-scroll");
+        assert_eq!(decoded.chunks[0].unpack_dense(), dense);
+    }
+}

@@ -1,95 +1,65 @@
 ---
 name: voxlet-craft
-description: Design, author, and visually QA Voxlet 2.5D stacked-voxel sprites, modular IK characters, multi-frame flipbooks, portable `.voxlet.json` / `.motion.json` bundles, and continuous motion clips. Use when building Voxlet assets, parts rigs, IK limbs, animations, or exporting deterministic QA sheets & GIFs.
+description: Design, compile, choreograph, and GPU-QA Voxlet hybrid pixel/voxel worlds, Song Dynasty CSG architecture, modular quaternion/IK characters, 2.5D wind-swaying pixel cards, and `.vxc` bundles using the native Rust `voxlet` CLI.
 ---
 
-# Voxlet Craft v2 — Open 2.5D Sprite-Stacking & Modular Motion Skill
+# Voxlet Craft v3 — Rust + `wgpu` Hybrid Pixel World & Choreography Skill
 
-Voxlet is a **single-asset open 2.5D voxel sprite-stacking engine** (`@voxlet/core` + `@voxlet/web`). You are **not** restricted to `16×16` or 6 colors: author arbitrary `W×D×H` true-color (`rgba-slices`) or indexed stacks, multi-part rigs, frame-by-frame expression/pose swaps (`frames`), spine twist (`twistYaw`), and analytic 2-bone IK limbs (`limb`).
+Voxlet is a **cross-platform Rust + `wgpu` hybrid pixel world & choreography engine** running natively across **iOS (`VoxletKit.xcframework` / Metal)**, **Android (`voxlet.aar` / Vulkan)**, **React Native (`@voxlet/react-native`)**, **Web (`@voxlet/web` WASM + WebGPU/WebGL2)**, and **Headless GPU CLI (`voxlet`)**.
 
-**Golden Rule**: Never consider a stack finished until you have rendered its turnaround strip, contact sheet, and animated GIF with `scripts/render-qa.py` and visually inspected the generated PNGs.
-
----
-
-## 0. Pick the Right Modeling Path
-
-```text
-What kind of character / asset are you making?
-├── Path 1: Chunky pet, animal, mascot, vehicle, prop (奶龙, 耄耋, cat, car, diorama)
-│     -> 4-View Orthographic Carving (`TOP / SIDE / FRONT / BACK`) at 20–48³ voxels
-│     -> Put organic motion (ears flapping, tail whipping, blink, chomp, paw step)
-│        into discrete flipbook frames (`f0..fN`) + root squash/bounce/yaw!
-│
-├── Path 2: Articulated chibi humanoid / mascot with bending knees or swinging arms
-│     -> Author INDEPENDENT modular parts (`head`, `torso`, `boot_l/r`, `arm_l/r`, `leg_l/r`)
-│     -> NEVER carve a static statue and chop overlapping hair/sleeves/skirts!
-│     -> Use `limb` (analytic 2-bone IK) for legs/arms so slices stay flat horizontal (zero shearing),
-│        `twistYaw` on torso (hips -> shoulders counter-twist), and `frames` on head for blinking/expressions!
-│
-└── Path 3: Standalone reusable motion pack (`*.motion.json`)
-      -> Authored around canonical part IDs (`body`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`, `tail`, `hair_back`)
-```
+**Golden Rule**: Never consider an asset, architectural vignette, or choreographed scene finished until `voxlet check` passes with zero errors AND you have visually inspected the GPU-rendered sheets (`scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, `living-scroll.gif`) produced by `voxlet render-qa`!
 
 ---
 
-## 1. Mandatory Asset & Geometry Workflow
+## 1. Choose the Right Pixel Primitive (Hybrid 4-Primitive Model)
 
-1. **Read [`references/voxel-stacking-spec.md`](references/voxel-stacking-spec.md)** before writing slices or carving scripts.
-2. **Choose Voxel Scale from Shot Size**:
-   - **Chunky pixel / tiny companion**: `16³–28³` voxels. Keep every structural feature (`ears`, `limbs`, `antennas`) `>= 2` voxels thick so pixels don't flicker at 45° yaw.
-   - **Showcase / Hero chibi**: `32³–56³` voxels (`48×38×64` max sweet spot for fast Canvas rendering).
-3. **Never Rotate Static Flat Slices Past ~30° Without Either Modular IK or Flipbook Frames**:
-   - Horizontal 2.5D slices excel at `yaw` (360° spin), vertical bounce (`dy`), squash & stretch (`scaleX/Y`, `stretchZ`), and progressive `twistYaw`.
-   - For **walk/run/wave** on a humanoid: either sample discs along a 2-bone IK chain (`RigLimbSpec`) OR provide explicit voxel action frames (`frames: { f0, f1_step_l, f2_step_r }`).
-   - Always include **at least `f0` + `f1_blink`** (and `f2_happy` when expressive) on any living character head so it feels alive while idling!
-4. **Zero-Seam Joint Pivots**:
-   - Every articulated part MUST declare its normalized anatomical joint `model.pivot` (`0..1`), with child `offset` computed relative to its parent's world pivot so rest-pose seam error is `0.000`.
+Do **not** force everything into dense static cubes. Combine all four unified G-Buffer pixel primitives:
 
----
-
-## 2. Mandatory Motion Workflow
-
-1. **Read [`references/motion-continuity-spec.md`](references/motion-continuity-spec.md)** before writing clips.
-2. **Core Animation Invariants**:
-   - **Grounded `idle-breath`**: Keep `dy = 0` so feet stay firmly planted on the ground shadow (never float while breathing!). Use `stretchZ` + subtle `scaleX/Y` volume preservation + blinking `frameId` + gentle tail/head sway.
-   - **Walk cycle (`walk-bounce`)**: Combine `dy` double-beat bounce with torso `twistYaw` (hips turn with leading leg, shoulders counter-twist) and either IK foot targets (`tx/ty/tz`) or hip-pivoted limb swings.
-   - **Loop seam closure**: `t = 0` and `t = 1` must match identically on both root `keyframes` and every `partTracks` track; continuous spins MUST use integer `spinYawTurns` (`1`, `2`, `-1`).
-   - **Blender/Cutout check**: Never put `explode > 0` inside normal locomotion or celebratory jump clips unless building a deliberate hologram/explosion effect.
+1. **`SparseWorldChunk` (`32×32×32` Greedy-Meshed Architecture & Terrain)**:
+   - Use CSG & Song Dynasty (`营造法式`) parametric builders (`RainbowArchBridge`, `SongTavern`, `stamp_song_pitched_roof`, `subtract_box`, `fill_dithered_box`) for hollow timber bridges, open-porch multi-story wine taverns (`敞轩酒楼`), stone embankments (`石驳岸`), and terrain.
+   - Always carve hollow interiors (`subtract_box` / open ground-floor colonnades) so actors and boats can pass cleanly inside or underneath!
+2. **`VoxelBrickAsset` (Dynamic OBB 3D-DDA Raymarched Rigged Parts)**:
+   - Use for articulated characters, quadrupeds, vehicles, boat hulls, and rotating mechanisms (e.g., a 24-voxel ship mast pitching `80°` flat to clear Rainbow Bridge — zero Venetian-blind slice gaps at any 3D angle!).
+   - Author 1 shared `RigTemplate` (`quaternion TRS` + `TwoBoneIkSpec` legs/arms + `prop_shoulder` socket) and multiply into hundreds of distinct citizens via `visual_overrides` (`head_straw_hat`, `prop_shoulder_pole`) and `palette_remap`!
+3. **`PixelCardAsset` (2.5D Depth-Tested Pixel Sprites + GPU Wind Field)**:
+   - Use `CardFacing::HangingBanner` or `CameraBillboardYaw` for weeping willow frond curtains (`汴堤垂柳`), calligraphic shop flags (`新酒`招幌), fine facial expressions, and mist.
+4. **`EnvironmentSpec` (Multi-Layer Walk Decks + Bian River Water + Cel Lanterns)**:
+   - Register `ElevatedDeckSpan` for arched bridges and balconies so `SurfaceMode::ElevatedOrGround` pedestrians climb over the bridge crown while `SurfaceMode::WaterBuoyant` vessels sail directly underneath!
+   - Place `PointLightSpec` lanterns on bridge posts, boat bows, and tavern eaves so `night_blend` (`0.0` Song silk daylight -> `1.0` Bianjing lantern night) illuminates both streets and river reflections.
 
 ---
 
-## 3. Mandatory Verification & Visual QA Gate
+## 2. Dual-Mode Living World & Choreography Rules
 
-Run all three gates before delivering any asset or motion clip:
+1. **Continuous Autonomous Living Simulation (`ActorBehavior`)**:
+   - Assign citizens to closed-loop `NavSpline` lanes with varied `speed_vps`, `lateral_offset`, and `SplineStop` market pauses (`bargain_bow`). The engine automatically scales walk-cycle playback by `speed_vps / walk_reference_speed` to prevent foot-sliding.
+   - Use `FormationFollow` (or phase-locked towpath splines) for coordinated teams such as riverbank trackers (`纤夫`).
+2. **Dramatic Multi-Actor Choreography (`DirectorCueSpec`)**:
+   - Use `DirectorTrigger::ActorXWindow` or `TimeWindow` to coordinate story climaxes:
+     - `BoneRotationOverride`: Smoothly slerp mechanical/rig joints (e.g. lowering a ship's `"mast"` bone before entering an arch and raising it after exit).
+     - `CrowdReaction`: Pull nearby `"bridge_spectator"` actors out of idle chat to face `look_at_actor_id` and play `"lean_watch_point"`.
+3. **Loop Seam Closure**:
+   - Every `LoopMode::Loop` track must have matching `t = 0.0` and `t = 1.0` keyframes (`|dot(q0, q1)| >= 0.992`, position delta `<= 0.25`).
+
+---
+
+## 3. Mandatory Build, Benchmark & GPU Visual QA Gate
 
 ```bash
-# 1. Core build + structural & continuity validator
-pnpm --filter @voxlet/core build
-node skills/voxlet-craft/scripts/validate-voxlet.mjs path/to/asset.voxlet.json
+# 1. Compile declarative recipe JSON (or flagship preset) into compact LZ4 .vxc bundle
+cargo run --release -p voxlet-cli -- build --preset qingming-rainbow-bridge --out dist/qingming.vxc
 
-# 2. Deterministic multi-angle turnaround, contact sheets, and animated GIFs
-python3 skills/voxlet-craft/scripts/render-qa.py path/to/asset.voxlet.json \
-  --out /tmp/voxlet-qa --size 180 --skeleton
+# 2. Validate structural integrity, IK references, loop seam closure, and mobile memory budget
+cargo run --release -p voxlet-cli -- check dist/qingming.vxc
 
-# 3. Visually inspect turnaround.png and every <clip>-sheet.png with an image reader!
+# 3. Render deterministic headless Metal/Vulkan wgpu QA sheets & looping GIF
+cargo run --release -p voxlet-cli -- render-qa dist/qingming.vxc --out dist/qa --width 1440 --height 720 --upscale 2
+
+# 4. Run 820-actor full-scroll scale GPU benchmark
+cargo run --release -p voxlet-cli -- bench dist/qingming.vxc --actors 820 --frames 180
 ```
 
-Wait to check:
-- Does `turnaround.png` hold solid silhouettes from Front `0°`, `3/4 45°`, Side `90°`, and Back `180°` without blinking 1px gaps or hollow faces?
-- Do feet touch the ground shadow cleanly in `idle` and `walk` contact frames, with visible `f1_blink` / `f2_happy` facial life?
-- With `--skeleton`, do the cyan IK bones and amber joint dots sit centered inside limbs and hips/shoulders?
-
----
-
-## 4. Lessons & Pitfalls (Learned from Sprite-Stacking Production)
-
-| Symptom | Root Cause | Hard Rule |
-| :--- | :--- | :--- |
-| Limbs smear like Venetian blinds when lifted high | Big `tilt`/`roll` on static horizontal slices or `pitch` > 35° | Use `limb` 2-bone IK (flat horizontal samples) or `frames` flipbook poses for wide limb motion |
-| Eyes/features look dead & figurine-like | Single static face texture (`f0` only) | Always author `f1_blink` (2–3px eyelid close) + expression swap triggered in idle/action tracks |
-| Character zooms in/out while turning 360° | Renderer bounds recomputed from dynamic rotated bbox | Compute `voxelUnit` from static rest-pose extents only |
-| Torso turns like a rigid brick during walk | Rotating `body` uniformly around `yaw` | Use `twistYaw` on torso/body so waist turns with hips and chest turns with shoulders |
-| Hair/skirt/sleeves tear holes when limb swings | Sculpted as one solid statue and sliced by planes | Model each movable part cleanly with overlapping/capsule joints; leave sleeves independent of torso |
-| Feet float above shadow or clip below it | Breathing animation uses negative `dy`, or missing `pivot` | Keep `dy = 0` when standing; place `body`/`leg` ground pivots cleanly at sole `z = 0` |
-| 1px ears/ribbons vanish at 45° camera yaw | Thin 1-voxel features lost under nearest-neighbor rotation | Author protruding thin ears/fins/antennas `>= 2` voxels thick |
-| Scrubbing timeline ignores time or snaps parts | `scrubTimeMs` compared to `stateEnterMs` | Always pass clip-local `overrideElapsedMs` when scrubbing; blend part transforms on switch |
+Inspect `scroll-day.png`, `scroll-night.png`, and `choreography-4panel.png` to verify:
+- Zero floating actors on sloped bridge decks or embankments;
+- Clean 3D occlusion as boats pass under hollow bridge arches (zero mast collision);
+- Visible water reflections, hull/pier whitewater foam, crisp 1px sepia-ink outlines, and warm lantern night glow.

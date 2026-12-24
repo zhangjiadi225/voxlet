@@ -1,0 +1,13 @@
+[package]
+name = "voxlet-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Constructive voxel/pixel compiler, Song Dynasty architectural CSG primitives, .vox importer, and validator"
+
+[dependencies]
+glam.workspace = true
+image.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+voxlet-format.workspace = true

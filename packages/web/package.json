@@ -1,30 +1,19 @@
 {
   "name": "@voxlet/web",
-  "version": "0.1.0",
-  "description": "HTML5 Canvas 2D renderer, shared rAF scheduler, and React component for @voxlet/core",
+  "version": "0.2.0",
   "type": "module",
-  "sideEffects": false,
+  "description": "WebAssembly + WebGPU/WebGL2 browser binding for the Rust Voxlet hybrid pixel engine",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
+  "files": ["dist", "wasm"],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
-  },
-  "dependencies": {
-    "@voxlet/core": "workspace:*"
+    "build": "tsc -p tsconfig.json"
   },
   "peerDependencies": {
     "react": ">=18.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.0.10",
-    "react": "^19.0.0",
-    "typescript": "^5.8.2"
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
   }
 }

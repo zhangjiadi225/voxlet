@@ -1,7 +1,9 @@
-node_modules
-dist
+node_modules/
+dist/
+target/
+packages/react-native/.cache/
+packages/web/wasm/
+apps/studio/public/*.vxc
+apps/studio/public/wasm/
 .DS_Store
-*.log
-_verify_*.png
-.turbo
-.vite
+*.tsbuildinfo

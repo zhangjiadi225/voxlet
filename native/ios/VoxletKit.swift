@@ -1,0 +1,268 @@
+import Foundation
+import Metal
+import QuartzCore
+import UIKit
+
+@_silgen_name("voxlet_runtime_create")
+private func c_voxlet_runtime_create(_ maxMemoryMb: UInt32, _ pixelUpscale: UInt32) -> OpaquePointer?
+
+@_silgen_name("voxlet_runtime_destroy")
+private func c_voxlet_runtime_destroy(_ handle: OpaquePointer?)
+
+@_silgen_name("voxlet_runtime_load_vxc")
+private func c_voxlet_runtime_load_vxc(
+  _ handle: OpaquePointer?,
+  _ bytesPtr: UnsafePointer<UInt8>?,
+  _ bytesLen: Int
+) -> Int32
+
+@_silgen_name("voxlet_runtime_attach_metal_layer")
+private func c_voxlet_runtime_attach_metal_layer(
+  _ handle: OpaquePointer?,
+  _ caMetalLayer: UnsafeMutableRawPointer?,
+  _ width: UInt32,
+  _ height: UInt32
+) -> Int32
+
+@_silgen_name("voxlet_runtime_resize")
+private func c_voxlet_runtime_resize(_ handle: OpaquePointer?, _ width: UInt32, _ height: UInt32)
+
+@_silgen_name("voxlet_runtime_send_packet")
+private func c_voxlet_runtime_send_packet(
+  _ handle: OpaquePointer?,
+  _ packetCstr: UnsafePointer<CChar>?
+) -> Int32
+
+@_silgen_name("voxlet_runtime_step_and_render")
+private func c_voxlet_runtime_step_and_render(_ handle: OpaquePointer?, _ dtMs: Float) -> Int32
+
+@_silgen_name("voxlet_runtime_poll_events")
+private func c_voxlet_runtime_poll_events(
+  _ handle: OpaquePointer?,
+  _ outBuf: UnsafeMutablePointer<UInt8>?,
+  _ outCap: Int
+) -> Int32
+
+@MainActor
+@objc public final class VoxletAppView: UIView {
+  public override class var layerClass: AnyClass {
+    CAMetalLayer.self
+  }
+
+  public var onEvent: ((String) -> Void)?
+  public var onError: ((String) -> Void)?
+
+  public var interactiveGestures: Bool = true
+  public var isPaused: Bool = false {
+    didSet { syncDisplayLinkState() }
+  }
+
+  private var runtime: OpaquePointer?
+  private var surfaceAttached = false
+  private var displayLink: CADisplayLink?
+  private var lastTimestamp: CFTimeInterval = 0
+  private var lastBoundsSize: CGSize = .zero
+  private let maxMemoryMB: UInt32
+  private let pixelUpscale: UInt32
+  private var eventPollBuffer = [UInt8](repeating: 0, count: 16 * 1024)
+
+  public init(
+    frame: CGRect = .zero,
+    maxMemoryMB: UInt32 = 96,
+    pixelUpscale: UInt32 = 2
+  ) {
+    self.maxMemoryMB = maxMemoryMB
+    self.pixelUpscale = max(1, pixelUpscale)
+    super.init(frame: frame)
+    setupView()
+  }
+
+  @objc public required init?(coder: NSCoder) {
+    self.maxMemoryMB = 96
+    self.pixelUpscale = 2
+    super.init(coder: coder)
+    setupView()
+  }
+
+  deinit {
+    displayLink?.invalidate()
+    if let rt = runtime {
+      c_voxlet_runtime_destroy(rt)
+    }
+  }
+
+  private func setupView() {
+    isOpaque = true
+    clipsToBounds = true
+    contentScaleFactor = UIScreen.main.scale
+
+    if let metalLayer = layer as? CAMetalLayer {
+      metalLayer.pixelFormat = .bgra8Unorm
+      metalLayer.framebufferOnly = true
+      metalLayer.contentsScale = UIScreen.main.scale
+    }
+
+    runtime = c_voxlet_runtime_create(maxMemoryMB, pixelUpscale)
+
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+    addGestureRecognizer(pan)
+
+    let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+    addGestureRecognizer(pinch)
+
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(appDidEnterBackground),
+      name: UIApplication.didEnterBackgroundNotification,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(appWillEnterForeground),
+      name: UIApplication.willEnterForegroundNotification,
+      object: nil
+    )
+  }
+
+  public override func didMoveToWindow() {
+    super.didMoveToWindow()
+    syncDisplayLinkState()
+  }
+
+  public override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let rt = runtime, bounds.width >= 4, bounds.height >= 4 else { return }
+    let scale = window?.screen.scale ?? UIScreen.main.scale
+    if let metalLayer = layer as? CAMetalLayer {
+      metalLayer.contentsScale = scale
+      let pw = UInt32(max(16, (bounds.width * scale).rounded()))
+      let ph = UInt32(max(16, (bounds.height * scale).rounded()))
+      metalLayer.drawableSize = CGSize(width: CGFloat(pw), height: CGFloat(ph))
+
+      if !surfaceAttached {
+        let rawLayer = Unmanaged.passUnretained(metalLayer).toOpaque()
+        let code = c_voxlet_runtime_attach_metal_layer(rt, rawLayer, pw, ph)
+        if code == 0 {
+          surfaceAttached = true
+        } else {
+          onError?("Failed to attach CAMetalLayer to Voxlet wgpu runtime (code \(code))")
+          return
+        }
+      } else if bounds.size != lastBoundsSize {
+        c_voxlet_runtime_resize(rt, pw, ph)
+      }
+      lastBoundsSize = bounds.size
+    }
+    syncDisplayLinkState()
+  }
+
+  public func loadBundle(at url: URL) throws {
+    let data = try Data(contentsOf: url)
+    try loadBundle(data: data)
+  }
+
+  public func loadBundle(data: Data) throws {
+    guard let rt = runtime else { return }
+    let rc: Int32 = data.withUnsafeBytes { rawBuf in
+      guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return -1 }
+      return c_voxlet_runtime_load_vxc(rt, base, data.count)
+    }
+    if rc != 0 {
+      let msg = "Failed to decode .vxc bundle (code \(rc))"
+      onError?(msg)
+      throw NSError(domain: "VoxletKit", code: Int(rc), userInfo: [NSLocalizedDescriptionKey: msg])
+    }
+    syncDisplayLinkState()
+  }
+
+  @discardableResult
+  public func sendPacket(_ json: String) -> Bool {
+    guard let rt = runtime else { return false }
+    let rc = json.withCString { cstr in
+      c_voxlet_runtime_send_packet(rt, cstr)
+    }
+    if rc != 0 {
+      onError?("Invalid Voxlet packet (code \(rc))")
+      return false
+    }
+    return true
+  }
+
+  private func syncDisplayLinkState() {
+    let shouldRun = window != nil && !isHidden && !isPaused
+    if shouldRun {
+      if displayLink == nil {
+        let link = CADisplayLink(target: self, selector: #selector(onDisplayTick(_:)))
+        if #available(iOS 15.0, *) {
+          link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
+        }
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        lastTimestamp = 0
+      }
+      displayLink?.isPaused = false
+    } else {
+      displayLink?.isPaused = true
+      lastTimestamp = 0
+    }
+  }
+
+  @objc private func appDidEnterBackground() {
+    displayLink?.isPaused = true
+    lastTimestamp = 0
+  }
+
+  @objc private func appWillEnterForeground() {
+    syncDisplayLinkState()
+  }
+
+  @objc private func onDisplayTick(_ link: CADisplayLink) {
+    guard surfaceAttached, let rt = runtime else { return }
+    let dtMs: Float
+    if lastTimestamp > 0 {
+      dtMs = Float(min(0.05, max(0.001, link.timestamp - lastTimestamp)) * 1000.0)
+    } else {
+      dtMs = 16.667
+    }
+    lastTimestamp = link.timestamp
+
+    let rc = c_voxlet_runtime_step_and_render(rt, dtMs)
+    if rc != 0 {
+      onError?("Voxlet frame render failed (code \(rc))")
+      displayLink?.isPaused = true
+      return
+    }
+
+    let written = eventPollBuffer.withUnsafeMutableBufferPointer { buf in
+      c_voxlet_runtime_poll_events(rt, buf.baseAddress, buf.count)
+    }
+    if written > 0, let json = String(bytes: eventPollBuffer.prefix(Int(written)), encoding: .utf8) {
+      onEvent?(json)
+    }
+  }
+
+  private var lastPanPoint: CGPoint = .zero
+
+  @objc private func handlePan(_ gr: UIPanGestureRecognizer) {
+    guard interactiveGestures else { return }
+    let pt = gr.translation(in: self)
+    if gr.state == .began {
+      lastPanPoint = .zero
+    }
+    let dx = Float(pt.x - lastPanPoint.x) * -0.22
+    let dy = Float(pt.y - lastPanPoint.y) * 0.22
+    lastPanPoint = pt
+    if abs(dx) > 0.001 || abs(dy) > 0.001 {
+      _ = sendPacket("{\"cmd\":\"panCamera\",\"dx\":\(dx),\"dy\":\(dy)}")
+    }
+  }
+
+  @objc private func handlePinch(_ gr: UIPinchGestureRecognizer) {
+    guard interactiveGestures else { return }
+    if gr.state == .changed && gr.scale > 0.05 {
+      let factor = Float(1.0 / gr.scale)
+      gr.scale = 1.0
+      _ = sendPacket("{\"cmd\":\"zoomCamera\",\"factor\":\(factor)}")
+    }
+  }
+}
