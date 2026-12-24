@@ -21,7 +21,7 @@
 
 ## 🐋 DeepSeek Whale-Girl ("大肥鱼") True-Color Sprite Pack (`examples/packs/deepseek-whale`)
 
-Built directly from the real community DeepSeek whale-maid spritesheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`) via **`voxlet dissect-sprite`**: **64 lossless `140×160` RGBA8 frames** across 4 clips (`idle`, `coding`, `eat_rice`, `pout`), rendered on Apple M4 Metal at native `upscale = 1` (**`613 FPS` / `0.002 ms` CPU**):
+Built directly from the real community DeepSeek whale-maid spritesheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`) via **`voxlet dissect-sprite`**: **128 lossless `140×160` RGBA8 frames** (`32f × 4` clips: `idle`, `coding`, `eat_rice`, `pout`, `3.2s` natural cadence with GPU dual-frame smooth interpolation), rendered on Apple M4 Metal at native `upscale = 1` (**`634 FPS` / `0.002 ms` CPU**):
 
 <div align="center">
 
@@ -50,16 +50,47 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 ---
 
-## 🎮 Interactive Playground (`apps/studio`)
+## 🏭 Asset Factory Batch Pipeline (`voxlet batch`)
 
-A zero-blank-screen multi-scene Playground bundling **DeepSeek 大肥鱼**, **Qingming Rainbow Bridge**, and **Waterside Tavern**:
+One manifest drives a **multi-core CPU dissection/baking stage**, **schema validation**, **single-device Metal GPU QA contact sheet generation**, and **1280×720 throughput benchmarking** across mixed 2D spritesheets, multi-state folders, and textured 3D `.glb` models:
+
+<div align="center">
+
+<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="10-Asset Heterogeneous Factory Contact Sheet (Metal GPU QA)" />
+
+<sub>
+  <b>Real Metal GPU QA Contact Sheet — 10 / 10 passed via <code>./examples/factory/run-factory-bench.sh</code></b><br />
+  Top: <code>deepseek_whale</code> (128f), <code>claude_pet</code> (128f), <code>gemini_pet</code> (128f), <code>qwen_pet</code> (128f), <code>gemini_antigravity</code> (6f) ·
+  Bottom: <code>claude_crosspet</code> (6f), <code>Avocado.glb</code> (28.9k vox), <code>Lantern.glb</code> (10.2k vox), <code>BoomBox.glb</code> (68.2k vox), <code>Fox.glb</code> (12.7k vox)
+</sub>
+
+</div>
+
+| Metric | Measured (Apple M4 Metal, `1280×720`, `upscale=2`) |
+| :--- | :--- |
+| **Throughput (10 heterogeneous assets)** | **`1.94 s`** across 10 CPU threads (**`5.15 assets/s`**, **`3.47×`** speedup vs `6.73 s` 1-thread) |
+| **GPU QA + Contact Sheet** | **`258.5 ms`** total (all 10 renders + stitch) |
+| **Total Content** | **`524` RGBA8 frames** + **`120,048` sparse 3D surface voxels** |
+| **Payload Compression** | **`56.5 MB` raw → `22.7 MB` `.vxc` (`0.40×`)** · 3D GLBs shrink **2.4×–148×** (`Lantern`: `9.3 MB → 63 KB`) |
+| **Sustained Runtime FPS** | **`611–634 FPS`** (`p50 = 1.58–1.64 ms`, `p95 = 1.63–1.75 ms`) across every single asset |
+
+> **Third-Party Asset Credits**: `Avocado.glb`, `Lantern.glb`, `BoomBox.glb` are **CC0** and `Fox.glb` is **CC-BY 4.0** from [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets). The 2D AI-pet spritesheets are third-party community assets under **CC BY-NC-SA 4.0** from `hunmer/aboutme-pets` & `lokicorvus/crosspet` (non-commercial + attribution required; never bundled in core engine crates).
+
+---
+
+## 🎮 Interactive NLE Workstation (`apps/studio`)
+
+A dark-engineering **4-panel WebGPU workstation** (**VOXLET STUDIO**): Left **Materials & Clips** library (`All / 2D / 2.5D / 3D` + `.vxc` import), Center **live WebGPU viewport** (`120 FPS` dual-frame GPU shader, **Pixel Shatter**, **Singularity Implode**, **Cross-Clip Pixel Morph**), Right **Inspector + draggable Cubic-Bezier Easing Curve**, and Bottom **resizable NLE Timeline** with transport controls, real per-frame RGBA8 filmstrip, motion-activity bars, and live **Frame Particle Data** (`Summary` & 120-row `Particle Grid`):
+
+<div align="center">
+
+<img src="./docs/media/studio-nle-workstation.png" width="100%" alt="VOXLET STUDIO 4-Panel NLE WebGPU Workstation" />
+
+</div>
 
 ```bash
 pnpm run playground
 ```
-
-- Compiles all 3 official `.vxc` bundles into `apps/studio/public/` and starts Vite.
-- Supports live **WebGPU WASM** rendering (run `pnpm run build:wasm` with `wasm-bindgen-cli`) and automatically falls back to **real Metal GPU preview mode** (`docs/media/*`) with interactive clip switching (`idle` / `coding` / `eat_rice` / `pout`), camera presets, and Day/Night slider.
 
 ---
 
@@ -124,6 +155,10 @@ To approach high-poly 3D modeling fidelity inside a voxel raymarcher, Voxlet sto
 # 3. Bake real textured .glb / .obj 3D mesh -> 2-level sparse 8^3 surface shell (.vxpack + .vxc)
 ./target/release/voxlet bake-mesh model.glb --id hero_3d --resolution 128 \
   --out-pack target/hero_3d.vxpack --out-scene target/hero_3d.vxc
+
+# 4. Batch asset factory pipeline (multi-core CPU + GPU QA contact sheet + benchmark report)
+./target/release/voxlet batch examples/factory/.cache/manifest.json \
+  --out examples/factory/out --render-qa --qa-size 360 --bench-frames 60 --upscale 2
 ```
 
 ---

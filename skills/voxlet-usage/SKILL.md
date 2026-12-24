@@ -31,6 +31,7 @@ Check and benchmark existing official examples:
 ./target/release/voxlet check examples/scenes/deepseek-whale-stage/scene.json
 ./target/release/voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
+./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out --render-qa --bench-frames 60 --upscale 2
 ```
 
 See [`references/cli-reference.md`](./references/cli-reference.md) for every subcommand and flag.

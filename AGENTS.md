@@ -11,7 +11,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `composite.wgsl`), instanced batching, planar water reflection |
 | `crates/voxlet-compiler/` | Zero-token-waste asset tools (`sprite_dissector.rs`, `mesh_baker.rs`), CSG builder, `.vox`/PNG codec, structural validator |
 | `crates/voxlet-ffi/` | C-ABI (`cdylib`/`staticlib`) for iOS/Android & `wasm-bindgen` entrypoint for WebGPU |
-| `crates/voxlet-cli/` | `voxlet` CLI (`dissect-sprite`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `check`, `render-qa`, `bench`) |
+| `crates/voxlet-cli/` | `voxlet` CLI (`dissect-sprite`, `dissect-layers`, `bake-mesh`, `batch`, `pack-build`, `build`, `check`, `render-qa`, `bench`) |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` |
 | `packages/web/` | `<VoxletStage />` React + WASM + WebGPU component |
 | `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) |

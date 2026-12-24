@@ -21,7 +21,7 @@
 
 ## 🐋 DeepSeek 大肥鱼二次元真彩精灵资产包（`examples/packs/deepseek-whale`）
 
-直接基于社区真实 DeepSeek 女仆鲸鱼娘精灵图（`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`），经 **`voxlet dissect-sprite`** 拆解为 **64 帧 `140×160` 无损 RGBA8 资产包**（`idle` / `coding` / `eat_rice` / `pout`），在 Apple M4 Metal 原生 `upscale = 1` 下实测 **`613 FPS` / CPU 仅 `0.002 ms`**：
+直接基于社区真实 DeepSeek 女仆鲸鱼娘精灵图（`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`），经 **`voxlet dissect-sprite`** 拆解为 **128 帧 `140×160` 无损 RGBA8 资产包**（`32f × 4`：`idle` / `coding` / `eat_rice` / `pout`，默认 `3.2s` 自然节奏 + GPU 双帧线性插值），在 Apple M4 Metal 原生 `upscale = 1` 下实测 **`634 FPS` / CPU 仅 `0.002 ms`**：
 
 <div align="center">
 
@@ -50,16 +50,47 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 ---
 
-## 🎮 交互式 Playground（`apps/studio`）
+## 🏭 批量资产工厂流水线（`voxlet batch`）
 
-内置多场景 **Voxlet Playground**，一键体验 **DeepSeek 大肥鱼**、**清明上河图·虹桥** 与 **临水酒肆**：
+通过一份 manifest JSON 驱动 **多核并行 CPU 拆解/烘焙 → 结构校验 → 共享 GPU 设备渲染质检拼图 → `1280×720` 帧率基准报告**，统一处理 2D 多动作精灵表、多状态立绘目录与带贴图 3D `.glb` 模型：
+
+<div align="center">
+
+<img src="./docs/media/factory-contact-sheet.png" width="100%" alt="10 个真实异构素材批量工厂 Metal GPU 质检拼图" />
+
+<sub>
+  <b>实机 Metal GPU 质检拼图 — 10 / 10 全部通过（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
+  上排：<code>deepseek_whale</code> (128f)、<code>claude_pet</code> (128f)、<code>gemini_pet</code> (128f)、<code>qwen_pet</code> (128f)、<code>gemini_antigravity</code> (6f) ·
+  下排：<code>claude_crosspet</code> (6f)、<code>Avocado.glb</code> (28.9k 体素)、<code>Lantern.glb</code> (10.2k 体素)、<code>BoomBox.glb</code> (68.2k 体素)、<code>Fox.glb</code> (12.7k 体素)
+</sub>
+
+</div>
+
+| 指标 | Apple M4 Metal 实测值（`1280×720`, `upscale=2`） |
+| :--- | :--- |
+| **10 个异构素材 CPU 并行总耗时** | **`1.94 s`**（10 线程，**`5.15 assets/s`**，相对单核 `6.73 s` 加速 **`3.47×`**） |
+| **GPU 质检拼图（10 张渲染+拼接）** | **`258.5 ms`** |
+| **总产出内容规模** | **`524` 帧 RGBA8** + **`120,048` 个稀疏 3D 表面体素** |
+| **体积压缩比** | **`56.5 MB` 原始 → `22.7 MB` `.vxc`（`0.40×`）** · 3D 模型压缩 **2.4×–148×**（`Lantern`: `9.3 MB → 63 KB`） |
+| **运行时稳定帧率** | 全部 10 个素材均为 **`611–634 FPS`**（`p50 = 1.58–1.64 ms`, `p95 = 1.63–1.75 ms`） |
+
+> **第三方素材署名说明**：`Avocado.glb`、`Lantern.glb`、`BoomBox.glb`（**CC0**）与 `Fox.glb`（**CC-BY 4.0**）来自 [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets)；2D 角色精灵表来自社区项目 `hunmer/aboutme-pets` 与 `lokicorvus/crosspet`（**CC BY-NC-SA 4.0**，仅限非商用并须署名，未打包进引擎核心 crate）。
+
+---
+
+## 🎮 四栏 NLE 实时交互工作台（`apps/studio`）
+
+全新工程级 **VOXLET STUDIO** 四栏 WebGPU 工作台：左侧**物料区与动作列表**（`All / 2D / 2.5D / 3D` 筛选 + 本地导入 `.vxc`）、中间 **WebGPU 实时视口**（`120 FPS` GPU 双帧平滑插值、**像素炸开**、**归点还原**、**跨动作粒子变形**）、右侧**属性配置 + 可拖拽三次贝塞尔曲线**、底部**可拉伸剪辑时间轴**（播控、真实逐帧 RGBA8 缩略图胶片条、运动量柱条与**当前帧粒子数据**摘要/120 行明细表）：
+
+<div align="center">
+
+<img src="./docs/media/studio-nle-workstation.png" width="100%" alt="VOXLET STUDIO 四栏 NLE WebGPU 工作台" />
+
+</div>
 
 ```bash
 pnpm run playground
 ```
-
-- 自动编译 3 个官方 `.vxc` 场景包到 `apps/studio/public/` 并启动 Vite；
-- 若已安装 `wasm-bindgen-cli` 并运行 `pnpm run build:wasm`，浏览器内直接启用 **WebGPU 实时渲染**（拖拽/缩放/旋转/动作与昼夜切换）；未构建 WASM 时自动平滑回退到**实机 Metal GPU 渲染预览模式**，依然可实时切换场景、动作 clip 与昼夜光照，绝无白屏。
 
 ---
 
@@ -126,6 +157,10 @@ pnpm run playground
 # 3. 3D 建模外表面烘焙：读取真实 .glb / .obj（含材质与 UV 贴图）烘焙为两级 8^3 稀疏表面壳
 ./target/release/voxlet bake-mesh model.glb --id hero_3d --resolution 128 \
   --out-pack target/hero_3d.vxpack --out-scene target/hero_3d.vxc
+
+# 4. 批量资产工厂流水线（多核并行 CPU + GPU 质检拼图 + 帧率基准报告）
+./target/release/voxlet batch examples/factory/.cache/manifest.json \
+  --out examples/factory/out --render-qa --qa-size 360 --bench-frames 60 --upscale 2
 ```
 
 ---

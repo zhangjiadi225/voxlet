@@ -2,10 +2,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use image::codecs::gif::{GifEncoder, Repeat};
-use image::{Delay, Frame, RgbaImage};
+use image::{Delay, Frame, Rgba, RgbaImage};
 use voxlet_compiler::{
     bake_mesh_file_to_outputs, compile_scene_file, dissect_actions_to_pack, dissect_dir_to_pack,
     dissect_layers_to_pack, dissect_spritesheet_to_pack, load_asset_pack, parse_clip_specs,
@@ -32,7 +34,8 @@ fn print_usage() {
          \x20 voxlet build <scene.json> --out <bundle.vxc>\n\
          \x20 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc>\n\
          \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --gif-width 720 --gif-height 400 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour]\n\
-         \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]",
+         \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]\n\
+         \x20 voxlet batch <manifest.json> --out <dir> [--jobs <N>] [--render-qa] [--qa-size 360] [--bench-frames 60] [--upscale 2]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -1087,6 +1090,721 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone)]
+struct BatchJobResult {
+    id: String,
+    kind: String,
+    label: String,
+    license: String,
+    dissect_ms: f64,
+    compile_ms: f64,
+    check_ok: bool,
+    raw_input_bytes: u64,
+    vxc_bytes: u64,
+    frames: usize,
+    active_voxels: usize,
+    occupancy_pct: f32,
+    resolution: String,
+    vxc_path: PathBuf,
+    gpu_p50_ms: f64,
+    gpu_p95_ms: f64,
+    fps_p50: f64,
+    fps_p95: f64,
+    error: Option<String>,
+}
+
+fn dir_or_file_size(path: &Path) -> u64 {
+    if let Ok(meta) = fs::metadata(path) {
+        if meta.is_file() {
+            return meta.len();
+        }
+        if meta.is_dir() {
+            let mut sum = 0u64;
+            if let Ok(rd) = fs::read_dir(path) {
+                for entry in rd.flatten() {
+                    sum += dir_or_file_size(&entry.path());
+                }
+            }
+            return sum;
+        }
+    }
+    0
+}
+
+fn resolve_job_path(base_dir: &Path, raw: &str) -> PathBuf {
+    let p = Path::new(raw);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base_dir.join(p)
+    }
+}
+
+fn run_single_batch_job(
+    job: &serde_json::Value,
+    base_dir: &Path,
+    out_dir: &Path,
+    limits: &VoxletLimits,
+) -> BatchJobResult {
+    let id = job["id"].as_str().unwrap_or("unnamed").to_string();
+    let kind = job["kind"].as_str().unwrap_or("unknown").to_string();
+    let label = job["label"].as_str().unwrap_or(&id).to_string();
+    let license = job["license"].as_str().unwrap_or("—").to_string();
+    let vxc_path = out_dir.join("bundles").join(format!("{id}.vxc"));
+    let pack_dir = out_dir.join("packs").join(&id);
+    let scene_dir = out_dir.join("scenes").join(&id);
+
+    let mut res = BatchJobResult {
+        id: id.clone(),
+        kind: kind.clone(),
+        label,
+        license,
+        dissect_ms: 0.0,
+        compile_ms: 0.0,
+        check_ok: false,
+        raw_input_bytes: 0,
+        vxc_bytes: 0,
+        frames: 0,
+        active_voxels: 0,
+        occupancy_pct: 0.0,
+        resolution: String::new(),
+        vxc_path: vxc_path.clone(),
+        gpu_p50_ms: 0.0,
+        gpu_p95_ms: 0.0,
+        fps_p50: 0.0,
+        fps_p95: 0.0,
+        error: None,
+    };
+
+    let t_dissect = Instant::now();
+    let job_outcome: Result<(VoxletWorldBundle, f64), String> = (|| {
+        match kind.as_str() {
+            "sprite_actions" => {
+                let Some(arr) = job["actions"].as_array() else {
+                    return Err("missing 'actions' array".into());
+                };
+                let mut actions = Vec::with_capacity(arr.len());
+                for a in arr {
+                    let clip_id = a["clip_id"]
+                        .as_str()
+                        .ok_or("action missing clip_id")?
+                        .to_string();
+                    let mut sources = Vec::new();
+                    if let Some(s_arr) = a["sources"].as_array() {
+                        for sv in s_arr {
+                            if let Some(s) = sv.as_str() {
+                                let p = resolve_job_path(base_dir, s);
+                                res.raw_input_bytes += dir_or_file_size(&p);
+                                sources.push(p);
+                            }
+                        }
+                    } else if let Some(s) = a["src"].as_str() {
+                        let p = resolve_job_path(base_dir, s);
+                        res.raw_input_bytes += dir_or_file_size(&p);
+                        sources.push(p);
+                    }
+                    let manifest_path = a["manifest"].as_str().map(|m| {
+                        let p = resolve_job_path(base_dir, m);
+                        res.raw_input_bytes += dir_or_file_size(&p);
+                        p
+                    });
+                    actions.push(SpriteActionInput {
+                        clip_id,
+                        sources,
+                        manifest_path,
+                        grid: None,
+                        fps: None,
+                    });
+                }
+                let align = parse_align_mode(job["align"].as_str().unwrap_or("auto"))?;
+                let opts = DissectActionsOptions {
+                    id: id.clone(),
+                    actions,
+                    target_height: job["target_height"].as_u64().unwrap_or(160) as u32,
+                    world_height_voxels: job["world_height"].as_f64().unwrap_or(28.0) as f32,
+                    default_fps: job["fps"].as_f64().unwrap_or(10.0) as f32,
+                    max_frames_per_action: job["max_frames"].as_u64().map(|v| v as usize),
+                    stride: job["stride"].as_u64().unwrap_or(1) as usize,
+                    bg_tolerance: job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32,
+                    align,
+                };
+                let _ = fs::remove_dir_all(&pack_dir);
+                let _ = fs::remove_dir_all(&scene_dir);
+                let rep = dissect_actions_to_pack(&pack_dir, Some(scene_dir.as_path()), &opts)
+                    .map_err(|e| e.to_string())?;
+                res.dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+                res.frames = rep.frame_count;
+                res.resolution = format!("{}x{}", rep.frame_size[0], rep.frame_size[1]);
+
+                let t_comp = Instant::now();
+                let bundle = compile_scene_file(&scene_dir.join("scene.json"), limits)
+                    .map_err(|e| e.to_string())?;
+                let c_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+                Ok((bundle, c_ms))
+            }
+            "sprite_dir" => {
+                let dir_str = job["dir"].as_str().ok_or("sprite_dir missing 'dir'")?;
+                let src_dir = resolve_job_path(base_dir, dir_str);
+                res.raw_input_bytes += dir_or_file_size(&src_dir);
+                let states: Option<Vec<String>> = job["states"].as_array().map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                });
+                let align = parse_align_mode(job["align"].as_str().unwrap_or("auto"))?;
+                let opts = DissectSpriteOptions {
+                    id: id.clone(),
+                    target_height: job["target_height"].as_u64().unwrap_or(160) as u32,
+                    world_height_voxels: job["world_height"].as_f64().unwrap_or(28.0) as f32,
+                    fps: job["fps"].as_f64().unwrap_or(2.0) as f32,
+                    bg_tolerance: job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32,
+                    align,
+                    ..DissectSpriteOptions::default()
+                };
+                let _ = fs::remove_dir_all(&pack_dir);
+                let _ = fs::remove_dir_all(&scene_dir);
+                let rep = dissect_dir_to_pack(
+                    &src_dir,
+                    states.as_deref(),
+                    &pack_dir,
+                    Some(scene_dir.as_path()),
+                    &opts,
+                )
+                .map_err(|e| e.to_string())?;
+                res.dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+                res.frames = rep.frame_count;
+                res.resolution = format!("{}x{}", rep.frame_size[0], rep.frame_size[1]);
+
+                let t_comp = Instant::now();
+                let bundle = compile_scene_file(&scene_dir.join("scene.json"), limits)
+                    .map_err(|e| e.to_string())?;
+                let c_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+                Ok((bundle, c_ms))
+            }
+            "sprite_sheet" => {
+                let src_str = job["src"].as_str().ok_or("sprite_sheet missing 'src'")?;
+                let src = resolve_job_path(base_dir, src_str);
+                res.raw_input_bytes += dir_or_file_size(&src);
+                let manifest_path = job["manifest"].as_str().map(|m| {
+                    let p = resolve_job_path(base_dir, m);
+                    res.raw_input_bytes += dir_or_file_size(&p);
+                    p
+                });
+                let grid = job["grid"].as_str().and_then(|g| {
+                    let (c, r) = g.split_once('x').or_else(|| g.split_once('X'))?;
+                    Some((c.trim().parse::<u32>().ok()?, r.trim().parse::<u32>().ok()?))
+                });
+                let clips = if let Some(cs) = job["clips"].as_str() {
+                    parse_clip_specs(cs)?
+                } else {
+                    Vec::new()
+                };
+                let opts = DissectSpriteOptions {
+                    id: id.clone(),
+                    grid,
+                    auto_slice: job["auto_slice"].as_bool().unwrap_or(false),
+                    target_height: job["target_height"].as_u64().unwrap_or(160) as u32,
+                    world_height_voxels: job["world_height"].as_f64().unwrap_or(28.0) as f32,
+                    clips,
+                    fps: job["fps"].as_f64().unwrap_or(8.0) as f32,
+                    bg_tolerance: job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32,
+                    manifest_path,
+                    stride: job["stride"].as_u64().unwrap_or(1) as usize,
+                    max_frames_per_action: job["max_frames"].as_u64().map(|v| v as usize),
+                    align: parse_align_mode(job["align"].as_str().unwrap_or("auto"))?,
+                };
+                let _ = fs::remove_dir_all(&pack_dir);
+                let _ = fs::remove_dir_all(&scene_dir);
+                let rep = dissect_spritesheet_to_pack(&src, &pack_dir, Some(scene_dir.as_path()), &opts)
+                    .map_err(|e| e.to_string())?;
+                res.dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+                res.frames = rep.frame_count;
+                res.resolution = format!("{}x{}", rep.frame_size[0], rep.frame_size[1]);
+
+                let t_comp = Instant::now();
+                let bundle = compile_scene_file(&scene_dir.join("scene.json"), limits)
+                    .map_err(|e| e.to_string())?;
+                let c_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+                Ok((bundle, c_ms))
+            }
+            "layers" => {
+                let Some(arr) = job["layers"].as_array() else {
+                    return Err("layers missing 'layers' array".into());
+                };
+                let mut specs = Vec::with_capacity(arr.len());
+                for lv in arr {
+                    let src_str = lv["src"].as_str().ok_or("layer missing 'src'")?;
+                    let p = resolve_job_path(base_dir, src_str);
+                    res.raw_input_bytes += dir_or_file_size(&p);
+                    specs.push(LayerSpec {
+                        name: lv["name"].as_str().unwrap_or("layer").to_string(),
+                        image_path: p.to_string_lossy().to_string(),
+                        y_depth: lv["y"].as_f64().unwrap_or(0.0) as f32,
+                        z_base: lv["z"].as_f64().unwrap_or(0.0) as f32,
+                        height_voxels: lv["h"].as_f64().unwrap_or(28.0) as f32,
+                        roll_sway_rad: lv["sway"].as_f64().unwrap_or(0.0) as f32,
+                    });
+                }
+                let bg_tol = job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32;
+                let _ = fs::remove_dir_all(&pack_dir);
+                let _ = fs::remove_dir_all(&scene_dir);
+                dissect_layers_to_pack(&id, &specs, &pack_dir, &scene_dir, bg_tol)
+                    .map_err(|e| e.to_string())?;
+                res.dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+                res.frames = specs.len();
+                res.resolution = format!("{} layers", specs.len());
+
+                let t_comp = Instant::now();
+                let bundle = compile_scene_file(&scene_dir.join("scene.json"), limits)
+                    .map_err(|e| e.to_string())?;
+                let c_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+                Ok((bundle, c_ms))
+            }
+            "mesh" => {
+                let src_str = job["src"].as_str().ok_or("mesh missing 'src'")?;
+                let src = resolve_job_path(base_dir, src_str);
+                res.raw_input_bytes += dir_or_file_size(&src);
+                let resolution = job["resolution"].as_u64().unwrap_or(128) as u16;
+                let pack_out = out_dir.join("packs").join(format!("{id}.vxpack"));
+                let rep = bake_mesh_file_to_outputs(&src, &pack_out, Some(&vxc_path), &id, resolution)
+                    .map_err(|e| e.to_string())?;
+                res.dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+                res.active_voxels = rep.active_voxels;
+                res.occupancy_pct = rep.occupancy_ratio * 100.0;
+                res.resolution = format!(
+                    "{}x{}x{}",
+                    rep.brick_dims[0], rep.brick_dims[1], rep.brick_dims[2]
+                );
+
+                let t_comp = Instant::now();
+                let bytes = fs::read(&vxc_path).map_err(|e| e.to_string())?;
+                res.vxc_bytes = bytes.len() as u64;
+                let bundle = VoxletWorldBundle::decode_vxc(&bytes, limits)
+                    .map_err(|e| e.to_string())?;
+                let c_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+                Ok((bundle, c_ms))
+            }
+            other => Err(format!("unknown job kind '{other}'")),
+        }
+    })();
+
+    match job_outcome {
+        Ok((bundle, compile_ms)) => {
+            res.compile_ms = compile_ms;
+            let report = validate_world_bundle(&bundle, limits);
+            if !report.is_valid() {
+                res.error = Some(format!("validation failed: {:?}", report.errors));
+                return res;
+            }
+            if res.vxc_bytes == 0 {
+                match bundle.encode_vxc() {
+                    Ok(bytes) => {
+                        if let Err(e) = fs::write(&vxc_path, &bytes) {
+                            res.error = Some(format!("failed to write vxc: {e}"));
+                            return res;
+                        }
+                        res.vxc_bytes = bytes.len() as u64;
+                    }
+                    Err(e) => {
+                        res.error = Some(format!("failed to encode vxc: {e}"));
+                        return res;
+                    }
+                }
+            }
+            res.check_ok = true;
+        }
+        Err(err) => {
+            res.error = Some(err);
+        }
+    }
+    res
+}
+
+fn build_contact_sheet(tiles: &[(String, RgbaImage)], tile_size: u32, cols: usize) -> RgbaImage {
+    let cols = cols.max(1).min(tiles.len().max(1));
+    let rows = tiles.len().div_ceil(cols).max(1);
+    let pad = 12u32;
+    let border = 2u32;
+    let cell = tile_size + border * 2;
+    let sheet_w = pad + (cols as u32) * (cell + pad);
+    let sheet_h = pad + (rows as u32) * (cell + pad);
+    let mut sheet = RgbaImage::from_pixel(sheet_w, sheet_h, Rgba([17, 22, 32, 255]));
+    let frame_col = Rgba([40, 52, 74, 255]);
+
+    for (idx, (_, img)) in tiles.iter().enumerate() {
+        let r = (idx / cols) as u32;
+        let c = (idx % cols) as u32;
+        let x0 = pad + c * (cell + pad);
+        let y0 = pad + r * (cell + pad);
+        for y in y0..(y0 + cell) {
+            for x in x0..(x0 + cell) {
+                sheet.put_pixel(x, y, frame_col);
+            }
+        }
+        let inner_x = x0 + border;
+        let inner_y = y0 + border;
+        let iw = img.width().min(tile_size);
+        let ih = img.height().min(tile_size);
+        for y in 0..ih {
+            for x in 0..iw {
+                sheet.put_pixel(inner_x + x, inner_y + y, *img.get_pixel(x, y));
+            }
+        }
+    }
+    sheet
+}
+
+fn cmd_batch(args: &[String]) -> Result<(), String> {
+    let mut manifest_path: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
+    let mut num_jobs: usize = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let mut render_qa = false;
+    let mut qa_size: u32 = 360;
+    let mut bench_frames: usize = 0;
+    let mut upscale: u32 = 2;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                i += 1;
+                out_dir = args.get(i).map(PathBuf::from);
+            }
+            "--jobs" => {
+                i += 1;
+                num_jobs = args
+                    .get(i)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(num_jobs)
+                    .max(1);
+            }
+            "--render-qa" => {
+                render_qa = true;
+            }
+            "--qa-size" => {
+                i += 1;
+                qa_size = args
+                    .get(i)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(360)
+                    .max(64);
+            }
+            "--bench-frames" => {
+                i += 1;
+                bench_frames = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(60);
+            }
+            "--upscale" => {
+                i += 1;
+                upscale = args
+                    .get(i)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(2)
+                    .max(1);
+            }
+            other if !other.starts_with('-') => {
+                manifest_path = Some(PathBuf::from(other));
+            }
+            other => return Err(format!("unknown batch flag '{other}'")),
+        }
+        i += 1;
+    }
+
+    let manifest_path = manifest_path.ok_or("usage: voxlet batch <manifest.json> --out <dir>")?;
+    let out_dir = out_dir.ok_or("missing --out <dir>")?;
+    let raw_manifest = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("failed to read '{}': {e}", manifest_path.display()))?;
+    let doc: serde_json::Value = serde_json::from_str(&raw_manifest)
+        .map_err(|e| format!("invalid manifest JSON: {e}"))?;
+    let jobs = doc["jobs"]
+        .as_array()
+        .ok_or("manifest JSON missing 'jobs' array")?;
+    let base_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+
+    fs::create_dir_all(out_dir.join("bundles")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(out_dir.join("packs")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(out_dir.join("scenes")).map_err(|e| e.to_string())?;
+    if render_qa {
+        fs::create_dir_all(out_dir.join("qa")).map_err(|e| e.to_string())?;
+    }
+
+    let limits = VoxletLimits::default();
+    let workers = num_jobs.min(jobs.len().max(1));
+    println!(
+        "=== Voxlet Asset Factory: {} jobs across {workers} CPU thread(s) ===",
+        jobs.len()
+    );
+
+    let t_cpu = Instant::now();
+    let next_idx = AtomicUsize::new(0);
+    let results_mu: Mutex<Vec<(usize, BatchJobResult)>> =
+        Mutex::new(Vec::with_capacity(jobs.len()));
+
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                if idx >= jobs.len() {
+                    break;
+                }
+                let r = run_single_batch_job(&jobs[idx], base_dir, &out_dir, &limits);
+                println!(
+                    "  [{}/{}] {:<20} ({:<14}) dissect={:7.1}ms compile={:5.1}ms vxc={:6.1}KB {}",
+                    idx + 1,
+                    jobs.len(),
+                    r.id,
+                    r.kind,
+                    r.dissect_ms,
+                    r.compile_ms,
+                    r.vxc_bytes as f64 / 1024.0,
+                    if r.check_ok {
+                        "OK"
+                    } else {
+                        r.error.as_deref().unwrap_or("ERR")
+                    }
+                );
+                results_mu.lock().unwrap().push((idx, r));
+            });
+        }
+    });
+
+    let cpu_stage_wall_ms = t_cpu.elapsed().as_secs_f64() * 1000.0;
+    let mut indexed = results_mu.into_inner().unwrap();
+    indexed.sort_by_key(|(idx, _)| *idx);
+    let mut results: Vec<BatchJobResult> = indexed.into_iter().map(|(_, r)| r).collect();
+
+    let mut gpu_qa_wall_ms = 0.0f64;
+    let mut gpu_bench_wall_ms = 0.0f64;
+
+    if render_qa || bench_frames > 0 {
+        let mut renderer_qa = if render_qa {
+            Some(VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let mut renderer_bench = if bench_frames > 0 {
+            Some(VoxletGpuRenderer::new_headless(upscale).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+
+        let mut qa_tiles: Vec<(String, RgbaImage)> = Vec::new();
+        if let Some(rend) = renderer_qa.as_mut() {
+            let t_qa = Instant::now();
+            for r in &results {
+                if !r.check_ok {
+                    continue;
+                }
+                let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
+                let bundle =
+                    VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
+                rend.upload_bundle(&bundle);
+                let mut sim = VoxletSimulation::new(bundle.clone());
+                let snap = if r.kind == "mesh" {
+                    sim.evaluate_snapshot()
+                } else {
+                    sim.step(16.667)
+                };
+                let (rgba, _) = rend
+                    .render_rgba8_frame(&bundle, &snap, qa_size, qa_size)
+                    .map_err(|e| e.to_string())?;
+                let img = RgbaImage::from_raw(qa_size, qa_size, rgba)
+                    .ok_or("QA frame dimension mismatch")?;
+                img.save(out_dir.join("qa").join(format!("{}.png", r.id)))
+                    .map_err(|e| e.to_string())?;
+                qa_tiles.push((r.id.clone(), img));
+            }
+            if !qa_tiles.is_empty() {
+                let cols = if qa_tiles.len() <= 4 {
+                    qa_tiles.len()
+                } else {
+                    5
+                };
+                let sheet = build_contact_sheet(&qa_tiles, qa_size, cols);
+                sheet
+                    .save(out_dir.join("factory-contact-sheet.png"))
+                    .map_err(|e| e.to_string())?;
+            }
+            gpu_qa_wall_ms = t_qa.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        if let Some(rend) = renderer_bench.as_mut() {
+            let t_bench = Instant::now();
+            let bw = 1280u32;
+            let bh = 720u32;
+            let out_tex = rend.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("batch-bench-target"),
+                size: wgpu::Extent3d {
+                    width: bw,
+                    height: bh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+            for r in &mut results {
+                if !r.check_ok {
+                    continue;
+                }
+                let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
+                let bundle =
+                    VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
+                rend.upload_bundle(&bundle);
+                let mut sim = VoxletSimulation::new(bundle.clone());
+                for _ in 0..5 {
+                    let snap = sim.step(16.667);
+                    let _ = rend.render_to_view(&bundle, &snap, &out_view, bw, bh);
+                }
+                rend.device.poll(wgpu::Maintain::Wait);
+                let mut times = Vec::with_capacity(bench_frames);
+                for _ in 0..bench_frames {
+                    let t0 = Instant::now();
+                    let snap = sim.step(16.667);
+                    let _ = rend.render_to_view(&bundle, &snap, &out_view, bw, bh);
+                    rend.device.poll(wgpu::Maintain::Wait);
+                    times.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+                times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                r.gpu_p50_ms = times[bench_frames / 2];
+                r.gpu_p95_ms = times[(bench_frames * 95) / 100];
+                r.fps_p50 = 1000.0 / r.gpu_p50_ms.max(0.01);
+                r.fps_p95 = 1000.0 / r.gpu_p95_ms.max(0.01);
+            }
+            gpu_bench_wall_ms = t_bench.elapsed().as_secs_f64() * 1000.0;
+        }
+    }
+
+    let jobs_total = results.len();
+    let jobs_passed = results.iter().filter(|r| r.check_ok).count();
+    let total_frames: usize = results.iter().map(|r| r.frames).sum();
+    let total_voxels: usize = results.iter().map(|r| r.active_voxels).sum();
+    let total_raw_bytes: u64 = results.iter().map(|r| r.raw_input_bytes).sum();
+    let total_vxc_bytes: u64 = results.iter().map(|r| r.vxc_bytes).sum();
+    let total_raw_kb = total_raw_bytes as f64 / 1024.0;
+    let total_vxc_kb = total_vxc_bytes as f64 / 1024.0;
+    let compression_ratio = if total_raw_bytes > 0 {
+        total_vxc_bytes as f64 / total_raw_bytes as f64
+    } else {
+        0.0
+    };
+    let assets_per_sec = if cpu_stage_wall_ms > 0.0 {
+        (jobs_passed as f64) / (cpu_stage_wall_ms / 1000.0)
+    } else {
+        0.0
+    };
+
+    let jobs_json: Vec<serde_json::Value> = results
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "kind": r.kind,
+                "label": r.label,
+                "license": r.license,
+                "dissect_ms": r.dissect_ms,
+                "compile_ms": r.compile_ms,
+                "check_ok": r.check_ok,
+                "raw_input_bytes": r.raw_input_bytes,
+                "vxc_bytes": r.vxc_bytes,
+                "frames": r.frames,
+                "active_voxels": r.active_voxels,
+                "occupancy_pct": r.occupancy_pct,
+                "resolution": r.resolution,
+                "gpu_p50_ms": r.gpu_p50_ms,
+                "gpu_p95_ms": r.gpu_p95_ms,
+                "fps_p50": r.fps_p50,
+                "fps_p95": r.fps_p95,
+                "error": r.error,
+            })
+        })
+        .collect();
+
+    let report_json = serde_json::json!({
+        "jobs_total": jobs_total,
+        "jobs_passed": jobs_passed,
+        "threads": workers,
+        "cpu_stage_wall_ms": cpu_stage_wall_ms,
+        "gpu_qa_wall_ms": gpu_qa_wall_ms,
+        "gpu_bench_wall_ms": gpu_bench_wall_ms,
+        "total_frames": total_frames,
+        "total_voxels": total_voxels,
+        "total_raw_kb": total_raw_kb,
+        "total_vxc_kb": total_vxc_kb,
+        "compression_ratio": compression_ratio,
+        "assets_per_sec": assets_per_sec,
+        "jobs": jobs_json,
+    });
+    fs::write(
+        out_dir.join("factory-report.json"),
+        serde_json::to_string_pretty(&report_json).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut md = format!(
+        "# Voxlet Asset Factory Report\n\n\
+         - **Jobs**: {jobs_passed} / {jobs_total} passed\n\
+         - **CPU Stage**: `{cpu_stage_wall_ms:.1} ms` across **{workers}** thread(s) (**{assets_per_sec:.2} assets/s**)\n\
+         - **GPU QA Wall**: `{gpu_qa_wall_ms:.1} ms` | **GPU Bench Wall**: `{gpu_bench_wall_ms:.1} ms`\n\
+         - **Totals**: `{total_frames}` RGBA8 frames · `{total_voxels}` sparse 3D voxels · `{total_raw_kb:.1} KB` raw → `{total_vxc_kb:.1} KB` `.vxc` (`{:.2}×`)\n\n\
+         | Asset | Kind | Resolution | Content | Dissect | Compile | Raw KB | `.vxc` KB | GPU p50 / p95 | FPS p50 | Status |\n\
+         | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n",
+        compression_ratio
+    );
+    for r in &results {
+        let content = if r.active_voxels > 0 {
+            format!("{} vox ({:.1}%)", r.active_voxels, r.occupancy_pct)
+        } else {
+            format!("{}f", r.frames)
+        };
+        let gpu_col = if r.gpu_p50_ms > 0.0 {
+            format!("{:.2} / {:.2} ms", r.gpu_p50_ms, r.gpu_p95_ms)
+        } else {
+            "—".to_string()
+        };
+        let fps_col = if r.fps_p50 > 0.0 {
+            format!("{:.0}", r.fps_p50)
+        } else {
+            "—".to_string()
+        };
+        let status = if r.check_ok { "PASS" } else { "FAIL" };
+        md.push_str(&format!(
+            "| `{}` | `{}` | `{}` | {} | {:.1} ms | {:.1} ms | {:.1} | {:.1} | {} | {} | {} |\n",
+            r.id,
+            r.kind,
+            r.resolution,
+            content,
+            r.dissect_ms,
+            r.compile_ms,
+            r.raw_input_bytes as f64 / 1024.0,
+            r.vxc_bytes as f64 / 1024.0,
+            gpu_col,
+            fps_col,
+            status
+        ));
+    }
+    fs::write(out_dir.join("factory-report.md"), &md).map_err(|e| e.to_string())?;
+
+    println!(
+        "\n=== Factory Summary ===\n  Passed          : {jobs_passed}/{jobs_total}\n  CPU Wall ({workers}t)  : {cpu_stage_wall_ms:.1} ms ({assets_per_sec:.2} assets/s)\n  GPU QA Wall     : {gpu_qa_wall_ms:.1} ms\n  GPU Bench Wall  : {gpu_bench_wall_ms:.1} ms\n  Payload         : {total_raw_kb:.1} KB raw -> {total_vxc_kb:.1} KB .vxc\n  Report          : {}",
+        out_dir.join("factory-report.md").display()
+    );
+    if jobs_passed != jobs_total {
+        return Err(format!(
+            "{} of {} factory jobs failed (see factory-report.md)",
+            jobs_total - jobs_passed,
+            jobs_total
+        ));
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some((sub, rest)) = args.split_first() else {
@@ -1103,6 +1821,7 @@ fn main() {
         "check" => cmd_check(rest),
         "render-qa" => cmd_render_qa(rest),
         "bench" => cmd_bench(rest),
+        "batch" => cmd_batch(rest),
         "--help" | "-h" | "help" => {
             print_usage();
             Ok(())

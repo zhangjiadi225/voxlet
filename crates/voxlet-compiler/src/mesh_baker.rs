@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use image::RgbaImage;
 use serde_json::Value;
 use voxlet_format::{
@@ -311,7 +311,7 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             let x = f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
             let y = f32::from_le_bytes(raw[o + 4..o + 8].try_into().unwrap());
             let z = f32::from_le_bytes(raw[o + 8..o + 12].try_into().unwrap());
-            out.push(Vec3::new(x, -z, y)); // Y-up glTF -> Z-up Voxlet
+            out.push(Vec3::new(x, y, z)); // keep raw glTF Y-up until node world transform is applied
         }
         out
     };
@@ -341,7 +341,7 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             }
             let u = f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
             let v = f32::from_le_bytes(raw[o + 4..o + 8].try_into().unwrap());
-            out.push(Vec2::new(u, v));
+            out.push(Vec2::new(u, 1.0 - v)); // glTF top-left UV origin -> bottom-left for sample_tex
         }
         out
     };
@@ -401,10 +401,13 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
         }
     }
 
-    let mut triangles = Vec::new();
+    let mut mesh_prims: Vec<Vec<BakedTriangle>> = Vec::new();
     if let Some(meshes) = doc["meshes"].as_array() {
+        mesh_prims.reserve(meshes.len());
         for mesh in meshes {
+            let mut local_tris = Vec::new();
             let Some(prims) = mesh["primitives"].as_array() else {
+                mesh_prims.push(local_tris);
                 continue;
             };
             for prim in prims {
@@ -461,8 +464,8 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                         continue;
                     }
                     let (p0, p1, p2) = (pos[i0], pos[i1], pos[i2]);
-                    let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
-                    triangles.push(BakedTriangle {
+                    let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Y);
+                    local_tris.push(BakedTriangle {
                         pos: [p0, p1, p2],
                         norm: [
                             norm.get(i0).copied().unwrap_or(face_n),
@@ -479,6 +482,145 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                     });
                 }
             }
+            mesh_prims.push(local_tris);
+        }
+    }
+
+    let gltf_to_voxlet = |v: Vec3| Vec3::new(v.x, -v.z, v.y);
+    let push_transformed = |out: &mut Vec<BakedTriangle>, local_tris: &[BakedTriangle], wm: Mat4| {
+        let upper = Mat3::from_mat4(wm);
+        let det = upper.determinant();
+        let nmat = if det.abs() > 1e-6 {
+            upper.inverse().transpose()
+        } else {
+            Mat3::IDENTITY
+        };
+        for tri in local_tris {
+            let p0 = gltf_to_voxlet(wm.transform_point3(tri.pos[0]));
+            let p1 = gltf_to_voxlet(wm.transform_point3(tri.pos[1]));
+            let p2 = gltf_to_voxlet(wm.transform_point3(tri.pos[2]));
+            let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
+            let n0 = gltf_to_voxlet(nmat * tri.norm[0]).normalize_or(face_n);
+            let n1 = gltf_to_voxlet(nmat * tri.norm[1]).normalize_or(face_n);
+            let n2 = gltf_to_voxlet(nmat * tri.norm[2]).normalize_or(face_n);
+            out.push(BakedTriangle {
+                pos: [p0, p1, p2],
+                norm: [n0, n1, n2],
+                uv: tri.uv,
+                base_color: tri.base_color,
+                texture_idx: tri.texture_idx,
+            });
+        }
+    };
+
+    let mut triangles = Vec::new();
+    if let Some(nodes) = doc["nodes"].as_array().filter(|n| !n.is_empty()) {
+        let parse_local = |node: &Value| -> Mat4 {
+            if let Some(arr) = node["matrix"].as_array().filter(|a| a.len() == 16) {
+                let mut m = [0.0f32; 16];
+                for (i, v) in arr.iter().enumerate() {
+                    m[i] = v.as_f64().unwrap_or(0.0) as f32;
+                }
+                return Mat4::from_cols_array(&m);
+            }
+            let t = node["translation"]
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .map(|a| {
+                    Vec3::new(
+                        a[0].as_f64().unwrap_or(0.0) as f32,
+                        a[1].as_f64().unwrap_or(0.0) as f32,
+                        a[2].as_f64().unwrap_or(0.0) as f32,
+                    )
+                })
+                .unwrap_or(Vec3::ZERO);
+            let r = node["rotation"]
+                .as_array()
+                .filter(|a| a.len() == 4)
+                .map(|a| {
+                    Quat::from_xyzw(
+                        a[0].as_f64().unwrap_or(0.0) as f32,
+                        a[1].as_f64().unwrap_or(0.0) as f32,
+                        a[2].as_f64().unwrap_or(0.0) as f32,
+                        a[3].as_f64().unwrap_or(1.0) as f32,
+                    )
+                    .normalize()
+                })
+                .unwrap_or(Quat::IDENTITY);
+            let s = node["scale"]
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .map(|a| {
+                    Vec3::new(
+                        a[0].as_f64().unwrap_or(1.0) as f32,
+                        a[1].as_f64().unwrap_or(1.0) as f32,
+                        a[2].as_f64().unwrap_or(1.0) as f32,
+                    )
+                })
+                .unwrap_or(Vec3::ONE);
+            Mat4::from_scale_rotation_translation(s, r, t)
+        };
+
+        let mut stack: Vec<(usize, Mat4)> = Vec::new();
+        let active_scene = doc["scene"].as_u64().unwrap_or(0) as usize;
+        if let Some(roots) = doc["scenes"]
+            .as_array()
+            .and_then(|s| s.get(active_scene))
+            .and_then(|sc| sc["nodes"].as_array())
+        {
+            for r in roots {
+                if let Some(ni) = r.as_u64().map(|v| v as usize) {
+                    if ni < nodes.len() {
+                        stack.push((ni, Mat4::IDENTITY));
+                    }
+                }
+            }
+        } else {
+            let mut has_parent = vec![false; nodes.len()];
+            for n in nodes {
+                if let Some(children) = n["children"].as_array() {
+                    for ch in children {
+                        if let Some(ci) = ch.as_u64().map(|v| v as usize) {
+                            if ci < has_parent.len() {
+                                has_parent[ci] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            for (ni, p) in has_parent.iter().enumerate() {
+                if !*p {
+                    stack.push((ni, Mat4::IDENTITY));
+                }
+            }
+        }
+
+        let mut visited = vec![false; nodes.len()];
+        while let Some((ni, parent_m)) = stack.pop() {
+            if ni >= nodes.len() || visited[ni] {
+                continue;
+            }
+            visited[ni] = true;
+            let node = &nodes[ni];
+            let wm = parent_m * parse_local(node);
+            if let Some(mi) = node["mesh"].as_u64().map(|v| v as usize) {
+                if let Some(local_tris) = mesh_prims.get(mi) {
+                    push_transformed(&mut triangles, local_tris, wm);
+                }
+            }
+            if let Some(children) = node["children"].as_array() {
+                for ch in children {
+                    if let Some(ci) = ch.as_u64().map(|v| v as usize) {
+                        if ci < nodes.len() {
+                            stack.push((ci, wm));
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        for local_tris in &mesh_prims {
+            push_transformed(&mut triangles, local_tris, Mat4::IDENTITY);
         }
     }
 
@@ -659,6 +801,7 @@ pub fn bake_mesh_file_to_outputs(
     let loaded = load_mesh_file(mesh_path)?;
     let (brick, report) = bake_mesh_to_sparse_brick(&loaded, id, resolution);
     let max_dim = brick.dims[0].max(brick.dims[1]).max(brick.dims[2]) as f32;
+    let height_z = brick.dims[2] as f32;
 
     let pal = PaletteManifestSpec {
         name: format!("{id}-surface"),
@@ -745,6 +888,8 @@ pub fn bake_mesh_file_to_outputs(
                 world_min: [-max_dim, -max_dim, 0.0],
                 world_max: [max_dim, max_dim, max_dim + 16.0],
                 base_ground_z: 0.0,
+                silk_bg_day_rgba: [232, 240, 250, 255],
+                silk_bg_night_rgba: [14, 20, 36, 255],
                 ..EnvironmentSpec::default()
             },
             world_ops: vec![],
@@ -773,10 +918,10 @@ pub fn bake_mesh_file_to_outputs(
             camera_presets: vec![CameraPreset {
                 id: "surface_overview".into(),
                 name: "Front Surface View".into(),
-                target: [0.0, 0.0, max_dim * 0.5],
-                yaw_rad: 0.35,
-                pitch_rad: 0.32,
-                ortho_height_voxels: max_dim * 1.35,
+                target: [0.0, 0.0, height_z * 0.5],
+                yaw_rad: 0.42,
+                pitch_rad: 0.28,
+                ortho_height_voxels: (max_dim * 1.18).max(32.0),
             }],
             scroll_tour: vec![],
         };
@@ -797,4 +942,63 @@ pub fn bake_mesh_file_to_outputs(
     }
 
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glb_applies_node_transform_and_flips_uv_v() {
+        // Build a minimal GLB v2 containing 1 triangle with a node translation + scale + UV (0.25, 0.2)
+        let mut bin = Vec::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let uv_off = bin.len();
+        for f in [0.25f32, 0.2, 0.5, 0.2, 0.25, 0.8] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let json = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0, "translation": [2.0, 3.0, 4.0], "scale": [2.0, 2.0, 2.0] }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "TEXCOORD_0": 1 } }] }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": uv_off },
+                { "buffer": 0, "byteOffset": uv_off, "byteLength": 24 }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }
+            ]
+        });
+        let mut json_bytes = serde_json::to_vec(&json).unwrap();
+        while !json_bytes.len().is_multiple_of(4) {
+            json_bytes.push(b' ');
+        }
+        let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
+        let mut glb = Vec::with_capacity(total_len);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+        glb.extend_from_slice(&0x4E4F534Au32.to_le_bytes());
+        glb.extend_from_slice(&json_bytes);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(&0x004E4942u32.to_le_bytes());
+        glb.extend_from_slice(&bin);
+
+        let loaded = load_glb_bytes(&glb, "unit.glb").unwrap();
+        assert_eq!(loaded.triangles.len(), 1);
+        let tri = &loaded.triangles[0];
+        // Raw (0,0,0)*2 + (2,3,4) = (2,3,4) in Y-up -> (2, -4, 3) in Voxlet Z-up
+        assert!((tri.pos[0] - Vec3::new(2.0, -4.0, 3.0)).length() < 1e-4);
+        // Raw (1,0,0)*2 + (2,3,4) = (4,3,4) in Y-up -> (4, -4, 3) in Voxlet Z-up
+        assert!((tri.pos[1] - Vec3::new(4.0, -4.0, 3.0)).length() < 1e-4);
+        // UV v=0.2 flipped to 0.8
+        assert!((tri.uv[0].x - 0.25).abs() < 1e-4);
+        assert!((tri.uv[0].y - 0.8).abs() < 1e-4);
+    }
 }

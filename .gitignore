@@ -9,5 +9,7 @@ native/android/src/main/jniLibs/
 apps/studio/public/*.vxc
 apps/studio/public/wasm/
 examples/packs/deepseek-whale/.fetched/
+examples/factory/.cache/
+examples/factory/out*/
 .DS_Store
 *.tsbuildinfo
