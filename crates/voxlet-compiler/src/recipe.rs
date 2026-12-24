@@ -1,18 +1,20 @@
-//! Declarative JSON Scene Recipe Compiler (`*.recipe.json` -> `VoxletWorldBundle`).
+//! Declarative Scene Compiler (`scene.json` + imported Asset Packs -> `VoxletWorldBundle` `.vxc`).
 //!
-//! Enables AI agents to author or extend long-scroll worlds declaratively using high-level
-//! Song Dynasty architectural primitives (`rainbow_bridge`, `song_tavern`, `pitched_roof`,
-//! `dithered_box`, `subtract_box`), splines, actors, and Director choreography without recompiling Rust.
+//! 100% domain-agnostic: imports reusable Asset Packs (`pack.json` or `.vxpack`), stamps
+//! parameterized CSG world geometry, wires splines, actors, and Director choreography, and outputs `.vxc`.
+
+use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use voxlet_format::{
     BundleMetadata, CameraKeyframe, CameraPreset, DirectorCueSpec, EnvironmentSpec,
-    MaterialPalette, NavSpline, PixelCardAsset, PlacedPixelCard, RigTemplate, SceneActorSpec,
-    VoxelBrickAsset, VoxletWorldBundle,
+    MaterialPalette, MaterialSlot, NavSpline, PixelCardAsset, PlacedPixelCard, RigTemplate,
+    SceneActorSpec, VoxelBrickAsset, VoxletAssetPack, VoxletLimits, VoxletWorldBundle,
 };
 
-use crate::csg::WorldVoxelCanvas;
-use crate::qingming::{build_qingming_palette, build_standard_song_bricks_and_rigs};
+use crate::csg::{RiverEmbankmentSpec, WorldVoxelCanvas};
+use crate::pack::{load_asset_pack, CompileError, PaletteManifestSpec};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -33,7 +35,21 @@ pub enum CsgRecipeOp {
         min: [i32; 3],
         max: [i32; 3],
     },
-    SongTavern {
+    RiverEmbankmentTerrain(RiverEmbankmentSpec),
+    CurvedPitchedRoof {
+        center_x: i32,
+        center_y: i32,
+        half_w: i32,
+        half_d: i32,
+        eave_z: i32,
+        ridge_rise: i32,
+        ridge_along_x: bool,
+        mat_tile_dark: u8,
+        mat_tile_light: u8,
+        mat_ridge: u8,
+        mat_rafter: u8,
+    },
+    TimberPavilion {
         center_x: i32,
         center_y: i32,
         width: i32,
@@ -41,8 +57,15 @@ pub enum CsgRecipeOp {
         base_z: i32,
         stories: i32,
         ridge_along_x: bool,
+        mat_plinth: u8,
+        mat_pillar: u8,
+        mat_wall: u8,
+        mat_lattice: u8,
+        mat_lantern: u8,
+        mat_tile_dark: u8,
+        mat_tile_light: u8,
     },
-    RainbowArchBridge {
+    WovenArchBridge {
         center_x: i32,
         center_y: i32,
         arch_half_span: i32,
@@ -50,16 +73,48 @@ pub enum CsgRecipeOp {
         abutment_z: i32,
         crown_rise_z: i32,
         arch_along_x: bool,
+        mat_abutment: u8,
+        mat_arch_dark: u8,
+        mat_arch_light: u8,
+        mat_deck: u8,
+        mat_railing: u8,
+    },
+    CanopyStall {
+        center_x: i32,
+        center_y: i32,
+        base_z: i32,
+        mat_table: u8,
+        mat_pole: u8,
+        mat_canopy_primary: u8,
+        mat_canopy_alt: u8,
+        #[serde(default)]
+        mat_goods_a: u8,
+        #[serde(default)]
+        mat_goods_b: u8,
+    },
+    FoliageTree {
+        trunk_x: i32,
+        trunk_y: i32,
+        base_z: i32,
+        trunk_height: i32,
+        #[serde(default)]
+        lean_dir: [i32; 2],
+        crown_radius: i32,
+        mat_bark: u8,
+        mat_leaf_primary: u8,
+        mat_leaf_alt: u8,
     },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneRecipeSpec {
     pub meta: BundleMetadata,
-    #[serde(default = "default_true")]
-    pub include_song_standard_kit: bool,
+    /// Relative paths (from the scene JSON file) to Asset Packs (`pack.json`, pack dir, or `.vxpack`).
     #[serde(default)]
-    pub palette: Option<MaterialPalette>,
+    pub packs: Vec<String>,
+    /// Optional scene-level palette definition or slot overrides applied on top of imported packs.
+    #[serde(default)]
+    pub palette: Option<PaletteManifestSpec>,
     pub environment: EnvironmentSpec,
     #[serde(default)]
     pub world_ops: Vec<CsgRecipeOp>,
@@ -83,28 +138,101 @@ pub struct SceneRecipeSpec {
     pub scroll_tour: Vec<CameraKeyframe>,
 }
 
-fn default_true() -> bool {
-    true
+fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F)
+where
+    F: Fn(&T) -> &str,
+{
+    let target_id = id_fn(&item);
+    if let Some(existing) = list.iter_mut().find(|x| id_fn(x) == target_id) {
+        *existing = item;
+    } else {
+        list.push(item);
+    }
+}
+
+/// Loads a `scene.json` file, resolves all referenced Asset Packs relative to its parent directory,
+/// and compiles the complete `VoxletWorldBundle`.
+pub fn compile_scene_file(
+    scene_path: &Path,
+    limits: &VoxletLimits,
+) -> Result<VoxletWorldBundle, CompileError> {
+    let bytes = fs::read(scene_path).map_err(|e| CompileError::Io {
+        path: scene_path.display().to_string(),
+        message: e.to_string(),
+    })?;
+    let recipe: SceneRecipeSpec =
+        serde_json::from_slice(&bytes).map_err(|e| CompileError::Json {
+            path: scene_path.display().to_string(),
+            message: e.to_string(),
+        })?;
+    let base_dir = scene_path.parent().unwrap_or_else(|| Path::new("."));
+
+    let mut loaded_packs = Vec::with_capacity(recipe.packs.len());
+    for pack_rel in &recipe.packs {
+        let pack_path = base_dir.join(pack_rel);
+        loaded_packs.push(load_asset_pack(&pack_path, limits)?);
+    }
+
+    Ok(compile_recipe_with_packs(&recipe, &loaded_packs))
 }
 
 pub fn compile_recipe(recipe: &SceneRecipeSpec) -> VoxletWorldBundle {
-    let palette = recipe.palette.clone().unwrap_or_else(build_qingming_palette);
+    compile_recipe_with_packs(recipe, &[])
+}
+
+pub fn compile_recipe_with_packs(
+    recipe: &SceneRecipeSpec,
+    packs: &[VoxletAssetPack],
+) -> VoxletWorldBundle {
+    let mut palette = MaterialPalette {
+        name: "default".into(),
+        slots: vec![MaterialSlot::default(); 256],
+    };
+    let mut bricks: Vec<VoxelBrickAsset> = Vec::new();
+    let mut cards: Vec<PixelCardAsset> = Vec::new();
+    let mut rigs: Vec<RigTemplate> = Vec::new();
+
+    for pack in packs {
+        if let Some(pack_pal) = &pack.palette {
+            if !pack_pal.name.is_empty() {
+                palette.name = pack_pal.name.clone();
+            }
+            for (idx, slot) in pack_pal.slots.iter().enumerate().skip(1) {
+                if slot.albedo_rgba[3] > 0 {
+                    palette.set_slot(idx as u8, *slot);
+                }
+            }
+        }
+        for b in &pack.bricks {
+            upsert_by_id(&mut bricks, b.clone(), |x| x.id.as_str());
+        }
+        for c in &pack.cards {
+            upsert_by_id(&mut cards, c.clone(), |x| x.id.as_str());
+        }
+        for r in &pack.rigs {
+            upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
+        }
+    }
+
+    if let Some(scene_pal) = &recipe.palette {
+        scene_pal.apply_into(&mut palette);
+    }
+
+    for b in &recipe.extra_bricks {
+        upsert_by_id(&mut bricks, b.clone(), |x| x.id.as_str());
+    }
+    for c in &recipe.extra_cards {
+        upsert_by_id(&mut cards, c.clone(), |x| x.id.as_str());
+    }
+    for r in &recipe.extra_rigs {
+        upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
+    }
+
     let mut canvas = WorldVoxelCanvas::new();
-
-    // Standard Song Dynasty material slot indices from `build_qingming_palette`
-    const MAT_STONE: u8 = 5;
-    const MAT_TIMBER_DARK: u8 = 8;
-    const MAT_TIMBER_WARM: u8 = 9;
-    const MAT_DECK_PLANK: u8 = 10;
-    const MAT_PLASTER: u8 = 11;
-    const MAT_TILE_DARK: u8 = 12;
-    const MAT_TILE_LIGHT: u8 = 13;
-    const MAT_LANTERN: u8 = 18;
-
     for op in &recipe.world_ops {
-        match *op {
+        match op {
             CsgRecipeOp::FillBox { min, max, material } => {
-                canvas.fill_box(min, max, material);
+                canvas.fill_box(*min, *max, *material);
             }
             CsgRecipeOp::DitheredBox {
                 min,
@@ -113,12 +241,42 @@ pub fn compile_recipe(recipe: &SceneRecipeSpec) -> VoxletWorldBundle {
                 material_alt,
                 period,
             } => {
-                canvas.fill_dithered_box(min, max, material_primary, material_alt, period);
+                canvas.fill_dithered_box(*min, *max, *material_primary, *material_alt, *period);
             }
             CsgRecipeOp::SubtractBox { min, max } => {
-                canvas.subtract_box(min, max);
+                canvas.subtract_box(*min, *max);
             }
-            CsgRecipeOp::SongTavern {
+            CsgRecipeOp::RiverEmbankmentTerrain(spec) => {
+                canvas.stamp_river_embankment_terrain(spec);
+            }
+            CsgRecipeOp::CurvedPitchedRoof {
+                center_x,
+                center_y,
+                half_w,
+                half_d,
+                eave_z,
+                ridge_rise,
+                ridge_along_x,
+                mat_tile_dark,
+                mat_tile_light,
+                mat_ridge,
+                mat_rafter,
+            } => {
+                canvas.stamp_curved_pitched_roof(
+                    *center_x,
+                    *center_y,
+                    *half_w,
+                    *half_d,
+                    *eave_z,
+                    *ridge_rise,
+                    *ridge_along_x,
+                    *mat_tile_dark,
+                    *mat_tile_light,
+                    *mat_ridge,
+                    *mat_rafter,
+                );
+            }
+            CsgRecipeOp::TimberPavilion {
                 center_x,
                 center_y,
                 width,
@@ -126,25 +284,32 @@ pub fn compile_recipe(recipe: &SceneRecipeSpec) -> VoxletWorldBundle {
                 base_z,
                 stories,
                 ridge_along_x,
+                mat_plinth,
+                mat_pillar,
+                mat_wall,
+                mat_lattice,
+                mat_lantern,
+                mat_tile_dark,
+                mat_tile_light,
             } => {
-                canvas.stamp_song_tavern_building(
-                    center_x,
-                    center_y,
-                    width,
-                    depth,
-                    base_z,
-                    stories,
-                    ridge_along_x,
-                    MAT_STONE,
-                    MAT_TIMBER_DARK,
-                    MAT_PLASTER,
-                    MAT_TIMBER_WARM,
-                    MAT_LANTERN,
-                    MAT_TILE_DARK,
-                    MAT_TILE_LIGHT,
+                canvas.stamp_timber_pavilion(
+                    *center_x,
+                    *center_y,
+                    *width,
+                    *depth,
+                    *base_z,
+                    *stories,
+                    *ridge_along_x,
+                    *mat_plinth,
+                    *mat_pillar,
+                    *mat_wall,
+                    *mat_lattice,
+                    *mat_lantern,
+                    *mat_tile_dark,
+                    *mat_tile_light,
                 );
             }
-            CsgRecipeOp::RainbowArchBridge {
+            CsgRecipeOp::WovenArchBridge {
                 center_x,
                 center_y,
                 arch_half_span,
@@ -152,39 +317,75 @@ pub fn compile_recipe(recipe: &SceneRecipeSpec) -> VoxletWorldBundle {
                 abutment_z,
                 crown_rise_z,
                 arch_along_x,
+                mat_abutment,
+                mat_arch_dark,
+                mat_arch_light,
+                mat_deck,
+                mat_railing,
             } => {
-                canvas.stamp_rainbow_arch_bridge(
-                    center_x,
-                    center_y,
-                    arch_half_span,
-                    deck_half_width,
-                    abutment_z,
-                    crown_rise_z,
-                    arch_along_x,
-                    MAT_STONE,
-                    MAT_TIMBER_DARK,
-                    MAT_TIMBER_WARM,
-                    MAT_DECK_PLANK,
-                    MAT_TIMBER_WARM,
+                canvas.stamp_woven_arch_bridge(
+                    *center_x,
+                    *center_y,
+                    *arch_half_span,
+                    *deck_half_width,
+                    *abutment_z,
+                    *crown_rise_z,
+                    *arch_along_x,
+                    *mat_abutment,
+                    *mat_arch_dark,
+                    *mat_arch_light,
+                    *mat_deck,
+                    *mat_railing,
+                );
+            }
+            CsgRecipeOp::CanopyStall {
+                center_x,
+                center_y,
+                base_z,
+                mat_table,
+                mat_pole,
+                mat_canopy_primary,
+                mat_canopy_alt,
+                mat_goods_a,
+                mat_goods_b,
+            } => {
+                canvas.stamp_canopy_stall(
+                    *center_x,
+                    *center_y,
+                    *base_z,
+                    *mat_table,
+                    *mat_pole,
+                    *mat_canopy_primary,
+                    *mat_canopy_alt,
+                    *mat_goods_a,
+                    *mat_goods_b,
+                );
+            }
+            CsgRecipeOp::FoliageTree {
+                trunk_x,
+                trunk_y,
+                base_z,
+                trunk_height,
+                lean_dir,
+                crown_radius,
+                mat_bark,
+                mat_leaf_primary,
+                mat_leaf_alt,
+            } => {
+                canvas.stamp_foliage_tree(
+                    *trunk_x,
+                    *trunk_y,
+                    *base_z,
+                    *trunk_height,
+                    *lean_dir,
+                    *crown_radius,
+                    *mat_bark,
+                    *mat_leaf_primary,
+                    *mat_leaf_alt,
                 );
             }
         }
     }
-
-    let mut bricks = Vec::new();
-    let mut cards = Vec::new();
-    let mut rigs = Vec::new();
-
-    if recipe.include_song_standard_kit {
-        let (std_bricks, std_cards, std_rigs) = build_standard_song_bricks_and_rigs();
-        bricks.extend(std_bricks);
-        cards.extend(std_cards);
-        rigs.extend(std_rigs);
-    }
-
-    bricks.extend(recipe.extra_bricks.clone());
-    cards.extend(recipe.extra_cards.clone());
-    rigs.extend(recipe.extra_rigs.clone());
 
     let presets = if recipe.camera_presets.is_empty() {
         vec![CameraPreset::default()]

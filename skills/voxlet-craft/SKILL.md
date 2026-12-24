@@ -1,65 +1,55 @@
 ---
 name: voxlet-craft
-description: Design, compile, choreograph, and GPU-QA Voxlet hybrid pixel/voxel worlds, Song Dynasty CSG architecture, modular quaternion/IK characters, 2.5D wind-swaying pixel cards, and `.vxc` bundles using the native Rust `voxlet` CLI.
+description: Design, compile, choreograph, and GPU-QA reusable Voxlet Asset Packs (`pack.json` / `.vxpack`) and hybrid pixel/voxel worlds (`scene.json` / `.vxc`) using the domain-agnostic Rust `voxlet` CLI.
 ---
 
-# Voxlet Craft v3 — Rust + `wgpu` Hybrid Pixel World & Choreography Skill
+# Voxlet Craft v4 — Asset Pack & Hybrid Pixel World Choreography Skill
 
-Voxlet is a **cross-platform Rust + `wgpu` hybrid pixel world & choreography engine** running natively across **iOS (`VoxletKit.xcframework` / Metal)**, **Android (`voxlet.aar` / Vulkan)**, **React Native (`@voxlet/react-native`)**, **Web (`@voxlet/web` WASM + WebGPU/WebGL2)**, and **Headless GPU CLI (`voxlet`)**.
+Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel world & choreography engine** running natively across **iOS (`VoxletKit.xcframework` / Metal)**, **Android (`voxlet.aar` / Vulkan)**, **React Native (`@voxlet/react-native`)**, **Web (`@voxlet/web` WASM + WebGPU)**, and **Headless GPU CLI (`voxlet`)**.
 
-**Golden Rule**: Never consider an asset, architectural vignette, or choreographed scene finished until `voxlet check` passes with zero errors AND you have visually inspected the GPU-rendered sheets (`scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, `living-scroll.gif`) produced by `voxlet render-qa`!
-
----
-
-## 1. Choose the Right Pixel Primitive (Hybrid 4-Primitive Model)
-
-Do **not** force everything into dense static cubes. Combine all four unified G-Buffer pixel primitives:
-
-1. **`SparseWorldChunk` (`32×32×32` Greedy-Meshed Architecture & Terrain)**:
-   - Use CSG & Song Dynasty (`营造法式`) parametric builders (`RainbowArchBridge`, `SongTavern`, `stamp_song_pitched_roof`, `subtract_box`, `fill_dithered_box`) for hollow timber bridges, open-porch multi-story wine taverns (`敞轩酒楼`), stone embankments (`石驳岸`), and terrain.
-   - Always carve hollow interiors (`subtract_box` / open ground-floor colonnades) so actors and boats can pass cleanly inside or underneath!
-2. **`VoxelBrickAsset` (Dynamic OBB 3D-DDA Raymarched Rigged Parts)**:
-   - Use for articulated characters, quadrupeds, vehicles, boat hulls, and rotating mechanisms (e.g., a 24-voxel ship mast pitching `80°` flat to clear Rainbow Bridge — zero Venetian-blind slice gaps at any 3D angle!).
-   - Author 1 shared `RigTemplate` (`quaternion TRS` + `TwoBoneIkSpec` legs/arms + `prop_shoulder` socket) and multiply into hundreds of distinct citizens via `visual_overrides` (`head_straw_hat`, `prop_shoulder_pole`) and `palette_remap`!
-3. **`PixelCardAsset` (2.5D Depth-Tested Pixel Sprites + GPU Wind Field)**:
-   - Use `CardFacing::HangingBanner` or `CameraBillboardYaw` for weeping willow frond curtains (`汴堤垂柳`), calligraphic shop flags (`新酒`招幌), fine facial expressions, and mist.
-4. **`EnvironmentSpec` (Multi-Layer Walk Decks + Bian River Water + Cel Lanterns)**:
-   - Register `ElevatedDeckSpan` for arched bridges and balconies so `SurfaceMode::ElevatedOrGround` pedestrians climb over the bridge crown while `SurfaceMode::WaterBuoyant` vessels sail directly underneath!
-   - Place `PointLightSpec` lanterns on bridge posts, boat bows, and tavern eaves so `night_blend` (`0.0` Song silk daylight -> `1.0` Bianjing lantern night) illuminates both streets and river reflections.
+**Golden Rule**:
+1. Never hardcode theme-specific palettes, models, or rigs into engine crates (`crates/*`). Author reusable creative assets as standalone **Asset Packs (`pack.json` -> `.vxpack`)**, and compose worlds in declarative **`scene.json`** files importing those packs.
+2. Never consider an Asset Pack or choreographed scene finished until `voxlet check` passes with zero errors AND you have visually inspected the GPU-rendered sheets (`scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, `living-scroll.gif`) produced by `voxlet render-qa`!
 
 ---
 
-## 2. Dual-Mode Living World & Choreography Rules
+## 1. Separate Reusable Asset Packs from Scene Layouts
 
-1. **Continuous Autonomous Living Simulation (`ActorBehavior`)**:
-   - Assign citizens to closed-loop `NavSpline` lanes with varied `speed_vps`, `lateral_offset`, and `SplineStop` market pauses (`bargain_bow`). The engine automatically scales walk-cycle playback by `speed_vps / walk_reference_speed` to prevent foot-sliding.
-   - Use `FormationFollow` (or phase-locked towpath splines) for coordinated teams such as riverbank trackers (`纤夫`).
-2. **Dramatic Multi-Actor Choreography (`DirectorCueSpec`)**:
-   - Use `DirectorTrigger::ActorXWindow` or `TimeWindow` to coordinate story climaxes:
-     - `BoneRotationOverride`: Smoothly slerp mechanical/rig joints (e.g. lowering a ship's `"mast"` bone before entering an arch and raising it after exit).
-     - `CrowdReaction`: Pull nearby `"bridge_spectator"` actors out of idle chat to face `look_at_actor_id` and play `"lean_watch_point"`.
-3. **Loop Seam Closure**:
-   - Every `LoopMode::Loop` track must have matching `t = 0.0` and `t = 1.0` keyframes (`|dot(q0, q1)| >= 0.992`, position delta `<= 0.25`).
+### Asset Pack (`pack.json` -> `.vxpack`)
+Group shareable creative assets into a self-contained pack directory (see `examples/packs/song-bianjing/`):
+- `pack.json` — `meta` + compact named `palette` slots (`Solid`, `Water`, `FoliageWind`, `ClothBanner`, `EmissiveLantern`, `SilkGround`) + references to bricks, cards, and rigs;
+- `bricks/*.vox` — Standard MagicaVoxel `.vox` 3D parts raymarched via instanced OBB 3D-DDA on the GPU (zero Venetian-blind slice gaps at any 3D angle);
+- `cards/*.png` — Standard RGBA8 `.png` 2.5D depth-tested pixel sprites driven by the GPU wind field (`HangingBanner`, `CameraBillboardYaw`, `FixedPlane`);
+- `rigs/*.rig.json` — Modular `RigTemplate` skeletons with quaternion `TRS`, analytic `TwoBoneIkSpec` limbs, empty attachment sockets (e.g. `prop_shoulder`), and seamless loop clips.
+
+### Scene Recipe (`scene.json` -> `.vxc`)
+Import one or more Asset Packs (`"packs": ["../../packs/song-bianjing/pack.json"]` or `"*.vxpack"`) and compose:
+- **`world_ops`** — Parameterized CSG architecture & terrain (`fill_box`, `dithered_box`, `subtract_box`, `river_embankment_terrain`, `curved_pitched_roof`, `timber_pavilion`, `woven_arch_bridge`, `canopy_stall`, `foliage_tree`) with explicit material slot indices;
+- **`environment`** — `ElevatedDeckSpan` multi-level walk decks, `WaterRegionSpec` reflections & foam, and `PointLightSpec` night lanterns;
+- **`splines` & `actors`** — Multiply 1 shared `RigTemplate` into hundreds of distinct citizens via `palette_remap` and `visual_overrides` (`head_straw_hat`, `prop_shoulder_pole`), patrolling closed-loop splines with stride-matched walk cycles and `SplineStop` pauses;
+- **`director_cues`** — Coordinate multi-actor story climaxes (`ActorXWindow` / `TimeWindow` -> `BoneRotationOverride` + `CrowdReaction`).
 
 ---
 
-## 3. Mandatory Build, Benchmark & GPU Visual QA Gate
+## 2. Mandatory Build, Check, Benchmark & GPU Visual QA Gate
 
 ```bash
-# 1. Compile declarative recipe JSON (or flagship preset) into compact LZ4 .vxc bundle
-cargo run --release -p voxlet-cli -- build --preset qingming-rainbow-bridge --out dist/qingming.vxc
+# 1. Validate & compile an Asset Pack into a redistributable LZ4 .vxpack binary
+cargo run --release -p voxlet-cli -- check examples/packs/song-bianjing/pack.json
+cargo run --release -p voxlet-cli -- pack-build examples/packs/song-bianjing/pack.json --out target/song-bianjing.vxpack
 
-# 2. Validate structural integrity, IK references, loop seam closure, and mobile memory budget
-cargo run --release -p voxlet-cli -- check dist/qingming.vxc
+# 2. Compile & validate a scene consuming the Asset Pack into a compact LZ4 .vxc bundle
+cargo run --release -p voxlet-cli -- build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
+cargo run --release -p voxlet-cli -- check target/qingming.vxc
 
 # 3. Render deterministic headless Metal/Vulkan wgpu QA sheets & looping GIF
-cargo run --release -p voxlet-cli -- render-qa dist/qingming.vxc --out dist/qa --width 1440 --height 720 --upscale 2
+cargo run --release -p voxlet-cli -- render-qa target/qingming.vxc --out target/qa --width 1440 --height 720 --upscale 2
 
 # 4. Run 820-actor full-scroll scale GPU benchmark
-cargo run --release -p voxlet-cli -- bench dist/qingming.vxc --actors 820 --frames 180
+cargo run --release -p voxlet-cli -- bench target/qingming.vxc --actors 820 --frames 180
 ```
 
 Inspect `scroll-day.png`, `scroll-night.png`, and `choreography-4panel.png` to verify:
 - Zero floating actors on sloped bridge decks or embankments;
-- Clean 3D occlusion as boats pass under hollow bridge arches (zero mast collision);
-- Visible water reflections, hull/pier whitewater foam, crisp 1px sepia-ink outlines, and warm lantern night glow.
+- Clean 3D occlusion as boats pass under hollow bridge arches (zero mast collision) and visible socket props (`prop_shoulder_pole`);
+- Crisp water reflections, hull/pier whitewater foam, 1px ink outlines, and warm night lantern glow.

@@ -209,7 +209,36 @@ fn package_android() -> Result<(), String> {
         fs::create_dir_all(&dst_dir).map_err(|e| e.to_string())?;
         fs::copy(&so_src, dst_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
     }
-    println!("Staged Android JNI libraries under native/android/src/main/jniLibs/");
+
+    let android_dir = root.join("native/android");
+    let gradlew = android_dir.join("gradlew");
+    let gradle_bin = if gradlew.exists() {
+        Some(gradlew)
+    } else if Command::new("gradle").arg("--version").output().is_ok() {
+        Some(PathBuf::from("gradle"))
+    } else {
+        None
+    };
+
+    if let Some(gbin) = gradle_bin {
+        run(Command::new(gbin)
+            .current_dir(&android_dir)
+            .arg("assembleRelease"))?;
+        let aar_src = android_dir.join("build/outputs/aar/voxlet-android-release.aar");
+        if aar_src.exists() {
+            let aar_dst = root.join("packages/react-native/.cache/android/voxlet.aar");
+            if let Some(p) = aar_dst.parent() {
+                fs::create_dir_all(p).map_err(|e| e.to_string())?;
+            }
+            fs::copy(&aar_src, &aar_dst).map_err(|e| e.to_string())?;
+            println!("Packaged standalone Android AAR -> {}", aar_dst.display());
+            return Ok(());
+        }
+    }
+
+    println!(
+        "Staged Android JNI libraries under native/android/src/main/jniLibs/ (run Gradle assembleRelease in native/android to emit voxlet.aar)"
+    );
     Ok(())
 }
 

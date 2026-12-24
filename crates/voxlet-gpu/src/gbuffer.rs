@@ -1,0 +1,124 @@
+//! Low-resolution virtual pixel G-Buffer render target lifecycle & bind groups.
+
+pub(crate) struct PixelGbufferTargets {
+    pub width: u32,
+    pub height: u32,
+    pub albedo_view: wgpu::TextureView,
+    pub normal_ao_view: wgpu::TextureView,
+    pub id_mat_view: wgpu::TextureView,
+    pub depth_view: wgpu::TextureView,
+    pub _composite_tex: wgpu::Texture,
+    pub composite_view: wgpu::TextureView,
+    pub gbuf_read_bind_group: wgpu::BindGroup,
+    pub blit_bind_group: wgpu::BindGroup,
+}
+
+impl PixelGbufferTargets {
+    pub fn create(
+        device: &wgpu::Device,
+        gbuf_read_bgl: &wgpu::BindGroupLayout,
+        blit_bgl: &wgpu::BindGroupLayout,
+        nearest_sampler: &wgpu::Sampler,
+        virtual_w: u32,
+        virtual_h: u32,
+    ) -> Self {
+        let vw = virtual_w.max(16);
+        let vh = virtual_h.max(16);
+
+        let make_color = |label: &str, filterable: bool| -> (wgpu::Texture, wgpu::TextureView) {
+            let mut usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            if filterable {
+                usage |= wgpu::TextureUsages::COPY_SRC;
+            }
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: vw,
+                    height: vh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage,
+                view_formats: &[],
+            });
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            (tex, view)
+        };
+
+        let (_, albedo_view) = make_color("voxlet-gbuf-albedo", false);
+        let (_, normal_ao_view) = make_color("voxlet-gbuf-normal-ao", false);
+        let (_, id_mat_view) = make_color("voxlet-gbuf-id-mat", false);
+        let (composite_tex, composite_view) = make_color("voxlet-composite-lowres", true);
+
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("voxlet-gbuf-depth"),
+            size: wgpu::Extent3d {
+                width: vw,
+                height: vh,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let gbuf_read_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("voxlet-gbuf-read-bg"),
+            layout: gbuf_read_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&albedo_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&normal_ao_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&id_mat_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&depth_view),
+                },
+            ],
+        });
+
+        let blit_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("voxlet-blit-bg"),
+            layout: blit_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&composite_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(nearest_sampler),
+                },
+            ],
+        });
+
+        Self {
+            width: vw,
+            height: vh,
+            albedo_view,
+            normal_ao_view,
+            id_mat_view,
+            depth_view,
+            _composite_tex: composite_tex,
+            composite_view,
+            gbuf_read_bind_group,
+            blit_bind_group,
+        }
+    }
+}

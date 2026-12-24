@@ -2,12 +2,15 @@
   "name": "@voxlet/web",
   "version": "0.2.0",
   "type": "module",
-  "description": "WebAssembly + WebGPU/WebGL2 browser binding for the Rust Voxlet hybrid pixel engine",
+  "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": ["dist", "wasm"],
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@voxlet/protocol": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=18.0.0"

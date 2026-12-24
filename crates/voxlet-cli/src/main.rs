@@ -7,52 +7,74 @@ use std::time::Instant;
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 use voxlet_compiler::{
-    build_qingming_rainbow_bridge_world, compile_recipe, validate_world_bundle, SceneRecipeSpec,
+    compile_scene_file, load_asset_pack, validate_asset_pack, validate_world_bundle,
 };
-use voxlet_format::{ActorBehavior, SceneActorSpec, VoxletLimits, VoxletWorldBundle};
+use voxlet_format::{
+    ActorBehavior, SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC,
+};
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
 fn print_usage() {
     eprintln!(
-        "Voxlet CLI v{} — Rust + wgpu Hybrid Pixel World Toolchain\n\
+        "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\
          Usage:\n\
-         \x20 voxlet build [--preset qingming-rainbow-bridge | <recipe.json>] --out <bundle.vxc>\n\
-         \x20 voxlet check <bundle.vxc | recipe.json>\n\
-         \x20 voxlet render-qa <bundle.vxc> --out <dir> [--width 1280 --height 640 --upscale 2 --gif-frames 16]\n\
-         \x20 voxlet bench [<bundle.vxc>] [--actors 820 --frames 180 --width 1920 --height 1080]",
+         \x20 voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>\n\
+         \x20 voxlet build <scene.json> --out <bundle.vxc>\n\
+         \x20 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc>\n\
+         \x20 voxlet render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --gif-frames 16]\n\
+         \x20 voxlet bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080]",
         env!("CARGO_PKG_VERSION")
     );
 }
 
-fn load_or_compile_input(path_or_preset: &str) -> Result<VoxletWorldBundle, String> {
-    if path_or_preset == "qingming-rainbow-bridge" {
-        return Ok(build_qingming_rainbow_bridge_world());
-    }
-    let path = Path::new(path_or_preset);
+fn load_or_compile_world(path_str: &str) -> Result<VoxletWorldBundle, String> {
+    let path = Path::new(path_str);
     let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
     if bytes.starts_with(b"VXC1") {
         VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default())
             .map_err(|e| format!("failed to decode .vxc: {e}"))
     } else {
-        let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-        let recipe: SceneRecipeSpec =
-            serde_json::from_str(&text).map_err(|e| format!("invalid recipe JSON: {e}"))?;
-        Ok(compile_recipe(&recipe))
+        compile_scene_file(path, &VoxletLimits::default()).map_err(|e| e.to_string())
     }
 }
 
-fn cmd_build(args: &[String]) -> Result<(), String> {
-    let mut source = "qingming-rainbow-bridge".to_string();
+fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
+    if path.is_dir() {
+        return Ok(path.join("pack.json").exists());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+    if bytes.starts_with(&VXPACK_MAGIC) {
+        return Ok(true);
+    }
+    if bytes.starts_with(b"VXC1") {
+        return Ok(false);
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if file_name == "pack.json" || file_name.ends_with(".pack.json") {
+        return Ok(true);
+    }
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if val.get("world_ops").is_some() || val.get("environment").is_some() {
+            return Ok(false);
+        }
+        if val.get("rigs").is_some() || val.get("bricks").is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn cmd_pack_build(args: &[String]) -> Result<(), String> {
+    let mut source: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--preset" => {
-                i += 1;
-                source = args.get(i).cloned().ok_or("missing value after --preset")?;
-            }
             "--out" | "-o" => {
                 i += 1;
                 out_path = Some(PathBuf::from(
@@ -60,16 +82,76 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
                 ));
             }
             other if !other.starts_with('-') => {
-                source = other.to_string();
+                source = Some(PathBuf::from(other));
             }
             other => return Err(format!("unknown option '{other}'")),
         }
         i += 1;
     }
 
+    let src = source.ok_or("missing <pack.json | pack_dir>")?;
+    let out = out_path.ok_or("--out <pack.vxpack> is required")?;
+    let t0 = Instant::now();
+    let limits = VoxletLimits::default();
+    let pack = load_asset_pack(&src, &limits).map_err(|e| e.to_string())?;
+    let report = validate_asset_pack(&pack, &limits);
+    for w in &report.warnings {
+        eprintln!("warning: {w}");
+    }
+    if !report.is_valid() {
+        return Err(format!(
+            "asset pack validation failed with {} error(s):\n  {}",
+            report.errors.len(),
+            report.errors.join("\n  ")
+        ));
+    }
+
+    let encoded = pack.encode_vxpack().map_err(|e| e.to_string())?;
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    fs::write(&out, &encoded).map_err(|e| format!("failed to write '{}': {e}", out.display()))?;
+
+    println!(
+        "Built Asset Pack '{}' v{} -> {} ({:.1} KB LZ4 .vxpack in {:.1} ms)\n  bricks: {}, 2.5D cards: {}, rigs: {}",
+        pack.meta.name,
+        pack.meta.version,
+        out.display(),
+        encoded.len() as f64 / 1024.0,
+        t0.elapsed().as_secs_f64() * 1000.0,
+        pack.bricks.len(),
+        pack.cards.len(),
+        pack.rigs.len(),
+    );
+    Ok(())
+}
+
+fn cmd_build(args: &[String]) -> Result<(), String> {
+    let mut source: Option<String> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                i += 1;
+                out_path = Some(PathBuf::from(
+                    args.get(i).ok_or("missing path after --out")?,
+                ));
+            }
+            other if !other.starts_with('-') => {
+                source = Some(other.to_string());
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let src = source.ok_or("missing <scene.json> input path")?;
     let out = out_path.ok_or("--out <bundle.vxc> is required")?;
     let t0 = Instant::now();
-    let bundle = load_or_compile_input(&source)?;
+    let bundle = load_or_compile_world(&src)?;
     let report = validate_world_bundle(&bundle, &VoxletLimits::default());
     for w in &report.warnings {
         eprintln!("warning: {w}");
@@ -91,7 +173,7 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
     fs::write(&out, &encoded).map_err(|e| format!("failed to write '{}': {e}", out.display()))?;
 
     println!(
-        "Built '{}' -> {} ({:.1} KB LZ4 .vxc in {:.1} ms)\n  chunks: {}, dynamic bricks: {}, 2.5D cards: {} ({} placed), actors: {}, director cues: {}",
+        "Built Scene '{}' -> {} ({:.1} KB LZ4 .vxc in {:.1} ms)\n  chunks: {}, dynamic bricks: {}, 2.5D cards: {} ({} placed), actors: {}, director cues: {}",
         bundle.meta.title,
         out.display(),
         encoded.len() as f64 / 1024.0,
@@ -107,9 +189,37 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_check(args: &[String]) -> Result<(), String> {
-    let target = args.first().ok_or("missing <bundle.vxc | recipe.json>")?;
-    let bundle = load_or_compile_input(target)?;
-    let report = validate_world_bundle(&bundle, &VoxletLimits::default());
+    let target = args
+        .first()
+        .ok_or("missing <pack.json | pack.vxpack | scene.json | bundle.vxc>")?;
+    let path = Path::new(target);
+    let limits = VoxletLimits::default();
+
+    if is_asset_pack_target(path)? {
+        let pack = load_asset_pack(path, &limits).map_err(|e| e.to_string())?;
+        let report = validate_asset_pack(&pack, &limits);
+        for w in &report.warnings {
+            println!("WARN: {w}");
+        }
+        if !report.is_valid() {
+            for err in &report.errors {
+                eprintln!("ERROR: {err}");
+            }
+            return Err(format!("check failed ({} errors)", report.errors.len()));
+        }
+        println!(
+            "OK: Asset Pack '{}' v{} passed all structural, IK/loop-continuity, and VoxletLimits checks (bricks={}, cards={}, rigs={}).",
+            pack.meta.id,
+            pack.meta.version,
+            pack.bricks.len(),
+            pack.cards.len(),
+            pack.rigs.len()
+        );
+        return Ok(());
+    }
+
+    let bundle = load_or_compile_world(target)?;
+    let report = validate_world_bundle(&bundle, &limits);
     for w in &report.warnings {
         println!("WARN: {w}");
     }
@@ -120,7 +230,7 @@ fn cmd_check(args: &[String]) -> Result<(), String> {
         return Err(format!("check failed ({} errors)", report.errors.len()));
     }
     println!(
-        "OK: '{}' passed all structural, IK/loop-continuity, and VoxletLimits checks (chunks={}, bricks={}, actors={}).",
+        "OK: Scene '{}' passed all structural, IK/loop-continuity, and VoxletLimits checks (chunks={}, bricks={}, actors={}).",
         bundle.meta.id,
         bundle.chunks.len(),
         bundle.bricks.len(),
@@ -184,35 +294,26 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let source = input.unwrap_or_else(|| "qingming-rainbow-bridge".into());
+    let source = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
     let out = out_dir.ok_or("--out <dir> is required")?;
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
     let t_start = Instant::now();
-    let bundle = load_or_compile_input(&source)?;
+    let bundle = load_or_compile_world(&source)?;
     let mut renderer =
         VoxletGpuRenderer::new_headless(upscale).map_err(|e| format!("wgpu init error: {e}"))?;
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
 
-    // 1. Wide Scroll Overview — Song Dynasty Daylight (`绢本设色`)
-    if bundle
+    // 1. Wide Overview — Daylight
+    if let Some(overview) = bundle
         .camera_presets
         .iter()
-        .any(|p| p.id == "full_scroll_overview")
+        .find(|p| p.id.contains("overview"))
+        .or_else(|| bundle.camera_presets.last())
     {
-        sim.apply_packet(HostPacket::SelectPreset {
-            id: "full_scroll_overview".into(),
-        });
-        // Snap immediately to preset
-        if let Some(p) = bundle
-            .camera_presets
-            .iter()
-            .find(|p| p.id == "full_scroll_overview")
-        {
-            sim.camera = p.into();
-        }
+        sim.camera = overview.into();
     }
     sim.reset_and_seek(2200);
     let snap_day = sim.evaluate_snapshot();
@@ -225,7 +326,7 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
         .save(&day_path)
         .map_err(|e| e.to_string())?;
 
-    // 2. Bianjing Lantern Night (`万家灯火`) with glowing tavern windows & water reflections
+    // 2. Night / Emissive Lighting Pass
     sim.apply_packet(HostPacket::SetNightBlend { value: 0.92 });
     let snap_night = sim.evaluate_snapshot();
     let (rgba_night, _) = renderer
@@ -237,14 +338,10 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
         .save(&night_path)
         .map_err(|e| e.to_string())?;
 
-    // 3. 4-Panel Choreography Contact Sheet (`虹桥落桅过船`: Approach -> Lowering Mast -> Under Hollow Bridge Arch -> Raising Mast West)
+    // 3. 4-Panel Choreography Contact Sheet (uses primary focus preset)
     sim.apply_packet(HostPacket::SetNightBlend { value: 0.0 });
-    if let Some(p) = bundle
-        .camera_presets
-        .iter()
-        .find(|p| p.id == "rainbow_bridge_climax")
-    {
-        sim.camera = p.into();
+    if let Some(primary) = bundle.camera_presets.first() {
+        sim.camera = primary.into();
     }
     let panel_w = 640u32;
     let panel_h = 420u32;
@@ -269,7 +366,7 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
     let strip_path = out.join("choreography-4panel.png");
     strip.save(&strip_path).map_err(|e| e.to_string())?;
 
-    // 4. Deterministic GPU-Rendered Animated GIF (`living-scroll.gif`)
+    // 4. Deterministic GPU-Rendered Animated GIF
     let gif_path = out.join("living-scroll.gif");
     if gif_frames > 0 {
         let gw = 720u32;
@@ -310,7 +407,7 @@ fn cmd_render_qa(args: &[String]) -> Result<(), String> {
 
 fn cmd_bench(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
-    let mut target_actors: usize = 820; // Full 《清明上河图》 814+ human scale benchmark!
+    let mut target_actors: usize = 820;
     let mut frames: usize = 180;
     let mut width: u32 = 1920;
     let mut height: u32 = 1080;
@@ -358,43 +455,41 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let mut bundle =
-        load_or_compile_input(&input.unwrap_or_else(|| "qingming-rainbow-bridge".into()))?;
+    let src = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
+    let mut bundle = load_or_compile_world(&src)?;
 
-    // Scale crowd up to `target_actors` (default 820 rigged 2-bone IK Song Dynasty citizens!)
-    let splines = [
-        "north_market_boulevard",
-        "south_willow_promenade",
-        "rainbow_bridge_loop",
-    ];
-    while bundle.actors.len() < target_actors {
-        let idx = bundle.actors.len();
-        let sp = splines[idx % splines.len()];
-        let surface_mode = if sp == "rainbow_bridge_loop" {
-            voxlet_format::SurfaceMode::ElevatedOrGround
-        } else {
-            voxlet_format::SurfaceMode::Ground
-        };
-        bundle.actors.push(SceneActorSpec {
-            id: format!("bench_citizen_{idx}"),
-            role_tag: "citizen_bench".into(),
-            rig_id: "song_citizen_rig".into(),
-            initial_position: [0.0, 0.0, 11.0],
-            initial_yaw: 0.0,
-            scale: 0.74,
-            surface_mode,
-            outline_group: (200 + (idx % 60000)) as u16,
-            palette_remap: vec![(33, (33 + (idx % 6)) as u8)],
-            visual_overrides: vec![],
-            behavior: ActorBehavior::SplinePatrol {
-                spline_id: sp.into(),
-                speed_vps: 5.0 + (idx % 5) as f32 * 0.6,
-                initial_progress_u: ((idx * 37) % 1000) as f32 / 1000.0,
-                lateral_offset: ((idx % 5) as f32 - 2.0) * 0.9,
-                walk_clip_id: "walk".into(),
-                stops: vec![],
-            },
-        });
+    // Generically clone land/elevated spline-patrolling actors from the scene up to `target_actors`
+    let templates: Vec<SceneActorSpec> = bundle
+        .actors
+        .iter()
+        .filter(|a| {
+            matches!(a.behavior, ActorBehavior::SplinePatrol { .. })
+                && a.surface_mode != SurfaceMode::WaterBuoyant
+        })
+        .cloned()
+        .collect();
+
+    if !templates.is_empty() {
+        while bundle.actors.len() < target_actors {
+            let idx = bundle.actors.len();
+            let mut cloned = templates[idx % templates.len()].clone();
+            cloned.id = format!("bench_actor_{idx}");
+            cloned.outline_group = (200 + (idx % 60000)) as u16;
+            if let ActorBehavior::SplinePatrol {
+                ref mut speed_vps,
+                ref mut initial_progress_u,
+                ref mut lateral_offset,
+                ref mut stops,
+                ..
+            } = cloned.behavior
+            {
+                *speed_vps = 5.0 + (idx % 5) as f32 * 0.6;
+                *initial_progress_u = ((idx * 37) % 1000) as f32 / 1000.0;
+                *lateral_offset = ((idx % 5) as f32 - 2.0) * 0.9;
+                stops.clear();
+            }
+            bundle.actors.push(cloned);
+        }
     }
 
     let mut renderer = VoxletGpuRenderer::new_headless(2).map_err(|e| e.to_string())?;
@@ -416,7 +511,6 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
     let mut sim = VoxletSimulation::new(bundle.clone());
-    // Warmup
     for _ in 0..8 {
         let snap = sim.step(16.667);
         let _ = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
@@ -451,7 +545,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     let st = last_stats.unwrap();
 
     println!(
-        "=== Voxlet Full-Scroll Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame) ===\n  \
+        "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame) ===\n  \
          Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
          Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
          GPU Draw Batching          : {} visible chunks + 1 instanced OBB draw ({} bricks) + 1 instanced card draw ({} cards)",
@@ -478,6 +572,7 @@ fn main() {
     };
 
     let res = match sub.as_str() {
+        "pack-build" => cmd_pack_build(rest),
         "build" => cmd_build(rest),
         "check" => cmd_check(rest),
         "render-qa" => cmd_render_qa(rest),

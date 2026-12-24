@@ -1,0 +1,877 @@
+{
+  "id": "song_citizen_rig",
+  "walk_reference_speed": 8.5,
+  "bones": [
+    {
+      "id": "hips",
+      "parent_index": null,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.4
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "citizen_torso",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "head",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.8
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "head_scholar",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "leg_l",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        1.0,
+        0.2
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "IkLimb": {
+          "upper_len": 2.8,
+          "lower_len": 2.8,
+          "rest_target": [
+            0.0,
+            0.0,
+            -5.5
+          ],
+          "pole_hint": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "upper_brick_id": "limb_leg_upper",
+          "lower_brick_id": "limb_leg_lower"
+        }
+      }
+    },
+    {
+      "id": "leg_r",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        -1.0,
+        0.2
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "IkLimb": {
+          "upper_len": 2.8,
+          "lower_len": 2.8,
+          "rest_target": [
+            0.0,
+            0.0,
+            -5.5
+          ],
+          "pole_hint": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "upper_brick_id": "limb_leg_upper",
+          "lower_brick_id": "limb_leg_lower"
+        }
+      }
+    },
+    {
+      "id": "arm_l",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        2.2,
+        5.2
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "IkLimb": {
+          "upper_len": 2.5,
+          "lower_len": 2.5,
+          "rest_target": [
+            0.3,
+            0.2,
+            -4.6
+          ],
+          "pole_hint": [
+            -1.0,
+            0.3,
+            0.0
+          ],
+          "upper_brick_id": "limb_arm_upper",
+          "lower_brick_id": "limb_arm_lower"
+        }
+      }
+    },
+    {
+      "id": "arm_r",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        -2.2,
+        5.2
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "IkLimb": {
+          "upper_len": 2.5,
+          "lower_len": 2.5,
+          "rest_target": [
+            0.3,
+            -0.2,
+            -4.6
+          ],
+          "pole_hint": [
+            -1.0,
+            -0.3,
+            0.0
+          ],
+          "upper_brick_id": "limb_arm_upper",
+          "lower_brick_id": "limb_arm_lower"
+        }
+      }
+    },
+    {
+      "id": "prop_shoulder",
+      "parent_index": 0,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.5
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": "Empty"
+    }
+  ],
+  "clips": [
+    {
+      "id": "idle",
+      "duration_ms": 2600,
+      "mode": "Loop",
+      "art_tick_hz": 10,
+      "tracks": [
+        {
+          "bone_id": "head",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "t": 0.35,
+              "translation": [
+                0.0,
+                0.0,
+                0.1
+              ],
+              "rotation_quat": [
+                -0.001049,
+                0.014963,
+                0.069935,
+                0.997439
+              ]
+            },
+            {
+              "t": 0.7,
+              "translation": [
+                0.0,
+                0.0,
+                0.05
+              ],
+              "rotation_quat": [
+                -0.0006,
+                -0.009982,
+                -0.059961,
+                0.998151
+              ]
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "duration_ms": 880,
+      "mode": "Loop",
+      "art_tick_hz": 12,
+      "tracks": [
+        {
+          "bone_id": "hips",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.019999,
+                0.0,
+                0.9998
+              ],
+              "twist_yaw": 0.16
+            },
+            {
+              "t": 0.25,
+              "translation": [
+                0.0,
+                0.0,
+                0.35
+              ],
+              "rotation_quat": [
+                0.0,
+                0.019999,
+                0.0,
+                0.9998
+              ]
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.019999,
+                0.0,
+                0.9998
+              ],
+              "twist_yaw": -0.16
+            },
+            {
+              "t": 0.75,
+              "translation": [
+                0.0,
+                0.0,
+                0.35
+              ],
+              "rotation_quat": [
+                0.0,
+                0.019999,
+                0.0,
+                0.9998
+              ]
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.019999,
+                0.0,
+                0.9998
+              ],
+              "twist_yaw": 0.16
+            }
+          ]
+        },
+        {
+          "bone_id": "leg_l",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                1.8,
+                0.0,
+                0.1
+              ]
+            },
+            {
+              "t": 0.25,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                -1.8,
+                0.0,
+                0.2
+              ]
+            },
+            {
+              "t": 0.75,
+              "ik_target_delta": [
+                0.2,
+                0.0,
+                1.2
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                1.8,
+                0.0,
+                0.1
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "leg_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                -1.8,
+                0.0,
+                0.2
+              ]
+            },
+            {
+              "t": 0.25,
+              "ik_target_delta": [
+                0.2,
+                0.0,
+                1.2
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                1.8,
+                0.0,
+                0.1
+              ]
+            },
+            {
+              "t": 0.75,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                -1.8,
+                0.0,
+                0.2
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_l",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                -1.4,
+                0.0,
+                0.4
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                1.6,
+                0.0,
+                0.6
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                -1.4,
+                0.0,
+                0.4
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                1.6,
+                0.0,
+                0.6
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                -1.4,
+                0.0,
+                0.4
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                1.6,
+                0.0,
+                0.6
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pull_tow_rope",
+      "duration_ms": 1050,
+      "mode": "Loop",
+      "art_tick_hz": 12,
+      "tracks": [
+        {
+          "bone_id": "hips",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                -0.4
+              ],
+              "rotation_quat": [
+                0.0,
+                0.188859,
+                0.0,
+                0.982004
+              ],
+              "twist_yaw": 0.12
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                -0.1
+              ],
+              "rotation_quat": [
+                0.0,
+                0.21823,
+                0.0,
+                0.975897
+              ],
+              "twist_yaw": -0.12
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                -0.4
+              ],
+              "rotation_quat": [
+                0.0,
+                0.188859,
+                0.0,
+                0.982004
+              ],
+              "twist_yaw": 0.12
+            }
+          ]
+        },
+        {
+          "bone_id": "leg_l",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                1.9,
+                0.0,
+                0.4
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                -1.9,
+                0.0,
+                0.3
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                1.9,
+                0.0,
+                0.4
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "leg_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                -1.9,
+                0.0,
+                0.3
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                1.9,
+                0.0,
+                0.4
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                -1.9,
+                0.0,
+                0.3
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_l",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                1.8,
+                -0.4,
+                2.2
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                1.8,
+                -0.4,
+                2.2
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                1.8,
+                0.4,
+                2.2
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                1.8,
+                0.4,
+                2.2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bargain_bow",
+      "duration_ms": 1800,
+      "mode": "Loop",
+      "art_tick_hz": 10,
+      "tracks": [
+        {
+          "bone_id": "hips",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "t": 0.4,
+              "rotation_quat": [
+                0.0,
+                0.109778,
+                0.0,
+                0.993956
+              ]
+            },
+            {
+              "t": 1.0,
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_l",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                2.1,
+                -1.2,
+                2.4
+              ]
+            },
+            {
+              "t": 0.4,
+              "ik_target_delta": [
+                2.5,
+                -1.4,
+                3.0
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                2.1,
+                -1.2,
+                2.4
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                2.1,
+                1.2,
+                2.4
+              ]
+            },
+            {
+              "t": 0.4,
+              "ik_target_delta": [
+                2.5,
+                1.4,
+                3.0
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                2.1,
+                1.2,
+                2.4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lean_watch_point",
+      "duration_ms": 1100,
+      "mode": "Loop",
+      "art_tick_hz": 12,
+      "tracks": [
+        {
+          "bone_id": "hips",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.119712,
+                0.0,
+                0.992809
+              ]
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                0.25
+              ],
+              "rotation_quat": [
+                0.0,
+                0.149438,
+                0.0,
+                0.988771
+              ],
+              "twist_yaw": 0.08
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.119712,
+                0.0,
+                0.992809
+              ]
+            }
+          ]
+        },
+        {
+          "bone_id": "arm_r",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "ik_target_delta": [
+                3.4,
+                0.0,
+                3.1
+              ]
+            },
+            {
+              "t": 0.5,
+              "ik_target_delta": [
+                3.8,
+                0.0,
+                3.8
+              ]
+            },
+            {
+              "t": 1.0,
+              "ik_target_delta": [
+                3.4,
+                0.0,
+                3.1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

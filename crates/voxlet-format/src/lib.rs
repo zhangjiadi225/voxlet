@@ -9,6 +9,9 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod pack;
+pub use pack::{AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION};
+
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
 pub const VXC_SCHEMA_VERSION: u16 = 1;
 pub const CHUNK_SIDE: usize = 32;
@@ -54,9 +57,10 @@ impl Default for VoxletLimits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum MaterialKind {
+    #[default]
     Solid = 0,
     Water = 1,
     FoliageWind = 2,
@@ -99,13 +103,18 @@ pub struct MaterialPalette {
 impl Default for MaterialPalette {
     fn default() -> Self {
         Self {
-            name: "song-silk-default".to_string(),
+            name: "default".to_string(),
             slots: vec![MaterialSlot::default(); 256],
         }
     }
 }
 
 impl MaterialPalette {
+    #[inline]
+    pub fn slot(&self, index: u8) -> MaterialSlot {
+        self.slots.get(index as usize).copied().unwrap_or_default()
+    }
+
     pub fn set_slot(&mut self, index: u8, slot: MaterialSlot) {
         if self.slots.len() < 256 {
             self.slots.resize(256, MaterialSlot::default());
@@ -232,9 +241,10 @@ impl SparseWorldChunk {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardFacing {
     /// Rotates around +Z to face camera azimuth while staying upright (foliage clusters, smoke, distant figures).
+    #[default]
     CameraBillboardYaw,
     /// Fixed plane in world space (lattice screens, calligraphic shop signs, painted murals).
     FixedPlane,
@@ -331,6 +341,7 @@ pub struct WaterRegionSpec {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EnvironmentSpec {
     pub world_min: [f32; 3],
     pub world_max: [f32; 3],
@@ -422,6 +433,7 @@ pub enum LoopMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BoneKeyframe {
     pub t: f32, // normalized [0.0 .. 1.0]
     pub translation: [f32; 3],
@@ -547,7 +559,9 @@ pub struct SceneActorSpec {
     pub surface_mode: SurfaceMode,
     pub outline_group: u16,
     /// Optional palette index remap `(from_slot, to_slot)` for instant costume color variation!
+    #[serde(default)]
     pub palette_remap: Vec<(u8, u8)>,
+    #[serde(default)]
     pub visual_overrides: Vec<BoneVisualOverride>,
     pub behavior: ActorBehavior,
 }
@@ -615,7 +629,7 @@ impl Default for CameraPreset {
     fn default() -> Self {
         Self {
             id: "overview".to_string(),
-            name: "虹桥全景".to_string(),
+            name: "Overview".to_string(),
             target: [0.0, 0.0, 18.0],
             yaw_rad: 0.22,
             pitch_rad: 0.52,
@@ -661,7 +675,7 @@ pub struct VoxletWorldBundle {
     pub scroll_tour: Vec<CameraKeyframe>,
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &b in bytes {
         hash ^= b as u64;

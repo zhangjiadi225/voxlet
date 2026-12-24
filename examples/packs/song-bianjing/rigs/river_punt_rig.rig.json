@@ -1,0 +1,126 @@
+{
+  "id": "river_punt_rig",
+  "walk_reference_speed": 5.0,
+  "bones": [
+    {
+      "id": "hull",
+      "parent_index": null,
+      "rest_offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "river_punt_hull",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "oarsman_body",
+      "parent_index": 0,
+      "rest_offset": [
+        -6.5,
+        0.0,
+        2.0
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        0.74,
+        0.74,
+        0.74
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "citizen_torso",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "oarsman_head",
+      "parent_index": 1,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.8
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "head_straw_hat",
+          "default_frame": 0
+        }
+      }
+    }
+  ],
+  "clips": [
+    {
+      "id": "row_cruise",
+      "duration_ms": 1500,
+      "mode": "Loop",
+      "art_tick_hz": 12,
+      "tracks": [
+        {
+          "bone_id": "oarsman_body",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "rotation_quat": [
+                0.0,
+                0.109778,
+                0.0,
+                0.993956
+              ]
+            },
+            {
+              "t": 0.5,
+              "rotation_quat": [
+                0.0,
+                -0.069943,
+                0.0,
+                0.997551
+              ]
+            },
+            {
+              "t": 1.0,
+              "rotation_quat": [
+                0.0,
+                0.109778,
+                0.0,
+                0.993956
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

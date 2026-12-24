@@ -1,9 +1,12 @@
-//! Static structural, animation-continuity, and spatial-clearance validator for `.vxc` bundles.
+//! Static structural, animation-continuity, and spatial-budget validator for `.vxpack` & `.vxc`.
 
 use std::collections::HashSet;
 
 use glam::Quat;
-use voxlet_format::{BoneVisual, LoopMode, VoxletLimits, VoxletWorldBundle};
+use voxlet_format::{
+    BoneVisual, LoopMode, PixelCardAsset, RigTemplate, VoxelBrickAsset, VoxletAssetPack,
+    VoxletLimits, VoxletWorldBundle,
+};
 
 #[derive(Debug, Default)]
 pub struct ValidationReport {
@@ -17,23 +20,23 @@ impl ValidationReport {
     }
 }
 
-pub fn validate_world_bundle(
-    bundle: &VoxletWorldBundle,
+fn validate_asset_catalog<'a>(
+    bricks: &'a [VoxelBrickAsset],
+    cards: &'a [PixelCardAsset],
+    rigs: &'a [RigTemplate],
     limits: &VoxletLimits,
-) -> ValidationReport {
-    let mut rep = ValidationReport::default();
-
-    if let Err(e) = bundle.validate_limits(limits) {
-        rep.errors.push(e.to_string());
-    }
-
-    if bundle.palette.slots.len() < 2 {
-        rep.errors
-            .push("Palette must define at least 2 material slots (slot 0 = air).".into());
+    rep: &mut ValidationReport,
+) -> (HashSet<&'a str>, HashSet<&'a str>, HashSet<&'a str>) {
+    if bricks.len() > limits.max_bricks {
+        rep.errors.push(format!(
+            "bricks count {} exceeds limit {}",
+            bricks.len(),
+            limits.max_bricks
+        ));
     }
 
     let mut brick_ids = HashSet::new();
-    for b in &bundle.bricks {
+    for b in bricks {
         if !brick_ids.insert(b.id.as_str()) {
             rep.errors.push(format!("Duplicate brick id '{}'", b.id));
         }
@@ -63,10 +66,21 @@ pub fn validate_world_bundle(
         }
     }
 
-    let card_ids: HashSet<&str> = bundle.cards.iter().map(|c| c.id.as_str()).collect();
-    let mut rig_ids = HashSet::new();
+    let mut card_ids = HashSet::new();
+    for c in cards {
+        if !card_ids.insert(c.id.as_str()) {
+            rep.errors.push(format!("Duplicate card id '{}'", c.id));
+        }
+        if c.width == 0 || c.height == 0 {
+            rep.errors.push(format!(
+                "PixelCard '{}' has zero dimensions {}x{}",
+                c.id, c.width, c.height
+            ));
+        }
+    }
 
-    for rig in &bundle.rigs {
+    let mut rig_ids = HashSet::new();
+    for rig in rigs {
         if !rig_ids.insert(rig.id.as_str()) {
             rep.errors.push(format!("Duplicate rig id '{}'", rig.id));
         }
@@ -110,7 +124,6 @@ pub fn validate_world_bundle(
             }
         }
 
-        // Loop seam continuity gate: verify `t = 0.0` and `t = 1.0` match on every loop clip track!
         for clip in &rig.clips {
             if clip.duration_ms == 0 {
                 rep.errors.push(format!(
@@ -146,12 +159,67 @@ pub fn validate_world_bundle(
         }
     }
 
+    (brick_ids, card_ids, rig_ids)
+}
+
+pub fn validate_asset_pack(pack: &VoxletAssetPack, limits: &VoxletLimits) -> ValidationReport {
+    let mut rep = ValidationReport::default();
+    if let Some(pal) = &pack.palette {
+        if pal.slots.len() < 2 {
+            rep.errors
+                .push("Asset pack palette must define at least 2 material slots.".into());
+        }
+    }
+    validate_asset_catalog(&pack.bricks, &pack.cards, &pack.rigs, limits, &mut rep);
+    rep
+}
+
+pub fn validate_world_bundle(
+    bundle: &VoxletWorldBundle,
+    limits: &VoxletLimits,
+) -> ValidationReport {
+    let mut rep = ValidationReport::default();
+
+    if let Err(e) = bundle.validate_limits(limits) {
+        rep.errors.push(e.to_string());
+    }
+
+    if bundle.palette.slots.len() < 2 {
+        rep.errors
+            .push("Palette must define at least 2 material slots (slot 0 = air).".into());
+    }
+
+    let (brick_ids, card_ids, rig_ids) = validate_asset_catalog(
+        &bundle.bricks,
+        &bundle.cards,
+        &bundle.rigs,
+        limits,
+        &mut rep,
+    );
+
+    for placed in &bundle.placed_cards {
+        if !card_ids.contains(placed.card_id.as_str()) {
+            rep.errors.push(format!(
+                "Placed card references unknown card_id '{}'",
+                placed.card_id
+            ));
+        }
+    }
+
     for actor in &bundle.actors {
         if !rig_ids.contains(actor.rig_id.as_str()) {
             rep.errors.push(format!(
                 "Actor '{}' references unknown rig '{}'",
                 actor.id, actor.rig_id
             ));
+        }
+        for ov in &actor.visual_overrides {
+            if !brick_ids.contains(ov.brick_id.as_str()) {
+                rep.errors.push(format!(
+                    "Actor '{}' visual_override on bone '{}' references unknown brick '{}'",
+                    actor.id, ov.bone_id, ov.brick_id
+                ));
+            }
         }
     }
 

@@ -1,0 +1,618 @@
+{
+  "meta": {
+    "id": "song-bianjing",
+    "name": "北宋汴京营造与市井众生官方资产包 (Song Dynasty Bianjing Kit)",
+    "version": "1.0.0",
+    "author": "Voxlet Official Showcase",
+    "license": "MIT",
+    "description": "Reusable Song Dynasty silk-scroll material palette, MagicaVoxel .vox character/vessel parts, 2.5D swaying willow & tavern banner PNG cards, and quaternion + 2-bone IK rigs.",
+    "tags": [
+      "song-dynasty",
+      "qingming",
+      "historical",
+      "voxel",
+      "2.5d-pixel"
+    ]
+  },
+  "palette": {
+    "name": "song-qingming-silk",
+    "slots": [
+      {
+        "index": 1,
+        "name": "earth_dark",
+        "albedo_rgba": [
+          116,
+          94,
+          68,
+          255
+        ],
+        "kind": "SilkGround"
+      },
+      {
+        "index": 2,
+        "name": "earth_sand",
+        "albedo_rgba": [
+          188,
+          162,
+          122,
+          255
+        ],
+        "kind": "SilkGround"
+      },
+      {
+        "index": 3,
+        "name": "road_ochre",
+        "albedo_rgba": [
+          204,
+          180,
+          140,
+          255
+        ],
+        "kind": "SilkGround"
+      },
+      {
+        "index": 4,
+        "name": "road_pave",
+        "albedo_rgba": [
+          190,
+          168,
+          132,
+          255
+        ],
+        "kind": "SilkGround"
+      },
+      {
+        "index": 5,
+        "name": "stone_base",
+        "albedo_rgba": [
+          134,
+          128,
+          116,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 6,
+        "name": "stone_light",
+        "albedo_rgba": [
+          164,
+          158,
+          144,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 7,
+        "name": "stone_moss",
+        "albedo_rgba": [
+          104,
+          116,
+          92,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 8,
+        "name": "timber_dark",
+        "albedo_rgba": [
+          78,
+          50,
+          34,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 9,
+        "name": "timber_warm",
+        "albedo_rgba": [
+          126,
+          84,
+          52,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 10,
+        "name": "deck_plank",
+        "albedo_rgba": [
+          152,
+          110,
+          72,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "plaster_wall",
+        "albedo_rgba": [
+          226,
+          214,
+          190,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "tile_dark",
+        "albedo_rgba": [
+          72,
+          78,
+          84,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "tile_light",
+        "albedo_rgba": [
+          98,
+          106,
+          112,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "vermilion",
+        "albedo_rgba": [
+          162,
+          62,
+          48,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "willow_bark",
+        "albedo_rgba": [
+          86,
+          66,
+          46,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 16,
+        "name": "willow_leaf",
+        "albedo_rgba": [
+          92,
+          132,
+          76,
+          255
+        ],
+        "night_rgba": [
+          48,
+          76,
+          56,
+          255
+        ],
+        "roughness": 180,
+        "wind_weight": 210,
+        "kind": "FoliageWind"
+      },
+      {
+        "index": 17,
+        "name": "willow_fresh",
+        "albedo_rgba": [
+          128,
+          166,
+          96,
+          255
+        ],
+        "night_rgba": [
+          64,
+          96,
+          66,
+          255
+        ],
+        "roughness": 180,
+        "wind_weight": 235,
+        "kind": "FoliageWind"
+      },
+      {
+        "index": 18,
+        "name": "lantern_glow",
+        "albedo_rgba": [
+          252,
+          210,
+          124,
+          255
+        ],
+        "night_rgba": [
+          255,
+          196,
+          92,
+          255
+        ],
+        "emissive": 245,
+        "roughness": 90,
+        "wind_weight": 40,
+        "kind": "EmissiveLantern"
+      },
+      {
+        "index": 19,
+        "name": "banner_red",
+        "albedo_rgba": [
+          178,
+          56,
+          46,
+          255
+        ],
+        "night_rgba": [
+          142,
+          46,
+          42,
+          255
+        ],
+        "emissive": 25,
+        "roughness": 190,
+        "wind_weight": 240,
+        "kind": "ClothBanner"
+      },
+      {
+        "index": 20,
+        "name": "banner_gold",
+        "albedo_rgba": [
+          224,
+          182,
+          88,
+          255
+        ],
+        "night_rgba": [
+          196,
+          156,
+          76,
+          255
+        ],
+        "emissive": 35,
+        "roughness": 170,
+        "wind_weight": 240,
+        "kind": "ClothBanner"
+      },
+      {
+        "index": 21,
+        "name": "banner_cream",
+        "albedo_rgba": [
+          238,
+          226,
+          198,
+          255
+        ],
+        "night_rgba": [
+          196,
+          186,
+          168,
+          255
+        ],
+        "emissive": 20,
+        "roughness": 195,
+        "wind_weight": 240,
+        "kind": "ClothBanner"
+      },
+      {
+        "index": 22,
+        "name": "bamboo_mat",
+        "albedo_rgba": [
+          178,
+          148,
+          96,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 23,
+        "name": "hull_dark",
+        "albedo_rgba": [
+          68,
+          44,
+          28,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 24,
+        "name": "hull_plank",
+        "albedo_rgba": [
+          112,
+          74,
+          46,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 25,
+        "name": "sail_rope",
+        "albedo_rgba": [
+          196,
+          174,
+          136,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 30,
+        "name": "skin_light",
+        "albedo_rgba": [
+          236,
+          202,
+          172,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 31,
+        "name": "skin_tan",
+        "albedo_rgba": [
+          206,
+          164,
+          128,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 32,
+        "name": "hair_ink",
+        "albedo_rgba": [
+          36,
+          32,
+          30,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 33,
+        "name": "robe_indigo",
+        "albedo_rgba": [
+          68,
+          92,
+          126,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 34,
+        "name": "robe_celadon",
+        "albedo_rgba": [
+          106,
+          142,
+          128,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 35,
+        "name": "robe_ochre",
+        "albedo_rgba": [
+          182,
+          136,
+          78,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 36,
+        "name": "robe_russet",
+        "albedo_rgba": [
+          148,
+          76,
+          62,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 37,
+        "name": "robe_hemp",
+        "albedo_rgba": [
+          198,
+          186,
+          160,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 38,
+        "name": "robe_slate",
+        "albedo_rgba": [
+          94,
+          98,
+          106,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 39,
+        "name": "straw_hat",
+        "albedo_rgba": [
+          212,
+          182,
+          118,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 40,
+        "name": "boot_dark",
+        "albedo_rgba": [
+          46,
+          40,
+          36,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 41,
+        "name": "canopy_blue",
+        "albedo_rgba": [
+          76,
+          104,
+          138,
+          255
+        ],
+        "kind": "Solid"
+      },
+      {
+        "index": 42,
+        "name": "canopy_cream",
+        "albedo_rgba": [
+          232,
+          220,
+          194,
+          255
+        ],
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [
+    {
+      "id": "citizen_torso",
+      "file": "bricks/citizen_torso.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "head_scholar",
+      "file": "bricks/head_scholar.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "head_straw_hat",
+      "file": "bricks/head_straw_hat.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "limb_leg_upper",
+      "file": "bricks/limb_leg_upper.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        1.0
+      ]
+    },
+    {
+      "id": "limb_leg_lower",
+      "file": "bricks/limb_leg_lower.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        1.0
+      ]
+    },
+    {
+      "id": "limb_arm_upper",
+      "file": "bricks/limb_arm_upper.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        1.0
+      ]
+    },
+    {
+      "id": "limb_arm_lower",
+      "file": "bricks/limb_arm_lower.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        1.0
+      ]
+    },
+    {
+      "id": "prop_shoulder_pole",
+      "file": "bricks/prop_shoulder_pole.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.85
+      ]
+    },
+    {
+      "id": "bian_ship_hull",
+      "file": "bricks/bian_ship_hull.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.15
+      ]
+    },
+    {
+      "id": "bian_ship_mast",
+      "file": "bricks/bian_ship_mast.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.04
+      ]
+    },
+    {
+      "id": "river_punt_hull",
+      "file": "bricks/river_punt_hull.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.15
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "id": "card_willow_curtain",
+      "file": "cards/card_willow_curtain.png",
+      "pivot_uv": [
+        0.5,
+        1.0
+      ],
+      "facing": "HangingBanner"
+    },
+    {
+      "id": "card_tavern_banner",
+      "file": "cards/card_tavern_banner.png",
+      "pivot_uv": [
+        0.5,
+        1.0
+      ],
+      "facing": "HangingBanner"
+    }
+  ],
+  "rigs": [
+    "rigs/song_citizen_rig.rig.json",
+    "rigs/bian_cargo_ship_rig.rig.json",
+    "rigs/river_punt_rig.rig.json"
+  ]
+}

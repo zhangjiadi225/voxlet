@@ -6,9 +6,9 @@ import {
   encodeVoxletPacket,
   type VoxletEngineEvent,
   type VoxletHostPacket,
-} from './protocol.js';
+} from '@voxlet/protocol';
 
-export * from './protocol.js';
+export * from '@voxlet/protocol';
 
 interface NativeVoxletViewProps {
   bundleUri: string;

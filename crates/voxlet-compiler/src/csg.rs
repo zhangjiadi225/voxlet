@@ -1,8 +1,43 @@
-//! Sparse World & Brick Constructive Solid Geometry (CSG) + Song Dynasty (`营造法式`) Primitives.
+//! Universal Sparse World & Brick Constructive Solid Geometry (CSG) Builders.
+//!
+//! 100% domain-agnostic: all material indices and dimensions are passed explicitly by callers
+//! or declarative scene recipes (`scene.json`).
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
 use voxlet_format::{SparseWorldChunk, VoxelBrickAsset, VoxelBrickFrame, CHUNK_SIDE};
+
+/// Parameterized river valley, ashlar stone embankment walls, and paved avenue terrain specification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RiverEmbankmentSpec {
+    pub x_min: i32,
+    pub x_max: i32,
+    pub y_min: i32,
+    pub y_max: i32,
+    pub ground_top_z: i32,
+    pub river_center_y: i32,
+    pub river_half_width: i32,
+    #[serde(default)]
+    pub meander_freq: f32,
+    #[serde(default)]
+    pub meander_amp: f32,
+    pub waterline_z: i32,
+    #[serde(default)]
+    pub mooring_post_interval: i32,
+    #[serde(default)]
+    pub mooring_post_clear_center: i32,
+    #[serde(default)]
+    pub avenue_y_ranges: Vec<[i32; 2]>,
+    pub mat_earth_deep: u8,
+    pub mat_earth_sub: u8,
+    pub mat_road_primary: u8,
+    pub mat_road_alt: u8,
+    pub mat_stone_base: u8,
+    pub mat_stone_light: u8,
+    pub mat_stone_moss: u8,
+    pub mat_mooring_post: u8,
+}
 
 /// Unbounded sparse voxel canvas indexed by world `(wx, wy, wz)` coordinates, compiling cleanly
 /// into `32×32×32` `SparseWorldChunk` blocks.
@@ -82,10 +117,67 @@ impl WorldVoxelCanvas {
         self.fill_box(min, max_incl, 0);
     }
 
-    /// Stamps an authentic Song Dynasty `举折` curved pitched tile roof (`悬山/歇山瓦顶`)
-    /// with alternating tile ridges (`瓦垄`), dark timber fascia, and upturned corner eaves (`飞檐起翘`)!
+    /// Stamps a meandering river channel, masonry embankment walls, mooring posts, and surrounding avenues.
+    pub fn stamp_river_embankment_terrain(&mut self, spec: &RiverEmbankmentSpec) {
+        let gtop = spec.ground_top_z.max(2);
+        for x in spec.x_min..=spec.x_max {
+            let meander = if spec.meander_amp.abs() > 1e-4 {
+                ((x as f32 * spec.meander_freq).sin() * spec.meander_amp).round() as i32
+            } else {
+                0
+            };
+            let south_bank_y = spec.river_center_y - spec.river_half_width + meander;
+            let north_bank_y = spec.river_center_y + spec.river_half_width + meander;
+
+            for y in spec.y_min..=spec.y_max {
+                if y > south_bank_y && y < north_bank_y {
+                    self.set(x, y, 0, spec.mat_earth_deep);
+                    self.set(x, y, 1, spec.mat_earth_sub);
+                } else if y == south_bank_y || y == north_bank_y {
+                    for z in 0..=gtop {
+                        let mat = if z <= spec.waterline_z && (x + z) % 3 == 0 {
+                            spec.mat_stone_moss
+                        } else if (x + z) % 4 == 0 {
+                            spec.mat_stone_light
+                        } else {
+                            spec.mat_stone_base
+                        };
+                        self.set(x, y, z, mat);
+                    }
+                    if spec.mooring_post_interval > 0
+                        && x.rem_euclid(spec.mooring_post_interval) == 0
+                        && x.abs() > spec.mooring_post_clear_center
+                    {
+                        self.set(x, y, gtop + 1, spec.mat_mooring_post);
+                        self.set(x, y, gtop + 2, spec.mat_mooring_post);
+                    }
+                } else {
+                    self.fill_box([x, y, 0], [x, y, gtop - 2], spec.mat_earth_deep);
+                    let is_avenue = spec
+                        .avenue_y_ranges
+                        .iter()
+                        .any(|&[y0, y1]| (y0..=y1).contains(&y));
+                    let top_mat = if is_avenue {
+                        if (x + y).rem_euclid(3) == 0 {
+                            spec.mat_road_alt
+                        } else {
+                            spec.mat_road_primary
+                        }
+                    } else if (x * 13 + y * 7).rem_euclid(5) == 0 {
+                        spec.mat_road_primary
+                    } else {
+                        spec.mat_earth_sub
+                    };
+                    self.set(x, y, gtop - 1, spec.mat_earth_sub);
+                    self.set(x, y, gtop, top_mat);
+                }
+            }
+        }
+    }
+
+    /// Stamps a concave-curved pitched tile roof with alternating tile ribs, timber rafters, and upturned corner eaves.
     #[allow(clippy::too_many_arguments)]
-    pub fn stamp_song_pitched_roof(
+    pub fn stamp_curved_pitched_roof(
         &mut self,
         center_x: i32,
         center_y: i32,
@@ -97,31 +189,38 @@ impl WorldVoxelCanvas {
         mat_tile_dark: u8,
         mat_tile_light: u8,
         mat_ridge: u8,
-        mat_timber: u8,
+        mat_rafter: u8,
     ) {
         for dx in -half_w..=half_w {
             for dy in -half_d..=half_d {
                 let wx = center_x + dx;
                 let wy = center_y + dy;
                 let (span_u, along_v, max_span, max_along) = if ridge_along_x {
-                    (dy.abs() as f32, dx.abs() as f32, half_d.max(1) as f32, half_w.max(1) as f32)
+                    (
+                        dy.abs() as f32,
+                        dx.abs() as f32,
+                        half_d.max(1) as f32,
+                        half_w.max(1) as f32,
+                    )
                 } else {
-                    (dx.abs() as f32, dy.abs() as f32, half_w.max(1) as f32, half_d.max(1) as f32)
+                    (
+                        dx.abs() as f32,
+                        dy.abs() as f32,
+                        half_w.max(1) as f32,
+                        half_d.max(1) as f32,
+                    )
                 };
 
-                // Song Dynasty `举折` concave curve: steeper near ridge (`u -> 0`), flattening toward eaves (`u -> 1`)
                 let u = (span_u / max_span).clamp(0.0, 1.0);
                 let v = (along_v / max_along).clamp(0.0, 1.0);
-                let juzhe = (1.0 - u).powf(1.38) * (ridge_rise as f32);
-                // Corner `飞檐` subtle upward flick near outer corners
+                let curve = (1.0 - u).powf(1.38) * (ridge_rise as f32);
                 let corner_lift = if u > 0.72 && v > 0.72 {
                     ((u - 0.72) / 0.28) * ((v - 0.72) / 0.28) * 2.1
                 } else {
                     0.0
                 };
-                let z_top = eave_z + (juzhe + corner_lift).round() as i32;
+                let z_top = eave_z + (curve + corner_lift).round() as i32;
 
-                // Alternating tile furrow ribs (`瓦垄`) every 2 voxels along ridge axis
                 let furrow = if ridge_along_x {
                     wx.rem_euclid(2) == 0
                 } else {
@@ -129,14 +228,12 @@ impl WorldVoxelCanvas {
                 };
                 let tile_mat = if furrow { mat_tile_light } else { mat_tile_dark };
 
-                // Timber rafter underside + 1-2 layers of clay tile
-                self.set(wx, wy, z_top - 1, mat_timber);
+                self.set(wx, wy, z_top - 1, mat_rafter);
                 self.set(wx, wy, z_top, tile_mat);
                 if furrow && u > 0.08 {
                     self.set(wx, wy, z_top + 1, mat_tile_light);
                 }
 
-                // Main crest ridge (`正脊`) + upturned `鸱吻` finials at ridge ends
                 if span_u <= 0.6 {
                     let finial_extra = if v > 0.88 { 2 } else { 1 };
                     for rz in 1..=finial_extra {
@@ -147,11 +244,10 @@ impl WorldVoxelCanvas {
         }
     }
 
-    /// Stamps a multi-story Song Dynasty timber-frame shop / riverside wine tavern (`孙羊正店 / 脚店`)
-    /// with hollow ground-floor open porch (`敞轩`), pillars, lattice windows, glowing interior lanterns,
-    /// 2nd-floor wooden `勾栏` balcony, and curved Song Dynasty pitched roof!
+    /// Stamps a multi-story timber-frame pavilion / shop building with hollow open ground arcade,
+    /// columns, lattice windows, interior counter/lanterns, upper wrap-around balcony, and curved pitched roof.
     #[allow(clippy::too_many_arguments)]
-    pub fn stamp_song_tavern_building(
+    pub fn stamp_timber_pavilion(
         &mut self,
         center_x: i32,
         center_y: i32,
@@ -160,11 +256,11 @@ impl WorldVoxelCanvas {
         base_z: i32,
         stories: i32,
         ridge_along_x: bool,
-        mat_stone_plinth: u8,
-        mat_timber_pillar: u8,
-        mat_plaster_wall: u8,
-        mat_wood_lattice: u8,
-        mat_lantern_glow: u8,
+        mat_plinth: u8,
+        mat_pillar: u8,
+        mat_wall: u8,
+        mat_lattice: u8,
+        mat_lantern: u8,
         mat_tile_dark: u8,
         mat_tile_light: u8,
     ) {
@@ -175,8 +271,7 @@ impl WorldVoxelCanvas {
         let y0 = center_y - hd;
         let y1 = center_y + hd;
 
-        // 1. Stone foundation plinth (`台基`)
-        self.fill_box([x0 - 1, y0 - 1, base_z], [x1 + 1, y1 + 1, base_z + 1], mat_stone_plinth);
+        self.fill_box([x0 - 1, y0 - 1, base_z], [x1 + 1, y1 + 1, base_z + 1], mat_plinth);
 
         let floor_h = 10;
         let num_stories = stories.clamp(1, 3);
@@ -185,94 +280,86 @@ impl WorldVoxelCanvas {
             let fz0 = base_z + 2 + s * floor_h;
             let fz1 = fz0 + floor_h - 1;
 
-            // Floor slab
-            self.fill_box([x0, y0, fz0 - 1], [x1, y1, fz0 - 1], mat_wood_lattice);
+            self.fill_box([x0, y0, fz0 - 1], [x1, y1, fz0 - 1], mat_lattice);
 
-            // Outer walls on side/back, leaving South/river-facing front open arcade on 1st floor (`敞轩`)
             for z in fz0..=fz1 {
                 for x in x0..=x1 {
-                    // Back wall
-                    self.set(x, y1, z, mat_plaster_wall);
-                    // Front wall: open colonnade on ground floor, lattice windows on upper floor
+                    self.set(x, y1, z, mat_wall);
                     if s > 0 {
                         let is_window = (z >= fz0 + 2 && z <= fz1 - 2) && ((x - x0) % 4 != 0);
                         let m = if is_window {
                             if z % 2 == 0 {
-                                mat_lantern_glow
+                                mat_lantern
                             } else {
-                                mat_wood_lattice
+                                mat_lattice
                             }
                         } else {
-                            mat_plaster_wall
+                            mat_wall
                         };
                         self.set(x, y0, z, m);
                     } else if z >= fz1 - 2 {
-                        // Carved wooden lintel frieze (`雀替/阑额`) under eaves
-                        self.set(x, y0, z, mat_wood_lattice);
+                        self.set(x, y0, z, mat_lattice);
                     }
                 }
                 for y in y0..=y1 {
                     let is_win = s > 0 && (z >= fz0 + 3 && z <= fz1 - 2) && ((y - y0) % 4 != 0);
-                    let m = if is_win { mat_wood_lattice } else { mat_plaster_wall };
+                    let m = if is_win { mat_lattice } else { mat_wall };
                     self.set(x0, y, z, m);
                     self.set(x1, y, z, m);
                 }
             }
 
-            // Corner & bay timber columns (`立柱`)
             let bay_step = 6;
             let mut px = x0;
             while px <= x1 {
                 for z in fz0..=fz1 {
-                    self.set(px, y0, z, mat_timber_pillar);
-                    self.set(px, y1, z, mat_timber_pillar);
+                    self.set(px, y0, z, mat_pillar);
+                    self.set(px, y1, z, mat_pillar);
                 }
                 px += bay_step;
             }
             for z in fz0..=fz1 {
-                self.set(x1, y0, z, mat_timber_pillar);
-                self.set(x1, y1, z, mat_timber_pillar);
+                self.set(x1, y0, z, mat_pillar);
+                self.set(x1, y1, z, mat_pillar);
             }
 
-            // Warm interior counter & glowing lanterns inside ground-floor open tavern
             if s == 0 {
                 self.fill_box(
                     [x0 + 3, center_y + 1, fz0],
                     [x1 - 3, center_y + 2, fz0 + 3],
-                    mat_wood_lattice,
+                    mat_lattice,
                 );
                 self.fill_box(
                     [center_x - 2, center_y + 2, fz0 + 5],
                     [center_x + 2, center_y + 3, fz0 + 7],
-                    mat_lantern_glow,
+                    mat_lantern,
                 );
             }
 
-            // Upper-story overhanging wooden `勾栏` wrap-around balcony + waist eave (`腰檐`)
             if s > 0 {
                 let bx0 = x0 - 2;
                 let bx1 = x1 + 2;
                 let by0 = y0 - 3;
                 let by1 = y1 + 1;
-                self.fill_box([bx0, by0, fz0 - 1], [bx1, y0, fz0 - 1], mat_timber_pillar);
+                self.fill_box([bx0, by0, fz0 - 1], [bx1, y0, fz0 - 1], mat_pillar);
                 for x in bx0..=bx1 {
-                    self.set(x, by0, fz0, mat_wood_lattice);
+                    self.set(x, by0, fz0, mat_lattice);
                     if (x - bx0) % 2 == 0 {
-                        self.set(x, by0, fz0 + 1, mat_wood_lattice);
+                        self.set(x, by0, fz0 + 1, mat_lattice);
                     }
-                    self.set(x, by0, fz0 + 2, mat_timber_pillar);
+                    self.set(x, by0, fz0 + 2, mat_pillar);
                 }
                 for y in by0..=by1 {
-                    self.set(bx0, y, fz0, mat_wood_lattice);
-                    self.set(bx0, y, fz0 + 2, mat_timber_pillar);
-                    self.set(bx1, y, fz0, mat_wood_lattice);
-                    self.set(bx1, y, fz0 + 2, mat_timber_pillar);
+                    self.set(bx0, y, fz0, mat_lattice);
+                    self.set(bx0, y, fz0 + 2, mat_pillar);
+                    self.set(bx1, y, fz0, mat_lattice);
+                    self.set(bx1, y, fz0 + 2, mat_pillar);
                 }
             }
         }
 
         let roof_base_z = base_z + 2 + num_stories * floor_h;
-        self.stamp_song_pitched_roof(
+        self.stamp_curved_pitched_roof(
             center_x,
             center_y,
             hw + 4,
@@ -282,23 +369,15 @@ impl WorldVoxelCanvas {
             ridge_along_x,
             mat_tile_dark,
             mat_tile_light,
-            mat_stone_plinth,
-            mat_timber_pillar,
+            mat_plinth,
+            mat_pillar,
         );
     }
 
-    /// Stamps the iconic **Bianjing Rainbow Bridge (`汴水虹桥` — 无柱贯木拱桥)**!
-    /// Spans cleanly across the Y-axis river (`y_south .. y_north`) or X-axis, leaving the arched
-    /// waterway completely hollow underneath so tall boats lowering their masts glide straight under!
-    /// Here the Bian River flows horizontally along `X` (or diagonally), or wait:
-    /// In Zhang Zeduan's 《清明上河图》虹桥 section, the Bian River winds from lower-left/east up through
-    /// the central arch! Even cleaner for a 50,000-voxel horizontal handscroll:
-    /// Either the river runs along `X` with Rainbow Bridge arching North-South (`Y`), OR the bridge arches
-    /// dramatically in full profile (`X` arch) across a bend of the Bian River!
-    /// Let's support BOTH orientations (`arch_along_x: bool`) so the camera sees the glorious
-    /// full woven-timber arch silhouette AND the boat passing cleanly through the hollow arch!
+    /// Stamps a pierless woven-timber arch bridge (`贯木拱桥`) with stone abutments, hollow waterway arch,
+    /// stepped deck planks, and carved balustrades.
     #[allow(clippy::too_many_arguments)]
-    pub fn stamp_rainbow_arch_bridge(
+    pub fn stamp_woven_arch_bridge(
         &mut self,
         center_x: i32,
         center_y: i32,
@@ -307,17 +386,17 @@ impl WorldVoxelCanvas {
         abutment_z: i32,
         crown_rise_z: i32,
         arch_along_x: bool,
-        mat_stone_abutment: u8,
-        mat_timber_dark: u8,
-        mat_timber_warm: u8,
-        mat_deck_plank: u8,
+        mat_abutment: u8,
+        mat_arch_dark: u8,
+        mat_arch_light: u8,
+        mat_deck: u8,
         mat_railing: u8,
     ) {
         for s in -arch_half_span..=arch_half_span {
-            let u = ((s + arch_half_span) as f32 / (2 * arch_half_span).max(1) as f32).clamp(0.0, 1.0);
+            let u = ((s + arch_half_span) as f32 / (2 * arch_half_span).max(1) as f32)
+                .clamp(0.0, 1.0);
             let arch_curve = (u * std::f32::consts::PI).sin().powf(0.85);
             let deck_z = abutment_z + (crown_rise_z as f32 * arch_curve).round() as i32;
-            // Inner woven-timber arch soffit sits 3 voxels below deck surface at crown, thickening at abutments
             let arch_rib_bottom = deck_z - 3;
 
             for w in -deck_half_width..=deck_half_width {
@@ -327,47 +406,130 @@ impl WorldVoxelCanvas {
                     (center_x + w, center_y + s)
                 };
 
-                // Stone abutments at both riverbanks (`u < 0.11` or `u > 0.89`)
                 if !(0.11..=0.89).contains(&u) {
                     for z in (abutment_z - 8)..=deck_z {
-                        self.set(wx, wy, z, mat_stone_abutment);
+                        self.set(wx, wy, z, mat_abutment);
                     }
                 } else {
-                    // Woven timber arch ribs (`贯木拱骨`: alternating interlocking beams every 3 voxels across width!)
                     let is_rib = (w + deck_half_width) % 3 == 0
                         || w.abs() == deck_half_width
                         || s.rem_euclid(5) == 0;
                     if is_rib {
                         for z in arch_rib_bottom..deck_z {
                             let m = if (s + w) % 2 == 0 {
-                                mat_timber_dark
+                                mat_arch_dark
                             } else {
-                                mat_timber_warm
+                                mat_arch_light
                             };
                             self.set(wx, wy, z, m);
                         }
                     }
                 }
 
-                // Stepped wooden bridge deck (`桥面铺板`)
                 let plank_mat = if s.rem_euclid(3) == 0 {
-                    mat_timber_warm
+                    mat_arch_light
                 } else {
-                    mat_deck_plank
+                    mat_deck
                 };
                 self.set(wx, wy, deck_z, plank_mat);
 
-                // Carved Song Dynasty `勾栏` bridge balustrades along both outer edges
                 if w.abs() == deck_half_width {
                     self.set(wx, wy, deck_z + 1, mat_railing);
                     if s.rem_euclid(2) == 0 {
                         self.set(wx, wy, deck_z + 2, mat_railing);
                     }
-                    self.set(wx, wy, deck_z + 3, mat_timber_dark);
-                    // Vertical newel posts (`望柱`) every 6 voxels
+                    self.set(wx, wy, deck_z + 3, mat_arch_dark);
                     if s.rem_euclid(6) == 0 {
-                        self.set(wx, wy, deck_z + 2, mat_timber_dark);
+                        self.set(wx, wy, deck_z + 2, mat_arch_dark);
                         self.set(wx, wy, deck_z + 4, mat_railing);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stamps a street market stall with counter, display props, corner poles, and striped cloth canopy.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stamp_canopy_stall(
+        &mut self,
+        cx: i32,
+        cy: i32,
+        base_z: i32,
+        mat_table: u8,
+        mat_pole: u8,
+        mat_canopy_primary: u8,
+        mat_canopy_alt: u8,
+        mat_goods_a: u8,
+        mat_goods_b: u8,
+    ) {
+        self.fill_box([cx - 3, cy - 2, base_z], [cx + 3, cy + 2, base_z + 2], mat_table);
+        if mat_goods_a != 0 {
+            self.set(cx - 2, cy, base_z + 3, mat_goods_a);
+        }
+        if mat_goods_b != 0 {
+            self.set(cx + 1, cy, base_z + 3, mat_goods_b);
+        }
+        for &px in &[cx - 3, cx + 3] {
+            for &py in &[cy - 2, cy + 2] {
+                for z in (base_z + 3)..=(base_z + 8) {
+                    self.set(px, py, z, mat_pole);
+                }
+            }
+        }
+        for dx in -4i32..=4 {
+            for dy in -3i32..=3 {
+                let z = base_z + 9 + (3 - dy.abs()) / 2;
+                let m = if dx.rem_euclid(2) == 0 {
+                    mat_canopy_primary
+                } else {
+                    mat_canopy_alt
+                };
+                self.set(cx + dx, cy + dy, z, m);
+            }
+        }
+    }
+
+    /// Stamps an organic leaning or upright tree trunk with a layered 3D voxel foliage crown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stamp_foliage_tree(
+        &mut self,
+        tx: i32,
+        ty: i32,
+        base_z: i32,
+        trunk_height: i32,
+        lean_dir: [i32; 2],
+        crown_radius: i32,
+        mat_bark: u8,
+        mat_leaf_primary: u8,
+        mat_leaf_alt: u8,
+    ) {
+        let th = trunk_height.max(3);
+        for h in 0..th {
+            let ox = (h * lean_dir[0]) / 4;
+            let oy = (h * lean_dir[1]) / 5;
+            let r = if h < 4 { 1 } else { 0 };
+            for dx in -r..=r {
+                for dy in -r..=r {
+                    self.set(tx + ox + dx, ty + oy + dy, base_z + h, mat_bark);
+                }
+            }
+        }
+        let crown_x = tx + ((th - 1) * lean_dir[0]) / 4;
+        let crown_y = ty + ((th - 1) * lean_dir[1]) / 5;
+        let crown_z = base_z + th;
+        let r_max = crown_radius.max(2);
+
+        for dz in -2..=(r_max - 1) {
+            let rad = (r_max - dz.abs()).max(1);
+            for dy in -rad..=rad {
+                for dx in -rad..=rad {
+                    if dx * dx + dy * dy <= rad * rad + 2 {
+                        let m = if (dx + dy + dz).rem_euclid(3) == 0 {
+                            mat_leaf_alt
+                        } else {
+                            mat_leaf_primary
+                        };
+                        self.set(crown_x + dx, crown_y + dy, crown_z + dz, m);
                     }
                 }
             }
@@ -389,7 +551,7 @@ impl WorldVoxelCanvas {
     }
 }
 
-/// Builder for dynamic 3D `VoxelBrickAsset` parts (humanoid limbs, heads, hats, boat hulls, masts, carts).
+/// Builder for dynamic 3D `VoxelBrickAsset` parts.
 pub struct BrickBuilder {
     pub width: u16,
     pub depth: u16,
@@ -416,9 +578,8 @@ impl BrickBuilder {
             && y < self.depth as i32
             && z < self.height as i32
         {
-            let idx =
-                ((z as usize) * (self.depth as usize) + (y as usize)) * (self.width as usize)
-                    + (x as usize);
+            let idx = ((z as usize) * (self.depth as usize) + (y as usize)) * (self.width as usize)
+                + (x as usize);
             self.voxels[idx] = mat;
         }
     }
@@ -432,9 +593,8 @@ impl BrickBuilder {
             && y < self.depth as i32
             && z < self.height as i32
         {
-            let idx =
-                ((z as usize) * (self.depth as usize) + (y as usize)) * (self.width as usize)
-                    + (x as usize);
+            let idx = ((z as usize) * (self.depth as usize) + (y as usize)) * (self.width as usize)
+                + (x as usize);
             self.voxels[idx]
         } else {
             0
@@ -466,7 +626,11 @@ impl BrickBuilder {
         }
     }
 
-    pub fn into_single_frame_asset(self, id: impl Into<String>, pivot: [f32; 3]) -> VoxelBrickAsset {
+    pub fn into_single_frame_asset(
+        self,
+        id: impl Into<String>,
+        pivot: [f32; 3],
+    ) -> VoxelBrickAsset {
         VoxelBrickAsset {
             id: id.into(),
             dims: [self.width, self.depth, self.height],

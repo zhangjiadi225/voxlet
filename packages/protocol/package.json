@@ -1,0 +1,15 @@
+{
+  "name": "@voxlet/protocol",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Zero-dependency shared Host <-> Rust Engine packet & event protocol across Web WASM and React Native",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

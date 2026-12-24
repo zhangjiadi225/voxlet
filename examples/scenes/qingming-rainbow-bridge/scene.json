@@ -1,0 +1,4380 @@
+{
+  "meta": {
+    "id": "qingming-rainbow-bridge",
+    "title": "清明上河图·汴水虹桥过船",
+    "author": "Voxlet Official Showcase",
+    "description": "Data-driven Song Dynasty flagship handscroll scene consuming the standalone song-bianjing Asset Pack: hollow woven-timber Rainbow Bridge, mast-lowering cargo ship choreography, Bian River reflections, swaying 2.5D willows & banners, and 68 continuously animated citizens."
+  },
+  "packs": [
+    "../../packs/song-bianjing/pack.json"
+  ],
+  "environment": {
+    "world_min": [
+      -160.0,
+      -80.0,
+      0.0
+    ],
+    "world_max": [
+      160.0,
+      80.0,
+      96.0
+    ],
+    "base_ground_z": 11.0,
+    "elevated_decks": [
+      {
+        "id": "rainbow_bridge_deck",
+        "x_min": -10.5,
+        "x_max": 10.5,
+        "y_min": -30.5,
+        "y_max": 30.5,
+        "edge_z": 11.8,
+        "crown_rise_z": 13.0,
+        "arch_axis": 2
+      }
+    ],
+    "water": {
+      "x_min": -160.0,
+      "x_max": 160.0,
+      "y_min": -28.0,
+      "y_max": 28.0,
+      "surface_z": 6.3,
+      "flow_velocity": [
+        1.1,
+        0.05
+      ],
+      "deep_color_rgba": [
+        72,
+        114,
+        102,
+        255
+      ],
+      "shallow_color_rgba": [
+        118,
+        154,
+        132,
+        255
+      ],
+      "foam_color_rgba": [
+        236,
+        232,
+        214,
+        255
+      ],
+      "reflection_strength": 0.55
+    },
+    "lights": [
+      {
+        "position": [
+          -10.0,
+          -18.0,
+          28.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": -28.0
+      },
+      {
+        "position": [
+          -10.0,
+          0.0,
+          33.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": -10.0
+      },
+      {
+        "position": [
+          -10.0,
+          18.0,
+          28.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": 8.0
+      },
+      {
+        "position": [
+          10.0,
+          -18.0,
+          28.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": -8.0
+      },
+      {
+        "position": [
+          10.0,
+          0.0,
+          33.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": 10.0
+      },
+      {
+        "position": [
+          10.0,
+          18.0,
+          28.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.78,
+          0.38
+        ],
+        "radius": 34.0,
+        "intensity": 1.15,
+        "flicker_phase": 28.0
+      },
+      {
+        "position": [
+          -54.0,
+          46.0,
+          22.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.74,
+          0.34
+        ],
+        "radius": 42.0,
+        "intensity": 1.35,
+        "flicker_phase": 1.2
+      },
+      {
+        "position": [
+          -108.0,
+          46.0,
+          18.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.76,
+          0.38
+        ],
+        "radius": 32.0,
+        "intensity": 1.0,
+        "flicker_phase": 2.5
+      },
+      {
+        "position": [
+          54.0,
+          45.0,
+          21.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.76,
+          0.36
+        ],
+        "radius": 40.0,
+        "intensity": 1.25,
+        "flicker_phase": 3.7
+      },
+      {
+        "position": [
+          -72.0,
+          -50.0,
+          18.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.74,
+          0.34
+        ],
+        "radius": 34.0,
+        "intensity": 1.1,
+        "flicker_phase": 0.7
+      }
+    ],
+    "night_blend": 0.0,
+    "wind_direction": [
+      0.88,
+      0.32
+    ],
+    "wind_strength": 1.0,
+    "silk_bg_day_rgba": [
+      232,
+      215,
+      182,
+      255
+    ],
+    "silk_bg_night_rgba": [
+      16,
+      22,
+      38,
+      255
+    ]
+  },
+  "world_ops": [
+    {
+      "op": "river_embankment_terrain",
+      "x_min": -160,
+      "x_max": 160,
+      "y_min": -80,
+      "y_max": 80,
+      "ground_top_z": 10,
+      "river_center_y": 0,
+      "river_half_width": 24,
+      "meander_freq": 0.024,
+      "meander_amp": 3.0,
+      "waterline_z": 6,
+      "mooring_post_interval": 16,
+      "mooring_post_clear_center": 16,
+      "avenue_y_ranges": [
+        [
+          34,
+          46
+        ],
+        [
+          -44,
+          -32
+        ]
+      ],
+      "mat_earth_deep": 1,
+      "mat_earth_sub": 2,
+      "mat_road_primary": 3,
+      "mat_road_alt": 4,
+      "mat_stone_base": 5,
+      "mat_stone_light": 6,
+      "mat_stone_moss": 7,
+      "mat_mooring_post": 8
+    },
+    {
+      "op": "woven_arch_bridge",
+      "center_x": 0,
+      "center_y": 0,
+      "arch_half_span": 30,
+      "deck_half_width": 10,
+      "abutment_z": 11,
+      "crown_rise_z": 13,
+      "arch_along_x": false,
+      "mat_abutment": 5,
+      "mat_arch_dark": 8,
+      "mat_arch_light": 9,
+      "mat_deck": 10,
+      "mat_railing": 9
+    },
+    {
+      "op": "dithered_box",
+      "min": [
+        -10,
+        -38,
+        10
+      ],
+      "max": [
+        10,
+        -30,
+        11
+      ],
+      "material_primary": 6,
+      "material_alt": 5,
+      "period": 3
+    },
+    {
+      "op": "dithered_box",
+      "min": [
+        -10,
+        30,
+        10
+      ],
+      "max": [
+        10,
+        38,
+        11
+      ],
+      "material_primary": 6,
+      "material_alt": 5,
+      "period": 3
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        -18,
+        20
+      ],
+      "max": [
+        -10,
+        -18,
+        29
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        -18,
+        28
+      ],
+      "max": [
+        -10,
+        -18,
+        28
+      ],
+      "material": 18
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        0,
+        25
+      ],
+      "max": [
+        -10,
+        0,
+        34
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        0,
+        33
+      ],
+      "max": [
+        -10,
+        0,
+        33
+      ],
+      "material": 18
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        18,
+        20
+      ],
+      "max": [
+        -10,
+        18,
+        29
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -10,
+        18,
+        28
+      ],
+      "max": [
+        -10,
+        18,
+        28
+      ],
+      "material": 18
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        -18,
+        20
+      ],
+      "max": [
+        10,
+        -18,
+        29
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        -18,
+        28
+      ],
+      "max": [
+        10,
+        -18,
+        28
+      ],
+      "material": 18
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        0,
+        25
+      ],
+      "max": [
+        10,
+        0,
+        34
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        0,
+        33
+      ],
+      "max": [
+        10,
+        0,
+        33
+      ],
+      "material": 18
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        18,
+        20
+      ],
+      "max": [
+        10,
+        18,
+        29
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        10,
+        18,
+        28
+      ],
+      "max": [
+        10,
+        18,
+        28
+      ],
+      "material": 18
+    },
+    {
+      "op": "timber_pavilion",
+      "center_x": -54,
+      "center_y": 58,
+      "width": 32,
+      "depth": 20,
+      "base_z": 11,
+      "stories": 2,
+      "ridge_along_x": true,
+      "mat_plinth": 5,
+      "mat_pillar": 14,
+      "mat_wall": 11,
+      "mat_lattice": 9,
+      "mat_lantern": 18,
+      "mat_tile_dark": 12,
+      "mat_tile_light": 13
+    },
+    {
+      "op": "timber_pavilion",
+      "center_x": -108,
+      "center_y": 56,
+      "width": 24,
+      "depth": 18,
+      "base_z": 11,
+      "stories": 1,
+      "ridge_along_x": true,
+      "mat_plinth": 5,
+      "mat_pillar": 8,
+      "mat_wall": 11,
+      "mat_lattice": 9,
+      "mat_lantern": 18,
+      "mat_tile_dark": 12,
+      "mat_tile_light": 13
+    },
+    {
+      "op": "timber_pavilion",
+      "center_x": 54,
+      "center_y": 56,
+      "width": 28,
+      "depth": 18,
+      "base_z": 11,
+      "stories": 2,
+      "ridge_along_x": true,
+      "mat_plinth": 5,
+      "mat_pillar": 8,
+      "mat_wall": 11,
+      "mat_lattice": 9,
+      "mat_lantern": 18,
+      "mat_tile_dark": 12,
+      "mat_tile_light": 13
+    },
+    {
+      "op": "timber_pavilion",
+      "center_x": 108,
+      "center_y": 56,
+      "width": 26,
+      "depth": 18,
+      "base_z": 11,
+      "stories": 1,
+      "ridge_along_x": true,
+      "mat_plinth": 5,
+      "mat_pillar": 8,
+      "mat_wall": 11,
+      "mat_lattice": 9,
+      "mat_lantern": 18,
+      "mat_tile_dark": 12,
+      "mat_tile_light": 13
+    },
+    {
+      "op": "timber_pavilion",
+      "center_x": -72,
+      "center_y": -60,
+      "width": 24,
+      "depth": 16,
+      "base_z": 11,
+      "stories": 1,
+      "ridge_along_x": true,
+      "mat_plinth": 5,
+      "mat_pillar": 8,
+      "mat_wall": 11,
+      "mat_lattice": 9,
+      "mat_lantern": 18,
+      "mat_tile_dark": 12,
+      "mat_tile_light": 13
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -34,
+        43,
+        11
+      ],
+      "max": [
+        -34,
+        43,
+        36
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        -38,
+        43,
+        35
+      ],
+      "max": [
+        -33,
+        43,
+        35
+      ],
+      "material": 9
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        36,
+        42,
+        11
+      ],
+      "max": [
+        36,
+        42,
+        32
+      ],
+      "material": 8
+    },
+    {
+      "op": "fill_box",
+      "min": [
+        35,
+        42,
+        31
+      ],
+      "max": [
+        40,
+        42,
+        31
+      ],
+      "material": 9
+    },
+    {
+      "op": "canopy_stall",
+      "center_x": -24,
+      "center_y": 34,
+      "base_z": 11,
+      "mat_table": 9,
+      "mat_pole": 8,
+      "mat_canopy_primary": 41,
+      "mat_canopy_alt": 21,
+      "mat_goods_a": 20,
+      "mat_goods_b": 14
+    },
+    {
+      "op": "canopy_stall",
+      "center_x": 24,
+      "center_y": 33,
+      "base_z": 11,
+      "mat_table": 9,
+      "mat_pole": 8,
+      "mat_canopy_primary": 42,
+      "mat_canopy_alt": 21,
+      "mat_goods_a": 20,
+      "mat_goods_b": 14
+    },
+    {
+      "op": "canopy_stall",
+      "center_x": -24,
+      "center_y": -36,
+      "base_z": 11,
+      "mat_table": 9,
+      "mat_pole": 8,
+      "mat_canopy_primary": 42,
+      "mat_canopy_alt": 21,
+      "mat_goods_a": 20,
+      "mat_goods_b": 14
+    },
+    {
+      "op": "canopy_stall",
+      "center_x": 26,
+      "center_y": -38,
+      "base_z": 11,
+      "mat_table": 9,
+      "mat_pole": 8,
+      "mat_canopy_primary": 41,
+      "mat_canopy_alt": 21,
+      "mat_goods_a": 20,
+      "mat_goods_b": 14
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": -132,
+      "trunk_y": -29,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": -96,
+      "trunk_y": -27,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        -1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": -42,
+      "trunk_y": -26,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": 46,
+      "trunk_y": -26,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        -1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": 88,
+      "trunk_y": -28,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": 128,
+      "trunk_y": -29,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        -1,
+        1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": -136,
+      "trunk_y": 29,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        1,
+        -1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": 84,
+      "trunk_y": 29,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        -1,
+        -1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    },
+    {
+      "op": "foliage_tree",
+      "trunk_x": 132,
+      "trunk_y": 30,
+      "base_z": 11,
+      "trunk_height": 13,
+      "lean_dir": [
+        1,
+        -1
+      ],
+      "crown_radius": 5,
+      "mat_bark": 15,
+      "mat_leaf_primary": 16,
+      "mat_leaf_alt": 17
+    }
+  ],
+  "placed_cards": [
+    {
+      "card_id": "card_tavern_banner",
+      "position": [
+        -36.5,
+        43.0,
+        35.0
+      ],
+      "size_voxels": [
+        6.5,
+        11.0
+      ],
+      "yaw": 0.15,
+      "pitch": 0.0,
+      "wind_phase": 0.4,
+      "wind_amplitude": 1.4,
+      "outline_group": 55
+    },
+    {
+      "card_id": "card_tavern_banner",
+      "position": [
+        38.5,
+        42.0,
+        31.0
+      ],
+      "size_voxels": [
+        6.0,
+        10.0
+      ],
+      "yaw": -0.2,
+      "pitch": 0.0,
+      "wind_phase": 2.1,
+      "wind_amplitude": 1.3,
+      "outline_group": 56
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -125.2,
+        -27.0,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 0.6,
+      "pitch": 0.0,
+      "wind_phase": 0.0,
+      "wind_amplitude": 1.35,
+      "outline_group": 80
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -127.1,
+        -23.709,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 1.6472,
+      "pitch": 0.0,
+      "wind_phase": 0.85,
+      "wind_amplitude": 1.35,
+      "outline_group": 81
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -130.9,
+        -23.709,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.6944,
+      "pitch": 0.0,
+      "wind_phase": 1.7,
+      "wind_amplitude": 1.35,
+      "outline_group": 82
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -132.8,
+        -27.0,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.7416,
+      "pitch": 0.0,
+      "wind_phase": 2.55,
+      "wind_amplitude": 1.35,
+      "outline_group": 83
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -130.9,
+        -30.291,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.7888,
+      "pitch": 0.0,
+      "wind_phase": 3.4,
+      "wind_amplitude": 1.35,
+      "outline_group": 84
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -127.1,
+        -30.291,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.836,
+      "pitch": 0.0,
+      "wind_phase": 4.25,
+      "wind_amplitude": 1.35,
+      "outline_group": 85
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -95.5,
+        -23.52,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 1.0,
+      "pitch": 0.0,
+      "wind_phase": 5.95,
+      "wind_amplitude": 1.35,
+      "outline_group": 88
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -98.532,
+        -21.229,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.0472,
+      "pitch": 0.0,
+      "wind_phase": 6.8,
+      "wind_amplitude": 1.35,
+      "outline_group": 89
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -102.032,
+        -22.709,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.0944,
+      "pitch": 0.0,
+      "wind_phase": 7.65,
+      "wind_amplitude": 1.35,
+      "outline_group": 90
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -102.5,
+        -26.48,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.1416,
+      "pitch": 0.0,
+      "wind_phase": 8.5,
+      "wind_amplitude": 1.35,
+      "outline_group": 91
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -99.468,
+        -28.771,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.1888,
+      "pitch": 0.0,
+      "wind_phase": 9.35,
+      "wind_amplitude": 1.35,
+      "outline_group": 92
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -95.968,
+        -27.291,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.236,
+      "pitch": 0.0,
+      "wind_phase": 10.2,
+      "wind_amplitude": 1.35,
+      "outline_group": 93
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -36.353,
+        -21.274,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 1.4,
+      "pitch": 0.0,
+      "wind_phase": 11.9,
+      "wind_amplitude": 1.35,
+      "outline_group": 96
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -40.037,
+        -20.344,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.4472,
+      "pitch": 0.0,
+      "wind_phase": 12.75,
+      "wind_amplitude": 1.35,
+      "outline_group": 97
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -42.684,
+        -23.07,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.4944,
+      "pitch": 0.0,
+      "wind_phase": 13.6,
+      "wind_amplitude": 1.35,
+      "outline_group": 98
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -41.647,
+        -26.726,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.5416,
+      "pitch": 0.0,
+      "wind_phase": 14.45,
+      "wind_amplitude": 1.35,
+      "outline_group": 99
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -37.963,
+        -27.656,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.5888,
+      "pitch": 0.0,
+      "wind_phase": 15.3,
+      "wind_amplitude": 1.35,
+      "outline_group": 100
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -35.316,
+        -24.93,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.636,
+      "pitch": 0.0,
+      "wind_phase": 16.15,
+      "wind_amplitude": 1.35,
+      "outline_group": 101
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        44.377,
+        -20.458,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 1.8,
+      "pitch": 0.0,
+      "wind_phase": 17.85,
+      "wind_amplitude": 1.35,
+      "outline_group": 104
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        40.621,
+        -21.037,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.8472,
+      "pitch": 0.0,
+      "wind_phase": 18.7,
+      "wind_amplitude": 1.35,
+      "outline_group": 105
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        39.244,
+        -24.578,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.8944,
+      "pitch": 0.0,
+      "wind_phase": 19.55,
+      "wind_amplitude": 1.35,
+      "outline_group": 106
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        41.623,
+        -27.542,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.9416,
+      "pitch": 0.0,
+      "wind_phase": 20.4,
+      "wind_amplitude": 1.35,
+      "outline_group": 107
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        45.379,
+        -26.963,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.9888,
+      "pitch": 0.0,
+      "wind_phase": 21.25,
+      "wind_amplitude": 1.35,
+      "outline_group": 108
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        46.756,
+        -23.422,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.036,
+      "pitch": 0.0,
+      "wind_phase": 22.1,
+      "wind_amplitude": 1.35,
+      "outline_group": 109
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        90.889,
+        -22.202,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.2,
+      "pitch": 0.0,
+      "wind_phase": 23.8,
+      "wind_amplitude": 1.35,
+      "outline_group": 112
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        87.655,
+        -24.197,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.2472,
+      "pitch": 0.0,
+      "wind_phase": 24.65,
+      "wind_amplitude": 1.35,
+      "outline_group": 113
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        87.766,
+        -27.995,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.2944,
+      "pitch": 0.0,
+      "wind_phase": 25.5,
+      "wind_amplitude": 1.35,
+      "outline_group": 114
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        91.111,
+        -29.798,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.3416,
+      "pitch": 0.0,
+      "wind_phase": 26.35,
+      "wind_amplitude": 1.35,
+      "outline_group": 115
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        94.345,
+        -27.803,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.3888,
+      "pitch": 0.0,
+      "wind_phase": 27.2,
+      "wind_amplitude": 1.35,
+      "outline_group": 116
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        94.234,
+        -24.005,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.436,
+      "pitch": 0.0,
+      "wind_phase": 28.05,
+      "wind_amplitude": 1.35,
+      "outline_group": 117
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        123.419,
+        -23.545,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 2.6,
+      "pitch": 0.0,
+      "wind_phase": 29.75,
+      "wind_amplitude": 1.35,
+      "outline_group": 120
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        121.217,
+        -26.642,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.6472,
+      "pitch": 0.0,
+      "wind_phase": 30.6,
+      "wind_amplitude": 1.35,
+      "outline_group": 121
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        122.798,
+        -30.097,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.6944,
+      "pitch": 0.0,
+      "wind_phase": 31.45,
+      "wind_amplitude": 1.35,
+      "outline_group": 122
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        126.581,
+        -30.455,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.7416,
+      "pitch": 0.0,
+      "wind_phase": 32.3,
+      "wind_amplitude": 1.35,
+      "outline_group": 123
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        128.783,
+        -27.358,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.7888,
+      "pitch": 0.0,
+      "wind_phase": 33.15,
+      "wind_amplitude": 1.35,
+      "outline_group": 124
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        127.202,
+        -23.903,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.836,
+      "pitch": 0.0,
+      "wind_phase": 34.0,
+      "wind_amplitude": 1.35,
+      "outline_group": 125
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -135.802,
+        29.567,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.0,
+      "pitch": 0.0,
+      "wind_phase": 35.7,
+      "wind_amplitude": 1.35,
+      "outline_group": 128
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -136.624,
+        25.857,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.0472,
+      "pitch": 0.0,
+      "wind_phase": 36.55,
+      "wind_amplitude": 1.35,
+      "outline_group": 129
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -133.822,
+        23.29,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.0944,
+      "pitch": 0.0,
+      "wind_phase": 37.4,
+      "wind_amplitude": 1.35,
+      "outline_group": 130
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -130.198,
+        24.433,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.1416,
+      "pitch": 0.0,
+      "wind_phase": 38.25,
+      "wind_amplitude": 1.35,
+      "outline_group": 131
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -129.376,
+        28.143,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.1888,
+      "pitch": 0.0,
+      "wind_phase": 39.1,
+      "wind_amplitude": 1.35,
+      "outline_group": 132
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        -132.178,
+        30.71,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 8.236,
+      "pitch": 0.0,
+      "wind_phase": 39.95,
+      "wind_amplitude": 1.35,
+      "outline_group": 133
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        77.42,
+        28.273,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.4,
+      "pitch": 0.0,
+      "wind_phase": 41.65,
+      "wind_amplitude": 1.35,
+      "outline_group": 136
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        78.107,
+        24.536,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.4472,
+      "pitch": 0.0,
+      "wind_phase": 42.5,
+      "wind_amplitude": 1.35,
+      "outline_group": 137
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        81.688,
+        23.263,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.4944,
+      "pitch": 0.0,
+      "wind_phase": 43.35,
+      "wind_amplitude": 1.35,
+      "outline_group": 138
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        84.58,
+        25.727,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.5416,
+      "pitch": 0.0,
+      "wind_phase": 44.2,
+      "wind_amplitude": 1.35,
+      "outline_group": 139
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        83.893,
+        29.464,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.5888,
+      "pitch": 0.0,
+      "wind_phase": 45.05,
+      "wind_amplitude": 1.35,
+      "outline_group": 140
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        80.312,
+        30.737,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 8.636,
+      "pitch": 0.0,
+      "wind_phase": 45.9,
+      "wind_amplitude": 1.35,
+      "outline_group": 141
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        131.206,
+        27.778,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 3.8,
+      "pitch": 0.0,
+      "wind_phase": 47.6,
+      "wind_amplitude": 1.35,
+      "outline_group": 144
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        133.295,
+        24.604,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 4.8472,
+      "pitch": 0.0,
+      "wind_phase": 48.45,
+      "wind_amplitude": 1.35,
+      "outline_group": 145
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        137.089,
+        24.826,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 5.8944,
+      "pitch": 0.0,
+      "wind_phase": 49.3,
+      "wind_amplitude": 1.35,
+      "outline_group": 146
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        138.794,
+        28.222,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 6.9416,
+      "pitch": 0.0,
+      "wind_phase": 50.15,
+      "wind_amplitude": 1.35,
+      "outline_group": 147
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        136.705,
+        31.396,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 7.9888,
+      "pitch": 0.0,
+      "wind_phase": 51.0,
+      "wind_amplitude": 1.35,
+      "outline_group": 148
+    },
+    {
+      "card_id": "card_willow_curtain",
+      "position": [
+        132.911,
+        31.174,
+        26.0
+      ],
+      "size_voxels": [
+        8.5,
+        11.5
+      ],
+      "yaw": 9.036,
+      "pitch": 0.0,
+      "wind_phase": 51.85,
+      "wind_amplitude": 1.35,
+      "outline_group": 149
+    }
+  ],
+  "splines": [
+    {
+      "id": "bian_shipping_upstream",
+      "waypoints": [
+        [
+          185.0,
+          -3.5,
+          6.3
+        ],
+        [
+          80.0,
+          -3.5,
+          6.3
+        ],
+        [
+          0.0,
+          -3.5,
+          6.3
+        ],
+        [
+          -80.0,
+          -3.5,
+          6.3
+        ],
+        [
+          -185.0,
+          -3.5,
+          6.3
+        ],
+        [
+          -195.0,
+          8.5,
+          6.3
+        ],
+        [
+          0.0,
+          8.5,
+          6.3
+        ],
+        [
+          185.0,
+          8.5,
+          6.3
+        ],
+        [
+          195.0,
+          -3.5,
+          6.3
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "WaterBuoyant"
+    },
+    {
+      "id": "bian_punt_downstream",
+      "waypoints": [
+        [
+          -170.0,
+          9.5,
+          6.3
+        ],
+        [
+          0.0,
+          9.5,
+          6.3
+        ],
+        [
+          170.0,
+          9.5,
+          6.3
+        ],
+        [
+          180.0,
+          -4.5,
+          6.3
+        ],
+        [
+          -170.0,
+          -4.5,
+          6.3
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "WaterBuoyant"
+    },
+    {
+      "id": "south_towpath_upstream",
+      "waypoints": [
+        [
+          135.0,
+          -29.0,
+          11.0
+        ],
+        [
+          18.0,
+          -29.0,
+          11.0
+        ],
+        [
+          0.0,
+          -34.5,
+          11.0
+        ],
+        [
+          -18.0,
+          -29.0,
+          11.0
+        ],
+        [
+          -135.0,
+          -29.0,
+          11.0
+        ],
+        [
+          -135.0,
+          -37.0,
+          11.0
+        ],
+        [
+          135.0,
+          -37.0,
+          11.0
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "Ground"
+    },
+    {
+      "id": "rainbow_bridge_loop",
+      "waypoints": [
+        [
+          -4.0,
+          42.0,
+          11.0
+        ],
+        [
+          -4.0,
+          30.0,
+          11.8
+        ],
+        [
+          -4.0,
+          0.0,
+          24.8
+        ],
+        [
+          -4.0,
+          -30.0,
+          11.8
+        ],
+        [
+          -4.0,
+          -40.0,
+          11.0
+        ],
+        [
+          4.0,
+          -40.0,
+          11.0
+        ],
+        [
+          4.0,
+          -30.0,
+          11.8
+        ],
+        [
+          4.0,
+          0.0,
+          24.8
+        ],
+        [
+          4.0,
+          30.0,
+          11.8
+        ],
+        [
+          4.0,
+          42.0,
+          11.0
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "ElevatedOrGround"
+    },
+    {
+      "id": "north_market_boulevard",
+      "waypoints": [
+        [
+          -128.0,
+          39.0,
+          11.0
+        ],
+        [
+          -54.0,
+          39.0,
+          11.0
+        ],
+        [
+          0.0,
+          40.0,
+          11.0
+        ],
+        [
+          54.0,
+          39.0,
+          11.0
+        ],
+        [
+          126.0,
+          39.0,
+          11.0
+        ],
+        [
+          126.0,
+          43.0,
+          11.0
+        ],
+        [
+          54.0,
+          43.0,
+          11.0
+        ],
+        [
+          -54.0,
+          43.0,
+          11.0
+        ],
+        [
+          -128.0,
+          43.0,
+          11.0
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "Ground"
+    },
+    {
+      "id": "south_willow_promenade",
+      "waypoints": [
+        [
+          -125.0,
+          -39.0,
+          11.0
+        ],
+        [
+          -40.0,
+          -39.0,
+          11.0
+        ],
+        [
+          45.0,
+          -40.0,
+          11.0
+        ],
+        [
+          122.0,
+          -39.0,
+          11.0
+        ],
+        [
+          122.0,
+          -43.0,
+          11.0
+        ],
+        [
+          -125.0,
+          -43.0,
+          11.0
+        ]
+      ],
+      "closed_loop": true,
+      "surface_mode": "Ground"
+    }
+  ],
+  "actors": [
+    {
+      "id": "cargo_ship_main",
+      "role_tag": "vessel_cargo",
+      "rig_id": "bian_cargo_ship_rig",
+      "initial_position": [
+        58.0,
+        -3.5,
+        6.3
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 1.0,
+      "surface_mode": "WaterBuoyant",
+      "outline_group": 100,
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "bian_shipping_upstream",
+          "speed_vps": 8.5,
+          "initial_progress_u": 0.162,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "sail_cruise",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "river_punt_1",
+      "role_tag": "vessel_punt",
+      "rig_id": "river_punt_rig",
+      "initial_position": [
+        -45.0,
+        9.5,
+        6.3
+      ],
+      "initial_yaw": 0.0,
+      "scale": 1.0,
+      "surface_mode": "WaterBuoyant",
+      "outline_group": 101,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "bian_punt_downstream",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.15,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "row_cruise",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "towpath_tracker_0",
+      "role_tag": "tracker",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        32.0,
+        -29.0,
+        11.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 102,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_towpath_upstream",
+          "speed_vps": 7.2,
+          "initial_progress_u": 0.18,
+          "lateral_offset": -0.55,
+          "walk_clip_id": "pull_tow_rope",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "towpath_tracker_1",
+      "role_tag": "tracker",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        26.5,
+        -29.0,
+        11.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 103,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_towpath_upstream",
+          "speed_vps": 7.2,
+          "initial_progress_u": 0.192,
+          "lateral_offset": 0.55,
+          "walk_clip_id": "pull_tow_rope",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "towpath_tracker_2",
+      "role_tag": "tracker",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        21.0,
+        -29.0,
+        11.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 104,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_towpath_upstream",
+          "speed_vps": 7.2,
+          "initial_progress_u": 0.204,
+          "lateral_offset": -0.55,
+          "walk_clip_id": "pull_tow_rope",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "towpath_tracker_3",
+      "role_tag": "tracker",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        15.5,
+        -29.0,
+        11.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 105,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_towpath_upstream",
+          "speed_vps": 7.2,
+          "initial_progress_u": 0.216,
+          "lateral_offset": 0.55,
+          "walk_clip_id": "pull_tow_rope",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "towpath_tracker_4",
+      "role_tag": "tracker",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        10.0,
+        -29.0,
+        11.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 106,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_towpath_upstream",
+          "speed_vps": 7.2,
+          "initial_progress_u": 0.228,
+          "lateral_offset": -0.55,
+          "walk_clip_id": "pull_tow_rope",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_0",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        8.2,
+        -14.0,
+        22.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 107,
+      "palette_remap": [],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 0
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_1",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        8.2,
+        -7.0,
+        22.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 108,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 310
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_2",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        8.2,
+        -1.0,
+        22.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 109,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 620
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_3",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        8.2,
+        6.0,
+        22.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 110,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 930
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_4",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        8.2,
+        13.0,
+        22.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 111,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 1240
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_5",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -8.2,
+        -12.0,
+        22.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 112,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 1550
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_6",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -8.2,
+        -4.0,
+        22.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 113,
+      "palette_remap": [],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 1860
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_7",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -8.2,
+        3.0,
+        22.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 114,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 2170
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_8",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -8.2,
+        10.0,
+        22.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 115,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 2480
+        }
+      }
+    },
+    {
+      "id": "bridge_spectator_9",
+      "role_tag": "bridge_spectator",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -8.2,
+        16.0,
+        22.0
+      ],
+      "initial_yaw": 3.14159,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 116,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 2790
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_0",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 117,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.0,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.25,
+              "hold_ms": 2200,
+              "clip_id": "bargain_bow",
+              "face_yaw": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_1",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 118,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.0625,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_2",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 119,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 7.0,
+          "initial_progress_u": 0.125,
+          "lateral_offset": 1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_3",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 120,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.1875,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.25,
+              "hold_ms": 2200,
+              "clip_id": "bargain_bow",
+              "face_yaw": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_4",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 121,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.25,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_5",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 122,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 7.0,
+          "initial_progress_u": 0.3125,
+          "lateral_offset": 1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_6",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 123,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.375,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.25,
+              "hold_ms": 2200,
+              "clip_id": "bargain_bow",
+              "face_yaw": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_7",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 124,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.4375,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_8",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 125,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 7.0,
+          "initial_progress_u": 0.5,
+          "lateral_offset": 1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_9",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 126,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.5625,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_10",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 127,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.625,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_11",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 128,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 7.0,
+          "initial_progress_u": 0.6875,
+          "lateral_offset": 1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_12",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 129,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.75,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.25,
+              "hold_ms": 2200,
+              "clip_id": "bargain_bow",
+              "face_yaw": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_13",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 130,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.8125,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_14",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 131,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 7.0,
+          "initial_progress_u": 0.875,
+          "lateral_offset": 1.3,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "bridge_walker_15",
+      "role_tag": "citizen_bridge",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "ElevatedOrGround",
+      "outline_group": 132,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "rainbow_bridge_loop",
+          "speed_vps": 5.4,
+          "initial_progress_u": 0.9375,
+          "lateral_offset": -1.3,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.25,
+              "hold_ms": 2200,
+              "clip_id": "bargain_bow",
+              "face_yaw": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_0",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 133,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.0,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_1",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 134,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.0455,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_2",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 135,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 7.3,
+          "initial_progress_u": 0.0909,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_3",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 136,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 8.05,
+          "initial_progress_u": 0.1364,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_4",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 137,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.1818,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_5",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 138,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.2273,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_6",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 139,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 7.3,
+          "initial_progress_u": 0.2727,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_7",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 140,
+      "palette_remap": [],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 8.05,
+          "initial_progress_u": 0.3182,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_8",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 141,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.3636,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_9",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 142,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.4091,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_10",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 143,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 7.3,
+          "initial_progress_u": 0.4545,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_11",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 144,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 8.05,
+          "initial_progress_u": 0.5,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_12",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 145,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.5455,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_13",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 146,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.5909,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_14",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 147,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 7.3,
+          "initial_progress_u": 0.6364,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_15",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 148,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 8.05,
+          "initial_progress_u": 0.6818,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_16",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 149,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.7273,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_17",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 150,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        },
+        {
+          "bone_id": "prop_shoulder",
+          "brick_id": "prop_shoulder_pole"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.7727,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_18",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 151,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 7.3,
+          "initial_progress_u": 0.8182,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_19",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 152,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 8.05,
+          "initial_progress_u": 0.8636,
+          "lateral_offset": 0.0,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_20",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 153,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "visual_overrides": [
+        {
+          "bone_id": "head",
+          "brick_id": "head_straw_hat"
+        }
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 5.8,
+          "initial_progress_u": 0.9091,
+          "lateral_offset": 1.4,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "north_street_citizen_21",
+      "role_tag": "citizen_north",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 154,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "visual_overrides": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "north_market_boulevard",
+          "speed_vps": 6.55,
+          "initial_progress_u": 0.9545,
+          "lateral_offset": -1.4,
+          "walk_clip_id": "walk",
+          "stops": [
+            {
+              "progress_u": 0.22,
+              "hold_ms": 2600,
+              "clip_id": "bargain_bow",
+              "face_yaw": 1.5708
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_0",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 155,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 5.5,
+          "initial_progress_u": 0.0,
+          "lateral_offset": -0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_1",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 156,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.1111,
+          "lateral_offset": 0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_2",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 157,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.9,
+          "initial_progress_u": 0.2222,
+          "lateral_offset": -0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_3",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 158,
+      "palette_remap": [],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 5.5,
+          "initial_progress_u": 0.3333,
+          "lateral_offset": 0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_4",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 159,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.4444,
+          "lateral_offset": -0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_5",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 160,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.9,
+          "initial_progress_u": 0.5556,
+          "lateral_offset": 0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_6",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 161,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 5.5,
+          "initial_progress_u": 0.6667,
+          "lateral_offset": -0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_7",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 162,
+      "palette_remap": [
+        [
+          33,
+          37
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.2,
+          "initial_progress_u": 0.7778,
+          "lateral_offset": 0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "south_promenade_citizen_8",
+      "role_tag": "citizen_south",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        0.0,
+        -40.0,
+        11.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 163,
+      "palette_remap": [
+        [
+          33,
+          38
+        ]
+      ],
+      "behavior": {
+        "SplinePatrol": {
+          "spline_id": "south_willow_promenade",
+          "speed_vps": 6.9,
+          "initial_progress_u": 0.8889,
+          "lateral_offset": -0.75,
+          "walk_clip_id": "walk",
+          "stops": []
+        }
+      }
+    },
+    {
+      "id": "merchant_nw",
+      "role_tag": "merchant",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -24.0,
+        35.8,
+        11.0
+      ],
+      "initial_yaw": -1.5708,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 164,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 0
+        }
+      }
+    },
+    {
+      "id": "merchant_ne",
+      "role_tag": "merchant",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        24.0,
+        34.8,
+        11.0
+      ],
+      "initial_yaw": -1.5708,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 165,
+      "palette_remap": [
+        [
+          33,
+          36
+        ]
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 450
+        }
+      }
+    },
+    {
+      "id": "tavern_host",
+      "role_tag": "merchant",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -54.0,
+        45.5,
+        11.0
+      ],
+      "initial_yaw": -1.5708,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 166,
+      "palette_remap": [
+        [
+          33,
+          34
+        ]
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 900
+        }
+      }
+    },
+    {
+      "id": "merchant_sw",
+      "role_tag": "merchant",
+      "rig_id": "song_citizen_rig",
+      "initial_position": [
+        -24.0,
+        -37.8,
+        11.0
+      ],
+      "initial_yaw": 1.5708,
+      "scale": 0.74,
+      "surface_mode": "Ground",
+      "outline_group": 167,
+      "palette_remap": [
+        [
+          33,
+          35
+        ]
+      ],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "bargain_bow",
+          "phase_offset_ms": 1350
+        }
+      }
+    }
+  ],
+  "director_cues": [
+    {
+      "id": "rainbow_bridge_mast_lowering",
+      "name": "虹桥落桅过船",
+      "trigger": {
+        "ActorXWindow": {
+          "actor_id": "cargo_ship_main",
+          "x_enter": 52.0,
+          "x_peak_start": 26.0,
+          "x_peak_end": -26.0,
+          "x_exit": -54.0
+        }
+      },
+      "actions": [
+        {
+          "BoneRotationOverride": {
+            "actor_id": "cargo_ship_main",
+            "bone_id": "mast",
+            "target_euler_zyx": [
+              0.0,
+              -1.26,
+              0.0
+            ]
+          }
+        },
+        {
+          "CrowdReaction": {
+            "role_tag_match": "bridge_spectator",
+            "reaction_clip_id": "lean_watch_point",
+            "look_at_actor_id": "cargo_ship_main"
+          }
+        }
+      ]
+    }
+  ],
+  "camera_presets": [
+    {
+      "id": "rainbow_bridge_climax",
+      "name": "汴水虹桥·落桅中心",
+      "target": [
+        6.0,
+        2.0,
+        16.0
+      ],
+      "yaw_rad": 0.3,
+      "pitch_rad": 0.52,
+      "ortho_height_voxels": 96.0
+    },
+    {
+      "id": "full_scroll_overview",
+      "name": "清明上河·长卷全景",
+      "target": [
+        0.0,
+        4.0,
+        16.0
+      ],
+      "yaw_rad": 0.22,
+      "pitch_rad": 0.52,
+      "ortho_height_voxels": 142.0
+    },
+    {
+      "id": "sunyang_wine_tavern",
+      "name": "孙羊正店·彩楼新酒",
+      "target": [
+        -52.0,
+        38.0,
+        18.0
+      ],
+      "yaw_rad": 0.24,
+      "pitch_rad": 0.5,
+      "ortho_height_voxels": 78.0
+    },
+    {
+      "id": "east_willow_towpath",
+      "name": "汴堤垂柳·逆水拉纤",
+      "target": [
+        56.0,
+        -10.0,
+        14.0
+      ],
+      "yaw_rad": 0.26,
+      "pitch_rad": 0.5,
+      "ortho_height_voxels": 84.0
+    }
+  ],
+  "scroll_tour": [
+    {
+      "time_ms": 0,
+      "target": [
+        88.0,
+        0.0,
+        15.0
+      ],
+      "yaw_rad": 0.25,
+      "pitch_rad": 0.51,
+      "ortho_height_voxels": 94.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 8000,
+      "target": [
+        4.0,
+        2.0,
+        16.0
+      ],
+      "yaw_rad": 0.3,
+      "pitch_rad": 0.52,
+      "ortho_height_voxels": 90.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 16000,
+      "target": [
+        -72.0,
+        18.0,
+        17.0
+      ],
+      "yaw_rad": 0.24,
+      "pitch_rad": 0.5,
+      "ortho_height_voxels": 88.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 22000,
+      "target": [
+        88.0,
+        0.0,
+        15.0
+      ],
+      "yaw_rad": 0.25,
+      "pitch_rad": 0.51,
+      "ortho_height_voxels": 94.0,
+      "easing": "EaseInOutSine"
+    }
+  ]
+}

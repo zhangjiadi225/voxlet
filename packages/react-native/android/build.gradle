@@ -6,19 +6,26 @@ plugins {
 group = 'expo.modules.voxlet'
 version = '0.2.0'
 
+def prebuiltVoxletAar = file('../.cache/android/voxlet.aar')
+
 android {
   namespace 'expo.modules.voxlet'
   defaultConfig {
     minSdkVersion 26
   }
-  sourceSets {
-    main {
-      java.srcDirs += ['../../../native/android/src/main/java']
-      jniLibs.srcDirs += ['../../../native/android/src/main/jniLibs', '../.cache/android/jniLibs']
+  if (!prebuiltVoxletAar.exists()) {
+    sourceSets {
+      main {
+        java.srcDirs += ['../../../native/android/src/main/java']
+        jniLibs.srcDirs += ['../../../native/android/src/main/jniLibs', '../.cache/android/jniLibs']
+      }
     }
   }
 }
 
 dependencies {
+  if (prebuiltVoxletAar.exists()) {
+    api files(prebuiltVoxletAar)
+  }
   implementation 'com.facebook.react:react-android'
 }

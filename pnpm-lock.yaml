@@ -140,8 +140,17 @@ importers:
         specifier: ^6.1.0
         version: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
 
+  packages/protocol:
+    devDependencies:
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   packages/react-native:
     dependencies:
+      '@voxlet/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       expo:
         specifier: '>=51.0.0'
         version: 58.1.5(@babel/core@7.29.17(supports-color@8.1.1))(@expo/dom-webview@58.0.2)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)(typescript@5.9.3)
@@ -161,6 +170,9 @@ importers:
 
   packages/web:
     dependencies:
+      '@voxlet/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       react:
         specifier: '>=18.0.0'
         version: 19.3.1
@@ -3490,17 +3502,13 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@expo/modules-macros-linux-arm64@0.33.0':
-    optional: true
+  '@expo/modules-macros-linux-arm64@0.33.0': {}
 
-  '@expo/modules-macros-linux-x64@0.33.0':
-    optional: true
+  '@expo/modules-macros-linux-x64@0.33.0': {}
 
-  '@expo/modules-macros-win32-arm64@0.33.0':
-    optional: true
+  '@expo/modules-macros-win32-arm64@0.33.0': {}
 
-  '@expo/modules-macros-win32-x64@0.33.0':
-    optional: true
+  '@expo/modules-macros-win32-x64@0.33.0': {}
 
   '@expo/osascript@2.8.1':
     dependencies:
@@ -3625,29 +3633,21 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@noxcturnal/noxcturnal-darwin-arm64@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-darwin-arm64@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-darwin-x64@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-darwin-x64@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-linux-arm64-gnu@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-linux-arm64-gnu@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-linux-arm64-musl@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-linux-arm64-musl@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-linux-x64-gnu@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-linux-x64-gnu@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-linux-x64-musl@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-linux-x64-musl@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-win32-arm64-msvc@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-win32-arm64-msvc@0.2.3': {}
 
-  '@noxcturnal/noxcturnal-win32-x64-msvc@0.2.3':
-    optional: true
+  '@noxcturnal/noxcturnal-win32-x64-msvc@0.2.3': {}
 
   '@oxc-project/types@0.154.0': {}
 

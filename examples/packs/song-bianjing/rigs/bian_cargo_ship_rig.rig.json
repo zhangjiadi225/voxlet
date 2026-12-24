@@ -1,0 +1,204 @@
+{
+  "id": "bian_cargo_ship_rig",
+  "walk_reference_speed": 6.0,
+  "bones": [
+    {
+      "id": "hull",
+      "parent_index": null,
+      "rest_offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "bian_ship_hull",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "mast",
+      "parent_index": 0,
+      "rest_offset": [
+        8.5,
+        0.0,
+        5.8
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "bian_ship_mast",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "bow_lookout_body",
+      "parent_index": 0,
+      "rest_offset": [
+        13.5,
+        0.0,
+        4.5
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        0.74,
+        0.74,
+        0.74
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "citizen_torso",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "bow_lookout_head",
+      "parent_index": 2,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.8
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "head_straw_hat",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "stern_helmsman_body",
+      "parent_index": 0,
+      "rest_offset": [
+        -13.5,
+        0.0,
+        5.2
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        0.74,
+        0.74,
+        0.74
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "citizen_torso",
+          "default_frame": 0
+        }
+      }
+    },
+    {
+      "id": "stern_helmsman_head",
+      "parent_index": 4,
+      "rest_offset": [
+        0.0,
+        0.0,
+        5.8
+      ],
+      "rest_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rest_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visual": {
+        "Brick": {
+          "brick_id": "head_straw_hat",
+          "default_frame": 0
+        }
+      }
+    }
+  ],
+  "clips": [
+    {
+      "id": "sail_cruise",
+      "duration_ms": 2000,
+      "mode": "Loop",
+      "art_tick_hz": 0,
+      "tracks": [
+        {
+          "bone_id": "bow_lookout_head",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.089879,
+                0.995953
+              ]
+            },
+            {
+              "t": 0.5,
+              "rotation_quat": [
+                0.0,
+                0.0,
+                -0.089879,
+                0.995953
+              ]
+            },
+            {
+              "t": 1.0,
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.089879,
+                0.995953
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

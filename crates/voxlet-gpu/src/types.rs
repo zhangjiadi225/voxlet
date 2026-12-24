@@ -1,0 +1,123 @@
+//! GPU Pod buffer layouts, error types, and render telemetry structures.
+
+use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum GpuError {
+    #[error("no compatible wgpu adapter found")]
+    NoAdapter,
+    #[error("failed to request wgpu device: {0}")]
+    RequestDevice(String),
+    #[error("GPU buffer map error: {0}")]
+    BufferMap(String),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RenderStats {
+    pub visible_chunks: usize,
+    pub total_chunks: usize,
+    pub brick_instances: usize,
+    pub card_instances: usize,
+    pub virtual_width: u32,
+    pub virtual_height: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct CameraUniformGpu {
+    pub view_proj: [[f32; 4]; 4],
+    pub cam_origin: [f32; 4],
+    pub cam_right: [f32; 4],
+    pub cam_up: [f32; 4],
+    pub cam_forward: [f32; 4],
+    pub viewport_time: [f32; 4],
+    pub wind_params: [f32; 4],
+    pub silk_day: [f32; 4],
+    pub silk_night: [f32; 4],
+    pub water_bounds: [f32; 4],
+    pub water_params: [f32; 4],
+    pub water_deep: [f32; 4],
+    pub water_shallow: [f32; 4],
+    pub water_foam: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct GpuMaterialSlot {
+    pub day_rgba: [f32; 4],
+    pub night_rgba: [f32; 4],
+    pub params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct GpuPointLight {
+    pub pos_radius: [f32; 4],
+    pub color_intensity: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct BrickInstanceGpu {
+    pub w_col0: [f32; 4],
+    pub w_col1: [f32; 4],
+    pub w_col2: [f32; 4],
+    pub w_col3: [f32; 4],
+    pub inv_col0: [f32; 4],
+    pub inv_col1: [f32; 4],
+    pub inv_col2: [f32; 4],
+    pub inv_col3: [f32; 4],
+    pub dims_offset: [u32; 4],
+    pub pivot_outline: [f32; 4],
+    pub deform_params: [f32; 4],
+    pub remap_packed: [u32; 2],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct CardInstanceGpu {
+    pub anchor_yaw: [f32; 4],
+    pub size_pivot: [f32; 4],
+    pub tex_meta: [u32; 4],
+    pub wind_pitch: [f32; 4],
+}
+
+pub(crate) struct GpuChunkMesh {
+    pub aabb_min: Vec3,
+    pub aabb_max: Vec3,
+    pub vertex_buf: wgpu::Buffer,
+    pub index_buf: wgpu::Buffer,
+    pub index_count: u32,
+}
+
+pub(crate) struct CardPoolMeta {
+    pub width: u32,
+    pub height: u32,
+    pub pivot_uv: [f32; 2],
+    pub facing_code: u32,
+    pub frame_offsets: Vec<u32>,
+}
+
+#[inline]
+pub fn rgba8_to_f32(c: [u8; 4]) -> [f32; 4] {
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        c[3] as f32 / 255.0,
+    ]
+}
+
+pub fn pack_u8_slice_to_u32_words(bytes: &[u8]) -> Vec<u32> {
+    if bytes.is_empty() {
+        return vec![0u32];
+    }
+    let word_len = bytes.len().div_ceil(4);
+    let mut words = vec![0u32; word_len];
+    for (i, &b) in bytes.iter().enumerate() {
+        words[i >> 2] |= (b as u32) << ((i & 3) * 8);
+    }
+    words
+}

@@ -1,43 +1,97 @@
 pub mod csg;
 pub mod importers;
-pub mod qingming;
+pub mod pack;
 pub mod recipe;
 pub mod validator;
 
-pub use csg::{BrickBuilder, WorldVoxelCanvas};
-pub use importers::{import_png_as_pixel_card, parse_magicavoxel_vox, ImportError};
-pub use qingming::{build_qingming_palette, build_qingming_rainbow_bridge_world};
-pub use recipe::{compile_recipe, CsgRecipeOp, SceneRecipeSpec};
-pub use validator::{validate_world_bundle, ValidationReport};
+pub use csg::{BrickBuilder, RiverEmbankmentSpec, WorldVoxelCanvas};
+pub use importers::{
+    encode_magicavoxel_vox, encode_pixel_card_png, import_png_as_pixel_card,
+    parse_magicavoxel_vox, ImportError,
+};
+pub use pack::{
+    compile_asset_pack_from_dir, load_asset_pack, AssetPackManifest, BrickManifestEntry,
+    CardManifestEntry, CompileError, PaletteManifestSpec, PaletteSlotEntry,
+};
+pub use recipe::{
+    compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
+};
+pub use validator::{validate_asset_pack, validate_world_bundle, ValidationReport};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use voxlet_format::{VoxletLimits, VoxletWorldBundle};
+    use voxlet_format::{
+        AssetPackMeta, CardFacing, MaterialKind, MaterialPalette, MaterialSlot, PixelCardAsset,
+        VoxletAssetPack, VoxletLimits,
+    };
 
     #[test]
-    fn qingming_rainbow_bridge_passes_strict_validation_and_vxc_roundtrip() {
-        let world = build_qingming_rainbow_bridge_world();
+    fn magicavoxel_vox_and_png_card_and_vxpack_roundtrip_cleanly() {
+        let mut pal = MaterialPalette::default();
+        pal.set_slot(
+            7,
+            MaterialSlot {
+                albedo_rgba: [182, 64, 48, 255],
+                night_rgba: [120, 40, 36, 255],
+                emissive: 15,
+                roughness: 190,
+                wind_weight: 220,
+                kind: MaterialKind::ClothBanner,
+            },
+        );
+
+        let mut bb = BrickBuilder::new(4, 3, 5);
+        bb.fill_box([1, 0, 1], [2, 2, 4], 7);
+        let brick = bb.into_single_frame_asset("test_pillar", [0.5, 0.5, 0.0]);
+
+        let vox_bytes = encode_magicavoxel_vox(&brick, Some(&pal));
+        let parsed_brick =
+            parse_magicavoxel_vox(&vox_bytes, "test_pillar", [0.5, 0.5, 0.0], None).unwrap();
+        assert_eq!(parsed_brick.dims, [4, 3, 5]);
+        assert_eq!(parsed_brick.frames[0].voxels, brick.frames[0].voxels);
+
+        let card = PixelCardAsset {
+            id: "test_flag".into(),
+            width: 3,
+            height: 2,
+            pivot_uv: [0.5, 1.0],
+            facing: CardFacing::HangingBanner,
+            frames: vec![vec![0, 7, 7, 0, 7, 0]],
+        };
+        let png_bytes = encode_pixel_card_png(&card, &pal).unwrap();
+        let parsed_card = import_png_as_pixel_card(
+            &png_bytes,
+            "test_flag",
+            [0.5, 1.0],
+            CardFacing::HangingBanner,
+            &pal,
+        )
+        .unwrap();
+        assert_eq!(parsed_card.frames[0], card.frames[0]);
+
+        let pack = VoxletAssetPack {
+            meta: AssetPackMeta {
+                id: "unit-test-pack".into(),
+                name: "Unit Test Pack".into(),
+                version: "0.1.0".into(),
+                author: "Voxlet".into(),
+                license: "MIT".into(),
+                description: String::new(),
+                tags: vec![],
+            },
+            palette: Some(pal),
+            bricks: vec![parsed_brick],
+            cards: vec![parsed_card],
+            rigs: vec![],
+        };
         let limits = VoxletLimits::default();
-        let report = validate_world_bundle(&world, &limits);
-        assert!(
-            report.is_valid(),
-            "Qingming bundle validation errors: {:?}",
-            report.errors
-        );
-        assert!(world.chunks.len() >= 20);
-        assert!(world.actors.len() >= 60);
+        assert!(validate_asset_pack(&pack, &limits).is_valid());
 
-        let vxc_bytes = world.encode_vxc().expect("encode .vxc");
-        // Verify compact LZ4 binary size (< 250 KB for an entire 320x160x96 Song Dynasty riverside scene + 68 rigged citizens!)
-        assert!(
-            vxc_bytes.len() < 350 * 1024,
-            "unexpectedly large .vxc: {} bytes",
-            vxc_bytes.len()
-        );
-
-        let decoded = VoxletWorldBundle::decode_vxc(&vxc_bytes, &limits).expect("decode .vxc");
-        assert_eq!(decoded.actors.len(), world.actors.len());
-        assert_eq!(decoded.chunks.len(), world.chunks.len());
+        let encoded = pack.encode_vxpack().unwrap();
+        let decoded = VoxletAssetPack::decode_vxpack(&encoded, &limits).unwrap();
+        assert_eq!(decoded.meta.id, "unit-test-pack");
+        assert_eq!(decoded.bricks.len(), 1);
+        assert_eq!(decoded.cards.len(), 1);
     }
 }

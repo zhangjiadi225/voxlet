@@ -16,6 +16,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "@voxlet/protocol": "workspace:*"
+  },
   "peerDependencies": {
     "expo": ">=51.0.0",
     "react": ">=18.0.0",

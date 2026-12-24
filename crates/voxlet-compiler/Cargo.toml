@@ -3,11 +3,12 @@ name = "voxlet-compiler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Constructive voxel/pixel compiler, Song Dynasty architectural CSG primitives, .vox importer, and validator"
+description = "Domain-agnostic voxel/pixel CSG compiler, Asset Pack (.vxpack) builder, .vox/PNG codec, and validator"
 
 [dependencies]
 glam.workspace = true
 image.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 voxlet-format.workspace = true

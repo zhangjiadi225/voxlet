@@ -1,10 +1,12 @@
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
-import type {
-  VoxletEngineEvent,
-  VoxletHostPacket,
-  WasmVoxletEngineInstance,
-  WasmVoxletModule,
-} from './protocol.js';
+import {
+  decodeVoxletEvents,
+  encodeVoxletPacket,
+  type VoxletEngineEvent,
+  type VoxletHostPacket,
+  type WasmVoxletEngineInstance,
+  type WasmVoxletModule,
+} from '@voxlet/protocol';
 
 export interface VoxletStageHandle {
   sendPacket: (packet: VoxletHostPacket) => void;
@@ -50,7 +52,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
     const sendPacket = (packet: VoxletHostPacket) => {
       try {
-        engineRef.current?.sendPacket(JSON.stringify(packet));
+        engineRef.current?.sendPacket(encodeVoxletPacket(packet));
       } catch (err) {
         onError?.((err as Error).message);
       }
@@ -124,7 +126,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             try {
               const evJson = engine.stepAndRender(dtMs);
               if (evJson && onEvents) {
-                const parsed = JSON.parse(evJson) as VoxletEngineEvent[];
+                const parsed = decodeVoxletEvents(evJson);
                 if (parsed.length > 0) onEvents(parsed);
               }
             } catch (err) {

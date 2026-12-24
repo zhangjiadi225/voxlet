@@ -1,2 +1,2 @@
-export * from './protocol.js';
+export * from '@voxlet/protocol';
 export * from './VoxletStage.js';

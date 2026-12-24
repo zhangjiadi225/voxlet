@@ -1,5 +1,9 @@
-//! Pure-Rust MagicaVoxel `.vox` binary parser & PNG sprite-strip / pixel-card importer.
+//! Pure-Rust MagicaVoxel `.vox` binary codec (parser + encoder) & PNG 2.5D pixel-card codec.
 
+use std::io::Cursor;
+
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage};
 use thiserror::Error;
 use voxlet_format::{
     CardFacing, MaterialKind, MaterialPalette, MaterialSlot, PixelCardAsset, VoxelBrickAsset,
@@ -12,7 +16,7 @@ pub enum ImportError {
     InvalidVoxHeader,
     #[error("malformed .vox chunk at byte {0}")]
     MalformedVoxChunk(usize),
-    #[error("image decode error: {0}")]
+    #[error("image codec error: {0}")]
     Image(String),
 }
 
@@ -27,7 +31,6 @@ pub fn parse_magicavoxel_vox(
     if bytes.len() < 20 || &bytes[0..4] != b"VOX " {
         return Err(ImportError::InvalidVoxHeader);
     }
-    // Skip `VOX ` (4B) + version (4B) + `MAIN` (4B) + main_content_bytes (4B) + main_children_bytes (4B)
     let mut cursor = 20usize;
     let mut size_xyz = [16u16, 16u16, 16u16];
     let mut frames: Vec<VoxelBrickFrame> = Vec::new();
@@ -36,8 +39,6 @@ pub fn parse_magicavoxel_vox(
         let tag = &bytes[cursor..cursor + 4];
         let content_len =
             u32::from_le_bytes(bytes[cursor + 4..cursor + 8].try_into().unwrap()) as usize;
-        let children_len =
-            u32::from_le_bytes(bytes[cursor + 8..cursor + 12].try_into().unwrap()) as usize;
         cursor += 12;
         if cursor + content_len > bytes.len() {
             return Err(ImportError::MalformedVoxChunk(cursor));
@@ -77,7 +78,6 @@ pub fn parse_magicavoxel_vox(
             });
         } else if tag == b"RGBA" && content.len() >= 1020 {
             if let Some(pal) = out_palette.as_deref_mut() {
-                // MagicaVoxel stores palette indices 1..=255 at entries 0..255 of RGBA chunk
                 for i in 0..255usize {
                     let off = i * 4;
                     let rgba = [
@@ -86,24 +86,24 @@ pub fn parse_magicavoxel_vox(
                         content[off + 2],
                         content[off + 3],
                     ];
-                    pal.set_slot(
-                        (i + 1) as u8,
-                        MaterialSlot {
-                            albedo_rgba: rgba,
-                            night_rgba: rgba,
-                            emissive: 0,
-                            roughness: 200,
-                            wind_weight: 0,
-                            kind: MaterialKind::Solid,
-                        },
-                    );
+                    if rgba[3] > 0 {
+                        pal.set_slot(
+                            (i + 1) as u8,
+                            MaterialSlot {
+                                albedo_rgba: rgba,
+                                night_rgba: rgba,
+                                emissive: 0,
+                                roughness: 200,
+                                wind_weight: 0,
+                                kind: MaterialKind::Solid,
+                            },
+                        );
+                    }
                 }
             }
         }
 
         cursor += content_len;
-        // Traverse child chunks inline if `PACK` or scene graph chunks wrap `SIZE`/`XYZI`, otherwise advance
-        let _ = children_len;
     }
 
     if frames.is_empty() {
@@ -120,6 +120,76 @@ pub fn parse_magicavoxel_vox(
         pivot,
         frames,
     })
+}
+
+/// Encodes a `VoxelBrickAsset` (with optional 256-slot `MaterialPalette`) into standard MagicaVoxel `.vox` v150 binary format.
+pub fn encode_magicavoxel_vox(
+    brick: &VoxelBrickAsset,
+    palette: Option<&MaterialPalette>,
+) -> Vec<u8> {
+    let [w, d, h] = [
+        brick.dims[0] as usize,
+        brick.dims[1] as usize,
+        brick.dims[2] as usize,
+    ];
+    let mut children = Vec::new();
+
+    if brick.frames.len() > 1 {
+        children.extend_from_slice(b"PACK");
+        children.extend_from_slice(&4u32.to_le_bytes());
+        children.extend_from_slice(&0u32.to_le_bytes());
+        children.extend_from_slice(&(brick.frames.len() as u32).to_le_bytes());
+    }
+
+    for frame in &brick.frames {
+        children.extend_from_slice(b"SIZE");
+        children.extend_from_slice(&12u32.to_le_bytes());
+        children.extend_from_slice(&0u32.to_le_bytes());
+        children.extend_from_slice(&(w as u32).to_le_bytes());
+        children.extend_from_slice(&(d as u32).to_le_bytes());
+        children.extend_from_slice(&(h as u32).to_le_bytes());
+
+        let mut xyzi = Vec::new();
+        for z in 0..h.min(256) {
+            for y in 0..d.min(256) {
+                for x in 0..w.min(256) {
+                    let idx = (z * d + y) * w + x;
+                    let mat = frame.voxels.get(idx).copied().unwrap_or(0);
+                    if mat != 0 {
+                        xyzi.push([x as u8, y as u8, z as u8, mat]);
+                    }
+                }
+            }
+        }
+
+        let content_len = 4 + (xyzi.len() as u32) * 4;
+        children.extend_from_slice(b"XYZI");
+        children.extend_from_slice(&content_len.to_le_bytes());
+        children.extend_from_slice(&0u32.to_le_bytes());
+        children.extend_from_slice(&(xyzi.len() as u32).to_le_bytes());
+        for entry in xyzi {
+            children.extend_from_slice(&entry);
+        }
+    }
+
+    if let Some(pal) = palette {
+        children.extend_from_slice(b"RGBA");
+        children.extend_from_slice(&1024u32.to_le_bytes());
+        children.extend_from_slice(&0u32.to_le_bytes());
+        for slot_idx in 1..=255u8 {
+            children.extend_from_slice(&pal.slot(slot_idx).albedo_rgba);
+        }
+        children.extend_from_slice(&[0u8; 4]);
+    }
+
+    let mut out = Vec::with_capacity(20 + children.len());
+    out.extend_from_slice(b"VOX ");
+    out.extend_from_slice(&150u32.to_le_bytes());
+    out.extend_from_slice(b"MAIN");
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(children.len() as u32).to_le_bytes());
+    out.extend_from_slice(&children);
+    out
 }
 
 /// Quantizes an RGBA PNG image onto the nearest active slots in `palette` to build a 2.5D `PixelCardAsset`.
@@ -154,6 +224,9 @@ pub fn import_png_as_pixel_card(
             if dist < best_dist {
                 best_dist = dist;
                 best_slot = si as u8;
+                if dist == 0 {
+                    break;
+                }
             }
         }
         indexed[idx] = best_slot;
@@ -167,4 +240,33 @@ pub fn import_png_as_pixel_card(
         facing,
         frames: vec![indexed],
     })
+}
+
+/// Encodes frame 0 of a 2.5D `PixelCardAsset` as an RGBA8 `.png` sprite using `palette`.
+pub fn encode_pixel_card_png(
+    card: &PixelCardAsset,
+    palette: &MaterialPalette,
+) -> Result<Vec<u8>, ImportError> {
+    let w = card.width as u32;
+    let h = card.height as u32;
+    let mut img = RgbaImage::new(w, h);
+    if let Some(frame) = card.frames.first() {
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) as usize;
+                let slot = frame.get(idx).copied().unwrap_or(0);
+                let rgba = if slot == 0 {
+                    [0, 0, 0, 0]
+                } else {
+                    palette.slot(slot).albedo_rgba
+                };
+                img.put_pixel(x, y, Rgba(rgba));
+            }
+        }
+    }
+    let mut buf = Cursor::new(Vec::new());
+    PngEncoder::new(&mut buf)
+        .write_image(img.as_raw(), w, h, ExtendedColorType::Rgba8)
+        .map_err(|e| ImportError::Image(e.to_string()))?;
+    Ok(buf.into_inner())
 }
