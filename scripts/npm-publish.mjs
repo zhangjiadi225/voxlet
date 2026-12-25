@@ -85,6 +85,13 @@ const PACKAGES = [
     optionalPlatform: true,
   },
   {
+    name: '@voxlet/cli-linux-arm64',
+    dir: 'packages/cli-platforms/linux-arm64',
+    requiredEntries: ['package/bin/voxlet'],
+    readyCheck: ['bin/voxlet'],
+    optionalPlatform: true,
+  },
+  {
     name: '@voxlet/cli-linux-x64',
     dir: 'packages/cli-platforms/linux-x64',
     requiredEntries: ['package/bin/voxlet'],

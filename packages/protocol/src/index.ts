@@ -183,6 +183,12 @@ export interface VoxletSpeechBubble {
   emoji?: string | null;
   remaining_ms: number;
   world_pos: [number, number, number];
+  /** Normalized `[0..1]` horizontal screen anchor (`0` = left, `1` = right). */
+  screen_x?: number;
+  /** Normalized `[0..1]` vertical screen anchor (`0` = top, `1` = bottom). */
+  screen_y?: number;
+  /** True when `text` contains non-ASCII glyphs (e.g. CJK/Unicode) that benefit from host HTML/native rendering. */
+  has_non_ascii?: boolean;
 }
 
 export interface VoxletEmotionBurst {
@@ -216,6 +222,27 @@ export type VoxletStoryboardEventKind =
       target_bundle_path: string;
       duration_ms: number;
       style: number;
+    }
+  | {
+      kind: 'set_socket_part';
+      actor_id: string;
+      socket_id: string;
+      part_id?: string | null;
+    }
+  | ({ kind: 'spawn_particle_burst'; count: number } & VoxletParticleParams)
+  | ({ kind: 'set_particle_emitter'; enabled: boolean; rate: number } & VoxletParticleParams)
+  | {
+      kind: 'set_render_style';
+      transparent_bg: boolean;
+      parallax_strength?: number;
+      dof_strength?: number;
+      sprite_lighting?: number;
+    }
+  | {
+      kind: 'set_emotion';
+      actor_id: string;
+      emotion: string;
+      intensity: number;
     };
 
 export interface VoxletStoryboardEvent {

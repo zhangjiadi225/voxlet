@@ -13,6 +13,8 @@ export * from '@voxlet/protocol';
 interface NativeVoxletViewProps {
   bundleUri: string;
   packet?: string;
+  packets?: string[];
+  transparent?: boolean;
   paused?: boolean;
   interactive?: boolean;
   onEvent?: (ev: { nativeEvent: { data: string } }) => void;
@@ -35,8 +37,12 @@ function resolveNativeView(): React.ComponentType<NativeVoxletViewProps> | null 
 export interface VoxletViewProps {
   /** Local file URI (`file:///.../scene.vxc`), bundle asset name (`qingming-rainbow-bridge`), or absolute path. */
   bundleUri: string;
-  /** Latest declarative command packet dispatched to the dedicated native Rust wgpu thread. */
+  /** Latest declarative command packet dispatched to the native Rust wgpu renderer. */
   packet?: VoxletHostPacket | string;
+  /** Ordered batch of declarative command packets dispatched to the native Rust wgpu renderer. */
+  packets?: Array<VoxletHostPacket | string>;
+  /** Render with a transparent background so the character overlays host UI cleanly. */
+  transparent?: boolean;
   paused?: boolean;
   interactive?: boolean;
   onEvents?: (events: VoxletEngineEvent[]) => void;
@@ -46,12 +52,14 @@ export interface VoxletViewProps {
 }
 
 /**
- * High-performance NSH-style embedded GPU pixel world view for React Native / Expo.
- * Mounts `VoxletAppView` (`CAMetalLayer`) on iOS and `VoxletView` (`TextureView` + Vulkan/GLES) on Android.
+ * Embedded GPU pixel/voxel view for React Native / Expo.
+ * Mounts `VoxletAppView` (`CAMetalLayer`, CADisplayLink) on iOS and `VoxletView` (`TextureView` + Vulkan/GLES, Choreographer) on Android.
  */
 export const VoxletView: React.FC<VoxletViewProps> = ({
   bundleUri,
   packet,
+  packets,
+  transparent = false,
   paused = false,
   interactive = true,
   onEvents,
@@ -64,6 +72,10 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
     if (!packet) return undefined;
     return typeof packet === 'string' ? packet : encodeVoxletPacket(packet);
   }, [packet]);
+  const serializedPackets = useMemo(() => {
+    if (!packets || packets.length === 0) return undefined;
+    return packets.map((p) => (typeof p === 'string' ? p : encodeVoxletPacket(p)));
+  }, [packets]);
 
   if (!NativeComponent) {
     return <>{fallback}</>;
@@ -73,6 +85,8 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
     <NativeComponent
       bundleUri={bundleUri}
       packet={serializedPacket}
+      packets={serializedPackets}
+      transparent={transparent}
       paused={paused}
       interactive={interactive}
       style={style}

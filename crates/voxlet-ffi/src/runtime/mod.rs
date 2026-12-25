@@ -500,7 +500,39 @@ impl VoxletEngineRuntime {
         let Some(sim) = &self.sim else {
             return "[]".to_string();
         };
-        serde_json::to_string(sim.active_speech_bubbles()).unwrap_or_else(|_| "[]".to_string())
+        let aspect = self
+            .gpu
+            .as_ref()
+            .map(|g| g.config.width.max(1) as f32 / g.config.height.max(1) as f32)
+            .unwrap_or(16.0 / 9.0);
+        let parallax = sim.parallax_strength;
+        let enriched: Vec<Value> = sim
+            .active_speech_bubbles()
+            .iter()
+            .map(|b| {
+                let uv = voxlet_gpu::project_world_to_screen_uv(
+                    &sim.camera,
+                    aspect,
+                    parallax,
+                    b.world_pos,
+                );
+                let has_non_ascii = !b.text.is_ascii();
+                let mut obj = json!({
+                    "actor_id": b.actor_id,
+                    "text": b.text,
+                    "emoji": b.emoji,
+                    "remaining_ms": b.remaining_ms,
+                    "world_pos": b.world_pos,
+                    "has_non_ascii": has_non_ascii,
+                });
+                if let Some([sx, sy]) = uv {
+                    obj["screen_x"] = json!(sx);
+                    obj["screen_y"] = json!(sy);
+                }
+                obj
+            })
+            .collect();
+        serde_json::to_string(&enriched).unwrap_or_else(|_| "[]".to_string())
     }
 
     pub fn playback_telemetry_json(&mut self) -> String {

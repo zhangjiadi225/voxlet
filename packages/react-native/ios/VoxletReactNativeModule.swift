@@ -17,6 +17,14 @@ public final class VoxletReactNativeModule: Module {
         view.receivePacket(packet)
       }
 
+      Prop("packets") { (view: VoxletExpoView, packets: [String]) in
+        view.receivePackets(packets)
+      }
+
+      Prop("transparent") { (view: VoxletExpoView, transparent: Bool) in
+        view.setTransparent(transparent)
+      }
+
       Prop("paused") { (view: VoxletExpoView, paused: Bool) in
         view.setPaused(paused)
       }
@@ -79,6 +87,28 @@ final class VoxletExpoView: ExpoView {
   func receivePacket(_ packet: String) {
     guard !packet.isEmpty else { return }
     _ = rendererView?.sendPacket(packet)
+  }
+
+  func receivePackets(_ packets: [String]) {
+    for packet in packets where !packet.isEmpty {
+      _ = rendererView?.sendPacket(packet)
+    }
+  }
+
+  func setTransparent(_ transparent: Bool) {
+    isOpaque = !transparent
+    backgroundColor = transparent ? .clear : nil
+    if let rendererView {
+      rendererView.isOpaque = !transparent
+      rendererView.backgroundColor = transparent ? .clear : nil
+      if let metalLayer = rendererView.layer as? CAMetalLayer {
+        metalLayer.isOpaque = !transparent
+      }
+      let flag = transparent ? "true" : "false"
+      _ = rendererView.sendPacket(
+        "{\"cmd\":\"setRenderStyle\",\"transparent_bg\":\(flag),\"parallax_strength\":0,\"dof_strength\":0,\"sprite_lighting\":0}"
+      )
+    }
   }
 
   func setPaused(_ paused: Bool) {

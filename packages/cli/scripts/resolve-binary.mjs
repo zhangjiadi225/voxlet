@@ -10,6 +10,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export const CLI_PLATFORM_PACKAGES = {
   'darwin-arm64': { pkg: '@voxlet/cli-darwin-arm64', bin: 'bin/voxlet' },
   'darwin-x64': { pkg: '@voxlet/cli-darwin-x64', bin: 'bin/voxlet' },
+  'linux-arm64': { pkg: '@voxlet/cli-linux-arm64', bin: 'bin/voxlet' },
   'linux-x64': { pkg: '@voxlet/cli-linux-x64', bin: 'bin/voxlet' },
   'win32-x64': { pkg: '@voxlet/cli-win32-x64', bin: 'bin/voxlet.exe' },
 };

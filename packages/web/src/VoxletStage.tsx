@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   decodeVoxletEvents,
   encodeVoxletPacket,
@@ -15,6 +15,7 @@ import { loadBundledVoxletWasm } from './wasmLoader.js';
 
 export interface VoxletStageHandle {
   sendPacket: (packet: VoxletHostPacket) => void;
+  sendPackets: (packets: VoxletHostPacket[]) => void;
   loadVxcBytes: (bytes: Uint8Array) => void;
   morphToVxcBytes: (bytes: Uint8Array, durationMs?: number, style?: number) => void;
   setPixelUpscale: (upscale: number) => void;
@@ -46,6 +47,10 @@ export interface VoxletStageProps {
   wasmBinaryUrl?: string;
   bundleUrl?: string;
   bundleBytes?: Uint8Array | null;
+  /** Optional declarative command packet dispatched once ready (and on reference change). */
+  packet?: VoxletHostPacket | null;
+  /** Optional ordered batch of command packets dispatched once ready (and on reference change). */
+  packets?: VoxletHostPacket[] | null;
   pixelUpscale?: number;
   transparent?: boolean;
   morphOnSwitch?: boolean;
@@ -57,6 +62,15 @@ export interface VoxletStageProps {
   onEvents?: (events: VoxletEngineEvent[]) => void;
   onFpsSample?: (fps: number) => void;
   onError?: (message: string) => void;
+  /**
+   * Speech bubble rendering mode:
+   * - `'auto'` (default): GPU renders crisp 5×7 ASCII bubbles; non-ASCII / CJK / Unicode bubbles automatically render as crisp pixel-styled HTML overlays at the exact projected screen anchor.
+   * - `'html'`: Always render bubbles via crisp HTML overlay (full Unicode/CJK/Emoji support).
+   * - `'gpu'`: Render bubbles strictly inside the GPU virtual pixel overlay.
+   */
+  speechBubbles?: 'auto' | 'html' | 'gpu';
+  /** Optional fallback element rendered when WebGPU/WASM initialization fails. */
+  fallback?: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -68,6 +82,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       wasmBinaryUrl,
       bundleUrl,
       bundleBytes,
+      packet,
+      packets,
       pixelUpscale = 2,
       transparent = false,
       morphOnSwitch = false,
@@ -79,6 +95,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       onEvents,
       onFpsSample,
       onError,
+      speechBubbles = 'auto',
+      fallback,
       className,
       style,
     } = props;
@@ -86,6 +104,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<WasmVoxletEngineInstance | null>(null);
     const moduleRef = useRef<WasmVoxletModule | null>(null);
+    const pendingPacketsRef = useRef<VoxletHostPacket[]>([]);
+    const [initError, setInitError] = useState<string | null>(null);
+    const [htmlBubbles, setHtmlBubbles] = useState<VoxletSpeechBubble[]>([]);
+    const lastHtmlBubblesSigRef = useRef<string>('');
+    const speechBubblesModeRef = useRef(speechBubbles);
+    speechBubblesModeRef.current = speechBubbles;
     const pausedRef = useRef(paused);
     pausedRef.current = paused;
     const renderLoopPausedRef = useRef(false);
@@ -99,15 +123,43 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     morphStyleRef.current = morphStyle;
     const onEventsRef = useRef(onEvents);
     onEventsRef.current = onEvents;
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
     const hasLoadedOnceRef = useRef(false);
     const lastLoadedUrlRef = useRef<string | undefined>(undefined);
     const lastLoadedBytesRef = useRef<Uint8Array | null | undefined>(undefined);
 
-    const sendPacket = (packet: VoxletHostPacket) => {
+    const flushPendingPackets = (engine: WasmVoxletEngineInstance) => {
+      if (pendingPacketsRef.current.length === 0) return;
+      const queued = pendingPacketsRef.current.splice(0, pendingPacketsRef.current.length);
+      for (const pkt of queued) {
+        try {
+          engine.sendPacket(encodeVoxletPacket(pkt));
+        } catch (err) {
+          onErrorRef.current?.((err as Error).message);
+        }
+      }
+    };
+
+    const sendPacket = (pkt: VoxletHostPacket) => {
+      const engine = engineRef.current;
+      if (!engine) {
+        if (pendingPacketsRef.current.length >= 256) {
+          pendingPacketsRef.current.shift();
+        }
+        pendingPacketsRef.current.push(pkt);
+        return;
+      }
       try {
-        engineRef.current?.sendPacket(encodeVoxletPacket(packet));
+        engine.sendPacket(encodeVoxletPacket(pkt));
       } catch (err) {
-        onError?.((err as Error).message);
+        onErrorRef.current?.((err as Error).message);
+      }
+    };
+
+    const sendPackets = (batch: VoxletHostPacket[]) => {
+      for (const pkt of batch) {
+        sendPacket(pkt);
       }
     };
 
@@ -126,6 +178,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
     useImperativeHandle(ref, () => ({
       sendPacket,
+      sendPackets,
       loadVxcBytes: (bytes: Uint8Array) => {
         try {
           engineRef.current?.loadVxc(bytes);
@@ -290,6 +343,25 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     }, [pixelUpscale]);
 
     useEffect(() => {
+      if (!transparent && !engineRef.current) return;
+      sendPacket({
+        cmd: 'setRenderStyle',
+        transparent_bg: transparent,
+        parallax_strength: 0,
+        dof_strength: 0,
+        sprite_lighting: 0,
+      });
+    }, [transparent]);
+
+    useEffect(() => {
+      if (packet) sendPacket(packet);
+    }, [packet]);
+
+    useEffect(() => {
+      if (packets && packets.length > 0) sendPackets(packets);
+    }, [packets]);
+
+    useEffect(() => {
       let cancelled = false;
       let rafId = 0;
 
@@ -314,6 +386,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             engine.free?.();
             return;
           }
+          setInitError(null);
           engineRef.current = engine;
 
           if (bundleBytes) {
@@ -331,6 +404,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
               lastLoadedUrlRef.current = bundleUrl;
               lastLoadedBytesRef.current = null;
             }
+          }
+
+          if (!cancelled) {
+            flushPendingPackets(engine);
           }
 
           let lastMs = performance.now();
@@ -361,15 +438,45 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
                 const parsed = decodeVoxletEvents(evJson);
                 if (parsed.length > 0) onEventsRef.current(parsed);
               }
+              const bubbleMode = speechBubblesModeRef.current;
+              if (bubbleMode !== 'gpu' && engine.getSpeechBubblesJson) {
+                const rawBubbles = engine.getSpeechBubblesJson();
+                if (!rawBubbles || rawBubbles === '[]') {
+                  if (lastHtmlBubblesSigRef.current !== '') {
+                    lastHtmlBubblesSigRef.current = '';
+                    setHtmlBubbles([]);
+                  }
+                } else {
+                  const list = JSON.parse(rawBubbles) as VoxletSpeechBubble[];
+                  const active =
+                    bubbleMode === 'html'
+                      ? list
+                      : list.filter((b) => b.has_non_ascii || /[^\x00-\x7F]/.test(b.text));
+                  const sig = active
+                    .map(
+                      (b) =>
+                        `${b.actor_id}|${b.text}|${b.emoji ?? ''}|${Math.round((b.screen_x ?? 0.5) * 200)}|${Math.round((b.screen_y ?? 0.25) * 200)}`
+                    )
+                    .join(';');
+                  if (sig !== lastHtmlBubblesSigRef.current) {
+                    lastHtmlBubblesSigRef.current = sig;
+                    setHtmlBubbles(active);
+                  }
+                }
+              }
             } catch (err) {
-              onError?.((err as Error).message);
+              onErrorRef.current?.((err as Error).message);
               return;
             }
             rafId = requestAnimationFrame(tick);
           };
           rafId = requestAnimationFrame(tick);
         } catch (err) {
-          if (!cancelled) onError?.((err as Error).message);
+          if (!cancelled) {
+            const message = (err as Error).message || 'Voxlet WebGPU initialization failed';
+            setInitError(message);
+            onErrorRef.current?.(message);
+          }
         }
       })();
 
@@ -412,7 +519,11 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             lastLoadedBytesRef.current = null;
           }
         } catch (err) {
-          if (!cancelled) onError?.((err as Error).message);
+          if (!cancelled) {
+            const message = (err as Error).message || 'Voxlet WebGPU initialization failed';
+            setInitError(message);
+            onErrorRef.current?.(message);
+          }
         }
       })();
       return () => {
@@ -442,55 +553,109 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       orbit: false,
     });
 
+    if (initError && fallback !== undefined) {
+      return <>{fallback}</>;
+    }
+
     return (
-      <canvas
-        ref={canvasRef}
+      <div
         className={className}
         style={{
+          position: 'relative',
           width: '100%',
           height: '100%',
-          display: 'block',
-          imageRendering: 'pixelated',
           background: transparent ? 'transparent' : undefined,
-          cursor: interactive ? 'grab' : 'default',
-          touchAction: 'none',
           ...style,
         }}
-        onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => {
-          if (!interactive) return;
-          const altToggle = e.shiftKey || e.button === 2;
-          const orbit = defaultDragMode === 'orbit' ? !altToggle : altToggle;
-          draggingRef.current = {
-            active: true,
-            x: e.clientX,
-            y: e.clientY,
-            orbit,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!interactive || !draggingRef.current.active) return;
-          const dx = e.clientX - draggingRef.current.x;
-          const dy = e.clientY - draggingRef.current.y;
-          draggingRef.current.x = e.clientX;
-          draggingRef.current.y = e.clientY;
-          if (draggingRef.current.orbit) {
-            sendPacket({ cmd: 'orbitCamera', dyaw: dx * 0.006, dpitch: dy * 0.005 });
-          } else {
-            sendPacket({ cmd: 'panCamera', dx: -dx * 0.18, dy: dy * 0.18 });
-          }
-        }}
-        onPointerUp={() => {
-          draggingRef.current.active = false;
-        }}
-        onWheel={(e) => {
-          if (!interactive) return;
-          e.preventDefault();
-          const factor = e.deltaY > 0 ? 1.08 : 0.92;
-          sendPacket({ cmd: 'zoomCamera', factor });
-        }}
-      />
+      >
+        <canvas
+          ref={canvasRef}
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            imageRendering: 'pixelated',
+            background: transparent ? 'transparent' : undefined,
+            cursor: interactive ? 'grab' : 'default',
+            touchAction: 'none',
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (!interactive) return;
+            const altToggle = e.shiftKey || e.button === 2;
+            const orbit = defaultDragMode === 'orbit' ? !altToggle : altToggle;
+            draggingRef.current = {
+              active: true,
+              x: e.clientX,
+              y: e.clientY,
+              orbit,
+            };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!interactive || !draggingRef.current.active) return;
+            const dx = e.clientX - draggingRef.current.x;
+            const dy = e.clientY - draggingRef.current.y;
+            draggingRef.current.x = e.clientX;
+            draggingRef.current.y = e.clientY;
+            if (draggingRef.current.orbit) {
+              sendPacket({ cmd: 'orbitCamera', dyaw: dx * 0.006, dpitch: dy * 0.005 });
+            } else {
+              sendPacket({ cmd: 'panCamera', dx: -dx * 0.18, dy: dy * 0.18 });
+            }
+          }}
+          onPointerUp={() => {
+            draggingRef.current.active = false;
+          }}
+          onWheel={(e) => {
+            if (!interactive) return;
+            e.preventDefault();
+            const factor = e.deltaY > 0 ? 1.08 : 0.92;
+            sendPacket({ cmd: 'zoomCamera', factor });
+          }}
+        />
+        {htmlBubbles.length > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              overflow: 'hidden',
+              zIndex: 20,
+            }}
+          >
+            {htmlBubbles.map((b) => (
+              <div
+                key={b.actor_id}
+                style={{
+                  position: 'absolute',
+                  left: `${((b.screen_x ?? 0.5) * 100).toFixed(2)}%`,
+                  top: `${((b.screen_y ?? 0.25) * 100).toFixed(2)}%`,
+                  transform: 'translate(-50%, calc(-100% - 8px))',
+                  maxWidth: '72%',
+                  padding: '4px 8px',
+                  borderRadius: 4,
+                  background: '#fcf6e4',
+                  color: '#241e26',
+                  border: '2px solid #221c24',
+                  boxShadow: '0 2px 0 rgba(34,28,36,0.28)',
+                  fontFamily:
+                    'ui-monospace, SFMono-Regular, Menlo, Monaco, "PingFang SC", "Microsoft YaHei", sans-serif',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  lineHeight: 1.35,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  textAlign: 'center',
+                }}
+              >
+                {b.emoji ? `${b.emoji} ` : ''}
+                {b.text}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     );
   }
 );

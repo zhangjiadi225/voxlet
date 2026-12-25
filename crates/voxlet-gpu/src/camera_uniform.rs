@@ -1,10 +1,69 @@
 //! Texel-snapped oblique handscroll camera uniform & frustum bounds calculation.
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use voxlet_format::VoxletWorldBundle;
 use voxlet_sim::{CameraState, SimFrameSnapshot};
 
 use crate::types::{rgba8_to_f32, CameraUniformGpu};
+
+/// Projects a world-space point into normalized `[0..1]^2` viewport coordinates (`(0,0)` top-left),
+/// matching the exact camera projection used by the pixel overlay pass.
+pub fn project_world_to_screen_uv(
+    cam: &CameraState,
+    aspect: f32,
+    parallax_strength: f32,
+    world_pos: [f32; 3],
+) -> Option<[f32; 2]> {
+    let (sin_y, cos_y) = cam.yaw_rad.sin_cos();
+    let (sin_p, cos_p) = cam.pitch_rad.sin_cos();
+
+    let cam_right = Vec3::new(cos_y, sin_y, 0.0).normalize();
+    let cam_forward = Vec3::new(-sin_y * cos_p, cos_y * cos_p, -sin_p).normalize();
+    let cam_up = cam_right.cross(cam_forward).normalize();
+
+    let ortho_h = cam.ortho_height_voxels.max(16.0);
+    let ortho_w = ortho_h * aspect.max(0.1);
+    let half_w = ortho_w * 0.5;
+    let half_h = ortho_h * 0.5;
+
+    let depth_half = 2200.0f32;
+    let depth_span = depth_half * 2.0;
+    let cam_origin = cam.target - cam_forward * depth_half;
+
+    let p = parallax_strength.clamp(0.0, 1.0);
+    let view_proj = if p > 0.005 {
+        let fov_y = 0.003 + p * 0.48;
+        let tan_half = (fov_y * 0.5).tan();
+        let focus_dist = half_h / tan_half.max(1e-4);
+        let persp_origin = cam.target - cam_forward * focus_dist;
+        let p_view = Mat4::look_to_rh(persp_origin, cam_forward, cam_up);
+        let p_proj = Mat4::perspective_rh(
+            fov_y,
+            aspect.max(0.1),
+            (focus_dist - 1200.0).max(2.0),
+            focus_dist + 2400.0,
+        );
+        p_proj * p_view
+    } else {
+        let view = Mat4::look_to_rh(cam_origin, cam_forward, cam_up);
+        let proj = Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, 0.0, depth_span);
+        proj * view
+    };
+
+    let clip = view_proj * Vec4::new(world_pos[0], world_pos[1], world_pos[2], 1.0);
+    if clip.w.abs() < 1e-5 || clip.w < 0.0 {
+        return None;
+    }
+    let ndc_x = clip.x / clip.w;
+    let ndc_y = clip.y / clip.w;
+    if !ndc_x.is_finite() || !ndc_y.is_finite() {
+        return None;
+    }
+    Some([
+        (ndc_x * 0.5 + 0.5).clamp(0.0, 1.0),
+        (0.5 - ndc_y * 0.5).clamp(0.0, 1.0),
+    ])
+}
 
 pub(crate) struct FrustumBasis {
     pub uniform: CameraUniformGpu,

@@ -775,6 +775,7 @@ pub fn attach_modular_sockets_to_rig(
                 local_rotation_quat,
                 local_scale: [1.0, 1.0, 1.0],
                 default_part_id: None,
+                hides_bones: vec![],
                 allowed_parts: vec![
                     SocketPartOption {
                         id: "crown".into(),
@@ -855,6 +856,7 @@ pub fn attach_modular_sockets_to_rig(
                 local_rotation_quat,
                 local_scale: [1.0, 1.0, 1.0],
                 default_part_id: None,
+                hides_bones: vec![],
                 allowed_parts: vec![
                     SocketPartOption {
                         id: "blade".into(),
@@ -904,6 +906,7 @@ pub fn attach_modular_sockets_to_rig(
                 local_rotation_quat,
                 local_scale: [1.0, 1.0, 1.0],
                 default_part_id: None,
+                hides_bones: vec![],
                 allowed_parts: vec![SocketPartOption {
                     id: "jetpack".into(),
                     label: "Voxel Jetpack".into(),

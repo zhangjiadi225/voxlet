@@ -7200,6 +7200,9 @@
         1.0
       ],
       "default_part_id": null,
+      "hides_bones": [
+        "antenna"
+      ],
       "allowed_parts": [
         {
           "id": "crown",

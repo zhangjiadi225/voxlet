@@ -77,6 +77,55 @@ pub enum StoryboardEventKind {
         duration_ms: f32,
         style: u8,
     },
+    SetSocketPart {
+        actor_id: String,
+        socket_id: String,
+        #[serde(default)]
+        part_id: Option<String>,
+    },
+    SpawnParticleBurst {
+        count: u32,
+        origin: [f32; 3],
+        speed: f32,
+        spread: f32,
+        lifetime_sec: f32,
+        gravity: f32,
+        size: f32,
+        color_rgba: [u8; 4],
+        end_color_rgba: [u8; 4],
+        emissive: f32,
+        drag: f32,
+        bounce: f32,
+    },
+    SetParticleEmitter {
+        enabled: bool,
+        rate: f32,
+        origin: [f32; 3],
+        speed: f32,
+        spread: f32,
+        lifetime_sec: f32,
+        gravity: f32,
+        size: f32,
+        color_rgba: [u8; 4],
+        end_color_rgba: [u8; 4],
+        emissive: f32,
+        drag: f32,
+        bounce: f32,
+    },
+    SetRenderStyle {
+        transparent_bg: bool,
+        #[serde(default)]
+        parallax_strength: f32,
+        #[serde(default)]
+        dof_strength: f32,
+        #[serde(default)]
+        sprite_lighting: f32,
+    },
+    SetEmotion {
+        actor_id: String,
+        emotion: String,
+        intensity: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

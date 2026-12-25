@@ -3,9 +3,9 @@
 Single source of truth for TS message types: [`packages/protocol/src/index.ts`](../../../packages/protocol/src/index.ts).
 Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crates/voxlet-sim/src/packet.rs).
 
-## 1. `VoxletRuntimePacket` Commands (All 36: 31 `HostPacket` + 5 `MediaPacket`)
+## 1. `VoxletHostPacket` (31 Commands) & Native `VoxletMediaPacket` (5 Commands)
 
-Send lightweight JSON packets from JS/Swift/Kotlin to the dedicated Rust `wgpu` thread:
+Send lightweight JSON `VoxletHostPacket` commands from JS/Swift/Kotlin to the Rust `wgpu` renderer (`VoxletStage` / `VoxletView` / MCP `voxlet_send_packet`). The 5 `VoxletMediaPacket` commands target the native `.vxasset`/`.vxvideo` media runtime:
 
 ```ts
 export interface VoxletParticleParams {
@@ -115,7 +115,7 @@ export type VoxletEngineEvent =
 
 ## 3. React Native / Expo (`@voxlet/react-native`)
 
-Uses native `CAMetalLayer` (iOS) / `TextureView` (Android) driven on a dedicated Rust render thread:
+Uses native `CAMetalLayer` (`CADisplayLink` on iOS) and `TextureView` + Vulkan/GLES (`Choreographer` on Android) with `onEvents` event delivery, `packets[]` batching, and `transparent` overlay support on both platforms:
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native';

@@ -22,6 +22,7 @@ object VoxletNativeBridge {
   external fun nativeResize(handle: Long, width: Int, height: Int)
   external fun nativeSendPacket(handle: Long, packetJson: String): Int
   external fun nativeStepAndRender(handle: Long, dtMs: Float): Int
+  external fun nativePollEvents(handle: Long): String?
 }
 
 class VoxletView(
@@ -31,8 +32,17 @@ class VoxletView(
 ) : FrameLayout(context), TextureView.SurfaceTextureListener, Choreographer.FrameCallback {
 
   var onError: ((String) -> Unit)? = null
+  var onEventsJson: ((String) -> Unit)? = null
   var onGestureCaptured: ((MotionEvent) -> Unit)? = null
   var interactiveGestures: Boolean = true
+  var isTransparent: Boolean = false
+    set(value) {
+      field = value
+      textureView.isOpaque = !value
+      if (handle != 0L) {
+        sendPacket("""{"cmd":"setRenderStyle","transparent_bg":$value,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}""")
+      }
+    }
   var isPaused: Boolean = false
     set(value) {
       field = value
@@ -92,8 +102,20 @@ class VoxletView(
       onError?.invoke("Failed to decode .vxc bundle (code $rc)")
       return false
     }
+    if (isTransparent) {
+      sendPacket("""{"cmd":"setRenderStyle","transparent_bg":true,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}""")
+    }
+    pollPendingEvents()
     syncFrameLoop()
     return true
+  }
+
+  private fun pollPendingEvents() {
+    if (handle == 0L) return
+    val json = VoxletNativeBridge.nativePollEvents(handle)
+    if (!json.isNullOrEmpty()) {
+      onEventsJson?.invoke(json)
+    }
   }
 
   fun sendPacket(packetJson: String): Boolean {
@@ -197,6 +219,7 @@ class VoxletView(
       onError?.invoke("Voxlet GPU frame render failed (code $rc)")
       return
     }
+    pollPendingEvents()
     Choreographer.getInstance().postFrameCallback(this)
   }
 }

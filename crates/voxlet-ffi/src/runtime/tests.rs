@@ -562,6 +562,7 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
             local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
             local_scale: [1.0, 1.0, 1.0],
             default_part_id: Some("wizard".into()),
+            hides_bones: vec![],
             allowed_parts: vec![SocketPartOption {
                 id: "wizard".into(),
                 label: "Wizard Hat".into(),

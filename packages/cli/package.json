@@ -24,6 +24,7 @@
   "optionalDependencies": {
     "@voxlet/cli-darwin-arm64": "workspace:*",
     "@voxlet/cli-darwin-x64": "workspace:*",
+    "@voxlet/cli-linux-arm64": "workspace:*",
     "@voxlet/cli-linux-x64": "workspace:*",
     "@voxlet/cli-win32-x64": "workspace:*"
   }

@@ -461,6 +461,37 @@ pub fn validate_world_bundle(
         }
     }
 
+    // Warn if indexed bricks or global-palette cards reference an empty/transparent palette slot.
+    let mut warned_slots = [false; 256];
+    let mut check_slot = |idx: u8, owner: &str| {
+        if idx == 0 || warned_slots[idx as usize] {
+            return;
+        }
+        let slot = bundle.palette.slot(idx);
+        if slot.albedo_rgba[3] == 0 && slot.night_rgba[3] == 0 && slot.emissive == 0 {
+            warned_slots[idx as usize] = true;
+            rep.warnings.push(format!(
+                "Asset '{owner}' references empty/transparent palette slot {idx} (possible missing palette merge)"
+            ));
+        }
+    };
+    for brick in &bundle.bricks {
+        for frame in &brick.frames {
+            for &idx in &frame.voxels {
+                check_slot(idx, &brick.id);
+            }
+        }
+    }
+    for card in &bundle.cards {
+        if !card.is_true_color() {
+            for frame in &card.frames {
+                for &idx in frame {
+                    check_slot(idx, &card.id);
+                }
+            }
+        }
+    }
+
     rep
 }
 
@@ -541,6 +572,7 @@ mod tests {
                 local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
                 local_scale: [1.0; 3],
                 default_part_id: None,
+                hides_bones: vec![],
                 allowed_parts: vec![SocketPartOption {
                     id: "hat".into(),
                     label: "Hat".into(),

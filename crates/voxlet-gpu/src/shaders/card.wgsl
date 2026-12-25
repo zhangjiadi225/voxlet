@@ -56,14 +56,15 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     var normal = vec3<f32>(0.0, -1.0, 0.0);
 
     if (facing == 0u) {
-        // Camera-facing billboard with in-plane 2D `roll` rotation for articulated anime/pixel limbs & sprites.
+        // Cylindrical Z-up yaw billboard: faces camera azimuth while staying upright inside its AABB,
+        // with in-plane 2D `roll` rotation for articulated anime/pixel limbs & sprites.
         let cam_r = normalize(u_cam.cam_right.xyz);
-        let cam_u = normalize(u_cam.cam_up.xyz);
+        let world_up = vec3<f32>(0.0, 0.0, 1.0);
         let cr = cos(roll);
         let sr = sin(roll);
-        right_dir = cam_r * cr + cam_u * sr;
-        up_dir = -cam_r * sr + cam_u * cr;
-        normal = normalize(-u_cam.cam_forward.xyz);
+        right_dir = cam_r * cr + world_up * sr;
+        up_dir = -cam_r * sr + world_up * cr;
+        normal = normalize(cross(right_dir, up_dir));
     } else {
         // Full 3D ZYX orthonormal basis (`yaw`, `pitch`, `roll`) for FixedPlane / HangingBanner cards.
         let cy = cos(yaw);

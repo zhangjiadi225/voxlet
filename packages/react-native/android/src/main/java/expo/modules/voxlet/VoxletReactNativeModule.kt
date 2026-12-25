@@ -26,6 +26,12 @@ class VoxletReactNativeModule : Module() {
       Prop("packet") { view: VoxletExpoView, packet: String ->
         view.receivePacket(packet)
       }
+      Prop("packets") { view: VoxletExpoView, packets: List<String> ->
+        view.receivePackets(packets)
+      }
+      Prop("transparent") { view: VoxletExpoView, transparent: Boolean ->
+        view.setTransparent(transparent)
+      }
       Prop("paused") { view: VoxletExpoView, paused: Boolean ->
         view.setPaused(paused)
       }
@@ -48,6 +54,9 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
 
   init {
     voxletView?.let { child ->
+      child.onEventsJson = { data ->
+        post { onEvent(mapOf("data" to data)) }
+      }
       child.onError = { message ->
         post { onFailure(mapOf("message" to message)) }
       }
@@ -92,6 +101,18 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
     if (packet.isNotEmpty()) {
       voxletView?.sendPacket(packet)
     }
+  }
+
+  fun receivePackets(packets: List<String>) {
+    for (packet in packets) {
+      if (packet.isNotEmpty()) {
+        voxletView?.sendPacket(packet)
+      }
+    }
+  }
+
+  fun setTransparent(transparent: Boolean) {
+    voxletView?.isTransparent = transparent
   }
 
   fun setPaused(paused: Boolean) {

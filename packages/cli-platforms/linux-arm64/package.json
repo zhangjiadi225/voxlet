@@ -1,0 +1,29 @@
+{
+  "name": "@voxlet/cli-linux-arm64",
+  "version": "0.2.0",
+  "license": "MIT",
+  "description": "Prebuilt Voxlet CLI binary for Linux arm64 (linux-arm64)",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/cli-platforms/linux-arm64"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./bin/voxlet": "./bin/voxlet",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "LICENSE"
+  ]
+}
