@@ -12,71 +12,7 @@
       "dissected"
     ]
   },
-  "palette": {
-    "name": "deepseek_whale-stage",
-    "slots": [
-      {
-        "index": 1,
-        "name": "stage_dark",
-        "albedo_rgba": [
-          38,
-          46,
-          68,
-          255
-        ],
-        "night_rgba": [
-          22,
-          28,
-          44,
-          255
-        ],
-        "emissive": 0,
-        "roughness": 205,
-        "wind_weight": 0,
-        "kind": "SilkGround"
-      },
-      {
-        "index": 2,
-        "name": "stage_accent",
-        "albedo_rgba": [
-          77,
-          107,
-          254,
-          255
-        ],
-        "night_rgba": [
-          92,
-          134,
-          255,
-          255
-        ],
-        "emissive": 90,
-        "roughness": 160,
-        "wind_weight": 0,
-        "kind": "Solid"
-      },
-      {
-        "index": 3,
-        "name": "stage_tile",
-        "albedo_rgba": [
-          52,
-          64,
-          92,
-          255
-        ],
-        "night_rgba": [
-          30,
-          38,
-          58,
-          255
-        ],
-        "emissive": 0,
-        "roughness": 195,
-        "wind_weight": 0,
-        "kind": "SilkGround"
-      }
-    ]
-  },
+  "palette": null,
   "bricks": [],
   "cards": [
     {

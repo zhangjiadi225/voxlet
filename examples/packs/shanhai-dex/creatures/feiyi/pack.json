@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_feiyi",
+    "name": "#04 肥遗小火蛇 (Feiyi Twin-Tail Spirit Serpent)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #04 (《西山经》太华之山): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive fire auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "fire",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_feiyi_fire_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "fire_jade_core",
+        "albedo_rgba": [
+          184,
+          255,
+          244,
+          255
+        ],
+        "night_rgba": [
+          210,
+          255,
+          248,
+          255
+        ],
+        "emissive": 245,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "fire_jade_mid",
+        "albedo_rgba": [
+          77,
+          224,
+          206,
+          255
+        ],
+        "night_rgba": [
+          102,
+          242,
+          226,
+          255
+        ],
+        "emissive": 225,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "fire_jade_edge",
+        "albedo_rgba": [
+          35,
+          158,
+          150,
+          255
+        ],
+        "night_rgba": [
+          54,
+          198,
+          188,
+          255
+        ],
+        "emissive": 180,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "fire_gold_core",
+        "albedo_rgba": [
+          255,
+          247,
+          194,
+          255
+        ],
+        "night_rgba": [
+          255,
+          250,
+          212,
+          255
+        ],
+        "emissive": 248,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "fire_gold_mid",
+        "albedo_rgba": [
+          255,
+          210,
+          90,
+          255
+        ],
+        "night_rgba": [
+          255,
+          224,
+          118,
+          255
+        ],
+        "emissive": 230,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "fire_gold_edge",
+        "albedo_rgba": [
+          229,
+          154,
+          40,
+          255
+        ],
+        "night_rgba": [
+          245,
+          178,
+          68,
+          255
+        ],
+        "emissive": 185,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "feiyi_card",
+      "file": "cards/feiyi_f00.png",
+      "frames": [
+        "cards/feiyi_f00.png",
+        "cards/feiyi_f01.png",
+        "cards/feiyi_f02.png",
+        "cards/feiyi_f03.png",
+        "cards/feiyi_f04.png",
+        "cards/feiyi_f05.png",
+        "cards/feiyi_f06.png",
+        "cards/feiyi_f07.png",
+        "cards/feiyi_f08.png",
+        "cards/feiyi_f09.png",
+        "cards/feiyi_f10.png",
+        "cards/feiyi_f11.png",
+        "cards/feiyi_f12.png",
+        "cards/feiyi_f13.png",
+        "cards/feiyi_f14.png",
+        "cards/feiyi_f15.png",
+        "cards/feiyi_f16.png",
+        "cards/feiyi_f17.png",
+        "cards/feiyi_f18.png",
+        "cards/feiyi_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "feiyi_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "feiyi_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/feiyi_rig.rig.json"
+  ]
+}

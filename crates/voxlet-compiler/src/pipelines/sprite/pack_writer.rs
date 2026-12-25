@@ -9,48 +9,8 @@ use voxlet_format::{
 };
 
 use super::types::{ActionClipRange, DissectSpriteReport};
-use crate::pack::{
-    AssetPackManifest, CardManifestEntry, CompileError, PaletteManifestSpec, PaletteSlotEntry,
-};
-use crate::recipe::{CsgRecipeOp, SceneRecipeSpec};
-
-pub(crate) fn default_stage_palette(name: &str) -> PaletteManifestSpec {
-    PaletteManifestSpec {
-        name: name.to_string(),
-        slots: vec![
-            PaletteSlotEntry {
-                index: 1,
-                name: "stage_dark".into(),
-                albedo_rgba: [38, 46, 68, 255],
-                night_rgba: Some([22, 28, 44, 255]),
-                emissive: 0,
-                roughness: 205,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::SilkGround,
-            },
-            PaletteSlotEntry {
-                index: 2,
-                name: "stage_accent".into(),
-                albedo_rgba: [77, 107, 254, 255],
-                night_rgba: Some([92, 134, 255, 255]),
-                emissive: 90,
-                roughness: 160,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::Solid,
-            },
-            PaletteSlotEntry {
-                index: 3,
-                name: "stage_tile".into(),
-                albedo_rgba: [52, 64, 92, 255],
-                night_rgba: Some([30, 38, 58, 255]),
-                emissive: 0,
-                roughness: 195,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::SilkGround,
-            },
-        ],
-    }
-}
+use crate::pack::{AssetPackManifest, CardManifestEntry, CompileError};
+use crate::recipe::SceneRecipeSpec;
 
 pub(crate) fn load_rgba_file(path: &Path) -> Result<RgbaImage, CompileError> {
     let bytes = fs::read(path).map_err(|e| CompileError::Io {
@@ -217,7 +177,7 @@ pub(crate) fn write_dissected_pack_and_scene(
             ),
             tags: vec!["2d-sprite".into(), "true-color".into(), "dissected".into()],
         },
-        palette: Some(default_stage_palette(&format!("{id}-stage"))),
+        palette: None,
         bricks: Vec::new(),
         cards: vec![CardManifestEntry {
             id: card_id,
@@ -264,9 +224,8 @@ pub(crate) fn write_dissected_pack_and_scene(
             .first()
             .cloned()
             .unwrap_or_else(|| "idle".to_string());
-        let target_z = 2.5 + card_h * 0.48;
+        let target_z = card_h * 0.48;
         let ortho_h = card_h * 1.28;
-        let half_pad = (card_w * 0.58).round() as i32;
 
         let scene = SceneRecipeSpec {
             meta: BundleMetadata {
@@ -281,7 +240,7 @@ pub(crate) fn write_dissected_pack_and_scene(
             environment: EnvironmentSpec {
                 world_min: [-48.0, -48.0, 0.0],
                 world_max: [48.0, 48.0, card_h + 24.0],
-                base_ground_z: 2.0,
+                base_ground_z: 0.0,
                 lights: vec![voxlet_format::PointLightSpec {
                     position: [6.0, -18.0, card_h * 0.7],
                     color_rgb: [0.55, 0.78, 1.0],
@@ -293,20 +252,7 @@ pub(crate) fn write_dissected_pack_and_scene(
                 silk_bg_night_rgba: [14, 20, 36, 255],
                 ..EnvironmentSpec::default()
             },
-            world_ops: vec![
-                CsgRecipeOp::DitheredBox {
-                    min: [-half_pad, -half_pad / 2 - 4, 0],
-                    max: [half_pad, half_pad / 2 + 4, 1],
-                    material_primary: 1,
-                    material_alt: 3,
-                    period: 3,
-                },
-                CsgRecipeOp::FillBox {
-                    min: [-half_pad, -half_pad / 2 - 4, 1],
-                    max: [half_pad, -half_pad / 2 - 4, 1],
-                    material: 2,
-                },
-            ],
+            world_ops: vec![],
             extra_bricks: vec![],
             extra_cards: vec![],
             placed_cards: vec![],
@@ -316,7 +262,7 @@ pub(crate) fn write_dissected_pack_and_scene(
                 id: "hero_sprite".into(),
                 role_tag: "sprite_avatar".into(),
                 rig_id,
-                initial_position: [0.0, 0.0, 2.0],
+                initial_position: [0.0, 0.0, 0.0],
                 initial_yaw: 0.0,
                 scale: 1.0,
                 surface_mode: SurfaceMode::Ground,

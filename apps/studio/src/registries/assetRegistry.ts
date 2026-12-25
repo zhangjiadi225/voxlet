@@ -33,7 +33,56 @@ export interface StudioAsset {
   isMacroScene?: boolean;
 }
 
+interface ShanhaiSpec {
+  dexNo: string;
+  id: string;
+  zhName: string;
+  element: string;
+  source: string;
+  vxcKb: number;
+}
+
+const SHANHAI_DEX_SPECS: ShanhaiSpec[] = [
+  { dexNo: '#01', id: 'jiuwei', zhName: '青丘小九尾', element: '灵火', source: '《南山经》青丘之山', vxcKb: 459.3 },
+  { dexNo: '#02', id: 'bifang', zhName: '毕方幼鸟', element: '灵火', source: '《西山经》章莪之山', vxcKb: 254.2 },
+  { dexNo: '#03', id: 'danfeng', zhName: '丹穴小凤', element: '灵火', source: '《南山经》丹穴之山', vxcKb: 381.5 },
+  { dexNo: '#04', id: 'feiyi', zhName: '肥遗小火蛇', element: '灵火', source: '《西山经》太华之山', vxcKb: 428.4 },
+  { dexNo: '#05', id: 'huodou', zhName: '祸斗小火犬', element: '灵火', source: '《大荒南经》厌火国', vxcKb: 374.5 },
+  { dexNo: '#06', id: 'yinglong', zhName: '云翼小应龙', element: '云雷', source: '《大荒东经》有翼之龙', vxcKb: 531.8 },
+  { dexNo: '#08', id: 'dijiang', zhName: '帝江小团子', element: '云雷', source: '《西山经》天山', vxcKb: 354.7 },
+  { dexNo: '#12', id: 'kun', zhName: '北海小灵鲲', element: '沧溟', source: '《庄子·逍遥游》北海冥灵', vxcKb: 415.5 },
+  { dexNo: '#20', id: 'feifei', zhName: '朏朏小狸猫', element: '草木', source: '《中山经》霍山', vxcKb: 487.3 },
+  { dexNo: '#29', id: 'baize', zhName: '白泽小玉兽', element: '金石', source: '古代瑞兽 · 通晓万物', vxcKb: 336.7 },
+];
+
+function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
+  const dayImg = assetUrl(`shanhai-media/${spec.id}-day.png`);
+  const nightImg = assetUrl(`shanhai-media/${spec.id}-night.png`);
+  return {
+    id: `shanhai-${spec.id}`,
+    label: `${spec.dexNo} ${spec.zhName}`,
+    category: '2.5d-layer',
+    specBadge: `20f (4×5) · ${spec.element} 2.5D`,
+    bundleUrl: assetUrl(`shanhai-${spec.id}.vxc`),
+    upscale: 1,
+    actorId: 'hero_sprite',
+    dayImage: dayImg,
+    nightImage: nightImg,
+    clips: [
+      { id: 'idle', label: 'idle · 待机呼吸', frames: 4, previewGif: dayImg },
+      { id: 'thinking', label: 'thinking · 推演思考', frames: 4, previewGif: dayImg },
+      { id: 'working', label: 'working · 敲键盘干活', frames: 4, previewGif: dayImg },
+      { id: 'celebrate', label: 'celebrate · 大吉欢呼', frames: 4, previewGif: dayImg },
+      { id: 'sleep', label: 'sleep · 蜷尾打盹', frames: 4, previewGif: nightImg },
+    ],
+    notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · ${spec.vxcKb.toFixed(1)} KB .vxc`,
+    vxcKb: spec.vxcKb,
+    defaultPreset: 'sprite_overview',
+  };
+}
+
 export const BUILTIN_ASSETS: StudioAsset[] = [
+  ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
   {
     id: 'deepseek-whale-stage',
     label: 'deepseek_whale',

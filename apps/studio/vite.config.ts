@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const docsMediaDir = path.resolve(__dirname, '../../docs/media');
+const shanhaiMediaDir = path.resolve(__dirname, '../../examples/packs/shanhai-dex/media');
 const wasmDir = path.resolve(__dirname, '../../packages/web/wasm');
 const factoryOutDir = path.resolve(__dirname, '../../examples/factory/out');
 
@@ -62,11 +63,13 @@ function voxletAssetsPlugin(): Plugin {
     name: 'voxlet-shared-assets',
     configureServer(server) {
       mountStaticDir(server, '/media', docsMediaDir);
+      mountStaticDir(server, '/shanhai-media', shanhaiMediaDir);
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/factory', factoryOutDir);
     },
     closeBundle() {
       copyDirFlat(docsMediaDir, path.resolve(__dirname, 'dist/media'));
+      copyDirFlat(shanhaiMediaDir, path.resolve(__dirname, 'dist/shanhai-media'));
       copyDirFlat(wasmDir, path.resolve(__dirname, 'dist/voxlet-wasm'));
       if (fs.existsSync(factoryOutDir)) {
         const outFactory = path.resolve(__dirname, 'dist/factory');
@@ -80,9 +83,17 @@ function voxletAssetsPlugin(): Plugin {
   };
 }
 
+const hasBundledWasm = fs.existsSync(path.join(wasmDir, 'voxlet_ffi.js'));
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [react(), voxletAssetsPlugin()],
+  build: {
+    rollupOptions: {
+      // Studio provides its own `/voxlet-wasm` loader; allow CI builds without prebuilt WASM.
+      external: hasBundledWasm ? [] : ['@voxlet/web/wasm'],
+    },
+  },
   server: {
     port: 5173,
   },

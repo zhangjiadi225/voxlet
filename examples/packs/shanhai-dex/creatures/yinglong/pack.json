@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_yinglong",
+    "name": "#06 云翼小应龙 (Yinglong Cloud Dragon)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #06 (《大荒东经》有翼之龙): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive storm auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "storm",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_yinglong_storm_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "storm_cloud_core",
+        "albedo_rgba": [
+          232,
+          251,
+          255,
+          255
+        ],
+        "night_rgba": [
+          242,
+          254,
+          255,
+          255
+        ],
+        "emissive": 235,
+        "roughness": 65,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "storm_cloud_mid",
+        "albedo_rgba": [
+          122,
+          229,
+          245,
+          255
+        ],
+        "night_rgba": [
+          148,
+          240,
+          255,
+          255
+        ],
+        "emissive": 210,
+        "roughness": 85,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "storm_cloud_edge",
+        "albedo_rgba": [
+          45,
+          158,
+          194,
+          255
+        ],
+        "night_rgba": [
+          68,
+          188,
+          224,
+          255
+        ],
+        "emissive": 170,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "storm_spark_core",
+        "albedo_rgba": [
+          255,
+          252,
+          224,
+          255
+        ],
+        "night_rgba": [
+          255,
+          254,
+          236,
+          255
+        ],
+        "emissive": 250,
+        "roughness": 55,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "storm_spark_mid",
+        "albedo_rgba": [
+          255,
+          224,
+          77,
+          255
+        ],
+        "night_rgba": [
+          255,
+          236,
+          112,
+          255
+        ],
+        "emissive": 235,
+        "roughness": 75,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "storm_spark_edge",
+        "albedo_rgba": [
+          217,
+          147,
+          30,
+          255
+        ],
+        "night_rgba": [
+          240,
+          174,
+          58,
+          255
+        ],
+        "emissive": 185,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "yinglong_card",
+      "file": "cards/yinglong_f00.png",
+      "frames": [
+        "cards/yinglong_f00.png",
+        "cards/yinglong_f01.png",
+        "cards/yinglong_f02.png",
+        "cards/yinglong_f03.png",
+        "cards/yinglong_f04.png",
+        "cards/yinglong_f05.png",
+        "cards/yinglong_f06.png",
+        "cards/yinglong_f07.png",
+        "cards/yinglong_f08.png",
+        "cards/yinglong_f09.png",
+        "cards/yinglong_f10.png",
+        "cards/yinglong_f11.png",
+        "cards/yinglong_f12.png",
+        "cards/yinglong_f13.png",
+        "cards/yinglong_f14.png",
+        "cards/yinglong_f15.png",
+        "cards/yinglong_f16.png",
+        "cards/yinglong_f17.png",
+        "cards/yinglong_f18.png",
+        "cards/yinglong_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "yinglong_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "yinglong_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/yinglong_rig.rig.json"
+  ]
+}

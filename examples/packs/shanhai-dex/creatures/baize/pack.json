@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_baize",
+    "name": "#29 白泽小玉兽 (Baize Sage Beast)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #29 (古代瑞兽 · 通晓万物白泽): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive gold auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "gold",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_baize_gold_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "gold_orb_core",
+        "albedo_rgba": [
+          255,
+          251,
+          224,
+          255
+        ],
+        "night_rgba": [
+          255,
+          253,
+          238,
+          255
+        ],
+        "emissive": 248,
+        "roughness": 55,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "gold_orb_mid",
+        "albedo_rgba": [
+          255,
+          212,
+          82,
+          255
+        ],
+        "night_rgba": [
+          255,
+          226,
+          112,
+          255
+        ],
+        "emissive": 232,
+        "roughness": 75,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "gold_orb_edge",
+        "albedo_rgba": [
+          217,
+          138,
+          28,
+          255
+        ],
+        "night_rgba": [
+          240,
+          168,
+          56,
+          255
+        ],
+        "emissive": 185,
+        "roughness": 105,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "gold_rune_core",
+        "albedo_rgba": [
+          214,
+          255,
+          245,
+          255
+        ],
+        "night_rgba": [
+          230,
+          255,
+          249,
+          255
+        ],
+        "emissive": 242,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "gold_rune_mid",
+        "albedo_rgba": [
+          76,
+          224,
+          198,
+          255
+        ],
+        "night_rgba": [
+          104,
+          242,
+          218,
+          255
+        ],
+        "emissive": 222,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "gold_rune_edge",
+        "albedo_rgba": [
+          30,
+          148,
+          137,
+          255
+        ],
+        "night_rgba": [
+          54,
+          186,
+          174,
+          255
+        ],
+        "emissive": 180,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "baize_card",
+      "file": "cards/baize_f00.png",
+      "frames": [
+        "cards/baize_f00.png",
+        "cards/baize_f01.png",
+        "cards/baize_f02.png",
+        "cards/baize_f03.png",
+        "cards/baize_f04.png",
+        "cards/baize_f05.png",
+        "cards/baize_f06.png",
+        "cards/baize_f07.png",
+        "cards/baize_f08.png",
+        "cards/baize_f09.png",
+        "cards/baize_f10.png",
+        "cards/baize_f11.png",
+        "cards/baize_f12.png",
+        "cards/baize_f13.png",
+        "cards/baize_f14.png",
+        "cards/baize_f15.png",
+        "cards/baize_f16.png",
+        "cards/baize_f17.png",
+        "cards/baize_f18.png",
+        "cards/baize_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "baize_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "baize_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/baize_rig.rig.json"
+  ]
+}

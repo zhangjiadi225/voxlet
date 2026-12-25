@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_kun",
+    "name": "#12 北海小灵鲲 (Beihai Baby Kun)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #12 (《庄子·逍遥游》北海冥灵): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive water auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "water",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_kun_water_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "water_bubble_core",
+        "albedo_rgba": [
+          232,
+          255,
+          255,
+          255
+        ],
+        "night_rgba": [
+          244,
+          255,
+          255,
+          255
+        ],
+        "emissive": 235,
+        "roughness": 55,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "water_bubble_mid",
+        "albedo_rgba": [
+          92,
+          225,
+          245,
+          255
+        ],
+        "night_rgba": [
+          124,
+          240,
+          255,
+          255
+        ],
+        "emissive": 215,
+        "roughness": 75,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "water_bubble_edge",
+        "albedo_rgba": [
+          31,
+          138,
+          192,
+          255
+        ],
+        "night_rgba": [
+          58,
+          176,
+          226,
+          255
+        ],
+        "emissive": 175,
+        "roughness": 105,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "water_drop_core",
+        "albedo_rgba": [
+          235,
+          255,
+          255,
+          255
+        ],
+        "night_rgba": [
+          246,
+          255,
+          255,
+          255
+        ],
+        "emissive": 240,
+        "roughness": 55,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "water_drop_mid",
+        "albedo_rgba": [
+          118,
+          235,
+          245,
+          255
+        ],
+        "night_rgba": [
+          146,
+          246,
+          255,
+          255
+        ],
+        "emissive": 220,
+        "roughness": 75,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "water_drop_edge",
+        "albedo_rgba": [
+          43,
+          153,
+          199,
+          255
+        ],
+        "night_rgba": [
+          72,
+          186,
+          228,
+          255
+        ],
+        "emissive": 180,
+        "roughness": 105,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "kun_card",
+      "file": "cards/kun_f00.png",
+      "frames": [
+        "cards/kun_f00.png",
+        "cards/kun_f01.png",
+        "cards/kun_f02.png",
+        "cards/kun_f03.png",
+        "cards/kun_f04.png",
+        "cards/kun_f05.png",
+        "cards/kun_f06.png",
+        "cards/kun_f07.png",
+        "cards/kun_f08.png",
+        "cards/kun_f09.png",
+        "cards/kun_f10.png",
+        "cards/kun_f11.png",
+        "cards/kun_f12.png",
+        "cards/kun_f13.png",
+        "cards/kun_f14.png",
+        "cards/kun_f15.png",
+        "cards/kun_f16.png",
+        "cards/kun_f17.png",
+        "cards/kun_f18.png",
+        "cards/kun_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "kun_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "kun_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/kun_rig.rig.json"
+  ]
+}

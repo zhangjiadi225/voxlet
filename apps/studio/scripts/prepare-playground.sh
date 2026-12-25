@@ -31,6 +31,12 @@ echo "Compiling deepseek-whale-stage.vxc (128f RGBA8) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
   --out "$PUB_DIR/deepseek-whale-stage.vxc"
 
+echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
+for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
+  "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \
+    --out "$PUB_DIR/shanhai-${creature}.vxc"
+done
+
 if [[ -d "$REPO_ROOT/packages/web/wasm" ]] && [[ -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   rm -rf "$PUB_DIR/wasm"
   mkdir -p "$PUB_DIR/wasm"

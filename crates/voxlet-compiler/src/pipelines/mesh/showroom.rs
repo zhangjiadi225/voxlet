@@ -10,7 +10,7 @@ use voxlet_format::{
 use super::glb::load_mesh_file;
 use super::types::BakeMeshReport;
 use super::voxelize::bake_mesh_to_sparse_brick;
-use crate::pack::{CompileError, PaletteManifestSpec, PaletteSlotEntry};
+use crate::pack::CompileError;
 use crate::recipe::SceneRecipeSpec;
 
 
@@ -27,52 +27,7 @@ pub fn bake_mesh_file_to_outputs(
     let max_dim = brick.dims[0].max(brick.dims[1]).max(brick.dims[2]) as f32;
     let height_z = brick.dims[2] as f32;
 
-    let pal = PaletteManifestSpec {
-        name: format!("{id}-showroom"),
-        slots: vec![
-            PaletteSlotEntry {
-                index: 1,
-                name: "stage_basalt".into(),
-                albedo_rgba: [32, 38, 52, 255],
-                night_rgba: Some([14, 18, 28, 255]),
-                emissive: 0,
-                roughness: 215,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::SilkGround,
-            },
-            PaletteSlotEntry {
-                index: 2,
-                name: "stage_tile".into(),
-                albedo_rgba: [46, 55, 76, 255],
-                night_rgba: Some([22, 28, 44, 255]),
-                emissive: 0,
-                roughness: 205,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::SilkGround,
-            },
-            PaletteSlotEntry {
-                index: 3,
-                name: "stage_neon_rim".into(),
-                albedo_rgba: [68, 138, 255, 255],
-                night_rgba: Some([96, 175, 255, 255]),
-                emissive: 165,
-                roughness: 120,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::Solid,
-            },
-            PaletteSlotEntry {
-                index: 4,
-                name: "pillar_metal".into(),
-                albedo_rgba: [62, 70, 88, 255],
-                night_rgba: Some([28, 34, 48, 255]),
-                emissive: 0,
-                roughness: 170,
-                wind_weight: 0,
-                kind: voxlet_format::MaterialKind::Solid,
-            },
-        ],
-    }
-    .to_material_palette();
+    let pal = voxlet_format::MaterialPalette::default();
 
     let quat_euler_zyx = |yaw: f32, pitch: f32, roll: f32| -> [f32; 4] {
         Quat::from_euler(glam::EulerRot::ZYX, yaw, pitch, roll)
@@ -230,85 +185,9 @@ pub fn bake_mesh_file_to_outputs(
         let half_s = ((max_dim * 0.62).round() as i32).clamp(48, 224);
         let hf = half_s as f32;
         let light_pos = hf - 6.0;
-        let tile_period = ((max_dim / 20.0).round() as i32).clamp(6, 16);
-        let pillar_h = ((max_dim * 0.11).round() as i32).clamp(12, 34);
-        let pillar_w = if max_dim >= 220.0 { 2 } else { 1 };
-        let light_z = (pillar_h as f32) + max_dim * 0.18;
+        let light_z = max_dim * 0.30;
         let light_radius = max_dim * 1.85;
-        let p_in = 3;
-        let world_ops = vec![
-            crate::recipe::CsgRecipeOp::DitheredBox {
-                min: [-half_s, -half_s, 0],
-                max: [half_s, half_s, 1],
-                material_primary: 1,
-                material_alt: 2,
-                period: tile_period,
-            },
-            // Glowing perimeter rim bars at z = 1
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s, -half_s, 1],
-                max: [half_s, -half_s, 1],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s, half_s, 1],
-                max: [half_s, half_s, 1],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s, -half_s, 1],
-                max: [-half_s, half_s, 1],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [half_s, -half_s, 1],
-                max: [half_s, half_s, 1],
-                material: 3,
-            },
-            // 4 corner studio lighting bollards with glowing caps
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s + p_in, -half_s + p_in, 2],
-                max: [-half_s + p_in + pillar_w, -half_s + p_in + pillar_w, pillar_h],
-                material: 4,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s + p_in, -half_s + p_in, pillar_h + 1],
-                max: [-half_s + p_in + pillar_w, -half_s + p_in + pillar_w, pillar_h + 2],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [half_s - p_in - pillar_w, -half_s + p_in, 2],
-                max: [half_s - p_in, -half_s + p_in + pillar_w, pillar_h],
-                material: 4,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [half_s - p_in - pillar_w, -half_s + p_in, pillar_h + 1],
-                max: [half_s - p_in, -half_s + p_in + pillar_w, pillar_h + 2],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s + p_in, half_s - p_in - pillar_w, 2],
-                max: [-half_s + p_in + pillar_w, half_s - p_in, pillar_h],
-                material: 4,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [-half_s + p_in, half_s - p_in - pillar_w, pillar_h + 1],
-                max: [-half_s + p_in + pillar_w, half_s - p_in, pillar_h + 2],
-                material: 3,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [half_s - p_in - pillar_w, half_s - p_in - pillar_w, 2],
-                max: [half_s - p_in, half_s - p_in, pillar_h],
-                material: 4,
-            },
-            crate::recipe::CsgRecipeOp::FillBox {
-                min: [half_s - p_in - pillar_w, half_s - p_in - pillar_w, pillar_h + 1],
-                max: [half_s - p_in, half_s - p_in, pillar_h + 2],
-                material: 3,
-            },
-        ];
-
-        let target_z = 2.0 + height_z * 0.45;
+        let target_z = height_z * 0.45;
         let tour_h = (max_dim * 1.42).max(40.0);
         let recipe = SceneRecipeSpec {
             meta: BundleMetadata {
@@ -316,14 +195,14 @@ pub fn bake_mesh_file_to_outputs(
                 title: format!("{id} — 3D Sparse Surface Showroom"),
                 author: "voxlet bake-mesh".into(),
                 description:
-                    "Baked sparse surface shell on a lighted voxel showroom stage with 3D skeletal animations.".into(),
+                    "Baked sparse surface shell with studio lighting and 3D skeletal animations.".into(),
             },
             packs: vec![],
             palette: None,
             environment: EnvironmentSpec {
                 world_min: [-hf - 8.0, -hf - 8.0, 0.0],
                 world_max: [hf + 8.0, hf + 8.0, max_dim + 24.0],
-                base_ground_z: 2.0,
+                base_ground_z: 0.0,
                 lights: vec![
                     voxlet_format::PointLightSpec {
                         position: [-light_pos, -light_pos, light_z],
@@ -358,7 +237,7 @@ pub fn bake_mesh_file_to_outputs(
                 silk_bg_night_rgba: [10, 14, 24, 255],
                 ..EnvironmentSpec::default()
             },
-            world_ops,
+            world_ops: vec![],
             extra_bricks: vec![brick],
             extra_cards: vec![],
             placed_cards: vec![],
@@ -368,7 +247,7 @@ pub fn bake_mesh_file_to_outputs(
                 id: "baked_mesh".into(),
                 role_tag: "sculpture".into(),
                 rig_id: format!("{id}_rig"),
-                initial_position: [0.0, 0.0, 2.0],
+                initial_position: [0.0, 0.0, 0.0],
                 initial_yaw: 0.0,
                 scale: 1.0,
                 surface_mode: SurfaceMode::Free3D,

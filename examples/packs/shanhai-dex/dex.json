@@ -1,0 +1,678 @@
+{
+  "schema_version": 1,
+  "id": "shanhai-dex",
+  "name": "山海像素图鉴 (ShanHai VoxDex)",
+  "license": "MIT",
+  "author": "Voxlet Official",
+  "description": "30 original MIT-licensed Shan Hai Jing pixel spirit creatures crafted in Nintendo DS Pokémon Gen 4/5 style with bright Song-Dynasty mineral palettes, 5 animated actions each (idle, thinking, working, celebrate, sleep), and 6-element 2.5D emissive aura layers.",
+  "elements": {
+    "fire": {
+      "zh_name": "灵火 · 丹霞系",
+      "aura_a": "fire_jade",
+      "aura_b": "fire_gold",
+      "aura_a_palette": [
+        {"index": 10, "name": "fire_jade_core", "albedo_rgba": [184, 255, 244, 255], "night_rgba": [210, 255, 248, 255], "emissive": 245, "roughness": 60, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "fire_jade_mid", "albedo_rgba": [77, 224, 206, 255], "night_rgba": [102, 242, 226, 255], "emissive": 225, "roughness": 80, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "fire_jade_edge", "albedo_rgba": [35, 158, 150, 255], "night_rgba": [54, 198, 188, 255], "emissive": 180, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "fire_gold_core", "albedo_rgba": [255, 247, 194, 255], "night_rgba": [255, 250, 212, 255], "emissive": 248, "roughness": 60, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "fire_gold_mid", "albedo_rgba": [255, 210, 90, 255], "night_rgba": [255, 224, 118, 255], "emissive": 230, "roughness": 80, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "fire_gold_edge", "albedo_rgba": [229, 154, 40, 255], "night_rgba": [245, 178, 68, 255], "emissive": 185, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [240, 245, 238, 255],
+      "night_bg_rgba": [15, 22, 38, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [0.35, 0.92, 0.85], "radius": 46.0, "intensity": 1.05, "flicker_phase": 0.0},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [1.0, 0.82, 0.42], "radius": 42.0, "intensity": 0.95, "flicker_phase": 1.8}
+      ]
+    },
+    "storm": {
+      "zh_name": "云雷 · 青岚系",
+      "aura_a": "storm_cloud",
+      "aura_b": "storm_spark",
+      "aura_a_palette": [
+        {"index": 10, "name": "storm_cloud_core", "albedo_rgba": [232, 251, 255, 255], "night_rgba": [242, 254, 255, 255], "emissive": 235, "roughness": 65, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "storm_cloud_mid", "albedo_rgba": [122, 229, 245, 255], "night_rgba": [148, 240, 255, 255], "emissive": 210, "roughness": 85, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "storm_cloud_edge", "albedo_rgba": [45, 158, 194, 255], "night_rgba": [68, 188, 224, 255], "emissive": 170, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "storm_spark_core", "albedo_rgba": [255, 252, 224, 255], "night_rgba": [255, 254, 236, 255], "emissive": 250, "roughness": 55, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "storm_spark_mid", "albedo_rgba": [255, 224, 77, 255], "night_rgba": [255, 236, 112, 255], "emissive": 235, "roughness": 75, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "storm_spark_edge", "albedo_rgba": [217, 147, 30, 255], "night_rgba": [240, 174, 58, 255], "emissive": 185, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [237, 244, 248, 255],
+      "night_bg_rgba": [14, 22, 42, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [0.46, 0.88, 1.0], "radius": 46.0, "intensity": 1.05, "flicker_phase": 0.4},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [1.0, 0.88, 0.38], "radius": 42.0, "intensity": 0.95, "flicker_phase": 2.2}
+      ]
+    },
+    "water": {
+      "zh_name": "沧溟 · 碧水系",
+      "aura_a": "water_bubble",
+      "aura_b": "water_drop",
+      "aura_a_palette": [
+        {"index": 10, "name": "water_bubble_core", "albedo_rgba": [232, 255, 255, 255], "night_rgba": [244, 255, 255, 255], "emissive": 235, "roughness": 55, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "water_bubble_mid", "albedo_rgba": [92, 225, 245, 255], "night_rgba": [124, 240, 255, 255], "emissive": 215, "roughness": 75, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "water_bubble_edge", "albedo_rgba": [31, 138, 192, 255], "night_rgba": [58, 176, 226, 255], "emissive": 175, "roughness": 105, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "water_drop_core", "albedo_rgba": [235, 255, 255, 255], "night_rgba": [246, 255, 255, 255], "emissive": 240, "roughness": 55, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "water_drop_mid", "albedo_rgba": [118, 235, 245, 255], "night_rgba": [146, 246, 255, 255], "emissive": 220, "roughness": 75, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "water_drop_edge", "albedo_rgba": [43, 153, 199, 255], "night_rgba": [72, 186, 228, 255], "emissive": 180, "roughness": 105, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [236, 245, 248, 255],
+      "night_bg_rgba": [12, 22, 42, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [0.36, 0.88, 0.98], "radius": 46.0, "intensity": 1.05, "flicker_phase": 0.6},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [0.58, 0.92, 1.0], "radius": 42.0, "intensity": 0.90, "flicker_phase": 2.4}
+      ]
+    },
+    "flora": {
+      "zh_name": "草木 · 丰饶系",
+      "aura_a": "flora_leaf",
+      "aura_b": "flora_seed",
+      "aura_a_palette": [
+        {"index": 10, "name": "flora_leaf_core", "albedo_rgba": [226, 255, 214, 255], "night_rgba": [238, 255, 228, 255], "emissive": 235, "roughness": 65, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "flora_leaf_mid", "albedo_rgba": [108, 224, 138, 255], "night_rgba": [134, 242, 162, 255], "emissive": 215, "roughness": 85, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "flora_leaf_edge", "albedo_rgba": [37, 150, 86, 255], "night_rgba": [62, 188, 114, 255], "emissive": 175, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "flora_seed_core", "albedo_rgba": [255, 249, 214, 255], "night_rgba": [255, 252, 228, 255], "emissive": 245, "roughness": 60, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "flora_seed_mid", "albedo_rgba": [255, 212, 102, 255], "night_rgba": [255, 226, 128, 255], "emissive": 225, "roughness": 80, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "flora_seed_edge", "albedo_rgba": [212, 138, 42, 255], "night_rgba": [236, 166, 68, 255], "emissive": 180, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [241, 246, 237, 255],
+      "night_bg_rgba": [15, 24, 34, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [0.46, 0.92, 0.62], "radius": 46.0, "intensity": 1.0, "flicker_phase": 0.3},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [1.0, 0.84, 0.45], "radius": 42.0, "intensity": 0.95, "flicker_phase": 1.9}
+      ]
+    },
+    "dream": {
+      "zh_name": "星夜 · 幻梦系",
+      "aura_a": "dream_moon",
+      "aura_b": "dream_star",
+      "aura_a_palette": [
+        {"index": 10, "name": "dream_moon_core", "albedo_rgba": [242, 236, 255, 255], "night_rgba": [248, 244, 255, 255], "emissive": 240, "roughness": 60, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "dream_moon_mid", "albedo_rgba": [163, 140, 247, 255], "night_rgba": [188, 168, 255, 255], "emissive": 220, "roughness": 80, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "dream_moon_edge", "albedo_rgba": [90, 73, 184, 255], "night_rgba": [122, 104, 218, 255], "emissive": 180, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "dream_star_core", "albedo_rgba": [255, 251, 230, 255], "night_rgba": [255, 253, 240, 255], "emissive": 248, "roughness": 55, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "dream_star_mid", "albedo_rgba": [255, 224, 115, 255], "night_rgba": [255, 234, 142, 255], "emissive": 230, "roughness": 75, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "dream_star_edge", "albedo_rgba": [212, 152, 48, 255], "night_rgba": [235, 178, 74, 255], "emissive": 185, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [240, 240, 249, 255],
+      "night_bg_rgba": [16, 18, 40, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [0.68, 0.58, 1.0], "radius": 46.0, "intensity": 1.05, "flicker_phase": 0.5},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [1.0, 0.88, 0.52], "radius": 42.0, "intensity": 0.95, "flicker_phase": 2.1}
+      ]
+    },
+    "gold": {
+      "zh_name": "金石 · 祥瑞系",
+      "aura_a": "gold_orb",
+      "aura_b": "gold_rune",
+      "aura_a_palette": [
+        {"index": 10, "name": "gold_orb_core", "albedo_rgba": [255, 251, 224, 255], "night_rgba": [255, 253, 238, 255], "emissive": 248, "roughness": 55, "wind_weight": 0, "kind": "Solid"},
+        {"index": 11, "name": "gold_orb_mid", "albedo_rgba": [255, 212, 82, 255], "night_rgba": [255, 226, 112, 255], "emissive": 232, "roughness": 75, "wind_weight": 0, "kind": "Solid"},
+        {"index": 12, "name": "gold_orb_edge", "albedo_rgba": [217, 138, 28, 255], "night_rgba": [240, 168, 56, 255], "emissive": 185, "roughness": 105, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "aura_b_palette": [
+        {"index": 13, "name": "gold_rune_core", "albedo_rgba": [214, 255, 245, 255], "night_rgba": [230, 255, 249, 255], "emissive": 242, "roughness": 60, "wind_weight": 0, "kind": "Solid"},
+        {"index": 14, "name": "gold_rune_mid", "albedo_rgba": [76, 224, 198, 255], "night_rgba": [104, 242, 218, 255], "emissive": 222, "roughness": 80, "wind_weight": 0, "kind": "Solid"},
+        {"index": 15, "name": "gold_rune_edge", "albedo_rgba": [30, 148, 137, 255], "night_rgba": [54, 186, 174, 255], "emissive": 180, "roughness": 110, "wind_weight": 0, "kind": "Solid"}
+      ],
+      "day_bg_rgba": [247, 244, 235, 255],
+      "night_bg_rgba": [20, 22, 36, 255],
+      "lights": [
+        {"position": [10.0, -14.0, 18.0], "color_rgb": [1.0, 0.84, 0.38], "radius": 46.0, "intensity": 1.05, "flicker_phase": 0.2},
+        {"position": [-8.0, -16.0, 10.0], "color_rgb": [0.38, 0.90, 0.82], "radius": 42.0, "intensity": 0.92, "flicker_phase": 1.6}
+      ]
+    }
+  },
+  "creatures": [
+    {
+      "dex_no": 1,
+      "id": "jiuwei",
+      "zh_name": "青丘小九尾",
+      "en_name": "Qingqiu Nine-Tail Fox",
+      "element": "fire",
+      "classic_source": "《南山经》青丘之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Chubby 2-head-tall creamy ivory spirit fox with cinnabar-coral ear tips, 4 separated cinnabar-tipped fluffy tails, vermilion forehead petal mark, golden Chinese knot tassel collar, dark indigo eyes with white pixel highlight, coral blush.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Calm sitting breathing and soft blink with gentle tail sway",
+        "thinking": "Tilted head, front paw to chin, squinted thoughtful eyes, pale-blue thought dots 1->2->3->2",
+        "working": "Leaning forward tapping mini-keyboard with alternating paws and tiny warm-gold sparks",
+        "celebrate": "Anticipation crouch into joyful hop with ^ ^ eyes, raised paws, tiny gold stars and pink heart",
+        "sleep": "Curled snugly in fluffy tails, closed eyes, gentle breathing and indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 2,
+      "id": "bifang",
+      "zh_name": "毕方幼鸟",
+      "en_name": "Bifang Flame Crane",
+      "element": "fire",
+      "classic_source": "《西山经》章莪之山",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Chubby 2-head-tall baby mythical crane-chick standing cutely on ONE slender warm-coral leg (iconic single-legged Bifang), round celadon-blue-teal feather body (#4EA8B8 / #2C7488) with crisp vermilion-red wing stripes and crest plume, ivory-cream belly & beak, big sparkling dark indigo eyes with white pixel highlights and rosy cheeks, small golden ankle ring. Colored dark indigo-teal outlines, NO pure black outlines.",
+      "working_prop": "tiny dark-slate and warm-gold bamboo pixel tablet/keyboard resting on a miniature wooden stand in front of it (NO magenta/pink hues on prop)",
+      "actions": {
+        "idle": "Balanced cutely on its single coral leg, gentle feather puff inhale, soft blink in F3, small fluttering wingtips",
+        "thinking": "Head tilted curiously to side, one little wingtip raised to beak in thought, squinting upward, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning forward happily pecking/tapping the tiny dark-slate & warm-gold pixel tablet with beak and wingtips, 0->1->2->1 golden sparks",
+        "celebrate": "Excited little crouch on one foot then joyful flutter-hop off the ground with wings spread wide, ^ ^ happy eyes, tiny gold stars and vermilion-orange pixel flame-heart (NO magenta)",
+        "sleep": "Tucked down into a round fluffy blue-teal feather ball with head nestled into its wing, closed eyes, soft sky-blue pixel z Z floating above"
+      }
+    },
+    {
+      "dex_no": 3,
+      "id": "danfeng",
+      "zh_name": "丹穴小凤",
+      "en_name": "Danxue Baby Phoenix",
+      "element": "fire",
+      "classic_source": "《南山经》丹穴之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable plump 2-head-tall baby Song-Dynasty phoenix chick with warm cinnabar-vermilion body (#E85840), creamy-gold breast fluff (#FBF0C8), tri-plume golden crown crest with tiny turquoise-jade gem tips, 3 graceful fanned fiery-gold-and-cinnabar tail plumes, big bright dark-brown/indigo eyes with crisp white highlights and coral blush. Warm umber/indigo colored outlines, NO pure black.",
+      "working_prop": "small dark-indigo pixel scroll-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Perched happily puffing its warm golden chest fluff, gentle crest bob, soft blink in F3, tail plumes swaying",
+        "thinking": "Head cocked sideways curiously, wingtip tucked under chin, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning eagerly forward tapping the dark-indigo/ice-cyan mini-keyboard with little wings, happy open beak in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Joyful flutter-leap upward with wings lifted high, ^ ^ eyes, fanned golden tail plumes, tiny gold pixel stars and pink heart",
+        "sleep": "Curled into a warm round feathery nest wrapped by its golden-cinnabar tail plumes, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 4,
+      "id": "feiyi",
+      "zh_name": "肥遗小火蛇",
+      "en_name": "Feiyi Twin-Tail Spirit Serpent",
+      "element": "fire",
+      "classic_source": "《西山经》太华之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Super cute chubby coiled baby spirit serpent (Pokémon Dratini/Ekans chibi charm) in warm cinnabar-coral and apricot-gold scales (#E96B4B / #F8D488), ivory cream underside, two tiny fluttering golden fin-wings on its cheeks, a glowing pale-jade bead set on its forehead, and a cute twin-forked curled fluffy flame-tipped tail. Big sweet dark indigo eyes with white highlights and rosy blush. Warm deep umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Coiled neatly upright with gentle rhythmic bob, tiny cheek fin-wings fluttering, soft blink in F3, twin tail tips wiggling",
+        "thinking": "Head tilted curiously with twin tail tip raised up like a little finger near chin, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Coiled snugly behind the dark-indigo/ice-cyan mini-keyboard, happily booping keys with its twin tail tips, 0->1->2->1 gold sparks",
+        "celebrate": "Uncoiling in an energetic spring-boing hop upward, ^ ^ happy eyes, cheek wings flapping, tiny gold stars and coral-pink pixel heart",
+        "sleep": "Coiled tightly into a flat warm spiral doughnut with chin resting on its own coils, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 5,
+      "id": "huodou",
+      "zh_name": "祸斗小火犬",
+      "en_name": "Huodou Ember Shiba",
+      "element": "fire",
+      "classic_source": "《大荒南经》厌火国",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Chubby 2-head-tall adorable chibi black-indigo ember Shiba Inu puppy (#363F5E charcoal-indigo fur with warm cream cheeks, eyebrows, chest fluff and paws), bright vermilion-orange ear tips and curled flame-shaped puffy tail, wearing a festive crimson-and-gold braided collar with a tiny gold bell. Big warm amber-brown eyes with white pixel highlight and coral blush. Deep slate-indigo colored outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting obediently like a happy Shiba pup, tail wagging gently, soft blink in F3, little chest puff breathing",
+        "thinking": "Head tilted deeply to one side like a confused puppy, one ear flopped slightly, paw lifted near muzzle, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward energetically tapping the dark-indigo/ice-cyan mini-keyboard with alternating cream paws, happy tongue-out smile in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Playful puppy crouch into a joyful spring leap with paws up, ^ ^ happy eyes, wagging flame tail, gold stars and coral-pink heart",
+        "sleep": "Curled into a snug round dark-indigo puppy loaf tucked against its warm flame tail, peaceful closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 6,
+      "id": "yinglong",
+      "zh_name": "云翼小应龙",
+      "en_name": "Yinglong Cloud Dragon",
+      "element": "storm",
+      "classic_source": "《大荒东经》有翼之龙",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Chubby 2-head-tall adorable baby Eastern winged dragon (Dragonite/Axew cute proportions) in Song-Dynasty mineral celadon-jade green scales (#42B89A / #2A8574) with warm ivory-cream belly scales, cute stubby golden-lined feather-bat wings, tiny coral-red antler horns, delicate whiskers, and a puffy cloud-tufted tail tip. Big sparkling dark indigo eyes with white pixel highlight and warm peach blush. Deep teal-indigo outlines (NO magenta/pink anywhere on creature!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Sitting plump and proud, small wings gently fluttering, soft blink in F3, cloud-tufted tail swaying",
+        "thinking": "Head tilted curiously, tiny front claw tapped to chin, thoughtful squinted eyes, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning forward happily tapping the dark-slate/warm-gold mini-keyboard with little dragon paws, cheerful grin in F3, 0->1->2->1 golden sparks",
+        "celebrate": "Joyful wing-flap hover hop off the ground, paws raised cheering, ^ ^ happy eyes, tiny warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Curled up cozily with wings folded like a little blanket and cloud tail wrapped around nose, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 7,
+      "id": "kuiniu",
+      "zh_name": "雷泽小夔牛",
+      "en_name": "Kuiniu Thunder Calf",
+      "element": "storm",
+      "classic_source": "《大荒东经》流波山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Round adorable 2-head-tall baby mythical thunder calf in deep Song-Dynasty slate-blue and misty periwinkle coat (#4E67A8 / #8FA9DE), ivory cloud-ruff mane around neck, tiny stubby golden lightning-tipped horns (subtly glowing gold), big cute round calf nose with rosy cheeks, standing cutely balanced with a playful stubby single central hoof/bouncing stance (adorable chibi homage to one-footed Kui), and a tiny gold thunder-drum charm on its collar. Deep indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Bouncing gently in place with cheerful puffing breath, ears wiggling, soft blink in F3, tail swishing",
+        "thinking": "Tilting head with curious squint, tiny front hoof/chin tilt, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward happily tapping the dark-indigo/ice-cyan mini-keyboard with front hooves, excited smile in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Energetic joyful boing-hop upward with ^ ^ eyes, ears flapping wide, tiny gold lightning stars and pink pixel heart",
+        "sleep": "Curled snugly into a round blue cloud-ruff calf pillow with closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 8,
+      "id": "dijiang",
+      "zh_name": "帝江小团子",
+      "en_name": "Dijiang Melody Puff",
+      "element": "storm",
+      "classic_source": "《西山经》天山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Ultra-adorable Kirby/bitts-style round plump cinnabar-red and vermilion-orange fluffy round dumpling spirit (#EC5E44 / #F7A048) with 4 cute fluttering cream-and-gold stubby feathered wings (two pairs symmetrically on sides) and tiny stubby golden feet, wearing a tiny golden ribbon bell bow on top; adorable minimalist rosy blush cheeks and tiny cheerful pixel musical sparkle expression (honoring classical faceless song-and-dance Dijiang with cute blush & tiny happy sparkle eyes/no nose). Warm dark umber outlines.",
+      "working_prop": "small dark-indigo pixel synth/mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Rhythmic musical bounce-bob in place, all 4 little wings fluttering happily, gentle happy squish in F3",
+        "thinking": "Tilted round puff floating slightly crooked, two upper wings tucked near cheeks, 1->2->3->2 pale-blue thought dots",
+        "working": "Bouncing joyfully over the dark-indigo/ice-cyan mini-keyboard tapping rapidly with little feet/wings, tiny golden musical note sparks 0->1->2->1",
+        "celebrate": "High joyful dance-hop spinning slightly with all 4 wings wide, tiny gold pixel notes, stars and pink pixel heart",
+        "sleep": "Settled down into a flat cozy round red-gold mochi cushion with all 4 wings folded peacefully, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 9,
+      "id": "feilian",
+      "zh_name": "飞廉小风雀",
+      "en_name": "Feilian Zephyr Spirit",
+      "element": "storm",
+      "classic_source": "《山海经》风神飞廉",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Cute chubby 2-head-tall baby wind spirit creature blending a round sky-blue/ivory fledgling bird-cub with tiny antler tufts, a fluttering pale-azure and gold cloud-silk scarf cape, feathery crest, and a fluffy swirling breeze-pattern tail. Big bright dark indigo eyes with white pixel highlights and rosy cheeks. Deep azure-indigo colored outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting briskly as its wind-scarf flutters gently behind, soft blink in F3, feather crest bobbing",
+        "thinking": "Head tilted into the breeze, one little paw/wing raised to chin, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward swiftly tapping the dark-indigo/ice-cyan mini-keyboard, scarf fluttering back, 0->1->2->1 golden sparks",
+        "celebrate": "Breezy upward leap with scarf swirling joyfully, ^ ^ happy eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Tucked cozily under its own sky-blue wind-scarf like a blanket, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 10,
+      "id": "jingwei",
+      "zh_name": "精卫小灵雀",
+      "en_name": "Jingwei Pebble Finch",
+      "element": "storm",
+      "classic_source": "《北山经》发鸠之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Plump adorable 2-head-tall round spirit finch (Rowlet/Torchic roundness) with patterned ink-blue & ivory speckled head crown, crisp white beak, warm cinnabar-red tiny feet and wing tips, fluffy cream belly, and carrying/wearing a tiny glowing pale-jade pebble charm in a gold net pouch at its chest. Big determined sparkly dark indigo eyes and coral blush. Colored dark slate outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Plump round hop-breath in place, determined cute blink in F3, tiny tail feathers flicking",
+        "thinking": "Head tilted curiously eyeing a tiny pebble, wingtip raised to beak, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward diligently tapping the dark-indigo/ice-cyan mini-keyboard with little wings/beak, focused happy face, 0->1->2->1 gold sparks",
+        "celebrate": "Proud little flutter-jump upward holding wings high, ^ ^ joyful eyes, gold pixel stars and coral-pink heart",
+        "sleep": "Puffed up into a super round cozy sleeping bird ball tucked over its feet, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 11,
+      "id": "fuzhu",
+      "zh_name": "敖岸小夫诸",
+      "en_name": "Fuzhu Jade Fawn",
+      "element": "water",
+      "classic_source": "《中山经》敖岸之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Graceful yet chubby 2-head-tall snow-white baby spirit fawn (#FBF9F4 fur with soft mist-blue shadows #D6E4F0) featuring FOUR delicate luminous pale-aqua crystal mini-antlers (iconic 4-horned Fuzhu), a sky-blue silk ribbon collar with a small silver-aqua droplet bell, fluffy white tail, and big gentle sapphire-indigo eyes with white pixel highlight and soft pink blush. Deep slate-blue outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting gracefully with gentle breathing, ears twitching softly, serene blink in F3, collar ribbon swaying",
+        "thinking": "Head tilted gently, one little white hoof raised near chin, curious squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Kneeling softly behind the dark-indigo/ice-cyan mini-keyboard tapping gently with front hooves, happy smile, 0->1->2->1 gold sparks",
+        "celebrate": "Light-footed joyful fawn pronk-hop upward, ^ ^ happy eyes, tiny gold stars and coral-pink pixel heart",
+        "sleep": "Curled gracefully with little white hooves tucked beneath its chin, peaceful closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 12,
+      "id": "kun",
+      "zh_name": "北海小灵鲲",
+      "en_name": "Beihai Baby Kun",
+      "element": "water",
+      "classic_source": "《庄子·逍遥游》北海冥灵",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable plump chubby floating baby celestial whale-fish (Spheal/Wailmer chibi elegance) in luminous Song-Dynasty mineral cerulean and pale ice-blue gradient (#4A8FE0 / #8ED8F8) with creamy pearl belly, flowing feather-like translucent sky-blue wing-fins edged in warm gold, tiny starry cloud spots on back, and big joyful dark indigo eyes with white pixel highlights and rosy cheeks. Deep navy-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Gently bobbing slightly above baseline with graceful wing-fin strokes, happy smile, soft blink in F3",
+        "thinking": "Tilted sideways curiously, one feathery fin curled near its round cheek, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Hovering happily over the dark-indigo/ice-cyan mini-keyboard tapping keys with its cute wing-fins, excited open smile in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Joyful upward splash-hop arching playfully with fins spread wide, ^ ^ eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Nestled down snugly into a plump dreamy curled whale-cushion with wing-fins wrapped around cheeks, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 13,
+      "id": "xuangui",
+      "zh_name": "旋龟小玉龟",
+      "en_name": "Xuangui Jade Tortoise",
+      "element": "water",
+      "classic_source": "《南山经》杻阳之山",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Super cute chubby 2-head-tall baby mythical jade tortoise with a smooth round celadon-emerald shell (#3BA88C / #267866) inlaid with a cream-and-gold swirling water/taiji pattern, warm ivory-cream body, tiny cute rounded bird-like beak smile, and a playful coiled little gold-tipped snake-tail (cute homage to bird-head snake-tail Xuangui). Big bright dark indigo eyes with white highlights and warm peach blush. Deep teal-indigo outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Resting sturdily on cute stubby legs, gentle head bob, soft blink in F3, little coiled tail wiggling",
+        "thinking": "Head peeking slightly upward tilted in thought, one stubby paw raised to beak, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning happily over the dark-slate/warm-gold mini-keyboard tapping with little front paws, cheerful smile, 0->1->2->1 golden sparks",
+        "celebrate": "Adorable surprisingly bouncy little jump upward with paws splayed happily, ^ ^ eyes, tiny warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Tucked half-cozily inside its warm jade-and-gold shell with head resting on front paws, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 14,
+      "id": "wenyao",
+      "zh_name": "文鳐小飞鱼",
+      "en_name": "Wenyao Flying Koi",
+      "element": "water",
+      "classic_source": "《西山经》泰器之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Charming chubby floating baby spirit flying-carp with creamy pearl-white head, cute tiny cinnabar-red mouth/beak, azure-blue striped scales (#3C80C8 / #7AC4F0) along its plump body, wide fluttering cyan-and-gold feathered wing-fins, and a flowing ribbon tail. Big cheerful dark indigo eyes with white highlights and soft coral blush. Deep azure-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Hovering gently in a smooth swimming bob, feathered wing-fins waving, soft blink in F3, ribbon tail swaying",
+        "thinking": "Tilted curiously in mid-air, one wing-fin raised toward its cheek, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Floating eagerly over the dark-indigo/ice-cyan mini-keyboard tapping keys with its wing-fin tips, 0->1->2->1 gold sparks",
+        "celebrate": "Gleeful high airborne swoop-hop with wing-fins stretched wide, ^ ^ happy eyes, gold pixel stars and coral-pink heart",
+        "sleep": "Settled gently low, curled slightly with feathered wing-fins folded peacefully around body, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 15,
+      "id": "henggong",
+      "zh_name": "横公小赤鱼",
+      "en_name": "Henggong Lantern Koi",
+      "element": "water",
+      "classic_source": "《神异经·北方荒经》",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Super cute plump round goldfish/lantern-koi spirit (Goldeen/Chinchou chibi charm) in glowing cinnabar-vermilion and warm apricot-gold scales (#EC5B42 / #F9B855) with creamy-white belly & scalloped flowing translucent pearl-gold fins, tiny cute whiskers, and a warm golden lantern-bead marking on its brow. Big shiny dark indigo eyes with white highlight and rosy blush. Warm deep crimson-umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Buoyant chubby bobbing in place, scalloped fins rippling gracefully, soft blink in F3",
+        "thinking": "Tilted curiously with plump cheeks puffed slightly, one fin lifted near chin, 1->2->3->2 pale-blue thought dots",
+        "working": "Hovering forward happily booping the dark-indigo/ice-cyan mini-keyboard with fins, cheerful open mouth in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Energetic joyful fish-leap upward with flowing fins flaring, ^ ^ eyes, tiny gold stars and coral-pink pixel heart",
+        "sleep": "Resting gently low like a cozy glowing red-gold plush koi pillow, fins relaxed, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 16,
+      "id": "dangkang",
+      "zh_name": "丰年小当康",
+      "en_name": "Dangkang Harvest Piglet",
+      "element": "flora",
+      "classic_source": "《东山经》钦山",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Ultra-adorable chubby 2-head-tall baby harvest spirit piglet (Lechonk/Tepig round cuteness) in warm celadon-ivory porcelain coat (#F7F4E6) with delicate Song-Dynasty sage-jade cloud markings on back and ears (#5AB88A), two tiny cute rounded ivory-gold mini-tusks, a joyful tiny bright spring-green sprout leaf growing on top of its head, and a red-and-gold lucky ribbon collar. Big bright dark indigo eyes with white highlights and peach blush. Deep slate-olive outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Happy plump piglet stance, head sprout wiggling gently, soft blink in F3, curly little tail bobbing",
+        "thinking": "Head tilted curiously, head sprout leaning, one little trotter lifted to snout, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning eagerly forward tapping the dark-slate/warm-gold mini-keyboard with little trotters, happy grin in F3, 0->1->2->1 golden sparks",
+        "celebrate": "Bouncy harvest jump off all four trotters, ^ ^ happy eyes, sprout perked tall, tiny warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Curled into a plump cozy sleeping ivory-jade piglet loaf, sprout drooping peacefully, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 17,
+      "id": "lushu",
+      "zh_name": "鹿蜀小灵驹",
+      "en_name": "Lushu Tiger-Stripe Pony",
+      "element": "flora",
+      "classic_source": "《南山经》杻阳之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable plump 2-head-tall baby spirit pony (Ponyta/Mudbray chibi charm) with creamy milk-white coat (#FAF5EA), cute warm-ochre & dark-umber tiger stripes along its round flanks, a fluffy bright cinnabar-red horsetail & flowing mane crest, wearing a festive crimson cord with a tiny gold harvest bell at its neck. Big lively dark indigo eyes with white highlight and coral blush. Warm umber/indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Standing proudly on cute stubby hooves, red mane & tail swaying gently, soft blink in F3",
+        "thinking": "Head tilted inquisitively, one forehoof raised cutely near chin, squinted eyes, 1->2->3->2 pale-blue thought dots",
+        "working": "Kneeling playfully over the dark-indigo/ice-cyan mini-keyboard clacking keys with little hooves, happy grin, 0->1->2->1 gold sparks",
+        "celebrate": "Cheerful pony rear-hop upward with forehooves kicked happily, ^ ^ eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Curled down snugly on the ground with legs folded and red tail wrapped softly, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 18,
+      "id": "mengji",
+      "zh_name": "孟极小雪豹",
+      "en_name": "Mengji Snow Leopard Cub",
+      "element": "flora",
+      "classic_source": "《北山经》石者之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Super fluffy chubby 2-head-tall baby snow leopard cub in creamy snow-white fur (#F9F8F4) with soft charcoal-indigo rosette spots on ears, back and huge ultra-plush spotted tail, wearing a small sage-blue woven collar with a warm-gold jade bead. Big expressive sapphire-indigo eyes with white highlights and soft rosy cheeks. Deep slate-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting snugly hugging its huge fluffy spotted tail, gentle breathing, soft blink in F3, ears twitching",
+        "thinking": "Peeking playfully with head tilted, one soft paw tucked under chin, curious squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward tapping the dark-indigo/ice-cyan mini-keyboard with big fluffy paws, smiling brightly in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Playful snow-leopard pounce-hop upward with paws raised wide, ^ ^ happy eyes, gold pixel stars and coral-pink heart",
+        "sleep": "Curled into a super cozy round snow-white fur ball with its giant spotted tail wrapped over its nose, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 19,
+      "id": "chenghuang",
+      "zh_name": "乘黄小灵马",
+      "en_name": "Chenghuang Amber Fox-Steed",
+      "element": "flora",
+      "classic_source": "《海外西经》白民之国",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable chubby 2-head-tall baby golden fox-pony hybrid (classic fox-like Chenghuang with tiny golden twin horns sprouting gracefully behind its shoulders/back) in warm amber-cream & mineral honey-gold fur (#F8D982 / #FBF4DE), fluffy white chest ruff and tail tip, crimson-and-jade ribbon neck knot. Big warm dark-amber/indigo eyes with white highlights and rosy cheeks. Deep warm umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting gracefully with fluffy tail gently swishing, warm breathing, soft blink in F3",
+        "thinking": "Head tilted curiously, one dainty front paw lifted near chin, squinted eyes, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning happily over the dark-indigo/ice-cyan mini-keyboard tapping with alternating paws, 0->1->2->1 gold sparks",
+        "celebrate": "Joyful prancing leap upward with paws raised, ^ ^ eyes, tiny gold stars and coral-pink pixel heart",
+        "sleep": "Curled warmly like a golden honey-cream fox loaf wrapped in its fluffy tail, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 20,
+      "id": "feifei",
+      "zh_name": "朏朏小狸猫",
+      "en_name": "Feifei Comfort Wildcat",
+      "element": "flora",
+      "classic_source": "《中山经》霍山（养之可以已忧）",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Irresistibly cute chubby 2-head-tall baby comfort-cat spirit (the ancient Chinese worry-healing pet!) in warm persimmon-orange and creamy-white tabby fur (#F09B54 / #FBF5E8) with a huge fluffy snow-white tail (iconic white-tailed Feifei), tiny tufted cat ears, wearing a woven cinnabar-red cord with a small pale-jade peace pendant. Big soothing dark indigo eyes with white pixel highlight and rosy cheeks. Warm umber/indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting like a comforting loaf-cat, white fluffy tail curving gently, soft cozy blink in F3",
+        "thinking": "Head tilted sweetly like a curious cat, paw raised softly near whisker cheek, 1->2->3->2 pale-blue thought dots",
+        "working": "Happily kneading/tapping the dark-indigo/ice-cyan mini-keyboard with little cat paws, cheerful ':3' smile in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Joyful kitty hop upward showing tiny pink paw pads, ^ ^ happy eyes, tiny gold stars and coral-pink heart",
+        "sleep": "Curled into the ultimate cozy orange-and-white sleeping cat bun wrapped in its snow-white tail, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 21,
+      "id": "shimo",
+      "zh_name": "梦泽小食梦貘",
+      "en_name": "Shimo Dream Tapir",
+      "element": "dream",
+      "classic_source": "东方志怪 · 食梦瑞兽",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Chubby adorable 2-head-tall baby dream-eater tapir (Munna/Komala dreamy charm) in starry moonlit indigo-lavender and creamy moonlight-white fur (#6B72B8 / #F2F0FA), floppy rounded ears edged in silver-gold, cute short curling tapir snout, tiny golden star charm tied around its neck, and a fluffy cloud-puff tail. Big sleepy-sweet dark indigo eyes with starry white highlights and pastel pink blush. Deep twilight-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Gentle drowsy happy sway, floppy ears bobbing softly, dreamy blink in F3",
+        "thinking": "Head tilted dreamily, short snout wiggling upward, one paw to cheek, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning happily forward tapping the dark-indigo/ice-cyan mini-keyboard with little round paws, cheerful grin, 0->1->2->1 gold sparks",
+        "celebrate": "Bouncy floating dream-hop upward with paws raised joyfully, ^ ^ happy eyes, gold pixel stars and coral-pink heart",
+        "sleep": "Curled into a plush lavender-and-moonlight dream pillow, peaceful smile, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 22,
+      "id": "qingniao",
+      "zh_name": "青冥小青鸟",
+      "en_name": "Qingniao Messenger Bird",
+      "element": "dream",
+      "classic_source": "《海内北经》西王母三青鸟",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Delicate yet plump 2-head-tall baby Song-Dynasty malachite-teal messenger bird (#2DA69B / #6CD8C8) with ivory-white breast fluff, three graceful long streaming azure-and-gold tail ribbons, cute little golden beak, and a miniature tied bamboo-scroll message tucked neatly on its collar ribbon. Big sparkly dark indigo eyes with white pixel highlight and warm peach blush. Deep teal-indigo outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Perched gracefully with chest puffed gently, three ribbon tail feathers swaying, soft blink in F3",
+        "thinking": "Head tilted curiously with tiny wing raised to beak, thoughtful squint, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning forward diligently tapping the dark-slate/warm-gold mini-keyboard delivering messages, 0->1->2->1 golden sparks",
+        "celebrate": "Cheerful fluttering hop upward with wings spread wide, ^ ^ joyful eyes, warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Tucked cozily into a round malachite feather ball with head nestled in wing, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 23,
+      "id": "xingxing",
+      "zh_name": "招摇小狌狌",
+      "en_name": "Xingxing Spirit Gibbon",
+      "element": "dream",
+      "classic_source": "《南山经》招摇之山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Charming chubby 2-head-tall baby mythical scholar-monkey (Grookey/Aipom cute charm) in warm chestnut-cream and ivory fur (#D9A978 / #FAF3E3) with iconic crisp snow-white rounded ears, wearing a tiny flowing Song-Dynasty slate-blue silk scarf knotted neatly around its neck, and a playful curling tail. Big clever dark indigo eyes with white highlights and coral blush. Deep warm umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting smartly cross-legged with gentle breathing, scarf end swaying, soft blink in F3, tail curling",
+        "thinking": "Classic scholar pose: head tilted, one little hand scratching chin thoughtfully, squinted eyes, 1->2->3->2 pale-blue thought dots",
+        "working": "Fast-typing enthusiastically on the dark-indigo/ice-cyan mini-keyboard with nimble paws, big clever grin in F3, 0->1->2->1 gold sparks",
+        "celebrate": "Joyful acrobatic hop upward with both arms raised cheering, ^ ^ happy eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Curled up peacefully wrapped in its slate-blue scarf and fluffy tail, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 24,
+      "id": "bingchan",
+      "zh_name": "姑射小冰蝉",
+      "en_name": "Bingchan Frost Cicada",
+      "element": "dream",
+      "classic_source": "《山海经》姑射冰雪灵蝉",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Ultra-cute chubby 2-head-tall baby crystalline frost spirit cicada (Snom/Ribombee adorable charm) with plump translucent ice-blue and porcelain-white body (#B8ECFA / #F6FBFF), cute delicate iridescent ice-crystal twin wings edged in silver-gold, tiny golden antenna curls, and a tiny snowflake-jade forehead gem. Big gleaming sapphire-indigo eyes with white highlights and soft rosy blush. Deep glacier-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Hovering/resting softly with delicate crystal wings shivering gently, soft blink in F3",
+        "thinking": "Head tilted curiously with tiny antenna curling, little foreleg raised to cheek, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning eagerly over the dark-indigo/ice-cyan mini-keyboard tapping with nimble little legs, 0->1->2->1 gold sparks",
+        "celebrate": "Sparkling upward wing-flutter hop with ^ ^ joyful eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Tucked peacefully down with its iridescent frost wings folded neatly like a crystal shell, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 25,
+      "id": "tianwu",
+      "zh_name": "天吴小水虎",
+      "en_name": "Tianwu Mist Tiger Cub",
+      "element": "dream",
+      "classic_source": "《海外东经》朝阳之谷",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Adorable chubby 2-head-tall baby water-mist tiger cub (Shinx/Litten cute proportions) in Song-Dynasty turquoise-teal and pale-mint fur (#4BB5B8 / #E6F8F5) with crisp deep-indigo tiger stripes, fluffy snow-white cloud collar ruff around its neck, a warm-gold water-wave forehead mark, and 2 playful fluffy striped tails (cute stylized homage to multi-tailed Tianwu). Big bold dark indigo eyes with white highlights and peach blush. Deep teal-indigo outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Sitting proud like a little tiger cub, twin striped tails swaying, soft blink in F3, cloud ruff breathing",
+        "thinking": "Head tilted curiously, one striped paw raised to chin, thoughtful squint, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning forward happily tapping the dark-slate/warm-gold mini-keyboard with big cub paws, joyful smile in F3, 0->1->2->1 golden sparks",
+        "celebrate": "Energetic tiger-cub pounce-hop upward with paws raised wide, ^ ^ eyes, warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Curled into a snug turquoise-striped cub loaf tucked into its fluffy cloud ruff, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 26,
+      "id": "qilin",
+      "zh_name": "祥瑞小麒麟",
+      "en_name": "Qilin Auspicious Cub",
+      "element": "gold",
+      "classic_source": "东方祥瑞 · 仁兽麒麟",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Majestic yet super adorable chubby 2-head-tall baby Qilin in shimmering Song-Dynasty mineral jade-green scales (#49B68E) and warm imperial-gold belly, mane, curled cloud-tail and tiny glowing single golden horn (#F5C64E), delicate cinnabar-red auspicious ribbon tassel at its chest. Big kind dark indigo eyes with crisp white highlights and warm peach blush. Deep teal-umber outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Sitting benevolently with golden mane glowing softly, cloud tail swaying, serene blink in F3",
+        "thinking": "Head tilted wisely, one little golden hoof lifted near chin, thoughtful squint, 1->2->3->2 pale-sky thought dots",
+        "working": "Kneeling gracefully behind the dark-slate/warm-gold mini-keyboard tapping smoothly, warm smile, 0->1->2->1 golden sparks",
+        "celebrate": "Graceful auspicious prance-hop upward with hooves lifted, ^ ^ happy eyes, warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Curled serenely into a jade-and-gold auspicious cloud cushion, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 27,
+      "id": "pixiu",
+      "zh_name": "玉山小貔貅",
+      "en_name": "Pixiu Jade-Wing Cub",
+      "element": "gold",
+      "classic_source": "东方瑞兽 · 招财貔貅",
+      "chroma_bg": "#FF00FF",
+      "visual_lock": "Plump adorable 2-head-tall baby Pixiu lion-cub in warm mochi-ivory fur (#FBF6EA) with cute stubby emerald-jade little wings (#45B896), tiny golden curled horn and stubby lion mane tufts, wearing a festive crimson collar holding a tiny gleaming golden yuanbao ingot charm. Big cheerful dark indigo eyes with white pixel highlight and warm peach blush. Warm deep umber-teal outlines (NO magenta/pink anywhere!).",
+      "working_prop": "small dark-slate pixel mini-keyboard with warm golden-amber glowing keys (NO magenta/pink)",
+      "actions": {
+        "idle": "Sitting plump and cheerful, tiny jade wings fluttering gently, soft blink in F3, yuanbao charm gleaming",
+        "thinking": "Head tilted curiously calculating fortune, paw raised to chin, thoughtful squint, 1->2->3->2 pale-sky thought dots",
+        "working": "Leaning eagerly over the dark-slate/warm-gold mini-keyboard tapping briskly, joyful open smile in F3, 0->1->2->1 golden sparks",
+        "celebrate": "Happy bouncy leap upward with jade wings flapping and paws up, ^ ^ eyes, warm-gold stars and coral-orange pixel heart (NO magenta)",
+        "sleep": "Curled into a snug round mochi-ivory ball hugging its gold ingot collar, closed eyes, soft sky-blue z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 28,
+      "id": "luwu",
+      "zh_name": "昆仑小陆吾",
+      "en_name": "Luwu Kunlun Tiger",
+      "element": "gold",
+      "classic_source": "《西山经》昆仑之丘",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Cute chubby 2-head-tall baby Kunlun mountain-guardian tiger in warm imperial-gold and cream fur (#F4BC54 / #FBF3DC) with deep-umber tiger stripes, a royal pale-jade forehead diamond ornament, crimson-and-gold guardian collar, and 3 clearly separated fluffy striped tails fanned behind it (adorable homage to nine-tailed tiger Luwu). Big bright dark indigo eyes with white highlights and coral blush. Deep warm umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting alert and cute like a mini guardian, 3 fluffy striped tails swaying, soft blink in F3",
+        "thinking": "Head tilted wisely, one tiger paw raised near chin, thoughtful squint, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward confidently tapping the dark-indigo/ice-cyan mini-keyboard with striped paws, 0->1->2->1 gold sparks",
+        "celebrate": "Heroic joyful cub leap upward with paws raised high, ^ ^ eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Curled cozily inside its warm golden striped tails, peaceful closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 29,
+      "id": "baize",
+      "zh_name": "白泽小玉兽",
+      "en_name": "Baize Sage Beast",
+      "element": "gold",
+      "classic_source": "古代瑞兽 · 通晓万物白泽",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable wise chubby 2-head-tall baby sage-lion/ram spirit in fluffy cloud-white wooly fur (#FCF9F2) with delicate twin curled warm-gold ram horns, soft pale-gold forehead wisdom gem, a miniature tied ivory-and-cinnabar wisdom scroll strapped neatly across its back/shoulder, and a fluffy lion-tuft tail. Big gentle wise dark indigo eyes with white highlight and soft coral blush. Deep warm slate-indigo outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Sitting serenely like a tiny fluffy sage, gentle breathing, soft blink in F3, scroll tassel swaying",
+        "thinking": "Head tilted in deep wisdom, paw raised thoughtfully to fluffy beard/chin, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning gracefully over the dark-indigo/ice-cyan mini-keyboard typing knowledge smoothly, 0->1->2->1 gold sparks",
+        "celebrate": "Delighted little sage hop upward with paws raised cheering, ^ ^ happy eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Curled peacefully like a cloud-white fluffy sheep-lion loaf beside its scroll, closed eyes, soft indigo z Z glyphs"
+      }
+    },
+    {
+      "dex_no": 30,
+      "id": "zhuyin",
+      "zh_name": "烛阴小赤龙",
+      "en_name": "Zhuyin Crimson Dragon",
+      "element": "gold",
+      "classic_source": "《大荒北经》章尾山",
+      "chroma_bg": "#00FF00",
+      "visual_lock": "Adorable chubby 2-head-tall baby crimson sun-dragon (coiled plump chibi Eastern dragon) in luminous cinnabar-vermilion scales (#E54C3C / #B82E28) with warm cream belly, golden antler horns, flowing golden cloud mane, and a glowing warm-gold mini sun-pearl held cutely against its chest/collar. Big radiant golden-amber eyes with crisp white pixel highlights and rosy cheeks. Deep crimson-umber outlines.",
+      "working_prop": "small dark-indigo pixel mini-keyboard with pale ice-cyan glowing keys",
+      "actions": {
+        "idle": "Coiled proudly upright with golden mane gently billowing, serene blink in F3 (day/night motif!), tail curling",
+        "thinking": "Head tilted curiously inspecting its glowing sun-pearl, tiny claw to chin, 1->2->3->2 pale-blue thought dots",
+        "working": "Leaning forward briskly tapping the dark-indigo/ice-cyan mini-keyboard with little dragon claws, 0->1->2->1 gold sparks",
+        "celebrate": "Radiant joyful dragon spring-hop upward with paws raised cheering, ^ ^ eyes, gold stars and coral-pink pixel heart",
+        "sleep": "Coiled snugly around its warm golden sun-pearl with eyes peacefully shut (bringing night!), soft indigo z Z glyphs"
+      }
+    }
+  ]
+}

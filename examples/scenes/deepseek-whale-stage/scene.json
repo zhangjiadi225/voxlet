@@ -20,7 +20,7 @@
       48.0,
       52.0
     ],
-    "base_ground_z": 2.0,
+    "base_ground_z": 0.0,
     "height_grid_dims": [
       0,
       0
@@ -64,38 +64,7 @@
       255
     ]
   },
-  "world_ops": [
-    {
-      "op": "dithered_box",
-      "min": [
-        -14,
-        -11,
-        0
-      ],
-      "max": [
-        14,
-        11,
-        1
-      ],
-      "material_primary": 1,
-      "material_alt": 3,
-      "period": 3
-    },
-    {
-      "op": "fill_box",
-      "min": [
-        -14,
-        -11,
-        1
-      ],
-      "max": [
-        14,
-        -11,
-        1
-      ],
-      "material": 2
-    }
-  ],
+  "world_ops": [],
   "extra_bricks": [],
   "extra_cards": [],
   "placed_cards": [],
@@ -109,7 +78,7 @@
       "initial_position": [
         0.0,
         0.0,
-        2.0
+        0.0
       ],
       "initial_yaw": 0.0,
       "scale": 1.0,
@@ -133,11 +102,11 @@
       "target": [
         0.0,
         0.0,
-        15.94
+        13.94
       ],
       "yaw_rad": 0.0,
       "pitch_rad": 0.14,
-      "ortho_height_voxels": 35.84
+      "ortho_height_voxels": 34.0
     }
   ],
   "scroll_tour": [
@@ -146,11 +115,11 @@
       "target": [
         0.0,
         0.0,
-        15.94
+        13.94
       ],
       "yaw_rad": -0.06,
       "pitch_rad": 0.14,
-      "ortho_height_voxels": 35.84,
+      "ortho_height_voxels": 34.0,
       "easing": "EaseInOutSine"
     },
     {
@@ -158,11 +127,11 @@
       "target": [
         0.0,
         0.0,
-        15.94
+        13.94
       ],
       "yaw_rad": 0.06,
       "pitch_rad": 0.14,
-      "ortho_height_voxels": 35.84,
+      "ortho_height_voxels": 34.0,
       "easing": "EaseInOutSine"
     },
     {
@@ -170,11 +139,11 @@
       "target": [
         0.0,
         0.0,
-        15.94
+        13.94
       ],
       "yaw_rad": -0.06,
       "pitch_rad": 0.14,
-      "ortho_height_voxels": 35.84,
+      "ortho_height_voxels": 34.0,
       "easing": "EaseInOutSine"
     }
   ]

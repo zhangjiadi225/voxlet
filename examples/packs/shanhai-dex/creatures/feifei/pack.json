@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_feifei",
+    "name": "#20 朏朏小狸猫 (Feifei Comfort Wildcat)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #20 (《中山经》霍山（养之可以已忧）): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive flora auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "flora",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_feifei_flora_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "flora_leaf_core",
+        "albedo_rgba": [
+          226,
+          255,
+          214,
+          255
+        ],
+        "night_rgba": [
+          238,
+          255,
+          228,
+          255
+        ],
+        "emissive": 235,
+        "roughness": 65,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "flora_leaf_mid",
+        "albedo_rgba": [
+          108,
+          224,
+          138,
+          255
+        ],
+        "night_rgba": [
+          134,
+          242,
+          162,
+          255
+        ],
+        "emissive": 215,
+        "roughness": 85,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "flora_leaf_edge",
+        "albedo_rgba": [
+          37,
+          150,
+          86,
+          255
+        ],
+        "night_rgba": [
+          62,
+          188,
+          114,
+          255
+        ],
+        "emissive": 175,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "flora_seed_core",
+        "albedo_rgba": [
+          255,
+          249,
+          214,
+          255
+        ],
+        "night_rgba": [
+          255,
+          252,
+          228,
+          255
+        ],
+        "emissive": 245,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "flora_seed_mid",
+        "albedo_rgba": [
+          255,
+          212,
+          102,
+          255
+        ],
+        "night_rgba": [
+          255,
+          226,
+          128,
+          255
+        ],
+        "emissive": 225,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "flora_seed_edge",
+        "albedo_rgba": [
+          212,
+          138,
+          42,
+          255
+        ],
+        "night_rgba": [
+          236,
+          166,
+          68,
+          255
+        ],
+        "emissive": 180,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "feifei_card",
+      "file": "cards/feifei_f00.png",
+      "frames": [
+        "cards/feifei_f00.png",
+        "cards/feifei_f01.png",
+        "cards/feifei_f02.png",
+        "cards/feifei_f03.png",
+        "cards/feifei_f04.png",
+        "cards/feifei_f05.png",
+        "cards/feifei_f06.png",
+        "cards/feifei_f07.png",
+        "cards/feifei_f08.png",
+        "cards/feifei_f09.png",
+        "cards/feifei_f10.png",
+        "cards/feifei_f11.png",
+        "cards/feifei_f12.png",
+        "cards/feifei_f13.png",
+        "cards/feifei_f14.png",
+        "cards/feifei_f15.png",
+        "cards/feifei_f16.png",
+        "cards/feifei_f17.png",
+        "cards/feifei_f18.png",
+        "cards/feifei_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "feifei_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "feifei_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/feifei_rig.rig.json"
+  ]
+}

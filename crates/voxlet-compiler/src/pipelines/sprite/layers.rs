@@ -8,7 +8,7 @@ use voxlet_format::{
 };
 
 use super::chroma::{remove_background_floodfill, tight_alpha_bbox};
-use super::pack_writer::{default_stage_palette, load_rgba_file, relative_path_between};
+use super::pack_writer::{load_rgba_file, relative_path_between};
 use super::types::LayerSpec;
 use crate::pack::{AssetPackManifest, CardManifestEntry, CompileError};
 use crate::recipe::SceneRecipeSpec;
@@ -157,7 +157,7 @@ pub fn dissect_layers_to_pack(
             description: format!("{} depth-ordered RGBA8 2.5D cutout layers.", layers.len()),
             tags: vec!["2.5d-layers".into(), "true-color".into(), "dissected".into()],
         },
-        palette: Some(default_stage_palette(&format!("{id}-stage"))),
+        palette: None,
         bricks: vec![],
         cards: card_entries,
         rigs: rig_rels,
