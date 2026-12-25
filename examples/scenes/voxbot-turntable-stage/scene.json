@@ -1,0 +1,210 @@
+{
+  "meta": {
+    "id": "voxbot-turntable-stage",
+    "title": "VoxBot 4-Dir — 四向环绕精灵",
+    "author": "Voxlet Official",
+    "description": "MIT 4-direction turntable pixel sprite (`_dir4`) — drag or enable Auto Tour to watch Voxlet seamlessly switch Front/Right/Back/Left frames."
+  },
+  "packs": [
+    "../../packs/voxbot-turntable/pack.json"
+  ],
+  "palette": null,
+  "environment": {
+    "world_min": [
+      -48.0,
+      -48.0,
+      0.0
+    ],
+    "world_max": [
+      48.0,
+      48.0,
+      56.0
+    ],
+    "base_ground_z": 0.0,
+    "height_grid_dims": [
+      0,
+      0
+    ],
+    "height_grid_z": [],
+    "elevated_decks": [],
+    "water": null,
+    "lights": [
+      {
+        "position": [
+          12.0,
+          -16.0,
+          18.0
+        ],
+        "color_rgb": [
+          0.42,
+          0.92,
+          1.0
+        ],
+        "radius": 48.0,
+        "intensity": 1.1,
+        "flicker_phase": 0.0
+      }
+    ],
+    "night_blend": 0.0,
+    "wind_direction": [
+      0.85,
+      0.35
+    ],
+    "wind_strength": 0.5,
+    "silk_bg_day_rgba": [
+      235,
+      242,
+      248,
+      255
+    ],
+    "silk_bg_night_rgba": [
+      14,
+      20,
+      36,
+      255
+    ]
+  },
+  "world_ops": [],
+  "extra_bricks": [],
+  "extra_cards": [],
+  "placed_cards": [],
+  "extra_rigs": [],
+  "splines": [],
+  "actors": [
+    {
+      "id": "hero_sprite",
+      "role_tag": "sprite_avatar",
+      "rig_id": "voxbot_dir4_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 1.0,
+      "surface_mode": "Ground",
+      "outline_group": 100,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 0
+        }
+      }
+    }
+  ],
+  "director_cues": [],
+  "camera_presets": [
+    {
+      "id": "sprite_overview",
+      "name": "Front 0°",
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 0.0,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0
+    },
+    {
+      "id": "dir_right",
+      "name": "Right 90°",
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 1.5708,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0
+    },
+    {
+      "id": "dir_back",
+      "name": "Back 180°",
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 3.1416,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0
+    },
+    {
+      "id": "dir_left",
+      "name": "Left 270°",
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": -1.5708,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0
+    }
+  ],
+  "scroll_tour": [
+    {
+      "time_ms": 0,
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 0.0,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0,
+      "easing": "Linear"
+    },
+    {
+      "time_ms": 2000,
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 1.5708,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0,
+      "easing": "Linear"
+    },
+    {
+      "time_ms": 4000,
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 3.1416,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0,
+      "easing": "Linear"
+    },
+    {
+      "time_ms": 6000,
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 4.7124,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0,
+      "easing": "Linear"
+    },
+    {
+      "time_ms": 8000,
+      "target": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "yaw_rad": 6.2832,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 36.0,
+      "easing": "Linear"
+    }
+  ]
+}

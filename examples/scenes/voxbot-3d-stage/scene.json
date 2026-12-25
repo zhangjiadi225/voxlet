@@ -1,0 +1,225 @@
+{
+  "meta": {
+    "id": "voxbot-3d-stage",
+    "title": "VoxBot 3D — 复古 CRT 悬停机甲",
+    "author": "Voxlet Official",
+    "description": "Official MIT 7-bone animated 3D voxel companion with 8 glowing CRT face expressions, spinning radar antenna, floating hands, and pulsing plasma hover thruster."
+  },
+  "packs": [
+    "../../packs/voxbot-3d/pack.json"
+  ],
+  "palette": null,
+  "environment": {
+    "world_min": [
+      -48.0,
+      -48.0,
+      0.0
+    ],
+    "world_max": [
+      48.0,
+      48.0,
+      64.0
+    ],
+    "base_ground_z": 0.0,
+    "height_grid_dims": [
+      0,
+      0
+    ],
+    "height_grid_z": [],
+    "elevated_decks": [],
+    "water": null,
+    "lights": [
+      {
+        "position": [
+          16.0,
+          -24.0,
+          26.0
+        ],
+        "color_rgb": [
+          0.38,
+          0.92,
+          1.0
+        ],
+        "radius": 58.0,
+        "intensity": 1.15,
+        "flicker_phase": 0.0
+      },
+      {
+        "position": [
+          -18.0,
+          -18.0,
+          14.0
+        ],
+        "color_rgb": [
+          1.0,
+          0.56,
+          0.28
+        ],
+        "radius": 52.0,
+        "intensity": 0.95,
+        "flicker_phase": 1.4
+      }
+    ],
+    "night_blend": 0.0,
+    "wind_direction": [
+      0.85,
+      0.35
+    ],
+    "wind_strength": 0.6,
+    "silk_bg_day_rgba": [
+      235,
+      241,
+      248,
+      255
+    ],
+    "silk_bg_night_rgba": [
+      13,
+      18,
+      32,
+      255
+    ]
+  },
+  "world_ops": [],
+  "extra_bricks": [],
+  "extra_cards": [],
+  "placed_cards": [],
+  "extra_rigs": [],
+  "splines": [],
+  "actors": [
+    {
+      "id": "voxbot_hero",
+      "role_tag": "agent_3d_companion",
+      "rig_id": "voxbot_3d_rig",
+      "initial_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "initial_yaw": 0.0,
+      "scale": 1.0,
+      "surface_mode": "Free3D",
+      "outline_group": 100,
+      "palette_remap": [],
+      "visual_overrides": [],
+      "behavior": {
+        "Stationary": {
+          "clip_id": "idle",
+          "phase_offset_ms": 0
+        }
+      }
+    }
+  ],
+  "director_cues": [],
+  "camera_presets": [
+    {
+      "id": "hero_three_quarter",
+      "name": "3/4 Hero View",
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 0.52,
+      "pitch_rad": 0.28,
+      "ortho_height_voxels": 44.0
+    },
+    {
+      "id": "front_portrait",
+      "name": "Front CRT Portrait",
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 0.0,
+      "pitch_rad": 0.16,
+      "ortho_height_voxels": 42.0
+    },
+    {
+      "id": "side_profile",
+      "name": "Side Profile",
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 1.5708,
+      "pitch_rad": 0.22,
+      "ortho_height_voxels": 44.0
+    },
+    {
+      "id": "rear_battery",
+      "name": "Rear Battery Pack",
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 3.1416,
+      "pitch_rad": 0.26,
+      "ortho_height_voxels": 44.0
+    }
+  ],
+  "scroll_tour": [
+    {
+      "time_ms": 0,
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 0.52,
+      "pitch_rad": 0.28,
+      "ortho_height_voxels": 44.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 3000,
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 2.09,
+      "pitch_rad": 0.3,
+      "ortho_height_voxels": 44.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 6000,
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 3.66,
+      "pitch_rad": 0.28,
+      "ortho_height_voxels": 44.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 9000,
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 5.23,
+      "pitch_rad": 0.26,
+      "ortho_height_voxels": 44.0,
+      "easing": "EaseInOutSine"
+    },
+    {
+      "time_ms": 12000,
+      "target": [
+        0.0,
+        0.0,
+        18.5
+      ],
+      "yaw_rad": 6.8032,
+      "pitch_rad": 0.28,
+      "ortho_height_voxels": 44.0,
+      "easing": "EaseInOutSine"
+    }
+  ]
+}

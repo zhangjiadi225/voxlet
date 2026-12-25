@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "id": "voxbot-turntable",
+    "name": "VoxBot 4-Dir — 四向环绕像素精灵包 (_dir4)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "4-direction camera-relative turntable sprite (_dir4) showcasing automatic directional sector switching when orbiting the camera.",
+    "tags": [
+      "official",
+      "2d-sprite",
+      "dir4",
+      "turntable",
+      "mascot"
+    ]
+  },
+  "palette": null,
+  "bricks": [],
+  "cards": [
+    {
+      "id": "voxbot_dir4",
+      "file": "cards/voxbot_dir4_f0.png",
+      "frames": [
+        "cards/voxbot_dir4_f0.png",
+        "cards/voxbot_dir4_f1.png",
+        "cards/voxbot_dir4_f2.png",
+        "cards/voxbot_dir4_f3.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    }
+  ],
+  "rigs": [
+    "rigs/voxbot_dir4_rig.rig.json"
+  ]
+}

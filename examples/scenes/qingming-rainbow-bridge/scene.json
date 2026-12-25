@@ -4376,5 +4376,17 @@
       "ortho_height_voxels": 94.0,
       "easing": "EaseInOutSine"
     }
+  ],
+  "spatial_placements": [
+    { "actor_id": "bridge_spectator_0", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_1", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_2", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_3", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_4", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_5", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_6", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_7", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_8", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] },
+    { "actor_id": "bridge_spectator_9", "rules": [{ "rule": "place_on_deck", "deck_id": "rainbow_bridge_deck" }] }
   ]
 }

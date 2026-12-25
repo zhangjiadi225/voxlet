@@ -1,0 +1,134 @@
+{
+  "id": "voxbot_dir4_rig",
+  "walk_reference_speed": 10.0,
+  "bones": [
+    {
+      "id": "sprite_body",
+      "parent_index": null,
+      "rest_offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rest_rotation_quat": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "rest_scale": [
+        1,
+        1,
+        1
+      ],
+      "visual": {
+        "PixelCard": {
+          "card_id": "voxbot_dir4",
+          "size_voxels": [
+            28.0,
+            28.0
+          ]
+        }
+      }
+    }
+  ],
+  "clips": [
+    {
+      "id": "idle",
+      "duration_ms": 2000,
+      "mode": "Loop",
+      "art_tick_hz": 0,
+      "tracks": [
+        {
+          "bone_id": "sprite_body",
+          "keyframes": [
+            {
+              "t": 0.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "easing": "EaseInOutSine",
+              "frame_index": 0
+            },
+            {
+              "t": 0.5,
+              "translation": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                0.985,
+                1.0,
+                1.02
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "easing": "EaseInOutSine",
+              "frame_index": 0
+            },
+            {
+              "t": 1.0,
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_quat": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "twist_yaw": 0.0,
+              "bend": 0.0,
+              "ik_target_delta": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "easing": "EaseInOutSine",
+              "frame_index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
