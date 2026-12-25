@@ -246,58 +246,64 @@ impl VoxletEngineRuntime {
         duration_ms: f32,
         style: u8,
     ) -> Result<(), String> {
+        struct PrevMorphState {
+            surfel: Option<voxlet_gpu::CapturedSurfelEndpoint>,
+            points: Vec<voxlet_gpu::morph::WorldMorphPoint>,
+            camera: voxlet_sim::CameraState,
+            curve_p1: [f32; 2],
+            curve_p2: [f32; 2],
+            transition_duration_ms: f32,
+            subframe_smooth: bool,
+            clip_morph: bool,
+            morph_arc_strength: f32,
+            pixel_upscale_override: Option<u32>,
+            secondary_motion_enabled: bool,
+            secondary_motion: voxlet_format::SecondaryMotionSpec,
+        }
+
         let prev_state = {
             let gpu_ref = self.gpu.as_ref();
             self.sim.as_mut().map(|prev_sim| {
                 let prev_snap = prev_sim.evaluate_snapshot();
-                let prev_surfel = gpu_ref
+                let surfel = gpu_ref
                     .and_then(|g| g.renderer.capture_primary_surfel_endpoint(&prev_sim.bundle, &prev_snap));
-                let prev_points =
-                    extract_snapshot_morph_points(&prev_sim.bundle, &prev_snap, 24_000);
-                (
-                    prev_surfel,
-                    prev_points,
-                    prev_sim.camera,
-                    prev_sim.curve_p1,
-                    prev_sim.curve_p2,
-                    prev_sim.transition_duration_ms,
-                    prev_sim.subframe_smooth,
-                    prev_sim.clip_morph,
-                    prev_sim.morph_arc_strength,
-                    prev_sim.pixel_upscale_override,
-                )
+                let points = extract_snapshot_morph_points(&prev_sim.bundle, &prev_snap, 24_000);
+                PrevMorphState {
+                    surfel,
+                    points,
+                    camera: prev_sim.camera,
+                    curve_p1: prev_sim.curve_p1,
+                    curve_p2: prev_sim.curve_p2,
+                    transition_duration_ms: prev_sim.transition_duration_ms,
+                    subframe_smooth: prev_sim.subframe_smooth,
+                    clip_morph: prev_sim.clip_morph,
+                    morph_arc_strength: prev_sim.morph_arc_strength,
+                    pixel_upscale_override: prev_sim.pixel_upscale_override,
+                    secondary_motion_enabled: prev_sim.secondary_motion_enabled,
+                    secondary_motion: prev_sim.secondary_motion,
+                }
             })
         };
 
         self.load_vxc_bytes(bytes)?;
 
-        let Some((
-            prev_surfel,
-            prev_points,
-            prev_cam,
-            curve_p1,
-            curve_p2,
-            transition_duration_ms,
-            subframe_smooth,
-            clip_morph,
-            morph_arc_strength,
-            pixel_upscale_override,
-        )) = prev_state
-        else {
+        let Some(prev) = prev_state else {
             return Ok(());
         };
 
         if let Some(new_sim) = &mut self.sim {
-            new_sim.curve_p1 = curve_p1;
-            new_sim.curve_p2 = curve_p2;
-            new_sim.transition_duration_ms = transition_duration_ms;
-            new_sim.subframe_smooth = subframe_smooth;
-            new_sim.clip_morph = clip_morph;
-            new_sim.morph_arc_strength = morph_arc_strength;
-            new_sim.pixel_upscale_override = pixel_upscale_override;
+            new_sim.curve_p1 = prev.curve_p1;
+            new_sim.curve_p2 = prev.curve_p2;
+            new_sim.transition_duration_ms = prev.transition_duration_ms;
+            new_sim.subframe_smooth = prev.subframe_smooth;
+            new_sim.clip_morph = prev.clip_morph;
+            new_sim.morph_arc_strength = prev.morph_arc_strength;
+            new_sim.pixel_upscale_override = prev.pixel_upscale_override;
+            new_sim.secondary_motion_enabled = prev.secondary_motion_enabled;
+            new_sim.secondary_motion = prev.secondary_motion;
 
             let target_preset_id = new_sim.bundle.camera_presets.first().map(|p| p.id.clone());
-            new_sim.camera = prev_cam;
+            new_sim.camera = prev.camera;
             if let Some(preset_id) = target_preset_id {
                 new_sim.apply_packet(HostPacket::SelectPreset { id: preset_id });
             }
@@ -305,7 +311,8 @@ impl VoxletEngineRuntime {
             let dur = duration_ms.clamp(80.0, 4000.0);
             let dst_snap = new_sim.evaluate_snapshot();
             if let Some(gpu) = &mut self.gpu {
-                let started_surfel_morph = prev_surfel
+                let started_surfel_morph = prev
+                    .surfel
                     .filter(|_| !new_sim.bundle.surfels.is_empty())
                     .map(|src_ep| {
                         gpu.renderer.begin_surfel_cross_form_morph(
@@ -317,9 +324,9 @@ impl VoxletEngineRuntime {
                         )
                     })
                     .unwrap_or(false);
-                if !started_surfel_morph && !prev_points.is_empty() {
+                if !started_surfel_morph && !prev.points.is_empty() {
                     gpu.renderer.begin_cross_form_morph(
-                        &prev_points,
+                        &prev.points,
                         &new_sim.bundle,
                         &dst_snap,
                         dur,
@@ -1373,5 +1380,22 @@ mod tests {
         assert!(snap.surfel_instances[0].outline_enabled);
         assert!((snap.surfel_lod_bias - 1.25).abs() < 1e-4);
         assert!(snap.surfel_use_compute);
+
+        // Verify morph_to_vxc_bytes preserves secondary_motion_enabled (both default false and opt-in true).
+        assert!(!rt.sim.as_ref().unwrap().secondary_motion_enabled);
+        rt.morph_to_vxc_bytes(&bytes, 400.0, 0)
+            .expect("morph preserving default disabled secondary motion");
+        assert!(!rt.sim.as_ref().unwrap().secondary_motion_enabled);
+
+        rt.receive_packet(
+            r#"{"cmd":"setSecondaryMotion","enabled":true,"breathing_amp":0.42,"sway_amp":0.05}"#,
+        )
+        .expect("enable secondary motion");
+        rt.morph_to_vxc_bytes(&bytes, 400.0, 0)
+            .expect("morph preserving enabled secondary motion");
+        let morphed_sim = rt.sim.as_ref().unwrap();
+        assert!(morphed_sim.secondary_motion_enabled);
+        assert!((morphed_sim.secondary_motion.breathing_amp - 0.42).abs() < 1e-4);
+        assert!((morphed_sim.secondary_motion.sway_amp_rad - 0.05).abs() < 1e-4);
     }
 }

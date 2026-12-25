@@ -333,7 +333,7 @@ impl VoxletSimulation {
             surfel_outline_override: None,
             surfel_lod_bias: 1.0,
             surfel_use_compute: false,
-            secondary_motion_enabled: true,
+            secondary_motion_enabled: false,
             secondary_motion: SecondaryMotionSpec::default(),
             state_machine: None,
             agent_states: vec![ActorAgentState::default(); actor_count],

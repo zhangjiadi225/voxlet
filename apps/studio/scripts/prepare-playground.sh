@@ -51,6 +51,40 @@ echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ 
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \
   --out "$PUB_DIR/voxbot-turntable-stage.vxc"
 
+VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
+VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"
+VIDEO_RELEASE_BASE="https://github.com/zhangjiadi225/voxlet/releases/download/${VIDEO_RELEASE_TAG}"
+VIDEO_FILES=(
+  "manifest.json"
+  "thumb_20s_60fps.png"
+  "source_20s_1080p60.mp4"
+  "particle_reconstructed_20s_1080p60.mp4"
+)
+missing_video=0
+for vf in "${VIDEO_FILES[@]}"; do
+  if [[ ! -s "$VIDEO_SHOWCASE_DIR/$vf" ]]; then
+    missing_video=1
+    break
+  fi
+done
+if [[ "$missing_video" -eq 1 ]]; then
+  echo "Fetching Studio video-showcase assets from GitHub Release '${VIDEO_RELEASE_TAG}' -> $VIDEO_SHOWCASE_DIR/ ..."
+  mkdir -p "$VIDEO_SHOWCASE_DIR"
+  for vf in "${VIDEO_FILES[@]}"; do
+    dst="$VIDEO_SHOWCASE_DIR/$vf"
+    if [[ -s "$dst" ]]; then
+      continue
+    fi
+    tmp="${dst}.tmp"
+    if curl -fsSL "${VIDEO_RELEASE_BASE}/${vf}" -o "$tmp"; then
+      mv "$tmp" "$dst"
+    else
+      rm -f "$tmp"
+      echo "Warning: failed to download ${VIDEO_RELEASE_BASE}/${vf} (skipping offline video showcase asset)." >&2
+    fi
+  done
+fi
+
 if [[ ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   echo "Note: packages/web/wasm/voxlet_ffi.js not found. Run 'pnpm run build:wasm' for live browser WebGPU."
 fi

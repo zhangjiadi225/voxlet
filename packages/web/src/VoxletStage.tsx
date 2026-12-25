@@ -96,6 +96,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     morphDurationMsRef.current = morphDurationMs;
     const morphStyleRef = useRef(morphStyle);
     morphStyleRef.current = morphStyle;
+    const onEventsRef = useRef(onEvents);
+    onEventsRef.current = onEvents;
     const hasLoadedOnceRef = useRef(false);
     const lastLoadedUrlRef = useRef<string | undefined>(undefined);
     const lastLoadedBytesRef = useRef<Uint8Array | null | undefined>(undefined);
@@ -266,9 +268,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             typeof engine.stepDeterministic === 'function'
               ? engine.stepDeterministic(dtMs)
               : engine.stepAndRender?.(dtMs);
-          if (evJson && onEvents) {
+          if (evJson && onEventsRef.current) {
             const parsed = decodeVoxletEvents(evJson);
-            if (parsed.length > 0) onEvents(parsed);
+            if (parsed.length > 0) onEventsRef.current(parsed);
           }
         } catch (err) {
           onError?.((err as Error).message);
@@ -352,9 +354,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
             try {
               const evJson = engine.stepAndRender(dtMs);
-              if (evJson && onEvents) {
+              if (evJson && onEventsRef.current) {
                 const parsed = decodeVoxletEvents(evJson);
-                if (parsed.length > 0) onEvents(parsed);
+                if (parsed.length > 0) onEventsRef.current(parsed);
               }
             } catch (err) {
               onError?.((err as Error).message);

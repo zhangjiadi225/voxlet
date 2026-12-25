@@ -22,6 +22,9 @@ apps/studio/public/video-showcase/
 apps/desktop-pet/src-tauri/gen/
 examples/packs/deepseek-whale/.fetched/
 examples/factory/.cache/
-examples/factory/out*/
+examples/factory/out-1t/
+examples/factory/out/work/
+examples/factory/out/packs/
+examples/factory/out/scenes/
 .DS_Store
 *.tsbuildinfo

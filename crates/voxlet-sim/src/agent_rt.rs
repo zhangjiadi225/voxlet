@@ -697,6 +697,16 @@ mod tests {
         });
 
         let mut sim = VoxletSimulation::new(bundle);
+        assert!(
+            !sim.secondary_motion_enabled,
+            "ambient secondary motion should default to off to preserve rigid sprites"
+        );
+        let snap_default = sim.step(100.0);
+        assert_eq!(snap_default.card_instances[1].ffd_hair_wave, 0.0);
+        assert_eq!(snap_default.card_instances[1].ffd_blink, 0.0);
+        assert_eq!(snap_default.card_instances[1].ffd_squash, 0.0);
+
+        sim.secondary_motion_enabled = true;
         sim.secondary_motion.blink_interval_ms = 1000;
 
         // Apply look_at, audio_level, and pointer impulse to exercise FFD bend/squash/hair_wave
@@ -710,7 +720,7 @@ mod tests {
             level: 0.8,
         });
 
-        let snap_open = sim.step(200.0);
+        let snap_open = sim.step(100.0);
         assert_eq!(snap_open.card_instances.len(), 2);
         // Placed static card defaults all FFD channels to 0.0
         let static_card = snap_open.card_instances[0];
@@ -772,6 +782,7 @@ mod tests {
             tracks: Vec::new(),
         });
         let mut sleep_sim = VoxletSimulation::new(sleep_bundle);
+        sleep_sim.secondary_motion_enabled = true;
         sleep_sim.apply_packet(HostPacket::SetAgentState {
             actor_id: "pet_0".into(),
             state: AgentBehaviorState::Sleeping,
