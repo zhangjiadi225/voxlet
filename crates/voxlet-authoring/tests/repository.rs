@@ -1,0 +1,202 @@
+#![cfg(not(target_arch = "wasm32"))]
+use serde_json::json;
+use std::fs;
+use voxlet_authoring::{
+    guard::Policy,
+    repository::{Command, Index, State},
+};
+use voxlet_compiler::{entity::Document, media::storage::ScratchDir};
+
+fn source() -> Document {
+    serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"sail","tags":["marine"],"license":"MIT",
+        "parts":{"flag":{"role":"cloth"}},
+        "actions":{"wind":{"beats_ms":[0,100,200],"angles_deg":{"flag":[0,5,0]}}},
+        "representations":{"small":{"kind":"pixels","canvas":[12,12],"palette":{"x":"#ffeecc"},
+            "layers":[{"part":"flag","offset":[2,3],"frames":[["xx","xx"]]}]}}
+    }))
+    .unwrap()
+}
+fn cmd(base: &str, id: &str, mut v: serde_json::Value) -> Command {
+    v["operation_id"] = json!(id);
+    v["base_revision"] = json!(base);
+    serde_json::from_value(v).unwrap()
+}
+fn propose(base: &str, id: &str, x: i32) -> Command {
+    cmd(
+        base,
+        id,
+        json!({"mode":"trial","changes":[{"rep":"small","ops":[
+        {"part":"flag","op":"shift_layer","action":"wind","beat":1,"delta_px":[x,0]}]}]}),
+    )
+}
+
+#[test]
+fn restart_stale_writers_operation_replay_and_restore() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let doc = source();
+    let base = doc.revision().unwrap();
+    Index::create(root, &doc, Policy::default()).unwrap();
+    let first = Index::apply(root, &propose(&base, "a", 1)).unwrap();
+    let stale = Index::apply(root, &propose(&base, "b", 2)).unwrap();
+    assert!(Index::apply(root, &propose(&base, "a", 2)).is_err());
+    assert!(doc.build(root, None).is_err());
+    let read = || {
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .source(root)
+            .unwrap()
+            .revision()
+            .unwrap()
+    };
+    assert_eq!(read(), base);
+    let accept =
+        |op: &str, r: &str| cmd(&base, op, json!({"mode":"accept","candidate_revision":r}));
+    let request = accept("a", &first.candidate_revision);
+    for _ in 0..2 {
+        let entry = Index::apply(root, &request).unwrap();
+        assert_eq!(entry.state, State::Accepted);
+        assert_eq!(read(), first.candidate_revision);
+    }
+    assert_eq!(Index::open(root).unwrap().repository.history.len(), 2);
+    assert!(Index::apply(root, &accept("b", &stale.candidate_revision)).is_err());
+    let restore = cmd(
+        &first.candidate_revision,
+        "undo",
+        json!({"mode":"restore","revision":base}),
+    );
+    assert_eq!(Index::apply(root, &restore).unwrap().state, State::Restored);
+    assert_eq!(read(), base);
+    // Same source after undo must not resurrect a pre-undo draft.
+    assert!(Index::apply(root, &accept("b", &stale.candidate_revision)).is_err());
+    let discard = cmd(&base, "b", json!({"mode":"discard"}));
+    assert_eq!(
+        Index::apply(root, &discard).unwrap().state,
+        State::Discarded
+    );
+    assert!(Index::apply(root, &accept("b", &stale.candidate_revision)).is_err());
+}
+
+#[test]
+fn writer_lock_partial_save_and_altered_dependencies_do_not_publish() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let doc = source();
+    let base = doc.revision().unwrap();
+    Index::create(root, &doc, Policy::default()).unwrap();
+    let snapshot = || fs::read(root.join("entity-build.json")).unwrap();
+    let before = snapshot();
+    let request = propose(&base, "save", 1);
+    let lock = fs::File::open(root.join(".authoring.lock")).unwrap();
+    lock.try_lock().unwrap();
+    assert!(Index::apply(root, &request).is_err());
+    drop(lock);
+    let sources = root.join("sources");
+    let field = doc
+        .edited(
+            "small",
+            &[serde_json::from_value(json!({
+                "part":"flag","op":"shift_layer","action":"wind","beat":1,"delta_px":[1,0]
+            }))
+            .unwrap()],
+        )
+        .unwrap()
+        .revision()
+        .unwrap();
+    let obstruct = sources.join(format!("{field}.json"));
+    fs::create_dir(&obstruct).unwrap();
+    assert!(Index::apply(root, &request).is_err());
+    assert_eq!(snapshot(), before);
+    fs::remove_dir(&obstruct).unwrap();
+    let staged = Index::apply(root, &request).unwrap();
+    let prior = snapshot();
+    let index = Index::open(root).unwrap();
+    let candidate = index.draft(root, "save").unwrap();
+    fs::write(
+        root.join(&candidate.build.representations["small"].vxc_path),
+        b"broken",
+    )
+    .unwrap();
+    let accept = cmd(
+        &base,
+        "save",
+        json!({"mode":"accept","candidate_revision":staged.candidate_revision}),
+    );
+    assert!(Index::apply(root, &accept).is_err());
+    assert_eq!(snapshot(), prior);
+    Index::open(root)
+        .unwrap()
+        .current(root)
+        .unwrap()
+        .verify(root)
+        .unwrap();
+}
+
+#[test]
+fn missing_visual_evidence_does_not_change_the_active_version() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let doc = source();
+    let base = doc.revision().unwrap();
+    Index::create(
+        root,
+        &doc,
+        Policy {
+            visual_review: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let staged = Index::apply(root, &propose(&base, "paint", 1)).unwrap();
+    let accept = cmd(
+        &base,
+        "paint",
+        json!({"mode":"accept","candidate_revision":staged.candidate_revision}),
+    );
+    assert!(Index::apply(root, &accept).unwrap_err().contains("review"));
+    assert_eq!(
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .report
+            .revision,
+        base
+    );
+}
+
+#[test]
+fn moved_library_uses_relative_paths_and_distinguishes_playback_from_editable_source() {
+    use voxlet_authoring::repository::catalog::Search;
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path().join("initial");
+    let doc = source();
+    Index::create(&root, &doc, Policy::default()).unwrap();
+    let moved = tmp.path().join("moved");
+    fs::rename(root, &moved).unwrap();
+    let q: Search = serde_json::from_value(
+        json!({"tags":["marine"],"license":"MIT","part":{"role":"cloth"},"actions":["wind"]}),
+    )
+    .unwrap();
+    let result = q.scan(tmp.path()).unwrap();
+    assert_eq!(result.matches.len(), 1);
+    assert!(result.matches[0].editable);
+    assert_eq!(result.matches[0].directory, std::path::Path::new("moved"));
+    fs::remove_file(moved.join(format!("sources/{}.json", doc.revision().unwrap()))).unwrap();
+    let result = q.scan(tmp.path()).unwrap();
+    assert!(!result.matches[0].editable);
+    assert!(!result.matches[0].reviewed);
+    assert!(result.matches[0].playable["small"]
+        .iter()
+        .any(|s| s == "wind"));
+    let index = Index::open(&moved).unwrap();
+    fs::write(
+        moved.join(&index.build.representations["small"].vxc_path),
+        b"tampered",
+    )
+    .unwrap();
+    assert!(q.scan(tmp.path()).unwrap().matches.is_empty());
+}
