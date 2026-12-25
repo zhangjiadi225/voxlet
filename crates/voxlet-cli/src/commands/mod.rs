@@ -107,10 +107,11 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "entity",
         category: "craft",
         usage: entity::USAGE,
-        summary: "Manage & build canonical entity.json manifests unifying L0-L4 representations and @rep_key storyboards",
+        summary: "Build, query and edit pixel and surface entities, including L0-L4 manifests and storyboards",
         examples: &[
             "voxlet entity init hero --out hero/entity.json --anchor hero.png",
             "voxlet entity build hero/entity.json --out target/hero --qa",
+            "voxlet entity query target/inspector",
         ],
         run: entity::run,
     },

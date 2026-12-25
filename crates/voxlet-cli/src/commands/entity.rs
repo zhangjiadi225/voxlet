@@ -1,8 +1,11 @@
-//! Canonical Entity CLI (`voxlet entity init|build|inspect`).
+//! Entity source compilation, inspection and isolated editing.
 //!
 //! Orchestrates L0–L4 representations declared in a single `entity.json` manifest:
 //! compiles `.vxc` bundles with shared anchor palette & world scale, runs optional Sprite QA,
 //! and renders L4 storyboards referencing representations as `@<rep_key>`.
+
+pub(super) mod operations;
+mod review;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,8 +20,10 @@ use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 
 pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
-  voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--qa] [--render-video <out.mp4>]
-  voxlet entity inspect <entity.json | entity-build.json> [--json]";
+  voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--qa] [--render-video <out.mp4>]
+  voxlet entity inspect <entity.json | entity-build.json> [--json]
+  voxlet entity query <directory | source.json> [--request <JSON | file>] [--draft <operation_id>]
+  voxlet entity edit <directory> --request <JSON | file>";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first().map(String::as_str) else {
@@ -31,6 +36,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "init" => run_init(&args[1..]),
         "build" => run_build(&args[1..]),
+        "query" | "edit" => operations::run(sub == "edit", &args[1..]),
         "inspect" => run_inspect(&args[1..]),
         other => Err(format!("unknown entity subcommand '{other}'\nusage:\n  voxlet {USAGE}")),
     }
@@ -81,6 +87,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut only_rep: Option<String> = None;
     let mut run_qa = false;
+    let mut checks = None;
     let mut video_out: Option<String> = None;
 
     let mut i = 0;
@@ -93,6 +100,10 @@ fn run_build(args: &[String]) -> Result<(), String> {
             "--only" => {
                 i += 1;
                 only_rep = Some(args.get(i).ok_or("missing --only <rep_key>")?.to_string());
+            }
+            "--checks" => {
+                i += 1;
+                checks = Some(Path::new(args.get(i).ok_or("missing --checks <file>")?));
             }
             "--qa" => {
                 run_qa = true;
@@ -117,8 +128,16 @@ fn run_build(args: &[String]) -> Result<(), String> {
     let out = out_dir.ok_or("--out <out_dir> is required")?;
     let t0 = Instant::now();
 
-    let report =
-        compile_entity_manifest(&mpath, &out, only_rep.as_deref()).map_err(|e| e.to_string())?;
+    let report = if let Some(path) = checks {
+        if only_rep.is_some() {
+            return Err("a versioned entity needs all representations".into());
+        }
+        let source = load_document(&mpath).map_err(|e| e.to_string())?.ok_or("--checks expects a v2 entity")?;
+        let policy = voxlet_compiler::media::storage::read_json(path).map_err(|e| e.to_string())?;
+        voxlet_authoring::repository::Index::create(&out, &source, policy)?.build
+    } else {
+        compile_entity_manifest(&mpath, &out, only_rep.as_deref()).map_err(|e| e.to_string())?
+    };
 
     println!(
         "Built entity '{}' ({} representations) -> {} in {:.1} ms",

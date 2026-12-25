@@ -1101,6 +1101,7 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "voxlet-authoring",
  "voxlet-compiler",
  "voxlet-format",
  "voxlet-gpu",

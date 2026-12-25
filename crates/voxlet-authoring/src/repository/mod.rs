@@ -207,3 +207,21 @@ impl Snapshot {
         Ok(())
     }
 }
+
+/// Load only checked, archived products. Kept independent of the editing source
+/// so a playback-only collection can still be composed.
+pub fn load_product(
+    root: &Path,
+    rep: &voxlet_compiler::entity::CompiledRepresentation,
+) -> Result<voxlet_compiler::entity::Product, String> {
+    use voxlet_compiler::entity::Encoded;
+    let a = rep.asset.as_ref().ok_or("missing v2 metadata")?;
+    let read = |p: &str| std::fs::read(files::path(root, p)?).map_err(|e| e.to_string());
+    Encoded {
+        preview: read(&rep.vxc_path)?,
+        locations: read(&a.locations_path)?,
+        pack: read(&a.pack_path)?,
+        report: rep.clone(),
+    }
+    .decode()
+}

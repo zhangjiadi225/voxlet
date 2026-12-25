@@ -124,6 +124,22 @@ impl Policy {
         Ok(format!("{:016x}", voxlet_format::fnv1a_64(&bytes)))
     }
 
+    pub(crate) fn inspect_products(
+        &self,
+        doc: &Document,
+        fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
+    ) -> Result<Report, String> {
+        let mut evaluator = Evaluator::default();
+        for key in doc.representations.keys() {
+            let (id, product) =
+                fetch(key)?.ok_or_else(|| format!("{key} is missing from this build"))?;
+            evaluator
+                .products
+                .insert(key.clone(), (doc.dependency(key)?, id, product));
+        }
+        evaluator.run(doc, self)
+    }
+
     pub fn inspect(&self, doc: &Document) -> Result<Report, String> {
         Evaluator::default().run(doc, self)
     }

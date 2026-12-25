@@ -1,0 +1,91 @@
+use super::SchemaDoc;
+use serde_json::{json, Value};
+
+pub(super) const SOURCE: SchemaDoc = SchemaDoc {
+    kind: "entity-v2",
+    summary: "Portable entity ID, named parts, timed motion, pixel layers and particle patches",
+    used_by: "voxlet entity build <entity.json> --out project --checks checks.json",
+    schema: source_schema,
+    example: source_example,
+};
+pub(super) const QUERY: SchemaDoc = SchemaDoc {
+    kind: "entity-query",
+    summary: "Measure decoded geometry, playback, visibility or candidate evidence",
+    used_by: "voxlet entity query <project> --request request.json | voxlet_entity_query",
+    schema: query_schema,
+    example: || json!({"op":"trace","rep":"front","action":"swing","marker":{"part":"bar"},"times_ms":[0,150,300]}),
+};
+pub(super) const EDIT: SchemaDoc = SchemaDoc {
+    kind: "entity-edit",
+    summary: "Create or edit a versioned entity under frozen checks",
+    used_by: "voxlet entity edit <project> --request request.json | voxlet_entity_edit",
+    schema: edit_schema,
+    example: || {
+        json!({"mode":"trial","operation_id":"offset","base_revision":"replace_with_current_revision",
+        "changes":[{"rep":"front","ops":[{"op":"shift_layer","part":"bar","action":"swing","beat":1,"delta_px":[1,0]}]}]})
+    },
+};
+
+fn source_example() -> Value {
+    json!({"schema_version":2,"entity_id":"pendulum","parts":{"bar":{"role":"lever","limits_deg":[-80,80]}},
+    "actions":{"swing":{"beats_ms":[0,150,300],"angles_deg":{"bar":[0,45,0]}}},
+    "representations":{
+        "front":{"kind":"pixels","canvas":[8,8],"palette":{"a":"#50adff"},
+            "layers":[{"part":"bar","offset":[4,2],"pivot":[0.5,0.5],"frames":[["a","a","a","a"]]}]},
+        "solid":{"kind":"surface","spacing":0.3,"nodes":{"bar":{"offset":[0,0,5],"axis":[0,1,0],"patches":{
+            "rod":{"center":[0,0,-1.5],"material":{"rgb":[80,173,255]},"shape":{"kind":"box","size":[1,1,4]}}
+        }}}}
+    }})
+}
+pub(crate) fn source_schema() -> Value {
+    json!({"type":"object","required":["schema_version","entity_id","parts","representations"],"properties":{
+        "schema_version":{"const":2},"entity_id":{"type":"string"},"display_name":{"type":"string"},"license":{"type":"string"},
+        "tags":{"type":"array","items":{"type":"string"}},
+        "parts":{"type":"object","additionalProperties":{"type":"object","required":["role"],"properties":{
+            "role":{"type":"string"},"parent":{"type":"string"},"side":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},
+            "locked":{"type":"array","items":{"enum":["color","motion","shape"]}},
+            "limits_deg":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}},
+        "actions":{"type":"object","additionalProperties":{"type":"object","required":["beats_ms"],"properties":{
+            "beats_ms":{"type":"array","minItems":2,"items":{"type":"integer","minimum":0}},
+            "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
+        "representations":{"type":"object","additionalProperties":{"oneOf":[
+            {"type":"object","required":["kind","canvas","layers","palette"],"properties":{"kind":{"const":"pixels"},"layers":{"type":"array","items":{"type":"object","required":["part","offset","frames"]}}}},
+            {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
+        ]}}
+    }})
+}
+pub(crate) fn query_schema() -> Value {
+    json!({"type":"object","required":["op"],"properties":{
+        "op":{"enum":["describe","find","checks","history","trial","pixel","pick","section","coverage","fit","motion","trace","render"]},
+        "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
+        "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
+        "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
+        "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
+        "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"]},
+        "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
+        "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},"size":{"type":"array"},
+        "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
+    }})
+}
+pub(crate) fn edit_schema() -> Value {
+    json!({"type":"object","required":["mode"],"properties":{
+        "mode":{"enum":["create","trial","repair","accept","discard","restore"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":{"type":"object"},
+        "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
+        "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
+            "rep":{"type":"string"},"ops":{"type":"array","items":{"type":"object","required":["op","part"],"properties":{
+                "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","angle","move_patch","draw","add_patch","remove_patch","resample"]}
+            }}}
+        }}}
+    }})
+}
+
+#[test]
+fn typed_examples_are_executable() {
+    let doc: voxlet_compiler::entity::Document = serde_json::from_value(source_example()).unwrap();
+    let query: voxlet_authoring::query::Query = serde_json::from_value((QUERY.example)()).unwrap();
+    query.run(&doc, &Default::default()).unwrap();
+    doc.encode("solid").unwrap();
+    let _: voxlet_authoring::repository::Command =
+        serde_json::from_value((EDIT.example)()).unwrap();
+}
