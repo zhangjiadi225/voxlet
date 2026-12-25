@@ -10,17 +10,29 @@ export class WasmVoxletEngine {
     getFrameRgba(frame_index: number): Uint8Array;
     getInspectionMetaJson(): string;
     getPlaybackTelemetryJson(): string;
+    getSpeechBubblesJson(): string;
     loadVxc(bytes: Uint8Array | number[]): void;
+    morphToVxc(bytes: Uint8Array | number[], duration_ms: number, style: number): void;
+    pickActorAt(ndc_x: number, ndc_y: number, aspect: number): string | undefined;
     resize(width: number, height: number): void;
     sendPacket(json_packet: string): void;
+    setInspectActor(actor_id: string): void;
+    setPixelUpscale(upscale: number): void;
     stepAndRender(dt_ms: number): string | undefined;
+    stepDeterministic(dt_ms: number): string;
 }
+
+export function convertImageToVxc(image_bytes: Uint8Array | number[], config_json: string): Uint8Array;
+
+export function convertMeshToVxc(glb_bytes: Uint8Array | number[], id: string, resolution: number): Uint8Array;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_wasmvoxletengine_free: (a: number, b: number) => void;
+    readonly convertImageToVxc: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly convertMeshToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly voxlet_runtime_create: (a: number, b: number) => number;
     readonly voxlet_runtime_destroy: (a: number) => void;
     readonly voxlet_runtime_load_vxc: (a: number, b: number, c: number) => number;
@@ -33,10 +45,16 @@ export interface InitOutput {
     readonly wasmvoxletengine_getFrameRgba: (a: number, b: number) => [number, number];
     readonly wasmvoxletengine_getInspectionMetaJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getPlaybackTelemetryJson: (a: number) => [number, number];
+    readonly wasmvoxletengine_getSpeechBubblesJson: (a: number) => [number, number];
     readonly wasmvoxletengine_loadVxc: (a: number, b: number, c: number) => [number, number];
+    readonly wasmvoxletengine_morphToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly wasmvoxletengine_pickActorAt: (a: number, b: number, c: number, d: number) => [number, number];
     readonly wasmvoxletengine_resize: (a: number, b: number, c: number) => void;
     readonly wasmvoxletengine_sendPacket: (a: number, b: number, c: number) => [number, number];
+    readonly wasmvoxletengine_setInspectActor: (a: number, b: number, c: number) => void;
+    readonly wasmvoxletengine_setPixelUpscale: (a: number, b: number) => void;
     readonly wasmvoxletengine_stepAndRender: (a: number, b: number) => [number, number, number, number];
+    readonly wasmvoxletengine_stepDeterministic: (a: number, b: number) => [number, number, number, number];
     readonly wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___wasm_bindgen_ebeed6771fa8826e___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_ebeed6771fa8826e___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

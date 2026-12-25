@@ -2,6 +2,8 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_wasmvoxletengine_free: (a: number, b: number) => void;
+export const convertImageToVxc: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const convertMeshToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const voxlet_runtime_create: (a: number, b: number) => number;
 export const voxlet_runtime_destroy: (a: number) => void;
 export const voxlet_runtime_load_vxc: (a: number, b: number, c: number) => number;
@@ -14,10 +16,16 @@ export const wasmvoxletengine_getFrameParticlesJson: (a: number, b: number) => [
 export const wasmvoxletengine_getFrameRgba: (a: number, b: number) => [number, number];
 export const wasmvoxletengine_getInspectionMetaJson: (a: number) => [number, number];
 export const wasmvoxletengine_getPlaybackTelemetryJson: (a: number) => [number, number];
+export const wasmvoxletengine_getSpeechBubblesJson: (a: number) => [number, number];
 export const wasmvoxletengine_loadVxc: (a: number, b: number, c: number) => [number, number];
+export const wasmvoxletengine_morphToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+export const wasmvoxletengine_pickActorAt: (a: number, b: number, c: number, d: number) => [number, number];
 export const wasmvoxletengine_resize: (a: number, b: number, c: number) => void;
 export const wasmvoxletengine_sendPacket: (a: number, b: number, c: number) => [number, number];
+export const wasmvoxletengine_setInspectActor: (a: number, b: number, c: number) => void;
+export const wasmvoxletengine_setPixelUpscale: (a: number, b: number) => void;
 export const wasmvoxletengine_stepAndRender: (a: number, b: number) => [number, number, number, number];
+export const wasmvoxletengine_stepDeterministic: (a: number, b: number) => [number, number, number, number];
 export const wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
 export const wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___wasm_bindgen_ebeed6771fa8826e___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_ebeed6771fa8826e___JsError___true_: (a: number, b: number, c: any) => [number, number];
 export const __wbindgen_malloc: (a: number, b: number) => number;
