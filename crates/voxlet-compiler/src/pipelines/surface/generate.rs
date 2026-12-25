@@ -1,4 +1,4 @@
-use super::{finite, positive, unit, Address, Effect, Material, Node, Patch, Shape};
+use super::{finite, positive, unit, Address, Material, Node, Patch, Shape};
 use crate::media::storage::check_id;
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
@@ -56,20 +56,11 @@ impl Node {
                            pos: Vec3,
                            normal: Vec3,
                            radius: f32,
-                           mut m: Material,
+                           m: Material,
                            point: Option<&str>,
                            rank: u8| {
-                let mut visible = true;
-                for (i, stroke) in patch.strokes.iter().enumerate() {
-                    if stroke.region.contains(section as u32, uv, point) {
-                        affected[i] = true;
-                        match stroke.effect {
-                            Effect::Paint { material } => m = material,
-                            Effect::Erase => visible = false,
-                            Effect::Restore => visible = true,
-                        }
-                    }
-                }
+                let (visible, m) =
+                    patch.appearance(section as u32, uv, point, m, |i| affected[i] = true);
                 if !visible {
                     return;
                 }

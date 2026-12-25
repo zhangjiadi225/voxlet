@@ -27,6 +27,8 @@ pub struct Target {
 pub struct Hit {
     pub part: String,
     pub patch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point_id: Option<String>,
     pub section: u32,
     pub uv: [f32; 2],
     pub distance: f32,
@@ -152,6 +154,7 @@ impl Product {
                 closest = Some(Hit {
                     part: view.part.into(),
                     patch: view.map.patches[a.patch as usize].clone(),
+                    point_id: view.map.point_id(a).map(str::to_owned),
                     section: a.section,
                     uv: a.uv,
                     distance: t,

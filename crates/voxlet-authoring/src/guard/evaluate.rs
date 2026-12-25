@@ -1,4 +1,4 @@
-use super::{Check, Evaluator, Finding, Policy, Report, Rule, Status};
+use super::{Check, Evaluator, Finding, Policy, RayExpectation, Report, Rule, Status};
 use crate::playback::{locate, Replay};
 use glam::{Affine2, Vec3};
 use serde_json::{json, Value};
@@ -218,6 +218,39 @@ impl Rule {
                     result.code = "blocked_bore".into();
                 }
                 Ok(result)
+            }
+            Check::Ray {
+                origin,
+                direction,
+                detail,
+                expect,
+            } => {
+                let hit = product.pick(*origin, *direction, *detail)?;
+                let (subject, pass) = match expect {
+                    RayExpectation::Clear => (actor.as_str(), hit.is_none()),
+                    RayExpectation::Hit {
+                        target,
+                        point_id,
+                        rgb,
+                    } => {
+                        let matches = hit.as_ref().is_some_and(|h| {
+                            h.part == target.part
+                                && h.patch == target.patch
+                                && point_id
+                                    .as_ref()
+                                    .is_none_or(|id| Some(id) == h.point_id.as_ref())
+                                && rgb.is_none_or(|color| color == h.rgb)
+                        });
+                        (target.part.as_str(), matches)
+                    }
+                };
+                test(
+                    "sampled_ray",
+                    subject,
+                    if pass { 0. } else { 1. },
+                    json!({"space":"model_rest","origin":origin,"direction":direction,"detail":detail,"expect":expect,"hit":hit}),
+                    vec![],
+                )
             }
             Check::Coverage {
                 target,

@@ -1,5 +1,5 @@
 //! Source-domain strokes. A UV range can cross the angular seam, never a section boundary.
-use super::{Material, Patch, Shape};
+use super::{Material, OrientedPoint, Patch, Shape};
 use crate::media::storage::check_id;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -23,6 +23,9 @@ pub enum Region {
     Point {
         id: String,
     },
+    Points {
+        ids: BTreeSet<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -34,6 +37,45 @@ pub enum Effect {
 }
 
 impl Patch {
+    /// Resolve paint/erase in the same order for editing and rendering.
+    pub(super) fn appearance(
+        &self,
+        section: u32,
+        uv: [f32; 2],
+        point: Option<&str>,
+        mut material: Material,
+        mut touched: impl FnMut(usize),
+    ) -> (bool, Material) {
+        let mut visible = true;
+        for (i, stroke) in self.strokes.iter().enumerate() {
+            if stroke.region.contains(section, uv, point) {
+                touched(i);
+                match stroke.effect {
+                    Effect::Paint { material: paint } => material = paint,
+                    Effect::Erase => visible = false,
+                    Effect::Restore => visible = true,
+                }
+            }
+        }
+        (visible, material)
+    }
+
+    pub fn point(&self, id: &str) -> Result<(&OrientedPoint, bool, Material), String> {
+        let Shape::Points { points } = &self.shape else {
+            return Err("requires an explicit point patch".into());
+        };
+        let point = points.get(id).ok_or("unknown source point")?;
+        // Named point strokes never use a numeric section.
+        let (visible, material) = self.appearance(
+            0,
+            [0.; 2],
+            Some(id),
+            point.material.unwrap_or(self.material),
+            |_| {},
+        );
+        Ok((point, visible, material))
+    }
+
     pub(super) fn validate_strokes(&self) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for s in &self.strokes {
@@ -48,6 +90,13 @@ impl Patch {
                 Region::Point { id } => {
                     if !matches!(&self.shape, Shape::Points {points} if points.contains_key(id)) {
                         return Err(format!("unresolved source point {id}"));
+                    }
+                }
+                Region::Points { ids } => {
+                    if ids.is_empty()
+                        || !matches!(&self.shape, Shape::Points {points} if ids.iter().all(|id| points.contains_key(id)))
+                    {
+                        return Err("empty or unresolved point selection".into());
                     }
                 }
                 Region::Band { section, u, v } => {
@@ -78,6 +127,7 @@ impl Region {
     pub(super) fn contains(&self, section: u32, uv: [f32; 2], point: Option<&str>) -> bool {
         match self {
             Self::Point { id } => point == Some(id.as_str()),
+            Self::Points { ids } => point.is_some_and(|id| ids.contains(id)),
             Self::Band {
                 section: target,
                 u: [left, right],

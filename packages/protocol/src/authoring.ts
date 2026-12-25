@@ -90,7 +90,7 @@ export interface VoxletAuthorPolicy {
 }
 
 type EntityQuery = Fields & {
-  op: 'describe' | 'checks' | 'action' | 'pixel' | 'pick' | 'section' | 'coverage' | 'fit' | 'motion' | 'trace';
+  op: 'describe' | 'source' | 'neighborhood' | 'checks' | 'action' | 'pixel' | 'pick' | 'section' | 'coverage' | 'fit' | 'motion' | 'trace';
 };
 type Mutation = { rep: string; ops: Array<Fields & { part: string; op: string }> };
 type Guarded = { source: VoxletEntitySource; policy: VoxletAuthorPolicy };

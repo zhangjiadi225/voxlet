@@ -3,8 +3,12 @@
 mod brush;
 pub use brush::{Effect, Region, Stroke};
 mod generate;
-mod rig;
+mod neighborhood;
+pub use neighborhood::Neighbor;
+mod sculpt;
+pub use sculpt::Tool;
 pub mod probes;
+mod rig;
 
 use crate::media::storage::check_id;
 use glam::{EulerRot, Quat, Vec3};
@@ -49,7 +53,7 @@ pub struct Patch {
     pub spacing: Option<f32>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
     pub rgb: [u8; 3],
@@ -123,8 +127,22 @@ pub struct PartMap {
     pub surfel_id: Option<String>,
     pub patches: Vec<String>,
     pub points: Vec<Address>,
+    /// Raw point names in source section order, including erased points.
+    /// Generated patches are addressed by section/UV and need no extra table.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub point_ids: BTreeMap<String, Vec<String>>,
     pub anchors: BTreeMap<String, [f32; 3]>,
     pub rest_origin: [f32; 3],
+}
+
+impl PartMap {
+    pub fn point_id(&self, address: &Address) -> Option<&str> {
+        let patch = self.patches.get(address.patch as usize)?;
+        self.point_ids
+            .get(patch)?
+            .get(address.section as usize)
+            .map(String::as_str)
+    }
 }
 
 impl Patch {
