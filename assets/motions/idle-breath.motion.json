@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "kind": "voxlet-motion",
+  "meta": {
+    "id": "idle-breath",
+    "name": "待机呼吸 · Idle",
+    "version": "1.0.0",
+    "author": "Voxlet Studio",
+    "license": "MIT",
+    "tags": [
+      "idle",
+      "breathing",
+      "reusable"
+    ]
+  },
+  "clip": {
+    "id": "idle-breath",
+    "name": "待机呼吸 · Idle",
+    "mode": "loop",
+    "durationMs": 2600,
+    "blendInMs": 160,
+    "blendOutMs": 160,
+    "keyframes": [
+      {
+        "t": 0,
+        "dx": 0,
+        "dy": 0,
+        "tilt": 0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "stretchZ": 1.0,
+        "yaw": 0.18,
+        "ease": "easeInOutSine"
+      },
+      {
+        "t": 0.25,
+        "dx": 0,
+        "dy": 0,
+        "tilt": 0.008,
+        "scaleX": 0.996,
+        "scaleY": 1.006,
+        "stretchZ": 1.008,
+        "yaw": 0.21,
+        "ease": "easeInOutSine"
+      },
+      {
+        "t": 0.5,
+        "dx": 0,
+        "dy": 0,
+        "tilt": 0,
+        "scaleX": 0.992,
+        "scaleY": 1.012,
+        "stretchZ": 1.016,
+        "yaw": 0.24,
+        "ease": "easeInOutSine"
+      },
+      {
+        "t": 0.75,
+        "dx": 0,
+        "dy": 0,
+        "tilt": -0.008,
+        "scaleX": 0.996,
+        "scaleY": 1.006,
+        "stretchZ": 1.008,
+        "yaw": 0.21,
+        "ease": "easeInOutSine"
+      },
+      {
+        "t": 1,
+        "dx": 0,
+        "dy": 0,
+        "tilt": 0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "stretchZ": 1.0,
+        "yaw": 0.18,
+        "ease": "easeInOutSine"
+      }
+    ],
+    "partTracks": {
+      "head": [
+        {
+          "t": 0,
+          "roll": -0.05,
+          "pitch": 0,
+          "frameId": "f0",
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.5,
+          "roll": 0.05,
+          "pitch": 0.035,
+          "frameId": "f0",
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.7,
+          "roll": 0.015,
+          "pitch": 0.023,
+          "frameId": "f0",
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.74,
+          "roll": 0.0,
+          "pitch": 0.018,
+          "frameId": "f1_blink",
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.81,
+          "roll": -0.02,
+          "pitch": 0.012,
+          "frameId": "f0",
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 1,
+          "roll": -0.05,
+          "pitch": 0,
+          "frameId": "f0",
+          "ease": "easeInOutSine"
+        }
+      ],
+      "hair_back": [
+        {
+          "t": 0,
+          "pitch": 0.02,
+          "roll": 0.025,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.5,
+          "pitch": -0.025,
+          "roll": -0.025,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 1,
+          "pitch": 0.02,
+          "roll": 0.025,
+          "ease": "easeInOutSine"
+        }
+      ],
+      "arm_l": [
+        {
+          "t": 0,
+          "roll": 0.05,
+          "pitch": -0.04,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.5,
+          "roll": 0.12,
+          "pitch": 0.04,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 1,
+          "roll": 0.05,
+          "pitch": -0.04,
+          "ease": "easeInOutSine"
+        }
+      ],
+      "arm_r": [
+        {
+          "t": 0,
+          "roll": -0.05,
+          "pitch": 0.04,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.5,
+          "roll": -0.12,
+          "pitch": -0.04,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 1,
+          "roll": -0.05,
+          "pitch": 0.04,
+          "ease": "easeInOutSine"
+        }
+      ],
+      "tail": [
+        {
+          "t": 0,
+          "yaw": -0.24,
+          "pitch": -0.05,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 0.5,
+          "yaw": 0.24,
+          "pitch": 0.05,
+          "ease": "easeInOutSine"
+        },
+        {
+          "t": 1,
+          "yaw": -0.24,
+          "pitch": -0.05,
+          "ease": "easeInOutSine"
+        }
+      ]
+    }
+  },
+  "expectedParts": [
+    "body",
+    "head",
+    "hair_back",
+    "tail",
+    "arm_l",
+    "arm_r"
+  ]
+}
