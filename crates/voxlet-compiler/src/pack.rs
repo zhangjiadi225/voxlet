@@ -138,6 +138,10 @@ pub struct CardManifestEntry {
     pub facing: CardFacing,
     #[serde(default)]
     pub true_color: bool,
+    /// Optional 256-color adaptive palette + XOR inter-frame delta compression override.
+    /// Defaults to `None` (auto-enabled for multi-frame true-color sprites with `>= 4` frames).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexed_delta: Option<bool>,
 }
 
 /// Source Asset Pack manifest (`pack.json`).
@@ -246,7 +250,7 @@ pub fn compile_asset_pack_from_dir(
                 raw_bufs.push(b);
             }
             let refs: Vec<&[u8]> = raw_bufs.iter().map(|b| b.as_slice()).collect();
-            let card = import_png_as_rgba_card(
+            let mut card = import_png_as_rgba_card(
                 &refs,
                 entry.id.clone(),
                 entry.pivot_uv,
@@ -256,6 +260,13 @@ pub fn compile_asset_pack_from_dir(
                 path: base_dir.join(&frame_paths[0]).display().to_string(),
                 source,
             })?;
+            let use_indexed_delta = match entry.indexed_delta {
+                Some(flag) => flag,
+                None => card.rgba_frames.len() >= 4,
+            };
+            if use_indexed_delta && !card.rgba_frames.is_empty() {
+                card.encode_indexed_delta(255);
+            }
             cards.push(card);
         } else {
             let png_path = base_dir.join(&entry.file);

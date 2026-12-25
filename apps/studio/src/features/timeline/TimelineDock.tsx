@@ -7,19 +7,30 @@ import type {
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
+import {
+  BORDER,
+  COLORS,
+  IconPause,
+  IconPlay,
+  IconSkipEnd,
+  IconSkipStart,
+  IconStepBack,
+  IconStepForward,
+  SANS,
+  SegmentedControl,
+  localizeAssetLabel,
+  useI18n,
+} from '../../shared';
 import { StoryboardEditor } from './StoryboardEditor';
-
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
-const BORDER = '1px solid #232d3f';
 
 export type DockMode = 'frames' | 'storyboard';
 type ParticleTab = 'summary' | 'grid';
 type ZoomKey = 'S' | 'M' | 'L';
 
 const ZOOM_WIDTH: Record<ZoomKey, number> = {
-  S: 38,
-  M: 50,
-  L: 66,
+  S: 34,
+  M: 44,
+  L: 58,
 };
 
 function formatTimecode(ms: number): string {
@@ -53,6 +64,8 @@ export interface TimelineDockProps {
   onResizeHeight: (nextHeight: number) => void;
   selectedAsset?: StudioAsset;
   meta: VoxletInspectionMeta | null;
+  cardCodec?: string;
+  cardPaletteColors?: number;
   activeClip: VoxletInspectionClip | null;
   telemetry: VoxletPlaybackTelemetry | null;
   frameParticles: VoxletFrameParticles | null;
@@ -88,6 +101,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onResizeHeight,
   selectedAsset,
   meta,
+  cardCodec,
+  cardPaletteColors,
   activeClip,
   telemetry,
   frameParticles,
@@ -117,6 +132,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onPlayStoryboard,
   onStopStoryboard,
 }) => {
+  const { lang, tr } = useI18n();
   const [particleTab, setParticleTab] = useState<ParticleTab>('summary');
   const [zoom, setZoom] = useState<ZoomKey>('M');
   const [thumbUrls, setThumbUrls] = useState<Record<number, string>>({});
@@ -128,7 +144,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const resizingRef = useRef<{ startY: number; startH: number } | null>(null);
 
   const cellW = ZOOM_WIDTH[zoom];
-  const cellGap = 2;
+  const cellGap = 3;
   const stepW = cellW + cellGap;
 
   const keyframeIndices = useMemo(
@@ -144,13 +160,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const progress = Math.max(0, Math.min(1, telemetry?.progress ?? 0));
   const currentMs = telemetry?.clipClockMs ?? progress * durationMs;
 
-  // Clear thumbnail cache when bundle reloads
   useEffect(() => {
     thumbCacheRef.current.clear();
     setThumbUrls({});
   }, [cacheEpoch]);
 
-  // Decode visible clip thumbnails once from real WASM RGBA8 buffers
   useEffect(() => {
     if (!meta || !activeClip || !meta.cardWidth || !meta.cardHeight) return;
     if (!scratchCanvasRef.current) {
@@ -185,7 +199,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta?.bundleId, activeClip?.id, cacheEpoch]);
 
-  // Auto-keep active playhead frame gently in view during playback
   useEffect(() => {
     const scroller = stripScrollRef.current;
     if (!scroller || scrubbingRef.current) return;
@@ -220,39 +233,30 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const particles = frameParticles ?? telemetry?.particles ?? null;
   const playheadX = Math.max(0, Math.min(totalTrackW, progress * totalTrackW));
   const is3dVoxel = selectedAsset?.category === '3d-voxel';
+  const resolvedCardCodec = cardCodec ?? meta?.cardCodec;
+  const resolvedPaletteColors = cardPaletteColors ?? meta?.cardPaletteColors;
 
-  const toolbarBtnStyle: React.CSSProperties = {
-    background: '#151c29',
-    color: '#cbd5e1',
-    border: BORDER,
-    borderRadius: 3,
-    height: 22,
-    minWidth: 24,
-    padding: '0 6px',
-    fontSize: 11,
-    fontFamily: MONO,
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  };
+  const normalizedSpeed =
+    Math.abs(timeScale - 0.5) < 0.05 ? 0.5 : Math.abs(timeScale - 2) < 0.05 ? 2 : 1;
 
   return (
     <footer
       style={{
         height,
-        background: '#10151f',
+        background: COLORS.bgPanel,
         borderTop: BORDER,
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
         position: 'relative',
         userSelect: 'none',
+        fontFamily: SANS,
       }}
     >
       {/* Top Vertical Resize Handle */}
       <div
-        title="Drag to resize timeline dock"
+        className="vx-resize-bar"
+        title={tr('Drag to resize timeline height', '拖动调整时间轴高度')}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           resizingRef.current = { startY: e.clientY, startH: height };
@@ -260,7 +264,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         onPointerMove={(e) => {
           if (!resizingRef.current) return;
           const delta = resizingRef.current.startY - e.clientY;
-          onResizeHeight(Math.max(176, Math.min(420, resizingRef.current.startH + delta)));
+          onResizeHeight(Math.max(152, Math.min(420, resizingRef.current.startH + delta)));
         }}
         onPointerUp={(e) => {
           if (resizingRef.current) {
@@ -268,129 +272,118 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             resizingRef.current = null;
           }
         }}
-        style={{
-          height: 5,
-          cursor: 'ns-resize',
-          background: 'transparent',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-        }}
       >
-        <div style={{ width: 40, height: 2, borderRadius: 2, background: '#2d3a52' }} />
+        <div className="vx-resize-bar-pill" />
       </div>
 
-      {/* Transport & Controls Toolbar */}
+      {/* Crisp 38px Transport & Mode Bar */}
       <div
         style={{
-          height: 34,
+          height: 38,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 10px',
+          padding: '0 12px',
           borderBottom: BORDER,
-          background: '#121824',
+          background: COLORS.bgPanel,
           gap: 10,
           flexShrink: 0,
-          fontFamily: MONO,
-          fontSize: 11,
         }}
       >
-        {/* Left: Transport */}
+        {/* Left: Transport Buttons + Timecode */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
-            title="First frame"
-            style={toolbarBtnStyle}
+            type="button"
+            className="vx-transport-btn"
+            title={tr('First Frame', '跳到首帧')}
             onClick={() => onSeekFrame(0, true)}
           >
-            |&lt;
+            <IconSkipStart size={13} />
           </button>
           <button
-            title="Previous frame (ArrowLeft)"
-            style={toolbarBtnStyle}
+            type="button"
+            className="vx-transport-btn"
+            title={tr('Previous Frame (←)', '上一帧 (←)')}
             onClick={() => onSeekFrame(Math.max(0, localFrameIdx - 1), true)}
           >
-            &lt;
+            <IconStepBack size={13} />
           </button>
           <button
-            title="Play / Pause (Space)"
+            type="button"
+            className="vx-btn vx-btn-primary"
+            title={tr('Play / Pause (Space)', '播放 / 暂停 (空格)')}
             onClick={onTogglePause}
             style={{
-              ...toolbarBtnStyle,
-              minWidth: 52,
-              background: paused ? '#2d2218' : '#16304c',
-              color: paused ? '#fbbf24' : '#7dd3fc',
-              borderColor: paused ? '#784f22' : '#2f5f8f',
-              fontWeight: 600,
+              width: 30,
+              height: 26,
+              padding: 0,
+              borderRadius: 7,
+              margin: '0 2px',
             }}
           >
-            {paused ? '▶ Play' : '❚❚'}
+            {paused ? <IconPlay size={13} /> : <IconPause size={13} />}
           </button>
           <button
-            title="Next frame (ArrowRight)"
-            style={toolbarBtnStyle}
+            type="button"
+            className="vx-transport-btn"
+            title={tr('Next Frame (→)', '下一帧 (→)')}
             onClick={() => onSeekFrame(Math.min(frameCount - 1, localFrameIdx + 1), true)}
           >
-            &gt;
+            <IconStepForward size={13} />
           </button>
           <button
-            title="Last frame"
-            style={toolbarBtnStyle}
+            type="button"
+            className="vx-transport-btn"
+            title={tr('Last Frame', '跳到末帧')}
             onClick={() => onSeekFrame(frameCount - 1, true)}
           >
-            &gt;|
+            <IconSkipEnd size={13} />
           </button>
 
-          <span style={{ width: 1, height: 16, background: '#232d3f', margin: '0 6px' }} />
+          <span
+            aria-hidden="true"
+            style={{ width: 1, height: 15, background: 'rgba(255,255,255,0.1)', margin: '0 7px' }}
+          />
 
-          <span style={{ color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' }}>
+          <span className="vx-num" style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
             {formatTimecode(currentMs)}
-            <span style={{ color: '#475569' }}> / {formatTimecode(durationMs)}</span>
+            <span style={{ color: COLORS.textTertiary }}> / {formatTimecode(durationMs)}</span>
           </span>
 
           <span
+            className="vx-num"
             style={{
               marginLeft: 6,
               padding: '2px 7px',
-              background: '#0b0f17',
+              background: COLORS.bgTrough,
               border: BORDER,
-              borderRadius: 3,
-              color: '#38bdf8',
+              borderRadius: 6,
+              color: COLORS.textSecondary,
               fontSize: 10.5,
-              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            F{String(localFrameIdx).padStart(2, '0')}/{frameCount} · #{String(globalFrameIdx).padStart(3, '0')}
+            F{String(localFrameIdx).padStart(2, '0')}/{frameCount}
+            <span style={{ color: COLORS.textTertiary }}> · #{String(globalFrameIdx).padStart(3, '0')}</span>
           </span>
 
           {meta?.actors && meta.actors.length > 1 && (
             <>
-              <span style={{ width: 1, height: 16, background: '#232d3f', margin: '0 4px' }} />
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  color: '#94a3b8',
-                  fontSize: 10,
-                }}
-              >
-                <span>ACTOR</span>
+              <span
+                aria-hidden="true"
+                style={{ width: 1, height: 15, background: 'rgba(255,255,255,0.1)', margin: '0 6px' }}
+              />
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: COLORS.textTertiary, fontSize: 11 }}>
+                <span>{tr('Actor', '角色')}</span>
                 <select
-                  aria-label="Inspect Actor"
+                  aria-label={tr('Inspect actor', '选择检视角色')}
+                  className="vx-input"
                   value={meta.actorId}
                   onChange={(e) => onSelectInspectActor?.(e.target.value)}
                   style={{
-                    background: '#0b0f17',
-                    color: '#7dd3fc',
-                    border: BORDER,
-                    borderRadius: 3,
-                    height: 22,
-                    padding: '0 6px',
-                    fontSize: 10.5,
-                    fontFamily: MONO,
-                    maxWidth: 185,
+                    height: 24,
+                    padding: '0 7px',
+                    fontSize: 11,
+                    maxWidth: 180,
                     cursor: 'pointer',
                   }}
                 >
@@ -405,102 +398,61 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           )}
         </div>
 
-        {/* Right: Speed, Zoom, Particle View Switch */}
+        {/* Right: Speed, View Switcher, Zoom & Particle Tab */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
-            {[0.5, 1, 2].map((s) => (
-              <button
-                key={s}
-                onClick={() => onSetTimeScale(s)}
-                style={{
-                  background: Math.abs(timeScale - s) < 0.05 ? '#1e3a5f' : '#111620',
-                  color: Math.abs(timeScale - s) < 0.05 ? '#e0f2fe' : '#64748b',
-                  border: 'none',
-                  padding: '2px 6px',
-                  fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                {s}x
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<number>
+            size="xs"
+            ariaLabel={tr('Playback speed', '播放倍速')}
+            value={normalizedSpeed}
+            onChange={onSetTimeScale}
+            options={[
+              { value: 0.5, label: '0.5×' },
+              { value: 1, label: '1×' },
+              { value: 2, label: '2×' },
+            ]}
+          />
 
-          <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
-            {(['S', 'M', 'L'] as ZoomKey[]).map((z) => (
-              <button
-                key={z}
-                title={`Thumbnail size ${z}`}
-                onClick={() => setZoom(z)}
-                style={{
-                  background: zoom === z ? '#1e3a5f' : '#111620',
-                  color: zoom === z ? '#e0f2fe' : '#64748b',
-                  border: 'none',
-                  padding: '2px 6px',
-                  fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                {z}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<DockMode>
+            size="xs"
+            ariaLabel={tr('Timeline view mode', '时间轴视图')}
+            value={dockMode}
+            onChange={onChangeDockMode}
+            options={[
+              { value: 'frames', label: tr('Frames', '逐帧') },
+              { value: 'storyboard', label: tr('Storyboard', '分镜') },
+            ]}
+          />
 
-          <span style={{ width: 1, height: 16, background: '#232d3f' }} />
+          {dockMode === 'frames' && !is3dVoxel && (
+            <>
+              <SegmentedControl<ZoomKey>
+                size="xs"
+                ariaLabel={tr('Thumbnail zoom', '缩略图缩放')}
+                value={zoom}
+                onChange={setZoom}
+                options={[
+                  { value: 'S', label: 'S' },
+                  { value: 'M', label: 'M' },
+                  { value: 'L', label: 'L' },
+                ]}
+              />
 
-          <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
-            {([
-              ['frames', 'Frames · 帧轨'],
-              ['storyboard', 'Storyboard · 导演分镜'],
-            ] as const).map(([mode, label]) => (
-              <button
-                key={mode}
-                onClick={() => onChangeDockMode(mode)}
-                style={{
-                  background: dockMode === mode ? '#1e3a5f' : '#111620',
-                  color: dockMode === mode ? '#e0f2fe' : '#64748b',
-                  border: 'none',
-                  padding: '2px 8px',
-                  fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <span style={{ width: 1, height: 16, background: '#232d3f' }} />
-
-          <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
-            {([
-              ['summary', '粒子摘要'],
-              ['grid', '粒子明细'],
-            ] as const).map(([tab, label]) => (
-              <button
-                key={tab}
-                onClick={() => setParticleTab(tab)}
-                style={{
-                  background: particleTab === tab ? '#1e3a5f' : '#111620',
-                  color: particleTab === tab ? '#e0f2fe' : '#64748b',
-                  border: 'none',
-                  padding: '2px 8px',
-                  fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+              <SegmentedControl<ParticleTab>
+                size="xs"
+                ariaLabel={tr('Frame particles panel mode', '粒子数据模式')}
+                value={particleTab}
+                onChange={setParticleTab}
+                options={[
+                  { value: 'summary', label: tr('Summary', '概览') },
+                  { value: 'grid', label: tr('Detail', '明细') },
+                ]}
+              />
+            </>
+          )}
         </div>
       </div>
 
-      {/* Main Dock Split: Storyboard Editor OR 3D Sparse Volume Telemetry OR 2D NLE Filmstrip + Particle Data */}
+      {/* Main Dock Area */}
       {dockMode === 'storyboard' ? (
         <StoryboardEditor
           sequence={storyboard}
@@ -520,47 +472,63 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             flex: 1,
             minHeight: 0,
             display: 'grid',
-            gridTemplateColumns: '1fr 330px',
+            gridTemplateColumns: '1fr 316px',
             overflow: 'hidden',
-            fontFamily: MONO,
           }}
         >
           <div
             style={{
-              padding: '14px 18px',
-              background: '#0c1018',
+              padding: '10px 16px',
+              background: COLORS.bgApp,
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
-              gap: 10,
+              gap: 8,
+              minWidth: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
               <span
                 style={{
                   fontSize: 10,
+                  fontWeight: 600,
                   padding: '2px 7px',
-                  borderRadius: 3,
-                  background: '#16304c',
-                  border: '1px solid #2f5f8f',
-                  color: '#7dd3fc',
+                  borderRadius: 5,
+                  background: COLORS.accentSoft,
+                  border: `1px solid ${COLORS.accentBorder}`,
+                  color: '#82c4ff',
+                  flexShrink: 0,
                 }}
               >
-                {selectedAsset?.isMacroScene ? '3D LIVING WORLD' : '3D SHOWROOM STAGE'}
+                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Voxel Stage', '3D 体素舞台')}
               </span>
-              <span style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 600 }}>
-                {selectedAsset?.label}
+              <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
               </span>
-              <span style={{ fontSize: 10.5, color: '#64748b' }}>
+              <span
+                style={{
+                  fontSize: 11,
+                  color: COLORS.textTertiary,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
                 {selectedAsset?.isMacroScene
-                  ? `32³ greedy chunks · ${meta?.sceneStats?.actors ?? 0} articulated actors · water reflection · choreography`
+                  ? tr(
+                      `32³ greedy-meshed chunks · ${meta?.sceneStats?.actors ?? 0} rigged actors · water reflection`,
+                      `32³ 贪心网格区块 · ${meta?.sceneStats?.actors ?? 0} 个骨骼角色 · 水面反射`
+                    )
                   : meta?.sceneStats
-                    ? `${meta.sceneStats.actors} actors · ${meta.sceneStats.bricks} bricks · ${meta.sceneStats.chunks} chunks · 3D PBR & skeletal`
-                    : '2-level 8×8×8 sparse shell · 4 studio lights · 3D skeletal animations'}
+                    ? tr(
+                        `${meta.sceneStats.actors} actors · ${meta.sceneStats.bricks} bricks · ${meta.sceneStats.chunks} chunks`,
+                        `${meta.sceneStats.actors} 角色 · ${meta.sceneStats.bricks} 体素砖 · ${meta.sceneStats.chunks} 区块`
+                      )
+                    : tr('8×8×8 sparse surface voxels · studio PBR lighting', '8×8×8 稀疏表层微体素 · 影棚 PBR 光照')}
               </span>
             </div>
 
-            {/* Interactive 3D Animation Progress Scrubber */}
+            {/* Interactive 3D Progress Scrubber */}
             <div
               onPointerDown={(e) => {
                 scrubbingRef.current = true;
@@ -582,15 +550,15 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               style={{
                 position: 'relative',
                 height: 30,
-                borderRadius: 3,
-                background: 'linear-gradient(90deg, #16263d 0%, #1c314e 50%, #16263d 100%)',
-                border: '1px solid #284266',
+                borderRadius: 8,
+                background: COLORS.bgCard,
+                border: BORDER,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: '0 12px',
-                fontSize: 10.5,
-                color: '#93c5fd',
+                fontSize: 11,
+                color: COLORS.textSecondary,
                 cursor: 'ew-resize',
                 overflow: 'hidden',
               }}
@@ -602,486 +570,470 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   top: 0,
                   bottom: 0,
                   width: `${Math.round(progress * 100)}%`,
-                  background: 'rgba(56, 189, 248, 0.16)',
-                  borderRight: '2px solid #38bdf8',
+                  background: COLORS.accentSoft,
+                  borderRight: `2px solid ${COLORS.accent}`,
                   pointerEvents: 'none',
                 }}
               />
-              <span style={{ position: 'relative', zIndex: 1 }}>
+              <span style={{ position: 'relative', zIndex: 1, color: COLORS.textPrimary }}>
                 {selectedAsset?.isMacroScene
-                  ? 'WORLD TIMELINE · Drag to scrub · Clip / Choreography Active'
-                  : `ANIM TRACK · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s Loop`}
+                  ? tr('Scene Timeline · Scrub to preview choreography', '场景时间轴 · 拖动预览编排')
+                  : tr(
+                      `Action Track · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s loop`,
+                      `动作轨道 · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s 循环`
+                    )}
               </span>
-              <span style={{ position: 'relative', zIndex: 1, color: '#38bdf8' }}>
-                LMB Orbit · RMB Pan · WASD/QE Fly · R Reset
+              <span className="vx-num" style={{ position: 'relative', zIndex: 1, fontSize: 10.5, color: COLORS.textTertiary }}>
+                {tr('Drag to orbit · Right-drag to pan · R reset', '左键旋转 · 右键平移 · R 重置视角')}
               </span>
-            </div>
-
-            <div style={{ fontSize: 10, color: '#64748b' }}>
-              {selectedAsset?.notice}
             </div>
           </div>
 
           <div
             style={{
               borderLeft: BORDER,
-              background: '#111620',
-              padding: '10px 12px',
+              background: COLORS.bgPanel,
+              padding: '8px 12px',
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
+              gap: 6,
               minHeight: 0,
               overflowY: 'auto',
             }}
           >
-            <div style={{ fontSize: 10, color: '#94a3b8', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
-              {selectedAsset?.isMacroScene ? '3D World Telemetry' : 'Live 3D Scene Telemetry'}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textSecondary }}>
+                {tr('3D Telemetry', '3D 实时遥测')}
+              </span>
+              {selectedAsset?.benchFps ? (
+                <span className="vx-num" style={{ fontSize: 10, color: COLORS.green }}>
+                  M4 Metal {selectedAsset.benchFps.toFixed(0)} FPS
+                </span>
+              ) : null}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-              {selectedAsset?.isMacroScene ? (
-                <>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>WORLD CHUNKS</div>
-                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'}
-                    </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+              {[
+                [tr('Actors', '角色'), meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'],
+                [tr('Bricks', '体素砖'), meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'],
+                [tr('Chunks', '区块'), meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'],
+                [
+                  selectedAsset?.voxels ? tr('Voxels', '体素数') : tr('Clips', '动作'),
+                  selectedAsset?.voxels
+                    ? selectedAsset.voxels.toLocaleString()
+                    : meta
+                      ? `${meta.clips.length} · ${meta.totalFrames}f`
+                      : '—',
+                ],
+                [
+                  typeof selectedAsset?.occupancyPct === 'number'
+                    ? tr('Occupancy', '体素占比')
+                    : tr('Cards', '精灵卡'),
+                  typeof selectedAsset?.occupancyPct === 'number'
+                    ? `${selectedAsset.occupancyPct.toFixed(1)}%`
+                    : meta?.sceneStats
+                      ? meta.sceneStats.cards.toLocaleString()
+                      : '—',
+                ],
+                [
+                  tr('Bundle', '包体积'),
+                  meta?.sceneStats && meta.sceneStats.bundleBytes > 0
+                    ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
+                    : selectedAsset?.vxcKb
+                      ? `${selectedAsset.vxcKb.toFixed(1)} KB`
+                      : '—',
+                ],
+              ].map(([label, val]) => (
+                <div
+                  key={label}
+                  style={{
+                    background: COLORS.bgCard,
+                    border: BORDER,
+                    borderRadius: 7,
+                    padding: '4px 7px',
+                  }}
+                >
+                  <div style={{ fontSize: 9, color: COLORS.textTertiary }}>{label}</div>
+                  <div className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary, fontWeight: 600, marginTop: 1 }}>
+                    {val}
                   </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>RIGGED ACTORS</div>
-                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>DYNAMIC BRICKS</div>
-                    <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
-                    <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
-                      {meta?.sceneStats && meta.sceneStats.bundleBytes > 0
-                        ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
-                        : selectedAsset?.vxcKb
-                          ? `${selectedAsset.vxcKb.toFixed(1)} KB`
-                          : '—'}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>ACTORS</div>
-                    <div style={{ fontSize: 12.5, color: '#34d399', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BRICKS</div>
-                    <div style={{ fontSize: 12.5, color: '#38bdf8', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>CHUNKS</div>
-                    <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 600 }}>
-                      {meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>
-                      {selectedAsset?.voxels ? 'VOXELS / RES' : 'CLIPS / RES'}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 600 }}>
-                      {selectedAsset?.voxels
-                        ? `${selectedAsset.voxels.toLocaleString()}${selectedAsset.resolution ? ` · ${selectedAsset.resolution}` : ''}`
-                        : selectedAsset?.resolution
-                          ? selectedAsset.resolution
-                          : meta
-                            ? `${meta.clips.length} clips · ${meta.totalFrames}f`
-                            : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>
-                      {typeof selectedAsset?.occupancyPct === 'number' ? 'OCCUPANCY' : 'CARDS'}
-                    </div>
-                    <div style={{ fontSize: 12, color: '#a78bfa', fontWeight: 600 }}>
-                      {typeof selectedAsset?.occupancyPct === 'number'
-                        ? `${selectedAsset.occupancyPct.toFixed(1)}%`
-                        : meta?.sceneStats
-                          ? meta.sceneStats.cards.toLocaleString()
-                          : '—'}
-                    </div>
-                  </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
-                    <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
-                      {meta?.sceneStats && meta.sceneStats.bundleBytes > 0
-                        ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
-                        : selectedAsset?.vxcKb
-                          ? `${selectedAsset.vxcKb.toFixed(1)} KB`
-                          : '—'}
-                    </div>
-                  </div>
-                </>
-              )}
+                </div>
+              ))}
             </div>
-            {selectedAsset?.benchFps ? (
-              <div style={{ fontSize: 10, color: '#64748b' }}>
-                Apple M4 Metal Bench: <span style={{ color: '#22c55e' }}>{selectedAsset.benchFps.toFixed(0)} FPS</span> (1280×720)
-              </div>
-            ) : null}
           </div>
         </div>
       ) : (
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: '1fr 330px',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Left: Scrubber Ruler + Real Frame Filmstrip + Clip Bar */}
         <div
-          ref={stripScrollRef}
           style={{
-            overflowX: 'auto',
-            overflowY: 'hidden',
-            padding: '6px 12px 8px',
-            minWidth: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            background: '#0c1018',
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: '1fr 316px',
+            overflow: 'hidden',
           }}
         >
+          {/* Left: Ruler + Filmstrip + Clip Bar */}
           <div
-            ref={trackInnerRef}
+            ref={stripScrollRef}
             style={{
-              position: 'relative',
-              width: Math.max(totalTrackW, 320),
+              overflowX: 'auto',
+              overflowY: 'hidden',
+              padding: '6px 12px 6px',
+              minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
-              gap: 5,
-              flexShrink: 0,
+              gap: 4,
+              background: COLORS.bgApp,
             }}
           >
-            {/* Interactive Ruler / Scrubber Track */}
             <div
-              onPointerDown={(e) => {
-                scrubbingRef.current = true;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                scrubFromClientX(e.clientX);
-              }}
-              onPointerMove={(e) => {
-                if (!scrubbingRef.current) return;
-                scrubFromClientX(e.clientX);
-              }}
-              onPointerUp={(e) => {
-                if (scrubbingRef.current) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                  scrubbingRef.current = false;
-                }
-              }}
+              ref={trackInnerRef}
               style={{
-                height: 20,
                 position: 'relative',
-                background: '#131924',
-                border: BORDER,
-                borderRadius: 3,
-                cursor: 'ew-resize',
-              }}
-            >
-              {keyframeIndices.map((_, i) => {
-                const x = i * stepW + cellW * 0.5;
-                const major = i % 4 === 0 || i === frameCount - 1;
-                return (
-                  <div
-                    key={`tick-${i}`}
-                    style={{
-                      position: 'absolute',
-                      left: x,
-                      bottom: 0,
-                      width: 1,
-                      height: major ? 18 : 6,
-                      background: major ? '#475569' : '#253044',
-                      pointerEvents: 'none',
-                    }}
-                  >
-                    {major && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: 1,
-                          left: 3,
-                          fontSize: 8.5,
-                          fontFamily: MONO,
-                          color: '#64748b',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {i}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Real Per-Frame RGBA8 Thumbnail Filmstrip */}
-            <div
-              style={{
+                width: Math.max(totalTrackW, 420),
+                minWidth: '100%',
                 display: 'flex',
-                gap: cellGap,
-                alignItems: 'stretch',
-                position: 'relative',
+                flexDirection: 'column',
+                gap: 4,
+                flexShrink: 0,
               }}
             >
-              {keyframeIndices.map((gIdx, i) => {
-                const isActive = i === localFrameIdx;
-                const url = thumbUrls[gIdx];
-                const delta = meta?.frameDeltas[gIdx] ?? 0;
-                const barRatio = Math.max(0.06, Math.min(1, delta / maxDeltaInClip));
-                return (
-                  <button
-                    key={`${activeClip?.id ?? 'clip'}-${i}-${gIdx}`}
-                    onClick={() => onSeekFrame(i, true)}
-                    title={`Frame ${i} (global #${gIdx}) · Δ${delta} px`}
-                    style={{
-                      width: cellW,
-                      flexShrink: 0,
-                      padding: 2,
-                      background: isActive ? '#172d47' : '#141b28',
-                      border: `1px solid ${isActive ? '#38bdf8' : '#222c3e'}`,
-                      borderRadius: 3,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 2,
-                      position: 'relative',
-                    }}
-                  >
+              {/* Ruler Track */}
+              <div
+                onPointerDown={(e) => {
+                  scrubbingRef.current = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  scrubFromClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (!scrubbingRef.current) return;
+                  scrubFromClientX(e.clientX);
+                }}
+                onPointerUp={(e) => {
+                  if (scrubbingRef.current) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                    scrubbingRef.current = false;
+                  }
+                }}
+                style={{
+                  height: 18,
+                  position: 'relative',
+                  background: COLORS.bgPanel,
+                  border: BORDER,
+                  borderRadius: 5,
+                  cursor: 'ew-resize',
+                }}
+              >
+                {keyframeIndices.map((_, i) => {
+                  const x = i * stepW + cellW * 0.5;
+                  const major = i % 4 === 0 || i === frameCount - 1;
+                  return (
                     <div
+                      key={`tick-${i}`}
                       style={{
-                        width: cellW - 6,
-                        height: Math.round((cellW - 6) * 1.14),
-                        background:
-                          'repeating-conic-gradient(#1a2232 0% 25%, #121824 0% 50%) 50% / 8px 8px',
-                        borderRadius: 2,
-                        overflow: 'hidden',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        position: 'absolute',
+                        left: x,
+                        bottom: 0,
+                        width: 1,
+                        height: major ? 15 : 5,
+                        background: major ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)',
+                        pointerEvents: 'none',
                       }}
                     >
-                      {url ? (
-                        <img
-                          src={url}
-                          alt={`F${i}`}
-                          draggable={false}
+                      {major && (
+                        <span
+                          className="vx-num"
                           style={{
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'contain',
-                            imageRendering: 'pixelated',
+                            position: 'absolute',
+                            top: 1,
+                            left: 3,
+                            fontSize: 8.5,
+                            color: COLORS.textTertiary,
+                            whiteSpace: 'nowrap',
                           }}
-                        />
-                      ) : (
-                        <span style={{ fontSize: 8.5, fontFamily: MONO, color: '#475569' }}>
+                        >
                           {i}
                         </span>
                       )}
                     </div>
-                    <div
+                  );
+                })}
+              </div>
+
+              {/* Per-Frame Thumbnail Filmstrip */}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: cellGap,
+                  alignItems: 'stretch',
+                  position: 'relative',
+                }}
+              >
+                {keyframeIndices.map((gIdx, i) => {
+                  const isActive = i === localFrameIdx;
+                  const url = thumbUrls[gIdx];
+                  const delta = meta?.frameDeltas[gIdx] ?? 0;
+                  const barRatio = Math.max(0.08, Math.min(1, delta / maxDeltaInClip));
+                  const thumbH = Math.max(24, Math.round((cellW - 6) * 0.86));
+                  return (
+                    <button
+                      key={`${activeClip?.id ?? 'clip'}-${i}-${gIdx}`}
+                      type="button"
+                      onClick={() => onSeekFrame(i, true)}
+                      title={`Frame ${i} (Global #${gIdx}) · Delta ${delta} px`}
                       style={{
-                        width: '100%',
+                        width: cellW,
+                        flexShrink: 0,
+                        padding: 2,
+                        background: isActive ? '#1e2736' : COLORS.bgCard,
+                        border: `1px solid ${isActive ? COLORS.accent : 'rgba(255,255,255,0.07)'}`,
+                        borderRadius: 6,
+                        cursor: 'pointer',
                         display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontFamily: MONO,
-                        fontSize: 8.5,
-                        color: isActive ? '#7dd3fc' : '#64748b',
-                        padding: '0 1px',
-                      }}
-                    >
-                      <span>{String(i).padStart(2, '0')}</span>
-                      <span style={{ color: '#475569' }}>#{gIdx}</span>
-                    </div>
-                    {/* Motion Delta Sparkbar */}
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 3,
-                        background: '#0f141e',
-                        borderRadius: 1,
-                        overflow: 'hidden',
+                        gap: 2,
                       }}
                     >
                       <div
                         style={{
-                          width: `${Math.round(barRatio * 100)}%`,
-                          height: '100%',
-                          background: isActive ? '#38bdf8' : '#3b5b8c',
+                          width: cellW - 6,
+                          height: thumbH,
+                          background: '#111216',
+                          borderRadius: 4,
+                          overflow: 'hidden',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
                         }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      >
+                        {url ? (
+                          <img
+                            src={url}
+                            alt={`F${i}`}
+                            draggable={false}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'contain',
+                              imageRendering: 'pixelated',
+                            }}
+                          />
+                        ) : (
+                          <span className="vx-num" style={{ fontSize: 8.5, color: COLORS.textTertiary }}>
+                            {i}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="vx-num"
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 8,
+                          color: isActive ? '#82c4ff' : COLORS.textTertiary,
+                          padding: '0 1px',
+                        }}
+                      >
+                        <span>{String(i).padStart(2, '0')}</span>
+                        <span style={{ opacity: 0.65 }}>#{gIdx}</span>
+                      </div>
+                      <div
+                        style={{
+                          width: '100%',
+                          height: 2,
+                          background: 'rgba(255,255,255,0.06)',
+                          borderRadius: 999,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.round(barRatio * 100)}%`,
+                            height: '100%',
+                            background: isActive ? COLORS.accent : 'rgba(255,255,255,0.28)',
+                          }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* Secondary Clip & FX Track Bar */}
-            <div
-              style={{
-                height: 22,
-                borderRadius: 3,
-                background: 'linear-gradient(90deg, #16263d 0%, #1a2d48 100%)',
-                border: '1px solid #284266',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0 8px',
-                fontFamily: MONO,
-                fontSize: 10,
-                color: '#93c5fd',
-              }}
-            >
-              <span>
-                TRACK 01 · {activeClip?.id ?? '—'} · {frameCount}f · {(durationMs / 1000).toFixed(1)}s
-              </span>
-              <span style={{ display: 'flex', gap: 6, fontSize: 9.5 }}>
-                {subframeSmooth && (
-                  <span style={{ color: '#38bdf8' }}>Sub-frame Flow</span>
-                )}
-                {clipMorph && (
-                  <span style={{ color: '#a5b4fc' }}>Morph</span>
-                )}
-                {deformAmount > 0.005 && (
-                  <span style={{ color: '#fdba74' }}>
-                    {effectMode === 'implode' ? 'Singularity' : 'Shatter'} {Math.round(deformAmount * 100)}%
+              {/* Clip Track Bar */}
+              <div
+                style={{
+                  height: 20,
+                  borderRadius: 6,
+                  background: COLORS.bgCard,
+                  border: BORDER,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '0 9px',
+                  fontSize: 10,
+                  color: COLORS.textSecondary,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <span className="vx-num" style={{ whiteSpace: 'nowrap' }}>
+                    {tr('Track 01', '轨道 01')} · {activeClip?.id ?? '—'} · {frameCount}f · {(durationMs / 1000).toFixed(1)}s
                   </span>
-                )}
-                {telemetry?.morphActive && (
-                  <span style={{ color: '#f59e0b' }}>
-                    MORPHING {(telemetry.frameBlend * 100).toFixed(0)}%
-                  </span>
-                )}
-              </span>
-            </div>
+                  {resolvedCardCodec === 'indexed-delta-256' && (
+                    <span
+                      className="vx-num"
+                      title={tr(
+                        `Indexed-Delta card codec (${resolvedPaletteColors ?? 256}-color palette)`,
+                        `索引色增量编码（${resolvedPaletteColors ?? 256} 色自适应调色板）`
+                      )}
+                      style={{
+                        fontSize: 9.5,
+                        color: COLORS.textTertiary,
+                        background: COLORS.bgTrough,
+                        border: BORDER,
+                        borderRadius: 4,
+                        padding: '0 5px',
+                        lineHeight: '14px',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {tr('Indexed-Delta', '索引增量')} · {resolvedPaletteColors ?? 256}c
+                    </span>
+                  )}
+                </span>
+                <span style={{ display: 'flex', gap: 8, fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {subframeSmooth && <span style={{ color: '#82c4ff' }}>{tr('Sub-frame Blend', '帧间微插值')}</span>}
+                  {clipMorph && <span style={{ color: COLORS.textSecondary }}>{tr('Cross-Clip Blend', '跨动作衔接')}</span>}
+                  {deformAmount > 0.005 && (
+                    <span className="vx-num" style={{ color: COLORS.amber }}>
+                      {effectMode === 'implode' ? tr('Singularity', '归于一点') : tr('Shatter', '炸开')}{' '}
+                      {Math.round(deformAmount * 100)}%
+                    </span>
+                  )}
+                  {telemetry?.morphActive && (
+                    <span className="vx-num" style={{ color: COLORS.accent }}>
+                      {tr('Blend', '融合')} {(telemetry.frameBlend * 100).toFixed(0)}%
+                    </span>
+                  )}
+                </span>
+              </div>
 
-            {/* Continuous Playhead Line */}
-            <div
-              style={{
-                position: 'absolute',
-                top: 0,
-                bottom: 0,
-                left: playheadX,
-                width: 1.5,
-                background: '#38bdf8',
-                pointerEvents: 'none',
-                boxShadow: '0 0 6px rgba(56, 189, 248, 0.7)',
-              }}
-            >
+              {/* Continuous Apple-Blue Playhead Line */}
               <div
                 style={{
                   position: 'absolute',
                   top: 0,
-                  left: -4,
-                  width: 9,
-                  height: 7,
-                  background: '#38bdf8',
-                  clipPath: 'polygon(0 0, 100% 0, 50% 100%)',
+                  bottom: 0,
+                  left: playheadX,
+                  width: 1.5,
+                  background: COLORS.accent,
+                  pointerEvents: 'none',
+                  boxShadow: '0 0 8px rgba(10, 132, 255, 0.65)',
                 }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Right Sidebar: Live Per-Frame Particle Data Inspector */}
-        <div
-          style={{
-            borderLeft: BORDER,
-            background: '#111620',
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            minHeight: 0,
-            overflow: 'hidden',
-            fontFamily: MONO,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 6,
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ fontSize: 10, color: '#94a3b8', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
-              Frame #{String(globalFrameIdx).padStart(3, '0')} 粒子数据
-            </span>
-            <span style={{ fontSize: 9.5, color: '#475569' }}>
-              {particles ? `${particles.width}×${particles.height}` : '—'}
-            </span>
-          </div>
-
-          {!particles ? (
-            <div style={{ fontSize: 10.5, color: '#64748b', paddingTop: 12 }}>
-              等待 WebGPU 引擎读取当前帧 RGBA8 粒子缓冲...
-            </div>
-          ) : particleTab === 'summary' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, minHeight: 0, overflowY: 'auto' }}>
-              {/* 4 KPI Tiles */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '3px 6px' }}>
-                  <div style={{ fontSize: 8.5, color: '#64748b' }}>ACTIVE PARTICLES</div>
-                  <div style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600 }}>
-                    {particles.activeCount.toLocaleString()}
-                  </div>
-                </div>
-                <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '3px 6px' }}>
-                  <div style={{ fontSize: 8.5, color: '#64748b' }}>COVERAGE</div>
-                  <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 600 }}>
-                    {particles.coveragePct.toFixed(1)}%
-                  </div>
-                </div>
-                <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '3px 6px' }}>
-                  <div style={{ fontSize: 8.5, color: '#64748b' }}>FRAME DELTA</div>
-                  <div style={{ fontSize: 11.5, color: '#fbbf24', fontWeight: 600 }}>
-                    {particles.deltaFromPrev.toLocaleString()} px
-                  </div>
-                </div>
-                <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '3px 6px' }}>
-                  <div style={{ fontSize: 8.5, color: '#64748b' }}>BBOX (W×H)</div>
-                  <div style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 600 }}>
-                    {particles.bbox[2] - particles.bbox[0] + 1}×{particles.bbox[3] - particles.bbox[1] + 1}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ fontSize: 9.5, color: '#64748b', display: 'flex', justifyContent: 'space-between' }}>
-                <span>质心 ({particles.centroid[0].toFixed(1)}, {particles.centroid[1].toFixed(1)})</span>
-                <span>Blend {(telemetry?.frameBlend ?? 0).toFixed(2)}</span>
-              </div>
-
-              {/* Dominant Color Stacked Distribution Bar */}
-              <div>
+              >
                 <div
                   style={{
-                    height: 7,
-                    borderRadius: 2,
+                    position: 'absolute',
+                    top: 0,
+                    left: -4,
+                    width: 9,
+                    height: 6,
+                    borderRadius: '2px 2px 4px 4px',
+                    background: COLORS.accent,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Right Sidebar: Live Per-Frame Particle Data */}
+          <div
+            style={{
+              borderLeft: BORDER,
+              background: COLORS.bgPanel,
+              padding: '7px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 5,
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textSecondary }}>
+                {lang === 'zh' ? (
+                  <>
+                    第 <span className="vx-num">#{String(globalFrameIdx).padStart(3, '0')}</span> 帧粒子
+                  </>
+                ) : (
+                  <>
+                    Frame <span className="vx-num">#{String(globalFrameIdx).padStart(3, '0')}</span> Particles
+                  </>
+                )}
+              </span>
+              <span className="vx-num" style={{ fontSize: 10, color: COLORS.textTertiary }}>
+                {particles ? `${particles.width}×${particles.height}` : '—'}
+              </span>
+            </div>
+
+            {!particles ? (
+              <div style={{ fontSize: 11, color: COLORS.textTertiary, paddingTop: 10 }}>
+                {tr(
+                  'Waiting for engine to read current frame RGBA8 particle buffer...',
+                  '正在等待引擎读取当前帧像素粒子缓冲...'
+                )}
+              </div>
+            ) : particleTab === 'summary' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, minHeight: 0, overflowY: 'auto' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                  {[
+                    [tr('Particles', '粒子数'), particles.activeCount.toLocaleString(), '#82c4ff'],
+                    [tr('Coverage', '覆盖率'), `${particles.coveragePct.toFixed(0)}%`, COLORS.textPrimary],
+                    [tr('Delta', '帧间变化'), `${particles.deltaFromPrev}`, COLORS.amber],
+                    [
+                      tr('Bounds', '包围盒'),
+                      `${particles.bbox[2] - particles.bbox[0] + 1}×${particles.bbox[3] - particles.bbox[1] + 1}`,
+                      COLORS.textSecondary,
+                    ],
+                  ].map(([label, val, color]) => (
+                    <div
+                      key={label}
+                      style={{
+                        background: COLORS.bgCard,
+                        border: BORDER,
+                        borderRadius: 6,
+                        padding: '4px 6px',
+                      }}
+                    >
+                      <div style={{ fontSize: 9, color: COLORS.textTertiary }}>{label}</div>
+                      <div className="vx-num" style={{ fontSize: 11, color, fontWeight: 600, marginTop: 1 }}>
+                        {val}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Dominant Color Bar */}
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 999,
                     overflow: 'hidden',
                     display: 'flex',
-                    background: '#0c1018',
+                    background: COLORS.bgTrough,
                     border: BORDER,
-                    marginBottom: 5,
+                    flexShrink: 0,
                   }}
                 >
                   {particles.dominantColors.map((c) => (
@@ -1095,94 +1047,95 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     />
                   ))}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
                   {particles.dominantColors.slice(0, 6).map((c) => (
                     <div
                       key={c.hex}
+                      className="vx-num"
                       style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         fontSize: 9.5,
-                        background: '#0c1018',
-                        border: '1px solid #1d2637',
-                        borderRadius: 2,
+                        background: COLORS.bgTrough,
+                        border: BORDER,
+                        borderRadius: 5,
                         padding: '2px 5px',
-                        color: '#cbd5e1',
+                        color: COLORS.textSecondary,
                       }}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <span
                           style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 1,
+                            width: 7,
+                            height: 7,
+                            borderRadius: 2,
                             background: c.hex,
                             border: '1px solid rgba(255,255,255,0.2)',
                           }}
                         />
-                        {c.hex}
+                        {c.hex.slice(0, 7)}
                       </span>
-                      <span style={{ color: '#64748b' }}>{c.pct.toFixed(0)}%</span>
+                      <span style={{ color: COLORS.textTertiary }}>{c.pct.toFixed(0)}%</span>
                     </div>
                   ))}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflowY: 'auto',
-                background: '#0c1018',
-                border: BORDER,
-                borderRadius: 3,
-                fontSize: 9.5,
-              }}
-            >
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' }}>
-                <thead style={{ position: 'sticky', top: 0, background: '#141b28', color: '#64748b' }}>
-                  <tr>
-                    <th style={{ textAlign: 'left', padding: '3px 5px', fontWeight: 500 }}>#</th>
-                    <th style={{ textAlign: 'left', padding: '3px 5px', fontWeight: 500 }}>X,Y</th>
-                    <th style={{ textAlign: 'left', padding: '3px 5px', fontWeight: 500 }}>COLOR</th>
-                    <th style={{ textAlign: 'right', padding: '3px 5px', fontWeight: 500 }}>RGBA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {particles.sampleParticles.map((p) => (
-                    <tr key={p.idx} style={{ borderTop: '1px solid #171f2e' }}>
-                      <td style={{ padding: '2px 5px', color: '#475569' }}>{p.idx}</td>
-                      <td style={{ padding: '2px 5px', color: '#94a3b8' }}>
-                        {p.x},{p.y}
-                      </td>
-                      <td style={{ padding: '2px 5px', color: '#e2e8f0' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            width: 8,
-                            height: 8,
-                            borderRadius: 1,
-                            background: p.hex,
-                            marginRight: 4,
-                            verticalAlign: 'middle',
-                            border: '1px solid rgba(255,255,255,0.2)',
-                          }}
-                        />
-                        {p.hex}
-                      </td>
-                      <td style={{ padding: '2px 5px', textAlign: 'right', color: '#64748b' }}>
-                        {p.r},{p.g},{p.b},{p.a}
-                      </td>
+            ) : (
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: 'auto',
+                  background: COLORS.bgTrough,
+                  border: BORDER,
+                  borderRadius: 7,
+                  fontSize: 9.5,
+                }}
+              >
+                <table className="vx-num" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead style={{ position: 'sticky', top: 0, background: COLORS.bgCard, color: COLORS.textTertiary }}>
+                    <tr>
+                      <th style={{ textAlign: 'left', padding: '3px 6px', fontWeight: 500 }}>#</th>
+                      <th style={{ textAlign: 'left', padding: '3px 6px', fontWeight: 500 }}>X,Y</th>
+                      <th style={{ textAlign: 'left', padding: '3px 6px', fontWeight: 500 }}>COLOR</th>
+                      <th style={{ textAlign: 'right', padding: '3px 6px', fontWeight: 500 }}>RGBA</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {particles.sampleParticles.map((p) => (
+                      <tr key={p.idx} style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                        <td style={{ padding: '2px 6px', color: COLORS.textTertiary }}>{p.idx}</td>
+                        <td style={{ padding: '2px 6px', color: COLORS.textSecondary }}>
+                          {p.x},{p.y}
+                        </td>
+                        <td style={{ padding: '2px 6px', color: COLORS.textPrimary }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              width: 7,
+                              height: 7,
+                              borderRadius: 2,
+                              background: p.hex,
+                              marginRight: 4,
+                              verticalAlign: 'middle',
+                              border: '1px solid rgba(255,255,255,0.2)',
+                            }}
+                          />
+                          {p.hex}
+                        </td>
+                        <td style={{ padding: '2px 6px', textAlign: 'right', color: COLORS.textTertiary }}>
+                          {p.r},{p.g},{p.b},{p.a}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       )}
     </footer>
   );

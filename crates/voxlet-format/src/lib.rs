@@ -10,12 +10,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub mod agent;
+pub mod card_codec;
 pub mod pack;
 pub mod scene_graph;
 pub mod storyboard;
 pub use agent::{
     AgentBehaviorState, AgentStateMachineSpec, AgentStateRule, SecondaryMotionSpec,
     SpeechBubbleSpec,
+};
+pub use card_codec::{
+    decode_all_indexed_frames_rgba, decode_indexed_delta_frames, decode_indexed_frame_rgba,
+    encode_rgba_frames_indexed_delta,
 };
 pub use pack::{AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION};
 pub use scene_graph::{
@@ -25,7 +30,8 @@ pub use scene_graph::{
 pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
 
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
-pub const VXC_SCHEMA_VERSION: u16 = 2;
+pub const VXC_SCHEMA_VERSION_V2: u16 = 2;
+pub const VXC_SCHEMA_VERSION: u16 = 3;
 pub const CHUNK_SIDE: usize = 32;
 pub const SUBBLOCK_SIDE: usize = 8;
 pub const SUBBLOCKS_PER_AXIS: usize = CHUNK_SIDE / SUBBLOCK_SIDE; // 4
@@ -347,7 +353,7 @@ pub enum CardFacing {
     HangingBanner,
 }
 
-/// 2.5D depth-tested pixel sprite/card asset (palette-indexed OR lossless true-color RGBA8).
+/// 2.5D depth-tested pixel sprite/card asset (global palette-indexed, raw RGBA8, or 256-color indexed-delta).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PixelCardAsset {
     pub id: String,
@@ -356,26 +362,105 @@ pub struct PixelCardAsset {
     /// Normalized anchor `[0..1]^2` (`[0.5, 1.0]` for top-hung banner, `[0.5, 0.0]` for ground sprite).
     pub pivot_uv: [f32; 2],
     pub facing: CardFacing,
-    /// Palette-indexed frames (`width * height` bytes per frame, row 0 = top).
+    /// Global material-palette indexed frames (`width * height` bytes per frame, row 0 = top).
     pub frames: Vec<Vec<u8>>,
     /// Optional lossless RGBA8 true-color frames (`width * height * 4` bytes per frame, row 0 = top).
-    /// When non-empty, takes precedence over `frames`.
     #[serde(default)]
     pub rgba_frames: Vec<Vec<u8>>,
+    /// Optional per-card adaptive RGBA palette (up to 256 entries, slot `0 = [0, 0, 0, 0]`).
+    #[serde(default)]
+    pub card_palette: Vec<[u8; 4]>,
+    /// Optional XOR inter-frame delta `u8` palette-index frames (`width * height` bytes per frame).
+    /// Takes precedence over `rgba_frames` & `frames` when non-empty, compressing 5x–10x smaller.
+    #[serde(default)]
+    pub indexed_delta_frames: Vec<Vec<u8>>,
 }
 
 impl PixelCardAsset {
     #[inline]
+    pub fn is_indexed_palette(&self) -> bool {
+        !self.indexed_delta_frames.is_empty() && !self.card_palette.is_empty()
+    }
+
+    #[inline]
     pub fn is_true_color(&self) -> bool {
-        !self.rgba_frames.is_empty()
+        !self.rgba_frames.is_empty() || self.is_indexed_palette()
     }
 
     #[inline]
     pub fn frame_count(&self) -> usize {
-        if !self.rgba_frames.is_empty() {
+        if self.is_indexed_palette() {
+            self.indexed_delta_frames.len()
+        } else if !self.rgba_frames.is_empty() {
             self.rgba_frames.len()
         } else {
             self.frames.len()
+        }
+    }
+
+    #[inline]
+    pub fn codec_name(&self) -> &'static str {
+        if self.is_indexed_palette() {
+            "indexed-delta-256"
+        } else if !self.rgba_frames.is_empty() {
+            "rgba8"
+        } else {
+            "material-palette"
+        }
+    }
+
+    /// Compresses `rgba_frames` into `card_palette` (<= `max_colors` opaque + transparent slot 0)
+    /// + `indexed_delta_frames` (XOR inter-frame delta) and clears redundant `rgba_frames`.
+    pub fn encode_indexed_delta(&mut self, max_colors: usize) {
+        if self.rgba_frames.is_empty() {
+            return;
+        }
+        let (pal, deltas) =
+            encode_rgba_frames_indexed_delta(&self.rgba_frames, self.width, self.height, max_colors);
+        if !deltas.is_empty() {
+            self.card_palette = pal;
+            self.indexed_delta_frames = deltas;
+            self.rgba_frames.clear();
+        }
+    }
+
+    /// Reconstructs all `u8` palette-index frames (`width * height` bytes per frame) from `indexed_delta_frames`.
+    pub fn decode_indexed_frames(&self) -> Vec<Vec<u8>> {
+        let px = (self.width as usize).saturating_mul(self.height as usize);
+        decode_indexed_delta_frames(&self.indexed_delta_frames, px)
+    }
+
+    /// Reconstructs a single frame as flat RGBA8 (`width * height * 4` bytes) for indexed-delta or rgba8 cards.
+    pub fn decode_true_color_frame_rgba(&self, frame_idx: usize) -> Option<Vec<u8>> {
+        let px = (self.width as usize).saturating_mul(self.height as usize);
+        if px == 0 {
+            return None;
+        }
+        if self.is_indexed_palette() {
+            return decode_indexed_frame_rgba(
+                &self.card_palette,
+                &self.indexed_delta_frames,
+                px,
+                frame_idx,
+            );
+        }
+        if !self.rgba_frames.is_empty() {
+            let fi = frame_idx.min(self.rgba_frames.len() - 1);
+            let f = &self.rgba_frames[fi];
+            if f.len() >= px * 4 {
+                return Some(f[..px * 4].to_vec());
+            }
+        }
+        None
+    }
+
+    /// Reconstructs all frames as flat RGBA8 (`width * height * 4` bytes per frame) for true-color cards.
+    pub fn decode_all_true_color_frames_rgba(&self) -> Vec<Vec<u8>> {
+        let px = (self.width as usize).saturating_mul(self.height as usize);
+        if self.is_indexed_palette() {
+            decode_all_indexed_frames_rgba(&self.card_palette, &self.indexed_delta_frames, px)
+        } else {
+            self.rgba_frames.clone()
         }
     }
 }
@@ -595,6 +680,43 @@ pub struct MotionClip3D {
     pub tracks: Vec<BoneTrack>,
 }
 
+/// A swappable modular rigid accessory/part option attachable to a [`RigSocketSpec`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SocketPartOption {
+    pub id: String,
+    pub label: String,
+    pub visual: BoneVisual,
+}
+
+/// Named modular attachment socket mounted rigidly to a skeleton bone (`head_top`, `hand_r`, `back`, etc.).
+/// Enables Lego-style runtime part swapping (hats, props, wings, tools) with zero mesh deformation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RigSocketSpec {
+    pub id: String,
+    pub label: String,
+    pub bone_id: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub local_offset: [f32; 3],
+    #[serde(default = "default_identity_quat")]
+    pub local_rotation_quat: [f32; 4],
+    #[serde(default = "default_unit_scale")]
+    pub local_scale: [f32; 3],
+    #[serde(default)]
+    pub default_part_id: Option<String>,
+    #[serde(default)]
+    pub allowed_parts: Vec<SocketPartOption>,
+}
+
+fn default_identity_quat() -> [f32; 4] {
+    [0.0, 0.0, 0.0, 1.0]
+}
+
+fn default_unit_scale() -> [f32; 3] {
+    [1.0, 1.0, 1.0]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigTemplate {
     pub id: String,
@@ -602,6 +724,9 @@ pub struct RigTemplate {
     pub clips: Vec<MotionClip3D>,
     /// Reference stride speed (voxels/sec) for `walk` clips to eliminate foot-sliding automatically.
     pub walk_reference_speed: f32,
+    /// Optional modular rigid attachment sockets for runtime part/accessory swapping.
+    #[serde(default)]
+    pub sockets: Vec<RigSocketSpec>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -842,13 +967,13 @@ impl VoxletWorldBundle {
         Ok(out)
     }
 
-    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits`.
+    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits` (supports v3 and legacy v2).
     pub fn decode_vxc(bytes: &[u8], limits: &VoxletLimits) -> Result<Self, FormatError> {
         if bytes.len() < 14 || bytes[0..4] != VXC_MAGIC {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXC_SCHEMA_VERSION {
+        if version != VXC_SCHEMA_VERSION && version != VXC_SCHEMA_VERSION_V2 {
             return Err(FormatError::UnsupportedVersion(version));
         }
         let expected_checksum = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
@@ -874,10 +999,99 @@ impl VoxletWorldBundle {
             });
         }
 
-        let bundle: Self =
-            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+        let bundle: Self = if version == VXC_SCHEMA_VERSION {
+            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?
+        } else {
+            let legacy: LegacyWorldBundleV2 =
+                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+            legacy.into()
+        };
         bundle.validate_limits(limits)?;
         Ok(bundle)
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LegacyPixelCardAssetV2 {
+    id: String,
+    width: u16,
+    height: u16,
+    pivot_uv: [f32; 2],
+    facing: CardFacing,
+    frames: Vec<Vec<u8>>,
+    rgba_frames: Vec<Vec<u8>>,
+}
+
+impl From<LegacyPixelCardAssetV2> for PixelCardAsset {
+    fn from(v: LegacyPixelCardAssetV2) -> Self {
+        Self {
+            id: v.id,
+            width: v.width,
+            height: v.height,
+            pivot_uv: v.pivot_uv,
+            facing: v.facing,
+            frames: v.frames,
+            rgba_frames: v.rgba_frames,
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LegacyRigTemplateV2 {
+    id: String,
+    bones: Vec<RigBoneSpec>,
+    clips: Vec<MotionClip3D>,
+    walk_reference_speed: f32,
+}
+
+impl From<LegacyRigTemplateV2> for RigTemplate {
+    fn from(v: LegacyRigTemplateV2) -> Self {
+        Self {
+            id: v.id,
+            bones: v.bones,
+            clips: v.clips,
+            walk_reference_speed: v.walk_reference_speed,
+            sockets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct LegacyWorldBundleV2 {
+    meta: BundleMetadata,
+    palette: MaterialPalette,
+    environment: EnvironmentSpec,
+    chunks: Vec<SparseWorldChunk>,
+    bricks: Vec<VoxelBrickAsset>,
+    cards: Vec<LegacyPixelCardAssetV2>,
+    placed_cards: Vec<PlacedPixelCard>,
+    rigs: Vec<LegacyRigTemplateV2>,
+    splines: Vec<NavSpline>,
+    actors: Vec<SceneActorSpec>,
+    director_cues: Vec<DirectorCueSpec>,
+    camera_presets: Vec<CameraPreset>,
+    scroll_tour: Vec<CameraKeyframe>,
+}
+
+impl From<LegacyWorldBundleV2> for VoxletWorldBundle {
+    fn from(v: LegacyWorldBundleV2) -> Self {
+        Self {
+            meta: v.meta,
+            palette: v.palette,
+            environment: v.environment,
+            chunks: v.chunks,
+            bricks: v.bricks,
+            cards: v.cards.into_iter().map(Into::into).collect(),
+            placed_cards: v.placed_cards,
+            rigs: v.rigs.into_iter().map(Into::into).collect(),
+            splines: v.splines,
+            actors: v.actors,
+            director_cues: v.director_cues,
+            camera_presets: v.camera_presets,
+            scroll_tour: v.scroll_tour,
+        }
     }
 }
 
@@ -921,5 +1135,65 @@ mod tests {
             VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).expect("decode .vxc");
         assert_eq!(decoded.meta.id, "test-scroll");
         assert_eq!(decoded.chunks[0].unpack_dense(), dense);
+    }
+
+    #[test]
+    fn indexed_delta_card_codec_compresses_and_roundtrips_cleanly() {
+        let (w, h) = (32u16, 32u16);
+        let mut rgba_frames = Vec::new();
+        for fi in 0..24u8 {
+            let mut fr = vec![0u8; (w as usize) * (h as usize) * 4];
+            for y in 4..28 {
+                for x in 4..28 {
+                    let idx = (y * (w as usize) + x) * 4;
+                    let moving = x == (6 + (fi as usize % 16));
+                    let col = if moving {
+                        [240, 80, 60, 255]
+                    } else if y < 12 {
+                        [50, 120, 220, 255]
+                    } else {
+                        [245, 240, 230, 255]
+                    };
+                    fr[idx..idx + 4].copy_from_slice(&col);
+                }
+            }
+            rgba_frames.push(fr);
+        }
+        let raw_card = PixelCardAsset {
+            id: "test_card".into(),
+            width: w,
+            height: h,
+            pivot_uv: [0.5, 0.0],
+            facing: CardFacing::CameraBillboardYaw,
+            frames: vec![],
+            rgba_frames: rgba_frames.clone(),
+            card_palette: vec![],
+            indexed_delta_frames: vec![],
+        };
+        let mut delta_card = raw_card.clone();
+        delta_card.encode_indexed_delta(255);
+        assert!(delta_card.is_indexed_palette());
+        assert!(delta_card.rgba_frames.is_empty());
+        assert_eq!(delta_card.frame_count(), 24);
+        assert_eq!(delta_card.card_palette[0], [0, 0, 0, 0]);
+        assert_eq!(delta_card.card_palette.len(), 4);
+
+        let decoded_all = delta_card.decode_all_true_color_frames_rgba();
+        assert_eq!(decoded_all, rgba_frames);
+        assert_eq!(
+            delta_card.decode_true_color_frame_rgba(17).unwrap(),
+            rgba_frames[17]
+        );
+
+        let raw_vxc = bincode::serialize(&raw_card).unwrap();
+        let raw_lz4 = lz4_flex::compress_prepend_size(&raw_vxc);
+        let delta_vxc = bincode::serialize(&delta_card).unwrap();
+        let delta_lz4 = lz4_flex::compress_prepend_size(&delta_vxc);
+        assert!(
+            delta_lz4.len() * 3 < raw_lz4.len(),
+            "expected >=3x LZ4 compression via indexed-delta: raw={} delta={}",
+            raw_lz4.len(),
+            delta_lz4.len()
+        );
     }
 }

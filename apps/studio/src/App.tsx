@@ -30,7 +30,15 @@ import {
   type InspectorTabId,
   type StudioAsset,
 } from './registries';
-import { assetUrl, BORDER } from './shared';
+import {
+  assetUrl,
+  BORDER,
+  COLORS,
+  SANS,
+  localizeAssetLabel,
+  localizeClipFriendly,
+  useI18n,
+} from './shared';
 
 function pickClipMatching(clips: string[], keywords: string[], fallback: string): string {
   if (clips.length === 0) return fallback;
@@ -194,6 +202,9 @@ function buildAgentStateMachineSpec(
 }
 
 export const App: React.FC = () => {
+  const { lang } = useI18n();
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const stageRef = useRef<VoxletStageHandle | null>(null);
 
   // Asset library state (driven by unified assetRegistry)
@@ -240,6 +251,7 @@ export const App: React.FC = () => {
       if (!q) return true;
       return (
         a.label.toLowerCase().includes(q) ||
+        localizeAssetLabel(a.id, a.label, 'zh').toLowerCase().includes(q) ||
         a.specBadge.toLowerCase().includes(q) ||
         a.notice.toLowerCase().includes(q)
       );
@@ -261,11 +273,12 @@ export const App: React.FC = () => {
   const [inspectionMeta, setInspectionMeta] = useState<VoxletInspectionMeta | null>(null);
   const inspectionMetaRef = useRef<VoxletInspectionMeta | null>(inspectionMeta);
   inspectionMetaRef.current = inspectionMeta;
+  const [socketSelections, setSocketSelections] = useState<Record<string, string | null>>({});
   const [telemetry, setTelemetry] = useState<VoxletPlaybackTelemetry | null>(null);
   const [frameParticles, setFrameParticles] = useState<VoxletFrameParticles | null>(null);
   const particlesCacheRef = useRef<Map<number, VoxletFrameParticles>>(new Map());
   const lastTelemetryKeyRef = useRef<string>('');
-  const [timelineHeight, setTimelineHeight] = useState<number>(252);
+  const [timelineHeight, setTimelineHeight] = useState<number>(172);
 
   // Transition / Morph / Curve / Deformer / Camera state
   const [curve, setCurve] = useState<CubicBezierCurve>({ p1x: 0.22, p1y: 1.0, p2x: 0.36, p2y: 1.0 });
@@ -275,7 +288,9 @@ export const App: React.FC = () => {
   const [arcStrength, setArcStrength] = useState<number>(0.42);
   const arcStrengthRef = useRef<number>(arcStrength);
   arcStrengthRef.current = arcStrength;
-  const [subframeSmooth, setSubframeSmooth] = useState<boolean>(true);
+  const [subframeSmooth, setSubframeSmooth] = useState<boolean>(false);
+  const subframeSmoothRef = useRef<boolean>(subframeSmooth);
+  subframeSmoothRef.current = subframeSmooth;
   const [clipMorph, setClipMorph] = useState<boolean>(true);
   const [morphOnSwitch, setMorphOnSwitch] = useState<boolean>(true);
   const [morphStyle, setMorphStyle] = useState<number>(0);
@@ -295,7 +310,9 @@ export const App: React.FC = () => {
   const [dofStrength, setDofStrength] = useState<number>(0.0);
   const [agentState, setAgentState] = useState<VoxletAgentState>('idle');
   const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [secondaryMotionEnabled, setSecondaryMotionEnabled] = useState<boolean>(true);
+  const [secondaryMotionEnabled, setSecondaryMotionEnabled] = useState<boolean>(false);
+  const secondaryMotionEnabledRef = useRef<boolean>(secondaryMotionEnabled);
+  secondaryMotionEnabledRef.current = secondaryMotionEnabled;
   const [lastEmotion, setLastEmotion] = useState<string | null>(null);
   const [stateMachinePreset, setStateMachinePreset] =
     useState<AgentStateMachinePresetId>('standard');
@@ -694,10 +711,30 @@ export const App: React.FC = () => {
     let cancelled = false;
     loadFactoryAssets().then((factoryAssets) => {
       if (factoryAssets.length === 0 || cancelled) return;
+      const featuredOrder = [
+        'deepseek-whale-stage',
+        'factory-claude_pet',
+        'factory-gemini_pet',
+        'factory-qwen_pet',
+        'factory-gpt_pet',
+        'factory-kimi_pet',
+        'factory-glm_pet',
+        'factory-grok_pet',
+        'factory-nailong_3d',
+        'factory-car_concept_3d',
+        'voxbot-stack-stage',
+        'voxbot-turntable-stage',
+      ];
+      const rankOf = (id: string) => {
+        const idx = featuredOrder.indexOf(id);
+        return idx === -1 ? featuredOrder.length : idx;
+      };
       setAssets((prev) => {
         const existingIds = new Set(prev.map((a) => a.id));
         const fresh = factoryAssets.filter((a) => !existingIds.has(a.id));
-        return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        if (fresh.length === 0) return prev;
+        const merged = [...prev, ...fresh];
+        return merged.sort((a, b) => rankOf(a.id) - rankOf(b.id));
       });
     });
     return () => {
@@ -798,6 +835,14 @@ export const App: React.FC = () => {
     }
   }, [telemetry?.globalFrameIdx, viewMode, cacheEpoch]);
 
+  useEffect(() => {
+    const next: Record<string, string | null> = {};
+    for (const sock of inspectionMeta?.sockets ?? []) {
+      next[sock.id] = sock.activePartId ?? null;
+    }
+    setSocketSelections(next);
+  }, [inspectionMeta]);
+
   const refreshInspection = useCallback(() => {
     const meta = stageRef.current?.getInspectionMeta() ?? null;
     if (meta) {
@@ -824,6 +869,21 @@ export const App: React.FC = () => {
       syncTelemetry(true);
     },
     [syncTelemetry]
+  );
+
+  const handleSetSocketPart = useCallback(
+    (socketId: string, partId: string | null) => {
+      const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
+      setSocketSelections((prev) => ({ ...prev, [socketId]: partId }));
+      stageRef.current?.sendPacket({
+        cmd: 'setSocketPart',
+        actor_id: actorId,
+        socket_id: socketId,
+        part_id: partId,
+      });
+      syncTelemetry(true);
+    },
+    [inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
   );
 
   const triggerClip = useCallback(
@@ -993,6 +1053,7 @@ export const App: React.FC = () => {
     setViewMode(hasBundle ? 'live' : 'preview');
     setFallbackReason(hasBundle ? null : 'No .vxc bundle attached; showing preview/placeholder.');
     setInspectionMeta(null);
+    setSocketSelections({});
     setTelemetry(null);
     setFrameParticles(null);
     setDeformAmount(0);
@@ -1088,11 +1149,16 @@ export const App: React.FC = () => {
 
         setInspectorTab('motion');
         setClipMorph(true);
-        setSubframeSmooth(true);
         setDurationMs(actionDurMs);
         setDeformAmount(0);
         stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
-        pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+        pushTransitionConfig(
+          curveRef.current,
+          actionDurMs,
+          subframeSmoothRef.current,
+          true,
+          arcStrengthRef.current
+        );
 
         const resolveActor = () =>
           stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
@@ -1103,17 +1169,27 @@ export const App: React.FC = () => {
             const actorId = resolveActor();
             const firstClip = sequence[0];
             const priorClip = activeClipIdRef.current;
-            pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+            pushTransitionConfig(
+              curveRef.current,
+              actionDurMs,
+              subframeSmoothRef.current,
+              true,
+              arcStrengthRef.current
+            );
             stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
             if (priorClip && priorClip !== firstClip) {
               setPrevClipId(priorClip);
               setShowcaseCaption(
-                `衔接 1/${totalBeats}: ${priorClip} ──▶ ${firstClip} (${actionDurMs}ms 平滑过渡)`
+                langRef.current === 'zh'
+                  ? `动作连播 1/${totalBeats} · ${priorClip} → ${firstClip} (${actionDurMs} ms)`
+                  : `Action Chain 1/${totalBeats} · ${priorClip} → ${firstClip} (${actionDurMs} ms)`
               );
             } else {
               setPrevClipId('');
               setShowcaseCaption(
-                `衔接 1/${totalBeats}: ${firstClip} 起势 (${actionDurMs}ms 贝塞尔平滑准备)`
+                langRef.current === 'zh'
+                  ? `动作连播 1/${totalBeats} · ${firstClip} (${actionDurMs} ms 平滑切入)`
+                  : `Action Chain 1/${totalBeats} · ${firstClip} (${actionDurMs} ms smooth lead-in)`
               );
             }
             setActiveClipId(firstClip);
@@ -1133,7 +1209,13 @@ export const App: React.FC = () => {
             const stepNo = i + 1;
             schedule(t0 + i * beatMs, () => {
               const actorId = resolveActor();
-              pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+              pushTransitionConfig(
+                curveRef.current,
+                actionDurMs,
+                subframeSmoothRef.current,
+                true,
+                arcStrengthRef.current
+              );
               setDeformAmount(0);
               stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
               setPrevClipId(prev);
@@ -1147,7 +1229,9 @@ export const App: React.FC = () => {
               animatePlayhead(actionDurMs);
               syncTelemetry(true);
               setShowcaseCaption(
-                `衔接 ${stepNo}/${totalBeats}: ${prev} ──▶ ${next} (${actionDurMs}ms 平滑过渡)`
+                langRef.current === 'zh'
+                  ? `动作连播 ${stepNo}/${totalBeats} · ${prev} → ${next} (${actionDurMs} ms)`
+                  : `Action Chain ${stepNo}/${totalBeats} · ${prev} → ${next} (${actionDurMs} ms)`
               );
             });
           }
@@ -1159,7 +1243,11 @@ export const App: React.FC = () => {
           setDeformAmount(0);
           stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
           animatePlayhead(2800);
-          setShowcaseCaption('💥 粒子炸开 · 通用基础粒子炸开动画 (全素材可用)');
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '粒子炸开 · 全素材通用 GPU 特效（2D / 2.5D / 3D）'
+              : 'Particle Shatter · Universal GPU VFX (2D / 2.5D / 3D)'
+          );
         });
 
         schedule(fxStart + 3000, () => {
@@ -1167,13 +1255,17 @@ export const App: React.FC = () => {
           setDeformAmount(0);
           stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
           animatePlayhead(2800);
-          setShowcaseCaption('🌀 归于一点 · 奇点坍缩与粒子聚合 (全素材可用)');
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '归于一点 · 全素材通用粒子聚拢特效'
+              : 'Singularity Implode · Universal particle convergence VFX'
+          );
         });
 
         schedule(fxStart + 6000, () => {
           setActiveShowcase(null);
           setShowcaseCaption('');
-          setStatusText('Showcase done · 多动作平滑衔接 + 粒子炸开/归于一点完成');
+          setStatusText('Showcase complete · Multi-action chaining + particle VFX');
         });
         return;
       }
@@ -1200,28 +1292,51 @@ export const App: React.FC = () => {
           }
         };
 
-        stepTo('shanhai-jiuwei', 0, '1/4 · 青丘小九尾 (2.5D) — Flow 粒子流');
+        stepTo(
+          'shanhai-jiuwei',
+          0,
+          langRef.current === 'zh'
+            ? '1/4 · 九尾小灵狐 (2.5D) — 流散粒子过渡'
+            : '1/4 · Nine-Tailed Fox (2.5D) — Flow particle stream'
+        );
         schedule(1800, () =>
-          stepTo('shanhai-yinglong', 1, '2/4 · 云翼小应龙 (2.5D) — Vortex 旋涡变身')
+          stepTo(
+            'shanhai-yinglong',
+            1,
+            langRef.current === 'zh'
+              ? '2/4 · 云翼小应龙 (2.5D) — 旋涡螺旋变形'
+              : '2/4 · Winged Yinglong (2.5D) — Vortex spiral morph'
+          )
         );
         schedule(4400, () =>
-          stepTo('voxbot-3d-stage', 2, '3/4 · VoxBot 3D (3D Voxel) — Reform 2.5D→3D 重构')
+          stepTo(
+            'factory-nailong_3d',
+            2,
+            langRef.current === 'zh'
+              ? '3/4 · 3D 奶龙 (3D PBR) — 2.5D → 3D 粒子重构'
+              : '3/4 · 3D Nailong (3D PBR) — Reform 2.5D → 3D'
+          )
         );
         schedule(7000, () =>
-          stepTo('shanhai-baize', 0, '4/4 · 白泽小玉兽 (2.5D) — Flow 3D→2.5D 无缝回归')
+          stepTo(
+            'shanhai-baize',
+            0,
+            langRef.current === 'zh'
+              ? '4/4 · 白泽小玉兽 (2.5D) — 3D → 2.5D 流散回归'
+              : '4/4 · Jade Baize (2.5D) — Flow 3D → 2.5D return'
+          )
         );
         schedule(9300, () => {
           setActiveShowcase(null);
           setShowcaseCaption('');
-          setStatusText('Showcase done · 跨形态变身秀完成');
+          setStatusText('Showcase complete · Cross-asset particle morph');
         });
         return;
       }
 
       if (id === 'agent') {
         const current = selectedAssetRef.current;
-        const hasAgentClips =
-          current.id.startsWith('shanhai-') || current.id === 'voxbot-3d-stage';
+        const hasAgentClips = current.id.startsWith('shanhai-');
         const target =
           hasAgentClips
             ? current
@@ -1244,10 +1359,14 @@ export const App: React.FC = () => {
         schedule(t0, () => {
           const meta = stageRef.current?.getInspectionMeta();
           const clipIds = meta?.clips?.map((c) => c.id) ?? target.clips.map((c) => c.id);
-          const spec = buildAgentStateMachineSpec('expressive', clipIds, 'thinking', true);
+          const spec = buildAgentStateMachineSpec(
+            'expressive',
+            clipIds,
+            'thinking',
+            secondaryMotionEnabledRef.current
+          );
           setStateMachinePreset('expressive');
           setStateMachineActive(true);
-          setSecondaryMotionEnabled(true);
           stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
           setNightBlend(0);
           stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
@@ -1264,16 +1383,34 @@ export const App: React.FC = () => {
             emotion: 'idea',
             intensity: 1.0,
           });
-          showSpeechBubble('Analyzing voxel scene...', '💡', 2100, actorId);
-          setShowcaseCaption('1/5 · Thinking — 推演思考 + 💡 Idea 气泡');
+          showSpeechBubble(
+            langRef.current === 'zh' ? '正在分析体素场景...' : 'Analyzing voxel scene...',
+            '💡',
+            2100,
+            actorId
+          );
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '智能体 1/5 · 思考 — 灵感粒子与气泡'
+              : 'Agent 1/5 · Thinking — Idea burst & speech bubble'
+          );
         });
 
         schedule(t0 + 2300, () => {
           const actorId = resolveActor();
           setAgentState('coding');
           stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'coding' });
-          showSpeechBubble('Compiling .vxc...', '⚡', 2100, actorId);
-          setShowcaseCaption('2/5 · Coding — 敲键盘编译 .vxc');
+          showSpeechBubble(
+            langRef.current === 'zh' ? '正在编译 .vxc...' : 'Compiling .vxc...',
+            '⚡',
+            2100,
+            actorId
+          );
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '智能体 2/5 · 编程 — 编译 .vxc 场景包'
+              : 'Agent 2/5 · Coding — Compiling .vxc bundle'
+          );
         });
 
         schedule(t0 + 4600, () => {
@@ -1282,8 +1419,17 @@ export const App: React.FC = () => {
           stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'talking' });
           setAudioLevel(0.75);
           stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: actorId, level: 0.75 });
-          showSpeechBubble('Hello from Voxlet!', '💬', 2100, actorId);
-          setShowcaseCaption('3/5 · Talking — Audio 75% 唇动 + 像素气泡');
+          showSpeechBubble(
+            langRef.current === 'zh' ? '你好，欢迎使用 Voxlet！' : 'Hello from Voxlet!',
+            '💬',
+            2100,
+            actorId
+          );
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '智能体 3/5 · 说话 — 75% 口型同步与对话气泡'
+              : 'Agent 3/5 · Talking — 75% lip-sync audio & speech bubble'
+          );
         });
 
         schedule(t0 + 6900, () => {
@@ -1299,8 +1445,17 @@ export const App: React.FC = () => {
             emotion: 'sparkle',
             intensity: 1.0,
           });
-          showSpeechBubble('Ship it! ✨', '🎉', 1900, actorId);
-          setShowcaseCaption('4/5 · Celebrate — 欢呼 + ✨/❤️ 情绪粒子');
+          showSpeechBubble(
+            langRef.current === 'zh' ? '发布完成！✨' : 'Ship it! ✨',
+            '🎉',
+            1900,
+            actorId
+          );
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '智能体 4/5 · 庆祝 — 闪耀与爱心粒子爆发'
+              : 'Agent 4/5 · Celebrate — Sparkle & love emotion burst'
+          );
         });
 
         schedule(t0 + 7550, () => {
@@ -1327,14 +1482,23 @@ export const App: React.FC = () => {
           });
           setNightBlend(1.0);
           stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 1.0 });
-          showSpeechBubble('Zzz... night aura on', '💤', 2200, actorId);
-          setShowcaseCaption('5/5 · Sleeping — 夜间自发光光晕 + 蜷尾打盹');
+          showSpeechBubble(
+            langRef.current === 'zh' ? '晚安... 夜间微光已开启' : 'Zzz... night aura on',
+            '💤',
+            2200,
+            actorId
+          );
+          setShowcaseCaption(
+            langRef.current === 'zh'
+              ? '智能体 5/5 · 休眠 — 夜间自发光与静息状态'
+              : 'Agent 5/5 · Sleeping — Night emissive aura & rest'
+          );
         });
 
         schedule(t0 + 11500, () => {
           setActiveShowcase(null);
           setShowcaseCaption('');
-          setStatusText('Showcase done · Agent 互动秀完成');
+          setStatusText('Showcase complete · Agent interaction flow');
         });
         return;
       }
@@ -1349,14 +1513,18 @@ export const App: React.FC = () => {
         if (switched) {
           selectAsset(target);
         }
-        setInspectorTab('scene');
+        setInspectorTab('stage');
         setTransparentBg(false);
         setSpriteLighting(0.85);
         setParallaxStrength(0.45);
         setDofStrength(0.42);
         setNightBlend(0);
         stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
-        setShowcaseCaption('HD-2D · Lighting 85% · Parallax 45% · DoF 42% · 渐入夜景');
+        setShowcaseCaption(
+          langRef.current === 'zh'
+            ? 'HD-2D · 光照 85% · 视差 45% · 景深 42% · 渐入夜景'
+            : 'HD-2D · Lighting 85% · Parallax 45% · DoF 42% · Transitioning to Night'
+        );
 
         const startDelay = switched ? 450 : 60;
         schedule(startDelay, () => {
@@ -1376,7 +1544,11 @@ export const App: React.FC = () => {
               showcaseRafRef.current = requestAnimationFrame(stepNight);
             } else {
               showcaseRafRef.current = null;
-              setShowcaseCaption('HD-2D 夜景环绕巡游中 · 2.5D 景深与夜间自发光光晕');
+              setShowcaseCaption(
+                langRef.current === 'zh'
+                  ? 'HD-2D 夜景巡航 · 2.5D 景深视差与夜间自发光'
+                  : 'HD-2D Night Tour · 2.5D depth parallax & night emissive glow'
+              );
             }
           };
           showcaseRafRef.current = requestAnimationFrame(stepNight);
@@ -1387,7 +1559,7 @@ export const App: React.FC = () => {
           stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: false });
           setActiveShowcase(null);
           setShowcaseCaption('');
-          setStatusText('Showcase done · HD-2D 景深夜景秀完成');
+          setStatusText('Showcase complete · HD-2D night tour');
         });
       }
     },
@@ -1524,12 +1696,16 @@ export const App: React.FC = () => {
     if (inspectionMeta?.clips && inspectionMeta.clips.length > 0) {
       return inspectionMeta.clips.map((c) => ({
         id: c.id,
-        label: formatClipLabel(c.id),
+        label: localizeClipFriendly(c.id, formatClipLabel(c.id), lang),
         frames: c.frameCount,
       }));
     }
-    return selectedAsset.clips.map((c) => ({ id: c.id, label: c.label, frames: c.frames }));
-  }, [inspectionMeta?.clips, selectedAsset.clips]);
+    return selectedAsset.clips.map((c) => ({
+      id: c.id,
+      label: localizeClipFriendly(c.id, c.label, lang),
+      frames: c.frames,
+    }));
+  }, [inspectionMeta?.clips, lang, selectedAsset.clips]);
 
   const availableClipIds = useMemo(() => clipList.map((c) => c.id), [clipList]);
   const availablePresetIds = useMemo(() => {
@@ -1540,10 +1716,10 @@ export const App: React.FC = () => {
     () =>
       assets.map((a) => ({
         id: a.id,
-        title: a.label,
+        title: localizeAssetLabel(a.id, a.label, lang),
         bundleUrl: a.bundleUrl,
       })),
-    [assets]
+    [assets, lang]
   );
   const defaultActorId = inspectionMeta?.actorId || selectedAsset.actorId;
   const activeBubble = engineBubble ?? localBubble?.bubble ?? null;
@@ -1581,11 +1757,11 @@ export const App: React.FC = () => {
             default_state: 'idle',
             rules: [],
             secondary_motion: {
-              breathing_amp: 0.35,
+              breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
               breathing_hz: 0.45,
-              sway_amp_rad: 0.035,
+              sway_amp_rad: secondaryMotionEnabled ? 0.035 : 0,
               sway_hz: 0.32,
-              squash_strength: 0.025,
+              squash_strength: secondaryMotionEnabled ? 0.025 : 0,
               blink_interval_ms: 3600,
             },
           },
@@ -1617,12 +1793,12 @@ export const App: React.FC = () => {
     <div
       style={{
         display: 'grid',
-        gridTemplateRows: `42px 1fr ${timelineHeight}px`,
+        gridTemplateRows: `46px 1fr ${timelineHeight}px`,
         height: '100vh',
         width: '100vw',
-        background: '#0b0e14',
-        color: '#e2e8f0',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+        background: COLORS.bgApp,
+        color: COLORS.textPrimary,
+        fontFamily: SANS,
         overflow: 'hidden',
       }}
     >
@@ -1631,6 +1807,9 @@ export const App: React.FC = () => {
         inspectionMeta={inspectionMeta}
         viewMode={viewMode}
         fps={fps}
+        activeShowcase={activeShowcase}
+        onRunShowcase={runShowcase}
+        onStopShowcase={stopShowcase}
         onChangeViewMode={(m) => {
           setViewMode(m);
           if (m === 'live') setFallbackReason(null);
@@ -1642,7 +1821,7 @@ export const App: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '264px 1fr 284px',
+          gridTemplateColumns: '256px 1fr 292px',
           minHeight: 0,
           overflow: 'hidden',
           borderBottom: BORDER,
@@ -1758,6 +1937,9 @@ export const App: React.FC = () => {
           activeClipId={activeClipId}
           prevClipId={prevClipId}
           clips={clipList}
+          sockets={inspectionMeta?.sockets ?? []}
+          socketSelections={socketSelections}
+          onSetSocketPart={handleSetSocketPart}
           telemetry={telemetry}
           actionsShowcaseActive={activeShowcase === 'actions'}
           agentShowcaseActive={activeShowcase === 'agent'}
@@ -1784,6 +1966,7 @@ export const App: React.FC = () => {
           onSetClipMorph={setClipMorph}
           onSetMorphOnSwitch={setMorphOnSwitch}
           onSetMorphStyle={setMorphStyle}
+          onMorphNext={handleMorphNext}
           onSetDurationMs={setDurationMs}
           onSetArcStrength={setArcStrength}
           onTriggerShatter={handleTriggerShatter}
@@ -1852,6 +2035,8 @@ export const App: React.FC = () => {
         onResizeHeight={setTimelineHeight}
         selectedAsset={selectedAsset}
         meta={inspectionMeta}
+        cardCodec={inspectionMeta?.cardCodec}
+        cardPaletteColors={inspectionMeta?.cardPaletteColors}
         activeClip={activeInspectionClip}
         telemetry={telemetry}
         frameParticles={frameParticles}

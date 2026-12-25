@@ -17,7 +17,7 @@ use super::types::{
 use crate::importers::slice_rgba_spritesheet;
 use crate::pack::CompileError;
 
-fn load_and_key_image(
+pub(crate) fn load_and_key_image(
     path: &Path,
     matting_cmd: Option<&str>,
     bg_tolerance: f32,
@@ -41,7 +41,7 @@ fn load_and_key_image(
     Ok((img, bg))
 }
 
-fn write_sprite_normal_maps(
+pub(crate) fn write_sprite_normal_maps(
     id: &str,
     norm_frames: &[RgbaImage],
     out_pack_dir: &Path,
@@ -102,6 +102,10 @@ pub fn dissect_spritesheet_to_pack(
     } else {
         (raw_frames, base_fps)
     };
+    let final_fps = opts
+        .output_fps
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .unwrap_or(eff_fps);
 
     let (norm_frames, frame_size) = normalize_frames_with_pixelize(
         &subsampled,
@@ -116,7 +120,7 @@ pub fn dissect_spritesheet_to_pack(
             id: "idle".into(),
             start_frame: 0,
             end_frame_incl: norm_frames.len().saturating_sub(1),
-            fps: eff_fps,
+            fps: final_fps,
         }]
     } else {
         opts.clips
@@ -125,7 +129,7 @@ pub fn dissect_spritesheet_to_pack(
                 id: c.id.clone(),
                 start_frame: c.start_frame,
                 end_frame_incl: c.end_frame_incl,
-                fps: eff_fps,
+                fps: final_fps,
             })
             .collect()
     };
@@ -138,6 +142,7 @@ pub fn dissect_spritesheet_to_pack(
             clip_ranges: &clip_ranges,
             world_height_voxels: opts.world_height_voxels,
             detected_bg_rgb: detected_bg,
+            indexed_delta: None,
         },
         out_pack_dir,
         out_scene_dir,
@@ -216,7 +221,10 @@ pub fn dissect_actions_to_pack(
 
         let (subsampled, eff_fps) =
             subsample_frames(raw_frames, base_fps, opts.stride, opts.max_frames_per_action);
-        let final_fps = opts.output_fps.unwrap_or(eff_fps);
+        let final_fps = opts
+            .output_fps
+            .filter(|f| f.is_finite() && *f > 0.0)
+            .unwrap_or(eff_fps);
         let start_frame = all_raw_frames.len();
         all_raw_frames.extend(subsampled);
         let end_frame_incl = all_raw_frames.len().saturating_sub(1);
@@ -244,6 +252,7 @@ pub fn dissect_actions_to_pack(
             clip_ranges: &clip_ranges,
             world_height_voxels: opts.world_height_voxels,
             detected_bg_rgb: detected_bg,
+            indexed_delta: None,
         },
         out_pack_dir,
         out_scene_dir,
@@ -311,6 +320,10 @@ pub fn dissect_dir_to_pack(
     let mut clip_ranges = Vec::with_capacity(selected.len() + 1);
     let mut detected_bg: Option<[u8; 3]> = None;
 
+    let dir_fps = opts
+        .output_fps
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .unwrap_or(opts.fps);
     for (idx, (stem, path)) in selected.into_iter().enumerate() {
         let (im, bg) =
             load_and_key_image(&path, opts.matting_cmd.as_deref(), opts.bg_tolerance)?;
@@ -322,7 +335,7 @@ pub fn dissect_dir_to_pack(
             id: stem,
             start_frame: idx,
             end_frame_incl: idx,
-            fps: opts.fps,
+            fps: dir_fps,
         });
     }
 
@@ -331,7 +344,7 @@ pub fn dissect_dir_to_pack(
             id: "tour".into(),
             start_frame: 0,
             end_frame_incl: raw_frames.len() - 1,
-            fps: opts.fps,
+            fps: dir_fps,
         });
     }
 
@@ -351,6 +364,7 @@ pub fn dissect_dir_to_pack(
             clip_ranges: &clip_ranges,
             world_height_voxels: opts.world_height_voxels,
             detected_bg_rgb: detected_bg,
+            indexed_delta: None,
         },
         out_pack_dir,
         out_scene_dir,

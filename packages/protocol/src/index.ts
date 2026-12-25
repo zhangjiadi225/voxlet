@@ -88,7 +88,8 @@ export type VoxletHostPacket =
   | { cmd: 'pointerInteract'; actor_id: string; dx: number; dy: number; impulse: boolean }
   | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
   | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
-  | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number };
+  | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
+  | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null };
 
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
@@ -176,6 +177,20 @@ export interface VoxletStoryboardSequence {
   events: VoxletStoryboardEvent[];
 }
 
+export interface VoxletSocketPartOption {
+  id: string;
+  label: string;
+}
+
+export interface VoxletSocketMeta {
+  id: string;
+  label: string;
+  boneId: string;
+  category: string;
+  activePartId: string | null;
+  options: VoxletSocketPartOption[];
+}
+
 export interface VoxletInspectionMeta {
   bundleId: string;
   title: string;
@@ -187,6 +202,9 @@ export interface VoxletInspectionMeta {
   frameDeltas: number[];
   actors?: VoxletActorSummary[];
   sceneStats?: VoxletSceneStats;
+  cardCodec?: string;
+  cardPaletteColors?: number;
+  sockets?: VoxletSocketMeta[];
 }
 
 export interface VoxletParticleColor {

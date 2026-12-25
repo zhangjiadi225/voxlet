@@ -557,11 +557,18 @@ pub fn extract_card_world_points(
     let mut out = Vec::with_capacity(total / 2);
 
     if card.is_true_color() {
-        if card.rgba_frames.is_empty() {
-            return out;
-        }
-        let fi = frame_idx.min(card.rgba_frames.len() - 1);
-        let frame = &card.rgba_frames[fi];
+        let frame: std::borrow::Cow<'_, [u8]> = if card.is_indexed_palette() {
+            let Some(decoded) = card.decode_true_color_frame_rgba(frame_idx) else {
+                return out;
+            };
+            std::borrow::Cow::Owned(decoded)
+        } else {
+            if card.rgba_frames.is_empty() {
+                return out;
+            }
+            let fi = frame_idx.min(card.rgba_frames.len() - 1);
+            std::borrow::Cow::Borrowed(card.rgba_frames[fi].as_slice())
+        };
         if frame.len() < total * 4 {
             return out;
         }

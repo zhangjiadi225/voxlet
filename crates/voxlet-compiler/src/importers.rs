@@ -242,6 +242,8 @@ pub fn import_png_as_pixel_card(
         facing,
         frames: vec![indexed],
         rgba_frames: Vec::new(),
+        card_palette: Vec::new(),
+        indexed_delta_frames: Vec::new(),
     })
 }
 
@@ -282,6 +284,8 @@ pub fn import_png_as_rgba_card(
         facing,
         frames: Vec::new(),
         rgba_frames,
+        card_palette: Vec::new(),
+        indexed_delta_frames: Vec::new(),
     })
 }
 

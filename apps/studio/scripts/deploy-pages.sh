@@ -18,11 +18,19 @@ for required in \
   "$DIST_DIR/index.html" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
+  "$DIST_DIR/factory/factory-report.json" \
+  "$DIST_DIR/factory/bundles/nailong_3d.vxc" \
+  "$DIST_DIR/factory/bundles/car_concept_3d.vxc" \
+  "$DIST_DIR/factory/bundles/claude_pet.vxc" \
+  "$DIST_DIR/factory/bundles/gemini_pet.vxc" \
+  "$DIST_DIR/factory/bundles/qwen_pet.vxc" \
+  "$DIST_DIR/factory/bundles/gpt_pet.vxc" \
+  "$DIST_DIR/factory/bundles/kimi_pet.vxc" \
+  "$DIST_DIR/factory/bundles/glm_pet.vxc" \
+  "$DIST_DIR/factory/bundles/grok_pet.vxc" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/voxbot-3d-stage.vxc" \
   "$DIST_DIR/voxbot-stack-stage.vxc" \
   "$DIST_DIR/voxbot-turntable-stage.vxc" \
-  "$DIST_DIR/qingming-rainbow-bridge.vxc" \
   "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/voxbot-sample.glb" \
   "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
@@ -37,11 +45,6 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
     exit 1
   fi
 done
-if [[ -s "$DIST_DIR/factory/factory-report.json" ]]; then
-  echo "Included optional factory showcase report: $DIST_DIR/factory/factory-report.json"
-else
-  echo "Note: optional factory/factory-report.json not found; deploying without factory extras."
-fi
 
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT

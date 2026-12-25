@@ -26,7 +26,7 @@ fn unpack_snorm16(bits: u32) -> f32 {
 
 @vertex
 fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
-    let facing = inst.tex_meta.w & 127u;
+    let facing = inst.tex_meta.w & 63u;
     let size = inst.size_pivot.xy;
     let piv = inst.size_pivot.zw;
     var local_xy = (quad_uv - piv) * size;
@@ -110,8 +110,19 @@ fn card_luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.299, 0.587, 0.114));
 }
 
+fn sample_card_rgba(tex_meta: vec4<u32>, frame_off: u32, pix_idx: u32) -> vec4<f32> {
+    if ((tex_meta.w & 128u) != 0u) {
+        return unpack4x8unorm(s_voxel_pool[frame_off + pix_idx]);
+    }
+    if ((tex_meta.w & 64u) != 0u) {
+        let pal_idx = read_pool_byte(frame_off + pix_idx);
+        return unpack4x8unorm(s_voxel_pool[tex_meta.y + pal_idx]);
+    }
+    return vec4<f32>(0.0);
+}
+
 fn sample_card_bevel_height(
-    dst_base: u32,
+    tex_meta: vec4<u32>,
     src_base: u32,
     blend: f32,
     w: i32,
@@ -123,10 +134,11 @@ fn sample_card_bevel_height(
         return 0.0;
     }
     let idx = u32(y * w + x);
-    let d = unpack4x8unorm(s_voxel_pool[dst_base + idx]);
+    let dst_base = tex_meta.z;
+    let d = sample_card_rgba(tex_meta, dst_base, idx);
     var rgba = d;
     if (blend > 0.002 && blend < 0.998 && src_base != dst_base) {
-        let s = unpack4x8unorm(s_voxel_pool[src_base + idx]);
+        let s = sample_card_rgba(tex_meta, src_base, idx);
         rgba = mix(s, d, blend);
     }
     if (rgba.a < 0.5) {
@@ -137,13 +149,13 @@ fn sample_card_bevel_height(
 
 @fragment
 fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
-    let w = i32(in.tex_meta.x);
-    let h = i32(in.tex_meta.y);
+    let w = i32(max(in.tex_meta.x & 65535u, 1u));
+    let h = i32(max(in.tex_meta.x >> 16u, 1u));
     let tx = clamp(i32(floor(in.uv.x * f32(w))), 0, w - 1);
-    let is_rgba = (in.tex_meta.w & 128u) != 0u;
+    let is_true_color = (in.tex_meta.w & 192u) != 0u;
     let ffd_blink = f32(in.blend_meta.w >> 16u) / 65535.0;
     var uv_y = in.uv.y;
-    if (is_rgba && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
+    if (is_true_color && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
         let eye_scale = max(1.0 - ffd_blink * 0.55, 0.25);
         uv_y = clamp(0.31 + (uv_y - 0.31) / eye_scale, 0.24, 0.38);
     }
@@ -153,13 +165,13 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
 
     var out: RaymarchedGbufferOutput;
     out.depth = compute_ortho_depth(in.world_pos);
-    if (is_rgba) {
+    if (is_true_color) {
         let pix_idx = u32(ty * w + tx);
-        let dst_rgba = unpack4x8unorm(s_voxel_pool[in.tex_meta.z + pix_idx]);
+        let dst_rgba = sample_card_rgba(in.tex_meta, in.tex_meta.z, pix_idx);
         let b = f32(in.blend_meta.y) / 65535.0;
         var out_rgb = dst_rgba.rgb;
         if (b > 0.002 && b < 0.998 && in.blend_meta.x != in.tex_meta.z) {
-            let src_rgba = unpack4x8unorm(s_voxel_pool[in.blend_meta.x + pix_idx]);
+            let src_rgba = sample_card_rgba(in.tex_meta, in.blend_meta.x, pix_idx);
             let a_mix = mix(src_rgba.a, dst_rgba.a, b);
             if (a_mix < 0.5) {
                 discard;
@@ -172,10 +184,10 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
         var out_normal = normalize(in.world_normal);
         let sprite_lit = u_cam.hd2d_params.w;
         if (sprite_lit > 0.01) {
-            let h_l = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx - 1, ty);
-            let h_r = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx + 1, ty);
-            let h_u = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx, ty - 1);
-            let h_d = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx, ty + 1);
+            let h_l = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx - 1, ty);
+            let h_r = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx + 1, ty);
+            let h_u = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx, ty - 1);
+            let h_d = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx, ty + 1);
             let dx = h_r - h_l;
             let dy = h_d - h_u;
             let tilt_strength = sprite_lit * 0.85;
@@ -239,23 +251,22 @@ fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> Sha
 
     let pid = vid / 6u;
     let corner = vid % 6u;
-    let w = max(inst.tex_meta.x, 1u);
-    let h = max(inst.tex_meta.y, 1u);
+    let w = max(inst.tex_meta.x & 65535u, 1u);
+    let h = max(inst.tex_meta.x >> 16u, 1u);
     let px = pid % w;
     let py = pid / w;
     if (py >= h) {
         return empty;
     }
 
-    let is_rgba = (inst.tex_meta.w & 128u) != 0u;
+    let is_true_color = (inst.tex_meta.w & 192u) != 0u;
     var rgb = vec3<f32>(0.0);
     var mat_kind = 7.0 / 16.0;
     var roughness = 0.78;
     var base_emissive = 0.0;
 
-    if (is_rgba) {
-        let rgba_word = s_voxel_pool[inst.tex_meta.z + pid];
-        let rgba = unpack4x8unorm(rgba_word);
+    if (is_true_color) {
+        let rgba = sample_card_rgba(inst.tex_meta, inst.tex_meta.z, pid);
         if (rgba.a < 0.5) {
             return empty;
         }
@@ -272,7 +283,7 @@ fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> Sha
         mat_kind = slot.params.w / 16.0;
     }
 
-    let facing = inst.tex_meta.w & 127u;
+    let facing = inst.tex_meta.w & 63u;
     let size = inst.size_pivot.xy;
     let piv = inst.size_pivot.zw;
     let uv_x = (f32(px) + 0.5) / f32(w);
@@ -451,7 +462,7 @@ fn vs_card_morph(
     let yaw = u_cam.morph_anchor_yaw.w;
     let pitch = u_cam.morph_wind_pitch.z;
     let roll = u_cam.morph_wind_pitch.w;
-    let facing = u32(round(u_cam.morph_params.w)) & 127u;
+    let facing = u32(round(u_cam.morph_params.w)) & 63u;
 
     let cam_r = normalize(u_cam.cam_right.xyz);
     let cam_u = normalize(u_cam.cam_up.xyz);

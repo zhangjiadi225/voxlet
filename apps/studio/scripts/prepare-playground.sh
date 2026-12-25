@@ -25,22 +25,23 @@ fi
 mkdir -p "$PUB_DIR"
 
 # Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
-rm -f "$PUB_DIR/waterside-tavern.vxc"
+rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" "$PUB_DIR/voxbot-3d-stage.vxc"
 rm -rf "$PUB_DIR/wasm"
 
-echo "Compiling deepseek-whale-stage.vxc (128f RGBA8) -> $PUB_DIR/ ..."
-"$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
-  --out "$PUB_DIR/deepseek-whale-stage.vxc"
+if [[ -s "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" ]]; then
+  echo "Using full 480f Indexed-Delta deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
+  cp "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" "$PUB_DIR/deepseek-whale-stage.vxc"
+else
+  echo "Compiling deepseek-whale-stage.vxc (128f Indexed-Delta) -> $PUB_DIR/ ..."
+  "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
+    --out "$PUB_DIR/deepseek-whale-stage.vxc"
+fi
 
 echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
 for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
   "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \
     --out "$PUB_DIR/shanhai-${creature}.vxc"
 done
-
-echo "Compiling voxbot-3d-stage.vxc (7-bone animated 3D voxel) -> $PUB_DIR/ ..."
-"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-3d-stage/scene.json" \
-  --out "$PUB_DIR/voxbot-3d-stage.vxc"
 
 echo "Compiling voxbot-stack-stage.vxc (35-slice 2.5D sprite stack) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-stack-stage/scene.json" \
@@ -49,10 +50,6 @@ echo "Compiling voxbot-stack-stage.vxc (35-slice 2.5D sprite stack) -> $PUB_DIR/
 echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \
   --out "$PUB_DIR/voxbot-turntable-stage.vxc"
-
-echo "Compiling qingming-rainbow-bridge.vxc (68-actor macro 3D world) -> $PUB_DIR/ ..."
-"$BIN" build "$REPO_ROOT/examples/scenes/qingming-rainbow-bridge/scene.json" \
-  --out "$PUB_DIR/qingming-rainbow-bridge.vxc"
 
 if [[ ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   echo "Note: packages/web/wasm/voxlet_ffi.js not found. Run 'pnpm run build:wasm' for live browser WebGPU."

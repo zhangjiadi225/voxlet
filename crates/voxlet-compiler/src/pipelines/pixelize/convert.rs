@@ -111,6 +111,8 @@ pub fn convert_image_bytes_to_vxc(
         facing: CardFacing::CameraBillboardYaw,
         frames: Vec::new(),
         rgba_frames: vec![pixelized.into_raw()],
+        card_palette: Vec::new(),
+        indexed_delta_frames: Vec::new(),
     };
 
     let aspect = width as f32 / height.max(1) as f32;
@@ -261,6 +263,7 @@ pub fn convert_image_bytes_to_vxc(
             },
         }],
         clips: vec![idle_clip, happy_clip, thinking_clip],
+        sockets: Vec::new(),
     };
 
     let target_z = card_h * 0.48;

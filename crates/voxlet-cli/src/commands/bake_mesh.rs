@@ -109,6 +109,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     args.get(i).ok_or("missing --retarget-clip <anim.glb>")?,
                 ));
             }
+            "--attach-modular-sockets" => {
+                anim_opts.attach_modular_sockets = true;
+            }
             "--auto-rig-cmd" => {
                 i += 1;
                 auto_rig_cmd = Some(

@@ -4,7 +4,7 @@ import {
   compactAssetSpec,
   type StudioAsset,
 } from '../../registries';
-import { BORDER, MONO } from '../../shared';
+import { COLORS, SANS, localizeAssetLabel, useI18n } from '../../shared';
 
 export type AssetViewMode = 'grid2' | 'grid3' | 'list';
 
@@ -21,37 +21,44 @@ export const AssetCard: React.FC<AssetCardProps> = ({
   viewMode,
   onSelect,
 }) => {
+  const { lang } = useI18n();
+  const displayLabel = localizeAssetLabel(asset.id, asset.label, lang);
+  const shortCat = categoryShort(asset.category);
+  const statText = compactAssetSpec(asset);
+
   if (viewMode === 'list') {
     return (
       <button
+        type="button"
+        className="vx-asset-card"
+        data-selected={selected ? 'true' : 'false'}
         onClick={() => onSelect(asset)}
+        title={`${displayLabel} · ${asset.specBadge}`}
         style={{
           width: '100%',
-          padding: '4px 6px',
+          padding: 6,
           display: 'grid',
-          gridTemplateColumns: '28px 1fr auto',
-          gap: 7,
+          gridTemplateColumns: '34px 1fr auto',
+          gap: 9,
           alignItems: 'center',
-          background: selected ? '#172740' : '#141a26',
-          border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-          borderRadius: 4,
-          cursor: 'pointer',
-          textAlign: 'left',
+          fontFamily: SANS,
         }}
       >
         <div
           style={{
-            width: 28,
-            height: 28,
-            borderRadius: 3,
+            width: 34,
+            height: 34,
+            borderRadius: 6,
             overflow: 'hidden',
-            background: '#0c1018',
-            border: BORDER,
+            background: asset.category === '3d-voxel' ? '#171920' : '#111216',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
           <img
             src={asset.dayImage}
-            alt={asset.label}
+            alt={displayLabel}
             style={{
               width: '100%',
               height: '100%',
@@ -63,32 +70,42 @@ export const AssetCard: React.FC<AssetCardProps> = ({
         <div style={{ minWidth: 0 }}>
           <div
             style={{
-              fontSize: 10.5,
-              fontFamily: MONO,
-              color: selected ? '#e0f2fe' : '#e2e8f0',
+              fontSize: 11.5,
+              fontWeight: selected ? 600 : 500,
+              color: COLORS.textPrimary,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
             }}
           >
-            {asset.label}
+            {displayLabel}
           </div>
-          <div style={{ fontSize: 8.5, fontFamily: MONO, color: '#64748b' }}>
-            {compactAssetSpec(asset)}
+          <div
+            className="vx-num"
+            style={{
+              fontSize: 10,
+              color: COLORS.textTertiary,
+              marginTop: 1,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {statText}
           </div>
         </div>
         <span
+          className="vx-num"
           style={{
-            fontSize: 8,
-            fontFamily: MONO,
-            color: asset.category === '3d-voxel' ? '#7dd3fc' : '#94a3b8',
-            background: '#0c1018',
-            border: BORDER,
-            borderRadius: 2,
-            padding: '1px 4px',
+            fontSize: 9,
+            fontWeight: 600,
+            color: asset.category === '3d-voxel' ? COLORS.ice : COLORS.textSecondary,
+            background: 'rgba(255, 255, 255, 0.06)',
+            borderRadius: 5,
+            padding: '2px 5px',
           }}
         >
-          {categoryShort(asset.category)}
+          {shortCat}
         </span>
       </button>
     );
@@ -97,20 +114,19 @@ export const AssetCard: React.FC<AssetCardProps> = ({
   const dense = viewMode === 'grid3';
   return (
     <button
+      type="button"
+      className="vx-asset-card"
+      data-selected={selected ? 'true' : 'false'}
       onClick={() => onSelect(asset)}
-      title={`${asset.label} · ${asset.specBadge}`}
+      title={`${displayLabel} · ${asset.specBadge}`}
       style={{
         width: '100%',
-        padding: dense ? 3 : 4,
+        padding: dense ? 4 : 6,
+        borderRadius: dense ? 8 : 10,
         display: 'flex',
         flexDirection: 'column',
-        gap: dense ? 3 : 4,
-        background: selected ? '#172740' : '#141a26',
-        border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-        borderRadius: 4,
-        cursor: 'pointer',
-        textAlign: 'left',
-        minWidth: 0,
+        gap: dense ? 4 : 6,
+        fontFamily: SANS,
       }}
     >
       <div
@@ -118,10 +134,9 @@ export const AssetCard: React.FC<AssetCardProps> = ({
           position: 'relative',
           width: '100%',
           aspectRatio: '1 / 1',
-          borderRadius: 3,
+          borderRadius: dense ? 5 : 6,
           overflow: 'hidden',
-          background: asset.category === '3d-voxel' ? '#182030' : '#0c1018',
-          border: BORDER,
+          background: asset.category === '3d-voxel' ? '#171a21' : '#121317',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -129,7 +144,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
       >
         <img
           src={asset.dayImage}
-          alt={asset.label}
+          alt={displayLabel}
           style={{
             width: '100%',
             height: '100%',
@@ -139,50 +154,54 @@ export const AssetCard: React.FC<AssetCardProps> = ({
         />
         {!dense && (
           <span
+            className="vx-num"
             style={{
               position: 'absolute',
-              top: 3,
-              right: 3,
-              fontSize: 8,
-              fontFamily: MONO,
-              padding: '1px 4px',
-              borderRadius: 2,
-              background: 'rgba(11, 14, 20, 0.82)',
-              border: `1px solid ${asset.category === '3d-voxel' ? '#2f5f8f' : '#2a364d'}`,
-              color: asset.category === '3d-voxel' ? '#7dd3fc' : '#cbd5e1',
-              lineHeight: 1.2,
+              top: 5,
+              right: 5,
+              fontSize: 8.5,
+              fontWeight: 600,
+              padding: '1.5px 5px',
+              borderRadius: 5,
+              background: 'rgba(14, 15, 18, 0.72)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              color: asset.category === '3d-voxel' ? COLORS.ice : 'rgba(245, 245, 247, 0.86)',
+              lineHeight: 1.25,
             }}
           >
-            {categoryShort(asset.category)}
+            {shortCat}
           </span>
         )}
       </div>
-      <div style={{ minWidth: 0, width: '100%' }}>
+      <div style={{ minWidth: 0, width: '100%', padding: dense ? '0 1px' : '0 2px' }}>
         <div
           style={{
-            fontSize: dense ? 8.5 : 10,
-            fontFamily: MONO,
-            color: selected ? '#e0f2fe' : '#e2e8f0',
+            fontSize: dense ? 9.5 : 11.5,
+            fontWeight: selected ? 600 : 500,
+            color: COLORS.textPrimary,
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
+            lineHeight: 1.3,
           }}
         >
-          {asset.label}
+          {displayLabel}
         </div>
         {!dense && (
           <div
+            className="vx-num"
             style={{
-              fontSize: 8.5,
-              fontFamily: MONO,
-              color: '#64748b',
-              marginTop: 1,
+              fontSize: 9.5,
+              color: COLORS.textTertiary,
+              marginTop: 2,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
             }}
           >
-            {compactAssetSpec(asset)}
+            {statText}
           </div>
         )}
       </div>

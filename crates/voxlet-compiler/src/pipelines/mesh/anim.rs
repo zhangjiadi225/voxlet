@@ -725,6 +725,7 @@ pub fn bake_animated_glb_parts(
         walk_reference_speed: 1.0,
         bones: rig_bones,
         clips,
+        sockets: Vec::new(),
     };
 
     let overall_dims = [
@@ -885,6 +886,7 @@ pub fn bake_animated_glb_frames(
             },
         }],
         clips,
+        sockets: Vec::new(),
     };
 
     let brick = VoxelBrickAsset {

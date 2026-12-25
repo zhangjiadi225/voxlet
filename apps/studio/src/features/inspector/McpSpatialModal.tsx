@@ -1,7 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { VoxletInspectionMeta } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
-import { BORDER, MONO } from '../../shared';
+import {
+  BORDER,
+  COLORS,
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconTerminal,
+  MONO,
+  SANS,
+  cardTitleStyle,
+  localizeAssetLabel,
+  useI18n,
+} from '../../shared';
 import type { ViewMode } from '../header';
 
 export interface McpSpatialModalProps {
@@ -43,6 +55,8 @@ export const McpSpatialModal: React.FC<McpSpatialModalProps> = ({
   activePresetId,
   viewMode,
 }) => {
+  const { lang, tr } = useI18n();
+  const displayAssetLabel = localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang);
   const [copiedKey, setCopiedKey] = useState<'mcp' | 'react' | null>(null);
 
   useEffect(() => {
@@ -102,10 +116,10 @@ export function MyPixelAgentStage() {
       : selectedAsset.resolution ?? selectedAsset.specBadge;
   const framingStatus =
     viewMode === 'live' && inspectionMeta
-      ? `Live · ${activePresetId}`
+      ? `${tr('Live', '实时')} · ${activePresetId}`
       : viewMode === 'live'
-        ? 'Loading WebGPU...'
-        : `Preview Ref · ${activePresetId}`;
+        ? tr('Connecting WebGPU...', '连接 WebGPU 中...')
+        : `${tr('Reference Preview', '离线参考')} · ${activePresetId}`;
 
   const copyText = async (key: 'mcp' | 'react', text: string) => {
     try {
@@ -121,133 +135,126 @@ export function MyPixelAgentStage() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="MCP & Spatial Inspector"
+      aria-label={tr('MCP & Spatial Inspector', 'MCP 与空间诊断')}
+      className="vx-modal-backdrop"
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 65,
-        background: 'rgba(5, 8, 13, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
     >
       <div
+        className="vx-modal-sheet"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 720,
           maxWidth: '96vw',
           maxHeight: '90vh',
-          background: '#111620',
-          border: '1px solid #2a364d',
-          borderRadius: 8,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          color: '#e2e8f0',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-          fontFamily: MONO,
+          fontFamily: SANS,
         }}
       >
         {/* Header */}
         <div
           style={{
+            height: 48,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '10px 14px',
-            background: '#0e131d',
+            padding: '0 16px',
             borderBottom: BORDER,
             flexShrink: 0,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <IconTerminal size={15} color={COLORS.accent} />
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.textPrimary }}>
+              {tr('MCP & Spatial Inspector', 'MCP 与空间诊断')}
+            </span>
             <span
               style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: '#34d399',
-                boxShadow: '0 0 8px rgba(52, 211, 153, 0.75)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 10.5,
+                color: COLORS.green,
+                background: 'rgba(48, 209, 88, 0.12)',
+                border: '1px solid rgba(48, 209, 88, 0.28)',
+                borderRadius: 999,
+                padding: '2px 8px',
               }}
-            />
-            <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#f1f5f9' }}>
-              AGENT · MCP &amp; SPATIAL INSPECTOR
+            >
+              <span
+                style={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: '50%',
+                  background: COLORS.green,
+                }}
+              />
+              {tr('Ready', '就绪')}
             </span>
           </div>
+
           <button
             type="button"
-            aria-label="Close MCP inspector"
+            aria-label={tr('Close modal', '关闭弹窗')}
+            className="vx-btn-ghost"
             onClick={onClose}
             style={{
-              background: 'transparent',
-              color: '#94a3b8',
-              border: 'none',
-              fontSize: 16,
-              lineHeight: 1,
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 0,
               cursor: 'pointer',
-              padding: '2px 6px',
             }}
           >
-            ×
+            <IconClose size={14} />
           </button>
         </div>
 
         {/* Body */}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 14, display: 'grid', gap: 14 }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16, display: 'grid', gap: 12 }}>
           {/* 1. Live Spatial Telemetry */}
-          <section
-            style={{
-              background: '#0e131d',
-              border: BORDER,
-              borderRadius: 6,
-              padding: 12,
-              display: 'grid',
-              gap: 10,
-            }}
-          >
+          <section className="vx-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', color: '#7dd3fc' }}>
-                1. LIVE SPATIAL TELEMETRY
-              </span>
+              <span style={cardTitleStyle}>{tr('Live Spatial Telemetry', '实时空间遥测')}</span>
               <span
+                className="vx-num"
                 style={{
-                  fontSize: 9.5,
-                  color: viewMode === 'live' && inspectionMeta ? '#34d399' : '#fbbf24',
-                  background: '#0b0e14',
+                  fontSize: 10.5,
+                  color: viewMode === 'live' && inspectionMeta ? COLORS.green : COLORS.amber,
+                  background: COLORS.bgTrough,
                   border: BORDER,
-                  borderRadius: 3,
-                  padding: '2px 7px',
+                  borderRadius: 6,
+                  padding: '2px 8px',
                 }}
               >
-                Framing: {framingStatus}
+                {framingStatus}
               </span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
               {[
-                ['Active Asset', selectedAsset.label],
-                ['Category', selectedAsset.category],
-                ['Dimensions / Spec', dimensions],
+                [tr('Active Asset', '当前素材'), displayAssetLabel],
+                [tr('Category', '类型'), selectedAsset.category],
+                [tr('Dimensions / Spec', '尺寸 / 规格'), dimensions],
               ].map(([label, value]) => (
                 <div
                   key={label}
                   style={{
-                    background: '#0b0e14',
+                    background: COLORS.bgTrough,
                     border: BORDER,
-                    borderRadius: 4,
-                    padding: '6px 8px',
+                    borderRadius: 8,
+                    padding: '8px 10px',
                     minWidth: 0,
                   }}
                 >
-                  <div style={{ fontSize: 8.5, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
+                  <div style={{ fontSize: 10, color: COLORS.textTertiary }}>{label}</div>
                   <div
                     style={{
-                      fontSize: 11,
-                      color: '#e2e8f0',
-                      marginTop: 2,
+                      fontSize: 12,
+                      fontWeight: 500,
+                      color: COLORS.textPrimary,
+                      marginTop: 3,
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -260,128 +267,132 @@ export function MyPixelAgentStage() {
               ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
               {[
-                ['Chunks', stats ? stats.chunks.toLocaleString() : '—', '#38bdf8'],
-                ['Bricks', stats ? stats.bricks.toLocaleString() : '—', '#e2e8f0'],
-                ['Cards', stats ? stats.cards.toLocaleString() : '—', '#a78bfa'],
-                ['Actors', stats ? stats.actors.toLocaleString() : String(actorIds.length), '#34d399'],
+                [tr('Chunks', '区块'), stats ? stats.chunks.toLocaleString() : '—', '#5AC8FA'],
+                [tr('Bricks', '体素砖'), stats ? stats.bricks.toLocaleString() : '—', COLORS.textPrimary],
+                [tr('Cards', '精灵卡'), stats ? stats.cards.toLocaleString() : '—', COLORS.purple],
+                [tr('Actors', '角色数'), stats ? stats.actors.toLocaleString() : String(actorIds.length), COLORS.green],
               ].map(([label, value, color]) => (
                 <div
                   key={label}
                   style={{
-                    background: '#0b0e14',
+                    background: COLORS.bgTrough,
                     border: BORDER,
-                    borderRadius: 4,
-                    padding: '6px 8px',
+                    borderRadius: 8,
+                    padding: '8px 10px',
                   }}
                 >
-                  <div style={{ fontSize: 8.5, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
-                  <div style={{ fontSize: 13, color, fontWeight: 600, marginTop: 2 }}>{value}</div>
+                  <div style={{ fontSize: 10, color: COLORS.textTertiary }}>{label}</div>
+                  <div className="vx-num" style={{ fontSize: 14, color, fontWeight: 600, marginTop: 3 }}>
+                    {value}
+                  </div>
                 </div>
               ))}
             </div>
 
             <div>
-              <div style={{ fontSize: 9, color: '#64748b', marginBottom: 5 }}>
-                ACTOR IDS ({actorIds.length})
+              <div style={{ fontSize: 10.5, color: COLORS.textTertiary, marginBottom: 6 }}>
+                {tr(`Scene Actor IDs (${actorIds.length})`, `场景角色 ID (${actorIds.length})`)}
               </div>
               <div
                 style={{
                   display: 'flex',
                   flexWrap: 'wrap',
-                  gap: 4,
-                  maxHeight: 74,
+                  gap: 5,
+                  maxHeight: 78,
                   overflowY: 'auto',
-                  background: '#0b0e14',
+                  background: COLORS.bgTrough,
                   border: BORDER,
-                  borderRadius: 4,
-                  padding: 6,
+                  borderRadius: 8,
+                  padding: 8,
                 }}
               >
                 {actorIds.length > 0 ? (
-                  actorIds.map((id) => (
-                    <span
-                      key={id}
-                      style={{
-                        fontSize: 9.5,
-                        color: id === inspectionMeta?.actorId ? '#7dd3fc' : '#cbd5e1',
-                        background: id === inspectionMeta?.actorId ? '#16304c' : '#141a26',
-                        border: `1px solid ${id === inspectionMeta?.actorId ? '#38bdf8' : '#232d3f'}`,
-                        borderRadius: 3,
-                        padding: '1px 6px',
-                      }}
-                    >
-                      {id}
-                    </span>
-                  ))
+                  actorIds.map((id) => {
+                    const isPrimary = id === inspectionMeta?.actorId;
+                    return (
+                      <span
+                        key={id}
+                        className="vx-num"
+                        style={{
+                          fontSize: 10.5,
+                          color: isPrimary ? '#82c4ff' : COLORS.textSecondary,
+                          background: isPrimary ? COLORS.accentSoft : COLORS.bgControl,
+                          border: `1px solid ${isPrimary ? COLORS.accentBorder : 'rgba(255,255,255,0.07)'}`,
+                          borderRadius: 6,
+                          padding: '2px 7px',
+                        }}
+                      >
+                        {id}
+                      </span>
+                    );
+                  })
                 ) : (
-                  <span style={{ fontSize: 9.5, color: '#64748b' }}>No live actors reported yet.</span>
+                  <span style={{ fontSize: 11, color: COLORS.textTertiary }}>
+                    {tr('No active actors reported yet', '暂无已上报的活跃角色')}
+                  </span>
                 )}
               </div>
             </div>
           </section>
 
           {/* 2. Copyable MCP Server Config */}
-          <section
-            style={{
-              background: '#0e131d',
-              border: BORDER,
-              borderRadius: 6,
-              padding: 12,
-              display: 'grid',
-              gap: 8,
-            }}
-          >
+          <section className="vx-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', color: '#34d399' }}>
-                2. MCP SERVER CONFIG (CLAUDE CODE / CURSOR / ANTIGRAVITY)
+              <span style={cardTitleStyle}>
+                {tr(
+                  'MCP Server Config (Claude Code / Cursor / Antigravity)',
+                  'MCP 服务配置（Claude Code / Cursor / Antigravity）'
+                )}
               </span>
               <button
                 type="button"
+                className="vx-btn"
                 onClick={() => void copyText('mcp', MCP_CONFIG_JSON)}
                 style={{
-                  background: copiedKey === 'mcp' ? '#122620' : '#141a26',
-                  color: copiedKey === 'mcp' ? '#4ade80' : '#7dd3fc',
-                  border: `1px solid ${copiedKey === 'mcp' ? '#22c55e' : '#2e4b6e'}`,
-                  borderRadius: 3,
-                  padding: '3px 9px',
-                  fontSize: 9.5,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
+                  padding: '4px 9px',
+                  fontSize: 11,
+                  color: copiedKey === 'mcp' ? COLORS.green : undefined,
+                  borderColor: copiedKey === 'mcp' ? 'rgba(48,209,88,0.4)' : undefined,
                 }}
               >
-                {copiedKey === 'mcp' ? 'Copied ✓' : 'Copy JSON'}
+                {copiedKey === 'mcp' ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                <span>{copiedKey === 'mcp' ? tr('Copied', '已复制') : tr('Copy JSON', '复制 JSON')}</span>
               </button>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               {MCP_TOOLS.map((tool) => (
                 <span
                   key={tool}
+                  className="vx-num"
                   style={{
-                    fontSize: 9,
-                    color: '#a7f3d0',
-                    background: '#0f231e',
-                    border: '1px solid #1e4d40',
-                    borderRadius: 3,
-                    padding: '2px 6px',
+                    fontSize: 10,
+                    color: COLORS.textSecondary,
+                    background: COLORS.bgTrough,
+                    border: BORDER,
+                    borderRadius: 6,
+                    padding: '2px 7px',
                   }}
                 >
                   {tool}
                 </span>
               ))}
             </div>
+
             <pre
               style={{
                 margin: 0,
-                padding: '8px 10px',
-                background: '#0b0e14',
+                padding: '10px 12px',
+                background: COLORS.bgTrough,
                 border: BORDER,
-                borderRadius: 4,
-                fontSize: 10,
-                color: '#cbd5e1',
+                borderRadius: 8,
+                fontFamily: MONO,
+                fontSize: 11,
+                color: COLORS.textPrimary,
                 overflowX: 'auto',
-                lineHeight: 1.45,
+                lineHeight: 1.5,
               }}
             >
               {MCP_CONFIG_JSON}
@@ -389,48 +400,39 @@ export function MyPixelAgentStage() {
           </section>
 
           {/* 3. Copyable React <VoxletStage /> Snippet */}
-          <section
-            style={{
-              background: '#0e131d',
-              border: BORDER,
-              borderRadius: 6,
-              padding: 12,
-              display: 'grid',
-              gap: 8,
-            }}
-          >
+          <section className="vx-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', color: '#a78bfa' }}>
-                3. REACT &lt;VoxletStage /&gt; EMBED SNIPPET
+              <span style={cardTitleStyle}>
+                {tr('React <VoxletStage /> Embed Snippet', 'React <VoxletStage /> 嵌入代码')}
               </span>
               <button
                 type="button"
+                className="vx-btn"
                 onClick={() => void copyText('react', reactSnippet)}
                 style={{
-                  background: copiedKey === 'react' ? '#122620' : '#141a26',
-                  color: copiedKey === 'react' ? '#4ade80' : '#7dd3fc',
-                  border: `1px solid ${copiedKey === 'react' ? '#22c55e' : '#2e4b6e'}`,
-                  borderRadius: 3,
-                  padding: '3px 9px',
-                  fontSize: 9.5,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
+                  padding: '4px 9px',
+                  fontSize: 11,
+                  color: copiedKey === 'react' ? COLORS.green : undefined,
+                  borderColor: copiedKey === 'react' ? 'rgba(48,209,88,0.4)' : undefined,
                 }}
               >
-                {copiedKey === 'react' ? 'Copied ✓' : 'Copy TSX'}
+                {copiedKey === 'react' ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                <span>{copiedKey === 'react' ? tr('Copied', '已复制') : tr('Copy TSX', '复制 TSX')}</span>
               </button>
             </div>
+
             <pre
               style={{
                 margin: 0,
-                padding: '8px 10px',
-                background: '#0b0e14',
+                padding: '10px 12px',
+                background: COLORS.bgTrough,
                 border: BORDER,
-                borderRadius: 4,
-                fontSize: 10,
-                color: '#cbd5e1',
+                borderRadius: 8,
+                fontFamily: MONO,
+                fontSize: 11,
+                color: COLORS.textPrimary,
                 overflowX: 'auto',
-                lineHeight: 1.45,
+                lineHeight: 1.5,
               }}
             >
               {reactSnippet}

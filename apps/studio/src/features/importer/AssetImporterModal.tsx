@@ -1,5 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { assetUrl, BORDER, MONO } from '../../shared';
+import {
+  assetUrl,
+  BORDER,
+  COLORS,
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconCube,
+  IconImage,
+  IconSliders,
+  IconUpload,
+  MONO,
+  SANS,
+  SegmentedControl,
+  Slider,
+  useI18n,
+} from '../../shared';
 import {
   estimateMeshBudget,
   pixelizeImagePreview,
@@ -34,10 +50,10 @@ type ImporterMode = 'empty' | 'image' | 'mesh';
 
 const CHECKERBOARD_BG: React.CSSProperties = {
   backgroundImage:
-    'linear-gradient(45deg, #161d29 25%, transparent 25%), linear-gradient(-45deg, #161d29 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #161d29 75%), linear-gradient(-45deg, transparent 75%, #161d29 75%)',
+    'linear-gradient(45deg, #1a1c21 25%, transparent 25%), linear-gradient(-45deg, #1a1c21 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1a1c21 75%), linear-gradient(-45deg, transparent 75%, #1a1c21 75%)',
   backgroundSize: '14px 14px',
   backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0px',
-  backgroundColor: '#0e131c',
+  backgroundColor: '#111216',
 };
 
 const PALETTE_OPTIONS: readonly (8 | 16 | 32 | 64 | null)[] = [null, 8, 16, 32, 64];
@@ -60,6 +76,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   autoLoadSample = null,
   onAutoLoadConsumed,
 }) => {
+  const { lang, tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
@@ -196,13 +213,13 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
         };
         img.onerror = () => {
           revokeSourceUrl();
-          setErrorMsg(`无法读取图片文件: ${file.name}`);
+          setErrorMsg(`Failed to read image file: ${file.name}`);
         };
         img.src = url;
         return;
       }
 
-      setErrorMsg('支持格式：.png / .webp / .jpg / .glb / .vrm / .vxc');
+      setErrorMsg('Supported formats: .png / .webp / .jpg / .glb / .vrm / .vxc');
     },
     [onClose, onImportVxc, revokeSourceUrl]
   );
@@ -226,13 +243,13 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
       try {
         const resp = await fetch(sample.url);
         if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) {
-          throw new Error(`示例文件尚未就绪 (${sample.url})`);
+          throw new Error(`Sample file not ready (${sample.url})`);
         }
         const blob = await resp.blob();
         const file = new File([blob], sample.name, { type: sample.mime });
         await handleFile(file);
       } catch (err) {
-        setErrorMsg(`加载示例失败: ${(err as Error).message}`);
+        setErrorMsg(`Failed to load sample: ${(err as Error).message}`);
       } finally {
         setLoadingSample(null);
       }
@@ -356,165 +373,115 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
 
   const clampedTargetHeight = Math.max(16, Math.min(maxTargetHeight, targetHeight));
 
-  const pillStyle = (active: boolean): React.CSSProperties => ({
-    background: active ? '#1e3a5f' : '#141a26',
-    color: active ? '#e0f2fe' : '#94a3b8',
-    border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-    borderRadius: 3,
-    padding: '3px 7px',
-    fontSize: 10,
-    fontFamily: MONO,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  });
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Asset Importer & Pixel Density Workbench"
+      aria-label={tr('Pixel Lab & Asset Importer', '像素工坊与素材导入')}
+      className="vx-modal-backdrop"
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 60,
-        background: 'rgba(5, 8, 13, 0.78)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
     >
       <div
+        className="vx-modal-sheet"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: mode === 'image' ? 840 : 580,
+          width: mode === 'image' ? 860 : 580,
           maxWidth: '96vw',
           maxHeight: '92vh',
-          background: '#111620',
-          border: '1px solid #2a364d',
-          borderRadius: 8,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          color: '#e2e8f0',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
+          fontFamily: SANS,
         }}
       >
         {/* Header */}
         <div
           style={{
+            height: 48,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '10px 14px',
-            background: '#0e131d',
+            padding: '0 16px',
             borderBottom: BORDER,
             flexShrink: 0,
+            gap: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <span
-              style={{
-                fontFamily: MONO,
-                fontSize: 11.5,
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                color: '#f1f5f9',
-              }}
-            >
-              IMPORT &amp; PIXELIZE
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+            <IconSliders size={15} color={COLORS.accent} />
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.textPrimary, whiteSpace: 'nowrap' }}>
+              {tr('Pixel Lab & Asset Importer', '像素工坊与素材导入')}
             </span>
             {fileName && (
               <span
+                className="vx-num"
                 style={{
-                  fontFamily: MONO,
-                  fontSize: 10,
-                  color: '#7dd3fc',
-                  background: '#141a26',
+                  fontSize: 10.5,
+                  color: '#82c4ff',
+                  background: COLORS.bgCard,
                   border: BORDER,
-                  borderRadius: 3,
-                  padding: '2px 6px',
+                  borderRadius: 6,
+                  padding: '2px 8px',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
-                  maxWidth: 260,
+                  maxWidth: 240,
                 }}
               >
                 {fileName}
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {mode !== 'empty' && (
               <>
                 <button
                   type="button"
+                  className="vx-btn"
                   disabled={loadingSample !== null}
                   onClick={() => void loadBuiltInSample('image')}
-                  title="加载示例图 (青丘九尾 PNG)"
-                  style={{
-                    background: '#132133',
-                    color: '#7dd3fc',
-                    border: '1px solid #2e4b6e',
-                    borderRadius: 3,
-                    padding: '3px 7px',
-                    fontSize: 9.5,
-                    fontFamily: MONO,
-                    cursor: loadingSample ? 'wait' : 'pointer',
-                  }}
+                  title={tr('Load built-in sample sprite (Nine-Tailed Fox PNG)', '加载内置示例精灵图（九尾小灵狐 PNG）')}
+                  style={{ padding: '4px 8px', fontSize: 11 }}
                 >
-                  {loadingSample === 'image' ? 'Loading...' : '🦊 示例 PNG'}
+                  <IconImage size={12} color={COLORS.accent} />
+                  <span>{loadingSample === 'image' ? tr('Loading...', '加载中...') : tr('Sample PNG', '示例图片')}</span>
                 </button>
                 <button
                   type="button"
+                  className="vx-btn"
                   disabled={loadingSample !== null}
                   onClick={() => void loadBuiltInSample('glb')}
-                  title="加载示例 3D (VoxBot GLB)"
-                  style={{
-                    background: '#132133',
-                    color: '#7dd3fc',
-                    border: '1px solid #2e4b6e',
-                    borderRadius: 3,
-                    padding: '3px 7px',
-                    fontSize: 9.5,
-                    fontFamily: MONO,
-                    cursor: loadingSample ? 'wait' : 'pointer',
-                  }}
+                  title={tr('Load built-in sample 3D model (VoxBot GLB)', '加载内置示例 3D 模型（VoxBot GLB）')}
+                  style={{ padding: '4px 8px', fontSize: 11 }}
                 >
-                  {loadingSample === 'glb' ? 'Loading...' : '🤖 示例 GLB'}
+                  <IconCube size={12} color={COLORS.ice} />
+                  <span>{loadingSample === 'glb' ? tr('Loading...', '加载中...') : tr('Sample GLB', '示例 3D 模型')}</span>
                 </button>
                 <button
+                  type="button"
+                  className="vx-btn"
                   onClick={resetToDropzone}
-                  style={{
-                    background: '#141a26',
-                    color: '#94a3b8',
-                    border: BORDER,
-                    borderRadius: 3,
-                    padding: '3px 8px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
+                  style={{ padding: '4px 8px', fontSize: 11 }}
                 >
-                  Choose File
+                  {tr('Change File', '更换文件')}
                 </button>
               </>
             )}
             <button
+              type="button"
               aria-label="Close importer"
+              className="vx-btn-ghost"
               onClick={onClose}
               style={{
-                background: 'transparent',
-                color: '#94a3b8',
-                border: 'none',
-                fontSize: 16,
-                lineHeight: 1,
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 0,
                 cursor: 'pointer',
-                padding: '2px 6px',
               }}
             >
-              ×
+              <IconClose size={14} />
             </button>
           </div>
         </div>
@@ -533,9 +500,9 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
         />
 
         {/* Body */}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 14 }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
           {mode === 'empty' && (
-            <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gap: 14 }}>
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -550,84 +517,132 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 }}
                 onClick={() => fileInputRef.current?.click()}
                 style={{
-                  border: `1.5px dashed ${dragging ? '#38bdf8' : '#2a364d'}`,
-                  borderRadius: 6,
-                  padding: '38px 20px',
-                  background: dragging ? '#132133' : '#0b0e14',
+                  border: `1.5px dashed ${dragging ? COLORS.accent : 'rgba(255,255,255,0.14)'}`,
+                  borderRadius: 12,
+                  padding: '38px 24px',
+                  background: dragging ? COLORS.accentSoft : COLORS.bgTrough,
                   textAlign: 'center',
                   cursor: 'pointer',
                   display: 'grid',
                   gap: 10,
                   justifyItems: 'center',
+                  transition: 'all 140ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>
-                  拖入或点击选择素材文件
+                <div
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 10,
+                    background: COLORS.bgCard,
+                    border: BORDER,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: COLORS.accent,
+                  }}
+                >
+                  <IconUpload size={18} />
                 </div>
-                <div style={{ fontFamily: MONO, fontSize: 10.5, color: '#94a3b8', lineHeight: 1.6 }}>
-                  Images: <span style={{ color: '#7dd3fc' }}>.png · .webp · .jpg</span> (PixelOE 像素化工作台)
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.textPrimary }}>
+                  {tr('Drop or click to select an asset file', '拖拽或点击选择本地素材文件')}
+                </div>
+                <div style={{ fontSize: 11.5, color: COLORS.textSecondary, lineHeight: 1.7 }}>
+                  {tr('Images:', '图片：')}{' '}
+                  <span className="vx-num" style={{ color: '#82c4ff' }}>.png · .webp · .jpg</span>{' '}
+                  {tr('(PixelOE live pixel density workbench)', '（PixelOE 实时动态像素密度调节）')}
                   <br />
-                  3D Models: <span style={{ color: '#7dd3fc' }}>.glb · .vrm</span> (Sparse PBR 体素烘焙)
+                  {tr('3D Models:', '3D 模型：')}{' '}
+                  <span className="vx-num" style={{ color: '#82c4ff' }}>.glb · .vrm</span>{' '}
+                  {tr('(Sparse 8×8×8 PBR surface voxel baking)', '（稀疏 8×8×8 PBR 表层微体素烘焙）')}
                   <br />
-                  Bundles: <span style={{ color: '#7dd3fc' }}>.vxc</span> (直接加载到舞台)
+                  {tr('Bundles:', '成品包：')}{' '}
+                  <span className="vx-num" style={{ color: '#82c4ff' }}>.vxc</span>{' '}
+                  {tr('(Load directly onto the WebGPU stage)', '（直接加载至 WebGPU 舞台运行）')}
                 </div>
               </div>
 
-              <div
-                style={{
-                  background: '#0e131d',
-                  border: BORDER,
-                  borderRadius: 6,
-                  padding: '10px 12px',
-                  display: 'grid',
-                  gap: 8,
-                }}
-              >
-                <div style={{ fontFamily: MONO, fontSize: 9.5, color: '#64748b', letterSpacing: '0.06em' }}>
-                  ZERO-FILE QUICK TRY · 零文件一键试玩
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div className="vx-card" style={{ gap: 10 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: COLORS.textSecondary }}>
+                  {tr('Try Built-in Samples (No Local Files Needed)', '免上传体验内置示例')}
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <button
                     type="button"
+                    className="vx-btn"
                     disabled={loadingSample !== null}
                     onClick={() => void loadBuiltInSample('image')}
                     style={{
-                      background: '#132133',
-                      color: '#e0f2fe',
-                      border: '1px solid #2e4b6e',
-                      borderRadius: 4,
-                      padding: '8px 10px',
-                      fontSize: 10.5,
-                      fontFamily: MONO,
-                      fontWeight: 600,
-                      cursor: loadingSample ? 'wait' : 'pointer',
-                      textAlign: 'left',
+                      padding: '10px 12px',
+                      justifyContent: 'flex-start',
+                      gap: 10,
+                      borderRadius: 9,
                     }}
                   >
-                    {loadingSample === 'image'
-                      ? '⏳ 正在加载示例图...'
-                      : '🦊 试玩示例图 (青丘九尾 PNG)'}
+                    <div
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 7,
+                        background: COLORS.accentSoft,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#5AC8FA',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <IconImage size={14} />
+                    </div>
+                    <div style={{ textAlign: 'left', minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.textPrimary }}>
+                        {loadingSample === 'image'
+                          ? tr('Loading sample...', '正在加载示例...')
+                          : tr('Sample PNG · Nine-Tailed Fox', '示例图片 · 九尾小灵狐')}
+                      </div>
+                      <div style={{ fontSize: 10, color: COLORS.textTertiary, marginTop: 1 }}>
+                        {tr('PNG · Live pixel density & palette controls', 'PNG · 动态像素密度与调色板量化')}
+                      </div>
+                    </div>
                   </button>
+
                   <button
                     type="button"
+                    className="vx-btn"
                     disabled={loadingSample !== null}
                     onClick={() => void loadBuiltInSample('glb')}
                     style={{
-                      background: '#132133',
-                      color: '#e0f2fe',
-                      border: '1px solid #2e4b6e',
-                      borderRadius: 4,
-                      padding: '8px 10px',
-                      fontSize: 10.5,
-                      fontFamily: MONO,
-                      fontWeight: 600,
-                      cursor: loadingSample ? 'wait' : 'pointer',
-                      textAlign: 'left',
+                      padding: '10px 12px',
+                      justifyContent: 'flex-start',
+                      gap: 10,
+                      borderRadius: 9,
                     }}
                   >
-                    {loadingSample === 'glb'
-                      ? '⏳ 正在加载示例 3D...'
-                      : '🤖 试玩示例 3D (VoxBot GLB)'}
+                    <div
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 7,
+                        background: 'rgba(100, 210, 255, 0.14)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: COLORS.ice,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <IconCube size={14} />
+                    </div>
+                    <div style={{ textAlign: 'left', minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.textPrimary }}>
+                        {loadingSample === 'glb'
+                          ? tr('Loading sample...', '正在加载示例...')
+                          : tr('Sample GLB · VoxBot 3D', '示例 3D 模型 · VoxBot')}
+                      </div>
+                      <div style={{ fontSize: 10, color: COLORS.textTertiary, marginTop: 1 }}>
+                        {tr('GLB · In-browser 3D voxel baking', 'GLB · 浏览器内实时 3D 体素烘焙')}
+                      </div>
+                    </div>
                   </button>
                 </div>
               </div>
@@ -635,39 +650,43 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           )}
 
           {mode === 'image' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 276px', gap: 14 }}>
-              {/* Previews */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 278px', gap: 14 }}>
+              {/* Side-by-side Previews */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div
                     style={{
                       border: BORDER,
-                      borderRadius: 5,
+                      borderRadius: 10,
                       overflow: 'hidden',
                       display: 'flex',
                       flexDirection: 'column',
+                      background: COLORS.bgCard,
                     }}
                   >
                     <div
                       style={{
-                        padding: '4px 8px',
-                        fontSize: 9.5,
-                        fontFamily: MONO,
-                        color: '#94a3b8',
-                        background: '#0e131d',
+                        padding: '6px 10px',
+                        fontSize: 10.5,
+                        color: COLORS.textSecondary,
                         borderBottom: BORDER,
+                        display: 'flex',
+                        justifyContent: 'space-between',
                       }}
                     >
-                      ORIGINAL {preview ? `· ${preview.srcWidth}×${preview.srcHeight}` : ''}
+                      <span>{tr('Original', '原图')}</span>
+                      <span className="vx-num" style={{ color: COLORS.textTertiary }}>
+                        {preview ? `${preview.srcWidth}×${preview.srcHeight}` : ''}
+                      </span>
                     </div>
                     <div
                       style={{
                         ...CHECKERBOARD_BG,
-                        height: 280,
+                        height: 268,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: 10,
+                        padding: 12,
                       }}
                     >
                       {sourceUrl && (
@@ -682,33 +701,38 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
 
                   <div
                     style={{
-                      border: '1px solid #2e4b6e',
-                      borderRadius: 5,
+                      border: `1px solid ${COLORS.accentBorder}`,
+                      borderRadius: 10,
                       overflow: 'hidden',
                       display: 'flex',
                       flexDirection: 'column',
+                      background: COLORS.bgCard,
                     }}
                   >
                     <div
                       style={{
-                        padding: '4px 8px',
-                        fontSize: 9.5,
-                        fontFamily: MONO,
-                        color: '#7dd3fc',
-                        background: '#132133',
+                        padding: '6px 10px',
+                        fontSize: 10.5,
+                        color: '#82c4ff',
+                        background: COLORS.accentSoft,
                         borderBottom: BORDER,
+                        display: 'flex',
+                        justifyContent: 'space-between',
                       }}
                     >
-                      PIXELIZED {preview ? `· ${preview.width}×${preview.height} px` : ''}
+                      <span>{tr('Pixelized Preview', '像素化预览')}</span>
+                      <span className="vx-num">
+                        {preview ? `${preview.width}×${preview.height} px` : ''}
+                      </span>
                     </div>
                     <div
                       style={{
                         ...CHECKERBOARD_BG,
-                        height: 280,
+                        height: 268,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: 10,
+                        padding: 12,
                       }}
                     >
                       {preview?.dataUrl && (
@@ -727,54 +751,48 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                   </div>
                 </div>
 
-                {/* Live readout */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: 8,
-                    fontFamily: MONO,
-                  }}
-                >
+                {/* Live Readout */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                   {[
-                    ['Output Size', preview ? `${preview.width}×${preview.height} px` : '-'],
-                    ['Opaque Pixels', preview ? preview.opaquePixels.toLocaleString() : '-'],
-                    ['Est. .vxc Size', preview ? `~${preview.estimatedVxcKb.toFixed(1)} KB` : '-'],
+                    [tr('Output Size', '输出尺寸'), preview ? `${preview.width}×${preview.height} px` : '—'],
+                    [tr('Opaque Pixels', '有效像素数'), preview ? preview.opaquePixels.toLocaleString() : '—'],
+                    [tr('Est. .vxc Size', '预估 .vxc 体积'), preview ? `~${preview.estimatedVxcKb.toFixed(1)} KB` : '—'],
                   ].map(([label, val]) => (
                     <div
                       key={label}
                       style={{
-                        background: '#0b0e14',
+                        background: COLORS.bgCard,
                         border: BORDER,
-                        borderRadius: 4,
-                        padding: '7px 10px',
+                        borderRadius: 8,
+                        padding: '8px 10px',
                       }}
                     >
-                      <div style={{ fontSize: 9, color: '#64748b', textTransform: 'uppercase' }}>
-                        {label}
+                      <div style={{ fontSize: 10, color: COLORS.textTertiary }}>{label}</div>
+                      <div className="vx-num" style={{ fontSize: 12.5, fontWeight: 600, color: COLORS.textPrimary, marginTop: 2 }}>
+                        {val}
                       </div>
-                      <div style={{ fontSize: 12, color: '#e2e8f0', marginTop: 2 }}>{val}</div>
                     </div>
                   ))}
                 </div>
 
-                {/* Live CLI preview & Matting Sidecar tip */}
+                {/* CLI Preview */}
                 <div
                   style={{
-                    background: '#0b0e14',
+                    background: COLORS.bgTrough,
                     border: BORDER,
-                    borderRadius: 4,
-                    padding: '7px 10px',
-                    fontFamily: MONO,
+                    borderRadius: 9,
+                    padding: '9px 11px',
                     display: 'grid',
-                    gap: 4,
+                    gap: 5,
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 9, color: '#64748b', textTransform: 'uppercase' }}>
-                      CLI Preview
+                    <span style={{ fontSize: 10.5, fontWeight: 500, color: COLORS.textSecondary }}>
+                      {tr('Equivalent CLI Command', '等效 CLI 命令')}
                     </span>
                     <button
+                      type="button"
+                      className="vx-btn"
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(buildImageCliCmd(clampedTargetHeight));
@@ -785,181 +803,164 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                         }
                       }}
                       style={{
-                        background: '#141a26',
-                        color: copiedCli ? '#4ade80' : '#7dd3fc',
-                        border: BORDER,
-                        borderRadius: 3,
-                        padding: '1px 6px',
-                        fontSize: 9,
-                        fontFamily: MONO,
-                        cursor: 'pointer',
+                        padding: '2px 7px',
+                        fontSize: 10,
+                        color: copiedCli ? COLORS.green : undefined,
                       }}
                     >
-                      {copiedCli ? 'Copied ✓' : 'Copy'}
+                      {copiedCli ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                      <span>{copiedCli ? tr('Copied', '已复制') : tr('Copy', '复制')}</span>
                     </button>
                   </div>
                   <code
                     style={{
-                      fontSize: 9.5,
-                      color: '#94a3b8',
+                      fontFamily: MONO,
+                      fontSize: 10,
+                      color: COLORS.textTertiary,
                       whiteSpace: 'pre-wrap',
                       wordBreak: 'break-all',
-                      lineHeight: 1.4,
+                      lineHeight: 1.45,
                     }}
                   >
                     {buildImageCliCmd(clampedTargetHeight)}
                   </code>
-                  <div style={{ fontSize: 9, color: '#7dd3fc', lineHeight: 1.4 }}>
-                    Matting Sidecar: busy photo background? Append{' '}
-                    <span style={{ color: '#fde68a' }}>--matting-cmd &quot;rembg i&quot;</span>
+                  <div style={{ fontSize: 10, color: COLORS.textTertiary }}>
+                    {tr('For complex photographic backgrounds, append ', '复杂实拍背景可附加 ')}{' '}
+                    <span className="vx-num" style={{ color: COLORS.amber }}>--matting-cmd &quot;rembg i&quot;</span>
                   </div>
                 </div>
               </div>
 
-              {/* Controls */}
-              <div
-                style={{
-                  background: '#0e131d',
-                  border: BORDER,
-                  borderRadius: 5,
-                  padding: 12,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 11,
-                  fontFamily: MONO,
-                  fontSize: 10.5,
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 3 }}>
-                    <span>Pixel Density</span>
-                    <span style={{ color: '#7dd3fc' }}>{clampedTargetHeight} px</span>
+              {/* Right Controls Card */}
+              <div className="vx-card" style={{ gap: 12 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                    <span style={{ color: COLORS.textSecondary }}>{tr('Pixel Density (Height)', '像素密度（目标高度）')}</span>
+                    <span className="vx-num" style={{ color: '#82c4ff', fontWeight: 600 }}>
+                      {clampedTargetHeight} px
+                    </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     min={16}
                     max={maxTargetHeight}
                     step={1}
                     value={clampedTargetHeight}
-                    onChange={(e) => setTargetHeight(Number(e.target.value))}
-                    style={{ width: '100%' }}
+                    onChange={setTargetHeight}
+                    ariaLabel={tr('Pixel Density', '像素密度')}
                   />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: '#64748b', marginTop: 1 }}>
-                    <span>16 Retro</span>
-                    <span>{maxTargetHeight} Max</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
                     {[24, 48, 96, 140].map((preset) => {
                       const val = Math.min(maxTargetHeight, preset);
                       return (
                         <button
                           key={preset}
+                          type="button"
+                          className="vx-pill vx-num"
                           disabled={preset > maxTargetHeight}
+                          data-active={clampedTargetHeight === preset ? 'true' : 'false'}
                           onClick={() => setTargetHeight(val)}
-                          style={{
-                            ...pillStyle(clampedTargetHeight === preset),
-                            opacity: preset > maxTargetHeight ? 0.35 : 1,
-                            cursor: preset > maxTargetHeight ? 'not-allowed' : 'pointer',
-                          }}
+                          style={{ padding: '3px 7px', fontSize: 10 }}
                         >
                           {preset}px
                         </button>
                       );
                     })}
                     <button
+                      type="button"
+                      className="vx-pill"
+                      data-active={clampedTargetHeight === maxTargetHeight ? 'true' : 'false'}
                       onClick={() => setTargetHeight(maxTargetHeight)}
-                      style={pillStyle(clampedTargetHeight === maxTargetHeight)}
+                      style={{ padding: '3px 7px', fontSize: 10 }}
                     >
-                      Max
+                      {tr('Max', '最高')}
                     </button>
                   </div>
                 </div>
 
-                <div>
-                  <div style={{ color: '#94a3b8', marginBottom: 4 }}>Downscale Mode</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
-                    {([
-                      ['contrast', 'PixelOE'],
-                      ['nearest', 'Nearest'],
-                      ['lanczos', 'Lanczos'],
-                    ] as const).map(([m, label]) => (
-                      <button
-                        key={m}
-                        onClick={() => setDownscaleMode(m)}
-                        style={pillStyle(downscaleMode === m)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <span style={{ fontSize: 11.5, color: COLORS.textSecondary }}>{tr('Downscale Filter', '降采样算法')}</span>
+                  <SegmentedControl<PixelDownscaleMode>
+                    fullWidth
+                    size="xs"
+                    ariaLabel={tr('Downscale filter', '降采样算法')}
+                    value={downscaleMode}
+                    onChange={setDownscaleMode}
+                    options={[
+                      { value: 'contrast', label: 'PixelOE' },
+                      { value: 'nearest', label: tr('Nearest', '最近邻') },
+                      { value: 'lanczos', label: 'Lanczos' },
+                    ]}
+                  />
                 </div>
 
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                    <span>Outline Expand</span>
-                    <span style={{ color: '#e2e8f0' }}>{Math.round(outlineExpand * 100)}%</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                    <span style={{ color: COLORS.textSecondary }}>{tr('Outline Enhance', '描边轮廓增强')}</span>
+                    <span className="vx-num" style={{ color: COLORS.textPrimary }}>
+                      {Math.round(outlineExpand * 100)}%
+                    </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={1}
                     step={0.05}
                     disabled={downscaleMode !== 'contrast'}
                     value={outlineExpand}
-                    onChange={(e) => setOutlineExpand(Number(e.target.value))}
-                    style={{ width: '100%', opacity: downscaleMode === 'contrast' ? 1 : 0.4 }}
+                    onChange={setOutlineExpand}
+                    ariaLabel={tr('Outline Enhance', '描边轮廓增强')}
                   />
                 </div>
 
-                <div>
-                  <div style={{ color: '#94a3b8', marginBottom: 4 }}>Palette Colors</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <span style={{ fontSize: 11.5, color: COLORS.textSecondary }}>{tr('Palette Quantization', '调色板量化')}</span>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     {PALETTE_OPTIONS.map((opt) => (
                       <button
                         key={opt === null ? 'true' : String(opt)}
+                        type="button"
+                        className="vx-pill"
+                        data-active={paletteColors === opt ? 'true' : 'false'}
                         onClick={() => setPaletteColors(opt)}
-                        style={pillStyle(paletteColors === opt)}
+                        style={{ padding: '3px 8px', fontSize: 10.5 }}
                       >
-                        {opt === null ? 'True Color' : opt}
+                        {opt === null ? tr('True Color', '真彩色') : lang === 'zh' ? `${opt} 色` : `${opt} Colors`}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                    <span>Bayer Dither</span>
-                    <span style={{ color: '#e2e8f0' }}>
-                      {paletteColors === null ? 'Off' : `${Math.round(ditherStrength * 100)}%`}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                    <span style={{ color: COLORS.textSecondary }}>{tr('Bayer Dither', '有序抖动')}</span>
+                    <span className="vx-num" style={{ color: COLORS.textPrimary }}>
+                      {paletteColors === null ? tr('Off', '关') : `${Math.round(ditherStrength * 100)}%`}
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={1}
                     step={0.05}
                     disabled={paletteColors === null}
                     value={ditherStrength}
-                    onChange={(e) => setDitherStrength(Number(e.target.value))}
-                    style={{ width: '100%', opacity: paletteColors === null ? 0.35 : 1 }}
+                    onChange={setDitherStrength}
+                    ariaLabel={tr('Bayer Dither', '有序抖动')}
                   />
                 </div>
 
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                    <span>BG Tolerance</span>
-                    <span style={{ color: '#e2e8f0' }}>
-                      {bgTolerance === 0 ? 'Off' : bgTolerance}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                    <span style={{ color: COLORS.textSecondary }}>{tr('BG Removal Tolerance', '背景抠除容差')}</span>
+                    <span className="vx-num" style={{ color: COLORS.textPrimary }}>
+                      {bgTolerance === 0 ? tr('Off', '关') : bgTolerance}
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={80}
                     step={1}
                     value={bgTolerance}
-                    onChange={(e) => setBgTolerance(Number(e.target.value))}
-                    style={{ width: '100%' }}
+                    onChange={setBgTolerance}
+                    ariaLabel={tr('Background Removal Tolerance', '背景抠除容差')}
                   />
                 </div>
               </div>
@@ -967,36 +968,32 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           )}
 
           {mode === 'mesh' && (
-            <div style={{ display: 'grid', gap: 12, fontFamily: MONO, fontSize: 11 }}>
-              <div
-                style={{
-                  background: '#0e131d',
-                  border: BORDER,
-                  borderRadius: 5,
-                  padding: 12,
-                  display: 'grid',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
-                  <span>Voxel Density (Sparse 8×8×8 Surface)</span>
-                  <span style={{ color: '#7dd3fc', fontWeight: 600 }}>{meshResolution}³</span>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div className="vx-card" style={{ gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.textSecondary }}>
+                    {tr('Sparse Surface Voxel Resolution (8×8×8)', '稀疏表层体素分辨率 (8×8×8)')}
+                  </span>
+                  <span className="vx-num" style={{ fontSize: 13, color: '#82c4ff', fontWeight: 600 }}>
+                    {meshResolution}³
+                  </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={24}
                   max={384}
                   step={4}
                   value={meshResolution}
-                  onChange={(e) => setMeshResolution(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                  onChange={setMeshResolution}
+                  ariaLabel={tr('3D Voxel Resolution', '3D 体素分辨率')}
                 />
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                   {MESH_PRESETS.map((res) => (
                     <button
                       key={res}
+                      type="button"
+                      className="vx-pill vx-num"
+                      data-active={meshResolution === res ? 'true' : 'false'}
                       onClick={() => setMeshResolution(res)}
-                      style={pillStyle(meshResolution === res)}
                     >
                       {res}³
                     </button>
@@ -1004,37 +1001,30 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, 1fr)',
-                  gap: 8,
-                }}
-              >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
                 {[
-                  ['Grid Resolution', `${meshResolution} × ${meshResolution} × ${meshResolution}`],
-                  ['Est. Surface Voxels', meshBudget.estimatedVoxels.toLocaleString()],
-                  ['Est. .vxc Size', `~${meshBudget.estimatedVxcKb} KB`],
-                  ['Performance Tier', meshBudget.tierLabel],
+                  [tr('Grid Size', '体素网格尺寸'), `${meshResolution} × ${meshResolution} × ${meshResolution}`],
+                  [tr('Est. Surface Voxels', '预估表层体素数'), meshBudget.estimatedVoxels.toLocaleString()],
+                  [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
+                  [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
                 ].map(([label, val], idx) => (
                   <div
                     key={label}
                     style={{
-                      background: '#0b0e14',
+                      background: COLORS.bgCard,
                       border: BORDER,
-                      borderRadius: 4,
-                      padding: '9px 11px',
+                      borderRadius: 9,
+                      padding: '10px 12px',
                     }}
                   >
-                    <div style={{ fontSize: 9, color: '#64748b', textTransform: 'uppercase' }}>
-                      {label}
-                    </div>
+                    <div style={{ fontSize: 10, color: COLORS.textTertiary }}>{label}</div>
                     <div
+                      className="vx-num"
                       style={{
-                        fontSize: 12.5,
+                        fontSize: 13,
                         marginTop: 3,
-                        color: idx === 3 ? meshBudget.tierColor : '#e2e8f0',
-                        fontWeight: idx === 3 ? 600 : 500,
+                        color: idx === 3 ? meshBudget.tierColor : COLORS.textPrimary,
+                        fontWeight: 600,
                       }}
                     >
                       {val}
@@ -1048,14 +1038,13 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           {errorMsg && (
             <div
               style={{
-                marginTop: 10,
-                padding: '8px 10px',
-                borderRadius: 4,
-                border: '1px solid #7f1d1d',
-                background: '#2a1215',
-                color: '#fca5a5',
-                fontFamily: MONO,
-                fontSize: 10.5,
+                marginTop: 12,
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(255, 69, 58, 0.35)',
+                background: 'rgba(255, 69, 58, 0.12)',
+                color: '#ff6961',
+                fontSize: 11.5,
               }}
             >
               {errorMsg}
@@ -1065,72 +1054,52 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           {cliFallback && (
             <div
               style={{
-                marginTop: 10,
-                padding: '10px 12px',
-                borderRadius: 5,
-                border: '1px solid #92400e',
-                background: '#1c150c',
+                marginTop: 12,
+                padding: '11px 13px',
+                borderRadius: 10,
+                border: '1px solid rgba(255, 159, 10, 0.35)',
+                background: 'rgba(255, 159, 10, 0.08)',
                 display: 'grid',
-                gap: 7,
+                gap: 8,
               }}
             >
-              <div style={{ fontSize: 10.5, color: '#fde68a', fontFamily: MONO }}>
-                当前 WASM 构建尚未包含内置转换器，可使用以下命令在本地转换，或先添加预览占位：
+              <div style={{ fontSize: 11.5, color: COLORS.amber }}>
+                Built-in WASM converter is unavailable in this build. Use the local CLI command below or add a preview placeholder:
               </div>
               <pre
                 style={{
                   margin: 0,
-                  padding: '7px 9px',
-                  background: '#0b0e14',
+                  padding: '8px 10px',
+                  background: COLORS.bgTrough,
                   border: BORDER,
-                  borderRadius: 4,
+                  borderRadius: 7,
                   fontFamily: MONO,
-                  fontSize: 10,
-                  color: '#cbd5e1',
+                  fontSize: 10.5,
+                  color: COLORS.textPrimary,
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-all',
                 }}
               >
                 {cliFallback}
               </pre>
-              {mode === 'image' && (
-                <div style={{ fontSize: 9.5, color: '#94a3b8', fontFamily: MONO }}>
-                  Matting Sidecar tip: for busy photo backgrounds, append{' '}
-                  <span style={{ color: '#fde68a' }}>--matting-cmd &quot;rembg i&quot;</span>
-                </div>
-              )}
               <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                 <button
+                  type="button"
+                  className="vx-btn"
                   onClick={() => void handleCopyCli()}
-                  style={{
-                    background: '#141a26',
-                    color: copiedCli ? '#4ade80' : '#e2e8f0',
-                    border: BORDER,
-                    borderRadius: 3,
-                    padding: '4px 10px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
+                  style={{ color: copiedCli ? COLORS.green : undefined }}
                 >
-                  {copiedCli ? 'Copied ✓' : 'Copy CLI'}
+                  {copiedCli ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                  <span>{copiedCli ? 'Copied' : 'Copy CLI'}</span>
                 </button>
                 {mode === 'image' && preview && (
                   <button
+                    type="button"
+                    className="vx-btn vx-btn-primary"
                     onClick={() => {
                       const specBadge = `${preview.width}×${preview.height} RGBA8 · ${downscaleMode}`;
                       onConvertImage(assetId, null, preview.dataUrl, specBadge, cliFallback);
                       onClose();
-                    }}
-                    style={{
-                      background: '#172740',
-                      color: '#7dd3fc',
-                      border: '1px solid #38bdf8',
-                      borderRadius: 3,
-                      padding: '4px 10px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                      cursor: 'pointer',
                     }}
                   >
                     Add Preview Only
@@ -1138,20 +1107,12 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 )}
                 {mode === 'mesh' && (
                   <button
+                    type="button"
+                    className="vx-btn vx-btn-primary"
                     onClick={() => {
                       const specBadge = `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
                       onConvertMesh(assetId, null, specBadge, cliFallback);
                       onClose();
-                    }}
-                    style={{
-                      background: '#172740',
-                      color: '#7dd3fc',
-                      border: '1px solid #38bdf8',
-                      borderRadius: 3,
-                      padding: '4px 10px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                      cursor: 'pointer',
                     }}
                   >
                     Add Placeholder
@@ -1169,68 +1130,42 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: '10px 14px',
-              background: '#0e131d',
+              padding: '11px 16px',
               borderTop: BORDER,
               flexShrink: 0,
             }}
           >
-            <div style={{ fontFamily: MONO, fontSize: 10, color: '#64748b' }}>
-              ID: <span style={{ color: '#cbd5e1' }}>{assetId}</span>
+            <div style={{ fontSize: 11, color: COLORS.textTertiary }}>
+              {tr('Asset ID:', '素材 ID：')}{' '}
+              <span className="vx-num" style={{ color: COLORS.textSecondary }}>{assetId}</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                onClick={onClose}
-                style={{
-                  background: '#141a26',
-                  color: '#cbd5e1',
-                  border: BORDER,
-                  borderRadius: 4,
-                  padding: '6px 12px',
-                  fontSize: 11,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
+              <button type="button" className="vx-btn" onClick={onClose}>
+                {tr('Cancel', '取消')}
               </button>
               {mode === 'image' ? (
                 <button
+                  type="button"
+                  className="vx-btn vx-btn-primary"
                   disabled={converting || !preview}
                   onClick={handleConvertImageClick}
-                  style={{
-                    background: '#0284c7',
-                    color: '#f8fafc',
-                    border: '1px solid #38bdf8',
-                    borderRadius: 4,
-                    padding: '6px 14px',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    fontFamily: MONO,
-                    cursor: converting || !preview ? 'not-allowed' : 'pointer',
-                    opacity: converting || !preview ? 0.55 : 1,
-                  }}
+                  style={{ padding: '6px 14px', fontWeight: 600 }}
                 >
-                  {converting ? 'Converting...' : 'Convert & Load to Stage'}
+                  {converting
+                    ? tr('Converting...', '转换中...')
+                    : tr('Convert & Load on Stage', '转换并加载到舞台')}
                 </button>
               ) : (
                 <button
+                  type="button"
+                  className="vx-btn vx-btn-primary"
                   disabled={converting}
                   onClick={handleConvertMeshClick}
-                  style={{
-                    background: '#0284c7',
-                    color: '#f8fafc',
-                    border: '1px solid #38bdf8',
-                    borderRadius: 4,
-                    padding: '6px 14px',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    fontFamily: MONO,
-                    cursor: converting ? 'not-allowed' : 'pointer',
-                    opacity: converting ? 0.55 : 1,
-                  }}
+                  style={{ padding: '6px 14px', fontWeight: 600 }}
                 >
-                  {converting ? 'Baking...' : 'Bake 3D & Load to Stage'}
+                  {converting
+                    ? tr('Baking...', '烘焙中...')
+                    : tr('Bake 3D & Load on Stage', '烘焙 3D 并加载到舞台')}
                 </button>
               )}
             </div>

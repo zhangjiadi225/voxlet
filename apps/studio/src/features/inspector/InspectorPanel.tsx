@@ -1,38 +1,75 @@
 import React, { useEffect, useState } from 'react';
-import type { VoxletAgentState, VoxletPlaybackTelemetry } from '@voxlet/web';
+import type {
+  VoxletAgentState,
+  VoxletPlaybackTelemetry,
+  VoxletSocketMeta,
+} from '@voxlet/web';
 import {
   INSPECTOR_TABS,
   type InspectorTabId,
   type StudioAsset,
 } from '../../registries';
-import { BORDER, MONO, panelSectionStyle, sectionTitleStyle } from '../../shared';
+import {
+  BORDER,
+  COLORS,
+  IconBot,
+  IconBulb,
+  IconBurst,
+  IconCheck,
+  IconChevronDown,
+  IconConverge,
+  IconHand,
+  IconHeart,
+  IconMoon,
+  IconOrbit,
+  IconPlay,
+  IconReset,
+  IconShuffle,
+  IconSocket,
+  IconSparkles,
+  IconStop,
+  IconSun,
+  IconZap,
+  SANS,
+  SegmentedControl,
+  Slider,
+  Switch,
+  cardTitleStyle,
+  localizePresetLabel,
+  useI18n,
+} from '../../shared';
 import type { ClipPickerItem } from '../viewport';
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 
 export type AgentStateMachinePresetId = 'standard' | 'expressive' | 'calm';
 
-const AGENT_STATE_OPTIONS: readonly { id: VoxletAgentState; label: string }[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'thinking', label: 'Think' },
-  { id: 'coding', label: 'Code' },
-  { id: 'talking', label: 'Talk' },
-  { id: 'celebrate', label: 'Celebrate' },
-  { id: 'error', label: 'Error' },
-  { id: 'sleeping', label: 'Sleep' },
+const AGENT_STATE_OPTIONS: readonly { id: VoxletAgentState; label: string; labelZh: string }[] = [
+  { id: 'idle', label: 'Idle', labelZh: '待机' },
+  { id: 'thinking', label: 'Think', labelZh: '思考' },
+  { id: 'coding', label: 'Code', labelZh: '编程' },
+  { id: 'talking', label: 'Talk', labelZh: '说话' },
+  { id: 'celebrate', label: 'Celebrate', labelZh: '庆祝' },
+  { id: 'error', label: 'Error', labelZh: '异常' },
+  { id: 'sleeping', label: 'Sleep', labelZh: '休眠' },
 ];
 
-const EMOTION_BURST_OPTIONS: readonly { id: string; label: string }[] = [
-  { id: 'sparkle', label: '✨ Sparkle' },
-  { id: 'love', label: '❤️ Love' },
-  { id: 'idea', label: '💡 Idea' },
-  { id: 'error', label: '⚡ Error' },
-  { id: 'sleepy', label: '💤 Sleepy' },
+const EMOTION_BURST_OPTIONS: readonly {
+  id: string;
+  label: string;
+  labelZh: string;
+  Icon: React.FC<{ size?: number; color?: string }>;
+}[] = [
+  { id: 'sparkle', label: 'Sparkle', labelZh: '闪耀', Icon: IconSparkles },
+  { id: 'love', label: 'Love', labelZh: '爱心', Icon: IconHeart },
+  { id: 'idea', label: 'Idea', labelZh: '灵感', Icon: IconBulb },
+  { id: 'error', label: 'Alert', labelZh: '警报', Icon: IconZap },
+  { id: 'sleepy', label: 'Sleepy', labelZh: '困倦', Icon: IconMoon },
 ];
 
-const STATE_MACHINE_PRESETS: readonly { id: AgentStateMachinePresetId; label: string }[] = [
-  { id: 'standard', label: 'Standard' },
-  { id: 'expressive', label: 'Expressive' },
-  { id: 'calm', label: 'Calm' },
+const STATE_MACHINE_PRESETS: readonly { value: AgentStateMachinePresetId; label: string; labelZh: string }[] = [
+  { value: 'standard', label: 'Standard', labelZh: '标准' },
+  { value: 'expressive', label: 'Expressive', labelZh: '灵动' },
+  { value: 'calm', label: 'Calm', labelZh: '静谧' },
 ];
 
 export interface InspectorPanelProps {
@@ -58,6 +95,9 @@ export interface InspectorPanelProps {
   activeClipId: string;
   prevClipId: string;
   clips: ClipPickerItem[];
+  sockets?: VoxletSocketMeta[];
+  socketSelections?: Record<string, string | null>;
+  onSetSocketPart?: (socketId: string, partId: string | null) => void;
   telemetry: VoxletPlaybackTelemetry | null;
   actionsShowcaseActive: boolean;
   agentShowcaseActive?: boolean;
@@ -71,6 +111,7 @@ export interface InspectorPanelProps {
   onSetClipMorph: (v: boolean) => void;
   onSetMorphOnSwitch: (v: boolean) => void;
   onSetMorphStyle: (style: number) => void;
+  onMorphNext: () => void;
   onSetDurationMs: (ms: number) => void;
   onSetArcStrength: (v: number) => void;
   onTriggerShatter: () => void;
@@ -103,6 +144,19 @@ export interface InspectorPanelProps {
   onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
 }
 
+const propRowStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  minHeight: 22,
+};
+
+const propLabelStyle: React.CSSProperties = {
+  fontSize: 11.5,
+  color: COLORS.textSecondary,
+};
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   activeTab,
   onChangeTab,
@@ -126,6 +180,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   activeClipId,
   prevClipId,
   clips,
+  sockets = [],
+  socketSelections = {},
+  onSetSocketPart,
   telemetry,
   actionsShowcaseActive,
   agentShowcaseActive = false,
@@ -139,6 +196,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetClipMorph,
   onSetMorphOnSwitch,
   onSetMorphStyle,
+  onMorphNext,
   onSetDurationMs,
   onSetArcStrength,
   onTriggerShatter,
@@ -170,8 +228,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSelectStateMachinePreset,
   onApplyStateMachine,
 }) => {
+  const { lang, tr } = useI18n();
   const [bubbleDraft, setBubbleDraft] = useState('');
-  const [agentOpen, setAgentOpen] = useState(true);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   useEffect(() => {
     if (agentShowcaseActive) setAgentOpen(true);
@@ -185,1001 +244,1000 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     ? prevClipId
     : clips.find((c) => c.id !== blendToClip)?.id ?? 'prev';
 
-  return (
-  <aside
-    aria-label="Right inspector"
-    style={{
-      background: '#111620',
-      overflow: 'hidden',
-      minHeight: 0,
-      display: 'flex',
-      flexDirection: 'column',
-      fontSize: 12,
-    }}
-  >
-    <div
-      role="tablist"
-      aria-label="Inspector tabs"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(3, 1fr)',
-        borderBottom: BORDER,
-        flexShrink: 0,
-        background: '#0e131d',
-      }}
-    >
-      {INSPECTOR_TABS.map((tab) => {
-        const active = activeTab === tab.id;
-        return (
-          <button
-            key={tab.id}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChangeTab(tab.id)}
-            style={{
-              background: active ? '#152236' : 'transparent',
-              color: active ? '#7dd3fc' : '#64748b',
-              border: 'none',
-              borderBottom: `2px solid ${active ? '#38bdf8' : 'transparent'}`,
-              padding: '8px 4px',
-              fontSize: 10,
-              fontFamily: MONO,
-              fontWeight: active ? 600 : 500,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
+  const pixelGridValue: 'auto' | 1 | 2 | 4 | null = !pixelUpscaleOverridden
+    ? 'auto'
+    : pixelUpscale === 1 || pixelUpscale === 2 || pixelUpscale === 4
+      ? pixelUpscale
+      : null;
 
-    <div
+  return (
+    <aside
+      aria-label={tr('Inspector', '属性检查器')}
       style={{
-        flex: 1,
+        background: COLORS.bgPanel,
+        overflow: 'hidden',
         minHeight: 0,
-        overflowY: 'auto',
-        overflowX: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        fontFamily: SANS,
+        userSelect: 'none',
       }}
     >
-      {activeTab === 'scene' && (
-        <>
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Stage &amp; Lighting · 光影</div>
-            <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 11 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+      {/* Top Apple Segmented Control */}
+      <div
+        style={{
+          padding: '10px 12px 9px',
+          borderBottom: BORDER,
+          flexShrink: 0,
+        }}
+      >
+        <SegmentedControl<InspectorTabId>
+          fullWidth
+          size="md"
+          ariaLabel={tr('Inspector sections', '检查器分类')}
+          value={activeTab}
+          onChange={onChangeTab}
+          options={INSPECTOR_TABS.map((t) => ({ value: t.id, label: lang === 'zh' ? t.labelZh : t.label }))}
+        />
+      </div>
+
+      {/* Scrollable Blender-style Property Cards */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          padding: '10px 12px 14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        {activeTab === 'motion' && (
+          <>
+            {/* Card 1: Actions & Chaining */}
+            <section className="vx-card">
+              <div style={propRowStyle}>
+                <span style={cardTitleStyle}>{tr('Actions & Chaining', '动作与平滑衔接')}</span>
                 <button
-                  onClick={() => onSetNightBlend(0)}
+                  type="button"
+                  className={actionsShowcaseActive ? 'vx-btn vx-btn-danger' : 'vx-btn'}
+                  onClick={onToggleActionsShowcase}
+                  title={
+                    actionsShowcaseActive
+                      ? tr('Stop action chaining showcase', '停止动作连播演示')
+                      : clips.length >= 2
+                        ? tr('Chain through actions with smooth transitions and particle VFX', '按顺序连播多段动作并展示粒子炸开/聚拢特效')
+                        : tr('Switch to a multi-clip character and preview action chaining', '自动切换至多动作角色并演示连播衔接')
+                  }
                   style={{
-                    background: nightBlend < 0.5 ? '#172740' : '#141a26',
-                    color: nightBlend < 0.5 ? '#fde68a' : '#94a3b8',
-                    border: `1px solid ${nightBlend < 0.5 ? '#f59e0b' : '#232d3f'}`,
-                    borderRadius: 3,
-                    padding: '5px 8px',
-                    fontSize: 10.5,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
+                    padding: '3px 8px',
+                    fontSize: 11,
+                    borderRadius: 6,
                   }}
                 >
-                  Day
-                </button>
-                <button
-                  onClick={() => onSetNightBlend(1)}
-                  style={{
-                    background: nightBlend >= 0.5 ? '#172740' : '#141a26',
-                    color: nightBlend >= 0.5 ? '#93c5fd' : '#94a3b8',
-                    border: `1px solid ${nightBlend >= 0.5 ? '#38bdf8' : '#232d3f'}`,
-                    borderRadius: 3,
-                    padding: '5px 8px',
-                    fontSize: 10.5,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Night
+                  {actionsShowcaseActive ? (
+                    <>
+                      <IconStop size={11} />
+                      <span>{tr('Stop', '停止')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <IconPlay size={11} color={COLORS.accent} />
+                      <span>{tr('Chain', '连播')}</span>
+                    </>
+                  )}
                 </button>
               </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Night Blend</span>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(nightBlend * 100)}%</span>
+
+              {clips.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {clips.map((clip) => {
+                    const active = activeClipId === clip.id;
+                    const outgoing = isMorphBlending && prevClipId === clip.id && !active;
+                    return (
+                      <button
+                        key={clip.id}
+                        type="button"
+                        className="vx-pill"
+                        data-active={active ? 'true' : 'false'}
+                        onClick={() => onSelectClip(clip.id)}
+                        title={`${clip.label} (${clip.frames}f)`}
+                        style={{
+                          borderStyle: outgoing ? 'dashed' : 'solid',
+                          borderColor: outgoing ? COLORS.accentBorder : undefined,
+                          color: outgoing ? '#82c4ff' : undefined,
+                        }}
+                      >
+                        {clip.id}
+                      </button>
+                    );
+                  })}
                 </div>
-                <input
-                  type="range"
+              ) : (
+                <div style={{ fontSize: 11, color: COLORS.textTertiary, lineHeight: 1.45 }}>
+                  {tr(
+                    'No standalone action clips in this asset. Click "Chain" to preview multi-action transitions.',
+                    '当前素材不含独立动作片段，点击右上角“连播”可预览多动作平滑衔接。'
+                  )}
+                </div>
+              )}
+
+              {/* Live Cross-Clip Blend Status Bar */}
+              <div
+                style={{
+                  background: COLORS.bgTrough,
+                  border: `1px solid ${isMorphBlending ? COLORS.accentBorder : 'rgba(255,255,255,0.06)'}`,
+                  borderRadius: 8,
+                  padding: '7px 9px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  {isMorphBlending ? (
+                    <>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 500,
+                          color: COLORS.textPrimary,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {blendFromClip} → {blendToClip}
+                      </span>
+                      <span className="vx-num" style={{ fontSize: 10.5, fontWeight: 600, color: '#64B5FF', flexShrink: 0 }}>
+                        {blendPct}%
+                      </span>
+                    </>
+                  ) : hasTransitioned && clipMorph ? (
+                    <>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: COLORS.textSecondary,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {prevClipId} → {activeClipId}
+                      </span>
+                      <span className="vx-num" style={{ fontSize: 10, color: COLORS.textTertiary, flexShrink: 0 }}>
+                        {durationMs} ms
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span style={{ fontSize: 11, color: COLORS.textTertiary }}>
+                        {clipMorph
+                          ? tr('Cross-clip blend ready', '跨动作平滑衔接已就绪')
+                          : tr('Cross-clip blend off', '跨动作衔接已关闭')}
+                      </span>
+                      <span className="vx-num" style={{ fontSize: 10, color: COLORS.textTertiary, flexShrink: 0 }}>
+                        {durationMs} ms
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    height: 3,
+                    borderRadius: 999,
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: isMorphBlending
+                        ? `${blendPct}%`
+                        : hasTransitioned && clipMorph
+                          ? '100%'
+                          : '0%',
+                      background: isMorphBlending ? COLORS.accent : 'rgba(10, 132, 255, 0.45)',
+                      borderRadius: 999,
+                      transition: isMorphBlending ? 'width 45ms linear' : 'width 180ms ease',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Cross-Clip Blend', '跨动作平滑过渡')}</span>
+                  <Switch checked={clipMorph} onChange={onSetClipMorph} ariaLabel={tr('Cross-Clip Blend', '跨动作平滑过渡')} />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={propRowStyle}>
+                    <span style={propLabelStyle}>{tr('Blend Duration', '过渡时长')}</span>
+                    <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                      {durationMs} ms
+                    </span>
+                  </div>
+                  <Slider
+                    min={150}
+                    max={1200}
+                    step={10}
+                    value={durationMs}
+                    onChange={onSetDurationMs}
+                    ariaLabel={tr('Blend Duration', '过渡时长')}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    ...propRowStyle,
+                    borderTop: BORDER,
+                    paddingTop: 7,
+                    opacity: subframeSmooth ? 1 : 0.78,
+                  }}
+                  title={tr(
+                    'Optional intra-clip frame interpolation. Keep off for crisp discrete pixel art frames.',
+                    '可选帧间微混叠，默认关闭以保持像素逐帧清晰锐利。'
+                  )}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <span style={{ fontSize: 11, color: COLORS.textTertiary }}>
+                      {tr('Sub-frame Blend', '帧间微插值')}
+                    </span>
+                    <span style={{ fontSize: 9.5, color: COLORS.textTertiary, opacity: 0.78 }}>
+                      {tr('Optional · off keeps frames crisp', '可选 · 默认关闭以保持像素清晰')}
+                    </span>
+                  </div>
+                  <Switch
+                    checked={subframeSmooth}
+                    onChange={onSetSubframeSmooth}
+                    ariaLabel={tr('Sub-frame Blend', '帧间微插值')}
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Card 2: Modular Sockets (shown when asset exposes rigid bone sockets) */}
+            {sockets.length > 0 && (
+              <section className="vx-card" aria-label={tr('Modular Sockets', '模块化挂点换装')}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <IconSocket size={13} color={COLORS.textSecondary} />
+                    <span style={cardTitleStyle}>{tr('Modular Sockets', '模块化挂点')}</span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 9.5,
+                      color: COLORS.textTertiary,
+                      background: COLORS.bgTrough,
+                      border: BORDER,
+                      borderRadius: 5,
+                      padding: '2px 6px',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {tr('Rigid · Live Swap', '刚性挂接 · 实时切换')}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                  {sockets.map((socket, index) => {
+                    const activePartId =
+                      socket.id in socketSelections
+                        ? socketSelections[socket.id]
+                        : (socket.activePartId ?? null);
+                    return (
+                      <div
+                        key={socket.id}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
+                          borderTop: index > 0 ? BORDER : undefined,
+                          paddingTop: index > 0 ? 8 : 0,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            minWidth: 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 500,
+                              color: COLORS.textSecondary,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {socket.label}
+                          </span>
+                          <span
+                            className="vx-num"
+                            title={`${tr('Bone', '骨骼')}: ${socket.boneId}${socket.category ? ` · ${socket.category}` : ''}`}
+                            style={{
+                              fontSize: 9.5,
+                              color: COLORS.textTertiary,
+                              background: COLORS.bgTrough,
+                              border: BORDER,
+                              borderRadius: 4,
+                              padding: '1px 5px',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {socket.boneId}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          <button
+                            type="button"
+                            className="vx-pill"
+                            data-active={activePartId === null ? 'true' : 'false'}
+                            aria-pressed={activePartId === null}
+                            onClick={() => onSetSocketPart?.(socket.id, null)}
+                            title={tr(`Detach ${socket.label} accessory`, `卸下 ${socket.label} 配件`)}
+                          >
+                            {tr('None', '无')}
+                          </button>
+                          {socket.options.map((opt) => {
+                            const active = activePartId === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                className="vx-pill"
+                                data-active={active ? 'true' : 'false'}
+                                aria-pressed={active}
+                                onClick={() => onSetSocketPart?.(socket.id, opt.id)}
+                                title={tr(`Attach ${opt.label} to ${socket.boneId}`, `将 ${opt.label} 挂载至 ${socket.boneId}`)}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Card 3: Particle VFX (Visible above the fold!) */}
+            <section className="vx-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={cardTitleStyle}>{tr('Particle VFX', '粒子特效')}</span>
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    color: COLORS.textTertiary,
+                    background: COLORS.bgTrough,
+                    border: BORDER,
+                    borderRadius: 5,
+                    padding: '2px 6px',
+                  }}
+                >
+                  {tr('Universal · 2D / 2.5D / 3D', '全素材通用 · 2D / 2.5D / 3D')}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                <button
+                  type="button"
+                  className="vx-btn"
+                  onClick={onTriggerShatter}
+                  style={{
+                    padding: '7px 8px',
+                    borderColor:
+                      effectMode === 'shatter' && deformAmount > 0
+                        ? 'rgba(255, 159, 10, 0.5)'
+                        : undefined,
+                    background:
+                      effectMode === 'shatter' && deformAmount > 0
+                        ? 'rgba(255, 159, 10, 0.14)'
+                        : undefined,
+                  }}
+                >
+                  <IconBurst size={13} color={COLORS.amber} />
+                  <span>{tr('Shatter', '粒子炸开')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="vx-btn"
+                  onClick={onTriggerImplode}
+                  style={{
+                    padding: '7px 8px',
+                    borderColor:
+                      effectMode === 'implode' && deformAmount > 0
+                        ? 'rgba(100, 210, 255, 0.5)'
+                        : undefined,
+                    background:
+                      effectMode === 'implode' && deformAmount > 0
+                        ? 'rgba(100, 210, 255, 0.14)'
+                        : undefined,
+                  }}
+                >
+                  <IconConverge size={13} color={COLORS.ice} />
+                  <span>{tr('Singularity', '归于一点')}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>
+                    {tr('Manual Progress', '手动进度')} ·{' '}
+                    {effectMode === 'implode' ? tr('Singularity', '归于一点') : tr('Shatter', '粒子炸开')}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                      {Math.round(deformAmount * 100)}%
+                    </span>
+                    {deformAmount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onSetDeformAmount(0)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#5AC8FA',
+                          fontSize: 10.5,
+                          fontWeight: 500,
+                          padding: 0,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {tr('Reset', '还原')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <Slider
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={deformAmount}
+                  onChange={onSetDeformAmount}
+                  ariaLabel={tr('Manual particle VFX progress', '粒子特效手动进度')}
+                />
+              </div>
+            </section>
+
+            {/* Card 3: Cross-Asset Morph */}
+            <section className="vx-card">
+              <span style={cardTitleStyle}>{tr('Cross-Asset Morph', '跨形象粒子变形')}</span>
+
+              <div style={propRowStyle}>
+                <span style={propLabelStyle}>{tr('Morph on Switch', '切换素材自动变形')}</span>
+                <Switch
+                  checked={morphOnSwitch}
+                  onChange={onSetMorphOnSwitch}
+                  ariaLabel={tr('Morph on Switch', '切换素材自动变形')}
+                />
+              </div>
+
+              <SegmentedControl<number>
+                fullWidth
+                size="sm"
+                disabled={!morphOnSwitch}
+                ariaLabel={tr('Morph style', '变形风格')}
+                value={morphStyle}
+                onChange={onSetMorphStyle}
+                options={[
+                  { value: 0, label: tr('Flow', '流散') },
+                  { value: 1, label: tr('Vortex', '旋涡') },
+                  { value: 2, label: tr('Reform', '重构') },
+                ]}
+              />
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Morph Duration', '变形时长')}</span>
+                  <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                    {durationMs} ms
+                  </span>
+                </div>
+                <Slider
+                  min={150}
+                  max={1200}
+                  step={10}
+                  disabled={!morphOnSwitch}
+                  value={durationMs}
+                  onChange={onSetDurationMs}
+                  ariaLabel={tr('Morph Duration', '变形时长')}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="vx-btn"
+                onClick={onMorphNext}
+                style={{ width: '100%', padding: '6px 10px', fontSize: 11 }}
+              >
+                <IconShuffle size={12} color={COLORS.accent} />
+                <span>{tr('Morph to Next Asset', '变形切换至下一个素材')}</span>
+              </button>
+            </section>
+
+            {/* Card 4: Agent Interaction — collapsible, collapsed by default */}
+            <section id="voxlet-pixel-agent-section" className="vx-card" style={{ gap: agentOpen ? 10 : 0 }}>
+              <button
+                type="button"
+                aria-expanded={agentOpen}
+                onClick={() => setAgentOpen((open) => !open)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <IconBot size={13} color={COLORS.textSecondary} />
+                  <span style={cardTitleStyle}>{tr('Agent Interaction', '智能体交互')}</span>
+                </span>
+                <IconChevronDown
+                  size={13}
+                  color={COLORS.textTertiary}
+                  style={{
+                    transform: agentOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+                    transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                />
+              </button>
+
+              {agentOpen && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {/* 7 Agent States */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <span style={{ fontSize: 10.5, color: COLORS.textTertiary }}>
+                      {tr('Agent State', '智能体状态')}
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {AGENT_STATE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className="vx-pill"
+                          data-active={agentState === opt.id ? 'true' : 'false'}
+                          onClick={() => onSetAgentState(opt.id)}
+                          style={{ padding: '4px 8px', fontSize: 10.5 }}
+                        >
+                          {lang === 'zh' ? opt.labelZh : opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 5 Emotion Chips (SVG + text, zero emojis) */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <span style={{ fontSize: 10.5, color: COLORS.textTertiary }}>
+                      {tr('Emotion Burst', '情绪粒子爆发')}
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {EMOTION_BURST_OPTIONS.map(({ id, label, labelZh, Icon }) => {
+                        const active = lastEmotion === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            className="vx-pill"
+                            data-active={active ? 'true' : 'false'}
+                            onClick={() => onTriggerEmotion(id)}
+                            style={{ padding: '4px 7px', fontSize: 10.5 }}
+                          >
+                            <Icon size={12} />
+                            <span>{lang === 'zh' ? labelZh : label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Speech Bubble Input */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <span style={{ fontSize: 10.5, color: COLORS.textTertiary }}>
+                      {tr('Speech Bubble', '对话气泡')}
+                    </span>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = bubbleDraft.trim();
+                        if (!trimmed) return;
+                        onSendSpeechBubble(trimmed);
+                        setBubbleDraft('');
+                      }}
+                      style={{ display: 'flex', gap: 6 }}
+                    >
+                      <input
+                        type="text"
+                        className="vx-input"
+                        placeholder={tr('Type speech bubble...', '输入对话气泡内容...')}
+                        value={bubbleDraft}
+                        onChange={(e) => setBubbleDraft(e.target.value)}
+                        style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+                      />
+                      <button
+                        type="submit"
+                        className="vx-btn vx-btn-primary"
+                        style={{ padding: '5px 10px', fontSize: 11 }}
+                      >
+                        {tr('Send', '发送')}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Lip-Sync Slider */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={propRowStyle}>
+                      <span style={propLabelStyle}>{tr('Lip-Sync Audio', '语音口型音量')}</span>
+                      <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                        {Math.round(audioLevel * 100)}%
+                      </span>
+                    </div>
+                    <Slider
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={audioLevel}
+                      onChange={onSetAudioLevel}
+                      ariaLabel={tr('Lip-Sync Audio', '语音口型音量')}
+                    />
+                  </div>
+
+                  {/* Secondary Motion (FFD) Opt-in Switch */}
+                  <div
+                    style={propRowStyle}
+                    title={tr(
+                      'Opt-in procedural FFD breathing and sway deformation (off by default to preserve crisp sprites).',
+                      '可选程序化 FFD 呼吸微晃（默认关闭，保持精灵原始形态不形变）。'
+                    )}
+                  >
+                    <span style={propLabelStyle}>{tr('Secondary Motion (FFD)', '次级微动 (FFD)')}</span>
+                    <Switch
+                      checked={secondaryMotionEnabled}
+                      onChange={onSetSecondaryMotionEnabled}
+                      ariaLabel={tr('Secondary Motion (FFD)', '次级微动 (FFD)')}
+                    />
+                  </div>
+
+                  {/* State Machine Preset */}
+                  <div
+                    style={{
+                      borderTop: BORDER,
+                      paddingTop: 9,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={propRowStyle}>
+                      <span style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                        {tr('State Machine', '状态机预设')}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          color: stateMachineActive ? COLORS.green : COLORS.textTertiary,
+                        }}
+                      >
+                        {stateMachineActive ? tr('Active', '已启用') : tr('Default', '默认')}
+                      </span>
+                    </div>
+                    <SegmentedControl<AgentStateMachinePresetId>
+                      fullWidth
+                      size="xs"
+                      ariaLabel={tr('State Machine preset', '状态机风格预设')}
+                      value={stateMachinePreset}
+                      onChange={onSelectStateMachinePreset}
+                      options={STATE_MACHINE_PRESETS.map((p) => ({
+                        value: p.value,
+                        label: lang === 'zh' ? p.labelZh : p.label,
+                      }))}
+                    />
+                    <button
+                      type="button"
+                      className={stateMachineActive ? 'vx-btn' : 'vx-btn vx-btn-primary'}
+                      onClick={() => onApplyStateMachine(stateMachinePreset, !stateMachineActive)}
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        fontSize: 11,
+                        borderColor: stateMachineActive ? 'rgba(48, 209, 88, 0.4)' : undefined,
+                        color: stateMachineActive ? COLORS.green : undefined,
+                      }}
+                    >
+                      {stateMachineActive ? (
+                        <>
+                          <IconCheck size={12} />
+                          <span>{tr('Active · Click to Disable', '已生效 · 点击关闭')}</span>
+                        </>
+                      ) : (
+                        <span>{tr('Apply State Machine', '应用状态机')}</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {activeTab === 'stage' && (
+          <>
+            {/* Card 1: Lighting & Quality */}
+            <section className="vx-card">
+              <span style={cardTitleStyle}>{tr('Lighting & Quality', '光照与画质')}</span>
+
+              <SegmentedControl<'day' | 'night'>
+                fullWidth
+                size="sm"
+                ariaLabel={tr('Day or Night lighting', '日间或夜间光照')}
+                value={nightBlend >= 0.5 ? 'night' : 'day'}
+                onChange={(mode) => onSetNightBlend(mode === 'night' ? 1 : 0)}
+                options={[
+                  { value: 'day', label: tr('Day', '日间'), icon: <IconSun size={12} /> },
+                  { value: 'night', label: tr('Night', '夜间'), icon: <IconMoon size={12} /> },
+                ]}
+              />
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Night Blend', '夜间混合')}</span>
+                  <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                    {Math.round(nightBlend * 100)}%
+                  </span>
+                </div>
+                <Slider
                   min={0}
                   max={1}
                   step={0.02}
                   value={nightBlend}
-                  onChange={(e) => onSetNightBlend(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                  onChange={onSetNightBlend}
+                  ariaLabel={tr('Night Blend', '夜间混合')}
                 />
               </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Runtime Pixel Grid</span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span style={{ color: '#7dd3fc' }}>{pixelUpscale}×</span>
-                    {pixelUpscaleOverridden && (
-                      <button
-                        onClick={() => onSetPixelUpscale(null)}
-                        style={{
-                          background: '#171e2b',
-                          color: '#94a3b8',
-                          border: BORDER,
-                          borderRadius: 2,
-                          fontSize: 9,
-                          padding: '1px 4px',
-                          fontFamily: MONO,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Auto
-                      </button>
-                    )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Pixel Grid', '像素网格倍率')}</span>
+                  <span className="vx-num" style={{ fontSize: 10.5, color: COLORS.textTertiary }}>
+                    {pixelUpscaleOverridden
+                      ? `${pixelUpscale}×`
+                      : `${tr('Auto', '自动')} (${pixelUpscale}×)`}
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={6}
-                  step={1}
-                  value={pixelUpscale}
-                  onChange={(e) => onSetPixelUpscale(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                <SegmentedControl<'auto' | 1 | 2 | 4>
+                  fullWidth
+                  size="xs"
+                  ariaLabel={tr('Pixel Grid scale', '像素网格倍率')}
+                  value={pixelGridValue}
+                  onChange={(v) => onSetPixelUpscale(v === 'auto' ? null : v)}
+                  options={[
+                    { value: 'auto', label: tr('Auto', '自动') },
+                    { value: 1, label: '1×' },
+                    { value: 2, label: '2×' },
+                    { value: 4, label: '4×' },
+                  ]}
                 />
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: '#64748b' }}>
-                  <span>1× Fine</span>
-                  <span>6× Retro Chunky</span>
-                </div>
               </div>
-            </div>
-          </div>
 
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>HD-2D Look</div>
-            <div style={{ display: 'grid', gap: 7, fontFamily: MONO, fontSize: 11 }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Sprite Lighting</span>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(spriteLighting * 100)}%</span>
+              <div style={propRowStyle}>
+                <span style={propLabelStyle}>{tr('Transparent BG', '透明背景')}</span>
+                <Switch
+                  checked={transparentBg}
+                  onChange={onSetTransparentBg}
+                  ariaLabel={tr('Transparent BG', '透明背景')}
+                />
+              </div>
+            </section>
+
+            {/* Card 2: HD-2D Renderer */}
+            <section className="vx-card">
+              <span style={cardTitleStyle}>{tr('HD-2D Renderer', 'HD-2D 渲染参数')}</span>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Sprite Lighting', '精灵打光')}</span>
+                  <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                    {Math.round(spriteLighting * 100)}%
+                  </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={0}
                   max={1}
                   step={0.02}
                   value={spriteLighting}
-                  onChange={(e) => onSetSpriteLighting(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                  onChange={onSetSpriteLighting}
+                  ariaLabel={tr('Sprite Lighting', '精灵打光')}
                 />
               </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Parallax Depth</span>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(parallaxStrength * 100)}%</span>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Parallax', '分层视差')}</span>
+                  <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                    {Math.round(parallaxStrength * 100)}%
+                  </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={0}
                   max={1}
                   step={0.02}
                   value={parallaxStrength}
-                  onChange={(e) => onSetParallaxStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                  onChange={onSetParallaxStrength}
+                  ariaLabel={tr('Parallax', '分层视差')}
                 />
               </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Tilt-Shift DoF</span>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(dofStrength * 100)}%</span>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('Depth of Field', '景深虚化')}</span>
+                  <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                    {Math.round(dofStrength * 100)}%
+                  </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={0}
                   max={1}
                   step={0.02}
                   value={dofStrength}
-                  onChange={(e) => onSetDofStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
+                  onChange={onSetDofStrength}
+                  ariaLabel={tr('Depth of Field', '景深虚化')}
                 />
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Transparent BG</span>
-                <input
-                  type="checkbox"
-                  checked={transparentBg}
-                  onChange={(e) => onSetTransparentBg(e.target.checked)}
-                />
-              </label>
-            </div>
-          </div>
+            </section>
 
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Camera Presets · 机位</div>
-            {selectedAsset.cameraPresets && selectedAsset.cameraPresets.length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                {selectedAsset.cameraPresets.map((preset) => {
-                  const active = activePresetId === preset.id;
-                  return (
+            {/* Card 3: Camera Presets */}
+            <section className="vx-card">
+              <span style={cardTitleStyle}>{tr('Camera Presets', '机位预设')}</span>
+              {selectedAsset.cameraPresets && selectedAsset.cameraPresets.length > 0 ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  {selectedAsset.cameraPresets.map((preset) => (
                     <button
                       key={preset.id}
+                      type="button"
+                      className="vx-pill"
+                      data-active={activePresetId === preset.id ? 'true' : 'false'}
                       onClick={() => onSelectPreset(preset.id)}
-                      style={{
-                        background: active ? '#172740' : '#141a26',
-                        color: active ? '#7dd3fc' : '#cbd5e1',
-                        border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-                        borderRadius: 3,
-                        padding: '5px 6px',
-                        fontSize: 10,
-                        fontFamily: MONO,
-                        cursor: 'pointer',
-                      }}
+                      style={{ padding: '6px 8px' }}
                     >
-                      {preset.label}
+                      {localizePresetLabel(preset.id, preset.label, lang)}
                     </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div style={{ fontSize: 10, fontFamily: MONO, color: '#64748b', lineHeight: 1.45 }}>
-                2D 默认正交取景，可在视口拖拽或滚轮缩放查看像素细节。
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 11, color: COLORS.textTertiary, lineHeight: 1.5 }}>
+                  {tr(
+                    'Orthographic 2D/2.5D framing active. Drag canvas to pan or scroll to zoom into pixel detail.',
+                    '当前为正交 2D/2.5D 取景，拖拽画布可平移，滚轮可放大查看像素细节。'
+                  )}
+                </div>
+              )}
+            </section>
 
-          <div style={{ ...panelSectionStyle, borderBottom: 'none' }}>
-            <div style={sectionTitleStyle}>Viewport Controls · 视角</div>
-            <div style={{ display: 'grid', gap: 6 }}>
+            {/* Card 4: Viewport Controls */}
+            <section className="vx-card">
+              <span style={cardTitleStyle}>{tr('Viewport Controls', '视口控制')}</span>
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: selectedAsset.category === '3d-voxel' ? '1fr 1fr' : '1fr',
-                  gap: 5,
+                  gap: 6,
                 }}
               >
                 <button
+                  type="button"
+                  className="vx-btn"
                   onClick={onToggleDragMode}
                   style={{
-                    background: dragMode === 'orbit' ? '#172740' : '#141a26',
-                    color: dragMode === 'orbit' ? '#7dd3fc' : '#cbd5e1',
-                    border: `1px solid ${dragMode === 'orbit' ? '#38bdf8' : '#232d3f'}`,
-                    borderRadius: 3,
-                    padding: '5px 8px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
+                    borderColor: dragMode === 'orbit' ? COLORS.accentBorder : undefined,
+                    background: dragMode === 'orbit' ? COLORS.accentSoft : undefined,
+                    color: dragMode === 'orbit' ? '#82c4ff' : undefined,
                   }}
                 >
-                  Drag: {dragMode === 'orbit' ? 'Orbit' : 'Pan'}
+                  {dragMode === 'orbit' ? <IconOrbit size={13} /> : <IconHand size={13} />}
+                  <span>
+                    {tr('Drag', '拖拽')}: {dragMode === 'orbit' ? tr('Orbit', '旋转') : tr('Pan', '平移')}
+                  </span>
                 </button>
                 {selectedAsset.category === '3d-voxel' && (
                   <button
+                    type="button"
+                    className="vx-btn"
                     onClick={onToggleTour}
                     style={{
-                      background: tourPlaying ? '#172740' : '#141a26',
-                      color: tourPlaying ? '#fbbf24' : '#cbd5e1',
-                      border: `1px solid ${tourPlaying ? '#f59e0b' : '#232d3f'}`,
-                      borderRadius: 3,
-                      padding: '5px 8px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                      cursor: 'pointer',
+                      borderColor: tourPlaying ? 'rgba(255, 159, 10, 0.5)' : undefined,
+                      background: tourPlaying ? 'rgba(255, 159, 10, 0.14)' : undefined,
+                      color: tourPlaying ? COLORS.amber : undefined,
                     }}
                   >
-                    {tourPlaying ? '■ Stop Tour' : '▶ Auto Tour'}
+                    {tourPlaying ? <IconStop size={12} /> : <IconPlay size={12} />}
+                    <span>{tourPlaying ? tr('Stop Tour', '停止巡航') : tr('Auto Tour', '自动巡航')}</span>
                   </button>
                 )}
               </div>
+
               <button
+                type="button"
+                className="vx-btn"
                 onClick={onResetCam}
+                style={{ width: '100%' }}
+              >
+                <IconReset size={13} color={COLORS.textSecondary} />
+                <span>{tr('Reset Camera (R)', '重置镜头 (R)')}</span>
+              </button>
+
+              <div
+                className="vx-num"
                 style={{
-                  background: '#141a26',
-                  color: '#cbd5e1',
-                  border: BORDER,
-                  borderRadius: 3,
-                  padding: '5px 8px',
                   fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
+                  color: COLORS.textTertiary,
+                  textAlign: 'center',
                 }}
               >
-                Reset Camera (R)
-              </button>
-              <div style={{ fontSize: 9.5, fontFamily: MONO, color: '#64748b', textAlign: 'center', marginTop: 2 }}>
-                WASD Pan · Q/E Orbit · R Reset · C Clips
+                {tr('WASD Pan · Q/E Orbit · R Reset · C Clips', 'WASD 平移 · Q/E 旋转 · R 重置 · C 切换动作')}
               </div>
-            </div>
-          </div>
-        </>
-      )}
+            </section>
+          </>
+        )}
 
-      {activeTab === 'motion' && (
-        <>
-          {/* Section 1 — Multi-Action Transition · 多动作与衔接 */}
-          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
+        {activeTab === 'curves' && (
+          <section className="vx-card">
+            <span style={cardTitleStyle}>{tr('Transition Easing', '过渡缓动曲线')}</span>
+            <CurveEditor
+              compact
+              value={curve}
+              onChange={onCurveChange}
+              playheadT={playheadT}
+              onReplayMorph={onReplayMorph}
+            />
             <div
               style={{
+                borderTop: BORDER,
+                paddingTop: 9,
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 6,
-                marginBottom: 6,
+                flexDirection: 'column',
+                gap: 4,
               }}
             >
-              <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>
-                Multi-Action Transition · 多动作与衔接
-              </div>
-              <button
-                type="button"
-                onClick={onToggleActionsShowcase}
-                title={
-                  actionsShowcaseActive
-                    ? '停止多动作连播衔接秀'
-                    : clips.length >= 2
-                      ? '在当前素材上演示多动作平滑衔接 + 粒子炸开/归于一点'
-                      : '切换至多动作角色并演示平滑衔接 + 粒子炸开/归于一点'
-                }
-                style={{
-                  background: actionsShowcaseActive ? '#2a161c' : '#142b44',
-                  color: actionsShowcaseActive ? '#fca5a5' : '#7dd3fc',
-                  border: `1px solid ${actionsShowcaseActive ? '#be123c' : '#38bdf8'}`,
-                  borderRadius: 3,
-                  padding: '2px 6px',
-                  fontSize: 9.5,
-                  fontFamily: MONO,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                {actionsShowcaseActive ? '■ 停止' : '▶ 连播衔接'}
-              </button>
-            </div>
-
-            {clips.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
-                {clips.map((clip) => {
-                  const active = activeClipId === clip.id;
-                  const outgoing = isMorphBlending && prevClipId === clip.id && !active;
-                  return (
-                    <button
-                      key={clip.id}
-                      type="button"
-                      onClick={() => onSelectClip(clip.id)}
-                      title={`${clip.label} (${clip.frames}f)`}
-                      style={{
-                        background: active ? '#17304d' : outgoing ? '#1b2638' : '#141a26',
-                        color: active ? '#e0f2fe' : outgoing ? '#bae6fd' : '#94a3b8',
-                        border: `1px ${outgoing ? 'dashed' : 'solid'} ${
-                          active ? '#38bdf8' : outgoing ? '#38bdf8' : '#232d3f'
-                        }`,
-                        borderRadius: 3,
-                        padding: '3px 6px',
-                        fontSize: 9.5,
-                        fontFamily: MONO,
-                        fontWeight: active ? 600 : 500,
-                        cursor: 'pointer',
-                        lineHeight: 1.25,
-                      }}
-                    >
-                      {clip.id}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                style={{
-                  fontSize: 9.5,
-                  fontFamily: MONO,
-                  color: '#64748b',
-                  marginBottom: 6,
-                  lineHeight: 1.4,
-                }}
-              >
-                当前为静态/宏观场景（无动作切片）· 点击右上 ▶ 连播衔接 可体验多动作平滑过渡
-              </div>
-            )}
-
-            {/* Live Cross-Clip Blending status indicator */}
-            <div
-              style={{
-                background: isMorphBlending ? '#0d2238' : '#0d121b',
-                border: `1px solid ${
-                  isMorphBlending ? '#38bdf8' : hasTransitioned && clipMorph ? '#26425f' : '#232d3f'
-                }`,
-                borderRadius: 4,
-                padding: '5px 7px',
-                marginBottom: 7,
-                fontFamily: MONO,
-                fontSize: 9.5,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                  marginBottom: 4,
-                }}
-              >
-                {isMorphBlending ? (
-                  <>
-                    <span
-                      style={{
-                        color: '#e0f2fe',
-                        fontWeight: 600,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      <span style={{ color: '#38bdf8', marginRight: 4 }}>●</span>
-                      {blendFromClip} ──▶ {blendToClip}
-                    </span>
-                    <span style={{ color: '#7dd3fc', fontWeight: 700, flexShrink: 0 }}>
-                      {blendPct}%
-                    </span>
-                  </>
-                ) : hasTransitioned && clipMorph ? (
-                  <>
-                    <span
-                      style={{
-                        color: '#bae6fd',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {prevClipId} ──▶ {activeClipId}
-                    </span>
-                    <span style={{ color: '#64748b', flexShrink: 0 }}>
-                      100% · {durationMs}ms
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span style={{ color: '#94a3b8' }}>
-                      Cross-Clip Morph: {clipMorph ? 'Ready' : 'Off'}
-                    </span>
-                    <span style={{ color: '#64748b', flexShrink: 0 }}>{durationMs}ms</span>
-                  </>
-                )}
-              </div>
-              <div
-                style={{
-                  height: 3,
-                  borderRadius: 2,
-                  background: '#172030',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    height: '100%',
-                    width: isMorphBlending
-                      ? `${blendPct}%`
-                      : hasTransitioned && clipMorph
-                        ? '100%'
-                        : '0%',
-                    background: isMorphBlending
-                      ? 'linear-gradient(90deg, #38bdf8 0%, #22d3ee 100%)'
-                      : '#2b557a',
-                    transition: isMorphBlending ? 'width 45ms linear' : 'width 180ms ease',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gap: 5, fontSize: 10.5, fontFamily: MONO }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                }}
-              >
-                <span style={{ color: '#cbd5e1' }}>Cross-Clip Pixel Morph</span>
-                <input
-                  type="checkbox"
-                  checked={clipMorph}
-                  onChange={(e) => onSetClipMorph(e.target.checked)}
-                />
-              </label>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                }}
-              >
-                <span style={{ color: '#cbd5e1' }}>Sub-frame Pixel Flow</span>
-                <input
-                  type="checkbox"
-                  checked={subframeSmooth}
-                  onChange={(e) => onSetSubframeSmooth(e.target.checked)}
-                />
-              </label>
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    color: '#94a3b8',
-                    marginBottom: 1,
-                    fontSize: 10,
-                  }}
-                >
-                  <span>Transition Duration</span>
-                  <span style={{ color: '#e2e8f0' }}>{durationMs} ms</span>
-                </div>
-                <input
-                  type="range"
-                  min={150}
-                  max={1200}
-                  step={10}
-                  value={durationMs}
-                  onChange={(e) => onSetDurationMs(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2 — Particle FX · 粒子炸开 / 归于一点 */}
-          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
-            <div style={{ ...sectionTitleStyle, marginBottom: 4 }}>
-              Particle FX · 粒子炸开 / 归于一点
-            </div>
-            <div style={{ marginBottom: 7 }}>
-              <span
-                style={{
-                  display: 'inline-block',
-                  fontSize: 9,
-                  fontFamily: MONO,
-                  color: '#7dd3fc',
-                  background: '#102033',
-                  border: '1px solid #234569',
-                  borderRadius: 3,
-                  padding: '1px 6px',
-                  letterSpacing: '0.03em',
-                }}
-              >
-                All 2D / 2.5D / 3D Assets
-              </span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 7 }}>
-              <button
-                type="button"
-                onClick={onTriggerShatter}
-                style={{
-                  background: 'linear-gradient(180deg, #331e12 0%, #22140c 100%)',
-                  color: '#fdba74',
-                  border: '1px solid #ea580c',
-                  borderRadius: 4,
-                  padding: '6px 8px',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow:
-                    effectMode === 'shatter' && deformAmount > 0
-                      ? '0 0 8px rgba(251, 146, 60, 0.35)'
-                      : 'none',
-                }}
-              >
-                💥 粒子炸开
-              </button>
-              <button
-                type="button"
-                onClick={onTriggerImplode}
-                style={{
-                  background: 'linear-gradient(180deg, #112842 0%, #0d1d30 100%)',
-                  color: '#93c5fd',
-                  border: '1px solid #38bdf8',
-                  borderRadius: 4,
-                  padding: '6px 8px',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow:
-                    effectMode === 'implode' && deformAmount > 0
-                      ? '0 0 8px rgba(56, 189, 248, 0.35)'
-                      : 'none',
-                }}
-              >
-                🌀 归于一点
-              </button>
-            </div>
-            <div style={{ fontFamily: MONO, fontSize: 10.5 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  color: '#94a3b8',
-                  marginBottom: 1,
-                }}
-              >
-                <span>Manual ({effectMode === 'implode' ? '归于一点' : '粒子炸开'})</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(deformAmount * 100)}%</span>
-                  {deformAmount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onSetDeformAmount(0)}
-                      style={{
-                        background: '#171e2b',
-                        color: '#94a3b8',
-                        border: BORDER,
-                        borderRadius: 2,
-                        fontSize: 9,
-                        padding: '1px 4px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Reset
-                    </button>
-                  )}
+              <div style={propRowStyle}>
+                <span style={propLabelStyle}>{tr('Arc Lift', '弧线抬升')}</span>
+                <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                  {arcStrength.toFixed(2)}
                 </span>
               </div>
-              <input
-                type="range"
+              <Slider
                 min={0}
                 max={1}
-                step={0.01}
-                value={deformAmount}
-                onChange={(e) => onSetDeformAmount(Number(e.target.value))}
-                style={{ width: '100%' }}
+                step={0.02}
+                value={arcStrength}
+                onChange={onSetArcStrength}
+                ariaLabel={tr('Arc Lift', '弧线抬升')}
               />
             </div>
-          </div>
-
-          {/* Section 3 — Cross-Form Morph · 跨形态变身 */}
-          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
-            <div style={{ ...sectionTitleStyle, marginBottom: 6 }}>
-              Cross-Form Morph · 跨形态变身
-            </div>
-            <div style={{ display: 'grid', gap: 6, fontSize: 10.5, fontFamily: MONO }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                }}
-              >
-                <span style={{ color: '#cbd5e1' }}>Cross-Form Morph on Switch</span>
-                <input
-                  type="checkbox"
-                  checked={morphOnSwitch}
-                  onChange={(e) => onSetMorphOnSwitch(e.target.checked)}
-                />
-              </label>
-              <div style={{ opacity: morphOnSwitch ? 1 : 0.45 }}>
-                <div style={{ color: '#94a3b8', marginBottom: 3, fontSize: 9.5 }}>Morph Style</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                  {(
-                    [
-                      [0, 'Flow'],
-                      [1, 'Vortex'],
-                      [2, 'Reform'],
-                    ] as const
-                  ).map(([styleVal, label]) => {
-                    const active = morphStyle === styleVal;
-                    return (
-                      <button
-                        key={styleVal}
-                        type="button"
-                        disabled={!morphOnSwitch}
-                        onClick={() => onSetMorphStyle(styleVal)}
-                        style={{
-                          background: active ? '#172740' : '#141a26',
-                          color: active ? '#7dd3fc' : '#94a3b8',
-                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-                          borderRadius: 3,
-                          padding: '4px 4px',
-                          fontSize: 10,
-                          fontFamily: MONO,
-                          cursor: morphOnSwitch ? 'pointer' : 'not-allowed',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    color: '#94a3b8',
-                    marginBottom: 1,
-                    fontSize: 10,
-                  }}
-                >
-                  <span>3D Arc Depth</span>
-                  <span style={{ color: '#e2e8f0' }}>{arcStrength.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={arcStrength}
-                  onChange={(e) => onSetArcStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4 — Pixel Agent · 智能体行为 */}
-          <div
-            id="voxlet-pixel-agent-section"
-            style={{ ...panelSectionStyle, borderBottom: 'none', padding: '8px 11px' }}
-          >
-            <button
-              type="button"
-              onClick={() => setAgentOpen((open) => !open)}
-              aria-expanded={agentOpen}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                marginBottom: agentOpen ? 7 : 0,
-                cursor: 'pointer',
-              }}
-            >
-              <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>
-                Pixel Agent · 智能体行为
-              </span>
-              <span style={{ fontSize: 10, fontFamily: MONO, color: '#64748b' }}>
-                {agentOpen ? '▾' : '▸'}
-              </span>
-            </button>
-            {agentOpen && (
-              <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 10.5 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {AGENT_STATE_OPTIONS.map((opt) => {
-                    const active = agentState === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onSetAgentState(opt.id)}
-                        style={{
-                          background: active ? '#172740' : '#141a26',
-                          color: active ? '#7dd3fc' : '#94a3b8',
-                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-                          borderRadius: 3,
-                          padding: '3px 7px',
-                          fontSize: 9.5,
-                          fontFamily: MONO,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div>
-                  <div style={{ color: '#94a3b8', fontSize: 9.5, marginBottom: 4 }}>
-                    Emotion Burst
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {EMOTION_BURST_OPTIONS.map((opt) => {
-                      const active = lastEmotion === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onTriggerEmotion(opt.id)}
-                          style={{
-                            background: active ? '#2b1b38' : '#141a26',
-                            color: active ? '#f5d0fe' : '#cbd5e1',
-                            border: `1px solid ${active ? '#e879f9' : '#232d3f'}`,
-                            borderRadius: 3,
-                            padding: '3px 6px',
-                            fontSize: 9.5,
-                            fontFamily: MONO,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const trimmed = bubbleDraft.trim();
-                    if (!trimmed) return;
-                    onSendSpeechBubble(trimmed);
-                    setBubbleDraft('');
-                  }}
-                  style={{ display: 'flex', gap: 4 }}
-                >
-                  <input
-                    type="text"
-                    placeholder="Speech bubble text..."
-                    value={bubbleDraft}
-                    onChange={(e) => setBubbleDraft(e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      background: '#0b0e14',
-                      color: '#e2e8f0',
-                      border: BORDER,
-                      borderRadius: 3,
-                      padding: '4px 6px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    style={{
-                      background: '#16304c',
-                      color: '#7dd3fc',
-                      border: '1px solid #38bdf8',
-                      borderRadius: 3,
-                      padding: '4px 8px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Send
-                  </button>
-                </form>
-
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      color: '#94a3b8',
-                      marginBottom: 2,
-                    }}
-                  >
-                    <span>Audio Lip-Sync</span>
-                    <span style={{ color: '#e2e8f0' }}>{Math.round(audioLevel * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={audioLevel}
-                    onChange={(e) => onSetAudioLevel(Number(e.target.value))}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span style={{ color: '#cbd5e1' }}>Secondary Motion</span>
-                  <input
-                    type="checkbox"
-                    checked={secondaryMotionEnabled}
-                    onChange={(e) => onSetSecondaryMotionEnabled(e.target.checked)}
-                  />
-                </label>
-
-                <div
-                  style={{
-                    borderTop: BORDER,
-                    paddingTop: 7,
-                    display: 'grid',
-                    gap: 5,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <span style={{ color: '#94a3b8', fontSize: 9.5 }}>State Machine Rules</span>
-                    <span
-                      style={{
-                        fontSize: 9,
-                        color: stateMachineActive ? '#4ade80' : '#64748b',
-                      }}
-                    >
-                      {stateMachineActive ? `Active · ${stateMachinePreset}` : 'Default'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                    {STATE_MACHINE_PRESETS.map((preset) => {
-                      const selected = stateMachinePreset === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => onSelectStateMachinePreset(preset.id)}
-                          style={{
-                            background: selected ? '#172740' : '#141a26',
-                            color: selected ? '#7dd3fc' : '#94a3b8',
-                            border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-                            borderRadius: 3,
-                            padding: '3px 4px',
-                            fontSize: 9.5,
-                            fontFamily: MONO,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onApplyStateMachine(stateMachinePreset, !stateMachineActive)}
-                    style={{
-                      background: stateMachineActive ? '#122620' : '#16304c',
-                      color: stateMachineActive ? '#86efac' : '#7dd3fc',
-                      border: `1px solid ${stateMachineActive ? '#22c55e' : '#38bdf8'}`,
-                      borderRadius: 3,
-                      padding: '4px 8px',
-                      fontSize: 10,
-                      fontFamily: MONO,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {stateMachineActive
-                      ? '✓ State Machine Active (Toggle Off)'
-                      : 'Apply State Machine'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {activeTab === 'curve' && (
-        <div style={{ ...panelSectionStyle, borderBottom: 'none', padding: '12px' }}>
-          <div style={sectionTitleStyle}>Easing Curve · 缓动曲线</div>
-          <CurveEditor
-            compact
-            value={curve}
-            onChange={onCurveChange}
-            playheadT={playheadT}
-            onReplayMorph={onReplayMorph}
-          />
-        </div>
-      )}
-    </div>
-  </aside>
+          </section>
+        )}
+      </div>
+    </aside>
   );
 };

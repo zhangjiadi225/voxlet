@@ -1016,6 +1016,7 @@ mod tests {
                 art_tick_hz: 12,
                 tracks: vec![],
             }],
+            sockets: Vec::new(),
         };
         let bundle = VoxletWorldBundle {
             meta: BundleMetadata {

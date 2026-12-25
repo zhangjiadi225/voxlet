@@ -8,6 +8,7 @@
 //! - [`dissect`]     — High-level entrypoints (`spritesheet`, `actions`, `dir`).
 //! - [`layers`]      — 2.5D depth-ordered cutout layer dissector.
 //! - [`normal_map`]  — Clean-room Sobel/heightfield tangent-space normal-map generator.
+//! - [`video`]       — Native 24 FPS `ffmpeg` video/GIF -> indexed-delta sprite pack dissector.
 
 mod chroma;
 mod dissect;
@@ -16,6 +17,7 @@ mod manifest;
 mod normal_map;
 mod pack_writer;
 mod types;
+mod video;
 
 pub use chroma::{remove_background_floodfill, run_matting_sidecar, tight_alpha_bbox};
 pub use dissect::{dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack};
@@ -28,6 +30,10 @@ pub use normal_map::generate_sprite_normal_map;
 pub use types::{
     DissectActionsOptions, DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect,
     LayerSpec, ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
+};
+pub use video::{
+    dissect_single_video_to_pack, dissect_video_to_pack, extract_video_frames_with_ffmpeg,
+    parse_video_action_spec, DissectVideoOptions, VideoActionInput,
 };
 
 #[cfg(test)]

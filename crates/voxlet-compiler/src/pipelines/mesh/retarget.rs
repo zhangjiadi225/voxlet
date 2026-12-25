@@ -165,6 +165,35 @@ pub fn classify_humanoid_bone(name: &str) -> Option<CanonicalBone> {
     }
 }
 
+/// Returns `true` when `name` classifies as a humanoid right hand / wrist bone.
+pub(crate) fn is_right_hand_bone(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    let stripped = strip_known_prefixes(&lower);
+    let (side, core) = detect_side_and_core(stripped);
+    side == BoneSide::Right && matches!(core.as_str(), "hand" | "wrist" | "palm")
+}
+
+/// Returns `true` when `name` classifies as a torso / upper-body axial bone.
+pub(crate) fn is_torso_bone(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    let stripped = strip_known_prefixes(&lower);
+    let (side, core) = detect_side_and_core(stripped);
+    side == BoneSide::Center && matches!(core.as_str(), "torso" | "upperbody" | "body")
+}
+
+fn is_bind_or_tpose_clip_id(sanitized_id: &str) -> bool {
+    matches!(
+        sanitized_id,
+        "tpose" | "t_pose" | "t-pose" | "bindpose" | "bind_pose" | "bind-pose"
+    )
+}
+
 #[inline]
 fn q_euler(x: f32, y: f32, z: f32) -> [f32; 4] {
     Quat::from_euler(glam::EulerRot::XYZ, x, y, z)
@@ -870,8 +899,19 @@ pub fn retarget_glb_animations_to_rig(
     let mut used_ids: HashSet<String> = target_rig.clips.iter().map(|c| c.id.clone()).collect();
     let mut retargeted_clips = Vec::with_capacity(source_mesh.animations.len());
 
+    let skip_pose_clips = source_mesh.animations.len() > 1
+        && source_mesh
+            .animations
+            .iter()
+            .enumerate()
+            .any(|(ci, a)| !is_bind_or_tpose_clip_id(&sanitize_clip_id(&a.name, ci)));
+
     // 4. Retarget each animation clip across matched canonical bones.
     for (ci, anim) in source_mesh.animations.iter().enumerate() {
+        let base_id = sanitize_clip_id(&anim.name, ci);
+        if skip_pose_clips && is_bind_or_tpose_clip_id(&base_id) {
+            continue;
+        }
         let dur = anim.duration_sec.max(1.0 / 60.0);
         let mut animated_joints: Vec<usize> = anim
             .channels
@@ -966,7 +1006,6 @@ pub fn retarget_glb_animations_to_rig(
             continue;
         }
 
-        let base_id = sanitize_clip_id(&anim.name, ci);
         let candidate = match &clean_prefix {
             Some(pref) => format!("{pref}_{base_id}"),
             None => base_id,

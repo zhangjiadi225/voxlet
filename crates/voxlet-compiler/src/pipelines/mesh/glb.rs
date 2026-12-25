@@ -401,24 +401,107 @@ fn push_skinned(
     }
 }
 
-/// Parses skin joint hierarchy into strictly topologically sorted Voxlet Z-up `GlbJointSpec`s,
-/// returning `(sorted_joints, orig_skin_joint_idx_to_sorted_idx, root_ancestor_gltf_mats)`.
+#[derive(Clone, Copy)]
+struct JointAnimAdjust {
+    anc_m: Option<Mat4>,
+    parent_scale: f32,
+    local_absorb: f32,
+}
+
+fn push_voxlet_skinned_tris(
+    out: &mut Vec<SkinnedBakedTriangle>,
+    local_tris: &[SkinnedBakedTriangle],
+    pre_m: Mat4,
+    remap: Option<&[u16]>,
+    rigid_joint: Option<u16>,
+) {
+    let apply_pre = !pre_m.abs_diff_eq(Mat4::IDENTITY, 1e-5);
+    let nmat = if apply_pre {
+        let upper = Mat3::from_mat4(pre_m);
+        if upper.determinant().abs() > 1e-6 {
+            upper.inverse().transpose()
+        } else {
+            Mat3::IDENTITY
+        }
+    } else {
+        Mat3::IDENTITY
+    };
+
+    for st in local_tris {
+        let (rp0, rp1, rp2) = if apply_pre {
+            (
+                pre_m.transform_point3(st.tri.pos[0]),
+                pre_m.transform_point3(st.tri.pos[1]),
+                pre_m.transform_point3(st.tri.pos[2]),
+            )
+        } else {
+            (st.tri.pos[0], st.tri.pos[1], st.tri.pos[2])
+        };
+        let p0 = gltf_to_voxlet_vec(rp0);
+        let p1 = gltf_to_voxlet_vec(rp1);
+        let p2 = gltf_to_voxlet_vec(rp2);
+        let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
+        let xform_n = |n: Vec3| -> Vec3 {
+            let rn = if apply_pre { nmat * n } else { n };
+            gltf_to_voxlet_vec(rn).normalize_or(face_n)
+        };
+        let (joints, weights) = if let Some(rj) = rigid_joint {
+            ([[rj, 0, 0, 0]; 3], [[1.0, 0.0, 0.0, 0.0]; 3])
+        } else if let Some(rm) = remap {
+            let remap_j = |js: [u16; 4]| -> [u16; 4] {
+                [
+                    rm.get(js[0] as usize).copied().unwrap_or(0),
+                    rm.get(js[1] as usize).copied().unwrap_or(0),
+                    rm.get(js[2] as usize).copied().unwrap_or(0),
+                    rm.get(js[3] as usize).copied().unwrap_or(0),
+                ]
+            };
+            (
+                [
+                    remap_j(st.joints[0]),
+                    remap_j(st.joints[1]),
+                    remap_j(st.joints[2]),
+                ],
+                st.weights,
+            )
+        } else {
+            (st.joints, st.weights)
+        };
+
+        out.push(SkinnedBakedTriangle {
+            tri: BakedTriangle {
+                pos: [p0, p1, p2],
+                norm: [
+                    xform_n(st.tri.norm[0]),
+                    xform_n(st.tri.norm[1]),
+                    xform_n(st.tri.norm[2]),
+                ],
+                ..st.tri.clone()
+            },
+            joints,
+            weights,
+        });
+    }
+}
+
+/// Parses a unified joint/rigid-node hierarchy into strictly topologically sorted Voxlet Z-up
+/// `GlbJointSpec`s, pushing uniform positive rest scales down into child offsets and IBMs so
+/// rasterized body parts preserve full world-scale resolution.
+/// Returns `(sorted_joints, orig_joint_idx_to_sorted_idx, per_node_anim_adjust)`.
 fn build_topological_joints(
     nodes: &[Value],
     node_parents: &[Option<usize>],
-    node_worlds: &[Mat4],
-    skin_joint_nodes: &[usize],
+    joint_nodes: &[usize],
     ibms: &[Mat4],
-) -> (Vec<GlbJointSpec>, Vec<u16>, HashMap<usize, Mat4>) {
-    let joint_node_set: HashSet<usize> = skin_joint_nodes.iter().copied().collect();
+) -> (Vec<GlbJointSpec>, Vec<u16>, HashMap<usize, JointAnimAdjust>) {
     let mut node_to_orig_idx: HashMap<usize, usize> = HashMap::new();
-    for (orig_i, &ni) in skin_joint_nodes.iter().enumerate() {
+    for (orig_i, &ni) in joint_nodes.iter().enumerate() {
         node_to_orig_idx.entry(ni).or_insert(orig_i);
     }
 
-    // Find nearest ancestor joint for each skin joint node.
-    let mut parent_orig_of: Vec<Option<usize>> = Vec::with_capacity(skin_joint_nodes.len());
-    for &ni in skin_joint_nodes {
+    // Find nearest ancestor joint for each node in the unified table.
+    let mut parent_orig_of: Vec<Option<usize>> = Vec::with_capacity(joint_nodes.len());
+    for &ni in joint_nodes {
         let mut cur = node_parents.get(ni).copied().flatten();
         let mut found = None;
         let mut guard = 0usize;
@@ -437,7 +520,7 @@ fn build_topological_joints(
     }
 
     // Compute depth-first topological order (parent always emitted before children).
-    let n = skin_joint_nodes.len();
+    let n = joint_nodes.len();
     let mut state = vec![0u8; n]; // 0 = unvisited, 1 = visiting, 2 = done
     let mut order = Vec::with_capacity(n);
 
@@ -470,9 +553,10 @@ fn build_topological_joints(
     }
 
     let mut sorted_joints = Vec::with_capacity(n);
-    let mut root_ancestors = HashMap::new();
+    let mut absorbed_scales = Vec::with_capacity(n);
+    let mut anim_adjusts = HashMap::new();
     for &orig_i in &order {
-        let ni = skin_joint_nodes[orig_i];
+        let ni = joint_nodes[orig_i];
         let node = &nodes[ni];
         let name = node["name"]
             .as_str()
@@ -480,27 +564,89 @@ fn build_topological_joints(
             .map(str::to_string)
             .unwrap_or_else(|| format!("joint_{orig_i}"));
         let parent_joint_idx = parent_orig_of[orig_i].map(|p| orig_to_sorted[p] as usize);
+        let parent_joint_node = parent_orig_of[orig_i].map(|p| joint_nodes[p]);
         let (mut t, mut r, mut s) = parse_node_trs(node);
 
-        // If this root joint sits under a non-joint ancestor node, fold that ancestor transform
-        // into the joint's rest TRS and remember it so matching animation channels stay aligned.
-        if parent_joint_idx.is_none() {
-            if let Some(p_node) = node_parents.get(ni).copied().flatten() {
-                if !joint_node_set.contains(&p_node) {
-                    let anc_m = node_worlds.get(p_node).copied().unwrap_or(Mat4::IDENTITY);
-                    if !anc_m.abs_diff_eq(Mat4::IDENTITY, 1e-5) {
-                        let local_m = Mat4::from_scale_rotation_translation(s, r, t);
-                        let (cs, cr, ct) = (anc_m * local_m).to_scale_rotation_translation();
-                        t = ct;
-                        r = cr.normalize();
-                        s = cs;
-                        root_ancestors.insert(ni, anc_m);
-                    }
-                }
+        // Fold any non-joint static ancestor chain above `ni` (up to `parent_joint_node`, or scene
+        // root when `parent_joint_node` is `None`) into rest TRS and remember it for animations.
+        let mut anc_m = Mat4::IDENTITY;
+        let mut cur = node_parents.get(ni).copied().flatten();
+        let mut guard = 0usize;
+        while cur != parent_joint_node {
+            let Some(cn) = cur else {
+                break;
+            };
+            if guard > nodes.len() {
+                break;
             }
+            guard += 1;
+            anc_m = parse_node_local_mat(&nodes[cn]) * anc_m;
+            cur = node_parents.get(cn).copied().flatten();
+        }
+        let folded_anc = if !anc_m.abs_diff_eq(Mat4::IDENTITY, 1e-5) {
+            let combined = anc_m * Mat4::from_scale_rotation_translation(s, r, t);
+            if combined.determinant().abs() > 1e-12 {
+                let (cs, cr, ct) = combined.to_scale_rotation_translation();
+                t = ct;
+                r = cr.normalize();
+                s = cs;
+                Some(anc_m)
+            } else if anc_m.determinant().abs() > 1e-12 {
+                let (as_, ar, _) = anc_m.to_scale_rotation_translation();
+                t = anc_m.transform_point3(t);
+                r = (ar.normalize() * r).normalize();
+                s = as_ * s;
+                Some(anc_m)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Push uniform positive rest scales down the hierarchy (`W'_i(t) = W_i(t) * S(1 / c_i)`
+        // and `IBM'_i = S(c_i) * IBM_i`) so `W'_i(t) * IBM'_i == W_i(t) * IBM_i` identically while
+        // keeping every bone's local brick space at 1:1 world scale (avoiding 100x blocky bricks on
+        // cm-exported armatures like `RobotExpressive.glb` or 100x oversized bricks on 0.01 rigs).
+        let parent_scale = parent_joint_idx
+            .map(|pi| absorbed_scales[pi])
+            .unwrap_or(1.0);
+        if parent_scale != 1.0 {
+            t *= parent_scale;
+        }
+        let min_s = s.x.min(s.y).min(s.z);
+        let max_s = s.x.max(s.y).max(s.z);
+        let local_absorb = if min_s > 1e-5 && (max_s / min_s) <= 1.01 {
+            let avg = (s.x + s.y + s.z) / 3.0;
+            if (avg - 1.0).abs() > 1e-3 {
+                avg
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
+        if local_absorb != 1.0 {
+            s /= local_absorb;
+        }
+        let self_scale = parent_scale * local_absorb;
+        absorbed_scales.push(self_scale);
+
+        if folded_anc.is_some() || parent_scale != 1.0 || local_absorb != 1.0 {
+            anim_adjusts.insert(
+                ni,
+                JointAnimAdjust {
+                    anc_m: folded_anc,
+                    parent_scale,
+                    local_absorb,
+                },
+            );
         }
 
-        let ibm_gltf = ibms.get(orig_i).copied().unwrap_or(Mat4::IDENTITY);
+        let mut ibm_gltf = ibms.get(orig_i).copied().unwrap_or(Mat4::IDENTITY);
+        if (self_scale - 1.0).abs() > 1e-6 {
+            ibm_gltf = Mat4::from_scale(Vec3::splat(self_scale)) * ibm_gltf;
+        }
         sorted_joints.push(GlbJointSpec {
             node_idx: ni,
             name,
@@ -512,14 +658,14 @@ fn build_topological_joints(
         });
     }
 
-    (sorted_joints, orig_to_sorted, root_ancestors)
+    (sorted_joints, orig_to_sorted, anim_adjusts)
 }
 
 fn parse_animations(
     doc: &Value,
     reader: &GlbBufferReader<'_>,
     joint_nodes: &HashSet<usize>,
-    root_ancestors: &HashMap<usize, Mat4>,
+    anim_adjusts: &HashMap<usize, JointAnimAdjust>,
 ) -> Vec<GlbAnimationClip> {
     let Some(anims) = doc["animations"].as_array() else {
         return Vec::new();
@@ -576,8 +722,13 @@ fn parse_animations(
             if times.is_empty() {
                 continue;
             }
-            let anc = root_ancestors.get(&target_node).copied();
-            let anc_decomp = anc.map(|m| m.to_scale_rotation_translation());
+            let adj = anim_adjusts.get(&target_node).copied();
+            let anc = adj.and_then(|a| a.anc_m);
+            let anc_decomp = anc
+                .filter(|m| m.determinant().abs() > 1e-12)
+                .map(|m| m.to_scale_rotation_translation());
+            let parent_scale = adj.map(|a| a.parent_scale).unwrap_or(1.0);
+            let local_absorb = adj.map(|a| a.local_absorb).unwrap_or(1.0);
 
             let raw_values: Vec<[f32; 4]> = match property {
                 GlbAnimProperty::Translation | GlbAnimProperty::Scale => reader
@@ -605,12 +756,11 @@ fn parse_animations(
                 .into_iter()
                 .map(|v| match property {
                     GlbAnimProperty::Translation => {
-                        let p = Vec3::new(v[0], v[1], v[2]);
-                        let p = if let Some(m) = anc {
-                            m.transform_point3(p)
-                        } else {
-                            p
-                        };
+                        let mut p = Vec3::new(v[0], v[1], v[2]);
+                        if let Some(m) = anc {
+                            p = m.transform_point3(p);
+                        }
+                        p *= parent_scale;
                         let pv = gltf_to_voxlet_vec(p);
                         [pv.x, pv.y, pv.z, 0.0]
                     }
@@ -624,12 +774,11 @@ fn parse_animations(
                         gltf_to_voxlet_quat(q).to_array()
                     }
                     GlbAnimProperty::Scale => {
-                        let s = Vec3::new(v[0], v[1], v[2]);
-                        let s = if let Some((as_, _, _)) = anc_decomp {
-                            as_ * s
-                        } else {
-                            s
-                        };
+                        let mut s = Vec3::new(v[0], v[1], v[2]);
+                        if let Some((as_, _, _)) = anc_decomp {
+                            s = as_ * s;
+                        }
+                        s /= local_absorb;
                         let sv = gltf_to_voxlet_scale(s);
                         [sv.x, sv.y, sv.z, 0.0]
                     }
@@ -918,7 +1067,7 @@ pub fn load_animated_glb_bytes(
     let mut triangles = Vec::new();
     let mut skinned_tris = Vec::new();
     let mut parsed_joints: Vec<GlbJointSpec> = Vec::new();
-    let mut root_ancestors: HashMap<usize, Mat4> = HashMap::new();
+    let mut anim_adjusts: HashMap<usize, JointAnimAdjust> = HashMap::new();
     let mut joint_node_set: HashSet<usize> = HashSet::new();
 
     if let Some(nodes) = doc["nodes"].as_array().filter(|n| !n.is_empty()) {
@@ -977,9 +1126,20 @@ pub fn load_animated_glb_bytes(
             }
         }
 
+        struct ParsedSkin {
+            joint_nodes: Vec<usize>,
+            ibms: Vec<Mat4>,
+        }
+        enum MeshBinding {
+            Skinned { mesh_idx: usize, skin_idx: usize },
+            Rigid { node_idx: usize, mesh_idx: usize },
+        }
+
         let skins_arr = doc["skins"].as_array();
-        let mut primary_skin_idx: Option<usize> = None;
-        let mut orig_to_sorted_map: HashMap<usize, Vec<u16>> = HashMap::new();
+        let mut parsed_skins: HashMap<usize, ParsedSkin> = HashMap::new();
+        let mut skin_visit_order: Vec<usize> = Vec::new();
+        let mut mesh_bindings: Vec<MeshBinding> = Vec::new();
+        let mut has_skinned_mesh = false;
 
         for (ni, node) in nodes.iter().enumerate() {
             if !visited[ni] {
@@ -993,87 +1153,219 @@ pub fn load_animated_glb_bytes(
             };
             if let Some(si) = node["skin"].as_u64().map(|v| v as usize) {
                 if let Some(skin) = skins_arr.and_then(|s| s.get(si)) {
-                    let ibms = skin["inverseBindMatrices"]
-                        .as_u64()
-                        .map(|a| reader.read_mat4_vec(a as usize))
-                        .unwrap_or_default();
-                    let skin_joint_nodes: Vec<usize> = skin["joints"]
-                        .as_array()
-                        .map(|arr| {
-                            arr.iter()
-                                .map(|jv| jv.as_u64().unwrap_or(0) as usize)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let joint_mats: Vec<Mat4> = skin_joint_nodes
-                        .iter()
-                        .enumerate()
-                        .map(|(ji, &j_node)| {
-                            let j_world = node_worlds
-                                .get(j_node)
-                                .copied()
-                                .unwrap_or(Mat4::IDENTITY);
-                            let ibm = ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
-                            j_world * ibm
-                        })
-                        .collect();
-                    if !joint_mats.is_empty() {
+                    let parsed = parsed_skins.entry(si).or_insert_with(|| {
+                        let ibms = skin["inverseBindMatrices"]
+                            .as_u64()
+                            .map(|a| reader.read_mat4_vec(a as usize))
+                            .unwrap_or_default();
+                        let joint_nodes: Vec<usize> = skin["joints"]
+                            .as_array()
+                            .map(|arr| {
+                                arr.iter()
+                                    .map(|jv| jv.as_u64().unwrap_or(0) as usize)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if !joint_nodes.is_empty() {
+                            skin_visit_order.push(si);
+                        }
+                        ParsedSkin { joint_nodes, ibms }
+                    });
+                    if !parsed.joint_nodes.is_empty() {
+                        let joint_mats: Vec<Mat4> = parsed
+                            .joint_nodes
+                            .iter()
+                            .enumerate()
+                            .map(|(ji, &j_node)| {
+                                let j_world = node_worlds
+                                    .get(j_node)
+                                    .copied()
+                                    .unwrap_or(Mat4::IDENTITY);
+                                let ibm = parsed.ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
+                                j_world * ibm
+                            })
+                            .collect();
                         push_skinned(&mut triangles, local_tris, &joint_mats);
-
-                        if primary_skin_idx.is_none() {
-                            primary_skin_idx = Some(si);
-                            let (sorted, orig_to_sorted, ancestors) = build_topological_joints(
-                                nodes,
-                                &node_parents,
-                                &node_worlds,
-                                &skin_joint_nodes,
-                                &ibms,
-                            );
-                            joint_node_set = sorted.iter().map(|j| j.node_idx).collect();
-                            parsed_joints = sorted;
-                            root_ancestors = ancestors;
-                            orig_to_sorted_map.insert(si, orig_to_sorted);
-                        }
-
-                        if primary_skin_idx == Some(si) {
-                            let remap = &orig_to_sorted_map[&si];
-                            for st in local_tris {
-                                let p0 = gltf_to_voxlet_vec(st.tri.pos[0]);
-                                let p1 = gltf_to_voxlet_vec(st.tri.pos[1]);
-                                let p2 = gltf_to_voxlet_vec(st.tri.pos[2]);
-                                let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
-                                let remap_j = |js: [u16; 4]| -> [u16; 4] {
-                                    [
-                                        remap.get(js[0] as usize).copied().unwrap_or(0),
-                                        remap.get(js[1] as usize).copied().unwrap_or(0),
-                                        remap.get(js[2] as usize).copied().unwrap_or(0),
-                                        remap.get(js[3] as usize).copied().unwrap_or(0),
-                                    ]
-                                };
-                                skinned_tris.push(SkinnedBakedTriangle {
-                                    tri: BakedTriangle {
-                                        pos: [p0, p1, p2],
-                                        norm: [
-                                            gltf_to_voxlet_vec(st.tri.norm[0]).normalize_or(face_n),
-                                            gltf_to_voxlet_vec(st.tri.norm[1]).normalize_or(face_n),
-                                            gltf_to_voxlet_vec(st.tri.norm[2]).normalize_or(face_n),
-                                        ],
-                                        ..st.tri.clone()
-                                    },
-                                    joints: [
-                                        remap_j(st.joints[0]),
-                                        remap_j(st.joints[1]),
-                                        remap_j(st.joints[2]),
-                                    ],
-                                    weights: st.weights,
-                                });
-                            }
-                        }
+                        has_skinned_mesh = true;
+                        mesh_bindings.push(MeshBinding::Skinned {
+                            mesh_idx: mi,
+                            skin_idx: si,
+                        });
                         continue;
                     }
                 }
             }
             push_transformed(&mut triangles, local_tris, node_worlds[ni]);
+            mesh_bindings.push(MeshBinding::Rigid {
+                node_idx: ni,
+                mesh_idx: mi,
+            });
+        }
+
+        // Collect all visited nodes driven by TRS animation channels.
+        let mut animated_trs_nodes: Vec<usize> = Vec::new();
+        let mut animated_trs_seen: HashSet<usize> = HashSet::new();
+        if let Some(anims) = doc["animations"].as_array() {
+            for anim in anims {
+                if let Some(chs) = anim["channels"].as_array() {
+                    for ch in chs {
+                        let path = ch["target"]["path"].as_str().unwrap_or("");
+                        if matches!(path, "translation" | "rotation" | "scale") {
+                            if let Some(tn) = ch["target"]["node"].as_u64().map(|v| v as usize) {
+                                if tn < nodes.len() && visited[tn] && animated_trs_seen.insert(tn) {
+                                    animated_trs_nodes.push(tn);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if has_skinned_mesh || !animated_trs_nodes.is_empty() {
+            let mut unified_joint_nodes: Vec<usize> = Vec::new();
+            let mut unified_ibms: Vec<Mat4> = Vec::new();
+            let mut node_to_unified: HashMap<usize, usize> = HashMap::new();
+            let mut skin_align_mats: HashMap<usize, Mat4> = HashMap::new();
+
+            // 1. Merge ALL referenced skins into the unified joint table, aligning mesh-space
+            //    frames if two skins bind a shared joint with different IBMs.
+            for &si in &skin_visit_order {
+                let ps = &parsed_skins[&si];
+                let mut align_mat = Mat4::IDENTITY;
+                let mut align_inv = Mat4::IDENTITY;
+                for (ji, &jn) in ps.joint_nodes.iter().enumerate() {
+                    if let Some(&u_idx) = node_to_unified.get(&jn) {
+                        let existing_ibm = unified_ibms[u_idx];
+                        let this_ibm = ps.ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
+                        if !existing_ibm.abs_diff_eq(this_ibm, 1e-4)
+                            && existing_ibm.determinant().abs() > 1e-12
+                        {
+                            let cand = existing_ibm.inverse() * this_ibm;
+                            if cand.determinant().abs() > 1e-12 {
+                                align_mat = cand;
+                                align_inv = cand.inverse();
+                            }
+                        }
+                        break;
+                    }
+                }
+                skin_align_mats.insert(si, align_mat);
+                for (ji, &jn) in ps.joint_nodes.iter().enumerate() {
+                    if jn >= nodes.len() {
+                        continue;
+                    }
+                    node_to_unified.entry(jn).or_insert_with(|| {
+                        let u_idx = unified_joint_nodes.len();
+                        let this_ibm = ps.ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
+                        unified_joint_nodes.push(jn);
+                        unified_ibms.push(this_ibm * align_inv);
+                        u_idx
+                    });
+                }
+            }
+
+            // 2. Include all visited animated TRS nodes not already present in a skin.
+            for &ni in &animated_trs_nodes {
+                node_to_unified.entry(ni).or_insert_with(|| {
+                    let u_idx = unified_joint_nodes.len();
+                    unified_joint_nodes.push(ni);
+                    unified_ibms.push(Mat4::IDENTITY);
+                    u_idx
+                });
+            }
+
+            // 3. Include all visited non-skinned rigid mesh nodes (skipping degenerate zero-scale
+            //    nodes) so bone-attached rigid meshes animate along with their parent joints.
+            for binding in &mesh_bindings {
+                let MeshBinding::Rigid { node_idx: ni, .. } = *binding else {
+                    continue;
+                };
+                if node_worlds[ni].determinant().abs() <= 1e-10 {
+                    continue;
+                }
+                node_to_unified.entry(ni).or_insert_with(|| {
+                    let u_idx = unified_joint_nodes.len();
+                    unified_joint_nodes.push(ni);
+                    unified_ibms.push(Mat4::IDENTITY);
+                    u_idx
+                });
+            }
+
+            let (sorted, orig_to_sorted, adjusts) = build_topological_joints(
+                nodes,
+                &node_parents,
+                &unified_joint_nodes,
+                &unified_ibms,
+            );
+            joint_node_set = sorted.iter().map(|j| j.node_idx).collect();
+            parsed_joints = sorted;
+            anim_adjusts = adjusts;
+
+            // Precompute per-skin joint index remaps into the sorted unified table.
+            let mut skin_remaps: HashMap<usize, Vec<u16>> = HashMap::new();
+            for &si in &skin_visit_order {
+                let ps = &parsed_skins[&si];
+                let remap: Vec<u16> = ps
+                    .joint_nodes
+                    .iter()
+                    .map(|jn| {
+                        node_to_unified
+                            .get(jn)
+                            .and_then(|&u| orig_to_sorted.get(u).copied())
+                            .unwrap_or(0)
+                    })
+                    .collect();
+                skin_remaps.insert(si, remap);
+            }
+
+            // Emit all skinned and rigid mesh triangles in scene-node order matching `base_mesh`.
+            for binding in &mesh_bindings {
+                match *binding {
+                    MeshBinding::Skinned { mesh_idx, skin_idx } => {
+                        let local_tris = &mesh_prims[mesh_idx];
+                        let remap = &skin_remaps[&skin_idx];
+                        let pre_m = skin_align_mats
+                            .get(&skin_idx)
+                            .copied()
+                            .unwrap_or(Mat4::IDENTITY);
+                        push_voxlet_skinned_tris(
+                            &mut skinned_tris,
+                            local_tris,
+                            pre_m,
+                            Some(remap),
+                            None,
+                        );
+                    }
+                    MeshBinding::Rigid { node_idx, mesh_idx } => {
+                        if node_worlds[node_idx].determinant().abs() <= 1e-10 {
+                            continue;
+                        }
+                        let Some(&u_idx) = node_to_unified.get(&node_idx) else {
+                            continue;
+                        };
+                        let sorted_j = orig_to_sorted[u_idx];
+                        let existing_ibm = unified_ibms[u_idx];
+                        // If this node was also a skin joint with a non-identity IBM, pre-invert
+                        // it so `W_node(t) * IBM_node * (IBM_node^-1 * p_local) == W_node(t) * p_local`.
+                        let pre_m = if !existing_ibm.abs_diff_eq(Mat4::IDENTITY, 1e-5)
+                            && existing_ibm.determinant().abs() > 1e-10
+                        {
+                            existing_ibm.inverse()
+                        } else {
+                            Mat4::IDENTITY
+                        };
+                        let local_tris = &mesh_prims[mesh_idx];
+                        push_voxlet_skinned_tris(
+                            &mut skinned_tris,
+                            local_tris,
+                            pre_m,
+                            None,
+                            Some(sorted_j),
+                        );
+                    }
+                }
+            }
         }
     } else {
         for local_tris in &mesh_prims {
@@ -1081,7 +1373,7 @@ pub fn load_animated_glb_bytes(
         }
     }
 
-    let animations = parse_animations(&doc, &reader, &joint_node_set, &root_ancestors);
+    let animations = parse_animations(&doc, &reader, &joint_node_set, &anim_adjusts);
 
     Ok(LoadedAnimatedGlb {
         base_mesh: LoadedMesh {

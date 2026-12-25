@@ -22,6 +22,40 @@ impl ValidationReport {
     }
 }
 
+fn validate_bone_visual(
+    visual: &BoneVisual,
+    brick_ids: &HashSet<&str>,
+    card_ids: &HashSet<&str>,
+    owner_desc: &str,
+    rep: &mut ValidationReport,
+) {
+    match visual {
+        BoneVisual::Empty => {}
+        BoneVisual::Brick { brick_id, .. } => {
+            if !brick_ids.contains(brick_id.as_str()) {
+                rep.errors
+                    .push(format!("{owner_desc} references unknown brick '{brick_id}'"));
+            }
+        }
+        BoneVisual::PixelCard { card_id, .. } => {
+            if !card_ids.contains(card_id.as_str()) {
+                rep.errors.push(format!(
+                    "{owner_desc} references unknown pixel card '{card_id}'"
+                ));
+            }
+        }
+        BoneVisual::IkLimb(ik) => {
+            if !brick_ids.contains(ik.upper_brick_id.as_str())
+                || !brick_ids.contains(ik.lower_brick_id.as_str())
+            {
+                rep.errors.push(format!(
+                    "{owner_desc} IK limb references unknown upper/lower brick"
+                ));
+            }
+        }
+    }
+}
+
 fn validate_asset_catalog<'a>(
     bricks: &'a [VoxelBrickAsset],
     cards: &'a [PixelCardAsset],
@@ -119,8 +153,35 @@ fn validate_asset_catalog<'a>(
             rep.errors
                 .push(format!("PixelCard '{}' has zero frames", c.id));
         }
-        if c.is_true_color() {
-            let expected_rgba = (c.width as usize) * (c.height as usize) * 4;
+        let expected_px = (c.width as usize) * (c.height as usize);
+        if c.card_palette.len() > 256 {
+            rep.errors.push(format!(
+                "PixelCard '{}' card_palette len {} exceeds 256",
+                c.id,
+                c.card_palette.len()
+            ));
+        }
+        if !c.indexed_delta_frames.is_empty() && c.card_palette.is_empty() {
+            rep.errors.push(format!(
+                "PixelCard '{}' has indexed_delta_frames without card_palette",
+                c.id
+            ));
+        }
+        if c.is_indexed_palette() {
+            for (fi, fr) in c.indexed_delta_frames.iter().enumerate() {
+                if fr.len() != expected_px {
+                    rep.errors.push(format!(
+                        "PixelCard '{}' indexed delta frame {} len {} != expected {}",
+                        c.id,
+                        fi,
+                        fr.len(),
+                        expected_px
+                    ));
+                }
+            }
+        }
+        if !c.rgba_frames.is_empty() {
+            let expected_rgba = expected_px * 4;
             for (fi, fr) in c.rgba_frames.iter().enumerate() {
                 if fr.len() != expected_rgba {
                     rep.errors.push(format!(
@@ -133,6 +194,19 @@ fn validate_asset_catalog<'a>(
                 }
             }
         }
+        if !c.frames.is_empty() {
+            for (fi, fr) in c.frames.iter().enumerate() {
+                if fr.len() != expected_px {
+                    rep.errors.push(format!(
+                        "PixelCard '{}' palette frame {} len {} != expected {}",
+                        c.id,
+                        fi,
+                        fr.len(),
+                        expected_px
+                    ));
+                }
+            }
+        }
     }
 
     let mut rig_ids = HashSet::new();
@@ -140,7 +214,9 @@ fn validate_asset_catalog<'a>(
         if !rig_ids.insert(rig.id.as_str()) {
             rep.errors.push(format!("Duplicate rig id '{}'", rig.id));
         }
+        let mut rig_bone_ids = HashSet::with_capacity(rig.bones.len());
         for (bi, bone) in rig.bones.iter().enumerate() {
+            rig_bone_ids.insert(bone.id.as_str());
             if let Some(pi) = bone.parent_index {
                 if (pi as usize) >= bi {
                     rep.errors.push(format!(
@@ -149,33 +225,51 @@ fn validate_asset_catalog<'a>(
                     ));
                 }
             }
-            match &bone.visual {
-                BoneVisual::Empty => {}
-                BoneVisual::Brick { brick_id, .. } => {
-                    if !brick_ids.contains(brick_id.as_str()) {
-                        rep.errors.push(format!(
-                            "Rig '{}' bone '{}' references unknown brick '{}'",
-                            rig.id, bone.id, brick_id
-                        ));
-                    }
+            validate_bone_visual(
+                &bone.visual,
+                &brick_ids,
+                &card_ids,
+                &format!("Rig '{}' bone '{}'", rig.id, bone.id),
+                rep,
+            );
+        }
+
+        let mut socket_ids = HashSet::with_capacity(rig.sockets.len());
+        for socket in &rig.sockets {
+            if !socket_ids.insert(socket.id.as_str()) {
+                rep.errors.push(format!(
+                    "Rig '{}' has duplicate socket id '{}'",
+                    rig.id, socket.id
+                ));
+            }
+            if !rig_bone_ids.contains(socket.bone_id.as_str()) {
+                rep.errors.push(format!(
+                    "Rig '{}' socket '{}' references unknown bone '{}'",
+                    rig.id, socket.id, socket.bone_id
+                ));
+            }
+            let mut part_ids = HashSet::with_capacity(socket.allowed_parts.len());
+            for part in &socket.allowed_parts {
+                if !part_ids.insert(part.id.as_str()) {
+                    rep.errors.push(format!(
+                        "Rig '{}' socket '{}' has duplicate part id '{}'",
+                        rig.id, socket.id, part.id
+                    ));
                 }
-                BoneVisual::PixelCard { card_id, .. } => {
-                    if !card_ids.contains(card_id.as_str()) {
-                        rep.errors.push(format!(
-                            "Rig '{}' bone '{}' references unknown pixel card '{}'",
-                            rig.id, bone.id, card_id
-                        ));
-                    }
-                }
-                BoneVisual::IkLimb(ik) => {
-                    if !brick_ids.contains(ik.upper_brick_id.as_str())
-                        || !brick_ids.contains(ik.lower_brick_id.as_str())
-                    {
-                        rep.errors.push(format!(
-                            "Rig '{}' bone '{}' IK limb references unknown upper/lower brick",
-                            rig.id, bone.id
-                        ));
-                    }
+                validate_bone_visual(
+                    &part.visual,
+                    &brick_ids,
+                    &card_ids,
+                    &format!("Rig '{}' socket '{}' part '{}'", rig.id, socket.id, part.id),
+                    rep,
+                );
+            }
+            if let Some(default_part) = &socket.default_part_id {
+                if !part_ids.contains(default_part.as_str()) {
+                    rep.errors.push(format!(
+                        "Rig '{}' socket '{}' default_part_id '{}' not found in allowed_parts",
+                        rig.id, socket.id, default_part
+                    ));
                 }
             }
         }
@@ -302,4 +396,109 @@ pub fn validate_world_spatial(bundle: &VoxletWorldBundle, strict: bool) -> Valid
         }
     }
     rep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voxlet_format::{
+        AssetPackMeta, CardFacing, RigBoneSpec, RigSocketSpec, SocketPartOption, VoxelBrickFrame,
+    };
+
+    #[test]
+    fn validates_indexed_delta_cards_and_rig_sockets() {
+        let mut valid_card = PixelCardAsset {
+            id: "hero_card".into(),
+            width: 2,
+            height: 2,
+            pivot_uv: [0.5, 0.0],
+            facing: CardFacing::CameraBillboardYaw,
+            frames: Vec::new(),
+            rgba_frames: vec![vec![255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 255, 255]; 4],
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
+        };
+        valid_card.encode_indexed_delta(255);
+        assert!(valid_card.is_indexed_palette());
+
+        let brick = VoxelBrickAsset {
+            id: "hat_brick".into(),
+            dims: [2, 2, 2],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "f0".into(),
+                voxels: vec![1; 8],
+                sparse_surface: None,
+            }],
+        };
+
+        let rig = RigTemplate {
+            id: "hero_rig".into(),
+            walk_reference_speed: 1.0,
+            bones: vec![RigBoneSpec {
+                id: "head".into(),
+                parent_index: None,
+                rest_offset: [0.0; 3],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0; 3],
+                visual: BoneVisual::Empty,
+            }],
+            clips: Vec::new(),
+            sockets: vec![RigSocketSpec {
+                id: "head_top".into(),
+                label: "Head Top".into(),
+                bone_id: "head".into(),
+                category: "head".into(),
+                local_offset: [0.0, 0.0, 2.0],
+                local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                local_scale: [1.0; 3],
+                default_part_id: None,
+                allowed_parts: vec![SocketPartOption {
+                    id: "hat".into(),
+                    label: "Hat".into(),
+                    visual: BoneVisual::Brick {
+                        brick_id: "hat_brick".into(),
+                        default_frame: 0,
+                    },
+                }],
+            }],
+        };
+
+        let mut pack = VoxletAssetPack {
+            meta: AssetPackMeta {
+                id: "val_test".into(),
+                name: "Val Test".into(),
+                version: "1.0.0".into(),
+                author: "test".into(),
+                license: "MIT".into(),
+                description: String::new(),
+                tags: vec![],
+            },
+            palette: None,
+            bricks: vec![brick],
+            cards: vec![valid_card],
+            rigs: vec![rig],
+        };
+        let limits = VoxletLimits::default();
+        assert!(validate_asset_pack(&pack, &limits).is_valid());
+
+        // Break indexed delta frame length + palette > 256 + unknown socket bone + unknown part brick.
+        pack.cards[0].indexed_delta_frames[0].pop();
+        pack.cards[0].card_palette.resize(257, [0, 0, 0, 255]);
+        pack.rigs[0].sockets[0].bone_id = "missing_bone".into();
+        pack.rigs[0].sockets[0].allowed_parts.push(SocketPartOption {
+            id: "bad_part".into(),
+            label: "Bad".into(),
+            visual: BoneVisual::PixelCard {
+                card_id: "missing_card".into(),
+                size_voxels: [4.0, 4.0],
+            },
+        });
+        let bad = validate_asset_pack(&pack, &limits);
+        assert!(!bad.is_valid());
+        assert!(bad.errors.iter().any(|e| e.contains("exceeds 256")));
+        assert!(bad.errors.iter().any(|e| e.contains("indexed delta frame")));
+        assert!(bad.errors.iter().any(|e| e.contains("unknown bone")));
+        assert!(bad.errors.iter().any(|e| e.contains("unknown pixel card")));
+    }
 }

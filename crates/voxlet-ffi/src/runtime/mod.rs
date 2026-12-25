@@ -55,6 +55,7 @@ pub struct VoxletEngineRuntime {
     pub gpu: Option<EmbeddedSurfaceState>,
     pub pixel_upscale: u32,
     pub last_error: Option<String>,
+    decoded_card_frames: Vec<Vec<u8>>,
     frame_deltas: Vec<u32>,
     particle_cache: HashMap<u32, Value>,
     last_bundle_bytes: usize,
@@ -94,6 +95,7 @@ impl VoxletEngineRuntime {
             gpu: None,
             pixel_upscale: pixel_upscale.max(1),
             last_error: None,
+            decoded_card_frames: Vec::new(),
             frame_deltas: Vec::new(),
             particle_cache: HashMap::new(),
             last_bundle_bytes: 0,
@@ -134,11 +136,34 @@ impl VoxletEngineRuntime {
             .or_else(|| bundle.cards.first())
     }
 
-    fn compute_frame_deltas(&self, bundle: &VoxletWorldBundle) -> Vec<u32> {
+    fn decode_inspected_card_frames(&self, bundle: &VoxletWorldBundle) -> Vec<Vec<u8>> {
+        self.resolve_inspected_card(bundle)
+            .filter(|card| card.is_indexed_palette())
+            .map(|card| card.decode_all_true_color_frames_rgba())
+            .unwrap_or_default()
+    }
+
+    fn inspected_rgba_frames<'a>(&'a self, card: &'a PixelCardAsset) -> &'a [Vec<u8>] {
+        if card.is_indexed_palette() {
+            &self.decoded_card_frames
+        } else {
+            &card.rgba_frames
+        }
+    }
+
+    fn compute_frame_deltas_for(
+        &self,
+        bundle: &VoxletWorldBundle,
+        decoded_frames: &[Vec<u8>],
+    ) -> Vec<u32> {
         let Some(card) = self.resolve_inspected_card(bundle) else {
             return Vec::new();
         };
-        let frames = &card.rgba_frames;
+        let frames: &[Vec<u8>] = if card.is_indexed_palette() {
+            decoded_frames
+        } else {
+            &card.rgba_frames
+        };
         let mut deltas = vec![0u32; frames.len()];
         if let Some(rig) = self.resolve_inspected_rig(bundle) {
             for clip in &rig.clips {
@@ -177,7 +202,8 @@ impl VoxletEngineRuntime {
             gpu.renderer.upload_bundle(&bundle);
         }
         self.particle_cache.clear();
-        self.frame_deltas = self.compute_frame_deltas(&bundle);
+        self.decoded_card_frames = self.decode_inspected_card_frames(&bundle);
+        self.frame_deltas = self.compute_frame_deltas_for(&bundle, &self.decoded_card_frames);
         self.sim = Some(VoxletSimulation::new(bundle));
         Ok(())
     }
@@ -275,10 +301,18 @@ impl VoxletEngineRuntime {
             .resolve_inspected_actor(bundle)
             .map(|a| a.id.as_str())
             .unwrap_or("");
-        let (card_w, card_h, total_frames) = self
+        let (card_w, card_h, total_frames, card_codec, card_palette_colors) = self
             .resolve_inspected_card(bundle)
-            .map(|c| (c.width as u32, c.height as u32, c.frame_count() as u32))
-            .unwrap_or((0, 0, 0));
+            .map(|c| {
+                (
+                    c.width as u32,
+                    c.height as u32,
+                    c.frame_count() as u32,
+                    c.codec_name(),
+                    c.card_palette.len(),
+                )
+            })
+            .unwrap_or((0, 0, 0, "none", 0));
         let clips: Vec<Value> = self
             .resolve_inspected_rig(bundle)
             .map(serialize_rig_clips)
@@ -302,6 +336,25 @@ impl VoxletEngineRuntime {
                 })
             })
             .collect();
+        let sockets: Vec<Value> = sim
+            .actor_sockets(actor_id)
+            .into_iter()
+            .map(|s| {
+                let options: Vec<Value> = s
+                    .options
+                    .into_iter()
+                    .map(|(id, label)| json!({ "id": id, "label": label }))
+                    .collect();
+                json!({
+                    "id": s.id,
+                    "label": s.label,
+                    "boneId": s.bone_id,
+                    "category": s.category,
+                    "activePartId": s.active_part_id,
+                    "options": options,
+                })
+            })
+            .collect();
         let total_scene_frames: u32 = bundle.cards.iter().map(|c| c.frame_count() as u32).sum();
 
         json!({
@@ -322,6 +375,9 @@ impl VoxletEngineRuntime {
                 "totalFrames": total_scene_frames,
                 "bundleBytes": self.last_bundle_bytes,
             },
+            "cardCodec": card_codec,
+            "cardPaletteColors": card_palette_colors,
+            "sockets": sockets,
         })
         .to_string()
     }
@@ -333,10 +389,16 @@ impl VoxletEngineRuntime {
         let Some(card) = self.resolve_inspected_card(&sim.bundle) else {
             return Vec::new();
         };
-        card.rgba_frames
-            .get(frame_index as usize)
-            .cloned()
-            .unwrap_or_default()
+        let frames = self.inspected_rgba_frames(card);
+        if let Some(frame) = frames.get(frame_index as usize) {
+            return frame.clone();
+        }
+        if card.is_indexed_palette() && self.decoded_card_frames.is_empty() {
+            return card
+                .decode_true_color_frame_rgba(frame_index as usize)
+                .unwrap_or_default();
+        }
+        Vec::new()
     }
 
     pub fn frame_particles_json(&mut self, frame_index: u32) -> String {
@@ -354,11 +416,18 @@ impl VoxletEngineRuntime {
             .get(frame_index as usize)
             .copied()
             .unwrap_or(0);
-        let computed = card
-            .rgba_frames
-            .get(frame_index as usize)
-            .map(|f| compute_frame_particles(card.width as usize, card.height as usize, f, delta))
-            .unwrap_or_else(|| json!(null));
+        let frames = self.inspected_rgba_frames(card);
+        let computed = if let Some(f) = frames.get(frame_index as usize) {
+            compute_frame_particles(card.width as usize, card.height as usize, f, delta)
+        } else if card.is_indexed_palette() && self.decoded_card_frames.is_empty() {
+            card.decode_true_color_frame_rgba(frame_index as usize)
+                .map(|f| {
+                    compute_frame_particles(card.width as usize, card.height as usize, &f, delta)
+                })
+                .unwrap_or_else(|| json!(null))
+        } else {
+            json!(null)
+        };
         if computed.is_object() {
             self.particle_cache.insert(frame_index, computed.clone());
         }
@@ -373,11 +442,15 @@ impl VoxletEngineRuntime {
             Some(trimmed.to_string())
         };
         self.particle_cache.clear();
-        self.frame_deltas = self
-            .sim
-            .as_ref()
-            .map(|sim| self.compute_frame_deltas(&sim.bundle))
-            .unwrap_or_default();
+        let (decoded, deltas) = if let Some(sim) = &self.sim {
+            let decoded = self.decode_inspected_card_frames(&sim.bundle);
+            let deltas = self.compute_frame_deltas_for(&sim.bundle, &decoded);
+            (decoded, deltas)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        self.decoded_card_frames = decoded;
+        self.frame_deltas = deltas;
     }
 
     pub fn pick_actor_at_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
@@ -607,6 +680,8 @@ mod tests {
             facing: CardFacing::CameraBillboardYaw,
             frames: vec![],
             rgba_frames: vec![red_frame0, red_frame1],
+            card_palette: vec![],
+            indexed_delta_frames: vec![],
         };
         let card_b = PixelCardAsset {
             id: "card_b".into(),
@@ -616,6 +691,8 @@ mod tests {
             facing: CardFacing::CameraBillboardYaw,
             frames: vec![],
             rgba_frames: vec![green_frame0, green_frame1, green_frame2],
+            card_palette: vec![],
+            indexed_delta_frames: vec![],
         };
 
         let rig_a = RigTemplate {
@@ -653,6 +730,7 @@ mod tests {
                 }],
             }],
             walk_reference_speed: 10.0,
+            sockets: vec![],
         };
 
         let rig_b = RigTemplate {
@@ -718,6 +796,7 @@ mod tests {
                 },
             ],
             walk_reference_speed: 10.0,
+            sockets: vec![],
         };
 
         VoxletWorldBundle {
@@ -916,5 +995,176 @@ mod tests {
             (drained as f32) <= dt_30fps,
             "speech bubble drained by {drained}ms > dt_ms ({dt_30fps}ms)"
         );
+    }
+
+    #[test]
+    fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
+        use voxlet_format::{RigSocketSpec, SocketPartOption, VoxelBrickAsset, VoxelBrickFrame};
+
+        let frame0 = solid_rgba_frame(2, 2, [220, 40, 60, 255]);
+        let mut frame1 = frame0.clone();
+        frame1[0..4].copy_from_slice(&[20, 180, 240, 255]); // 1 pixel changed
+        frame1[4..8].copy_from_slice(&[0, 0, 0, 0]); // 1 pixel cleared
+
+        let mut indexed_card = PixelCardAsset {
+            id: "indexed_hero".into(),
+            width: 2,
+            height: 2,
+            pivot_uv: [0.5, 0.0],
+            facing: CardFacing::CameraBillboardYaw,
+            frames: vec![],
+            rgba_frames: vec![frame0.clone(), frame1.clone()],
+            card_palette: vec![],
+            indexed_delta_frames: vec![],
+        };
+        indexed_card.encode_indexed_delta(255);
+        assert!(indexed_card.is_indexed_palette());
+        assert!(indexed_card.rgba_frames.is_empty());
+
+        let hat_brick = VoxelBrickAsset {
+            id: "wizard_hat".into(),
+            dims: [2, 2, 2],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "default".into(),
+                voxels: vec![1u8; 8],
+                sparse_surface: None,
+            }],
+        };
+
+        let rig = RigTemplate {
+            id: "hero_rig".into(),
+            bones: vec![RigBoneSpec {
+                id: "body".into(),
+                parent_index: None,
+                rest_offset: [0.0, 0.0, 0.0],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0, 1.0, 1.0],
+                visual: BoneVisual::PixelCard {
+                    card_id: "indexed_hero".into(),
+                    size_voxels: [10.0, 10.0],
+                },
+            }],
+            clips: vec![MotionClip3D {
+                id: "idle".into(),
+                duration_ms: 400,
+                mode: LoopMode::Loop,
+                art_tick_hz: 0,
+                tracks: vec![BoneTrack {
+                    bone_id: "body".into(),
+                    keyframes: vec![
+                        BoneKeyframe {
+                            t: 0.0,
+                            frame_index: 0,
+                            ..Default::default()
+                        },
+                        BoneKeyframe {
+                            t: 0.5,
+                            frame_index: 1,
+                            ..Default::default()
+                        },
+                    ],
+                }],
+            }],
+            walk_reference_speed: 10.0,
+            sockets: vec![RigSocketSpec {
+                id: "head_top".into(),
+                label: "Headgear".into(),
+                bone_id: "body".into(),
+                category: "hat".into(),
+                local_offset: [0.0, 0.0, 8.0],
+                local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                local_scale: [1.0, 1.0, 1.0],
+                default_part_id: Some("wizard".into()),
+                allowed_parts: vec![SocketPartOption {
+                    id: "wizard".into(),
+                    label: "Wizard Hat".into(),
+                    visual: BoneVisual::Brick {
+                        brick_id: "wizard_hat".into(),
+                        default_frame: 0,
+                    },
+                }],
+            }],
+        };
+
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "indexed-socket-test".into(),
+                title: "Indexed & Socket Test".into(),
+                author: "Voxlet".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec::default(),
+            chunks: vec![],
+            bricks: vec![hat_brick],
+            cards: vec![indexed_card],
+            placed_cards: vec![],
+            rigs: vec![rig],
+            splines: vec![],
+            actors: vec![SceneActorSpec {
+                id: "hero_0".into(),
+                role_tag: "lead".into(),
+                rig_id: "hero_rig".into(),
+                initial_position: [0.0, 0.0, 0.0],
+                initial_yaw: 0.0,
+                scale: 1.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 1,
+                palette_remap: vec![],
+                visual_overrides: vec![],
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "idle".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: vec![],
+            camera_presets: vec![CameraPreset::default()],
+            scroll_tour: vec![],
+        };
+
+        let bytes = bundle.encode_vxc().expect("encode indexed+socket bundle");
+        let mut rt = VoxletEngineRuntime::new(64, 1);
+        rt.load_vxc_bytes(&bytes).expect("load indexed+socket bundle");
+
+        // Decoded RGBA cache must be populated once on load
+        assert_eq!(rt.decoded_card_frames.len(), 2);
+
+        let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+        assert_eq!(meta["cardCodec"], "indexed-delta-256");
+        assert_eq!(meta["cardPaletteColors"], 3); // slot 0 transparent + 2 opaque colors
+        assert_eq!(meta["totalFrames"], 2);
+        assert_eq!(meta["frameDeltas"], json!([0, 2]));
+        assert_eq!(
+            meta["sockets"],
+            json!([{
+                "id": "head_top",
+                "label": "Headgear",
+                "boneId": "body",
+                "category": "hat",
+                "activePartId": "wizard",
+                "options": [{ "id": "wizard", "label": "Wizard Hat" }]
+            }])
+        );
+
+        // O(1) decoded RGBA inspection matches original lossless frames
+        assert_eq!(rt.frame_rgba_bytes(0), frame0);
+        assert_eq!(rt.frame_rgba_bytes(1), frame1);
+
+        let p0: Value = serde_json::from_str(&rt.frame_particles_json(0)).unwrap();
+        assert_eq!(p0["activeCount"], 4);
+        assert_eq!(p0["dominantColors"][0]["hex"], "#dc283c");
+
+        let p1: Value = serde_json::from_str(&rt.frame_particles_json(1)).unwrap();
+        assert_eq!(p1["activeCount"], 3);
+        assert_eq!(p1["deltaFromPrev"], 2);
+
+        // Detaching socket part updates sockets metadata live
+        rt.receive_packet(
+            r#"{"cmd":"setSocketPart","actor_id":"hero_0","socket_id":"head_top","part_id":null}"#,
+        )
+        .expect("detach socket part");
+        let meta_after: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+        assert_eq!(meta_after["sockets"][0]["activePartId"], Value::Null);
     }
 }

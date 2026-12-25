@@ -4479,9 +4479,9 @@
                 1.0
               ],
               "scale": [
-                1.04,
-                1.04,
-                0.95
+                1.0,
+                1.0,
+                1.0
               ],
               "twist_yaw": 0.0,
               "bend": 0.0,
@@ -4506,9 +4506,9 @@
                 1.0
               ],
               "scale": [
-                0.96,
-                0.96,
-                1.06
+                1.0,
+                1.0,
+                1.0
               ],
               "twist_yaw": 0.0,
               "bend": 0.0,
@@ -4533,9 +4533,9 @@
                 1.0
               ],
               "scale": [
-                1.02,
-                1.02,
-                0.98
+                1.0,
+                1.0,
+                1.0
               ],
               "twist_yaw": 0.0,
               "bend": 0.0,
@@ -4560,9 +4560,9 @@
                 1.0
               ],
               "scale": [
-                1.04,
-                1.04,
-                0.95
+                1.0,
+                1.0,
+                1.0
               ],
               "twist_yaw": 0.0,
               "bend": 0.0,
@@ -7176,5 +7176,142 @@
       ]
     }
   ],
-  "walk_reference_speed": 10.0
+  "walk_reference_speed": 10.0,
+  "sockets": [
+    {
+      "id": "head_top",
+      "label": "Head",
+      "bone_id": "head",
+      "category": "head",
+      "local_offset": [
+        0.0,
+        0.0,
+        14.0
+      ],
+      "local_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "local_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "default_part_id": null,
+      "allowed_parts": [
+        {
+          "id": "crown",
+          "label": "Pixel Crown",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_crown",
+              "default_frame": 0
+            }
+          }
+        },
+        {
+          "id": "halo",
+          "label": "Cyan Halo",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_halo",
+              "default_frame": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "hand_r",
+      "label": "Right Hand",
+      "bone_id": "hand_r",
+      "category": "hand",
+      "local_offset": [
+        0.0,
+        -3.5,
+        1.5
+      ],
+      "local_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "local_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "default_part_id": null,
+      "allowed_parts": [
+        {
+          "id": "blade",
+          "label": "Plasma Blade",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_blade",
+              "default_frame": 0
+            }
+          }
+        },
+        {
+          "id": "wrench",
+          "label": "Retro Wrench",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_wrench",
+              "default_frame": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "bone_id": "chassis",
+      "category": "back",
+      "local_offset": [
+        0.0,
+        8.2,
+        0.5
+      ],
+      "local_rotation_quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "local_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "default_part_id": null,
+      "allowed_parts": [
+        {
+          "id": "jetpack",
+          "label": "Twin Jetpack",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_jetpack",
+              "default_frame": 0
+            }
+          }
+        },
+        {
+          "id": "wings",
+          "label": "Holo Wings",
+          "visual": {
+            "Brick": {
+              "brick_id": "voxbot_acc_wings",
+              "default_frame": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -32,6 +32,7 @@ pub(crate) struct PackWriteParams<'a> {
     pub(crate) clip_ranges: &'a [ActionClipRange],
     pub(crate) world_height_voxels: f32,
     pub(crate) detected_bg_rgb: Option<[u8; 3]>,
+    pub(crate) indexed_delta: Option<bool>,
 }
 
 pub(crate) fn write_dissected_pack_and_scene(
@@ -46,6 +47,7 @@ pub(crate) fn write_dissected_pack_and_scene(
         clip_ranges,
         world_height_voxels,
         detected_bg_rgb,
+        indexed_delta,
     } = params;
     let id = *id;
     let norm_frames = *norm_frames;
@@ -53,6 +55,7 @@ pub(crate) fn write_dissected_pack_and_scene(
     let clip_ranges = *clip_ranges;
     let world_height_voxels = *world_height_voxels;
     let detected_bg_rgb = *detected_bg_rgb;
+    let indexed_delta = *indexed_delta;
     let cards_dir = out_pack_dir.join("cards");
     let rigs_dir = out_pack_dir.join("rigs");
     fs::create_dir_all(&cards_dir).map_err(|e| CompileError::Io {
@@ -145,6 +148,7 @@ pub(crate) fn write_dissected_pack_and_scene(
             },
         }],
         clips: rig_clips,
+        sockets: Vec::new(),
     };
 
     let rig_rel = format!("rigs/{rig_id}.rig.json");
@@ -186,6 +190,7 @@ pub(crate) fn write_dissected_pack_and_scene(
             pivot_uv: [0.5, 0.0],
             facing: CardFacing::CameraBillboardYaw,
             true_color: true,
+            indexed_delta,
         }],
         rigs: vec![rig_rel],
     };

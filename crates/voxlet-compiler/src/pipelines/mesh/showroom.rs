@@ -11,69 +11,23 @@ use voxlet_format::{
 use super::anim::{bake_animated_glb_frames, bake_animated_glb_parts};
 use super::glb::load_animated_glb_file;
 use super::retarget::{generate_retargeted_humanoid_clips, load_and_retarget_glb_clips};
+use super::sockets::attach_modular_sockets_to_rig;
 use super::types::{BakeAnimMode, BakeAnimOptions, BakeMeshReport};
 use super::voxelize::bake_mesh_to_sparse_brick;
 use crate::pack::CompileError;
 use crate::recipe::SceneRecipeSpec;
 
-fn default_static_clips(max_dim: f32) -> Vec<MotionClip3D> {
+fn default_static_clips(_max_dim: f32) -> Vec<MotionClip3D> {
     let quat_euler_zyx = |yaw: f32, pitch: f32, roll: f32| -> [f32; 4] {
         Quat::from_euler(glam::EulerRot::ZYX, yaw, pitch, roll)
             .normalize()
             .to_array()
     };
 
-    let bob = (max_dim * 0.012).clamp(1.4, 3.6);
-    let idle_clip = voxlet_format::MotionClip3D {
-        id: "hero_idle".into(),
-        duration_ms: 3600,
-        mode: voxlet_format::LoopMode::Loop,
-        art_tick_hz: 0,
-        tracks: vec![voxlet_format::BoneTrack {
-            bone_id: "root".into(),
-            keyframes: vec![
-                voxlet_format::BoneKeyframe {
-                    t: 0.0,
-                    translation: [0.0, 0.0, 0.0],
-                    rotation_quat: quat_euler_zyx(0.0, 0.0, 0.0),
-                    easing: voxlet_format::EasingKind::EaseInOutSine,
-                    ..Default::default()
-                },
-                voxlet_format::BoneKeyframe {
-                    t: 0.25,
-                    translation: [0.0, 0.0, bob * 0.75],
-                    rotation_quat: quat_euler_zyx(0.28, 0.0, 0.045),
-                    easing: voxlet_format::EasingKind::EaseInOutSine,
-                    ..Default::default()
-                },
-                voxlet_format::BoneKeyframe {
-                    t: 0.5,
-                    translation: [0.0, 0.0, bob],
-                    rotation_quat: quat_euler_zyx(0.0, 0.0, 0.0),
-                    easing: voxlet_format::EasingKind::EaseInOutSine,
-                    ..Default::default()
-                },
-                voxlet_format::BoneKeyframe {
-                    t: 0.75,
-                    translation: [0.0, 0.0, bob * 0.6],
-                    rotation_quat: quat_euler_zyx(-0.28, 0.0, -0.045),
-                    easing: voxlet_format::EasingKind::EaseInOutSine,
-                    ..Default::default()
-                },
-                voxlet_format::BoneKeyframe {
-                    t: 1.0,
-                    translation: [0.0, 0.0, 0.0],
-                    rotation_quat: quat_euler_zyx(0.0, 0.0, 0.0),
-                    easing: voxlet_format::EasingKind::EaseInOutSine,
-                    ..Default::default()
-                },
-            ],
-        }],
-    };
-
+    // Pure rigid showroom turntable (zero bobbing, zero roll wobble, zero deformation).
     let turntable_clip = voxlet_format::MotionClip3D {
         id: "turntable".into(),
-        duration_ms: 6400,
+        duration_ms: 8000,
         mode: voxlet_format::LoopMode::Loop,
         art_tick_hz: 0,
         tracks: vec![voxlet_format::BoneTrack {
@@ -92,30 +46,30 @@ fn default_static_clips(max_dim: f32) -> Vec<MotionClip3D> {
         }],
     };
 
-    let inspect_tilt_clip = voxlet_format::MotionClip3D {
-        id: "inspect_tilt".into(),
-        duration_ms: 5200,
+    // Stationary rigid inspection pose (zero deformation).
+    let stand_clip = voxlet_format::MotionClip3D {
+        id: "stand".into(),
+        duration_ms: 2000,
         mode: voxlet_format::LoopMode::Loop,
         art_tick_hz: 0,
         tracks: vec![voxlet_format::BoneTrack {
             bone_id: "root".into(),
-            keyframes: (0..=8)
-                .map(|i| {
-                    let u = i as f32 / 8.0;
-                    let ang = u * std::f32::consts::TAU;
-                    voxlet_format::BoneKeyframe {
-                        t: u,
-                        translation: [0.0, 0.0, bob * 1.2 + (ang * 2.0).sin() * (bob * 0.55)],
-                        rotation_quat: quat_euler_zyx(ang, 0.24 * ang.sin(), 0.0),
-                        easing: voxlet_format::EasingKind::Linear,
-                        ..Default::default()
-                    }
-                })
-                .collect(),
+            keyframes: vec![
+                voxlet_format::BoneKeyframe {
+                    t: 0.0,
+                    easing: voxlet_format::EasingKind::StepHold,
+                    ..Default::default()
+                },
+                voxlet_format::BoneKeyframe {
+                    t: 1.0,
+                    easing: voxlet_format::EasingKind::StepHold,
+                    ..Default::default()
+                },
+            ],
         }],
     };
 
-    vec![idle_clip, turntable_clip, inspect_tilt_clip]
+    vec![turntable_clip, stand_clip]
 }
 
 pub(crate) fn build_showroom_from_parts(
@@ -313,6 +267,7 @@ pub(crate) fn build_showroom_stage_bundle(
             },
         }],
         clips: default_static_clips(max_dim),
+        sockets: Vec::new(),
     };
     build_showroom_from_parts(vec![brick], rig, report, id)
 }
@@ -382,6 +337,7 @@ pub fn bake_mesh_file_to_outputs(
             bake_fps: 12.0,
             retarget_presets: false,
             retarget_clip_paths: Vec::new(),
+            attach_modular_sockets: false,
         },
     )
 }
@@ -403,7 +359,10 @@ pub fn bake_mesh_file_with_anim_options(
 
     let effective_mode = match anim_opts.mode {
         BakeAnimMode::Auto => {
-            if has_anim || has_retarget_clips || (has_skin && anim_opts.retarget_presets) {
+            if has_anim
+                || has_retarget_clips
+                || (has_skin && (anim_opts.retarget_presets || anim_opts.attach_modular_sockets))
+            {
                 BakeAnimMode::Parts
             } else {
                 BakeAnimMode::Static
@@ -416,7 +375,7 @@ pub fn bake_mesh_file_with_anim_options(
 
     let (pack, bundle, report) = match effective_mode {
         BakeAnimMode::Parts => {
-            let (bricks, mut rig, report) = bake_animated_glb_parts(&loaded, id, resolution);
+            let (mut bricks, mut rig, report) = bake_animated_glb_parts(&loaded, id, resolution);
             for clip_path in &anim_opts.retarget_clip_paths {
                 let extra = load_and_retarget_glb_clips(clip_path, &rig)?;
                 append_unique_clips(&mut rig, extra);
@@ -424,6 +383,9 @@ pub fn bake_mesh_file_with_anim_options(
             if anim_opts.retarget_presets {
                 let extra = generate_retargeted_humanoid_clips(&rig.bones);
                 append_unique_clips(&mut rig, extra);
+            }
+            if anim_opts.attach_modular_sockets {
+                attach_modular_sockets_to_rig(&mut rig, &mut bricks, report.brick_dims);
             }
             let (pack, bundle) = build_showroom_from_parts(bricks, rig, &report, id);
             (pack, bundle, report)

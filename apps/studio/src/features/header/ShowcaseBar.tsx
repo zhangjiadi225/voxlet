@@ -1,5 +1,5 @@
 import React from 'react';
-import { BORDER, MONO } from '../../shared';
+import { BORDER, COLORS, IconBot, IconFilm, IconMoon, IconShuffle, IconStop, SANS, useI18n } from '../../shared';
 
 export type ShowcaseId = 'actions' | 'morph' | 'agent' | 'hd2d' | 'density';
 
@@ -10,41 +10,45 @@ export interface ShowcaseBarProps {
   onStopShowcase: () => void;
 }
 
-const SHOWCASE_BUTTONS: readonly {
-  id: ShowcaseId;
+export const SHOWCASE_ITEMS: readonly {
+  id: Exclude<ShowcaseId, 'density'>;
   label: string;
+  labelZh: string;
   title: string;
-  accent: string;
+  titleZh: string;
+  Icon: React.FC<{ size?: number; color?: string }>;
 }[] = [
   {
     id: 'actions',
-    label: '🎬 多动作衔接秀',
-    title: '演示同一角色多动作之间的贝塞尔平滑衔接 + 粒子炸开/归于一点',
-    accent: '#38bdf8',
+    label: 'Action Chain',
+    labelZh: '动作连播',
+    title: 'Preview smooth multi-action Bezier chaining and universal particle VFX',
+    titleZh: '演示多动作平滑衔接与通用粒子炸开/聚拢特效',
+    Icon: IconFilm,
   },
   {
     id: 'morph',
-    label: '✨ 跨形态变身秀',
-    title: '2.5D↔3D Oklab 粒子变身秀 (Flow / Vortex / Reform)',
-    accent: '#38bdf8',
+    label: 'Morph',
+    labelZh: '跨形态变形',
+    title: 'Cross-asset Oklab particle morph between 2.5D and 3D (Flow / Vortex / Reform)',
+    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2.5D ↔ 3D）',
+    Icon: IconShuffle,
   },
   {
     id: 'agent',
-    label: '🦊 Agent 互动秀',
-    title: 'Pixel Agent 实机状态机 + 情绪粒子 + 唇动气泡秀',
-    accent: '#f59e0b',
+    label: 'Agent',
+    labelZh: '智能体交互',
+    title: 'Interactive agent state machine, emotion bursts, and lip-sync speech bubbles',
+    titleZh: '演示像素智能体状态机、情绪爆发与口型同步气泡',
+    Icon: IconBot,
   },
   {
     id: 'hd2d',
-    label: '🌅 HD-2D 夜景秀',
-    title: 'HD-2D 景深视差 + 昼夜渐变 + 夜间光晕环绕巡游',
-    accent: '#a78bfa',
-  },
-  {
-    id: 'density',
-    label: '🎛️ 像素密度工坊',
-    title: '零文件一键试玩 PixelOE 16px↔512px 实时像素密度滑块',
-    accent: '#34d399',
+    label: 'HD-2D Night',
+    labelZh: 'HD-2D 夜景',
+    title: 'HD-2D sprite lighting, depth parallax, and day-to-night tour',
+    titleZh: 'HD-2D 精灵光照、景深视差与昼夜光影巡航',
+    Icon: IconMoon,
   },
 ];
 
@@ -53,111 +57,73 @@ export const ShowcaseBar: React.FC<ShowcaseBarProps> = ({
   caption,
   onRunShowcase,
   onStopShowcase,
-}) => (
-  <div
-    role="toolbar"
-    aria-label="Guided Showcase Demos"
-    style={{
-      height: 30,
-      flexShrink: 0,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 6,
-      padding: '0 8px',
-      background: '#0e131d',
-      borderBottom: BORDER,
-      fontFamily: MONO,
-      fontSize: 9.5,
-      overflow: 'hidden',
-    }}
-  >
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-      <span
-        style={{
-          fontSize: 9,
-          color: '#64748b',
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          marginRight: 2,
-        }}
-      >
-        DEMO
-      </span>
-      {SHOWCASE_BUTTONS.map((btn) => {
-        const running = activeShowcase === btn.id;
-        return (
-          <button
-            key={btn.id}
-            type="button"
-            title={btn.title}
-            onClick={() => onRunShowcase(btn.id)}
-            style={{
-              background: running ? '#16304c' : '#141a26',
-              color: running ? '#f0f9ff' : '#cbd5e1',
-              border: `1px solid ${running ? btn.accent : '#232d3f'}`,
-              borderRadius: 3,
-              padding: '2px 6px',
-              fontSize: 9.5,
-              fontFamily: MONO,
-              fontWeight: running ? 600 : 500,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              boxShadow: running ? `0 0 8px ${btn.accent}33` : 'none',
-            }}
-          >
-            {btn.label}
-          </button>
-        );
-      })}
-    </div>
-
+}) => {
+  const { lang, tr } = useI18n();
+  return (
     <div
+      role="toolbar"
+      aria-label={tr('Guided Showcase Demos', '一键能力演示')}
       style={{
+        height: 36,
+        flexShrink: 0,
         display: 'flex',
         alignItems: 'center',
-        gap: 6,
-        minWidth: 0,
-        flex: 1,
-        justifyContent: 'flex-end',
+        justifyContent: 'space-between',
+        gap: 8,
+        padding: '0 12px',
+        background: COLORS.bgPanel,
+        borderBottom: BORDER,
+        fontFamily: SANS,
+        fontSize: 11,
       }}
     >
-      {caption ? (
-        <span
-          title={caption}
-          style={{
-            color: '#7dd3fc',
-            fontSize: 9.5,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            maxWidth: 320,
-          }}
-        >
-          {caption}
-        </span>
-      ) : null}
-      {activeShowcase !== null && (
-        <button
-          type="button"
-          onClick={onStopShowcase}
-          style={{
-            background: '#2a161c',
-            color: '#fca5a5',
-            border: '1px solid #9f1239',
-            borderRadius: 3,
-            padding: '2px 7px',
-            fontSize: 9.5,
-            fontFamily: MONO,
-            fontWeight: 600,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            flexShrink: 0,
-          }}
-        >
-          ■ Stop Demo
-        </button>
-      )}
+      <div className="vx-seg">
+        {SHOWCASE_ITEMS.map(({ id, label, labelZh, title, titleZh, Icon }) => {
+          const running = activeShowcase === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              title={lang === 'zh' ? titleZh : title}
+              data-accent={running ? 'true' : 'false'}
+              className="vx-seg-item"
+              onClick={() => onRunShowcase(id)}
+            >
+              <Icon size={13} />
+              <span>{lang === 'zh' ? labelZh : label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        {caption && (
+          <span
+            title={caption}
+            style={{
+              color: COLORS.textSecondary,
+              fontSize: 11,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              maxWidth: 300,
+            }}
+          >
+            {caption}
+          </span>
+        )}
+        {activeShowcase !== null && (
+          <button
+            type="button"
+            className="vx-btn vx-btn-danger"
+            onClick={onStopShowcase}
+            style={{ padding: '3px 8px', fontSize: 11 }}
+          >
+            <IconStop size={12} />
+            <span>{tr('Stop', '停止')}</span>
+          </button>
+        )}
+      </div>
     </div>
-  </div>
-);
+  );
+};
