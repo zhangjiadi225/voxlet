@@ -467,6 +467,14 @@ export const App: React.FC = () => {
       breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
       sway_amp: secondaryMotionEnabled ? 0.035 : 0,
     });
+    if (!secondaryMotionEnabled) {
+      stageRef.current?.sendPacket({
+        cmd: 'setLookAt',
+        actor_id: '*',
+        x: 0,
+        y: 0,
+      });
+    }
   }, [secondaryMotionEnabled]);
 
   useEffect(() => {
@@ -1710,6 +1718,14 @@ export const App: React.FC = () => {
           breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
           sway_amp: secondaryMotionEnabled ? 0.035 : 0,
         });
+        if (!secondaryMotionEnabled) {
+          stageRef.current?.sendPacket({
+            cmd: 'setLookAt',
+            actor_id: '*',
+            x: 0,
+            y: 0,
+          });
+        }
         if (stateMachineActive) {
           const meta = stageRef.current?.getInspectionMeta();
           const readyClips = meta?.clips?.map((c) => c.id) ?? selectedAsset.clips.map((c) => c.id);
@@ -1945,19 +1961,23 @@ export const App: React.FC = () => {
           onToggleClipPicker={() => setClipPickerOpen((open) => !open)}
           onCloseClipPicker={() => setClipPickerOpen(false)}
           onSelectClip={triggerClip}
-          onLookAt={(x, y) => {
-            const now = performance.now();
-            if (x !== 0 || y !== 0) {
-              if (now - lastLookAtAtRef.current < 32) return;
-            }
-            lastLookAtAtRef.current = now;
-            stageRef.current?.sendPacket({
-              cmd: 'setLookAt',
-              actor_id: defaultActorId,
-              x,
-              y,
-            });
-          }}
+          onLookAt={
+            secondaryMotionEnabled
+              ? (x, y) => {
+                  const now = performance.now();
+                  if (x !== 0 || y !== 0) {
+                    if (now - lastLookAtAtRef.current < 32) return;
+                  }
+                  lastLookAtAtRef.current = now;
+                  stageRef.current?.sendPacket({
+                    cmd: 'setLookAt',
+                    actor_id: defaultActorId,
+                    x,
+                    y,
+                  });
+                }
+              : undefined
+          }
         />
 
         <InspectorPanel
