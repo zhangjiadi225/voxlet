@@ -14,6 +14,9 @@ pub struct HdImageOptions<'a> {
     pub anchor: AnchorMode,
     pub adapter: Option<&'a dyn VideoAdapter>,
     pub prompts: Vec<AnnotationPrompt>,
+    /// Optional border flood-fill chroma keying tolerance (e.g. `Some(38.0)`) reusing Voxlet's
+    /// sprite background remover when no external matte adapter is provided.
+    pub bg_tolerance: Option<f32>,
 }
 
 impl Default for HdImageOptions<'_> {
@@ -26,6 +29,7 @@ impl Default for HdImageOptions<'_> {
             anchor: AnchorMode::default(),
             adapter: None,
             prompts: vec![],
+            bg_tolerance: None,
         }
     }
 }
@@ -88,6 +92,9 @@ pub fn dissect_hd_image(
         visibility = frame.visibility;
         provenance.adapter_id = Some(adapter.id().to_owned());
         provenance.adapter_version = Some(result.adapter_version);
+    } else if let Some(tol) = opts.bg_tolerance.filter(|t| t.is_finite() && *t > 0.0) {
+        let _ = crate::pipelines::sprite::remove_background_floodfill(&mut image, tol);
+        provenance.adapter_id = Some("builtin_floodfill".into());
     }
     let sample = save_sample(
         &tmp.0,
@@ -100,7 +107,7 @@ pub fn dissect_hd_image(
             confidence,
             visibility,
             background: false,
-            provenance: if opts.adapter.is_some() {
+            provenance: if opts.adapter.is_some() || provenance.adapter_id.is_some() {
                 ProvenanceKind::Estimated
             } else {
                 ProvenanceKind::Observed

@@ -12,7 +12,7 @@
 [![Live Demo](https://img.shields.io/badge/Live_WebGPU_Studio-zhangjiadi225.github.io%2Fvoxlet-0A84FF?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0_%2F_Commercial-E11D48)](./COMMERCIAL_LICENSE.md)
 
-**English** · **[简体中文](./README.zh-CN.md)** · **[Live WebGPU Studio (EN / 中文)](https://zhangjiadi225.github.io/voxlet/)** · **[Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
+**English** · **[简体中文](./README.zh-CN.md)** · **[Project Vision](./docs/VISION.md)** · **[Live WebGPU Studio (EN / 中文)](https://zhangjiadi225.github.io/voxlet/)** · **[Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
 
 [Live Studio](#-voxlet-studio--bilingual-webgpu-workstation-appsstudio) · [Core Capabilities](#-whats-new-in-v02) · [DeepSeek Sprite Pack](#-deepseek-whale-girl-大肥鱼-480-frame-indexed-delta-sprite-pack) · [CLI & MCP](#-zero-token-waste-cli--native-mcp-server) · [3D Sparse Surface](#-modeling-grade-3d-sparse-micro-voxel-surface-baking) · [Benchmarks](#-verified-performance-summary)
 

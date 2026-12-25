@@ -7,9 +7,11 @@ mod batch;
 mod bench;
 mod build;
 mod check;
+mod craft_pixel;
 mod dissect_layers;
 mod dissect_sprite;
 mod dissect_video;
+mod entity;
 mod image;
 mod inspect;
 mod mcp;
@@ -34,16 +36,28 @@ pub struct CommandSpec {
 /// Authoritative registry of all `voxlet` CLI subcommands.
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
+        name: "craft-pixel",
+        usage: "craft-pixel <recipe.json> [--out-pack <dir> --out-scene <dir> --out-vxc <bundle.vxc> --id <name>]",
+        summary: "Zero-image L0 compiler: craft animated sprites/props from declarative ASCII pixel grids",
+        run: craft_pixel::run,
+    },
+    CommandSpec {
         name: "dissect-sprite",
-        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
-        summary: "Dissect 2D spritesheets or multi-state folders into lossless RGBA8 / indexed-delta Asset Packs",
+        usage: "dissect-sprite <image|dir.vxasset | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR|--auto-slice --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --indexed-delta --matting-cmd <cmd> --export-normal-map]",
+        summary: "Dissect 2D spritesheets, .vxasset folders, or multi-state directories into RGBA8 / indexed-delta Asset Packs",
         run: dissect_sprite::run,
     },
     CommandSpec {
         name: "dissect-video",
-        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
-        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs",
+        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
+        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs (with optional --auto-loop)",
         run: dissect_video::run,
+    },
+    CommandSpec {
+        name: "entity",
+        usage: entity::USAGE,
+        summary: "Manage & build canonical entity.json manifests unifying L0–L4 representations and @rep_key storyboards",
+        run: entity::run,
     },
     CommandSpec {
         name: "dissect-layers",
@@ -77,7 +91,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "image",
-        usage: "image dissect <image.png|jpg|webp> --out <dir.vxasset> [--id <name> --entity <id> --tag <tag> --adapter-bin <prog> --adapter-arg <arg> --pad <px>]",
+        usage: "image dissect <image.png|jpg|webp> --out <dir.vxasset> [--id <name> --entity <id> --tag <tag> --key-bg --bg-tolerance <N> --anchor centroid|bottom-center|top-left --adapter-bin <prog> --adapter-arg <arg> --pad <px>]",
         summary: "Dissect an image into a native-resolution standalone asset",
         run: image::run,
     },
@@ -101,8 +115,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "render-qa",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views]",
-        summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics & living GIF",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]",
+        summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
         run: render_qa::run,
     },
     CommandSpec {

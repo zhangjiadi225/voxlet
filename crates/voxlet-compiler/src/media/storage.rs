@@ -3,9 +3,9 @@ use std::io::{self, BufReader, Error, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use image::{ColorType, GrayImage, RgbImage, RgbaImage};
+use image::{ColorType, GrayImage, RgbImage, Rgba, RgbaImage};
 use serde::{de::DeserializeOwned, Serialize};
-use voxlet_format::media::{BlobRef, PixelRect};
+use voxlet_format::media::{BlobRef, MediaAsset, MediaPayload, PixelRect, Visibility};
 
 /// Content identity for local caching only. Never put this in BlobRef.sha256.
 pub use voxlet_format::fnv1a_64 as content_hash;
@@ -178,4 +178,68 @@ pub fn tight_alpha_bbox_nonzero(img: &RgbaImage, pad_px: u32) -> Option<PixelRec
         width: right.saturating_add(pad_px).min(w) - left,
         height: bottom.saturating_add(pad_px).min(h) - top,
     })
+}
+
+/// Loads a `.vxasset` directory into lossless straight-RGBA8 frames plus optional nominal FPS.
+/// Bridges native-resolution media assets (`.vxasset` / `.vxlib`) directly into `.vxpack`/`.vxc` compilers.
+pub fn load_vxasset_rgba_frames(
+    asset_dir: &Path,
+) -> io::Result<(MediaAsset, Vec<RgbaImage>, Option<f32>)> {
+    let manifest_path = asset_dir.join("asset.json");
+    let asset: MediaAsset = read_json(&manifest_path)?;
+    asset
+        .validate_timeline()
+        .map_err(|msg| invalid(format!("{}: {msg}", manifest_path.display())))?;
+
+    let fps = match &asset.payload {
+        MediaPayload::Image(_) => None,
+        MediaPayload::Clip(clip) => clip.frames.first().and_then(|f| {
+            let denom = clip.time_base.num as f64 * f.duration.max(1) as f64;
+            if denom > 0.0 && clip.time_base.den > 0 {
+                Some((clip.time_base.den as f64 / denom) as f32)
+            } else {
+                None
+            }
+        }),
+    };
+
+    let mut frames = Vec::new();
+    for sample in asset.samples() {
+        if sample.visibility == Visibility::Occluded {
+            continue;
+        }
+        let Some(color_ref) = &sample.color else {
+            continue;
+        };
+        let rgb = load_rgb8(&local_path(asset_dir, &color_ref.rel_path)?)?;
+        let alpha = match &sample.alpha {
+            Some(a_ref) => Some(load_alpha8(&local_path(asset_dir, &a_ref.rel_path)?)?),
+            None => None,
+        };
+        let (w, h) = rgb.dimensions();
+        if let Some(a) = &alpha {
+            if a.dimensions() != (w, h) {
+                return Err(invalid(format!(
+                    "{}: color/alpha dimension mismatch ({w}x{h} vs {:?})",
+                    asset_dir.display(),
+                    a.dimensions()
+                )));
+            }
+        }
+        let mut rgba = RgbaImage::new(w, h);
+        for (x, y, px) in rgba.enumerate_pixels_mut() {
+            let c = rgb.get_pixel(x, y).0;
+            let a = alpha.as_ref().map(|m| m.get_pixel(x, y)[0]).unwrap_or(255);
+            *px = Rgba([c[0], c[1], c[2], a]);
+        }
+        frames.push(rgba);
+    }
+
+    if frames.is_empty() {
+        return Err(invalid(format!(
+            "{}: .vxasset contains no visible color frames",
+            asset_dir.display()
+        )));
+    }
+    Ok((asset, frames, fps))
 }

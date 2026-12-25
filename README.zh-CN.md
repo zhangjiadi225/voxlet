@@ -12,7 +12,7 @@
 [![Live Demo](https://img.shields.io/badge/在线体验_WebGPU_工作台-zhangjiadi225.github.io%2Fvoxlet-0A84FF?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
 [![License](https://img.shields.io/badge/协议-AGPL--3.0_%2F_商业授权-E11D48)](./COMMERCIAL_LICENSE.md)
 
-**[English](./README.md)** · **简体中文** · **[在线 WebGPU 工作台（中/英双语）](https://zhangjiadi225.github.io/voxlet/)** · **[官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
+**[English](./README.md)** · **简体中文** · **[项目愿景](./docs/VISION.zh-CN.md)** · **[在线 WebGPU 工作台（中/英双语）](https://zhangjiadi225.github.io/voxlet/)** · **[官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
 
 [在线工作台](#-voxlet-studio--中英双语-webgpu-交互工作台appsstudio) · [v0.2 核心特性](#-v02-核心能力升级) · [DeepSeek 480 帧精灵包](#-deepseek-大肥鱼-480-帧索引增量精灵资产包) · [CLI 与 MCP](#-零浪费-token-的-cli-与原生-mcp-服务) · [3D 稀疏表面烘焙](#-建模级-3d-外表面稀疏微体素烘焙) · [性能实测](#-官方实测性能摘要)
 

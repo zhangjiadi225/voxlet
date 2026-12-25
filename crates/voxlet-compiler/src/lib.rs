@@ -1,4 +1,5 @@
 pub mod csg;
+pub mod entity;
 pub mod importers;
 pub mod media;
 pub mod pack;
@@ -12,6 +13,11 @@ pub use pipelines::mesh as mesh_baker;
 pub use pipelines::sprite as sprite_dissector;
 
 pub use csg::{BrickBuilder, RiverEmbankmentSpec, WorldVoxelCanvas};
+pub use entity::{
+    compile_entity_manifest, load_entity_manifest, scaffold_entity_manifest,
+    CompiledRepresentation, EntityBuildReport, EntityManifest, EntityRepresentationSpec,
+    ENTITY_SCHEMA_VERSION,
+};
 pub use importers::{
     encode_magicavoxel_vox, encode_pixel_card_png, import_png_as_pixel_card,
     import_png_as_rgba_card, parse_magicavoxel_vox, slice_rgba_spritesheet, ImportError,
@@ -34,15 +40,18 @@ pub use pipelines::pixelize::{
     PixelDownscaleMode, PixelizeConfig,
 };
 pub use pipelines::sprite::{
-    auto_depth_layers_from_image, depth_map_layers_from_image, dissect_actions_to_pack,
+    auto_depth_layers_from_image, craft_pixel_grid_to_pack, craft_pixel_grid_to_vxc,
+    depth_map_layers_from_image, detect_seamless_loop_range, dissect_actions_to_pack,
     dissect_dir_to_pack, dissect_layers_to_pack, dissect_single_video_to_pack,
     dissect_sprite_stack_to_pack, dissect_spritesheet_to_pack, dissect_video_to_pack,
     export_layer_normal_maps, extract_video_frames_with_ffmpeg, generate_sprite_normal_map,
-    parse_clip_specs, parse_sprite_manifest, parse_video_action_spec, remove_background_floodfill,
+    load_pixel_grid_recipe, parse_clip_specs, parse_hex_rgba, parse_sprite_manifest,
+    parse_video_action_spec, remove_background_floodfill, render_pixel_grid_frames,
     run_depth_sidecar, run_matting_sidecar, subsample_frames, tight_alpha_bbox,
     DissectActionsOptions, DissectClipSpec, DissectSpriteOptions, DissectSpriteReport,
-    DissectVideoOptions, FrameRect, LayerSpec, ParsedSpriteManifest, SpriteActionInput,
-    SpriteAlignMode, SpriteManifestLayout, VideoActionInput,
+    DissectVideoOptions, FrameRect, LayerSpec, LoopRangeSelection, ParsedSpriteManifest,
+    PixelGridClip, PixelGridRecipe, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
+    VideoActionInput,
 };
 pub use pipelines::{
     parse_align_mode, run_registered_media_pipeline, run_registered_pipeline, MediaPipelineContext,

@@ -77,6 +77,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut pixelize_mode: Option<PixelDownscaleMode> = None;
     let mut outline_expand: Option<f32> = None;
     let mut palette_colors: Option<u16> = None;
+    let mut palette_ref: Option<PathBuf> = None;
+    let mut indexed_delta: Option<bool> = None;
     let mut dither_strength: Option<f32> = None;
     let mut matting_cmd: Option<String> = None;
     let mut export_normal_map = false;
@@ -230,6 +232,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
                 palette_colors = Some(k);
             }
+            "--palette-ref" => {
+                i += 1;
+                palette_ref = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --palette-ref <anchor.png|dir.vxasset>")?,
+                ));
+            }
+            "--indexed-delta" => {
+                indexed_delta = Some(true);
+            }
             "--dither" => {
                 i += 1;
                 let v: f32 = args
@@ -297,6 +308,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 bg_tolerance,
                 align,
                 pixelize,
+                palette_ref,
+                indexed_delta,
                 matting_cmd: matting_cmd.clone(),
             },
         )
@@ -327,6 +340,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 bg_tolerance,
                 align,
                 pixelize,
+                palette_ref,
+                indexed_delta,
                 matting_cmd: matting_cmd.clone(),
                 export_normal_map,
                 ..DissectSpriteOptions::default()
@@ -359,6 +374,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 align,
                 manifest_path,
                 pixelize,
+                palette_ref,
+                indexed_delta,
                 matting_cmd,
                 export_normal_map,
             },
@@ -366,8 +383,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     };
 
+    let codec_label = if indexed_delta == Some(true) {
+        "indexed-delta 256c"
+    } else {
+        "RGBA8 lossless"
+    };
     println!(
-        "Dissected '{id}' spritesheet -> {} in {:.1} ms\n  frames: {} ({}x{} RGBA8 lossless), bg_key: {:?}, clips: [{}]",
+        "Dissected '{id}' spritesheet -> {} in {:.1} ms\n  frames: {} ({}x{} {codec_label}), bg_key: {:?}, clips: [{}]",
         pack_dir.display(),
         t0.elapsed().as_secs_f64() * 1000.0,
         rep.frame_count,

@@ -20,7 +20,9 @@ impl<'a> Options<'a> {
                 return Err(format!("unexpected argument {key}").into());
             }
             let value = match key {
-                "--all-tracks" | "--json" | "--source-ref" | "--dense-particles" => "true",
+                "--all-tracks" | "--json" | "--source-ref" | "--dense-particles" | "--key-bg" => {
+                    "true"
+                }
                 _ => iter
                     .next()
                     .ok_or_else(|| format!("missing value for {key}"))?,

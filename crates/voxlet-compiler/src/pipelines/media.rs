@@ -50,6 +50,8 @@ struct MediaJob {
     #[serde(default)]
     pad_px: u32,
     #[serde(default)]
+    bg_tolerance: Option<f32>,
+    #[serde(default)]
     anchor: AnchorMode,
     #[serde(default)]
     tags: Vec<String>,
@@ -99,6 +101,7 @@ pub fn run_registered_media_pipeline(
                 prompts: config.prompts,
                 pad_px: config.pad_px,
                 anchor: config.anchor,
+                bg_tolerance: config.bg_tolerance,
             },
         )
         .map_err(|e| e.to_string())?;

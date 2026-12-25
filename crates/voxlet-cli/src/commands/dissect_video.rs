@@ -35,6 +35,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut pixelize_mode: Option<PixelDownscaleMode> = Some(PixelDownscaleMode::Contrast);
     let mut outline_expand: f32 = 0.55;
     let mut palette_colors: Option<u16> = None;
+    let mut palette_ref: Option<PathBuf> = None;
+    let mut auto_loop = false;
+    let mut min_loop_frames: Option<usize> = None;
+    let mut max_loop_frames: Option<usize> = None;
     let mut dither_strength: Option<f32> = None;
     let mut matting_cmd: Option<String> = None;
     let mut export_normal_map = false;
@@ -127,6 +131,33 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
                 palette_colors = Some(k);
             }
+            "--palette-ref" => {
+                i += 1;
+                palette_ref = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --palette-ref <anchor.png|dir.vxasset>")?,
+                ));
+            }
+            "--auto-loop" => {
+                auto_loop = true;
+            }
+            "--min-loop-frames" => {
+                i += 1;
+                let n: usize = args
+                    .get(i)
+                    .ok_or("missing --min-loop-frames")?
+                    .parse()
+                    .map_err(|_| "invalid --min-loop-frames")?;
+                min_loop_frames = Some(n);
+            }
+            "--max-loop-frames" => {
+                i += 1;
+                let n: usize = args
+                    .get(i)
+                    .ok_or("missing --max-loop-frames")?
+                    .parse()
+                    .map_err(|_| "invalid --max-loop-frames")?;
+                max_loop_frames = Some(n);
+            }
             "--dither" => {
                 i += 1;
                 let v: f32 = args
@@ -193,6 +224,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         bg_tolerance,
         align,
         pixelize,
+        palette_ref,
+        auto_loop,
+        min_loop_frames,
+        max_loop_frames,
         matting_cmd,
         export_normal_map,
         ffmpeg_bin: None,

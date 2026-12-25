@@ -9,6 +9,7 @@
 //! - [`layers`]      — 2.5D depth-ordered cutout layer dissector.
 //! - [`normal_map`]  — Clean-room Sobel/heightfield tangent-space normal-map generator.
 //! - [`video`]       — Native 24 FPS `ffmpeg` video/GIF -> indexed-delta sprite pack dissector.
+//! - [`pixel_grid`]  — Zero-image L0 declarative ASCII pixel-grid sprite compiler.
 
 mod chroma;
 mod dissect;
@@ -16,6 +17,7 @@ mod layers;
 mod manifest;
 mod normal_map;
 mod pack_writer;
+mod pixel_grid;
 mod types;
 mod video;
 
@@ -27,13 +29,18 @@ pub use layers::{
 };
 pub use manifest::{parse_clip_specs, parse_sprite_manifest, subsample_frames};
 pub use normal_map::generate_sprite_normal_map;
+pub use pixel_grid::{
+    craft_pixel_grid_to_pack, craft_pixel_grid_to_vxc, load_pixel_grid_recipe, parse_hex_rgba,
+    render_pixel_grid_frames, PixelGridClip, PixelGridRecipe,
+};
 pub use types::{
     DissectActionsOptions, DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect,
     LayerSpec, ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
 };
 pub use video::{
-    dissect_single_video_to_pack, dissect_video_to_pack, extract_video_frames_with_ffmpeg,
-    parse_video_action_spec, DissectVideoOptions, VideoActionInput,
+    detect_seamless_loop_range, dissect_single_video_to_pack, dissect_video_to_pack,
+    extract_video_frames_with_ffmpeg, parse_video_action_spec, DissectVideoOptions,
+    LoopRangeSelection, VideoActionInput,
 };
 
 #[cfg(test)]
@@ -581,6 +588,143 @@ mod tests {
         assert_eq!(count2, 2);
         assert!(!layer_cards.join("back_normal_normal.png").is_file());
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn vxasset_bridge_palette_ref_and_cross_action_scale_lock() {
+        use crate::pipelines::image::{dissect_hd_image, HdImageOptions};
+        use std::collections::HashSet;
+
+        let tmp = std::env::temp_dir().join("voxlet-stage1-bridge-test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        // 1. White-bg anchor image -> .vxasset with bg_tolerance -> used as palette_ref & action 1
+        let anchor_src = tmp.join("anchor.png");
+        let mut anchor_img = RgbaImage::from_pixel(40, 48, Rgba([255, 255, 255, 255]));
+        for y in 4..44 {
+            for x in 10..30 {
+                let col = if y < 20 {
+                    Rgba([45, 92, 108, 255])
+                } else {
+                    Rgba([235, 98, 68, 255])
+                };
+                anchor_img.put_pixel(x, y, col);
+            }
+        }
+        anchor_img.save(&anchor_src).unwrap();
+        let anchor_asset = tmp.join("anchor.vxasset");
+        dissect_hd_image(
+            &anchor_src,
+            &anchor_asset,
+            &HdImageOptions {
+                id: "voxkit_anchor".into(),
+                entity_id: Some("voxkit".into()),
+                bg_tolerance: Some(38.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // 2. Second action generated at 2x height (80px tall) and slightly color-drifted hues
+        let action2_src = tmp.join("wave.png");
+        let mut action2_img = RgbaImage::from_pixel(80, 96, Rgba([255, 255, 255, 255]));
+        for y in 8..88 {
+            for x in 20..60 {
+                let col = if y < 40 {
+                    Rgba([58, 104, 120, 255])
+                } else {
+                    Rgba([248, 112, 78, 255])
+                };
+                action2_img.put_pixel(x, y, col);
+            }
+        }
+        action2_img.save(&action2_src).unwrap();
+
+        let pack_dir = tmp.join("pack");
+        let rep = dissect_actions_to_pack(
+            &pack_dir,
+            None,
+            &DissectActionsOptions {
+                id: "voxkit".into(),
+                actions: vec![
+                    SpriteActionInput {
+                        clip_id: "idle".into(),
+                        sources: vec![anchor_asset.clone()],
+                        manifest_path: None,
+                        grid: None,
+                        fps: Some(6.0),
+                    },
+                    SpriteActionInput {
+                        clip_id: "wave".into(),
+                        sources: vec![action2_src],
+                        manifest_path: None,
+                        grid: None,
+                        fps: Some(6.0),
+                    },
+                ],
+                target_height: 48,
+                palette_ref: Some(anchor_asset),
+                indexed_delta: Some(true),
+                ..DissectActionsOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(rep.frame_count, 2);
+
+        let f0 = image::open(pack_dir.join("cards/voxkit_f00.png"))
+            .unwrap()
+            .to_rgba8();
+        let f1 = image::open(pack_dir.join("cards/voxkit_f01.png"))
+            .unwrap()
+            .to_rgba8();
+        let b0 = tight_alpha_bbox(&f0).unwrap();
+        let b1 = tight_alpha_bbox(&f1).unwrap();
+        let h0 = b0.3 - b0.1 + 1;
+        let h1 = b1.3 - b1.1 + 1;
+        assert!(
+            h0.abs_diff(h1) <= 2,
+            "cross-action scale lock should normalize 2x wave to idle height ({h0} vs {h1})"
+        );
+
+        let allowed: HashSet<[u8; 3]> = HashSet::from([[45, 92, 108], [235, 98, 68]]);
+        for p in f1.pixels().filter(|p| p[3] >= 128) {
+            assert!(
+                allowed.contains(&[p[0], p[1], p[2]]),
+                "wave frame pixel {:?} must snap to anchor palette",
+                p
+            );
+        }
+
+        let pack_txt = fs::read_to_string(pack_dir.join("pack.json")).unwrap();
+        assert!(pack_txt.contains("\"indexed_delta\": true"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn auto_depth_layers_uses_cohesive_relief_for_isolated_cutout() {
+        let tmp = std::env::temp_dir().join("voxlet-isolated-depth-layers-test");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let src = tmp.join("cutout.png");
+        let mut img = RgbaImage::from_pixel(64, 64, Rgba([255, 255, 255, 255]));
+        for y in 10..54 {
+            for x in 18..46 {
+                img.put_pixel(x, y, Rgba([70, 120, 140, 255]));
+            }
+        }
+        img.save(&src).unwrap();
+
+        let bands = auto_depth_layers_from_image(&src, 3, 38.0).unwrap();
+        assert_eq!(bands.len(), 3);
+        let span = bands[0].2 - bands[2].2;
+        assert!(
+            span > 0.5 && span <= 2.5,
+            "isolated cutout should use gentle cohesive relief span, got {span}"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 }
