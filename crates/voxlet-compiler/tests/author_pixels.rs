@@ -123,3 +123,61 @@ fn paint_only_one_rotated_frame_and_reject_occlusion_and_locks() {
     doc.parts.get_mut("arm").unwrap().locked.insert(Lock::Color);
     assert!(doc.edited("icon", &[paint]).is_err());
 }
+
+#[test]
+fn static_paint_uses_palette_width_and_preserves_existing_held_frames() {
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"dial","parts":{"dial":{"role":"gauge"}},
+        "actions":{"hold":{"beats_ms":[0,300]}},
+        "representations":{"p":{"kind":"pixels","canvas":[4,4],
+            "palette":{"01":"#112233","02":"#aabbccfe"},
+            "layers":[{"part":"dial","offset":[1,1],"frames":[["0101","..02"]]}]}}
+    }))
+    .unwrap();
+    let op = |glyph: &str| {
+        serde_json::from_value(json!({"op":"paint_pixel","part":"dial",
+        "action":REST,"beat":0,"canvas":[2,1],"glyph":glyph}))
+        .unwrap()
+    };
+    assert!(doc.edited("p", &[op(".")]).is_err());
+    let edited = doc.edited("p", &[op("02")]).unwrap();
+    let card = edited
+        .encode("p")
+        .unwrap()
+        .decode()
+        .unwrap()
+        .bundle
+        .cards
+        .remove(0);
+    for (frame, rgba) in [[170, 187, 204, 254], [17, 34, 51, 255], [17, 34, 51, 255]]
+        .iter()
+        .enumerate()
+    {
+        let pixels = card.decode_true_color_frame_rgba(frame).unwrap();
+        assert_eq!(&pixels[24..28], rgba);
+        assert_eq!(&pixels[36..40], &[0, 0, 0, 0]);
+    }
+    let new_action=serde_json::from_value(json!({"op":"animate","part":"dial","action":"turn","beats_ms":[0,120],"angles_deg":[0,10]})).unwrap();
+    let animated = edited.edited("p", &[new_action]).unwrap();
+    let card = animated.compile("p").unwrap().bundle.cards.remove(0);
+    assert_eq!(card.rgba_frames[3], card.rgba_frames[0]);
+    assert_ne!(card.rgba_frames[1], card.rgba_frames[0]);
+    let mut still = doc;
+    still.actions.clear();
+    let recolor = |glyph: &str| {
+        serde_json::from_value(json!({"op":"paint_pixel","part":"dial",
+        "action":REST,"beat":0,"canvas":[2,1],"glyph":glyph,"color":"#2030ee"}))
+        .unwrap()
+    };
+    assert!(still.edited("p", &[recolor("01")]).is_err());
+    let changed = still.edited("p", &[recolor("03")]).unwrap();
+    let card = changed.compile("p").unwrap().bundle.cards.remove(0);
+    assert_eq!(&card.rgba_frames[0][24..28], &[32, 48, 238, 255]);
+    let edited = still.edited("p", &[op("..")]).unwrap();
+    let rep = edited.encode("p").unwrap();
+    assert_eq!(rep.report.clip_ids, [REST]);
+    let pixels = rep.decode().unwrap().bundle.cards[0]
+        .decode_true_color_frame_rgba(0)
+        .unwrap();
+    assert_eq!(&pixels[24..28], &[0; 4]);
+}

@@ -81,7 +81,7 @@ fn edit_operation() -> Value {
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
         "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},
             "distance":{"type":"number"},"delta":{"type":"array"},"strength":{"type":"number","minimum":0,"maximum":1},"spacing":{"type":"number"},"prefix":{"type":"string"}}},
-        "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"canvas":{"type":"array"},"glyph":{"type":"string"},
+        "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"canvas":{"type":"array"},"glyph":{"type":"string"},"color":{"type":"string","description":"Optionally define a fresh palette key when painting."},
         "delta_px":{"type":"array"},"degrees":{"type":"number"},"delta":{"type":"array"},"spacing":{"type":"number"},
         "beats_ms":{"type":"array"},"looped":{"type":"boolean"},"angles_deg":{"type":"array"},"keys":{"type":"array"},
         "source":{"type":"object","description":"New patch for add_patch."},

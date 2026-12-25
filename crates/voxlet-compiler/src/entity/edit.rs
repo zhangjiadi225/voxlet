@@ -1,5 +1,5 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Action, Document, Lock, Representation, SourceMap};
+use super::{Action, Document, Lock, Representation, SourceMap, REST};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{Effect, OrientedPoint, Patch, Shape, Stroke, Tool};
@@ -21,6 +21,9 @@ pub enum Change {
         beat: usize,
         canvas: [u16; 2],
         glyph: String,
+        /// Optionally define a fresh palette key. Existing swatches are immutable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
     },
     /// Parent-local translation at a single action beat.
     ShiftLayer {
@@ -199,13 +202,24 @@ impl Document {
                 beat,
                 canvas: [x, y],
                 glyph,
+                color,
             } => {
                 let Representation::Pixels(art) = rep else {
                     return Err("expected pixel art".into());
                 };
-                if glyph.len() != 1
-                    || !(art.palette.contains_key(glyph) || glyph == "." || glyph == " ")
-                {
+                let width = art.glyph_width();
+                let transparent =
+                    glyph.bytes().all(|b| b == b'.') || glyph.bytes().all(|b| b == b' ');
+                if width == 0 || glyph.len() != width || !glyph.is_ascii() {
+                    return Err(format!("expected a {width}-byte ASCII glyph"));
+                }
+                let existing = art.palette.get(glyph);
+                if let Some(hex) = color {
+                    if !hex.is_ascii() || transparent || existing.is_some_and(|old| old != hex) {
+                        return Err("cannot redefine a palette key".into());
+                    }
+                    parse_hex_rgba(hex)?;
+                } else if existing.is_none() && !transparent {
                     return Err("unknown palette glyph".into());
                 }
                 let SourceMap::Pixels { frames } = self.compile(key)?.locations else {
@@ -219,44 +233,60 @@ impl Document {
                 let [col, row] = region
                     .source_pixel(*x, *y)
                     .ok_or("pixel is not visible for the requested part and beat")?;
-                if locks.contains(&Lock::Shape) {
-                    let old = art
-                        .layers
-                        .iter()
-                        .find(|l| l.part == *part)
-                        .and_then(|l| l.frames.get(region.source_frame))
-                        .and_then(|rows| rows.get(row as usize))
-                        .and_then(|r| r.get(col as usize..col as usize + 1))
-                        .ok_or("missing source pixel")?;
-                    let alpha = |g: &str| {
-                        art.palette
-                            .get(g)
-                            .map_or(Ok(0), |hex| parse_hex_rgba(hex).map(|c| c[3]))
-                    };
-                    if alpha(old)? != alpha(glyph)? {
-                        return Err("shape lock forbids an opacity change".into());
-                    }
-                }
-                let (k, frames) = self.layer_key(key, part, action, *beat)?;
-                let mut rows = frames.get(k.frame).ok_or("bad frame")?.clone();
+                let mut rows = art
+                    .layers
+                    .iter()
+                    .find(|l| l.part == *part)
+                    .and_then(|l| l.frames.get(region.source_frame))
+                    .ok_or("missing source frame")?
+                    .clone();
                 let row = rows.get_mut(row as usize).ok_or("bad source row")?;
-                let col = col as usize;
-                let old = row.get(col..col + 1).ok_or("missing source pixel")?;
+                let start = col as usize * width;
+                let range = start..start + width;
+                let old = row.get(range.clone()).ok_or("missing source pixel")?;
                 if old == glyph {
                     return Err("unchanged pixel".into());
                 }
-                row.replace_range(col..col + 1, glyph);
-                k.frame = frames.iter().position(|v| v == &rows).unwrap_or_else(|| {
-                    frames.push(rows);
-                    frames.len() - 1
-                });
+                if locks.contains(&Lock::Shape) {
+                    let alpha = |swatch: Option<&String>| {
+                        swatch.map_or(Ok(0), |hex| parse_hex_rgba(hex).map(|c| c[3]))
+                    };
+                    if alpha(art.palette.get(old))? != alpha(existing.or(color.as_ref()))? {
+                        return Err("shape lock forbids an opacity change".into());
+                    }
+                }
+                row.replace_range(range, glyph);
+                let Some(Representation::Pixels(art)) = self.representations.get_mut(key) else {
+                    unreachable!()
+                };
+                if let Some(hex) = color {
+                    art.palette.insert(glyph.clone(), hex.clone());
+                }
+                let layer = art
+                    .layers
+                    .iter_mut()
+                    .find(|l| l.part == *part)
+                    .ok_or("missing layer")?;
+                if action == REST {
+                    layer.replace_rest(rows, &self.actions);
+                } else {
+                    let index = layer
+                        .frames
+                        .iter()
+                        .position(|v| v == &rows)
+                        .unwrap_or_else(|| {
+                            layer.frames.push(rows);
+                            layer.frames.len() - 1
+                        });
+                    self.layer_key(key, part, action, *beat)?.frame = index;
+                }
             }
             Change::ShiftLayer {
                 action,
                 beat,
                 delta_px,
             } => {
-                let (k, _) = self.layer_key(key, part, action, *beat)?;
+                let k = self.layer_key(key, part, action, *beat)?;
                 let shift = &mut k.shift;
                 for (s, delta) in shift.iter_mut().zip(delta_px) {
                     *s += delta;
@@ -347,7 +377,7 @@ impl Document {
         part: &str,
         action: &str,
         beat: usize,
-    ) -> Result<(&mut LayerKey, &mut Vec<Vec<String>>), String> {
+    ) -> Result<&mut LayerKey, String> {
         let count = self
             .actions
             .get(action)
@@ -362,6 +392,6 @@ impl Document {
         if beat >= keys.len() || keys.len() != count {
             return Err("invalid action beat".into());
         }
-        Ok((&mut keys[beat], &mut layer.frames))
+        Ok(&mut keys[beat])
     }
 }
