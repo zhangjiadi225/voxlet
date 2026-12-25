@@ -1,6 +1,24 @@
 # Voxlet Asset & World Production Recipes
 
-## Pipeline A — 2D Animated Sprites (`voxlet dissect-sprite`)
+> **Self-discovery**: Every CLI builder supports `--help`, one-step `--out-vxc <file.vxc>`, and `--json`. Print valid JSON starter recipes anytime with `voxlet schema <pixel-grid|scene|pack|entity|storyboard|host-packet|batch-manifest> --example`.
+
+## Pipeline L0 — Zero-Image Pixel Sprites & Socket Props (`voxlet craft-pixel`)
+
+```bash
+voxlet schema pixel-grid --example > target/star.json
+voxlet craft-pixel target/star.json --out-vxc target/star.vxc --json
+voxlet render-qa target/star.vxc --out target/qa --sprite-qa --width 480 --height 480 --upscale 2
+```
+
+## Pipeline A — 2D Animated Sprites & Video Loops (`voxlet dissect-sprite` / `dissect-video`)
+
+### A0. Video / GIF → Seamless Looping Pixel Sprite (`--auto-loop`)
+```bash
+voxlet dissect-video walk.mp4 --id walker \
+  --fps 16 --auto-loop --target-height 160 --world-height 28 \
+  --out-vxc target/walker.vxc --json
+```
+*(Note: use `voxlet dissect-video` for pixel sprites; `voxlet video` is for native-resolution video layer extraction `.vxvideo`.)*
 
 ### A1. Community Manifest-Driven Sheets (`aboutme-pets` / `dsh-pet`, `aldegad/sprite-gen`)
 Supports both PascalCase/camelCase grid metadata (`Columns`/`Rows`/`FrameCount`/`FrameWidth`/`FrameHeight`/`SampleFps`) and `sprite-gen` `frame_layout.states.<clip>` pixel rects:
@@ -66,15 +84,27 @@ Uses full `yaw / pitch / roll` card orientation so cutout layers sway smoothly a
 
 ---
 
-## Pipeline C — Modeling-Grade 3D Sparse Surface Shells (`voxlet bake-mesh`)
+## Pipeline C — Modeling-Grade 3D Sparse Surface & Skinned Surfel Shells (`voxlet bake-mesh`)
 
-Voxlet stores **only the outer surface shell ($O(N^2)$ instead of $O(N^3)$)** in a 2-level `8×8×8` sparse macro-grid with true-color RGB8 + 2-byte octahedral smooth vertex normals. Empty interior & exterior `8³` blocks allocate zero memory and skip in 1 DDA step.
+Choose `--representation surfel` (default recommended for animated characters with 4-bone GPU skinning + 2-Pass EWA splatting + `--retarget-presets`) or `--representation sparse-voxel` (`8×8×8` micro-voxel outer shell with studio PBR + octahedral smooth normals):
 
 ```bash
-./target/release/voxlet bake-mesh model.glb \
-  --id hero_3d --resolution 128 \
-  --out-pack target/hero_3d.vxpack \
-  --out-scene target/hero_3d.vxc
+# Animated 3D character -> hollow 4-bone skinned Surfel .vxc in one step
+voxlet bake-mesh hero.glb --id hero_3d \
+  --representation surfel --resolution 192 --retarget-presets --attach-modular-sockets \
+  --out-vxc target/hero_3d.vxc --json
+
+# Static/prop 3D mesh -> 8x8x8 sparse PBR micro-voxel pack + scene
+voxlet bake-mesh prop.obj --id prop_3d --resolution 128 \
+  --out-pack target/prop_3d.vxpack --out-scene target/prop_3d.vxc --json
+```
+
+## Pipeline E — Canonical L0–L4 Entity Reuse (`voxlet entity`)
+
+```bash
+voxlet entity init hero --out hero/entity.json --anchor hero.png
+voxlet entity build hero/entity.json --out target/hero_build --qa
+voxlet entity inspect target/hero_build/entity-build.json --json
 ```
 
 Resolution guidelines:

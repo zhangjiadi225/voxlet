@@ -3,9 +3,12 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 
+use serde_json::json;
 use voxlet_compiler::pipelines::mesh::{
     bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
 };
+
+use super::TempWorkDir;
 
 fn parse_representation(s: &str) -> Result<MeshRepresentation, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -67,21 +70,34 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut resolution: u16 = 128;
     let mut anim_opts = BakeAnimOptions::default();
     let mut auto_rig_cmd: Option<String> = None;
+    let mut as_json = false;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--out-pack" | "-o" => {
+            "--out-pack" => {
                 i += 1;
                 out_pack = Some(PathBuf::from(
                     args.get(i).ok_or("missing --out-pack <pack.vxpack>")?,
                 ));
             }
-            "--out-scene" => {
+            "--out-scene" | "--out-vxc" => {
                 i += 1;
                 out_scene = Some(PathBuf::from(
-                    args.get(i).ok_or("missing --out-scene <scene.vxc>")?,
+                    args.get(i).ok_or("missing --out-vxc <scene.vxc>")?,
                 ));
+            }
+            "-o" => {
+                i += 1;
+                let p = PathBuf::from(args.get(i).ok_or("missing -o <path>")?);
+                if p.extension().and_then(|e| e.to_str()) == Some("vxpack") {
+                    out_pack = Some(p);
+                } else {
+                    out_scene = Some(p);
+                }
+            }
+            "--json" => {
+                as_json = true;
             }
             "--id" => {
                 i += 1;
@@ -157,8 +173,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let mp = mesh_path.ok_or("missing <model.glb|model.obj>")?;
-    let op = out_pack.ok_or("--out-pack <pack.vxpack> is required")?;
+    let mp = mesh_path.ok_or("missing <model.glb|model.vrm|model.obj>")?;
+    if out_pack.is_none() && out_scene.is_none() {
+        return Err("at least one of --out-vxc <scene.vxc> or --out-pack <pack.vxpack> is required".into());
+    }
+    let _temp_pack = if out_pack.is_none() {
+        Some(TempWorkDir::new("bake-mesh")?)
+    } else {
+        None
+    };
+    let op = out_pack
+        .clone()
+        .unwrap_or_else(|| _temp_pack.as_ref().unwrap().0.join(format!("{id}.vxpack")));
     let t0 = Instant::now();
 
     let mut temp_rigged: Option<PathBuf> = None;
@@ -185,12 +211,37 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let rep = res?;
-    if rep.surfel_count > 0 {
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if as_json {
+        let vxc_bytes = out_scene
+            .as_deref()
+            .and_then(|p| fs::metadata(p).ok().map(|m| m.len()));
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "id": id,
+                "representation": if rep.surfel_count > 0 { "surfel" } else { "sparse_voxel" },
+                "out_pack": out_pack.as_ref().map(|p| p.display().to_string()),
+                "out_vxc": out_scene.as_ref().map(|p| p.display().to_string()),
+                "vxc_bytes": vxc_bytes,
+                "dims": rep.brick_dims,
+                "active_voxels": rep.active_voxels,
+                "surfel_count": rep.surfel_count,
+                "surfel_skinned_joints": rep.surfel_skinned_joints,
+                "surfel_vram_bytes": rep.surfel_vram_bytes,
+                "surfel_lod_tiers": rep.surfel_lod_tiers,
+                "elapsed_ms": elapsed_ms,
+            }))
+            .map_err(|e| e.to_string())?
+        );
+    } else if rep.surfel_count > 0 {
+        let primary_out = out_scene.as_deref().unwrap_or(op.as_path());
         println!(
             "Baked hollow surfel shell '{}' -> {} in {:.1} ms\n  surfels: {}, skinned joints: {}, VRAM: {:.1} KB, LOD tiers: {}, coverage: {:.1}%, outline: {}",
             id,
-            op.display(),
-            t0.elapsed().as_secs_f64() * 1000.0,
+            primary_out.display(),
+            elapsed_ms,
             rep.surfel_count,
             rep.surfel_skinned_joints,
             rep.surfel_vram_bytes as f64 / 1024.0,
@@ -199,11 +250,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             anim_opts.surfel_outline
         );
     } else {
+        let primary_out = out_scene.as_deref().unwrap_or(op.as_path());
         println!(
             "Baked sparse surface '{}' -> {} in {:.1} ms\n  dims: {:?}, macro grid: {:?}, occupied 8^3 blocks: {}/{} ({:.1}%), active surface voxels: {}",
             id,
-            op.display(),
-            t0.elapsed().as_secs_f64() * 1000.0,
+            primary_out.display(),
+            elapsed_ms,
             rep.brick_dims,
             rep.macro_grid_dims,
             rep.occupied_blocks,

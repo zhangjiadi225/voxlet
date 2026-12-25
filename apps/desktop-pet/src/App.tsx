@@ -15,6 +15,8 @@ interface BridgeEventPayload {
   text?: string;
   emoji?: string;
   durationMs?: number;
+  packet?: VoxletHostPacket;
+  packets?: VoxletHostPacket[];
 }
 
 const STATE_BUTTONS: ReadonlyArray<{ label: string; state: VoxletAgentState }> = [
@@ -132,6 +134,14 @@ export function App() {
               emoji: payload.emoji ?? null,
               duration_ms: durationMs,
             });
+          }
+          if (payload.packet) {
+            sendCompanionPacket(payload.packet);
+          }
+          if (Array.isArray(payload.packets)) {
+            for (const pkt of payload.packets) {
+              sendCompanionPacket(pkt);
+            }
           }
         } catch {
           // Ignore malformed bridge events

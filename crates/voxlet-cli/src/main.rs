@@ -10,7 +10,14 @@ fn main() {
         process::exit(1);
     };
     if matches!(cmd.as_str(), "-h" | "--help" | "help") {
-        commands::print_usage();
+        if let Some(target) = args.get(1) {
+            if let Err(err) = commands::print_command_help(target) {
+                eprintln!("error: {err}");
+                process::exit(1);
+            }
+        } else {
+            commands::print_usage();
+        }
         return;
     }
     if let Err(err) = commands::dispatch(cmd, &args[1..]) {

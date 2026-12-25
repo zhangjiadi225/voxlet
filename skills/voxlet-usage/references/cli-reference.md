@@ -1,7 +1,16 @@
-# Voxlet CLI Complete Reference (All 17 Commands)
+# Voxlet CLI Complete Reference (All 18 Commands)
 
-Binary: `target/release/voxlet` (built via `cargo build --release -p voxlet-cli`).
+Binary: `target/release/voxlet` (built via `cargo build --release -p voxlet-cli`, or `npx -y @voxlet/cli`).
 Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../../crates/voxlet-cli/src/commands/mod.rs) (`COMMANDS`).
+Every subcommand supports `-h` / `--help` with real copy-paste examples; every asset builder supports one-step `--out-vxc <file.vxc>` + `--json`.
+
+## 0. `voxlet schema`
+Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `storyboard`, `host-packet`, and `batch-manifest`.
+```bash
+voxlet schema --list
+voxlet schema pixel-grid --example > sprite.json
+voxlet schema storyboard --schema
+```
 
 ## 1. `voxlet craft-pixel`
 Zero-image L0 compiler: builds animated sprites, Socket accessories, icons, or props from declarative ASCII pixel-grid recipes.
@@ -90,13 +99,13 @@ voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vx
 ```
 
 ## 12. `voxlet inspect`
-Exports semantic 3D scene graph, spatial relations, issues, and camera framing report.
+Exports semantic 3D scene graph, spatial relations, issues, and camera framing report — or pass `--summary` for a 3-second host-integration manifest (`actor_id`, `clip_id`, `socket_id`, `camera_presets`, `quick_embed`).
 ```bash
-voxlet inspect <scene.json | bundle.vxc> [--json]
+voxlet inspect <scene.json | bundle.vxc> [--summary] [--json]
 ```
 
 ## 13. `voxlet mcp`
-Runs the native stdio JSON-RPC 2.0 MCP server for AI Agent scene perception, crafting (`voxlet_craft_pixel`), spatial diagnostics, video curation, and rendering.
+Runs the native stdio JSON-RPC 2.0 MCP server (24 tools: scene load/save, actor place/update/remove, pack import, camera framing, generic `voxlet_send_packet`, L0 `voxlet_craft_pixel`, image/3D `voxlet_convert_asset`, single/6-view/contact-strip `voxlet_render_view`, `voxlet_sprite_qa` with filmstrip PNG, `voxlet_render_video`, and 8 native video curation tools; plus `voxlet://scene/summary`, `voxlet://schemas/*` resources and 3 workflow prompts).
 ```bash
 voxlet mcp
 ```

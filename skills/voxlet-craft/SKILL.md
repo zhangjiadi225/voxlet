@@ -5,9 +5,22 @@ description: Produce, dissect, bake, batch-manufacture, choreograph, and GPU-QA 
 
 # Voxlet Craft — Asset & World Production Guide (生产指南)
 
-Use this skill whenever **creating, importing, dissecting, baking, batch-manufacturing, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse PBR micro-voxel outer surfaces, Asset Packs, or living voxel scrolls.
+Use this skill whenever **creating, importing, dissecting, baking, batch-manufacturing, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse PBR / Surfel shells, Asset Packs, or living voxel scrolls.
 
-> To **use** the CLI, embed Voxlet in apps, or launch/deploy **VOXLET STUDIO**, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
+> To **use** the CLI, embed Voxlet in apps, configure MCP, or launch/deploy **VOXLET STUDIO**, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
+
+## 1-Page Quick Router (For First-Time Agents)
+
+Every CLI subcommand supports `--help` with examples, every asset builder supports **one-step `--out-vxc out.vxc` + `--json`**, and `voxlet schema <kind> --example` prints valid copy-pasteable JSON templates.
+
+| User Input / Goal | Single Command (or MCP Tool) | Verify |
+| :--- | :--- | :--- |
+| **No image** (8–48px retro pet, icon, Socket prop) | `voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc --json` *(MCP: `voxlet_craft_pixel`)* | `voxlet render-qa pet.vxc --out qa --sprite-qa` *(MCP: `voxlet_sprite_qa`)* |
+| **2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
+| **Short video / GIF → pixel sprite** | `voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc walker.vxc --json` *(NOT `voxlet video`)* | `voxlet check walker.vxc --json` + `--sprite-qa` |
+| **2.5D cutout layers / sprite stack** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |
+| **3D `.glb` / `.vrm` / `.obj` model** | `voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc --json` *(MCP: `voxlet_convert_asset`)* | `voxlet inspect hero.vxc --summary --json` + `render-qa` |
+| **Need exact `actor_id` / `clip_id` for React/RN** | `voxlet inspect hero.vxc --summary --json` *(MCP resource: `voxlet://scene/summary`)* | Paste `quick_embed.web_tsx` |
 
 ## Golden Rules
 
@@ -30,21 +43,19 @@ Use this skill whenever **creating, importing, dissecting, baking, batch-manufac
 
 ## Standard Production Loop
 
-1. **Prepare real source inputs** (transparent WebP/PNG spritesheets + manifests, chroma-key sheets, cutout layers, or textured `.glb`/`.vrm`/`.obj`).
-2. **Run the zero-token-waste tool** (`dissect-sprite`, `dissect-layers`, `bake-mesh`, or `batch`). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
-3. **Validate & compile**:
+1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|storyboard|host-packet> --example`.
+2. **Run one-step asset builder** (`craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, or `bake-mesh`) with `--out-vxc target/<name>.vxc --json` (or `--out-pack` + `--out-scene` when authoring reusable packs). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
+3. **Validate & inspect IDs**:
    ```bash
-   ./target/release/voxlet check examples/packs/<pack>/pack.json
-   ./target/release/voxlet build examples/scenes/<scene>/scene.json --out target/<scene>.vxc
-   ./target/release/voxlet check target/<scene>.vxc
+   ./target/release/voxlet check target/<name>.vxc --json
+   ./target/release/voxlet inspect target/<name>.vxc --summary --json
    ```
 4. **GPU Visual QA**:
    ```bash
-   ./target/release/voxlet render-qa target/<scene>.vxc --out target/qa \
-     --width 720 --height 540 --upscale 1
+   ./target/release/voxlet render-qa target/<name>.vxc --out target/qa --sprite-qa --width 720 --height 540 --upscale 1
    ```
-   Open and inspect `scroll-day.png`, `scroll-night.png`, `choreography-4panel.png`, and `living-scroll.gif` against [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md).
-5. **Benchmark** (optional for heavy scenes): `./target/release/voxlet bench target/<scene>.vxc`.
+   Or in MCP: call `voxlet_sprite_qa` (returns QA metrics + multi-frame filmstrip PNG) and `voxlet_render_view` (supports `timestamps_ms: [0, 300, 600]` contact strips and `diag_views: true`). Inspect outputs against [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md).
+5. **Export video / benchmark** (optional): `voxlet render-video target/<name>.vxc --out target/demo.mp4 --json` or `voxlet bench target/<name>.vxc --json`.
 
 ## Reference Files
 

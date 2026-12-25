@@ -5,7 +5,7 @@
  * Endpoints:
  *   GET  /health  -> { ok, clients, lastEvent }
  *   GET  /events  -> Server-Sent Events stream consumed by `src/App.tsx`
- *   POST /event   -> { actorId?, state?, text?, emoji?, durationMs? }
+ *   POST /event   -> { actorId?, state?, text?, emoji?, durationMs?, packet?, packets? }
  */
 
 import http from 'node:http';
@@ -89,8 +89,19 @@ function normalizeEvent(raw) {
   if (typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs)) {
     evt.durationMs = Math.max(500, Math.min(60_000, Math.round(raw.durationMs)));
   }
-  if (!evt.state && !evt.text) {
-    throw new Error('event must include "state" and/or "text"');
+  if (raw.packet && typeof raw.packet === 'object' && typeof raw.packet.cmd === 'string') {
+    evt.packet = raw.packet;
+  }
+  if (Array.isArray(raw.packets)) {
+    const valid = raw.packets.filter(
+      (p) => p && typeof p === 'object' && typeof p.cmd === 'string'
+    );
+    if (valid.length > 0) {
+      evt.packets = valid;
+    }
+  }
+  if (!evt.state && !evt.text && !evt.packet && !evt.packets) {
+    throw new Error('event must include "state", "text", "packet", and/or "packets"');
   }
   return evt;
 }
@@ -160,7 +171,7 @@ keepalive.unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`[voxlet-pet-bridge] listening on http://${HOST}:${PORT}`);
-  console.log(`  POST /event   -> { actorId?, state?, text?, emoji?, durationMs? }`);
+  console.log(`  POST /event   -> { actorId?, state?, text?, emoji?, durationMs?, packet?, packets? }`);
   console.log(`  GET  /events  -> SSE stream`);
   console.log(`  GET  /health  -> status JSON`);
 });
