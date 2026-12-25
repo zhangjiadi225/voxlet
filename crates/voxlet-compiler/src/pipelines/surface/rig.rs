@@ -113,6 +113,15 @@ impl SurfaceModel {
                     remaining.min(limits.max_surfel_points_per_asset),
                 )
                 .map_err(|e| format!("{part}: {e}"))?;
+            let skin = node
+                .binding
+                .skin(
+                    parent.map(|p| indices[p]),
+                    indices[part],
+                    node.offset,
+                    &samples.points,
+                )
+                .map_err(|e| format!("{part}: {e}"))?;
             if !samples.points.is_empty() {
                 remaining -= samples.points.len();
                 let sid = format!("{id}.{part}");
@@ -123,6 +132,7 @@ impl SurfaceModel {
                     self.spacing,
                     samples.area,
                     self.double_sided,
+                    skin.as_ref(),
                 );
                 map.points = order.into_iter().map(|i| samples.refs[i]).collect();
                 map.surfel_id = Some(sid.clone());
@@ -134,8 +144,10 @@ impl SurfaceModel {
                 bindings.push(SurfelRigBinding {
                     rig_id: rig_id.clone(),
                     surfel_id: sid,
-                    root_bone_id: Some(part.into()),
-                    inverse_bind_matrices: vec![],
+                    root_bone_id: skin.is_none().then(|| part.to_owned()),
+                    inverse_bind_matrices: skin
+                        .map(|s| s.inverse_bind.iter().map(|m| m.to_cols_array()).collect())
+                        .unwrap_or_default(),
                 });
             }
             parts.insert(part.to_owned(), map);

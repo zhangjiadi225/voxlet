@@ -41,6 +41,8 @@ export interface VoxletParticleSurface {
   nodes: Record<string, {
     offset?: XYZ;
     axis?: XYZ | null;
+    /** Segment in part coordinates from full parent to full part influence. */
+    binding?: { kind: 'rigid' } | { kind: 'blend'; start: XYZ; end: XYZ };
     anchors?: Record<string, XYZ>;
     patches?: Record<string, VoxletSurfacePatch>;
   }>;

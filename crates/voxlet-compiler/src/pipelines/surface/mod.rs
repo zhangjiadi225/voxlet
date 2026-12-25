@@ -9,6 +9,8 @@ mod sculpt;
 pub use sculpt::Tool;
 pub mod probes;
 mod rig;
+mod skin;
+pub use skin::JointBinding;
 
 use crate::media::storage::check_id;
 use glam::{EulerRot, Quat, Vec3};
@@ -31,6 +33,8 @@ pub struct Node {
     pub offset: [f32; 3],
     #[serde(default)]
     pub axis: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "JointBinding::is_rigid")]
+    pub binding: JointBinding,
     #[serde(default)]
     pub anchors: BTreeMap<String, [f32; 3]>,
     #[serde(default)]

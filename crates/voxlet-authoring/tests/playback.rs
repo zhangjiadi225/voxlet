@@ -13,10 +13,12 @@ fn wave(key: &str) -> MotionGoal {
         action: "wave.r".into(),
         moving: Marker {
             part: "hand.r".into(),
+            particle: None,
             anchor: Some("tip".into()),
         },
         reference: Marker {
             part: "upper.r".into(),
+            particle: None,
             anchor: Some("elbow".into()),
         },
         axis: [-1., 0., 0.],

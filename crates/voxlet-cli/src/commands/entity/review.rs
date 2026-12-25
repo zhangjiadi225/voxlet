@@ -1,4 +1,6 @@
 //! Render an isolated replay from checked artifacts. This operation never changes a live session.
+#[cfg(test)]
+mod tests;
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use serde::Deserialize;
 use serde_json::{json, Value};

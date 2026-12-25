@@ -2,8 +2,14 @@
 //! Never prune authored strokes. The permutation is also applied to the source addresses.
 use super::{arrange_tiers, pack_surfel_asset, CandidateSurfel};
 use crate::pipelines::mesh::types::srgb_to_linear;
-use glam::Vec3;
-use voxlet_format::{SurfelAsset, SurfelLodLevel, UnpackedSurfel};
+use glam::{Mat4, Vec3};
+use voxlet_format::{SurfelAsset, SurfelLodLevel, UnpackedSurfel, UnpackedSurfelSkin};
+
+pub(crate) struct OrientedSkin {
+    pub palette: Vec<u16>,
+    pub inverse_bind: Vec<Mat4>,
+    pub influences: Vec<UnpackedSurfelSkin>,
+}
 
 pub(crate) fn pack_oriented(
     id: String,
@@ -12,6 +18,7 @@ pub(crate) fn pack_oriented(
     spacing: f32,
     area: f32,
     double_sided: bool,
+    skin: Option<&OrientedSkin>,
 ) -> (SurfelAsset, Vec<usize>) {
     let mut ordered: Vec<_> = points
         .iter()
@@ -33,6 +40,13 @@ pub(crate) fn pack_oriented(
             toggle_group: 0,
         })
         .collect();
+    if let Some(skin) = skin {
+        debug_assert_eq!(skin.influences.len(), ordered.len());
+        for (point, influence) in ordered.iter_mut().zip(&skin.influences) {
+            point.skin_joints = influence.joints;
+            point.skin_weights = influence.weights;
+        }
+    }
     // A global spatial hash can discard all representatives of a small feature.
     // Subsample each parametric grid in its own coordinates instead. A level
     // halves the density, so the covering radius grows by sqrt(2) per level.
@@ -62,8 +76,8 @@ pub(crate) fn pack_oriented(
             &ordered,
             area,
             levels,
-            None,
-            None,
+            skin.map(|s| s.palette.clone()),
+            skin.map(|s| s.inverse_bind.as_slice()),
             false,
             double_sided,
             false,

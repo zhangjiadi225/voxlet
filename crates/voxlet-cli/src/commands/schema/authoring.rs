@@ -50,7 +50,7 @@ pub(crate) fn source_schema() -> Value {
             "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
         "representations":{"type":"object","additionalProperties":{"oneOf":[
             {"type":"object","required":["kind","canvas","layers","palette"],"properties":{"kind":{"const":"pixels"},"layers":{"type":"array","items":{"type":"object","required":["part","offset","frames"]}}}},
-            {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
+            {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Optional binding with kind blend, start and end in part coordinates transfers parent influence to the child. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
         ]}}
     }})
 }
@@ -82,7 +82,7 @@ pub(crate) fn query_schema() -> Value {
         "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg and optional parent and axis requirements."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
-        "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"]},
+        "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
         "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},"size":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
@@ -90,7 +90,8 @@ pub(crate) fn query_schema() -> Value {
 }
 fn edit_operation() -> Value {
     json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","bind"]},
+        "binding":{"type":"object","description":"For bind use kind rigid, or kind blend with start and end in part coordinates from parent to child."},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
         "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},

@@ -11,7 +11,9 @@ use voxlet_sim::{
 };
 
 mod motion;
+pub(crate) mod particle;
 pub use motion::{MotionGoal, MotionReport, Sample};
+pub use particle::Particle;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +22,9 @@ pub struct Marker {
     /// Omission selects the part pivot.
     #[serde(default)]
     pub anchor: Option<String>,
+    /// Choose a decoded point instead of the pivot or a rigid bone anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particle: Option<Particle>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -29,6 +34,8 @@ pub struct Location {
     pub frame: Option<usize>,
     pub image_id: Option<String>,
     pub bound_particles: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub influences: Option<std::collections::BTreeMap<String, f32>>,
     pub units: &'static str,
     #[serde(skip)]
     basis: Mat4,
@@ -132,6 +139,11 @@ pub fn locate(
     marker: &Marker,
 ) -> Result<Location, String> {
     let part = &marker.part;
+    if marker.particle.is_some()
+        && (marker.anchor.is_some() || matches!(source, SourceMap::Pixels { .. }))
+    {
+        return Err("a particle marker requires a surface and excludes an anchor".into());
+    }
     match source {
         SourceMap::Pixels { frames } => {
             let (fi, map, _) = pixel_frame(world, frames, frame, pose)?;
@@ -161,6 +173,7 @@ pub fn locate(
                 frame: Some(fi),
                 image_id: Some(map.image_id.clone()),
                 bound_particles: None,
+                influences: None,
                 units: "canvas_px",
                 basis,
             })
@@ -169,72 +182,7 @@ pub fn locate(
             let info = parts
                 .get(part)
                 .ok_or_else(|| format!("missing particle part {part}"))?;
-            let rig = world
-                .rigs
-                .iter()
-                .find(|r| r.id == pose.rig_id)
-                .ok_or("missing evaluated rig")?;
-            let i = rig
-                .bones
-                .iter()
-                .position(|b| b.id == *part)
-                .ok_or("missing bone")?;
-            let bone = *pose.bones.get(i).ok_or("missing evaluated pose")?;
-            let local = match &marker.anchor {
-                Some(id) => info
-                    .anchors
-                    .get(id)
-                    .copied()
-                    .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
-                None => [0.; 3],
-            };
-            let mut count = 0;
-            if let Some(id) = &info.surfel_id {
-                let draws = frame
-                    .frame
-                    .surfel_instances
-                    .get(pose.surfels.clone())
-                    .ok_or("invalid draw range")?;
-                let inst = draws
-                    .iter()
-                    .find(|i| {
-                        world
-                            .surfels
-                            .get(i.surfel_index as usize)
-                            .is_some_and(|s| s.id == *id)
-                    })
-                    .ok_or_else(|| format!("{part}: no particle draw"))?;
-                let asset = &world.surfels[inst.surfel_index as usize];
-                if inst.actor_index as usize != pose.actor_index
-                    || asset.point_count() != info.points.len()
-                {
-                    return Err("mismatched instance or point count".into());
-                }
-                if !inst.is_skinned {
-                    let m = frame
-                        .frame
-                        .surfel_skin_matrices
-                        .get(inst.matrix_offset as usize)
-                        .ok_or("missing particle matrix")?;
-                    if *m != voxlet_sim::mat4_to_affine3x4(bone) {
-                        return Err(format!("{part}: wrong rigid binding"));
-                    }
-                }
-                count = asset.point_count();
-            }
-            let pos = bone.transform_point3(Vec3::from(local));
-            if !pos.is_finite() || !bone.inverse().is_finite() {
-                return Err("singular or invalid pose".into());
-            }
-            Ok(Location {
-                position: pos.to_array(),
-                visible_pixels: None,
-                frame: None,
-                image_id: None,
-                bound_particles: Some(count),
-                units: "world",
-                basis: bone,
-            })
+            particle::locate(world, info, frame, pose, marker)
         }
     }
 }

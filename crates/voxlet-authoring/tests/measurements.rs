@@ -87,6 +87,12 @@ fn intermediate_swing_blocks_the_opening_and_an_off_center_fit_can_be_repaired()
     assert_eq!(at(0)["support"]["supported"], true);
     assert_eq!(at(0)["edge"]["supported"], false);
     assert_eq!(at(0)["pick"]["hit"]["patch"], "bar");
+    assert_eq!(
+        at(0)["pick"]["marker"]["particle"]["uv"],
+        at(0)["pick"]["hit"]["uv"]
+    );
+    assert_eq!(at(0)["pick"]["marker"]["part"], "arm");
+    assert!(at(2)["pick"]["marker"].is_null());
     assert!(at(2)["pick"]["hit"].is_null());
     for i in 0..4 {
         assert_eq!(at(i), at(i + 4));

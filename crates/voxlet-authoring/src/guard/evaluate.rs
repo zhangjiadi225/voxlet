@@ -308,6 +308,7 @@ impl Rule {
                         &crate::playback::Marker {
                             part: part.clone(),
                             anchor: None,
+                            particle: None,
                         },
                     )?;
                     let visible = p.visible_pixels.ok_or("missing visible count")?;

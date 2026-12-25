@@ -2,7 +2,7 @@
 use super::{Action, Document, Lock, Representation, SourceMap, REST};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
-use crate::pipelines::surface::{Effect, OrientedPoint, Patch, Shape, Stroke, Tool};
+use crate::pipelines::surface::{Effect, JointBinding, OrientedPoint, Patch, Shape, Stroke, Tool};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +51,10 @@ pub enum Change {
         angles_deg: Option<Vec<f32>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keys: Option<Vec<LayerKey>>,
+    },
+    /// Update the influence of this surface node's parent.
+    Bind {
+        binding: JointBinding,
     },
     /// Changes the shared action, so all representations are rebuilt.
     Angle {
@@ -103,7 +107,10 @@ impl Change {
                     },
                 ..
             } => Lock::Color,
-            Self::Angle { .. } | Self::ShiftLayer { .. } | Self::Animate { .. } => Lock::Motion,
+            Self::Bind { .. }
+            | Self::Angle { .. }
+            | Self::ShiftLayer { .. }
+            | Self::Animate { .. } => Lock::Motion,
             _ => Lock::Shape,
         }
     }
@@ -332,6 +339,7 @@ impl Document {
                 let node = model.nodes.get_mut(part).ok_or("missing surface node")?;
                 let patches = &mut node.patches;
                 match change {
+                    Change::Bind { binding } => node.binding = *binding,
                     Change::AddPatch { patch, source } => {
                         if patches.contains_key(patch) {
                             return Err("patch already exists".into());

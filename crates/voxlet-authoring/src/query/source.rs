@@ -52,7 +52,7 @@ pub(super) fn inspect(
             } else {
                 json!(p)
             };
-            json!({"kind":"surface","offset":node.offset,"axis":node.axis,"anchors":node.anchors,
+            json!({"kind":"surface","offset":node.offset,"axis":node.axis,"binding":node.binding,"anchors":node.anchors,
                 "spacing":p.spacing.unwrap_or(model.spacing),"patch":name,"data":data})
         }
     };
