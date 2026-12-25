@@ -1,0 +1,347 @@
+use super::{Check, Evaluator, Finding, Policy, Report, Rule, Status};
+use crate::playback::{locate, Replay};
+use glam::{Affine2, Vec3};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use voxlet_compiler::entity::{Change, Document, Edit, Product, Representation, SourceMap};
+
+impl Evaluator {
+    pub(super) fn run(&mut self, doc: &Document, policy: &Policy) -> Result<Report, String> {
+        doc.validate()?;
+        let mut report = Report {
+            revision: doc.revision()?,
+            policy_id: policy.id()?,
+            artifacts: BTreeMap::new(),
+            checks: BTreeMap::new(),
+        };
+        for key in doc.representations.keys() {
+            let dependency = doc.dependency(key)?;
+            if self.products.get(key).is_none_or(|v| v.0 != dependency) {
+                let encoded = doc.encode(key)?;
+                let product = encoded.decode()?;
+                let artifact = encoded.report.asset.ok_or("missing artifact")?.artifact;
+                self.products
+                    .insert(key.clone(), (dependency, artifact, product));
+            }
+            report
+                .artifacts
+                .insert(key.clone(), self.products[key].1.clone());
+        }
+        for (id, rule) in &policy.rules {
+            if id.trim().is_empty() {
+                return Err("empty rule ID".into());
+            }
+            let product = &self
+                .products
+                .get(&rule.rep)
+                .ok_or_else(|| format!("{id}: unknown representation {}", rule.rep))?
+                .2;
+            let result = rule.evaluate(doc, product);
+            let mut finding = result.unwrap_or_else(|reason| Finding {
+                status: Status::Unknown,
+                code: "insufficient_evidence".into(),
+                subject: rule.rep.clone(),
+                evidence: json!({"reason":reason}),
+                error: None,
+                allowed_edits: vec![],
+                retryable: false,
+            });
+            finding.allowed_edits.retain(|e| {
+                doc.parts
+                    .get(&e.part)
+                    .is_some_and(|p| !p.locked.contains(&e.change.field()))
+            });
+            finding.retryable = !finding.allowed_edits.is_empty();
+            report.checks.insert(id.clone(), finding);
+        }
+        Ok(report)
+    }
+}
+
+fn test(
+    code: &str,
+    subject: &str,
+    error: f32,
+    evidence: Value,
+    mut edits: Vec<Edit>,
+) -> Result<Finding, String> {
+    if !error.is_finite() {
+        return Err("invalid measurement".into());
+    }
+    let passed = error <= 0.;
+    if passed {
+        edits.clear();
+    }
+    Ok(Finding {
+        status: if passed { Status::Pass } else { Status::Fail },
+        code: code.into(),
+        subject: subject.into(),
+        evidence,
+        error: Some(error.max(0.)),
+        retryable: !edits.is_empty(),
+        allowed_edits: edits,
+    })
+}
+
+fn nonnegative(v: f32) -> Result<f32, String> {
+    if v.is_finite() && v >= 0. {
+        Ok(v)
+    } else {
+        Err("expected a nonnegative tolerance".into())
+    }
+}
+
+impl Rule {
+    fn evaluate(&self, doc: &Document, product: &Product) -> Result<Finding, String> {
+        let actor = &product
+            .bundle
+            .actors
+            .first()
+            .ok_or("missing preview actor")?
+            .id;
+        let beats = |action: &str| {
+            doc.actions
+                .get(action)
+                .map(|a| a.beats_ms.as_slice())
+                .ok_or_else(|| format!("missing action {action}"))
+        };
+        let model = || match &doc.representations[&self.rep] {
+            Representation::Surface(m) => Ok(m),
+            _ => Err("requires surface particles"),
+        };
+        match &self.test {
+            Check::Motion { goal } => {
+                let result = goal.measure(product, actor, beats(&goal.action)?)?;
+                test(
+                    "motion",
+                    &goal.moving.part,
+                    if result.passed { 0. } else { 1. },
+                    json!(result),
+                    vec![],
+                )
+            }
+            Check::Join {
+                action,
+                beat,
+                moving,
+                reference,
+                tolerance,
+                align,
+            } => {
+                let t = *beats(action)?.get(*beat).ok_or("missing beat")?;
+                let mut replay = Replay::new(&product.bundle);
+                replay.play(actor, action)?;
+                let f = replay.at(t)?;
+                let pose = f.actor(actor)?;
+                let at = |m| locate(&product.bundle, &product.locations, &f, pose, m);
+                let m = at(moving)?;
+                let r = at(reference)?;
+                let delta = Vec3::from(r.position) - Vec3::from(m.position);
+                let mut edits = Vec::new();
+                if *align {
+                    let SourceMap::Pixels { frames } = &product.locations else {
+                        return Err("shift repair needs pixel layers".into());
+                    };
+                    let map = frames
+                        .get(m.frame.ok_or("missing frame")?)
+                        .ok_or("missing frame map")?;
+                    if map.action != *action || map.beat != *beat {
+                        return Err("unexpected displayed action or beat".into());
+                    }
+                    let mut shift = delta.truncate();
+                    if let Some(parent) = &doc.parts[&moving.part].parent {
+                        let tr = map
+                            .parts
+                            .get(parent)
+                            .ok_or("missing parent layer")?
+                            .transform;
+                        shift = Affine2::from_cols_array(&tr)
+                            .inverse()
+                            .transform_vector2(shift);
+                    }
+                    if !shift.is_finite() {
+                        return Err("invalid inverse parent transform".into());
+                    }
+                    edits.push(Edit {
+                        part: moving.part.clone(),
+                        change: Change::ShiftLayer {
+                            action: action.clone(),
+                            beat: *beat,
+                            delta_px: shift.to_array(),
+                        },
+                    });
+                }
+                test(
+                    "anchor_gap",
+                    &moving.part,
+                    delta.length() - nonnegative(*tolerance)?,
+                    json!({"time_ms":t,"beat":beat,"distance":delta.length(),"units":m.units,"from":m,"to":r}),
+                    edits,
+                )
+            }
+            Check::Fit {
+                ring,
+                shaft,
+                min_gap,
+                target_gap,
+                detail,
+            } => {
+                let fit = model()?.fit(product, ring, shaft, *detail)?;
+                let minimum = nonnegative(*min_gap)?;
+                let edits = if let Some(margin) = target_gap {
+                    if *margin < minimum {
+                        return Err("target gap cannot weaken the minimum".into());
+                    }
+                    fit.correction(*margin)
+                        .ok()
+                        .map(|delta| Edit {
+                            part: shaft.part.clone(),
+                            change: Change::MovePatch {
+                                patch: shaft.patch.clone(),
+                                delta,
+                            },
+                        })
+                        .into_iter()
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let measured = fit
+                    .sampled_gap
+                    .ok_or("decoded bore or shaft wall is absent")?;
+                let gap = fit.design_gap.min(measured);
+                let mut result = test("axial_fit", &shaft.part, minimum - gap, json!(fit), edits)?;
+                // A plugged hole can have a correct nominal gap. Do not add a count
+                // of rays to a world-space distance or move an already aligned shaft.
+                if fit.blocked_rays > 0 || fit.tested_rays == 0 {
+                    result.status = Status::Fail;
+                    result.code = "blocked_bore".into();
+                }
+                Ok(result)
+            }
+            Check::Coverage {
+                target,
+                minimum,
+                detail,
+                refine,
+            } => {
+                if !(0.0..=1.0).contains(minimum) {
+                    return Err("invalid coverage threshold".into());
+                }
+                let m = model()?;
+                let result = m.coverage(product, target, *detail)?;
+                let edits = if *refine {
+                    let spacing = m.patch(target)?.spacing.unwrap_or(m.spacing) * 0.75;
+                    vec![Edit {
+                        part: target.part.clone(),
+                        change: Change::Resample {
+                            patch: target.patch.clone(),
+                            spacing,
+                        },
+                    }]
+                } else {
+                    vec![]
+                };
+                test(
+                    "surface_coverage",
+                    &target.part,
+                    *minimum - result.fraction,
+                    json!(result),
+                    edits,
+                )
+            }
+            Check::Visible {
+                part,
+                action,
+                min_pixels,
+            } => {
+                let SourceMap::Pixels { frames } = &product.locations else {
+                    return Err("pixel visibility requires an ownership map".into());
+                };
+                let mut replay = Replay::new(&product.bundle);
+                replay.play(actor, action)?;
+                let mut worst = u32::MAX;
+                let mut evidence = Value::Null;
+                for &t in beats(action)? {
+                    let frame = replay.at(t)?;
+                    let p = locate(
+                        &product.bundle,
+                        &product.locations,
+                        &frame,
+                        frame.actor(actor)?,
+                        &crate::playback::Marker {
+                            part: part.clone(),
+                            anchor: None,
+                        },
+                    )?;
+                    let visible = p.visible_pixels.ok_or("missing visible count")?;
+                    if visible < worst {
+                        worst = visible;
+                        let r = &frames[p.frame.ok_or("missing card frame")?].parts[part];
+                        evidence = json!({"time_ms":t,"visible":visible,"clipped":r.clipped,"occluded_by":r.occluded_by});
+                    }
+                }
+                test(
+                    "visible_pixels",
+                    part,
+                    min_pixels.saturating_sub(worst) as f32,
+                    evidence,
+                    vec![],
+                )
+            }
+            Check::Separation {
+                action,
+                a,
+                b,
+                minimum,
+                search,
+            } => {
+                let mut replay = Replay::new(&product.bundle);
+                replay.play(actor, action)?;
+                let mut closest = (f32::INFINITY, 0);
+                for (i, &t) in beats(action)?.iter().enumerate() {
+                    let frame = replay.at(t)?;
+                    let at = |m| {
+                        locate(
+                            &product.bundle,
+                            &product.locations,
+                            &frame,
+                            frame.actor(actor)?,
+                            m,
+                        )
+                    };
+                    let distance =
+                        Vec3::from(at(a)?.position).distance(Vec3::from(at(b)?.position));
+                    if distance < closest.0 {
+                        closest = (distance, i);
+                    }
+                }
+                let (distance, beat) = closest;
+                let mut edits = Vec::new();
+                for joint in search {
+                    let current = doc.actions[action]
+                        .angles_deg
+                        .get(&joint.part)
+                        .ok_or("joint has no track")?[beat];
+                    for &delta in &joint.deltas_deg {
+                        edits.push(Edit {
+                            part: joint.part.clone(),
+                            change: Change::Angle {
+                                action: action.clone(),
+                                beat,
+                                degrees: current + delta,
+                            },
+                        });
+                    }
+                }
+                test(
+                    "marker_separation",
+                    &a.part,
+                    nonnegative(*minimum)? - distance,
+                    json!({"time_ms":beats(action)?[beat],"beat":beat,"minimum_sampled":distance,"other":b}),
+                    edits,
+                )
+            }
+        }
+    }
+}

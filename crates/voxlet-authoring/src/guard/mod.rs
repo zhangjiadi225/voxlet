@@ -1,0 +1,137 @@
+//! Immutable goals and evidence shared by manual trials and bounded repair.
+//! The candidate can change a document but never its evaluator or requirements.
+mod evaluate;
+mod repair;
+
+use crate::playback::{Marker, MotionGoal};
+pub use repair::{Attempt, Mutation, Trial};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use voxlet_compiler::{
+    entity::{Document, Edit, Product},
+    pipelines::surface::probes::{Detail, Target},
+};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub rules: BTreeMap<String, Rule>,
+    /// Require image review before publication.
+    #[serde(default)]
+    pub visual_review: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Rule {
+    pub rep: String,
+    #[serde(flatten)]
+    pub test: Check,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Check {
+    Motion {
+        goal: MotionGoal,
+    },
+    Join {
+        action: String,
+        beat: usize,
+        moving: Marker,
+        reference: Marker,
+        tolerance: f32,
+        #[serde(default)]
+        align: bool,
+    },
+    Fit {
+        ring: Target,
+        shaft: Target,
+        min_gap: f32,
+        #[serde(default)]
+        target_gap: Option<f32>,
+        #[serde(default)]
+        detail: Detail,
+    },
+    Coverage {
+        target: Target,
+        minimum: f32,
+        #[serde(default)]
+        detail: Detail,
+        #[serde(default)]
+        refine: bool,
+    },
+    Visible {
+        part: String,
+        action: String,
+        min_pixels: u32,
+    },
+    /// Keep two markers apart over real playback. Radius includes each part's required envelope.
+    Separation {
+        action: String,
+        a: Marker,
+        b: Marker,
+        minimum: f32,
+        #[serde(default)]
+        search: Vec<AngleSearch>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AngleSearch {
+    pub part: String,
+    pub deltas_deg: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Pass,
+    Fail,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Finding {
+    pub status: Status,
+    pub code: String,
+    pub subject: String,
+    pub evidence: Value,
+    /// Unit-specific error above a rule's acceptance bound. Compare only against the same rule.
+    pub error: Option<f32>,
+    pub allowed_edits: Vec<Edit>,
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Report {
+    pub revision: String,
+    pub policy_id: String,
+    pub artifacts: BTreeMap<String, String>,
+    pub checks: BTreeMap<String, Finding>,
+}
+
+impl Report {
+    pub fn passed(&self) -> bool {
+        self.checks.values().all(|f| f.status == Status::Pass)
+    }
+}
+
+impl Policy {
+    pub fn id(&self) -> Result<String, String> {
+        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        Ok(format!("{:016x}", voxlet_format::fnv1a_64(&bytes)))
+    }
+
+    pub fn inspect(&self, doc: &Document) -> Result<Report, String> {
+        Evaluator::default().run(doc, self)
+    }
+}
+
+/// Within one search only. Retain one product per representation so successful
+/// and failed trials do not accumulate entire worlds.
+#[derive(Default)]
+struct Evaluator {
+    products: BTreeMap<String, (String, String, Product)>,
+}
