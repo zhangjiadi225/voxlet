@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.MotionEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import com.facebook.react.uimanager.events.NativeGestureUtil
+import com.voxlet.VoxletNativeBridge
 import com.voxlet.VoxletView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
@@ -17,11 +18,28 @@ class VoxletReactNativeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VoxletReactNative")
 
+    Constant("isNativeLibraryLoaded") {
+      VoxletNativeBridge.isAvailable
+    }
+
+    AsyncFunction("compileExec") { requestJson: String ->
+      if (!VoxletNativeBridge.isAvailable) {
+        return@AsyncFunction """{"ok":false,"error":"Voxlet native library unavailable on this Android ABI"}"""
+      }
+      VoxletNativeBridge.nativeCompileExec(requestJson)
+    }
+
     View(VoxletExpoView::class) {
       Events("onEvent", "onFailure")
 
       Prop("bundleUri") { view: VoxletExpoView, uri: String ->
-        view.loadBundleUri(uri)
+        view.setBundleUri(uri)
+      }
+      Prop("reloadKey") { view: VoxletExpoView, key: String ->
+        view.setReloadKey(key)
+      }
+      Prop("pixelUpscale") { view: VoxletExpoView, upscale: Int ->
+        view.setPixelUpscale(upscale)
       }
       Prop("packet") { view: VoxletExpoView, packet: String ->
         view.receivePacket(packet)
@@ -50,6 +68,9 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
   private val onFailure by EventDispatcher()
   private var voxletView: VoxletView? = VoxletView(context, maxMemoryMb = 96, pixelUpscale = 2)
   private var loadedUri: String = ""
+  private var loadedReloadKey: String = ""
+  private var pendingUri: String = ""
+  private var pendingReloadKey: String = ""
   private var handlingNativeDrag = false
 
   init {
@@ -82,14 +103,32 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
     return handled
   }
 
-  fun loadBundleUri(uri: String) {
-    if (uri.isEmpty() || uri == loadedUri) return
+  fun setBundleUri(uri: String) {
+    pendingUri = uri
+    reloadIfNeeded()
+  }
+
+  fun setReloadKey(key: String) {
+    pendingReloadKey = key
+    reloadIfNeeded()
+  }
+
+  fun setPixelUpscale(upscale: Int) {
+    voxletView?.setPixelUpscale(upscale)
+  }
+
+  private fun reloadIfNeeded() {
+    val uri = pendingUri
+    if (uri.isEmpty()) return
+    if (uri == loadedUri && pendingReloadKey == loadedReloadKey) return
     loadedUri = uri
+    loadedReloadKey = pendingReloadKey
+    val cleanUri = uri.substringBefore('?')
     try {
       val bytes = when {
-        uri.startsWith("file://") -> File(Uri.parse(uri).path ?: "").readBytes()
-        uri.startsWith("/") -> File(uri).readBytes()
-        else -> context.assets.open(if (uri.endsWith(".vxc")) uri else "$uri.vxc").use { it.readBytes() }
+        cleanUri.startsWith("file://") -> File(Uri.parse(cleanUri).path ?: "").readBytes()
+        cleanUri.startsWith("/") -> File(cleanUri).readBytes()
+        else -> context.assets.open(if (cleanUri.endsWith(".vxc")) cleanUri else "$cleanUri.vxc").use { it.readBytes() }
       }
       voxletView?.loadVxcBytes(bytes)
     } catch (e: Throwable) {

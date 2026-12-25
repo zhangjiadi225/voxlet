@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub mod compiler;
 mod media;
 mod particles;
 
@@ -64,6 +66,7 @@ pub struct VoxletEngineRuntime {
     particle_cache: HashMap<u32, Value>,
     last_bundle_bytes: usize,
     inspect_actor_id: Option<String>,
+    pending_packets: Vec<HostPacket>,
 }
 
 fn serialize_rig_clips(rig: &RigTemplate) -> Vec<Value> {
@@ -105,6 +108,7 @@ impl VoxletEngineRuntime {
             particle_cache: HashMap::new(),
             last_bundle_bytes: 0,
             inspect_actor_id: None,
+            pending_packets: Vec::new(),
         }
     }
 
@@ -252,6 +256,11 @@ impl VoxletEngineRuntime {
 
     pub fn load_vxc_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.replace_bundle(bytes, Self::upload_bundle)?;
+        if let Some(sim) = &mut self.sim {
+            for packet in self.pending_packets.drain(..) {
+                sim.apply_packet(packet);
+            }
+        }
         Ok(())
     }
 
@@ -578,7 +587,13 @@ impl VoxletEngineRuntime {
             }
         }
         let Some(sim) = &mut self.sim else {
-            return Err("no bundle loaded".into());
+            let packet =
+                serde_json::from_str::<HostPacket>(json_packet).map_err(|e| e.to_string())?;
+            if self.pending_packets.len() >= 64 {
+                self.pending_packets.remove(0);
+            }
+            self.pending_packets.push(packet);
+            return Ok(());
         };
         sim.receive_packet_json(json_packet)
     }

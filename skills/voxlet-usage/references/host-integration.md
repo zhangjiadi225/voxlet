@@ -115,25 +115,46 @@ export type VoxletEngineEvent =
 
 ## 3. React Native / Expo (`@voxlet/react-native`)
 
-Uses native `CAMetalLayer` (`CADisplayLink` on iOS) and `TextureView` + Vulkan/GLES (`Choreographer` on Android) with `onEvents` event delivery, `packets[]` batching, and `transparent` overlay support on both platforms:
+Uses native `CAMetalLayer` (`CADisplayLink` on iOS) and `TextureView` + Vulkan/GLES (`Choreographer` on Android) with pre-bundle packet queuing, `onEvents` event delivery, `packets[]` batching, `reloadKey` in-place hot reload, `pixelUpscale`, `transparent` overlay, and safe 32-bit Android ABI fallback (`isVoxletNativeAvailable()`).
 
 ```tsx
-import { VoxletView } from '@voxlet/react-native';
+import { VoxletView, craftPixelToVxc, convertImageToVxc, isVoxletNativeAvailable } from '@voxlet/react-native';
 
-export function DeepSeekWidget({ state }: { state: 'idle' | 'coding' | 'eat_rice' | 'pout' }) {
+// 1) Pure-Rust on-device generation (zero Python/ffmpeg/server/GPU): outputs `.vxc` + transparent `poster.png`
+if (isVoxletNativeAvailable()) {
+  await craftPixelToVxc(recipe, `${cacheDir}/avatar.vxc`, {
+    posterPngPath: `${cacheDir}/avatar_poster.png`,
+    posterSize: 160,
+  });
+}
+
+// 2) Live single-instance GPU view (list screens can render static `avatar_poster.png` with zero VRAM)
+export function AvatarWidget({ uri, posterUri, rev, state }: { uri: string; posterUri: string; rev: number; state: string }) {
   return (
     <VoxletView
       style={{ width: 160, height: 160 }}
-      bundleUri="file:///.../deepseek-whale-stage.vxc"
+      bundleUri={uri}
+      reloadKey={rev}
+      pixelUpscale={2}
       packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: state }}
-      interactive={true}
+      transparent
+      interactive={false}
       paused={false}
+      fallback={<Image source={{ uri: posterUri }} style={{ width: 160, height: 160 }} />}
       onEvents={(evs) => console.log(evs)}
       onFailure={(msg) => console.warn(msg)}
     />
   );
 }
 ```
+
+Available on-device compiler functions (`@voxlet/react-native`):
+- `isVoxletNativeAvailable()` — true only when the Expo module AND Rust native library are loaded (false in Expo Go or unsupported 32-bit Android ABIs)
+- `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` v5 + optional CPU transparent `poster.png`
+- `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` v5 + optional `poster.png`
+- `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc` v5
+- `inspectVxcBundle(vxcPath)` & `validateVxcBundle(vxcPath, strictSpatial?)` — offline metadata & structural/spatial validation
+- `VOXLET_AGENT_TOOLS`, `VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT` (from `@voxlet/protocol`) & `createVoxletNativeToolExecutor({ outputDir, onPacket })` (from `@voxlet/react-native`) — plug-and-play LLM Function Calling tool schemas + sandboxed executor for mobile/embedded agents with no shell or stdio MCP subprocess
 
 ## 4. Web (`@voxlet/web` — Zero-Config Bundled Slim WASM + WebGPU)
 
@@ -174,8 +195,8 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 ```bash
 cargo xtask package-web                 # -> slim render-only packages/web/wasm/* (~435 KiB gzip)
 cargo xtask package-web --with-compiler # -> Studio WASM with Pixel Lab compiler exports
-cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (+ RN .cache/ios)
-cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (+ voxlet.aar if Gradle present)
+cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler by default; pass --render-only for render-only)
+cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler by default; pass --render-only for render-only)
 cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
 cargo xtask sync-licenses               # -> copies LICENSE into all 10 publishable packages
 pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build

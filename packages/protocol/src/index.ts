@@ -384,6 +384,86 @@ export interface WasmVoxletModule {
   };
 }
 
+export interface VoxletPixelGridClip {
+  id: string;
+  start_frame: number;
+  end_frame_incl: number;
+  fps?: number;
+}
+
+/** Zero-image L0 pixel sprite recipe compiled in ~2ms offline on mobile/desktop/CLI. */
+export interface VoxletPixelGridRecipe {
+  id?: string;
+  world_height_voxels?: number;
+  fps?: number;
+  mirror_x?: boolean;
+  mirror_center_overlap?: boolean;
+  auto_outline?: string;
+  padding?: number;
+  indexed_delta?: boolean;
+  palette: Record<string, string>;
+  frames: string[][];
+  clips?: VoxletPixelGridClip[];
+}
+
+export interface VoxletBundleActorInfo {
+  id: string;
+  rig_id: string;
+  active_clip: string;
+  clips: string[];
+  sockets: Array<{
+    id: string;
+    label: string;
+    category: string;
+    default_part_id: string | null;
+    options: string[];
+  }>;
+}
+
+export interface VoxletBundleSummary {
+  bundle_id: string;
+  title: string;
+  file_bytes: number;
+  actors: VoxletBundleActorInfo[];
+  camera_presets: string[];
+  counts: {
+    actors: number;
+    bricks: number;
+    cards: number;
+    card_frames: number;
+    surfels: number;
+    surfel_points: number;
+  };
+}
+
+export interface VoxletCompileResult {
+  ok: true;
+  op: 'craft_pixel' | 'convert_image' | 'convert_mesh';
+  id: string;
+  out_vxc_path: string;
+  vxc_bytes: number;
+  frame_count?: number;
+  frame_size?: [number, number];
+  clip_ids?: string[];
+  dims?: [number, number, number];
+  active_voxels?: number;
+  /** Present when `posterPngPath` was requested (crisp transparent CPU-rendered thumbnail for list avatars). */
+  poster_png_path?: string | null;
+  poster_size?: [number, number] | null;
+  summary: VoxletBundleSummary;
+}
+
+export interface VoxletValidateResult {
+  ok: true;
+  op: 'validate_bundle';
+  vxc_path: string;
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export * from './tools';
+
 export function encodeVoxletPacket(packet: VoxletRuntimePacket): string {
   return JSON.stringify(packet);
 }

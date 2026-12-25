@@ -172,3 +172,31 @@ pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativePollEvent
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeSetPixelUpscale(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    pixel_upscale: jint,
+) {
+    if handle != 0 {
+        let rt = &mut *(handle as *mut VoxletEngineRuntime);
+        rt.set_pixel_upscale(pixel_upscale.max(1) as u32);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeCompileExec<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    let response = match env.get_string(&request_json) {
+        Ok(s) => crate::runtime::compiler::execute_compiler_json(&s.to_string_lossy()),
+        Err(e) => format!(r#"{{"ok":false,"error":"failed reading JNI request string: {e}"}}"#),
+    };
+    env.new_string(response)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}

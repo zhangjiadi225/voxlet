@@ -11,8 +11,11 @@ import android.view.TextureView
 import android.widget.FrameLayout
 
 object VoxletNativeBridge {
-  init {
+  val isAvailable: Boolean = try {
     System.loadLibrary("voxlet_ffi")
+    true
+  } catch (_: UnsatisfiedLinkError) {
+    false
   }
 
   external fun nativeCreate(maxMemoryMb: Int, pixelUpscale: Int): Long
@@ -23,6 +26,8 @@ object VoxletNativeBridge {
   external fun nativeSendPacket(handle: Long, packetJson: String): Int
   external fun nativeStepAndRender(handle: Long, dtMs: Float): Int
   external fun nativePollEvents(handle: Long): String?
+  external fun nativeSetPixelUpscale(handle: Long, pixelUpscale: Int)
+  external fun nativeCompileExec(requestJson: String): String
 }
 
 class VoxletView(
@@ -49,7 +54,11 @@ class VoxletView(
       syncFrameLoop()
     }
 
-  private var handle: Long = VoxletNativeBridge.nativeCreate(maxMemoryMb, pixelUpscale)
+  private var handle: Long = if (VoxletNativeBridge.isAvailable) {
+    VoxletNativeBridge.nativeCreate(maxMemoryMb, pixelUpscale)
+  } else {
+    0L
+  }
   private val textureView = TextureView(context)
   private var activeSurface: Surface? = null
   private var surfaceReady = false
@@ -95,8 +104,17 @@ class VoxletView(
     addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
+  fun setPixelUpscale(upscale: Int) {
+    if (handle != 0L) {
+      VoxletNativeBridge.nativeSetPixelUpscale(handle, upscale.coerceIn(1, 8))
+    }
+  }
+
   fun loadVxcBytes(bytes: ByteArray): Boolean {
-    if (handle == 0L) return false
+    if (!VoxletNativeBridge.isAvailable || handle == 0L) {
+      onError?.invoke("Voxlet native library unavailable on this Android ABI")
+      return false
+    }
     val rc = VoxletNativeBridge.nativeLoadVxc(handle, bytes)
     if (rc != 0) {
       onError?.invoke("Failed to decode .vxc bundle (code $rc)")

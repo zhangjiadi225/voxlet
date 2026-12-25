@@ -814,3 +814,30 @@ fn surfel_bundle_inspection_particles_and_style_packet_work() {
     assert!((morphed_sim.secondary_motion.breathing_amp - 0.42).abs() < 1e-4);
     assert!((morphed_sim.secondary_motion.sway_amp_rad - 0.05).abs() < 1e-4);
 }
+
+#[test]
+fn pre_bundle_valid_packets_queue_and_flush_on_load_while_invalid_packets_reject() {
+    let bytes = build_two_actor_bundle()
+        .encode_vxc()
+        .expect("encode synthetic bundle");
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+
+    // Invalid packet still fails immediately before a bundle is loaded.
+    assert!(rt.receive_packet(r#"{"cmd":"nonExistentCommand"}"#).is_err());
+
+    // Valid HostPackets received before load_vxc_bytes (common in RN prop initialization) queue cleanly.
+    rt.receive_packet(r#"{"cmd":"setNightBlend","value":0.75}"#)
+        .expect("queue night blend before load");
+    rt.receive_packet(
+        r#"{"cmd":"setRenderStyle","transparent_bg":true,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}"#,
+    )
+    .expect("queue transparent bg before load");
+    rt.receive_packet(r#"{"cmd":"playActorClip","actor_id":"actor_b","clip_id":"wave_b"}"#)
+        .expect("queue actor clip before load");
+
+    rt.load_vxc_bytes(&bytes).expect("load bundle");
+    let sim = rt.sim.as_ref().unwrap();
+    assert!((sim.night_blend - 0.75).abs() < 1e-4);
+    assert!(sim.transparent_bg);
+    assert_eq!(sim.actor_playback("actor_b").unwrap().clip_id, "wave_b");
+}
