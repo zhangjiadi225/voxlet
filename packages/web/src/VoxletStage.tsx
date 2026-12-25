@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   decodeVoxletEvents,
   encodeVoxletPacket,
+  type VoxletAuthorRequest,
   type VoxletEngineEvent,
   type VoxletFrameParticles,
   type VoxletHostPacket,
@@ -11,9 +12,11 @@ import {
   type WasmVoxletEngineInstance,
   type WasmVoxletModule,
 } from '@voxlet/protocol';
+import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 
 export interface VoxletStageHandle {
+  authorEntity: (request: VoxletAuthorRequest) => VoxletWebAuthoringOutput | null;
   sendPacket: (packet: VoxletHostPacket) => void;
   sendPackets: (packets: VoxletHostPacket[]) => void;
   loadVxcBytes: (bytes: Uint8Array) => void;
@@ -215,6 +218,15 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           sendPacket({ cmd: 'setPixelUpscale', upscale });
         } catch (err) {
           onError?.((err as Error).message);
+        }
+      },
+      authorEntity: (request: VoxletAuthorRequest) => {
+        if (!moduleRef.current?.authorEntity) return null;
+        try {
+          return authorEntity(moduleRef.current, request);
+        } catch (err) {
+          onError?.(err instanceof Error ? err.message : String(err));
+          return null;
         }
       },
       convertImageToVxc: (imageBytes: Uint8Array, configJson: string) => {

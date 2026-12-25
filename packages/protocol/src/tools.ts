@@ -22,6 +22,7 @@ export interface VoxletJsonSchema {
 
 export interface VoxletAgentToolDefinition {
   name:
+    | 'voxlet_author_entity'
     | 'voxlet_craft_pixel'
     | 'voxlet_convert_image'
     | 'voxlet_convert_mesh'
@@ -267,6 +268,55 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
     },
   },
   {
+    name: 'voxlet_author_entity',
+    description:
+      'Build a v2 editable pixel or particle asset, measure a decoded pose, try changes, repair under fixed rules, or stage a reusable cast. Trials return a separate candidate. Check trial.eligible and review required images before publishing.',
+    parameters: {
+      type: 'object',
+      required: ['request'],
+      additionalProperties: false,
+      properties: {
+        output_id: {
+          type: 'string',
+          description: 'Required for build and scene. Use a fresh 1–64 character name with letters, digits, dashes and internal underscores.',
+        },
+        request: {
+          type: 'object',
+          required: ['op'],
+          properties: {
+            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene'] },
+            source: {
+              type: 'object',
+              required: ['schema_version', 'entity_id', 'parts', 'representations'],
+              properties: {
+                schema_version: { type: 'integer', enum: [2] },
+                entity_id: { type: 'string' },
+                parts: { type: 'object', description: 'Map part keys to role, parent, side, limits_deg and locked fields.' },
+                actions: { type: 'object', description: 'Map action IDs to beats_ms and per-part angles_deg.' },
+                representations: {
+                  type: 'object',
+                  description: 'Map keys to pixels (canvas, palette, layers with part, offset and frames) or surface (spacing, nodes with patches, shape and material).',
+                },
+              },
+            },
+            rep: { type: 'string', description: 'Build just this representation.' },
+            request: {
+              type: 'object',
+              description: 'For query, supply an op and its arguments. Use describe, checks, pixel, pick, section, coverage, fit, motion or trace.',
+            },
+            policy: { type: 'object', description: 'Fixed rules and visual_review for checks, trial and repair.' },
+            changes: { type: 'array', items: { type: 'object' }, description: 'Trial batches with rep and ops targeting named parts.' },
+            budget: { type: 'integer', minimum: 0, maximum: 65535 },
+            sources: { type: 'object', description: 'For scene, map cast directory keys to v2 documents.' },
+            cast: { type: 'object', description: 'Scene id, assets, actors and camera presets.' },
+            perform: { type: 'object', description: 'Apply an action once to a selection by id or leftmost.' },
+            inspection: { type: 'object', description: 'Scene views, times_ms, markers and named probes.' },
+          },
+        },
+      },
+    },
+  },
+  {
     name: 'voxlet_send_packet',
     description:
       'Send a live HostPacket command to the currently mounted Voxlet renderer (e.g. play clip, change emotion/agent state, toggle night lighting, spawn particles).',
@@ -288,6 +338,7 @@ export const VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT = [
   'You can author and control live animated Voxlet avatars completely offline on device:',
   '1. For crisp pixel avatars/mascots (zero external image gen), call `voxlet_craft_pixel` with a 12x12 to 24x24 grid (use `mirror_x: true` for symmetric faces to halve tokens, set `auto_outline: "#161b2e"`, `padding: 1`, and define clips such as `idle`, `thinking`, `speaking`, `celebrate`).',
   '2. For user photos or generated artwork/spritesheets, call `voxlet_convert_image` (pass `grid` + `clips` for animated sheets).',
-  '3. Every compiled avatar outputs both a live `.vxc` bundle and a transparent `poster.png` thumbnail (use `poster.png` for list cells and Reduce Motion fallback; mount `<VoxletView>` only for active detail/mirror views).',
+  '3. The pixel and image tools can output both a live `.vxc` bundle and a transparent `poster.png` thumbnail (use `poster.png` for list cells and Reduce Motion fallback; mount `<VoxletView>` only for active detail/mirror views).',
   '4. Always read `summary.actors[0].id` and `summary.actors[0].clips` from the tool response (or call `voxlet_inspect_bundle`) before calling `voxlet_send_packet` — never guess `actor_id` or `clip_id`.',
+  '5. For a reusable entity, call voxlet_author_entity with a schema_version 2 source and query its real parts and actions. Build exports contain scenes, packs and editable maps. A trial leaves the original intact.',
 ].join('\n');
