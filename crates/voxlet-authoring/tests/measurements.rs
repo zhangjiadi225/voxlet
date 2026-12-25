@@ -49,7 +49,7 @@ fn gate(offset: f32) -> Scene {
         "representations":{"s":{"kind":"surface","spacing":0.16,"nodes":{
             "frame":{"patches":{
                 "first":patch([2.,8.,10.],[-10.,0.,5.]),"second":patch([2.,8.,10.],[10.,0.,5.]),
-                "base":patch([26.,10.,1.],[0.,0.,-0.5])
+                "base":patch([26.,10.,1.],[0.,0.,-0.5]),"crossbar":patch([26.,10.,2.],[0.,0.,10.])
             }},
             "arm":{"axis":[0,0,1],"offset":[offset,0,2],"anchors":{"foot":[0,0,-2],"beyond":[0,6,-2]},
                 "patches":{"bar":patch([16.,8.,4.],[0.;3])}}
@@ -61,6 +61,8 @@ fn gate(offset: f32) -> Scene {
 fn evaluate(scene: &Scene) -> Value {
     let platform = json!({"actor":"meter","part":"frame","patch":"base"});
     scene.inspect(&serde_json::from_value(json!({"times_ms":[0,150,500,1000],"probes":{
+        "distance":{"kind":"separation","first":{"actor":"meter","part":"arm"},"second":{"actor":"meter","part":"frame","patch":"crossbar"},"margin":0.5},
+        "unclear":{"kind":"separation","first":{"actor":"meter","part":"arm"},"second":{"actor":"meter","part":"frame"},"margin":0.5},
         "passage":{"kind":"passage","axis":[1,0,0],"margin":0.6,"body":{"actor":"meter","part":"arm"},
             "first":{"actor":"meter","part":"frame","patch":"first"},"second":{"actor":"meter","part":"frame","patch":"second"}},
         "support":{"kind":"support","actor":"meter","feet":[{"part":"arm","anchor":"foot"}],"platform":platform,"tolerance":0.02},
@@ -79,6 +81,9 @@ fn intermediate_swing_blocks_the_opening_and_an_off_center_fit_can_be_repaired()
     assert_eq!(at(1)["passage"]["feasible"], false);
     assert!(at(1)["passage"]["shortfall"].as_f64().unwrap() > 0.8);
     assert!(at(1)["passage"]["suggested_shift"].is_null());
+    assert_eq!(at(0)["distance"]["status"], "pass");
+    assert!(at(0)["distance"]["axis_gaps"][2].as_f64().unwrap() > 4.5);
+    assert_eq!(at(0)["unclear"]["status"], "unknown");
     assert_eq!(at(0)["support"]["supported"], true);
     assert_eq!(at(0)["edge"]["supported"], false);
     assert_eq!(at(0)["pick"]["hit"]["patch"], "bar");

@@ -143,7 +143,9 @@ impl Index {
                     candidate: reference,
                     candidate_revision: revision.clone(),
                     state: State::Restored,
-                    eligible: true,
+                    // Creation can persist an incomplete source for later repair.
+                    // Restoring it changes the pointer, not its check results.
+                    eligible: snapshot.report.passed(),
                     trial: None,
                 }
             }
