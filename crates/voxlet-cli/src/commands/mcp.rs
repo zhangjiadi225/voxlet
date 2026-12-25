@@ -14,7 +14,7 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use serde_json::{json, Value};
 use voxlet_compiler::{
-    bake_mesh_file_with_anim_options, convert_glb_bytes_to_vxc_with_representation,
+    bake_mesh_assets, convert_glb_bytes_to_vxc_with_representation,
     convert_image_bytes_to_vxc, craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack,
     estimate_actor_aabb, inspect_world_bundle, parse_clip_specs, resolve_recipe_spatial_rules,
     validate_world_bundle, validate_world_spatial, ActorPlacementSpec, BakeAnimOptions,
@@ -1429,14 +1429,6 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
 
         let (vxc_bytes, dims, active_voxels, occupancy_pct) =
             if ext == "obj" || attach_modular_sockets {
-                let tmp_dir = std::env::temp_dir().join(format!(
-                    "voxlet_mcp_mesh_{}_{}",
-                    std::process::id(),
-                    id
-                ));
-                let _ = fs::create_dir_all(&tmp_dir);
-                let pack_path = tmp_dir.join(format!("{id}.vxpack"));
-                let scene_path = tmp_dir.join("scene.json");
                 let anim_opts = BakeAnimOptions {
                     representation: rep,
                     surfel_outline,
@@ -1444,28 +1436,14 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
                     attach_modular_sockets,
                     ..BakeAnimOptions::default()
                 };
-                let report = match bake_mesh_file_with_anim_options(
-                    input_path,
-                    &pack_path,
-                    Some(&scene_path),
-                    &id,
-                    resolution,
-                    &anim_opts,
-                ) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        let _ = fs::remove_dir_all(&tmp_dir);
-                        return tool_error(format!("3D mesh bake failed: {e}"));
-                    }
-                };
-                let compiled = match load_or_compile_world(&scene_path.display().to_string()) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        let _ = fs::remove_dir_all(&tmp_dir);
-                        return tool_error(format!("failed compiling baked scene: {e}"));
-                    }
-                };
-                let _ = fs::remove_dir_all(&tmp_dir);
+                let (_, compiled, report) =
+                    match bake_mesh_assets(input_path, &id, resolution, &anim_opts) {
+                        Ok(result) => result,
+                        Err(e) => return tool_error(format!("3D mesh bake failed: {e}")),
+                    };
+                if let Err(e) = compiled.validate_limits(&VoxletLimits::default()) {
+                    return tool_error(format!("invalid baked scene: {e}"));
+                }
                 let encoded = match compiled.encode_vxc() {
                     Ok(b) => b,
                     Err(e) => return tool_error(format!("failed encoding .vxc: {e}")),

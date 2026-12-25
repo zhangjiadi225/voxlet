@@ -15,7 +15,7 @@ mod impl_enabled {
     use serde::Deserialize;
     use serde_json::{json, Value};
     use voxlet_compiler::{
-        bake_mesh_file_with_anim_options, compile_scene_file,
+        bake_mesh_assets, compile_scene_file,
         convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
         craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack, parse_clip_specs,
         validate_world_bundle, validate_world_spatial, BakeAnimOptions, DissectSpriteOptions,
@@ -519,9 +519,6 @@ mod impl_enabled {
                     .unwrap_or_default();
 
                 let (vxc_bytes, dims, active_voxels) = if ext == "obj" || sockets {
-                    let stage = ScopedTempDir::create_next_to(out_path, "mesh")?;
-                    let pack_path = stage.path().join(format!("{resolved_id}.vxpack"));
-                    let scene_path = stage.path().join("scene.json");
                     let anim_opts = BakeAnimOptions {
                         representation: rep,
                         surfel_outline: outline,
@@ -529,17 +526,9 @@ mod impl_enabled {
                         attach_modular_sockets: sockets,
                         ..BakeAnimOptions::default()
                     };
-                    let report = bake_mesh_file_with_anim_options(
-                        in_path,
-                        &pack_path,
-                        Some(&scene_path),
-                        &resolved_id,
-                        res,
-                        &anim_opts,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    let compiled =
-                        compile_scene_file(&scene_path, &limits).map_err(|e| e.to_string())?;
+                    let (_, compiled, report) = bake_mesh_assets(in_path, &resolved_id, res, &anim_opts)
+                        .map_err(|e| e.to_string())?;
+                    compiled.validate_limits(&limits).map_err(|e| e.to_string())?;
                     let bytes = compiled.encode_vxc().map_err(|e| e.to_string())?;
                     (bytes, report.brick_dims, report.active_voxels)
                 } else {
@@ -553,13 +542,12 @@ mod impl_enabled {
                     (bytes, report.dims, report.active_voxels)
                 };
 
+                let bundle = VoxletWorldBundle::decode_vxc(&vxc_bytes, &limits)
+                    .map_err(|e| format!("failed decoding generated .vxc: {e}"))?;
                 ensure_parent_dir(out_path)?;
                 fs::write(out_path, &vxc_bytes).map_err(|e| {
                     format!("failed writing '{}': {e}", out_path.display())
                 })?;
-
-                let bundle = VoxletWorldBundle::decode_vxc(&vxc_bytes, &limits)
-                    .map_err(|e| format!("failed decoding generated .vxc: {e}"))?;
 
                 Ok(json!({
                     "ok": true,
@@ -737,6 +725,26 @@ mod tests {
         assert!(img_poster.exists());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn obj_compilation_returns_decodable_scene_and_actual_clips() {
+        let tmp = std::env::temp_dir().join(format!("voxlet-obj-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let input = tmp.join("sheet.obj");
+        let output = tmp.join("sheet.vxc");
+        std::fs::write(&input, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        for representation in ["surfel", "sparse_voxel"] {
+            let req = json!({
+                "op": "convert_mesh", "input_path": input, "out_vxc_path": output,
+                "resolution": 24, "representation": representation,
+            });
+            let res: Value = serde_json::from_str(&execute_compiler_json(&req.to_string())).unwrap();
+            assert_eq!(res["ok"], true, "{res}");
+            assert_eq!(res["summary"]["actors"][0]["clips"], json!(["turntable", "stand"]));
+            assert!(std::fs::read(&output).unwrap().starts_with(b"VXC1"));
+        }
+        std::fs::remove_dir_all(tmp).unwrap();
     }
 
     #[test]
