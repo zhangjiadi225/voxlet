@@ -1,8 +1,99 @@
 use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use image::{imageops::FilterType, Rgba, RgbaImage};
 
+use super::pack_writer::load_rgba_file;
 use super::types::SpriteAlignMode;
+use crate::pack::CompileError;
+use crate::pipelines::pixelize::{pixelize_rgba_image, PixelDownscaleMode, PixelizeConfig};
+
+static SIDECAR_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct TempFileGuard(PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Runs an external CLI image sidecar of the form
+/// `<program> <extra_args...> <input_path> <temp_out.png>`, verifies exit status 0
+/// and output file existence, loads the resulting RGBA8 image, and cleans up the temp file.
+pub(crate) fn run_image_sidecar(
+    kind: &str,
+    cmd_str: &str,
+    input_path: &Path,
+) -> Result<RgbaImage, CompileError> {
+    let mut parts = cmd_str.split_whitespace();
+    let Some(program) = parts.next() else {
+        return Err(CompileError::Io {
+            path: input_path.display().to_string(),
+            message: format!("{kind} sidecar command is empty"),
+        });
+    };
+    let extra_args: Vec<&str> = parts.collect();
+
+    let seq = SIDECAR_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_out = std::env::temp_dir().join(format!(
+        "voxlet-{kind}-sidecar-{}-{seq}.png",
+        std::process::id()
+    ));
+    let _guard = TempFileGuard(temp_out.clone());
+
+    let output = Command::new(program)
+        .args(&extra_args)
+        .arg(input_path)
+        .arg(&temp_out)
+        .output()
+        .map_err(|e| CompileError::Io {
+            path: input_path.display().to_string(),
+            message: format!("failed to spawn {kind} sidecar '{program}': {e}"),
+        })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = if stderr.trim().is_empty() {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        } else {
+            stderr.trim().to_string()
+        };
+        return Err(CompileError::Io {
+            path: input_path.display().to_string(),
+            message: if detail.is_empty() {
+                format!("{kind} sidecar '{program}' failed with {}", output.status)
+            } else {
+                format!(
+                    "{kind} sidecar '{program}' failed with {}: {detail}",
+                    output.status
+                )
+            },
+        });
+    }
+
+    if !temp_out.is_file() {
+        return Err(CompileError::Io {
+            path: input_path.display().to_string(),
+            message: format!(
+                "{kind} sidecar '{program}' exited 0 but did not produce output file '{}'",
+                temp_out.display()
+            ),
+        });
+    }
+
+    load_rgba_file(&temp_out)
+}
+
+/// Runs an external background-matting CLI sidecar (e.g. `rembg i`, `birefnet-cli`)
+/// as `<program> <extra_args...> <input_path> <temp_out_rgba.png>` and returns the
+/// loaded RGBA8 foreground cutout.
+pub fn run_matting_sidecar(cmd_str: &str, input_path: &Path) -> Result<RgbaImage, CompileError> {
+    run_image_sidecar("matting", cmd_str, input_path)
+}
 
 fn color_dist(a: [u8; 3], b: [u8; 3]) -> f32 {
     let dr = a[0] as f32 - b[0] as f32;
@@ -360,13 +451,69 @@ pub(crate) fn auto_slice_components(sheet: &RgbaImage) -> Vec<RgbaImage> {
         .collect()
 }
 
+fn resize_normalized_frame(
+    canvas: &RgbaImage,
+    out_w: u32,
+    out_h: u32,
+    pixelize: Option<&PixelizeConfig>,
+) -> RgbaImage {
+    let Some(cfg) = pixelize else {
+        return premultiplied_lanczos_resize(canvas, out_w, out_h);
+    };
+    let (cw, ch) = canvas.dimensions();
+    if out_h < ch {
+        let mut frame_cfg = cfg.clone();
+        frame_cfg.target_height = Some(out_h);
+        let mut out = pixelize_rgba_image(canvas, &frame_cfg);
+        if out.dimensions() != (out_w, out_h) {
+            out = match frame_cfg.mode {
+                PixelDownscaleMode::Nearest | PixelDownscaleMode::Center => {
+                    image::imageops::resize(&out, out_w, out_h, FilterType::Nearest)
+                }
+                PixelDownscaleMode::Contrast | PixelDownscaleMode::Lanczos => {
+                    premultiplied_lanczos_resize(&out, out_w, out_h)
+                }
+            };
+        }
+        out
+    } else {
+        let base = if (cw, ch) != (out_w, out_h) {
+            match cfg.mode {
+                PixelDownscaleMode::Nearest | PixelDownscaleMode::Center => {
+                    image::imageops::resize(canvas, out_w, out_h, FilterType::Nearest)
+                }
+                PixelDownscaleMode::Contrast | PixelDownscaleMode::Lanczos => {
+                    premultiplied_lanczos_resize(canvas, out_w, out_h)
+                }
+            }
+        } else {
+            canvas.clone()
+        };
+        let mut quant_cfg = cfg.clone();
+        quant_cfg.target_height = None;
+        pixelize_rgba_image(&base, &quant_cfg)
+    }
+}
+
 /// Normalizes frames onto a unified canvas using either `Union` bbox cropping
 /// (preserving vertical jumps/bounces) or `PerFrame` head-band COM + bottom baseline.
+#[cfg(test)]
 pub(crate) fn normalize_frames_with_mode(
     raw_frames: &[RgbaImage],
     target_height: u32,
     align: SpriteAlignMode,
     used_manifest: bool,
+) -> (Vec<RgbaImage>, [u32; 2]) {
+    normalize_frames_with_pixelize(raw_frames, target_height, align, used_manifest, None)
+}
+
+/// Normalizes frames onto a unified canvas with optional contrast-aware pixelization and Oklab quantization.
+pub(crate) fn normalize_frames_with_pixelize(
+    raw_frames: &[RgbaImage],
+    target_height: u32,
+    align: SpriteAlignMode,
+    used_manifest: bool,
+    pixelize: Option<&PixelizeConfig>,
 ) -> (Vec<RgbaImage>, [u32; 2]) {
     if raw_frames.is_empty() {
         let sz = target_height.max(16);
@@ -421,7 +568,7 @@ pub(crate) fn normalize_frames_with_mode(
             let mut canvas = RgbaImage::new(canvas_w, canvas_h);
             let sub = image::imageops::crop_imm(fr, ux0, uy0, crop_w, crop_h).to_image();
             image::imageops::overlay(&mut canvas, &sub, pad as i64, pad as i64);
-            out_frames.push(premultiplied_lanczos_resize(&canvas, out_w, out_h));
+            out_frames.push(resize_normalized_frame(&canvas, out_w, out_h, pixelize));
         }
         return (out_frames, [out_w, out_h]);
     }
@@ -486,7 +633,7 @@ pub(crate) fn normalize_frames_with_mode(
         let dst_y = canvas_h - pad - ch; // Shared ground baseline!
 
         image::imageops::overlay(&mut aligned, &crop, dst_x as i64, dst_y as i64);
-        out_frames.push(premultiplied_lanczos_resize(&aligned, out_w, out_h));
+        out_frames.push(resize_normalized_frame(&aligned, out_w, out_h, pixelize));
     }
 
     (out_frames, [out_w, out_h])

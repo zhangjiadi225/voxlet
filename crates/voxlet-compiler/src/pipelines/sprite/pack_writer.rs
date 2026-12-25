@@ -363,6 +363,8 @@ pub(crate) fn write_dissected_pack_and_scene(
                     easing: EasingKind::EaseInOutSine,
                 },
             ],
+            spatial_placements: Vec::new(),
+            auto_frame_cameras: Vec::new(),
         };
 
         let scene_path = scene_dir.join("scene.json");

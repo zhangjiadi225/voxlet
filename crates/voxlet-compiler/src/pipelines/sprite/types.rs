@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::pipelines::pixelize::PixelizeConfig;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SpriteAlignMode {
     /// Picks `Union` when frames came from a manifest and share identical dimensions, else `PerFrame`.
@@ -32,6 +34,9 @@ pub struct DissectSpriteOptions {
     pub stride: usize,
     pub align: SpriteAlignMode,
     pub manifest_path: Option<PathBuf>,
+    pub pixelize: Option<PixelizeConfig>,
+    pub matting_cmd: Option<String>,
+    pub export_normal_map: bool,
 }
 
 impl Default for DissectSpriteOptions {
@@ -49,6 +54,9 @@ impl Default for DissectSpriteOptions {
             stride: 1,
             align: SpriteAlignMode::Auto,
             manifest_path: None,
+            pixelize: None,
+            matting_cmd: None,
+            export_normal_map: false,
         }
     }
 }
@@ -76,6 +84,27 @@ pub struct DissectActionsOptions {
     pub stride: usize,
     pub bg_tolerance: f32,
     pub align: SpriteAlignMode,
+    pub pixelize: Option<PixelizeConfig>,
+    pub matting_cmd: Option<String>,
+}
+
+impl Default for DissectActionsOptions {
+    fn default() -> Self {
+        Self {
+            id: "sprite".into(),
+            actions: Vec::new(),
+            target_height: 128,
+            world_height_voxels: 24.0,
+            default_fps: 6.0,
+            output_fps: None,
+            max_frames_per_action: None,
+            stride: 1,
+            bg_tolerance: 38.0,
+            align: SpriteAlignMode::Auto,
+            pixelize: None,
+            matting_cmd: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

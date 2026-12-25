@@ -1,4 +1,6 @@
-use glam::{Vec2, Vec3};
+use std::path::PathBuf;
+
+use glam::{Mat4, Vec2, Vec3};
 use image::RgbaImage;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +9,93 @@ pub enum AlphaMode {
     Opaque,
     Mask,
     Blend,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlbAnimInterpolation {
+    Linear,
+    Step,
+    CubicSpline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlbAnimProperty {
+    Translation,
+    Rotation,
+    Scale,
+}
+
+#[derive(Debug, Clone)]
+pub struct GlbAnimChannel {
+    pub joint_node_idx: usize,
+    pub property: GlbAnimProperty,
+    pub interpolation: GlbAnimInterpolation,
+    pub times: Vec<f32>,
+    /// Translation/scale use `[x, y, z, 0.0]`; rotation uses `[x, y, z, w]`.
+    pub values: Vec<[f32; 4]>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GlbAnimationClip {
+    pub name: String,
+    pub duration_sec: f32,
+    pub channels: Vec<GlbAnimChannel>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GlbJointSpec {
+    pub node_idx: usize,
+    pub name: String,
+    pub parent_joint_idx: Option<usize>,
+    pub rest_translation: [f32; 3],
+    pub rest_rotation: [f32; 4],
+    pub rest_scale: [f32; 3],
+    pub inverse_bind_matrix: Mat4,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkinnedBakedTriangle {
+    pub tri: BakedTriangle,
+    pub joints: [[u16; 4]; 3],
+    pub weights: [[f32; 4]; 3],
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadedAnimatedGlb {
+    pub base_mesh: LoadedMesh,
+    /// Bind-pose triangles in Voxlet Z-up space with remapped topologically sorted joint indices.
+    pub skinned_tris: Vec<SkinnedBakedTriangle>,
+    /// Strictly topologically sorted joint hierarchy (`parent_joint_idx < joint_idx`) in Voxlet Z-up space.
+    pub joints: Vec<GlbJointSpec>,
+    pub animations: Vec<GlbAnimationClip>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum BakeAnimMode {
+    #[default]
+    Auto,
+    Static,
+    Parts,
+    Frames,
+}
+
+#[derive(Debug, Clone)]
+pub struct BakeAnimOptions {
+    pub mode: BakeAnimMode,
+    pub bake_fps: f32,
+    pub retarget_presets: bool,
+    pub retarget_clip_paths: Vec<PathBuf>,
+}
+
+impl Default for BakeAnimOptions {
+    fn default() -> Self {
+        Self {
+            mode: BakeAnimMode::Auto,
+            bake_fps: 12.0,
+            retarget_presets: false,
+            retarget_clip_paths: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

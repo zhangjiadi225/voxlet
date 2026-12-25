@@ -5,15 +5,64 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 
 use super::chroma::{
-    auto_slice_components, normalize_frames_with_mode, remove_background_floodfill,
+    auto_slice_components, normalize_frames_with_pixelize, remove_background_floodfill,
+    run_matting_sidecar,
 };
 use super::manifest::{slice_manifest_frames, subsample_frames, try_load_manifest_for_source};
+use super::normal_map::generate_sprite_normal_map;
 use super::pack_writer::{load_rgba_file, write_dissected_pack_and_scene, PackWriteParams};
 use super::types::{
     ActionClipRange, DissectActionsOptions, DissectSpriteOptions, DissectSpriteReport,
 };
 use crate::importers::slice_rgba_spritesheet;
 use crate::pack::CompileError;
+
+fn load_and_key_image(
+    path: &Path,
+    matting_cmd: Option<&str>,
+    bg_tolerance: f32,
+) -> Result<(RgbaImage, Option<[u8; 3]>), CompileError> {
+    if let Some(cmd) = matting_cmd {
+        let mut img = run_matting_sidecar(cmd, path)?;
+        // Preserve existing alpha produced by an external matting model without risking
+        // border flood-fill eroding dark outlines.
+        if img.pixels().any(|p| p[3] < 250) {
+            return Ok((img, None));
+        }
+        let bg = if bg_tolerance > 0.0 {
+            remove_background_floodfill(&mut img, bg_tolerance)
+        } else {
+            None
+        };
+        return Ok((img, bg));
+    }
+    let mut img = load_rgba_file(path)?;
+    let bg = remove_background_floodfill(&mut img, bg_tolerance);
+    Ok((img, bg))
+}
+
+fn write_sprite_normal_maps(
+    id: &str,
+    norm_frames: &[RgbaImage],
+    out_pack_dir: &Path,
+) -> Result<(), CompileError> {
+    let cards_dir = out_pack_dir.join("cards");
+    let use_3_digits = norm_frames.len() >= 100;
+    for (i, frame) in norm_frames.iter().enumerate() {
+        let stem = if use_3_digits {
+            format!("{id}_f{i:03}")
+        } else {
+            format!("{id}_f{i:02}")
+        };
+        let normal_img = generate_sprite_normal_map(frame, 2.0);
+        let out_path = cards_dir.join(format!("{stem}_normal.png"));
+        normal_img.save(&out_path).map_err(|e| CompileError::Io {
+            path: out_path.display().to_string(),
+            message: e.to_string(),
+        })?;
+    }
+    Ok(())
+}
 
 /// Dissects a single spritesheet (optionally paired with a sibling/explicit JSON manifest,
 /// `--grid`, or `--auto-slice`) into a lossless true-color RGBA8 Asset Pack + optional showcase scene.
@@ -23,8 +72,11 @@ pub fn dissect_spritesheet_to_pack(
     out_scene_dir: Option<&Path>,
     opts: &DissectSpriteOptions,
 ) -> Result<DissectSpriteReport, CompileError> {
-    let mut sheet = load_rgba_file(image_path)?;
-    let detected_bg = remove_background_floodfill(&mut sheet, opts.bg_tolerance);
+    let (sheet, detected_bg) = load_and_key_image(
+        image_path,
+        opts.matting_cmd.as_deref(),
+        opts.bg_tolerance,
+    )?;
 
     let preferred_state = opts.clips.first().map(|c| c.id.as_str());
     let manifest = if opts.auto_slice || opts.grid.is_some() {
@@ -51,8 +103,13 @@ pub fn dissect_spritesheet_to_pack(
         (raw_frames, base_fps)
     };
 
-    let (norm_frames, frame_size) =
-        normalize_frames_with_mode(&subsampled, opts.target_height, opts.align, used_manifest);
+    let (norm_frames, frame_size) = normalize_frames_with_pixelize(
+        &subsampled,
+        opts.target_height,
+        opts.align,
+        used_manifest,
+        opts.pixelize.as_ref(),
+    );
 
     let clip_ranges: Vec<ActionClipRange> = if opts.clips.is_empty() {
         vec![ActionClipRange {
@@ -73,7 +130,7 @@ pub fn dissect_spritesheet_to_pack(
             .collect()
     };
 
-    write_dissected_pack_and_scene(
+    let rep = write_dissected_pack_and_scene(
         &PackWriteParams {
             id: &opts.id,
             norm_frames: &norm_frames,
@@ -84,7 +141,11 @@ pub fn dissect_spritesheet_to_pack(
         },
         out_pack_dir,
         out_scene_dir,
-    )
+    )?;
+    if opts.export_normal_map {
+        write_sprite_normal_maps(&opts.id, &norm_frames, out_pack_dir)?;
+    }
+    Ok(rep)
 }
 
 /// Dissects multiple named actions (each a spritesheet + optional manifest OR a list of frame images)
@@ -116,8 +177,8 @@ pub fn dissect_actions_to_pack(
 
         let (raw_frames, base_fps, used_manifest) = if action.sources.len() == 1 {
             let src = &action.sources[0];
-            let mut sheet = load_rgba_file(src)?;
-            let bg = remove_background_floodfill(&mut sheet, opts.bg_tolerance);
+            let (sheet, bg) =
+                load_and_key_image(src, opts.matting_cmd.as_deref(), opts.bg_tolerance)?;
             if detected_bg.is_none() {
                 detected_bg = bg;
             }
@@ -139,8 +200,8 @@ pub fn dissect_actions_to_pack(
         } else {
             let mut frs = Vec::with_capacity(action.sources.len());
             for src in &action.sources {
-                let mut im = load_rgba_file(src)?;
-                let bg = remove_background_floodfill(&mut im, opts.bg_tolerance);
+                let (im, bg) =
+                    load_and_key_image(src, opts.matting_cmd.as_deref(), opts.bg_tolerance)?;
                 if detected_bg.is_none() {
                     detected_bg = bg;
                 }
@@ -167,11 +228,12 @@ pub fn dissect_actions_to_pack(
         });
     }
 
-    let (norm_frames, frame_size) = normalize_frames_with_mode(
+    let (norm_frames, frame_size) = normalize_frames_with_pixelize(
         &all_raw_frames,
         opts.target_height,
         opts.align,
         all_used_manifest,
+        opts.pixelize.as_ref(),
     );
 
     write_dissected_pack_and_scene(
@@ -250,8 +312,8 @@ pub fn dissect_dir_to_pack(
     let mut detected_bg: Option<[u8; 3]> = None;
 
     for (idx, (stem, path)) in selected.into_iter().enumerate() {
-        let mut im = load_rgba_file(&path)?;
-        let bg = remove_background_floodfill(&mut im, opts.bg_tolerance);
+        let (im, bg) =
+            load_and_key_image(&path, opts.matting_cmd.as_deref(), opts.bg_tolerance)?;
         if detected_bg.is_none() {
             detected_bg = bg;
         }
@@ -273,10 +335,15 @@ pub fn dissect_dir_to_pack(
         });
     }
 
-    let (norm_frames, frame_size) =
-        normalize_frames_with_mode(&raw_frames, opts.target_height, opts.align, false);
+    let (norm_frames, frame_size) = normalize_frames_with_pixelize(
+        &raw_frames,
+        opts.target_height,
+        opts.align,
+        false,
+        opts.pixelize.as_ref(),
+    );
 
-    write_dissected_pack_and_scene(
+    let rep = write_dissected_pack_and_scene(
         &PackWriteParams {
             id: &opts.id,
             norm_frames: &norm_frames,
@@ -287,5 +354,9 @@ pub fn dissect_dir_to_pack(
         },
         out_pack_dir,
         out_scene_dir,
-    )
+    )?;
+    if opts.export_normal_map {
+        write_sprite_normal_maps(&opts.id, &norm_frames, out_pack_dir)?;
+    }
+    Ok(rep)
 }

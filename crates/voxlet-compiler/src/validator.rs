@@ -4,9 +4,11 @@ use std::collections::HashSet;
 
 use glam::Quat;
 use voxlet_format::{
-    BoneVisual, LoopMode, PixelCardAsset, RigTemplate, VoxelBrickAsset, VoxletAssetPack,
-    VoxletLimits, VoxletWorldBundle, SURFACE_BLOCK_WORDS, SURFACE_EMPTY_CELL,
+    BoneVisual, LoopMode, PixelCardAsset, RigTemplate, SpatialIssueSeverity, VoxelBrickAsset,
+    VoxletAssetPack, VoxletLimits, VoxletWorldBundle, SURFACE_BLOCK_WORDS, SURFACE_EMPTY_CELL,
 };
+
+use crate::spatial::inspect_world_bundle;
 
 #[derive(Debug, Default)]
 pub struct ValidationReport {
@@ -277,5 +279,27 @@ pub fn validate_world_bundle(
         }
     }
 
+    rep
+}
+
+/// Validates spatial placement integrity by delegating to `inspect_world_bundle`.
+/// Maps `Error` issues to `errors`; when `strict` is true, `Warning` issues also become `errors`.
+pub fn validate_world_spatial(bundle: &VoxletWorldBundle, strict: bool) -> ValidationReport {
+    let mut rep = ValidationReport::default();
+    let inspect = inspect_world_bundle(bundle);
+    for issue in inspect.issues {
+        let msg = format!("[{}] {}", issue.code, issue.message);
+        match issue.severity {
+            SpatialIssueSeverity::Error => rep.errors.push(msg),
+            SpatialIssueSeverity::Warning => {
+                if strict {
+                    rep.errors.push(msg);
+                } else {
+                    rep.warnings.push(msg);
+                }
+            }
+            SpatialIssueSeverity::Info => {}
+        }
+    }
     rep
 }

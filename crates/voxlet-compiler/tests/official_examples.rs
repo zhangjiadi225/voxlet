@@ -308,7 +308,9 @@ fn dissector_2d_2_5d_and_sparse_surface_glb_baker_work_cleanly() {
     .unwrap();
     let l_bundle = compile_scene_file(&lscene.join("scene.json"), &limits).unwrap();
     assert!(validate_world_bundle(&l_bundle, &limits).is_valid());
-    assert_eq!(l_bundle.actors.len(), 2);
+    assert_eq!(l_bundle.actors.len(), 1);
+    assert_eq!(l_bundle.actors[0].id, "hero_layered");
+    assert_eq!(l_bundle.rigs[0].bones.len(), 3);
 
     // 4. Test GLB binary parsing + sparse 8^3 surface shell baking
     let glb = build_synthetic_textured_sphere_glb();
