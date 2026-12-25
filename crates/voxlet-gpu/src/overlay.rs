@@ -531,21 +531,36 @@ fn draw_text_line(canvas: &mut OverlayCanvas<'_>, ox: i32, oy: i32, line: &str, 
     }
 }
 
-fn sanitize_ascii_text(raw: &str) -> String {
+fn sanitize_ascii_text(raw: &str) -> (String, bool) {
     let mut out = String::with_capacity(raw.len());
+    let mut had_unsupported_unicode = false;
     for ch in raw.chars() {
         match ch {
-            '\n' | '\r' | '\t' => out.push(' '),
+            '\n' | '\r' | '\t' | '\u{3000}' => out.push(' '),
             '…' => out.push_str("..."),
             '—' | '–' => out.push('-'),
-            '‘' | '’' => out.push('\''),
-            '“' | '”' => out.push('"'),
+            '‘' | '’' | '「' | '」' => out.push('\''),
+            '“' | '”' | '『' | '』' => out.push('"'),
+            '！' => out.push('!'),
+            '？' => out.push('?'),
+            '，' | '、' => out.push(','),
+            '。' => out.push('.'),
+            '：' => out.push(':'),
+            '；' => out.push(';'),
+            '（' => out.push('('),
+            '）' => out.push(')'),
+            '【' => out.push('['),
+            '】' => out.push(']'),
+            '～' => out.push('~'),
             c if (0x20..=0x7E).contains(&(c as u32)) => out.push(c),
-            c if !c.is_control() && !c.is_whitespace() => out.push(c),
+            c if !c.is_control() && !c.is_whitespace() => {
+                // Avoid turning CJK/Unicode text into unreadable "OOOOO" circles on the 5×7 ASCII bitmap font.
+                had_unsupported_unicode = true;
+            }
             _ => {}
         }
     }
-    out
+    (out, had_unsupported_unicode)
 }
 
 fn text_pixel_width(line: &str) -> i32 {
@@ -572,7 +587,14 @@ fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
 
 fn wrap_text_two_lines(text: &str, max_chars: usize) -> Vec<String> {
     let max_chars = max_chars.max(2);
-    let clean = sanitize_ascii_text(text);
+    let (clean_raw, had_unsupported_unicode) = sanitize_ascii_text(text);
+    let clean = if had_unsupported_unicode
+        && !clean_raw.chars().any(|c| c.is_ascii_alphanumeric())
+    {
+        "...".to_string()
+    } else {
+        clean_raw
+    };
     let words: Vec<&str> = clean.split_whitespace().collect();
     if words.is_empty() {
         return Vec::new();
@@ -677,7 +699,11 @@ fn draw_speech_bubble(
         return;
     };
 
-    let icon = bubble.emoji.as_deref().and_then(PixelIcon::from_tag);
+    let icon = bubble
+        .emoji
+        .as_deref()
+        .and_then(PixelIcon::from_tag)
+        .or_else(|| PixelIcon::from_tag(&bubble.text));
     let max_bubble_w = (vw as i32 - 4).clamp(14, 180);
     let icon_reserve = if icon.is_some() { ICON_SIZE + 3 } else { 0 };
     let max_text_w = (max_bubble_w - 10 - icon_reserve).max(GLYPH_W * 2);
@@ -1063,5 +1089,12 @@ mod tests {
                 code as char
             );
         }
+    }
+
+    #[test]
+    fn cjk_text_normalizes_punctuation_and_avoids_fallback_circles() {
+        assert_eq!(wrap_text_two_lines("MIT v5！", 20), vec!["MIT v5!"]);
+        assert_eq!(wrap_text_two_lines("测试通过！", 20), vec!["..."]);
+        assert_eq!(wrap_text_two_lines("测试通过", 20), vec!["..."]);
     }
 }

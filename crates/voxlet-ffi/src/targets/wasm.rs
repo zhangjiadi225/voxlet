@@ -3,7 +3,7 @@
 #[cfg(feature = "web-compiler")]
 use voxlet_compiler::{
     convert_glb_bytes_to_surfel_vxc_with_options, convert_glb_bytes_to_vxc,
-    convert_image_bytes_to_vxc, ImageConvertOptions,
+    convert_image_bytes_to_vxc, craft_pixel_grid_to_vxc, ImageConvertOptions, PixelGridRecipe,
 };
 use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
@@ -180,6 +180,16 @@ impl WasmVoxletEngine {
     pub fn get_speech_bubbles_json(&self) -> String {
         self.runtime.speech_bubbles_json()
     }
+}
+
+#[cfg(feature = "web-compiler")]
+#[wasm_bindgen(js_name = craftPixelToVxc)]
+pub fn craft_pixel_to_vxc(recipe_json: &str) -> Result<Vec<u8>, JsValue> {
+    let recipe: PixelGridRecipe = serde_json::from_str(recipe_json)
+        .map_err(|e| JsValue::from_str(&format!("invalid pixel_grid recipe JSON: {e}")))?;
+    let (bytes, _report) =
+        craft_pixel_grid_to_vxc(&recipe).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(bytes)
 }
 
 #[cfg(feature = "web-compiler")]

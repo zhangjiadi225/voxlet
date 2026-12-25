@@ -17,9 +17,9 @@ use voxlet_format::{
     AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence, VoxletWorldBundle,
 };
 use voxlet_gpu::morph::extract_snapshot_morph_points;
-use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_gpu::{HeadlessFramePipeliner, VoxletGpuRenderer};
 use voxlet_sim::packet::HostPacket;
-use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
+use voxlet_sim::{CameraState, SimFrameSnapshot, VoxletSimulation};
 
 use super::load_or_compile_world;
 
@@ -66,6 +66,10 @@ pub(crate) struct RenderVideoRequest {
     pub tour: bool,
     pub transparent: bool,
     pub format: Option<String>,
+    /// Optional runtime camera, night blend, and initial HostPackets carried over from an interactive MCP session.
+    pub initial_camera: Option<CameraState>,
+    pub initial_night_blend: Option<f32>,
+    pub initial_packets: Vec<HostPacket>,
 }
 
 pub(crate) struct RenderVideoSummary {
@@ -320,6 +324,12 @@ pub(crate) fn render_bundle_video(
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
+    if let Some(cam) = req.initial_camera {
+        sim.camera = cam;
+    }
+    if let Some(nb) = req.initial_night_blend {
+        sim.apply_packet(HostPacket::SetNightBlend { value: nb });
+    }
     if let Some(pid) = &req.preset {
         let preset = bundle
             .camera_presets
@@ -327,6 +337,9 @@ pub(crate) fn render_bundle_video(
             .find(|p| p.id == *pid)
             .ok_or_else(|| format!("camera preset '{pid}' not found in scene"))?;
         sim.camera = preset.into();
+    }
+    for pkt in req.initial_packets {
+        sim.apply_packet(pkt);
     }
     if let Some(cid) = &req.clip {
         sim.apply_packet(HostPacket::PlayActorClip {
@@ -373,6 +386,7 @@ pub(crate) fn render_bundle_video(
         sim: &mut sim,
         renderer: &mut renderer,
     };
+    let mut pipeliner = HeadlessFramePipeliner::new(dispatch_ctx.renderer, width, height);
     let mut last_snapshot: Option<SimFrameSnapshot> = None;
 
     for frame_idx in 0..total_frames {
@@ -391,12 +405,23 @@ pub(crate) fn render_bundle_video(
             dispatch_ctx.sim.step(dt_ms)
         };
 
-        let (rgba, _stats) = dispatch_ctx
-            .renderer
-            .render_rgba8_frame(dispatch_ctx.bundle, &snap, width, height)
+        if pipeliner.is_full() {
+            let (rgba, _stats) = pipeliner
+                .recv_oldest(dispatch_ctx.renderer)
+                .map_err(|e| format!("GPU readback failed at frame {frame_idx}: {e}"))?;
+            sink.write_frame(&rgba, width, height)?;
+        }
+        pipeliner
+            .submit_frame(dispatch_ctx.renderer, dispatch_ctx.bundle, &snap)
             .map_err(|e| format!("GPU render failed at frame {frame_idx}: {e}"))?;
-        sink.write_frame(&rgba, width, height)?;
         last_snapshot = Some(snap);
+    }
+
+    while pipeliner.in_flight() > 0 {
+        let (rgba, _stats) = pipeliner
+            .recv_oldest(dispatch_ctx.renderer)
+            .map_err(|e| format!("GPU readback drain failed: {e}"))?;
+        sink.write_frame(&rgba, width, height)?;
     }
 
     sink.finish()?;
@@ -458,6 +483,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 OutputFormat::Webp => "webp".into(),
                 OutputFormat::PngSeq => "png-seq".into(),
             }),
+            initial_camera: None,
+            initial_night_blend: None,
+            initial_packets: Vec::new(),
         },
     )?;
 
@@ -792,6 +820,101 @@ impl DispatchCtx<'_> {
                         text: text.clone(),
                         emoji: emoji.clone(),
                         duration_ms: *duration_ms,
+                    });
+                }
+                StoryboardEventKind::SetSocketPart {
+                    actor_id,
+                    socket_id,
+                    part_id,
+                } => {
+                    self.sim.apply_packet(HostPacket::SetSocketPart {
+                        actor_id: actor_id.clone(),
+                        socket_id: socket_id.clone(),
+                        part_id: part_id.clone(),
+                    });
+                }
+                StoryboardEventKind::SpawnParticleBurst {
+                    count,
+                    origin,
+                    speed,
+                    spread,
+                    lifetime_sec,
+                    gravity,
+                    size,
+                    color_rgba,
+                    end_color_rgba,
+                    emissive,
+                    drag,
+                    bounce,
+                } => {
+                    self.sim.apply_packet(HostPacket::SpawnParticleBurst {
+                        count: *count,
+                        origin: *origin,
+                        speed: *speed,
+                        spread: *spread,
+                        lifetime_sec: *lifetime_sec,
+                        gravity: *gravity,
+                        size: *size,
+                        color_rgba: *color_rgba,
+                        end_color_rgba: *end_color_rgba,
+                        emissive: *emissive,
+                        drag: *drag,
+                        bounce: *bounce,
+                    });
+                }
+                StoryboardEventKind::SetParticleEmitter {
+                    enabled,
+                    rate,
+                    origin,
+                    speed,
+                    spread,
+                    lifetime_sec,
+                    gravity,
+                    size,
+                    color_rgba,
+                    end_color_rgba,
+                    emissive,
+                    drag,
+                    bounce,
+                } => {
+                    self.sim.apply_packet(HostPacket::SetParticleEmitter {
+                        enabled: *enabled,
+                        rate: *rate,
+                        origin: *origin,
+                        speed: *speed,
+                        spread: *spread,
+                        lifetime_sec: *lifetime_sec,
+                        gravity: *gravity,
+                        size: *size,
+                        color_rgba: *color_rgba,
+                        end_color_rgba: *end_color_rgba,
+                        emissive: *emissive,
+                        drag: *drag,
+                        bounce: *bounce,
+                    });
+                }
+                StoryboardEventKind::SetRenderStyle {
+                    transparent_bg,
+                    parallax_strength,
+                    dof_strength,
+                    sprite_lighting,
+                } => {
+                    self.sim.apply_packet(HostPacket::SetRenderStyle {
+                        transparent_bg: *transparent_bg,
+                        parallax_strength: *parallax_strength,
+                        dof_strength: *dof_strength,
+                        sprite_lighting: *sprite_lighting,
+                    });
+                }
+                StoryboardEventKind::SetEmotion {
+                    actor_id,
+                    emotion,
+                    intensity,
+                } => {
+                    self.sim.apply_packet(HostPacket::SetEmotion {
+                        actor_id: actor_id.clone(),
+                        emotion: emotion.clone(),
+                        intensity: *intensity,
                     });
                 }
             }

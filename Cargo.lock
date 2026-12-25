@@ -1113,10 +1113,12 @@ name = "voxlet-ffi"
 version = "0.2.0"
 dependencies = [
  "glam",
+ "image",
  "jni",
  "log",
  "ndk-sys 0.6.0+11769913",
  "pollster",
+ "serde",
  "serde_json",
  "voxlet-compiler",
  "voxlet-format",

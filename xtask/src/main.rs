@@ -1,7 +1,7 @@
 //! Cross-platform packaging automation for pure-npm zero-download distribution:
-//! - `cargo xtask package-web [--with-compiler]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only by default; pass `--with-compiler` for Studio Pixel Lab)
-//! - `cargo xtask package-ios`                -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`)
-//! - `cargo xtask package-android`            -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt`
+//! - `cargo xtask package-web [--with-compiler]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only) or `apps/studio/wasm` (`--with-compiler` for Studio Pixel Lab)
+//! - `cargo xtask package-ios [--render-only]`     -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`, includes on-device `native-compiler` by default)
+//! - `cargo xtask package-android [--render-only]` -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt` (includes `native-compiler` by default)
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
 //! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
@@ -22,6 +22,7 @@ const PUBLISHABLE_PACKAGE_DIRS: &[&str] = &[
     "packages/cli",
     "packages/cli-platforms/darwin-arm64",
     "packages/cli-platforms/darwin-x64",
+    "packages/cli-platforms/linux-arm64",
     "packages/cli-platforms/linux-x64",
     "packages/cli-platforms/win32-x64",
 ];
@@ -109,7 +110,7 @@ fn sync_licenses() -> Result<(), String> {
 
 /// Packages `VoxletKit.xcframework` (`ios-arm64` + `ios-arm64-simulator`) as a dynamic framework
 /// into `@voxlet/native-ios/prebuilt` and mirrors it into `@voxlet/react-native/.cache/ios`.
-fn package_ios() -> Result<(), String> {
+fn package_ios(with_compiler: bool) -> Result<(), String> {
     if env::consts::OS != "macos" {
         return Err("package-ios requires macOS with Xcode SDKs".into());
     }
@@ -141,14 +142,19 @@ fn package_ios() -> Result<(), String> {
     let mut framework_paths = Vec::new();
 
     for (rust_target, sdk, swift_target, module_triple, dir_tag) in slices {
-        run(Command::new("cargo").current_dir(&root).args([
+        let mut cargo_cmd = Command::new("cargo");
+        cargo_cmd.current_dir(&root).args([
             "build",
             "--release",
             "-p",
             "voxlet-ffi",
             "--target",
             rust_target,
-        ]))?;
+        ]);
+        if with_compiler {
+            cargo_cmd.args(["--features", "native-compiler"]);
+        }
+        run(&mut cargo_cmd)?;
 
         let static_lib = root
             .join("target")
@@ -263,7 +269,12 @@ fn package_web(with_compiler: bool) -> Result<(), String> {
     run(&mut cmd)?;
 
     let wasm_in = root.join("target/wasm32-unknown-unknown/release/voxlet_ffi.wasm");
-    let out_dir = root.join("packages/web/wasm");
+    // Keep slim render-only `@voxlet/web/wasm` strictly separate from Studio's `--with-compiler` build.
+    let out_dir = if with_compiler {
+        root.join("apps/studio/wasm")
+    } else {
+        root.join("packages/web/wasm")
+    };
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
     let mode = if with_compiler {
@@ -343,7 +354,7 @@ fn discover_android_ndk_bin() -> Option<PathBuf> {
     None
 }
 
-fn package_android() -> Result<(), String> {
+fn package_android(with_compiler: bool) -> Result<(), String> {
     let root = repo_root();
     let ndk_bin = discover_android_ndk_bin()
         .ok_or("Android NDK not found (set ANDROID_NDK_HOME or install NDK under ANDROID_HOME/ndk)")?;
@@ -383,7 +394,8 @@ fn package_android() -> Result<(), String> {
         }
 
         let env_lower = rust_target.replace('-', "_");
-        run(Command::new("cargo")
+        let mut cargo_cmd = Command::new("cargo");
+        cargo_cmd
             .current_dir(&root)
             .env(format!("CARGO_TARGET_{env_upper}_LINKER"), &clang)
             .env(format!("CC_{env_lower}"), &clang)
@@ -396,7 +408,11 @@ fn package_android() -> Result<(), String> {
                 "voxlet-ffi",
                 "--target",
                 rust_target,
-            ]))?;
+            ]);
+        if with_compiler {
+            cargo_cmd.args(["--features", "native-compiler"]);
+        }
+        run(&mut cargo_cmd)?;
 
         let so_src = root
             .join("target")
@@ -471,11 +487,12 @@ fn package_cli(target_arg: Option<String>) -> Result<(), String> {
     let (pkg_dir_name, bin_name) = match target.as_str() {
         "aarch64-apple-darwin" => ("darwin-arm64", "voxlet"),
         "x86_64-apple-darwin" => ("darwin-x64", "voxlet"),
+        "aarch64-unknown-linux-gnu" => ("linux-arm64", "voxlet"),
         "x86_64-unknown-linux-gnu" => ("linux-x64", "voxlet"),
         "x86_64-pc-windows-msvc" => ("win32-x64", "voxlet.exe"),
         other => {
             return Err(format!(
-                "unsupported CLI target '{other}'. Expected one of: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc"
+                "unsupported CLI target '{other}'. Expected one of: aarch64-apple-darwin, x86_64-apple-darwin, aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc"
             ))
         }
     };
@@ -538,8 +555,8 @@ fn package_npm() -> Result<(), String> {
         && target_installed("aarch64-apple-ios")
         && target_installed("aarch64-apple-ios-sim")
     {
-        package_ios()?;
-        built.push("native-ios (xcframework)");
+        package_ios(true)?;
+        built.push("native-ios (xcframework + native-compiler)");
     } else {
         skipped.push("native-ios (requires macOS + ios rustup targets)");
     }
@@ -548,8 +565,8 @@ fn package_npm() -> Result<(), String> {
         && target_installed("aarch64-linux-android")
         && target_installed("x86_64-linux-android")
     {
-        package_android()?;
-        built.push("native-android (arm64-v8a + x86_64)");
+        package_android(true)?;
+        built.push("native-android (arm64-v8a + x86_64 + native-compiler)");
     } else {
         skipped.push("native-android (requires Android NDK + android rustup targets)");
     }
@@ -566,8 +583,14 @@ fn main() {
     let mut args = env::args().skip(1);
     let task = args.next().unwrap_or_default();
     let res = match task.as_str() {
-        "package-ios" => package_ios(),
-        "package-android" => package_android(),
+        "package-ios" => {
+            let render_only = args.any(|f| f == "--render-only");
+            package_ios(!render_only)
+        }
+        "package-android" => {
+            let render_only = args.any(|f| f == "--render-only");
+            package_android(!render_only)
+        }
         "package-web" => {
             let mut with_compiler = false;
             let mut unknown = None;

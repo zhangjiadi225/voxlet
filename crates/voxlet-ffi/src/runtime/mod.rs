@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub mod compiler;
 mod media;
 mod particles;
 
@@ -64,6 +66,7 @@ pub struct VoxletEngineRuntime {
     particle_cache: HashMap<u32, Value>,
     last_bundle_bytes: usize,
     inspect_actor_id: Option<String>,
+    pending_packets: Vec<HostPacket>,
 }
 
 fn serialize_rig_clips(rig: &RigTemplate) -> Vec<Value> {
@@ -105,6 +108,7 @@ impl VoxletEngineRuntime {
             particle_cache: HashMap::new(),
             last_bundle_bytes: 0,
             inspect_actor_id: None,
+            pending_packets: Vec::new(),
         }
     }
 
@@ -252,6 +256,11 @@ impl VoxletEngineRuntime {
 
     pub fn load_vxc_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.replace_bundle(bytes, Self::upload_bundle)?;
+        if let Some(sim) = &mut self.sim {
+            for packet in self.pending_packets.drain(..) {
+                sim.apply_packet(packet);
+            }
+        }
         Ok(())
     }
 
@@ -500,7 +509,39 @@ impl VoxletEngineRuntime {
         let Some(sim) = &self.sim else {
             return "[]".to_string();
         };
-        serde_json::to_string(sim.active_speech_bubbles()).unwrap_or_else(|_| "[]".to_string())
+        let aspect = self
+            .gpu
+            .as_ref()
+            .map(|g| g.config.width.max(1) as f32 / g.config.height.max(1) as f32)
+            .unwrap_or(16.0 / 9.0);
+        let parallax = sim.parallax_strength;
+        let enriched: Vec<Value> = sim
+            .active_speech_bubbles()
+            .iter()
+            .map(|b| {
+                let uv = voxlet_gpu::project_world_to_screen_uv(
+                    &sim.camera,
+                    aspect,
+                    parallax,
+                    b.world_pos,
+                );
+                let has_non_ascii = !b.text.is_ascii();
+                let mut obj = json!({
+                    "actor_id": b.actor_id,
+                    "text": b.text,
+                    "emoji": b.emoji,
+                    "remaining_ms": b.remaining_ms,
+                    "world_pos": b.world_pos,
+                    "has_non_ascii": has_non_ascii,
+                });
+                if let Some([sx, sy]) = uv {
+                    obj["screen_x"] = json!(sx);
+                    obj["screen_y"] = json!(sy);
+                }
+                obj
+            })
+            .collect();
+        serde_json::to_string(&enriched).unwrap_or_else(|_| "[]".to_string())
     }
 
     pub fn playback_telemetry_json(&mut self) -> String {
@@ -546,7 +587,13 @@ impl VoxletEngineRuntime {
             }
         }
         let Some(sim) = &mut self.sim else {
-            return Err("no bundle loaded".into());
+            let packet =
+                serde_json::from_str::<HostPacket>(json_packet).map_err(|e| e.to_string())?;
+            if self.pending_packets.len() >= 64 {
+                self.pending_packets.remove(0);
+            }
+            self.pending_packets.push(packet);
+            return Ok(());
         };
         sim.receive_packet_json(json_packet)
     }

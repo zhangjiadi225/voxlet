@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeView } from 'expo';
 import type { StyleProp, ViewStyle } from 'react-native';
 import {
   decodeVoxletEvents,
@@ -8,11 +8,18 @@ import {
   type VoxletHostPacket,
 } from '@voxlet/protocol';
 
+import { isVoxletNativeAvailable } from './compiler';
+
 export * from '@voxlet/protocol';
+export * from './compiler';
 
 interface NativeVoxletViewProps {
   bundleUri: string;
+  reloadKey?: string;
+  pixelUpscale?: number;
   packet?: string;
+  packets?: string[];
+  transparent?: boolean;
   paused?: boolean;
   interactive?: boolean;
   onEvent?: (ev: { nativeEvent: { data: string } }) => void;
@@ -20,23 +27,31 @@ interface NativeVoxletViewProps {
   style?: StyleProp<ViewStyle>;
 }
 
-let cachedNativeView: React.ComponentType<NativeVoxletViewProps> | null = null;
+let cachedNativeView: React.ComponentType<NativeVoxletViewProps> | null | undefined;
 
 function resolveNativeView(): React.ComponentType<NativeVoxletViewProps> | null {
-  if (cachedNativeView) return cachedNativeView;
+  if (cachedNativeView !== undefined) return cachedNativeView;
   try {
-    cachedNativeView = requireNativeViewManager<NativeVoxletViewProps>('VoxletReactNative');
-    return cachedNativeView;
+    cachedNativeView = requireNativeView<NativeVoxletViewProps>('VoxletReactNative');
   } catch {
-    return null;
+    cachedNativeView = null;
   }
+  return cachedNativeView;
 }
 
 export interface VoxletViewProps {
   /** Local file URI (`file:///.../scene.vxc`), bundle asset name (`qingming-rainbow-bridge`), or absolute path. */
   bundleUri: string;
-  /** Latest declarative command packet dispatched to the dedicated native Rust wgpu thread. */
+  /** Change this value to force reloading when a `.vxc` file is overwritten in place (e.g. live avatar edits). */
+  reloadKey?: string | number;
+  /** Integer virtual-pixel upscale factor (`1..8`, default `2`). */
+  pixelUpscale?: number;
+  /** Latest declarative command packet dispatched to the native Rust wgpu renderer. */
   packet?: VoxletHostPacket | string;
+  /** Ordered batch of declarative command packets dispatched to the native Rust wgpu renderer. */
+  packets?: Array<VoxletHostPacket | string>;
+  /** Render with a transparent background so the character/avatar overlays host UI cleanly. */
+  transparent?: boolean;
   paused?: boolean;
   interactive?: boolean;
   onEvents?: (events: VoxletEngineEvent[]) => void;
@@ -46,12 +61,16 @@ export interface VoxletViewProps {
 }
 
 /**
- * High-performance NSH-style embedded GPU pixel world view for React Native / Expo.
- * Mounts `VoxletAppView` (`CAMetalLayer`) on iOS and `VoxletView` (`TextureView` + Vulkan/GLES) on Android.
+ * Embedded GPU pixel/voxel view for React Native / Expo.
+ * Mounts `VoxletAppView` (`CAMetalLayer`, CADisplayLink) on iOS and `VoxletView` (`TextureView` + Vulkan/GLES, Choreographer) on Android.
  */
 export const VoxletView: React.FC<VoxletViewProps> = ({
   bundleUri,
+  reloadKey,
+  pixelUpscale = 2,
   packet,
+  packets,
+  transparent = false,
   paused = false,
   interactive = true,
   onEvents,
@@ -64,15 +83,24 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
     if (!packet) return undefined;
     return typeof packet === 'string' ? packet : encodeVoxletPacket(packet);
   }, [packet]);
+  const serializedPackets = useMemo(() => {
+    if (!packets || packets.length === 0) return undefined;
+    return packets.map((p) => (typeof p === 'string' ? p : encodeVoxletPacket(p)));
+  }, [packets]);
+  const serializedReloadKey = reloadKey !== undefined ? String(reloadKey) : '';
 
-  if (!NativeComponent) {
+  if (!NativeComponent || !isVoxletNativeAvailable()) {
     return <>{fallback}</>;
   }
 
   return (
     <NativeComponent
       bundleUri={bundleUri}
+      reloadKey={serializedReloadKey}
+      pixelUpscale={pixelUpscale}
       packet={serializedPacket}
+      packets={serializedPackets}
+      transparent={transparent}
       paused={paused}
       interactive={interactive}
       style={style}

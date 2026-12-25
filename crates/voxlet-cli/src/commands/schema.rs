@@ -403,7 +403,9 @@ fn storyboard_schema() -> Value {
                                     "enum": [
                                         "play_clip", "camera_preset", "night_blend", "pixel_upscale",
                                         "agent_state", "speech_bubble", "trigger_shatter",
-                                        "trigger_implode", "set_shatter", "cross_form_morph"
+                                        "trigger_implode", "set_shatter", "cross_form_morph",
+                                        "set_socket_part", "spawn_particle_burst",
+                                        "set_particle_emitter", "set_render_style", "set_emotion"
                                     ]
                                 }
                             }
@@ -433,19 +435,6 @@ fn storyboard_example() -> Value {
 }
 
 fn host_packet_schema() -> Value {
-    let particle_fields = json!({
-        "origin": "[x, y, z] world position",
-        "speed": "number (world units/sec)",
-        "spread": "number (cone half-angle radians, 0..PI)",
-        "lifetime_sec": "number (> 0)",
-        "gravity": "number (signed Z acceleration, e.g. -24.0)",
-        "size": "number (particle size in voxels)",
-        "color_rgba": "[r, g, b, a] 0..255 start color",
-        "end_color_rgba": "[r, g, b, a] 0..255 end color",
-        "emissive": "number (>= 0)",
-        "drag": "number (>= 0)",
-        "bounce": "number (0..1 ground restitution)"
-    });
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "VoxletHostPacket",
@@ -479,8 +468,35 @@ fn host_packet_schema() -> Value {
             "seekTimeMs": { "time_ms": "integer >= 0" },
             "playActorClip": { "actor_id": "string ('*' for all)", "clip_id": "string" },
             "seekActorClip": { "actor_id": "string", "clip_id": "string", "progress": "number 0..1", "frame_index": "optional integer|null" },
-            "setParticleEmitter": { "enabled": "boolean", "rate": "number (particles/sec)", "params": particle_fields },
-            "spawnParticleBurst": { "count": "integer >= 1", "params": particle_fields },
+            "setParticleEmitter": {
+                "enabled": "boolean",
+                "rate": "number (particles/sec)",
+                "origin": "[x, y, z] world position",
+                "speed": "number (world units/sec)",
+                "spread": "number (cone half-angle radians, 0..PI)",
+                "lifetime_sec": "number (> 0)",
+                "gravity": "number (signed Z acceleration, e.g. -24.0)",
+                "size": "number (particle size in voxels)",
+                "color_rgba": "[r, g, b, a] 0..255 start color",
+                "end_color_rgba": "[r, g, b, a] 0..255 end color",
+                "emissive": "number (>= 0)",
+                "drag": "number (>= 0)",
+                "bounce": "number (0..1 ground restitution)"
+            },
+            "spawnParticleBurst": {
+                "count": "integer >= 1",
+                "origin": "[x, y, z] world position",
+                "speed": "number (world units/sec)",
+                "spread": "number (cone half-angle radians, 0..PI)",
+                "lifetime_sec": "number (> 0)",
+                "gravity": "number (signed Z acceleration, e.g. -24.0)",
+                "size": "number (particle size in voxels)",
+                "color_rgba": "[r, g, b, a] 0..255 start color",
+                "end_color_rgba": "[r, g, b, a] 0..255 end color",
+                "emissive": "number (>= 0)",
+                "drag": "number (>= 0)",
+                "bounce": "number (0..1 ground restitution)"
+            },
             "setShatter": { "amount": "number 0..1" },
             "triggerShatter": {},
             "setImplode": { "amount": "number 0..1" },
@@ -500,7 +516,7 @@ fn host_packet_schema() -> Value {
             "setSocketPart": { "actor_id": "string", "socket_id": "string", "part_id": "string|null" },
             "setSurfelStyle": { "outline": "optional boolean|null", "lod_bias": "number", "use_compute_skin": "boolean" }
         },
-        "note": "For setParticleEmitter and spawnParticleBurst, flatten the 'params' fields directly onto the top-level object alongside 'cmd'. Use `voxlet inspect <bundle.vxc> --summary --json` (or MCP resource `voxlet://scene/summary`) to get exact actor_id, clip_id, socket_id, and preset IDs."
+        "note": "All command fields sit directly on the top-level JSON object alongside 'cmd'. Use `voxlet inspect <bundle.vxc> --summary --json` (or MCP resource `voxlet://scene/summary`) to get exact actor_id, clip_id, socket_id, and preset IDs."
     })
 }
 

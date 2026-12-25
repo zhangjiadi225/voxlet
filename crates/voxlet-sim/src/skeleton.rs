@@ -788,6 +788,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         bone_world_rots.push(world_rot);
         bone_world_scales.push(world_scale);
 
+        let hidden_by_socket = rig.sockets.iter().enumerate().any(|(si, sock)| {
+            socket_parts.get(si).copied().flatten().is_some()
+                && sock.hides_bones.iter().any(|h| h == &bone.id)
+        });
+        if hidden_by_socket {
+            continue;
+        }
+
         let override_brick = visual_overrides
             .get(bi)
             .copied()
@@ -1698,6 +1706,7 @@ mod tests {
                 local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
                 local_scale: [0.5, 0.5, 0.5],
                 default_part_id: None,
+                hides_bones: vec![],
                 allowed_parts: vec![
                     SocketPartOption {
                         id: "crown".into(),

@@ -93,8 +93,13 @@ fn shade_pixel_lit(albedo: vec3<f32>, emissive: f32, normal: vec3<f32>, ao: f32,
             if (dist < l.pos_radius.w) {
                 let att = clamp(1.0 - dist / l.pos_radius.w, 0.0, 1.0);
                 let l_dir = to_l / max(dist, 0.001);
-                let facing = 0.35 + 0.65 * max(0.0, dot(normal, l_dir));
-                let q_att = floor((att * att * facing + dither * 0.15) * 4.0) / 4.0;
+                let facing = 0.42 + 0.58 * max(0.0, dot(normal, l_dir));
+                let smooth_att = att * att * facing;
+                let q_att = mix(
+                    smooth_att,
+                    floor((smooth_att + dither * 0.10) * 8.0) / 8.0,
+                    0.45,
+                );
                 lantern_acc += l.color_intensity.rgb * (max(0.0, q_att) * l.color_intensity.w * lantern_boost);
             }
         }
@@ -332,8 +337,13 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         let wpos = reconstruct_world_pos(px, raw_depth);
         center_mat_kind = i32(round(idm.z * 16.0));
         if (center_mat_kind == 7) {
-            // Preserve lossless illustration / anime RGB colors in daylight without muddy cel banding.
-            var base_sprite = mix(alb.rgb, alb.rgb * vec3<f32>(0.42, 0.48, 0.72), night);
+            // Preserve lossless illustration / anime RGB colors in daylight without muddy cel banding,
+            // while letting bright high-saturation neon highlights retain subtle emissive pop at night.
+            let c_max = max(alb.r, max(alb.g, alb.b));
+            let c_min = min(alb.r, min(alb.g, alb.b));
+            let neon = smoothstep(0.76, 0.96, c_max) * smoothstep(0.32, 0.65, c_max - c_min);
+            var base_sprite = mix(alb.rgb, alb.rgb * vec3<f32>(0.44, 0.50, 0.74), night);
+            base_sprite = mix(base_sprite, clamp(alb.rgb * 1.08, vec3<f32>(0.0), vec3<f32>(1.0)), neon * night * 0.80);
             if (sprite_lit_amt > 0.01) {
                 let sun_dir = normalize(mix(vec3<f32>(-0.48, -0.52, 0.71), vec3<f32>(0.35, -0.45, 0.82), night));
                 let wrap = clamp(dot(center_normal, sun_dir) * 0.5 + 0.5, 0.0, 1.0);
@@ -456,23 +466,29 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // Subtle ground contact shadow beneath true-color sprites when lighting is active on opaque stages.
-    if (sprite_lit_amt > 0.01 && !transparent_bg && !did_hit_water && center_mat_kind != 7) {
+    // Subtle ground contact shadow beneath 3D bricks, surfels, and 2D sprites on opaque stages.
+    if (!transparent_bg && !did_hit_water && (!has_geo || (sprite_lit_amt > 0.01 && center_mat_kind != 7))) {
+        let max_scan = select(6, 8, sprite_lit_amt > 0.01);
         var shadow_hit = 0.0;
-        for (var sy = 1; sy <= 8; sy = sy + 1) {
+        for (var sy = 1; sy <= max_scan; sy = sy + 1) {
             let s_px = vec2<i32>(px.x, px.y - sy);
             if (s_px.y < 0) { break; }
             let s_d = textureLoad(t_depth, s_px, 0);
             if (s_d < 0.9995 && (!has_geo || s_d < raw_depth)) {
                 let s_idm = textureLoad(t_id_mat, s_px, 0);
-                if (i32(round(s_idm.z * 16.0)) == 7) {
-                    shadow_hit = max(shadow_hit, (1.0 - f32(sy) / 9.0) * 0.24);
+                let s_kind = i32(round(s_idm.z * 16.0));
+                if (!has_geo) {
+                    let falloff = 1.0 - f32(sy) / f32(max_scan + 1);
+                    shadow_hit = max(shadow_hit, falloff * falloff * mix(0.16, 0.10, night));
+                    break;
+                } else if (s_kind == 7) {
+                    shadow_hit = max(shadow_hit, (1.0 - f32(sy) / 9.0) * 0.24 * sprite_lit_amt);
                     break;
                 }
             }
         }
         if (shadow_hit > 0.0) {
-            final_rgb *= 1.0 - shadow_hit * sprite_lit_amt;
+            final_rgb *= 1.0 - shadow_hit;
         }
     }
 

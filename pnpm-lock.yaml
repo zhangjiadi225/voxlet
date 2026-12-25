@@ -188,6 +188,9 @@ importers:
       '@voxlet/cli-darwin-x64':
         specifier: workspace:*
         version: link:../cli-platforms/darwin-x64
+      '@voxlet/cli-linux-arm64':
+        specifier: workspace:*
+        version: link:../cli-platforms/linux-arm64
       '@voxlet/cli-linux-x64':
         specifier: workspace:*
         version: link:../cli-platforms/linux-x64
@@ -198,6 +201,8 @@ importers:
   packages/cli-platforms/darwin-arm64: {}
 
   packages/cli-platforms/darwin-x64: {}
+
+  packages/cli-platforms/linux-arm64: {}
 
   packages/cli-platforms/linux-x64: {}
 

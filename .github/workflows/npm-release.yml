@@ -75,6 +75,9 @@ jobs:
           - os: macos-13
             target: x86_64-apple-darwin
             pkg_dir: darwin-x64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            pkg_dir: linux-arm64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             pkg_dir: linux-x64
@@ -133,6 +136,10 @@ jobs:
         with:
           name: cli-darwin-x64
           path: packages/cli-platforms/darwin-x64/bin/
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-linux-arm64
+          path: packages/cli-platforms/linux-arm64/bin/
       - uses: actions/download-artifact@v4
         with:
           name: cli-linux-x64

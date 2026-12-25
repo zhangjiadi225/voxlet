@@ -831,7 +831,7 @@ pub(crate) fn draw_world_overlay_on_view(
     }
 }
 
-fn draw_badge_label(img: &mut RgbaImage, ox: u32, oy: u32, label: &str) {
+pub(crate) fn draw_badge_label(img: &mut RgbaImage, ox: u32, oy: u32, label: &str) {
     let char_w = 6u32;
     let pad_x = 6u32;
     let pad_y = 4u32;

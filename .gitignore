@@ -3,6 +3,7 @@ dist/
 target/
 packages/react-native/.cache/
 packages/web/wasm/
+apps/studio/wasm/
 packages/native/ios/prebuilt/
 packages/native/android/prebuilt/
 packages/cli-platforms/*/bin/voxlet

@@ -10,13 +10,12 @@ use std::path::Path;
 
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
-use voxlet_format::VoxletLimits;
 
-use super::pack_writer::{write_dissected_pack_and_scene, PackWriteParams};
+use super::pack_writer::{
+    build_dissected_world_bundle, write_dissected_pack_and_scene, PackWriteParams,
+};
 use super::types::{ActionClipRange, DissectSpriteReport};
-use crate::media::storage::ScratchDir;
 use crate::pack::CompileError;
-use crate::recipe::compile_scene_file;
 
 fn default_id() -> String {
     "pixel_sprite".into()
@@ -266,23 +265,20 @@ pub fn render_pixel_grid_frames(
     Ok((out_frames, [out_w, out_h]))
 }
 
-/// Compiles a [`PixelGridRecipe`] directly into a Voxlet Asset Pack + optional showcase `scene.json`.
-pub fn craft_pixel_grid_to_pack(
+fn resolve_pixel_grid_clip_ranges(
     recipe: &PixelGridRecipe,
-    out_pack_dir: &Path,
-    out_scene_dir: Option<&Path>,
-) -> Result<DissectSpriteReport, CompileError> {
-    let (frames, frame_size) = render_pixel_grid_frames(recipe)?;
+    frame_count: usize,
+) -> Vec<ActionClipRange> {
     let default_fps = if recipe.fps.is_finite() && recipe.fps > 0.0 {
         recipe.fps
     } else {
         6.0
     };
-    let clip_ranges: Vec<ActionClipRange> = if recipe.clips.is_empty() {
+    if recipe.clips.is_empty() {
         vec![ActionClipRange {
             id: "idle".into(),
             start_frame: 0,
-            end_frame_incl: frames.len().saturating_sub(1),
+            end_frame_incl: frame_count.saturating_sub(1),
             fps: default_fps,
         }]
     } else {
@@ -300,7 +296,17 @@ pub fn craft_pixel_grid_to_pack(
                 },
             })
             .collect()
-    };
+    }
+}
+
+/// Compiles a [`PixelGridRecipe`] directly into a Voxlet Asset Pack + optional showcase `scene.json`.
+pub fn craft_pixel_grid_to_pack(
+    recipe: &PixelGridRecipe,
+    out_pack_dir: &Path,
+    out_scene_dir: Option<&Path>,
+) -> Result<DissectSpriteReport, CompileError> {
+    let (frames, frame_size) = render_pixel_grid_frames(recipe)?;
+    let clip_ranges = resolve_pixel_grid_clip_ranges(recipe, frames.len());
 
     write_dissected_pack_and_scene(
         &PackWriteParams {
@@ -317,25 +323,26 @@ pub fn craft_pixel_grid_to_pack(
     )
 }
 
-/// Compiles a [`PixelGridRecipe`] directly into a compressed `.vxc` binary bundle.
+/// Compiles a [`PixelGridRecipe`] directly into a compressed `.vxc` binary bundle purely in memory
+/// (zero disk I/O, zero `std::env::temp_dir()`, safe in Android/iOS sandboxes and `wasm32`).
 pub fn craft_pixel_grid_to_vxc(
     recipe: &PixelGridRecipe,
 ) -> Result<(Vec<u8>, DissectSpriteReport), CompileError> {
-    let tmp = ScratchDir::new(&std::env::temp_dir()).map_err(|e| CompileError::Io {
+    let (frames, frame_size) = render_pixel_grid_frames(recipe)?;
+    let clip_ranges = resolve_pixel_grid_clip_ranges(recipe, frames.len());
+    let (bundle, rep) = build_dissected_world_bundle(&PackWriteParams {
+        id: &recipe.id,
+        norm_frames: &frames,
+        frame_size,
+        clip_ranges: &clip_ranges,
+        world_height_voxels: recipe.world_height_voxels,
+        detected_bg_rgb: None,
+        indexed_delta: recipe.indexed_delta,
+    });
+    let bytes = bundle.encode_vxc().map_err(|e| CompileError::Io {
         path: recipe.id.clone(),
         message: e.to_string(),
     })?;
-    let pack_dir = tmp.path().join("pack");
-    let scene_dir = tmp.path().join("scene");
-    let rep = craft_pixel_grid_to_pack(recipe, &pack_dir, Some(&scene_dir))?;
-    let limits = VoxletLimits::default();
-    let bundle = compile_scene_file(&scene_dir.join("scene.json"), &limits)?;
-    let bytes = bundle
-        .encode_vxc()
-        .map_err(|e| CompileError::Io {
-            path: recipe.id.clone(),
-            message: e.to_string(),
-        })?;
     Ok((bytes, rep))
 }
 
@@ -354,7 +361,7 @@ pub fn load_pixel_grid_recipe(path: &Path) -> Result<PixelGridRecipe, CompileErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use voxlet_format::VoxletWorldBundle;
+    use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 
     #[test]
     fn craft_pixel_grid_mirror_outline_and_vxc_roundtrip() {
@@ -397,6 +404,8 @@ mod tests {
 
         let decoded =
             VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()).unwrap();
+        assert_eq!(decoded.actors[0].id, "hero_sprite");
+        assert_eq!(decoded.camera_presets[0].id, "sprite_overview");
         assert_eq!(decoded.cards.len(), 1);
         assert_eq!(decoded.cards[0].frame_count(), 2);
         assert!(!decoded.cards[0].indexed_delta_frames.is_empty());

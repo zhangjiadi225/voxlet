@@ -117,6 +117,12 @@ struct PersistentVsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) @interpolate(flat) emissive_depth: vec2<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+struct PersistentFsOut {
+    @builtin(frag_depth) depth: f32,
+    @location(0) color: vec4<f32>,
 };
 
 @vertex
@@ -131,18 +137,25 @@ fn vs_persistent_particles(@builtin(vertex_index) vertex: u32,
     out.clip_pos = u_cam.view_proj * vec4<f32>(pos, 1.0);
     out.color = mix(unpack4x8unorm(p.color_start_rgba), unpack4x8unorm(p.color_end_rgba), t);
     out.emissive_depth = vec2<f32>(p.physics.z, compute_ortho_depth(pos));
+    out.uv = corner * 2.0;
     return out;
 }
 
 @fragment
-fn fs_persistent_particles(in: PersistentVsOut) -> RaymarchedGbufferOutput {
-    // The opaque G-buffer stores emissive in alpha. Use stable screen-door coverage.
-    let pixel = vec2<u32>(in.clip_pos.xy);
-    if (in.color.a <= particle_random(pixel.x + pixel.y * 65537u)) { discard; }
-    var out: RaymarchedGbufferOutput;
+fn fs_persistent_particles(in: PersistentVsOut) -> PersistentFsOut {
+    // Post-composite depth-tested alpha spark (crisp glowing pixel core, zero screen-door noise holes).
+    let r = length(in.uv);
+    if (r > 1.08 || in.color.a <= 0.01) { discard; }
+    let night = u_cam.viewport_time.w;
+    let core = smoothstep(1.05, 0.18, r);
+    let glow = 1.0 + in.emissive_depth.x * mix(0.22, 0.65, night);
+    let hot_rgb = mix(in.color.rgb, vec3<f32>(1.0), core * in.emissive_depth.x * 0.42);
+    // Subtle dark outer contrast rim in daylight so bright yellow/pink sparks stay crisp on light backdrops.
+    let rim = smoothstep(0.58, 1.05, r) * (1.0 - night);
+    let rgb = clamp(hot_rgb * glow * (1.0 - rim * 0.28), vec3<f32>(0.0), vec3<f32>(1.0));
+    let alpha = clamp(in.color.a * smoothstep(1.08, 0.62, r), 0.0, 1.0);
+    var out: PersistentFsOut;
     out.depth = in.emissive_depth.y;
-    out.albedo_emissive = vec4<f32>(in.color.rgb, in.emissive_depth.x);
-    out.normal_ao = vec4<f32>(0.5 - 0.5 * u_cam.cam_forward.xyz, 1.0);
-    out.id_mat = vec4<f32>(0.0, 0.0, 0.0, 0.78);
+    out.color = vec4<f32>(rgb, alpha);
     return out;
 }

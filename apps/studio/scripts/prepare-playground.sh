@@ -94,8 +94,8 @@ if [[ "$missing_video" -eq 1 ]]; then
   done
 fi
 
-if [[ ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
-  echo "Note: packages/web/wasm/voxlet_ffi.js not found. Run 'pnpm run build:wasm:studio' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for render-only)."
+if [[ ! -f "$STUDIO_DIR/wasm/voxlet_ffi.js" && ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
+  echo "Note: Studio WASM not found. Run 'pnpm run build:wasm:studio' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for slim render-only)."
 fi
 
 if [[ "$BUILD_ONLY" -eq 1 ]]; then

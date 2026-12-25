@@ -43,6 +43,29 @@ private func c_voxlet_runtime_poll_events(
   _ outCap: Int
 ) -> Int32
 
+@_silgen_name("voxlet_runtime_set_pixel_upscale")
+private func c_voxlet_runtime_set_pixel_upscale(_ handle: OpaquePointer?, _ pixelUpscale: UInt32)
+
+@_silgen_name("voxlet_compiler_exec")
+private func c_voxlet_compiler_exec(_ requestCstr: UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+
+@_silgen_name("voxlet_string_free")
+private func c_voxlet_string_free(_ ptr: UnsafeMutablePointer<CChar>?)
+
+/// Thread-safe on-device pure-Rust compiler bridge (safe to invoke from background queues).
+public enum VoxletCompiler {
+  public static func exec(_ requestJson: String) -> String {
+    let rawPtr = requestJson.withCString { cstr in
+      c_voxlet_compiler_exec(cstr)
+    }
+    guard let ptr = rawPtr else {
+      return "{\"ok\":false,\"error\":\"voxlet_compiler_exec returned null\"}"
+    }
+    defer { c_voxlet_string_free(ptr) }
+    return String(cString: ptr)
+  }
+}
+
 @MainActor
 @objc public final class VoxletAppView: UIView {
   public override class var layerClass: AnyClass {
@@ -52,7 +75,12 @@ private func c_voxlet_runtime_poll_events(
   public var onEvent: ((String) -> Void)?
   public var onError: ((String) -> Void)?
 
-  public var interactiveGestures: Bool = true
+  public var interactiveGestures: Bool = true {
+    didSet {
+      panGesture?.isEnabled = interactiveGestures
+      pinchGesture?.isEnabled = interactiveGestures
+    }
+  }
   public var isPaused: Bool = false {
     didSet { syncDisplayLinkState() }
   }
@@ -63,7 +91,9 @@ private func c_voxlet_runtime_poll_events(
   private var lastTimestamp: CFTimeInterval = 0
   private var lastBoundsSize: CGSize = .zero
   private let maxMemoryMB: UInt32
-  private let pixelUpscale: UInt32
+  private var pixelUpscale: UInt32
+  private var panGesture: UIPanGestureRecognizer?
+  private var pinchGesture: UIPinchGestureRecognizer?
   private var eventPollBuffer = [UInt8](repeating: 0, count: 16 * 1024)
 
   public init(
@@ -105,10 +135,14 @@ private func c_voxlet_runtime_poll_events(
     runtime = c_voxlet_runtime_create(maxMemoryMB, pixelUpscale)
 
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+    pan.isEnabled = interactiveGestures
     addGestureRecognizer(pan)
+    panGesture = pan
 
     let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+    pinch.isEnabled = interactiveGestures
     addGestureRecognizer(pinch)
+    pinchGesture = pinch
 
     NotificationCenter.default.addObserver(
       self,
@@ -154,6 +188,14 @@ private func c_voxlet_runtime_poll_events(
       lastBoundsSize = bounds.size
     }
     syncDisplayLinkState()
+  }
+
+  public func setPixelUpscale(_ upscale: UInt32) {
+    let clamped = max(1, min(8, upscale))
+    pixelUpscale = clamped
+    if let rt = runtime {
+      c_voxlet_runtime_set_pixel_upscale(rt, clamped)
+    }
   }
 
   public func loadBundle(at url: URL) throws {

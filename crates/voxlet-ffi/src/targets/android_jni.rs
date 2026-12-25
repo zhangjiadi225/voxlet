@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use jni::objects::{JByteArray, JClass, JObject, JString};
-use jni::sys::{jint, jlong};
+use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
 
 use crate::runtime::VoxletEngineRuntime;
@@ -153,4 +153,50 @@ pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeStepAndRe
     dt_ms: f32,
 ) -> jint {
     voxlet_runtime_step_and_render(handle as *mut VoxletEngineRuntime, dt_ms)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativePollEvents<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> jstring {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let rt = &mut *(handle as *mut VoxletEngineRuntime);
+    let Some(json) = rt.drain_events_json() else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeSetPixelUpscale(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    pixel_upscale: jint,
+) {
+    if handle != 0 {
+        let rt = &mut *(handle as *mut VoxletEngineRuntime);
+        rt.set_pixel_upscale(pixel_upscale.max(1) as u32);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeCompileExec<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    let response = match env.get_string(&request_json) {
+        Ok(s) => crate::runtime::compiler::execute_compiler_json(&s.to_string_lossy()),
+        Err(e) => format!(r#"{{"ok":false,"error":"failed reading JNI request string: {e}"}}"#),
+    };
+    env.new_string(response)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }

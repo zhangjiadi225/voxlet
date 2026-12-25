@@ -1,5 +1,13 @@
 //! Low-resolution virtual pixel G-Buffer render target lifecycle & bind groups.
 
+pub(crate) struct EwaTargets {
+    pub ewa_albedo_view: wgpu::TextureView,
+    pub ewa_normal_view: wgpu::TextureView,
+    pub ewa_pbr_view: wgpu::TextureView,
+    pub ewa_id_view: wgpu::TextureView,
+    pub ewa_resolve_bind_group: wgpu::BindGroup,
+}
+
 pub(crate) struct PixelGbufferTargets {
     pub width: u32,
     pub height: u32,
@@ -7,17 +15,14 @@ pub(crate) struct PixelGbufferTargets {
     pub normal_ao_view: wgpu::TextureView,
     pub id_mat_view: wgpu::TextureView,
     pub depth_view: wgpu::TextureView,
-    pub ewa_albedo_view: wgpu::TextureView,
-    pub ewa_normal_view: wgpu::TextureView,
-    pub ewa_pbr_view: wgpu::TextureView,
-    pub ewa_id_view: wgpu::TextureView,
+    /// Lazily allocated only on scenes that actually draw EWA 3D surfels (saves 28 bytes/virtual-px).
+    pub ewa: Option<EwaTargets>,
     pub _composite_tex: wgpu::Texture,
     pub composite_view: wgpu::TextureView,
     pub overlay_tex: wgpu::Texture,
     #[allow(dead_code)]
     pub overlay_view: wgpu::TextureView,
     pub gbuf_read_bind_group: wgpu::BindGroup,
-    pub ewa_resolve_bind_group: wgpu::BindGroup,
     pub blit_bind_group: wgpu::BindGroup,
 }
 
@@ -27,7 +32,6 @@ impl PixelGbufferTargets {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         gbuf_read_bgl: &wgpu::BindGroupLayout,
-        ewa_resolve_bgl: &wgpu::BindGroupLayout,
         blit_bgl: &wgpu::BindGroupLayout,
         nearest_sampler: &wgpu::Sampler,
         virtual_w: u32,
@@ -60,32 +64,9 @@ impl PixelGbufferTargets {
             (tex, view)
         };
 
-        let make_ewa_f16 = |label: &str| -> wgpu::TextureView {
-            let tex = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: vw,
-                    height: vh,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            tex.create_view(&wgpu::TextureViewDescriptor::default())
-        };
-
         let (_, albedo_view) = make_color("voxlet-gbuf-albedo", false);
         let (_, normal_ao_view) = make_color("voxlet-gbuf-normal-ao", false);
         let (_, id_mat_view) = make_color("voxlet-gbuf-id-mat", false);
-        let ewa_albedo_view = make_ewa_f16("voxlet-ewa-albedo");
-        let ewa_normal_view = make_ewa_f16("voxlet-ewa-normal");
-        let ewa_pbr_view = make_ewa_f16("voxlet-ewa-pbr");
-        let (_, ewa_id_view) = make_color("voxlet-ewa-id", false);
         let (composite_tex, composite_view) = make_color("voxlet-composite-lowres", true);
 
         let overlay_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -163,29 +144,6 @@ impl PixelGbufferTargets {
             ],
         });
 
-        let ewa_resolve_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("voxlet-ewa-resolve-bg"),
-            layout: ewa_resolve_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&ewa_albedo_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&ewa_normal_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&ewa_pbr_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&ewa_id_view),
-                },
-            ],
-        });
-
         let blit_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("voxlet-blit-bg"),
             layout: blit_bgl,
@@ -212,17 +170,74 @@ impl PixelGbufferTargets {
             normal_ao_view,
             id_mat_view,
             depth_view,
-            ewa_albedo_view,
-            ewa_normal_view,
-            ewa_pbr_view,
-            ewa_id_view,
+            ewa: None,
             _composite_tex: composite_tex,
             composite_view,
             overlay_tex,
             overlay_view,
             gbuf_read_bind_group,
-            ewa_resolve_bind_group,
             blit_bind_group,
         }
+    }
+
+    pub fn ensure_ewa(
+        &mut self,
+        device: &wgpu::Device,
+        ewa_resolve_bgl: &wgpu::BindGroupLayout,
+    ) -> &EwaTargets {
+        let (vw, vh) = (self.width, self.height);
+        self.ewa.get_or_insert_with(|| {
+            let make_ewa = |label: &str, format: wgpu::TextureFormat| -> wgpu::TextureView {
+                let tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: vw,
+                        height: vh,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                tex.create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let ewa_albedo_view = make_ewa("voxlet-ewa-albedo", wgpu::TextureFormat::Rgba16Float);
+            let ewa_normal_view = make_ewa("voxlet-ewa-normal", wgpu::TextureFormat::Rgba16Float);
+            let ewa_pbr_view = make_ewa("voxlet-ewa-pbr", wgpu::TextureFormat::Rgba16Float);
+            let ewa_id_view = make_ewa("voxlet-ewa-id", wgpu::TextureFormat::Rgba8Unorm);
+            let ewa_resolve_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("voxlet-ewa-resolve-bg"),
+                layout: ewa_resolve_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&ewa_albedo_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&ewa_normal_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&ewa_pbr_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&ewa_id_view),
+                    },
+                ],
+            });
+            EwaTargets {
+                ewa_albedo_view,
+                ewa_normal_view,
+                ewa_pbr_view,
+                ewa_id_view,
+                ewa_resolve_bind_group,
+            }
+        })
     }
 }

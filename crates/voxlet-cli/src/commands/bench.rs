@@ -164,6 +164,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut total_frame_times_ms = Vec::with_capacity(frames);
     let mut last_stats = None;
 
+    // Pass 1: Sustained pipelined GPU throughput (no per-frame Maintain::Wait pipeline flush).
+    let t_pipe = Instant::now();
+    for _ in 0..frames {
+        let snap = sim.step(16.667);
+        last_stats = Some(renderer.render_to_view(&bundle, &snap, &out_view, width, height));
+    }
+    renderer.device.poll(wgpu::Maintain::Wait);
+    let pipelined_avg_ms = (t_pipe.elapsed().as_secs_f64() * 1000.0) / frames.max(1) as f64;
+    let pipelined_fps = 1000.0 / pipelined_avg_ms.max(0.001);
+
+    // Pass 2: Per-frame sync latency (includes host-GPU wait round-trip).
     for _ in 0..frames {
         let t0 = Instant::now();
         let snap = sim.step(16.667);
@@ -186,12 +197,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let p50_tot = total_frame_times_ms[frames / 2];
     let p95_tot = total_frame_times_ms[(frames * 95) / 100];
     let st = last_stats.unwrap();
+    let (adapter_name, adapter_backend, adapter_device_type) = renderer
+        .adapter_info
+        .as_ref()
+        .map(|info| {
+            (
+                info.name.clone(),
+                format!("{:?}", info.backend),
+                format!("{:?}", info.device_type),
+            )
+        })
+        .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
 
     if as_json {
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "ok": true,
+                "adapter_name": adapter_name,
+                "adapter_backend": adapter_backend,
+                "adapter_device_type": adapter_device_type,
                 "width": width,
                 "height": height,
                 "upscale": upscale,
@@ -199,6 +224,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "actors": bundle.actors.len(),
                 "sim_p50_ms": p50_sim,
                 "sim_p95_ms": p95_sim,
+                "pipelined_avg_ms": pipelined_avg_ms,
+                "pipelined_fps": pipelined_fps,
                 "total_p50_ms": p50_tot,
                 "total_p95_ms": p95_tot,
                 "fps_p50": 1000.0 / p50_tot.max(0.01),
@@ -220,7 +247,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     } else {
         println!(
             "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
+             GPU Adapter                : {} ({} / {})\n  \
              Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
+             GPU Pipelined Throughput   : avg = {:.3} ms ({:.0} FPS)\n  \
              Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
              GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
              Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
@@ -228,8 +257,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             st.brick_instances,
             st.surfel_instances,
             st.active_surfels,
+            adapter_name,
+            adapter_backend,
+            adapter_device_type,
             p50_sim,
             p95_sim,
+            pipelined_avg_ms,
+            pipelined_fps,
             p50_tot,
             1000.0 / p50_tot.max(0.01),
             p95_tot,

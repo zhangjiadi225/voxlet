@@ -13,19 +13,24 @@ default = []
 # Optional in-browser PNG/GLB -> .vxc compiler exports (for Studio Pixel Lab).
 # Keep disabled for slim render-only `@voxlet/web` WASM builds.
 web-compiler = ["dep:voxlet-compiler"]
+# Optional on-device pure-Rust compiler exports for iOS/Android/desktop (L0 pixel craft,
+# L1 image/spritesheet, L3 GLB/VRM/OBJ, transparent poster PNG, and bundle inspect/validate).
+native-compiler = ["dep:voxlet-compiler", "dep:image", "dep:serde"]
 
 [dependencies]
 glam.workspace = true
+image = { workspace = true, optional = true }
 log.workspace = true
 pollster.workspace = true
+serde = { workspace = true, optional = true }
 serde_json.workspace = true
+voxlet-compiler = { workspace = true, optional = true }
 voxlet-format.workspace = true
 voxlet-gpu.workspace = true
 voxlet-sim.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-voxlet-compiler = { workspace = true, optional = true }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }

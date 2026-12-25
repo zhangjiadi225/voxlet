@@ -100,9 +100,14 @@ function laneForKind(kind: VoxletStoryboardEventKind['kind']): NleLaneId {
     case 'trigger_shatter':
     case 'trigger_implode':
     case 'set_shatter':
+    case 'spawn_particle_burst':
+    case 'set_particle_emitter':
+    case 'set_render_style':
       return 'look_fx';
     case 'agent_state':
     case 'speech_bubble':
+    case 'set_socket_part':
+    case 'set_emotion':
       return 'agent';
   }
 }
@@ -141,6 +146,16 @@ function summarizeEvent(ev: VoxletStoryboardEventKind): string {
           ?.replace(/\.vxc$/i, '') || 'target';
       return `morph:${stem.slice(0, 10)}·${styleLabel}`;
     }
+    case 'set_socket_part':
+      return `equip:${ev.socket_id}=${ev.part_id ?? 'none'}`;
+    case 'spawn_particle_burst':
+      return `burst:${ev.count}`;
+    case 'set_particle_emitter':
+      return ev.enabled ? `emit:${Math.round(ev.rate)}/s` : 'emit:off';
+    case 'set_render_style':
+      return ev.transparent_bg ? 'style:alpha' : 'style:opaque';
+    case 'set_emotion':
+      return `mood:${ev.emotion}`;
   }
 }
 

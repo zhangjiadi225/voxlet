@@ -7,9 +7,9 @@ Standalone **Tauri v2 + `@voxlet/web`** transparent, always-on-top desktop compa
 ## Features
 
 - Frameless transparent always-on-top `360×420` window (`skipTaskbar: true`, `decorations: false`).
-- Per-pixel click-through over empty canvas pixels via Tauri command `set_ignore_cursor_events`.
+- Automatic click-through outside the configured avatar hit-test region via Tauri commands `set_pet_hit_rect` and `set_ignore_cursor_events`.
 - Cursor look-at tracking (`setLookAt`) and actor drag/toss spring physics (`pickActorAt` + `pointerInteract`).
-- Pixel-bordered speech bubble overlay for engine bubbles and live agent hook events.
+- Pixel-bordered speech bubble overlay (automatic crisp HTML Unicode/CJK/Emoji rendering for non-ASCII text via `@voxlet/web`).
 - Translucent hover toolbar (`Idle` / `Think` / `Code` / `Talk` / `Celebrate` / `Quit`) plus drag grip (`⋮⋮` or `Alt+Drag`).
 - Drag-and-drop any `.vxc` bundle straight onto the window (or pass `?bundle=/url/to/pet.vxc`).
 
@@ -17,11 +17,11 @@ Standalone **Tauri v2 + `@voxlet/web`** transparent, always-on-top desktop compa
 
 ### 1. Build WASM & Install Dependencies
 
-From the repo root, ensure `packages/web/wasm/` is built, then install inside `apps/desktop-pet`:
+From the repo root, build slim render-only WASM (`pnpm run build:wasm`) and install workspace dependencies with `pnpm`:
 
 ```bash
-cd apps/desktop-pet
-npm install
+pnpm install
+pnpm run build:wasm
 ```
 
 ### 2. Run in Browser Dev Mode or Tauri v2
@@ -29,13 +29,13 @@ npm install
 Browser preview (Vite on `http://127.0.0.1:5174`):
 
 ```bash
-npm run dev
+pnpm --filter @voxlet/desktop-pet dev
 ```
 
 Native transparent overlay (first-time Tauri setup: add standard `src-tauri/build.rs` calling `tauri_build::build()` and app icons via `npx tauri icon` if not already present):
 
 ```bash
-npm run tauri:dev
+pnpm --filter @voxlet/desktop-pet tauri:dev
 ```
 
 ## Live Agent Hook Bridge (`agent-hook-bridge.mjs`)
@@ -51,7 +51,7 @@ Endpoints:
 
 - `GET /health` — status, connected client count, and last event.
 - `GET /events` — Server-Sent Events stream consumed automatically by `src/App.tsx` (override with `?bridge=http://127.0.0.1:4729`).
-- `POST /event` — JSON body `{ actorId?, state?, text?, emoji?, durationMs? }`.
+- `POST /event` — JSON body `{ actorId?, state?, text?, emoji?, durationMs?, packet?, packets? }` (forwards arbitrary `VoxletHostPacket` commands like `setSocketPart` and `spawnParticleBurst` alongside high-level `state`/`text`).
 
 Allowed `state` values: `idle`, `thinking`, `coding`, `talking`, `celebrate`, `error`, `sleeping`.
 

@@ -14,10 +14,11 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use serde_json::{json, Value};
 use voxlet_compiler::{
-    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
-    craft_pixel_grid_to_vxc, estimate_actor_aabb, inspect_world_bundle,
-    resolve_recipe_spatial_rules, validate_world_bundle, validate_world_spatial,
-    ActorPlacementSpec, ImageConvertOptions, MeshRepresentation, PixelDownscaleMode,
+    bake_mesh_file_with_anim_options, convert_glb_bytes_to_vxc_with_representation,
+    convert_image_bytes_to_vxc, craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack,
+    estimate_actor_aabb, inspect_world_bundle, parse_clip_specs, resolve_recipe_spatial_rules,
+    validate_world_bundle, validate_world_spatial, ActorPlacementSpec, BakeAnimOptions,
+    DissectSpriteOptions, ImageConvertOptions, MeshRepresentation, PixelDownscaleMode,
     PixelGridRecipe, PixelizeConfig, SpatialPlacementRule,
 };
 use voxlet_format::{
@@ -28,7 +29,9 @@ use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
 use super::load_or_compile_world;
-use super::render_qa::{draw_world_overlay_on_view, evaluate_sprite_qa, render_diag_6views_image};
+use super::render_qa::{
+    draw_badge_label, draw_world_overlay_on_view, evaluate_sprite_qa, render_diag_6views_image,
+};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const SCENE_GRAPH_URI: &str = "voxlet://scene/graph";
@@ -353,6 +356,15 @@ fn tool_definitions() -> Vec<Value> {
                         "minimum": 0.1,
                         "maximum": 0.98,
                         "description": "Fraction of viewport height/width filled by the target bounding box (default 0.72)."
+                    },
+                    "aspect": {
+                        "description": "Target viewport aspect ratio as a positive number (e.g. 1.777) or string ('16:9', '9:16', '1:1'; default '16:9')."
+                    },
+                    "headroom_ratio": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 0.5,
+                        "description": "Extra top headroom fraction above the target AABB for speech bubbles & particles (default 0.10)."
                     }
                 },
                 "additionalProperties": false
@@ -384,23 +396,28 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert a PNG/WebP/JPEG image or .glb/.vrm 3D mesh into a compressed .vxc v5 bundle, optionally loading it straight into the active MCP session.",
+            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v5 bundle, optionally loading it straight into the active MCP session.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "input_path": { "type": "string", "description": "Source image or .glb/.vrm path." },
+                    "input_path": { "type": "string", "description": "Source image, spritesheet, or .glb/.vrm/.obj path." },
                     "out_vxc_path": { "type": "string", "description": "Destination .vxc output path." },
                     "id": { "type": "string", "description": "Optional asset identifier." },
-                    "target_height": { "type": "integer", "minimum": 8, "description": "Optional downscale target height (images)." },
+                    "grid": { "type": "string", "description": "Optional spritesheet grid 'COLSxROWS' (e.g. '4x2') to slice a multi-frame sprite sheet." },
+                    "auto_slice": { "type": "boolean", "description": "When true on an image, auto-slice disconnected sprite frames via connected components." },
+                    "clips": { "type": "string", "description": "Optional spritesheet clip ranges (e.g. 'idle:0-3,walk:4-7')." },
+                    "fps": { "type": "number", "minimum": 0.5, "description": "Spritesheet animation FPS (default 6.0)." },
+                    "target_height": { "type": "integer", "minimum": 8, "description": "Optional downscale target height (images/spritesheets)." },
                     "mode": { "type": "string", "enum": ["contrast", "lanczos", "nearest", "center"], "description": "Downscale mode (images)." },
                     "outline_expand": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Contrast-aware outline expansion strength." },
                     "palette_colors": { "type": "integer", "minimum": 2, "maximum": 256, "description": "Optional Oklab palette quantization color count." },
                     "dither_strength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Bayer 4x4 dithering strength." },
                     "bg_tolerance": { "type": "number", "minimum": 0.0, "description": "Flood-fill background removal tolerance." },
-                    "resolution": { "type": "integer", "minimum": 16, "maximum": 384, "description": "Voxel shell or surfel density resolution for .glb/.vrm meshes." },
+                    "resolution": { "type": "integer", "minimum": 16, "maximum": 384, "description": "Voxel shell or surfel density resolution for .glb/.vrm/.obj meshes." },
                     "representation": { "type": "string", "enum": ["sparse_voxel", "surfel"], "description": "3D mesh representation: 8x8x8 sparse voxel shell or hollow 4-bone skinned PBR surfel shell (default sparse_voxel)." },
                     "surfel_outline": { "type": "boolean", "description": "Enable optional 1px silhouette outline on 3D surfel shells (default false)." },
                     "retarget_presets": { "type": "boolean", "description": "Auto-retarget humanoid idle/walk/wave presets when converting rigged .glb/.vrm meshes (default false)." },
+                    "attach_modular_sockets": { "type": "boolean", "description": "Attach procedural head_top/hand_r/back sockets when converting rigged 3D meshes (default false)." },
                     "load_into_session": { "type": "boolean", "description": "When true, immediately load the converted .vxc into the active MCP session for voxlet_render_view (default false)." }
                 },
                 "required": ["input_path", "out_vxc_path"],
@@ -640,8 +657,34 @@ fn rebuild_sim_preserving_state(
         next_sim.time_scale = prev.time_scale;
         next_sim.tour_playing = prev.tour_playing;
         next_sim.pixel_upscale_override = prev.pixel_upscale_override;
+        next_sim.transparent_bg = prev.transparent_bg;
+        next_sim.parallax_strength = prev.parallax_strength;
+        next_sim.dof_strength = prev.dof_strength;
+        next_sim.sprite_lighting = prev.sprite_lighting;
         if prev.time_ms > 0 {
             next_sim.reset_and_seek(prev.time_ms);
+        }
+        // Preserve equipped sockets & active speech bubbles for surviving actors.
+        for actor in &bundle.actors {
+            for sock in prev.actor_sockets(&actor.id) {
+                if sock.active_part_id.is_some() {
+                    next_sim.apply_packet(HostPacket::SetSocketPart {
+                        actor_id: actor.id.clone(),
+                        socket_id: sock.id,
+                        part_id: sock.active_part_id,
+                    });
+                }
+            }
+        }
+        for b in prev.active_speech_bubbles() {
+            if bundle.actors.iter().any(|a| a.id == b.actor_id) {
+                next_sim.apply_packet(HostPacket::SetSpeechBubble {
+                    actor_id: b.actor_id.clone(),
+                    text: b.text.clone(),
+                    emoji: b.emoji.clone(),
+                    duration_ms: b.remaining_ms,
+                });
+            }
         }
     }
     next_sim
@@ -842,9 +885,21 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
     if let Some(scale) = new_scale {
         actor.scale = scale.max(0.01);
     }
+    let mut warnings: Vec<String> = Vec::new();
     if let Some(ref cid) = new_clip {
-        if let ActorBehavior::Stationary { clip_id, .. } = &mut actor.behavior {
-            *clip_id = cid.clone();
+        match &mut actor.behavior {
+            ActorBehavior::Stationary { clip_id, .. } => {
+                *clip_id = cid.clone();
+            }
+            ActorBehavior::SplinePatrol { walk_clip_id, .. } => {
+                *walk_clip_id = cid.clone();
+            }
+            _ => {
+                warnings.push(format!(
+                    "actor '{}' uses non-stationary behavior; clip_id '{}' applied to runtime playback only",
+                    actor.id, cid
+                ));
+            }
         }
     }
 
@@ -853,7 +908,8 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         "position": actor.initial_position,
         "yaw_rad": actor.initial_yaw,
         "scale": actor.scale,
-        "clip_id": new_clip
+        "clip_id": new_clip,
+        "warnings": warnings
     });
 
     let mut next_sim = rebuild_sim_preserving_state(bundle, session.sim.as_ref());
@@ -978,6 +1034,34 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         .and_then(Value::as_f64)
         .map(|v| (v as f32).clamp(0.1, 0.98))
         .unwrap_or(0.72);
+    let aspect = match args.get("aspect") {
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .map(|v| (v as f32).clamp(0.25, 4.0))
+            .unwrap_or(16.0 / 9.0),
+        Some(Value::String(s)) => match s.trim() {
+            "16:9" => 16.0 / 9.0,
+            "9:16" => 9.0 / 16.0,
+            "1:1" => 1.0,
+            "4:3" => 4.0 / 3.0,
+            other => {
+                if let Some((a, b)) = other.split_once(':') {
+                    match (a.parse::<f32>(), b.parse::<f32>()) {
+                        (Ok(w), Ok(h)) if w > 0.0 && h > 0.0 => (w / h).clamp(0.25, 4.0),
+                        _ => return tool_error(format!("invalid aspect '{other}'")),
+                    }
+                } else {
+                    return tool_error(format!("invalid aspect '{other}'"));
+                }
+            }
+        },
+        _ => 16.0 / 9.0,
+    };
+    let headroom_ratio = args
+        .get("headroom_ratio")
+        .and_then(Value::as_f64)
+        .map(|v| (v as f32).clamp(0.0, 0.5))
+        .unwrap_or(0.10);
 
     let (sin_y, cos_y) = yaw.sin_cos();
     let (sin_p, cos_p) = pitch.sin_cos();
@@ -988,7 +1072,7 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         right[2] * fwd[0] - right[0] * fwd[2],
         right[0] * fwd[1] - right[1] * fwd[0],
     ];
-    let center = target_box.center();
+    let mut center = target_box.center();
     let mut max_u = 0.0f32;
     let mut max_v = 0.0f32;
     for &x in &[target_box.min[0], target_box.max[0]] {
@@ -1004,10 +1088,14 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
             }
         }
     }
-    let default_aspect = 16.0f32 / 9.0f32;
-    let need_h = (max_v * 2.0).max(1.0) / fill_ratio;
-    let need_w = (max_u * 2.0) / (fill_ratio * default_aspect);
+    let need_h = ((max_v * 2.0) * (1.0 + headroom_ratio)).max(1.0) / fill_ratio;
+    let need_w = (max_u * 2.0) / (fill_ratio * aspect);
     let ortho_h = need_h.max(need_w).clamp(16.0, 1600.0);
+    // Shift camera target gently upward when headroom is requested so bubbles/particles sit inside the top edge.
+    let headroom_shift = max_v * headroom_ratio * 0.65;
+    center[0] += up[0] * headroom_shift;
+    center[1] += up[1] * headroom_shift;
+    center[2] += up[2] * headroom_shift;
 
     sim.camera.target = center.into();
     sim.camera.yaw_rad = yaw;
@@ -1021,6 +1109,8 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         "pitch_rad": sim.camera.pitch_rad,
         "ortho_height_voxels": sim.camera.ortho_height_voxels,
         "fill_ratio": fill_ratio,
+        "aspect": aspect,
+        "headroom_ratio": headroom_ratio,
         "actor_ids": framed_ids,
         "aabb": target_box
     }))
@@ -1144,6 +1234,15 @@ fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
                     strip.put_pixel(x_off + x, y, *tile.get_pixel(x, y));
                 }
             }
+            if idx > 0 {
+                for y in 0..panel_h {
+                    strip.put_pixel(x_off, y, image::Rgba([42, 48, 62, 255]));
+                    if x_off > 0 {
+                        strip.put_pixel(x_off - 1, y, image::Rgba([22, 26, 36, 255]));
+                    }
+                }
+            }
+            draw_badge_label(&mut strip, x_off + 6, 6, &format!("{t_ms}MS"));
         }
         let mut png_bytes = Vec::new();
         if let Err(e) = PngEncoder::new(&mut png_bytes).write_image(
@@ -1296,7 +1395,7 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
-    if ext == "glb" || ext == "vrm" {
+    if ext == "glb" || ext == "vrm" || ext == "obj" {
         let resolution = args
             .get("resolution")
             .and_then(Value::as_u64)
@@ -1323,17 +1422,80 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
             .get("retarget_presets")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let (vxc_bytes, report) = match convert_glb_bytes_to_vxc_with_representation(
-            &bytes,
-            &id,
-            resolution,
-            rep,
-            surfel_outline,
-            retarget_presets,
-        ) {
-            Ok(res) => res,
-            Err(e) => return tool_error(format!("GLB/VRM conversion failed: {e}")),
-        };
+        let attach_modular_sockets = args
+            .get("attach_modular_sockets")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        let (vxc_bytes, dims, active_voxels, occupancy_pct) =
+            if ext == "obj" || attach_modular_sockets {
+                let tmp_dir = std::env::temp_dir().join(format!(
+                    "voxlet_mcp_mesh_{}_{}",
+                    std::process::id(),
+                    id
+                ));
+                let _ = fs::create_dir_all(&tmp_dir);
+                let pack_path = tmp_dir.join(format!("{id}.vxpack"));
+                let scene_path = tmp_dir.join("scene.json");
+                let anim_opts = BakeAnimOptions {
+                    representation: rep,
+                    surfel_outline,
+                    retarget_presets,
+                    attach_modular_sockets,
+                    ..BakeAnimOptions::default()
+                };
+                let report = match bake_mesh_file_with_anim_options(
+                    input_path,
+                    &pack_path,
+                    Some(&scene_path),
+                    &id,
+                    resolution,
+                    &anim_opts,
+                ) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        return tool_error(format!("3D mesh bake failed: {e}"));
+                    }
+                };
+                let compiled = match load_or_compile_world(&scene_path.display().to_string()) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = fs::remove_dir_all(&tmp_dir);
+                        return tool_error(format!("failed compiling baked scene: {e}"));
+                    }
+                };
+                let _ = fs::remove_dir_all(&tmp_dir);
+                let encoded = match compiled.encode_vxc() {
+                    Ok(b) => b,
+                    Err(e) => return tool_error(format!("failed encoding .vxc: {e}")),
+                };
+                (
+                    encoded,
+                    report.brick_dims,
+                    report.active_voxels,
+                    report.occupancy_ratio * 100.0,
+                )
+            } else {
+                let (encoded, report) = match convert_glb_bytes_to_vxc_with_representation(
+                    &bytes,
+                    &id,
+                    resolution,
+                    rep,
+                    surfel_outline,
+                    retarget_presets,
+                ) {
+                    Ok(res) => res,
+                    Err(e) => return tool_error(format!("GLB/VRM conversion failed: {e}")),
+                };
+                (
+                    encoded,
+                    report.dims,
+                    report.active_voxels,
+                    report.occupancy_pct,
+                )
+            };
+
         if let Err(e) = fs::write(out_vxc_path, &vxc_bytes) {
             return tool_error(format!(
                 "failed writing '{}': {e}",
@@ -1355,13 +1517,126 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
             "representation": if rep == MeshRepresentation::Surfel { "surfel" } else { "sparse_voxel" },
             "surfel_outline": surfel_outline,
             "retarget_presets": retarget_presets,
+            "attach_modular_sockets": attach_modular_sockets,
             "loaded": load_into_session,
             "id": id,
             "out_vxc_path": out_vxc_path.display().to_string(),
-            "dims": report.dims,
-            "active_voxels": report.active_voxels,
-            "occupancy_pct": report.occupancy_pct,
-            "vxc_bytes": report.vxc_bytes
+            "dims": dims,
+            "active_voxels": active_voxels,
+            "occupancy_pct": occupancy_pct,
+            "vxc_bytes": vxc_bytes.len()
+        }))
+    } else if args.get("grid").is_some()
+        || args
+            .get("auto_slice")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        let grid = match args.get("grid").and_then(Value::as_str) {
+            Some(g) => {
+                let parts: Vec<&str> = g.split(['x', 'X']).collect();
+                if parts.len() != 2 {
+                    return tool_error(format!("invalid grid '{g}' (expected 'COLSxROWS', e.g. '4x2')"));
+                }
+                let cols = parts[0]
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid grid cols in '{g}'"));
+                let rows = parts[1]
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid grid rows in '{g}'"));
+                match (cols, rows) {
+                    (Ok(c), Ok(r)) if c > 0 && r > 0 => Some((c, r)),
+                    _ => return tool_error(format!("invalid grid '{g}'")),
+                }
+            }
+            None => None,
+        };
+        let clips = match args.get("clips").and_then(Value::as_str) {
+            Some(s) if !s.trim().is_empty() => match parse_clip_specs(s) {
+                Ok(c) => c,
+                Err(e) => return tool_error(format!("invalid clips '{s}': {e}")),
+            },
+            _ => Vec::new(),
+        };
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "voxlet_mcp_sheet_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let pack_dir = tmp_dir.join("pack");
+        let scene_dir = tmp_dir.join("scene");
+        let opts = DissectSpriteOptions {
+            id: id.clone(),
+            grid,
+            auto_slice: args
+                .get("auto_slice")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            target_height: args
+                .get("target_height")
+                .and_then(Value::as_u64)
+                .unwrap_or(128)
+                .max(8) as u32,
+            clips,
+            fps: args
+                .get("fps")
+                .and_then(Value::as_f64)
+                .unwrap_or(6.0)
+                .max(0.5) as f32,
+            bg_tolerance: args
+                .get("bg_tolerance")
+                .and_then(Value::as_f64)
+                .unwrap_or(38.0)
+                .max(0.0) as f32,
+            ..DissectSpriteOptions::default()
+        };
+        let rep = match dissect_spritesheet_to_pack(
+            input_path,
+            &pack_dir,
+            Some(scene_dir.as_path()),
+            &opts,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return tool_error(format!("spritesheet dissection failed: {e}"));
+            }
+        };
+        let scene_path = scene_dir.join("scene.json");
+        let compiled = match load_or_compile_world(&scene_path.display().to_string()) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return tool_error(format!("failed compiling spritesheet scene: {e}"));
+            }
+        };
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let vxc_bytes = match compiled.encode_vxc() {
+            Ok(b) => b,
+            Err(e) => return tool_error(format!("failed encoding spritesheet .vxc: {e}")),
+        };
+        if let Err(e) = fs::write(out_vxc_path, &vxc_bytes) {
+            return tool_error(format!("failed writing '{}': {e}", out_vxc_path.display()));
+        }
+        if load_into_session {
+            if let Some(renderer) = session.renderer.as_mut() {
+                renderer.upload_bundle(&compiled);
+            }
+            session.sim = Some(VoxletSimulation::new(compiled.clone()));
+            session.bundle = Some(compiled);
+            session.source_path = Some(out_vxc_path.display().to_string());
+        }
+        tool_text_ok(json!({
+            "kind": "spritesheet",
+            "loaded": load_into_session,
+            "id": id,
+            "out_vxc_path": out_vxc_path.display().to_string(),
+            "frame_count": rep.frame_count,
+            "frame_size": rep.frame_size,
+            "clips": rep.clip_ids,
+            "vxc_bytes": vxc_bytes.len()
         }))
     } else {
         let mode = match args.get("mode").and_then(Value::as_str).unwrap_or("contrast") {
@@ -1535,7 +1810,7 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 24);
+        assert_eq!(tools.len(), 25);
         let names: Vec<&str> = tools
             .iter()
             .filter_map(|t| t["name"].as_str())

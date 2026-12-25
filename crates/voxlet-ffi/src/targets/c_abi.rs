@@ -1,6 +1,6 @@
 //! C-ABI Exports (iOS `VoxletKit.xcframework` Swift `CAMetalLayer`, macOS, C++).
 
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, CStr, CString};
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 use std::ffi::c_void;
 use std::ptr;
@@ -193,4 +193,52 @@ pub unsafe extern "C" fn voxlet_runtime_poll_events(
     ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, copy_len);
     *out_buf.add(copy_len) = 0;
     copy_len as i32
+}
+
+/// Updates the integer virtual-pixel upscale factor on an active runtime.
+///
+/// # Safety
+/// `handle` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_runtime_set_pixel_upscale(
+    handle: *mut VoxletEngineRuntime,
+    pixel_upscale: u32,
+) {
+    if !handle.is_null() {
+        (*handle).set_pixel_upscale(pixel_upscale);
+    }
+}
+
+/// Executes an environment-independent on-device compiler request JSON (L0 craft_pixel,
+/// L1 convert_image / spritesheet, L3 convert_mesh, inspect_bundle, validate_bundle) and
+/// returns a newly allocated null-terminated UTF-8 JSON response string.
+/// Caller must free the returned pointer with [`voxlet_string_free`].
+///
+/// # Safety
+/// `request_cstr` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_compiler_exec(request_cstr: *const c_char) -> *mut c_char {
+    let response = if request_cstr.is_null() {
+        r#"{"ok":false,"error":"null compiler request pointer"}"#.to_string()
+    } else {
+        match CStr::from_ptr(request_cstr).to_str() {
+            Ok(req) => crate::runtime::compiler::execute_compiler_json(req),
+            Err(e) => format!(r#"{{"ok":false,"error":"invalid UTF-8 request: {e}"}}"#),
+        }
+    };
+    let sanitized = response.replace('\0', "");
+    CString::new(sanitized)
+        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"response encoding error"}"#).unwrap())
+        .into_raw()
+}
+
+/// Frees a C string allocated by [`voxlet_compiler_exec`].
+///
+/// # Safety
+/// `ptr` must be null or a pointer previously returned by [`voxlet_compiler_exec`].
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_string_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        drop(CString::from_raw(ptr));
+    }
 }

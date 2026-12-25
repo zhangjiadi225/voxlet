@@ -183,6 +183,12 @@ export interface VoxletSpeechBubble {
   emoji?: string | null;
   remaining_ms: number;
   world_pos: [number, number, number];
+  /** Normalized `[0..1]` horizontal screen anchor (`0` = left, `1` = right). */
+  screen_x?: number;
+  /** Normalized `[0..1]` vertical screen anchor (`0` = top, `1` = bottom). */
+  screen_y?: number;
+  /** True when `text` contains non-ASCII glyphs (e.g. CJK/Unicode) that benefit from host HTML/native rendering. */
+  has_non_ascii?: boolean;
 }
 
 export interface VoxletEmotionBurst {
@@ -216,6 +222,27 @@ export type VoxletStoryboardEventKind =
       target_bundle_path: string;
       duration_ms: number;
       style: number;
+    }
+  | {
+      kind: 'set_socket_part';
+      actor_id: string;
+      socket_id: string;
+      part_id?: string | null;
+    }
+  | ({ kind: 'spawn_particle_burst'; count: number } & VoxletParticleParams)
+  | ({ kind: 'set_particle_emitter'; enabled: boolean; rate: number } & VoxletParticleParams)
+  | {
+      kind: 'set_render_style';
+      transparent_bg: boolean;
+      parallax_strength?: number;
+      dof_strength?: number;
+      sprite_lighting?: number;
+    }
+  | {
+      kind: 'set_emotion';
+      actor_id: string;
+      emotion: string;
+      intensity: number;
     };
 
 export interface VoxletStoryboardEvent {
@@ -356,6 +383,86 @@ export interface WasmVoxletModule {
     ): Promise<WasmVoxletEngineInstance>;
   };
 }
+
+export interface VoxletPixelGridClip {
+  id: string;
+  start_frame: number;
+  end_frame_incl: number;
+  fps?: number;
+}
+
+/** Zero-image L0 pixel sprite recipe compiled in ~2ms offline on mobile/desktop/CLI. */
+export interface VoxletPixelGridRecipe {
+  id?: string;
+  world_height_voxels?: number;
+  fps?: number;
+  mirror_x?: boolean;
+  mirror_center_overlap?: boolean;
+  auto_outline?: string;
+  padding?: number;
+  indexed_delta?: boolean;
+  palette: Record<string, string>;
+  frames: string[][];
+  clips?: VoxletPixelGridClip[];
+}
+
+export interface VoxletBundleActorInfo {
+  id: string;
+  rig_id: string;
+  active_clip: string;
+  clips: string[];
+  sockets: Array<{
+    id: string;
+    label: string;
+    category: string;
+    default_part_id: string | null;
+    options: string[];
+  }>;
+}
+
+export interface VoxletBundleSummary {
+  bundle_id: string;
+  title: string;
+  file_bytes: number;
+  actors: VoxletBundleActorInfo[];
+  camera_presets: string[];
+  counts: {
+    actors: number;
+    bricks: number;
+    cards: number;
+    card_frames: number;
+    surfels: number;
+    surfel_points: number;
+  };
+}
+
+export interface VoxletCompileResult {
+  ok: true;
+  op: 'craft_pixel' | 'convert_image' | 'convert_mesh';
+  id: string;
+  out_vxc_path: string;
+  vxc_bytes: number;
+  frame_count?: number;
+  frame_size?: [number, number];
+  clip_ids?: string[];
+  dims?: [number, number, number];
+  active_voxels?: number;
+  /** Present when `posterPngPath` was requested (crisp transparent CPU-rendered thumbnail for list avatars). */
+  poster_png_path?: string | null;
+  poster_size?: [number, number] | null;
+  summary: VoxletBundleSummary;
+}
+
+export interface VoxletValidateResult {
+  ok: true;
+  op: 'validate_bundle';
+  vxc_path: string;
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export * from './tools';
 
 export function encodeVoxletPacket(packet: VoxletRuntimePacket): string {
   return JSON.stringify(packet);

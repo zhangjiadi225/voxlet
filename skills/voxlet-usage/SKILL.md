@@ -1,6 +1,6 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 18 CLI subcommands, native MCP server (24 tools + schema resources + prompts), interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 18 CLI subcommands, native MCP server (25 tools + schema resources + prompts), interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
@@ -44,7 +44,7 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Native MCP exposes **24 tools** (load/save scene, place/update/remove actor, import pack, frame camera, send any of 31 `HostPacket`s, craft L0 pixel sprites, convert image/GLB/VRM, render view/6-view/contact strip, Sprite QA + filmstrip PNG, deterministic video render, plus 8 native video curation tools), **resources** (`voxlet://scene/graph`, `voxlet://scene/summary`, `voxlet://schemas/*`), and **3 workflow prompts** (`craft-pixel-sprite`, `compose-3d-stage`, `integrate-into-app`).
+Native MCP exposes **25 tools** (new/load/save scene with runtime state persistence, place/update/remove actor, import pack with automatic palette remapping, frame camera with aspect & headroom, send any of 31 `HostPacket`s, craft L0 pixel sprites, convert image/spritesheet/GLB/VRM/OBJ, render view/6-view/labeled contact strip, Sprite QA + filmstrip PNG, session-synced video render, plus 8 native video curation tools), **resources** (`voxlet://scene/graph`, `voxlet://scene/summary`, `voxlet://schemas/*`), and **3 workflow prompts** (`craft-pixel-sprite`, `compose-3d-stage`, `integrate-into-app`).
 
 Check and benchmark existing official examples:
 ```bash
@@ -56,7 +56,7 @@ Check and benchmark existing official examples:
 ./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
 ```
 
-See [`references/cli-reference.md`](./references/cli-reference.md) for all 17 subcommands and flags.
+See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 subcommands and flags.
 
 ## 2. Launch & Deploy VOXLET STUDIO (`apps/studio`)
 
@@ -74,15 +74,15 @@ bash apps/studio/scripts/prepare-playground.sh --build-only
 pnpm run deploy:pages
 ```
 
-> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` for Studio's in-browser Pixel Lab conversion (`deploy-pages.sh` verifies those compiler exports are present). If `/voxlet-wasm/voxlet_ffi.js` is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` into a separate `apps/studio/wasm/` directory for Studio's in-browser Pixel Lab conversion without bloating `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
 ## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 
-- **React Native / Expo**: `pnpm add @voxlet/react-native` (bundles offline `@voxlet/native-ios` and `@voxlet/native-android` via `optionalDependencies`) → `<VoxletView bundleUri="..." packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} />`.
-- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} defaultDragMode="pan" />`.
-- **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-x64,win32-x64}`).
+- **React Native / Expo**: `pnpm add @voxlet/react-native` (bundles offline `@voxlet/native-ios` and `@voxlet/native-android` via `optionalDependencies`, Expo SDK 51–58+ pnpm strict-mode compatible) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS environment-independent pure-Rust on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for zero-VRAM list avatars.
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'voxbot_hero', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
+- **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-arm64,linux-x64,win32-x64}`).
 
-See [`references/host-integration.md`](./references/host-integration.md) for all 36 `VoxletRuntimePacket` commands (`VoxletHostPacket` + `VoxletMediaPacket`), `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+See [`references/host-integration.md`](./references/host-integration.md) for all 31 `VoxletHostPacket` commands (plus 5 native `VoxletMediaPacket` commands), `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 
 ## 4. Verification Commands
 

@@ -7,7 +7,9 @@ import react from '@vitejs/plugin-react';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const docsMediaDir = path.resolve(__dirname, '../../docs/media');
 const shanhaiMediaDir = path.resolve(__dirname, '../../examples/packs/shanhai-dex/media');
-const wasmDir = path.resolve(__dirname, '../../packages/web/wasm');
+const studioWasmDir = path.resolve(__dirname, 'wasm');
+const webWasmDir = path.resolve(__dirname, '../../packages/web/wasm');
+const wasmDir = fs.existsSync(path.join(studioWasmDir, 'voxlet_ffi.js')) ? studioWasmDir : webWasmDir;
 const factoryOutDir = path.resolve(__dirname, '../../examples/factory/out');
 const videoShowcaseDir = process.env.VOXLET_VIDEO_SHOWCASE_DIR
   ? path.resolve(process.env.VOXLET_VIDEO_SHOWCASE_DIR)
@@ -112,7 +114,7 @@ function voxletAssetsPlugin(): Plugin {
   };
 }
 
-const hasBundledWasm = fs.existsSync(path.join(wasmDir, 'voxlet_ffi.js'));
+const hasBundledWasm = fs.existsSync(path.join(webWasmDir, 'voxlet_ffi.js'));
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',

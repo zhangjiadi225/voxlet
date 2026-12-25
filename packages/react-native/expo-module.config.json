@@ -1,6 +1,7 @@
 {
-  "platforms": ["ios", "android"],
-  "ios": {
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "VoxletReactNative.podspec",
     "modules": ["VoxletReactNativeModule"]
   },
   "android": {

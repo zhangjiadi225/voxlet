@@ -10,8 +10,8 @@ use image::{ExtendedColorType, ImageEncoder};
 use serde_json::{json, Value};
 use voxlet_compiler::{load_asset_pack, validate_world_bundle};
 use voxlet_format::{
-    AspectPreset, CameraPreset, StoryboardSequence, VoxletAssetPack, VoxletLimits,
-    VoxletWorldBundle,
+    AspectPreset, BundleMetadata, CameraPreset, EnvironmentSpec, MaterialPalette, MaterialSlot,
+    StoryboardSequence, VoxletAssetPack, VoxletLimits, VoxletWorldBundle,
 };
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
@@ -23,7 +23,8 @@ use crate::commands::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 use crate::commands::render_video::{render_bundle_video, RenderVideoRequest};
 use crate::commands::{bundle_summary_json, is_asset_pack_target, load_or_compile_world, schema};
 
-pub(super) const NAMES: [&str; 6] = [
+pub(super) const NAMES: [&str; 7] = [
+    "voxlet_new_scene",
     "voxlet_save_scene",
     "voxlet_actor_remove",
     "voxlet_import_pack",
@@ -35,14 +36,32 @@ pub(super) const NAMES: [&str; 6] = [
 pub(super) fn definitions() -> Vec<Value> {
     vec![
         json!({
+            "name": "voxlet_new_scene",
+            "description": "Create and load a clean empty Voxlet stage directly in the active MCP session (ready for voxlet_import_pack, voxlet_actor_place, voxlet_camera_frame_object, and voxlet_save_scene without borrowing an existing scene).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Scene bundle ID (default 'untitled-stage')." },
+                    "title": { "type": "string", "description": "Human-readable scene title." },
+                    "sky_day_hex": { "type": "string", "description": "Daylight backdrop hex color (e.g. '#dce3ec')." },
+                    "sky_night_hex": { "type": "string", "description": "Night backdrop hex color (e.g. '#222838')." },
+                    "night_blend": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Initial day/night blend (default 0.0)." },
+                    "base_ground_z": { "type": "number", "description": "Ground plane elevation in voxels (default 0.0)." },
+                    "world_half_extent": { "type": "number", "minimum": 16.0, "maximum": 1000.0, "description": "Half-width/depth of the stage bounds in voxels (default 160.0)." }
+                },
+                "additionalProperties": false
+            }
+        }),
+        json!({
             "name": "voxlet_save_scene",
-            "description": "Validate and export the active MCP session scene (persisting bundle assets, placed/updated/removed actors, imported packs, and optionally the current camera; transient runtime HostPackets like speech bubbles or active particles are not baked into .vxc) as a compressed .vxc v5 bundle.",
+            "description": "Validate and export the active MCP session scene (persisting bundle assets, placed/updated/removed actors, imported packs, camera preset, and runtime state like equipped sockets, active clips, and night_blend) as a compressed .vxc v5 bundle.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "out_vxc_path": { "type": "string", "description": "Destination .vxc file path." },
                     "save_camera": { "type": "boolean", "description": "When true (default), persist the current simulation camera as the default/named camera preset before saving." },
-                    "camera_preset_id": { "type": "string", "description": "Optional preset ID to create/update when save_camera is true (defaults to first preset or 'mcp_camera')." }
+                    "camera_preset_id": { "type": "string", "description": "Optional preset ID to create/update when save_camera is true (defaults to first preset or 'mcp_camera')." },
+                    "persist_runtime_state": { "type": "boolean", "description": "When true (default), persist live equipped socket default_part_id, active stationary clips, and night_blend into the saved .vxc." }
                 },
                 "required": ["out_vxc_path"],
                 "additionalProperties": false
@@ -137,6 +156,7 @@ pub(super) fn definitions() -> Vec<Value> {
 
 pub(super) fn call(session: &mut McpSession, name: &str, args: &Value) -> Value {
     match name {
+        "voxlet_new_scene" => call_new_scene(session, args),
         "voxlet_save_scene" => call_save_scene(session, args),
         "voxlet_actor_remove" => call_actor_remove(session, args),
         "voxlet_import_pack" => call_import_pack(session, args),
@@ -145,6 +165,144 @@ pub(super) fn call(session: &mut McpSession, name: &str, args: &Value) -> Value 
         "voxlet_render_video" => call_render_video(session, args),
         other => tool_error(format!("unknown loop tool: '{other}'")),
     }
+}
+
+fn parse_hex_rgba(raw: &str) -> Result<[u8; 4], String> {
+    let hex = raw.trim().trim_start_matches('#');
+    let parse_byte = |s: &str| {
+        u8::from_str_radix(s, 16).map_err(|_| format!("invalid hex color '{raw}'"))
+    };
+    match hex.len() {
+        6 => Ok([
+            parse_byte(&hex[0..2])?,
+            parse_byte(&hex[2..4])?,
+            parse_byte(&hex[4..6])?,
+            255,
+        ]),
+        8 => Ok([
+            parse_byte(&hex[0..2])?,
+            parse_byte(&hex[2..4])?,
+            parse_byte(&hex[4..6])?,
+            parse_byte(&hex[6..8])?,
+        ]),
+        _ => Err(format!(
+            "invalid hex color '{raw}' (expected #RRGGBB or #RRGGBBAA)"
+        )),
+    }
+}
+
+fn call_new_scene(session: &mut McpSession, args: &Value) -> Value {
+    let id = args
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("untitled-stage")
+        .to_string();
+    let title = args
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&id)
+        .to_string();
+    let sky_day = match args.get("sky_day_hex").and_then(Value::as_str) {
+        Some(h) => match parse_hex_rgba(h) {
+            Ok(c) => c,
+            Err(e) => return tool_error(e),
+        },
+        None => [222, 228, 238, 255],
+    };
+    let sky_night = match args.get("sky_night_hex").and_then(Value::as_str) {
+        Some(h) => match parse_hex_rgba(h) {
+            Ok(c) => c,
+            Err(e) => return tool_error(e),
+        },
+        None => [34, 40, 56, 255],
+    };
+    let night_blend = args
+        .get("night_blend")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0) as f32;
+    let base_ground_z = args
+        .get("base_ground_z")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0) as f32;
+    let half_ext = args
+        .get("world_half_extent")
+        .and_then(Value::as_f64)
+        .unwrap_or(160.0)
+        .clamp(16.0, 1000.0) as f32;
+
+    let mut palette = MaterialPalette {
+        name: format!("{id}_palette"),
+        ..Default::default()
+    };
+    palette.set_slot(
+        1,
+        MaterialSlot {
+            albedo_rgba: [228, 224, 214, 255],
+            night_rgba: [84, 92, 114, 255],
+            emissive: 0,
+            roughness: 210,
+            wind_weight: 0,
+            kind: voxlet_format::MaterialKind::Solid,
+        },
+    );
+
+    let bundle = VoxletWorldBundle {
+        meta: BundleMetadata {
+            id: id.clone(),
+            title: title.clone(),
+            author: "Voxlet Agent".to_string(),
+            description: String::new(),
+        },
+        palette,
+        environment: EnvironmentSpec {
+            world_min: [-half_ext, -half_ext, base_ground_z - 16.0],
+            world_max: [half_ext, half_ext, base_ground_z + 128.0],
+            base_ground_z,
+            night_blend,
+            silk_bg_day_rgba: sky_day,
+            silk_bg_night_rgba: sky_night,
+            ..EnvironmentSpec::default()
+        },
+        chunks: Vec::new(),
+        bricks: Vec::new(),
+        cards: Vec::new(),
+        placed_cards: Vec::new(),
+        rigs: Vec::new(),
+        surfels: Vec::new(),
+        surfel_bindings: Vec::new(),
+        splines: Vec::new(),
+        actors: Vec::new(),
+        director_cues: Vec::new(),
+        camera_presets: vec![CameraPreset {
+            id: "hero".to_string(),
+            name: "Hero".to_string(),
+            target: [0.0, 0.0, base_ground_z + 16.0],
+            yaw_rad: 0.25,
+            pitch_rad: 0.28,
+            ortho_height_voxels: 64.0,
+        }],
+        scroll_tour: Vec::new(),
+    };
+
+    if let Some(renderer) = session.renderer.as_mut() {
+        renderer.upload_bundle(&bundle);
+    }
+    session.sim = Some(voxlet_sim::VoxletSimulation::new(bundle.clone()));
+    session.bundle = Some(bundle);
+    session.source_path = None;
+
+    tool_text_ok(json!({
+        "ok": true,
+        "id": id,
+        "title": title,
+        "base_ground_z": base_ground_z,
+        "night_blend": night_blend,
+        "camera_presets": ["hero"],
+        "hint": "Call voxlet_import_pack + voxlet_actor_place to populate the stage."
+    }))
 }
 
 fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
@@ -156,6 +314,10 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
         .get("save_camera")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let persist_runtime_state = args
+        .get("persist_runtime_state")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let preset_id_arg = args
         .get("camera_preset_id")
         .and_then(Value::as_str)
@@ -165,8 +327,8 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
         return tool_error("no active scene loaded (call voxlet_load_scene or voxlet_craft_pixel first)");
     };
 
-    if save_camera {
-        if let Some(sim) = session.sim.as_ref() {
+    if let Some(sim) = session.sim.as_ref() {
+        if save_camera {
             let preset_id = preset_id_arg
                 .map(str::to_string)
                 .or_else(|| bundle.camera_presets.first().map(|p| p.id.clone()))
@@ -183,6 +345,49 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
                 *existing = new_preset;
             } else {
                 bundle.camera_presets.insert(0, new_preset);
+            }
+        }
+        if persist_runtime_state {
+            bundle.environment.night_blend = sim.night_blend;
+            for actor in &mut bundle.actors {
+                if let Some(pb) = sim.actor_playback(&actor.id) {
+                    if let voxlet_format::ActorBehavior::Stationary { clip_id, .. } =
+                        &mut actor.behavior
+                    {
+                        *clip_id = pb.clip_id;
+                    }
+                }
+            }
+            for rig in &mut bundle.rigs {
+                if rig.sockets.is_empty() {
+                    continue;
+                }
+                let matching_actors: Vec<&str> = bundle
+                    .actors
+                    .iter()
+                    .filter(|a| a.rig_id == rig.id)
+                    .map(|a| a.id.as_str())
+                    .collect();
+                if matching_actors.is_empty() {
+                    continue;
+                }
+                let first_sockets = sim.actor_sockets(matching_actors[0]);
+                for sock in &mut rig.sockets {
+                    let first_part = first_sockets
+                        .iter()
+                        .find(|s| s.id == sock.id)
+                        .and_then(|s| s.active_part_id.clone());
+                    let all_agree = matching_actors[1..].iter().all(|aid| {
+                        sim.actor_sockets(aid)
+                            .iter()
+                            .find(|s| s.id == sock.id)
+                            .and_then(|s| s.active_part_id.as_deref())
+                            == first_part.as_deref()
+                    });
+                    if all_agree {
+                        sock.default_part_id = first_part;
+                    }
+                }
             }
         }
     }
@@ -267,33 +472,191 @@ fn prefix_id(prefix: &str, id: &str) -> String {
     }
 }
 
-fn merge_assets_into_bundle(
+fn is_empty_palette_slot(slot: MaterialSlot) -> bool {
+    slot.albedo_rgba[3] == 0 && slot.night_rgba[3] == 0 && slot.emissive == 0
+}
+
+fn collect_used_palette_slots(bundle: &VoxletWorldBundle) -> [bool; 256] {
+    let mut used = [false; 256];
+    used[0] = true;
+    for chunk in &bundle.chunks {
+        for &idx in &chunk.packed_subblocks {
+            if idx != 0 {
+                used[idx as usize] = true;
+            }
+        }
+    }
+    for brick in &bundle.bricks {
+        for frame in &brick.frames {
+            for &idx in &frame.voxels {
+                if idx != 0 {
+                    used[idx as usize] = true;
+                }
+            }
+        }
+    }
+    for card in &bundle.cards {
+        if !card.is_true_color() {
+            for frame in &card.frames {
+                for &idx in frame {
+                    if idx != 0 {
+                        used[idx as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    used
+}
+
+fn remap_imported_palette(
     target: &mut VoxletWorldBundle,
+    src_palette: Option<&MaterialPalette>,
+    bricks: &mut [voxlet_format::VoxelBrickAsset],
+    cards: &mut [voxlet_format::PixelCardAsset],
+) -> Result<usize, String> {
+    let mut src_used = [false; 256];
+    let mut any_indexed = false;
+    for brick in bricks.iter() {
+        for frame in &brick.frames {
+            for &idx in &frame.voxels {
+                if idx != 0 {
+                    src_used[idx as usize] = true;
+                    any_indexed = true;
+                }
+            }
+        }
+    }
+    for card in cards.iter() {
+        if !card.is_true_color() {
+            for frame in &card.frames {
+                for &idx in frame {
+                    if idx != 0 {
+                        src_used[idx as usize] = true;
+                        any_indexed = true;
+                    }
+                }
+            }
+        }
+    }
+    if !any_indexed {
+        return Ok(0);
+    }
+    let Some(src_pal) = src_palette else {
+        return Ok(0);
+    };
+
+    if target.palette.slots.len() < 256 {
+        target
+            .palette
+            .slots
+            .resize(256, MaterialSlot::default());
+    }
+    let mut target_used = collect_used_palette_slots(target);
+    let mut remap = [0u8; 256];
+    let mut remapped_count = 0usize;
+
+    for (src_idx, &is_used) in src_used.iter().enumerate().skip(1) {
+        if !is_used {
+            continue;
+        }
+        let src_slot = src_pal.slot(src_idx as u8);
+        if is_empty_palette_slot(src_slot) {
+            remap[src_idx] = 0;
+            continue;
+        }
+
+        // 1. Reuse an identical existing slot in target palette (preferring same index if equal).
+        if target.palette.slots[src_idx] == src_slot {
+            remap[src_idx] = src_idx as u8;
+            target_used[src_idx] = true;
+            continue;
+        }
+        if let Some(existing_idx) = (1..256).find(|&i| target.palette.slots[i] == src_slot) {
+            remap[src_idx] = existing_idx as u8;
+            target_used[existing_idx] = true;
+            if existing_idx != src_idx {
+                remapped_count += 1;
+            }
+            continue;
+        }
+
+        // 2. Allocate a free unreferenced empty slot first, then any unreferenced slot.
+        let free_idx = (1..256)
+            .find(|&i| !target_used[i] && is_empty_palette_slot(target.palette.slots[i]))
+            .or_else(|| (1..256).find(|&i| !target_used[i]));
+
+        let Some(dst_idx) = free_idx else {
+            return Err(
+                "palette overflow while importing pack: all 255 material slots are actively referenced by existing assets".to_string(),
+            );
+        };
+        target.palette.slots[dst_idx] = src_slot;
+        target_used[dst_idx] = true;
+        remap[src_idx] = dst_idx as u8;
+        if dst_idx != src_idx {
+            remapped_count += 1;
+        }
+    }
+
+    for brick in bricks.iter_mut() {
+        for frame in &mut brick.frames {
+            for idx in &mut frame.voxels {
+                if *idx != 0 {
+                    *idx = remap[*idx as usize];
+                }
+            }
+        }
+    }
+    for card in cards.iter_mut() {
+        if !card.is_true_color() {
+            for frame in &mut card.frames {
+                for idx in frame.iter_mut() {
+                    if *idx != 0 {
+                        *idx = remap[*idx as usize];
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(remapped_count)
+}
+
+struct ImportedAssetSet<'a> {
+    src_palette: Option<&'a MaterialPalette>,
     bricks: Vec<voxlet_format::VoxelBrickAsset>,
     cards: Vec<voxlet_format::PixelCardAsset>,
     rigs: Vec<voxlet_format::RigTemplate>,
     surfels: Vec<voxlet_format::SurfelAsset>,
     surfel_bindings: Vec<voxlet_format::SurfelRigBinding>,
-    prefix: &str,
-) -> (Vec<String>, usize, usize, usize) {
-    let mut imported_rigs = Vec::with_capacity(rigs.len());
-    let brick_count = bricks.len();
-    let card_count = cards.len();
-    let surfel_count = surfels.len();
+}
 
-    for mut b in bricks {
+fn merge_assets_into_bundle(
+    target: &mut VoxletWorldBundle,
+    mut src: ImportedAssetSet<'_>,
+    prefix: &str,
+) -> Result<(Vec<String>, usize, usize, usize, usize), String> {
+    let remapped_palette_slots =
+        remap_imported_palette(target, src.src_palette, &mut src.bricks, &mut src.cards)?;
+    let mut imported_rigs = Vec::with_capacity(src.rigs.len());
+    let brick_count = src.bricks.len();
+    let card_count = src.cards.len();
+    let surfel_count = src.surfels.len();
+
+    for mut b in src.bricks {
         b.id = prefix_id(prefix, &b.id);
         upsert_by_id(&mut target.bricks, b, |x| x.id.as_str());
     }
-    for mut c in cards {
+    for mut c in src.cards {
         c.id = prefix_id(prefix, &c.id);
         upsert_by_id(&mut target.cards, c, |x| x.id.as_str());
     }
-    for mut s in surfels {
+    for mut s in src.surfels {
         s.id = prefix_id(prefix, &s.id);
         upsert_by_id(&mut target.surfels, s, |x| x.id.as_str());
     }
-    for mut r in rigs {
+    for mut r in src.rigs {
         r.id = prefix_id(prefix, &r.id);
         if !prefix.is_empty() {
             let rewrite_visual = |vis: &mut voxlet_format::BoneVisual| match vis {
@@ -321,7 +684,7 @@ fn merge_assets_into_bundle(
         imported_rigs.push(r.id.clone());
         upsert_by_id(&mut target.rigs, r, |x| x.id.as_str());
     }
-    for mut sb in surfel_bindings {
+    for mut sb in src.surfel_bindings {
         sb.rig_id = prefix_id(prefix, &sb.rig_id);
         sb.surfel_id = prefix_id(prefix, &sb.surfel_id);
         if let Some(existing) = target
@@ -334,7 +697,13 @@ fn merge_assets_into_bundle(
             target.surfel_bindings.push(sb);
         }
     }
-    (imported_rigs, brick_count, card_count, surfel_count)
+    Ok((
+        imported_rigs,
+        brick_count,
+        card_count,
+        surfel_count,
+        remapped_palette_slots,
+    ))
 }
 
 fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
@@ -357,18 +726,21 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
         Err(e) => return tool_error(e),
     };
 
-    let (imported_rigs, bricks_n, cards_n, surfels_n) = if is_pack {
+    let merged = if is_pack {
         let pack: VoxletAssetPack = match load_asset_pack(path, &limits) {
             Ok(p) => p,
             Err(e) => return tool_error(format!("failed loading asset pack '{path_str}': {e}")),
         };
         merge_assets_into_bundle(
             bundle,
-            pack.bricks,
-            pack.cards,
-            pack.rigs,
-            pack.surfels,
-            pack.surfel_bindings,
+            ImportedAssetSet {
+                src_palette: pack.palette.as_ref(),
+                bricks: pack.bricks,
+                cards: pack.cards,
+                rigs: pack.rigs,
+                surfels: pack.surfels,
+                surfel_bindings: pack.surfel_bindings,
+            },
             prefix,
         )
     } else {
@@ -378,13 +750,20 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
         };
         merge_assets_into_bundle(
             bundle,
-            src_bundle.bricks,
-            src_bundle.cards,
-            src_bundle.rigs,
-            src_bundle.surfels,
-            src_bundle.surfel_bindings,
+            ImportedAssetSet {
+                src_palette: Some(&src_bundle.palette),
+                bricks: src_bundle.bricks,
+                cards: src_bundle.cards,
+                rigs: src_bundle.rigs,
+                surfels: src_bundle.surfels,
+                surfel_bindings: src_bundle.surfel_bindings,
+            },
             prefix,
         )
+    };
+    let (imported_rigs, bricks_n, cards_n, surfels_n, remapped_palette_slots) = match merged {
+        Ok(v) => v,
+        Err(e) => return tool_error(e),
     };
 
     if let Err(e) = bundle.validate_limits(&limits) {
@@ -405,6 +784,7 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
             "bricks": bricks_n,
             "cards": cards_n,
             "surfels": surfels_n,
+            "remapped_palette_slots": remapped_palette_slots,
         },
         "hint": "Call voxlet_actor_place with one of imported_rigs to place it onto the stage."
     }))
@@ -461,7 +841,12 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
     if step_ms > 0.0 {
         let steps = ((step_ms / 16.667).ceil() as u32).clamp(1, 60);
         let dt = step_ms / steps as f32;
-        if touched_particles {
+        let step_gpu_particles = touched_particles
+            || session
+                .renderer
+                .as_ref()
+                .is_some_and(|r| r.persistent_particles_active());
+        if step_gpu_particles {
             if session.renderer.is_none() {
                 if let Ok(mut renderer) = VoxletGpuRenderer::new_headless(1) {
                     renderer.upload_bundle(bundle);
@@ -471,7 +856,7 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
             if let Some(renderer) = session.renderer.as_mut() {
                 for _ in 0..steps {
                     let snap = sim.step(dt);
-                    let _ = renderer.render_rgba8_frame(bundle, &snap, 64, 64);
+                    let _ = renderer.advance_headless_frame(bundle, &snap);
                 }
             } else {
                 for _ in 0..steps {
@@ -558,6 +943,7 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
         _ => return tool_error("missing required string argument 'out_path'"),
     };
 
+    let using_active_session = args.get("path").and_then(Value::as_str).is_none();
     let bundle = if let Some(path) = args.get("path").and_then(Value::as_str) {
         match load_or_compile_world(path) {
             Ok(b) => b,
@@ -568,6 +954,53 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
     } else {
         return tool_error("no active scene loaded (pass 'path' or call voxlet_load_scene first)");
     };
+
+    let mut initial_camera = None;
+    let mut initial_night_blend = None;
+    let mut initial_packets = Vec::new();
+    if using_active_session {
+        if let Some(sim) = session.sim.as_ref() {
+            initial_camera = Some(sim.camera);
+            initial_night_blend = Some(sim.night_blend);
+            if sim.transparent_bg
+                || sim.parallax_strength > 0.0
+                || sim.dof_strength > 0.0
+                || sim.sprite_lighting > 0.0
+            {
+                initial_packets.push(HostPacket::SetRenderStyle {
+                    transparent_bg: sim.transparent_bg,
+                    parallax_strength: sim.parallax_strength,
+                    dof_strength: sim.dof_strength,
+                    sprite_lighting: sim.sprite_lighting,
+                });
+            }
+            for actor in &bundle.actors {
+                if let Some(pb) = sim.actor_playback(&actor.id) {
+                    initial_packets.push(HostPacket::PlayActorClip {
+                        actor_id: actor.id.clone(),
+                        clip_id: pb.clip_id,
+                    });
+                }
+                for sock in sim.actor_sockets(&actor.id) {
+                    if sock.active_part_id.is_some() {
+                        initial_packets.push(HostPacket::SetSocketPart {
+                            actor_id: actor.id.clone(),
+                            socket_id: sock.id,
+                            part_id: sock.active_part_id,
+                        });
+                    }
+                }
+            }
+            for b in sim.active_speech_bubbles() {
+                initial_packets.push(HostPacket::SetSpeechBubble {
+                    actor_id: b.actor_id.clone(),
+                    text: b.text.clone(),
+                    emoji: b.emoji.clone(),
+                    duration_ms: b.remaining_ms.max(500),
+                });
+            }
+        }
+    }
 
     let (storyboard, storyboard_dir) = if let Some(sb_val) = args.get("storyboard") {
         match serde_json::from_value::<StoryboardSequence>(sb_val.clone()) {
@@ -619,6 +1052,9 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         format: args.get("format").and_then(Value::as_str).map(str::to_string),
+        initial_camera,
+        initial_night_blend,
+        initial_packets,
     };
 
     match render_bundle_video(bundle, req) {
@@ -948,6 +1384,206 @@ mod tests {
             assert_eq!(vid["result"]["isError"], false);
             assert!(out_gif.exists());
         }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn new_scene_palette_remapping_and_runtime_persistence_closed_loop() {
+        use super::super::handle_mcp_request;
+        use voxlet_format::{
+            BoneVisual, BundleMetadata, CardFacing, EnvironmentSpec, MaterialKind, MaterialPalette,
+            MaterialSlot, PixelCardAsset, RigBoneSpec, RigSocketSpec, RigTemplate,
+            SocketPartOption, VoxelBrickAsset, VoxelBrickFrame, VoxletLimits, VoxletWorldBundle,
+        };
+
+        let mut session = McpSession::default();
+        let tmp = std::env::temp_dir().join(format!(
+            "voxlet-mcp-palette-persist-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 1. Create clean empty stage with voxlet_new_scene (no donor scene needed)
+        let created = handle_mcp_request(
+            &mut session,
+            &json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"voxlet_new_scene","arguments":{"id":"fresh_stage","sky_day_hex":"#dde4ee"}}}),
+        )
+        .unwrap();
+        assert_eq!(created["result"]["isError"], false);
+
+        // Give slot 2 a matte dark metal color in the base scene and reference it via a brick.
+        let dark_metal = MaterialSlot {
+            albedo_rgba: [30, 32, 38, 255],
+            night_rgba: [15, 16, 20, 255],
+            emissive: 0,
+            roughness: 200,
+            wind_weight: 0,
+            kind: MaterialKind::Solid,
+        };
+        let jade_fire = MaterialSlot {
+            albedo_rgba: [40, 240, 160, 255],
+            night_rgba: [60, 255, 190, 255],
+            emissive: 220,
+            roughness: 80,
+            wind_weight: 0,
+            kind: MaterialKind::EmissiveLantern,
+        };
+
+        let base = session.bundle.as_mut().unwrap();
+        base.palette.set_slot(2, dark_metal);
+        base.bricks.push(VoxelBrickAsset {
+            id: "base_cube".into(),
+            dims: [1, 1, 1],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "f0".into(),
+                voxels: vec![2],
+                sparse_surface: None,
+            }],
+        });
+
+        // Build an external .vxc bundle whose indexed card ALSO uses slot 2, but as glowing jade fire,
+        // and whose rig has a socket with a swappable crown part.
+        let mut src_pal = MaterialPalette::default();
+        src_pal.set_slot(2, jade_fire);
+        let src_bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "fox_src".into(),
+                title: "Fox Src".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: src_pal,
+            environment: EnvironmentSpec::default(),
+            chunks: vec![],
+            bricks: vec![VoxelBrickAsset {
+                id: "crown_brick".into(),
+                dims: [1, 1, 1],
+                pivot: [0.5, 0.5, 0.0],
+                frames: vec![VoxelBrickFrame {
+                    name: "f0".into(),
+                    voxels: vec![2],
+                    sparse_surface: None,
+                }],
+            }],
+            cards: vec![PixelCardAsset {
+                id: "jade_wisp".into(),
+                width: 2,
+                height: 2,
+                pivot_uv: [0.5, 0.0],
+                facing: CardFacing::CameraBillboardYaw,
+                frames: vec![vec![2, 2, 0, 2]],
+                rgba_frames: vec![],
+                card_palette: vec![],
+                indexed_delta_frames: vec![],
+            }],
+            placed_cards: vec![],
+            rigs: vec![RigTemplate {
+                id: "fox_rig".into(),
+                bones: vec![RigBoneSpec {
+                    id: "root".into(),
+                    parent_index: None,
+                    rest_offset: [0.0; 3],
+                    rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    rest_scale: [1.0; 3],
+                    visual: BoneVisual::PixelCard {
+                        card_id: "jade_wisp".into(),
+                        size_voxels: [8.0, 8.0],
+                    },
+                }],
+                clips: vec![],
+                walk_reference_speed: 10.0,
+                sockets: vec![RigSocketSpec {
+                    id: "head_top".into(),
+                    label: "Head".into(),
+                    bone_id: "root".into(),
+                    category: "head".into(),
+                    local_offset: [0.0, 0.0, 8.0],
+                    local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    local_scale: [1.0; 3],
+                    default_part_id: None,
+                    hides_bones: vec![],
+                    allowed_parts: vec![SocketPartOption {
+                        id: "crown".into(),
+                        label: "Crown".into(),
+                        visual: BoneVisual::Brick {
+                            brick_id: "crown_brick".into(),
+                            default_frame: 0,
+                        },
+                    }],
+                }],
+            }],
+            surfels: vec![],
+            surfel_bindings: vec![],
+            splines: vec![],
+            actors: vec![],
+            director_cues: vec![],
+            camera_presets: vec![],
+            scroll_tour: vec![],
+        };
+        let src_path = tmp.join("fox_src.vxc");
+        std::fs::write(&src_path, src_bundle.encode_vxc().unwrap()).unwrap();
+
+        // 2. Import pack -> must remap jade_fire off conflicting slot 2 without touching base slot 2!
+        let imp = handle_mcp_request(
+            &mut session,
+            &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"voxlet_import_pack","arguments":{"path":src_path.display().to_string(),"prefix":"fox_"}}}),
+        )
+        .unwrap();
+        assert_eq!(imp["result"]["isError"], false);
+        let imp_json: serde_json::Value =
+            serde_json::from_str(imp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(imp_json["imported_counts"]["remapped_palette_slots"], 1);
+
+        let merged = session.bundle.as_ref().unwrap();
+        assert_eq!(merged.palette.slot(2), dark_metal);
+        let imported_card = merged
+            .cards
+            .iter()
+            .find(|c| c.id == "fox_jade_wisp")
+            .unwrap();
+        let remapped_idx = imported_card.frames[0][0];
+        assert_ne!(remapped_idx, 2);
+        assert_eq!(merged.palette.slot(remapped_idx), jade_fire);
+
+        // 3. Place actor, equip socket + set night_blend, save .vxc, verify persisted state!
+        let placed = handle_mcp_request(
+            &mut session,
+            &json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"voxlet_actor_place","arguments":{"actor_id":"fox_hero","rig_id":"fox_fox_rig","position":[0.0,0.0,0.0]}}}),
+        )
+        .unwrap();
+        assert_eq!(placed["result"]["isError"], false);
+
+        let equipped = handle_mcp_request(
+            &mut session,
+            &json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"voxlet_send_packet","arguments":{"packets":[
+                {"cmd":"setSocketPart","actor_id":"fox_hero","socket_id":"head_top","part_id":"crown"},
+                {"cmd":"setNightBlend","value":0.85}
+            ]}}}),
+        )
+        .unwrap();
+        assert_eq!(equipped["result"]["isError"], false);
+
+        let out_vxc = tmp.join("persisted.vxc");
+        let saved = handle_mcp_request(
+            &mut session,
+            &json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"voxlet_save_scene","arguments":{"out_vxc_path":out_vxc.display().to_string()}}}),
+        )
+        .unwrap();
+        assert_eq!(saved["result"]["isError"], false);
+
+        let decoded = VoxletWorldBundle::decode_vxc(
+            &std::fs::read(&out_vxc).unwrap(),
+            &VoxletLimits::default(),
+        )
+        .unwrap();
+        assert!((decoded.environment.night_blend - 0.85).abs() < 1e-4);
+        assert_eq!(
+            decoded.rigs[0].sockets[0].default_part_id.as_deref(),
+            Some("crown")
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

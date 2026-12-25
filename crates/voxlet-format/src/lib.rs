@@ -137,7 +137,7 @@ pub enum MaterialKind {
 }
 
 /// Single slot in the 256-entry shared pixel material palette (index 0 is always transparent air).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaterialSlot {
     pub albedo_rgba: [u8; 4],
     pub night_rgba: [u8; 4],
@@ -749,6 +749,10 @@ pub struct RigSocketSpec {
     pub default_part_id: Option<String>,
     #[serde(default)]
     pub allowed_parts: Vec<SocketPartOption>,
+    /// Optional bone IDs whose base visuals are hidden whenever a part is equipped in this socket
+    /// (e.g., hiding an antenna bone when equipping a crown or helmet on `head_top`).
+    #[serde(default)]
+    pub hides_bones: Vec<String>,
 }
 
 fn default_identity_quat() -> [f32; 4] {

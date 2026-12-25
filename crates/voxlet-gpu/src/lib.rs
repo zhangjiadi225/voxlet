@@ -35,6 +35,7 @@ use voxlet_sim::SimFrameSnapshot;
 use wgpu::util::DeviceExt;
 
 use crate::camera_uniform::compute_camera_frustum;
+pub use crate::camera_uniform::project_world_to_screen_uv;
 use crate::gbuffer::PixelGbufferTargets;
 use crate::mesher::greedy_mesh_chunk;
 use crate::morph::{
@@ -248,6 +249,7 @@ struct VoxelPoolUpload {
 pub struct VoxletGpuRenderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    pub adapter_info: Option<wgpu::AdapterInfo>,
     surface_format: wgpu::TextureFormat,
     pixel_upscale: u32,
 
@@ -361,7 +363,7 @@ fn begin_gbuffer_pass<'a>(
     })
 }
 
-async fn headless_device() -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
+async fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..Default::default()
@@ -374,6 +376,7 @@ async fn headless_device() -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
         })
         .await
         .ok_or(GpuError::NoAdapter)?;
+    let info = adapter.get_info();
 
     let (device, queue) = adapter
         .request_device(
@@ -388,7 +391,7 @@ async fn headless_device() -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
         .await
         .map_err(|e| GpuError::RequestDevice(e.to_string()))?;
 
-    Ok((device, queue))
+    Ok((device, queue, info))
 }
 
 impl VoxletGpuRenderer {
@@ -397,13 +400,15 @@ impl VoxletGpuRenderer {
     }
 
     pub async fn new_headless_async(pixel_upscale: u32) -> Result<Self, GpuError> {
-        let (device, queue) = headless_device().await?;
-        Ok(Self::with_device(
+        let (device, queue, info) = headless_device().await?;
+        let mut renderer = Self::with_device(
             device,
             queue,
             wgpu::TextureFormat::Rgba8Unorm,
             pixel_upscale,
-        ))
+        );
+        renderer.adapter_info = Some(info);
+        Ok(renderer)
     }
 
     pub fn with_device(
@@ -586,6 +591,7 @@ impl VoxletGpuRenderer {
         Self {
             device,
             queue,
+            adapter_info: None,
             surface_format,
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
@@ -1164,7 +1170,6 @@ impl VoxletGpuRenderer {
             &self.device,
             &self.queue,
             &self.gbuf_read_bgl,
-            &self.ewa_resolve_bgl,
             &self.blit_bgl,
             &self.nearest_sampler,
             vw,
@@ -1524,6 +1529,12 @@ impl VoxletGpuRenderer {
         self.queue
             .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&frustum.uniform));
 
+        if surfel_draws.iter().any(|d| d.use_ewa) {
+            self.targets
+                .as_mut()
+                .unwrap()
+                .ensure_ewa(&self.device, &self.ewa_resolve_bgl);
+        }
         let targets = self.targets.as_ref().unwrap();
         if let Some([x0, y0, x1, y1]) = overlay::update_pixel_overlay(
             &mut self.overlay_rgba_buf,
@@ -1742,18 +1753,16 @@ impl VoxletGpuRenderer {
                     draw_effects(&mut rpass, 0..card_effects.len());
                 }
             }
-            if let Some(particles) = &self.persistent {
-                particles.draw(&mut rpass);
-            }
         }
 
         // 2-Pass EWA 3D Surface Splatting + G-Buffer Resolve (runs only when intact surfels exist).
         if surfel_draws.iter().any(|d| d.use_ewa) {
+            let ewa = targets.ewa.as_ref().expect("EWA targets lazily allocated");
             {
                 let mut ewa_dpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("voxlet-surfel-ewa-depth-pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &targets.ewa_id_view,
+                        view: &ewa.ewa_id_view,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1798,7 +1807,7 @@ impl VoxletGpuRenderer {
                     label: Some("voxlet-surfel-ewa-accum-pass"),
                     color_attachments: &[
                         Some(wgpu::RenderPassColorAttachment {
-                            view: &targets.ewa_albedo_view,
+                            view: &ewa.ewa_albedo_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1806,7 +1815,7 @@ impl VoxletGpuRenderer {
                             },
                         }),
                         Some(wgpu::RenderPassColorAttachment {
-                            view: &targets.ewa_normal_view,
+                            view: &ewa.ewa_normal_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1814,7 +1823,7 @@ impl VoxletGpuRenderer {
                             },
                         }),
                         Some(wgpu::RenderPassColorAttachment {
-                            view: &targets.ewa_pbr_view,
+                            view: &ewa.ewa_pbr_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1881,7 +1890,7 @@ impl VoxletGpuRenderer {
                     occlusion_query_set: None,
                 });
                 ewa_rpass.set_pipeline(&self.surfel_ewa_resolve_pipeline);
-                ewa_rpass.set_bind_group(0, &targets.ewa_resolve_bind_group, &[]);
+                ewa_rpass.set_bind_group(0, &ewa.ewa_resolve_bind_group, &[]);
                 ewa_rpass.draw(0..3, 0..1);
             }
         }
@@ -1905,6 +1914,31 @@ impl VoxletGpuRenderer {
             cpass.set_bind_group(0, &self.scene_bg, &[]);
             cpass.set_bind_group(1, &targets.gbuf_read_bind_group, &[]);
             cpass.draw(0..3, 0..1);
+        }
+
+        if let Some(particles) = &self.persistent {
+            let mut ppass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("voxlet-persistent-particles-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.composite_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            particles.draw(&mut ppass);
         }
 
         {
@@ -1953,6 +1987,35 @@ impl VoxletGpuRenderer {
         }
     }
 
+    /// Returns `true` while persistent GPU particles have active/unexpired instances.
+    pub fn persistent_particles_active(&self) -> bool {
+        self.persistent.as_ref().is_some_and(|p| !p.idle())
+    }
+
+    /// Advances GPU state (including persistent compute particles) without a CPU texture readback.
+    pub fn advance_headless_frame(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+    ) -> RenderStats {
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("voxlet-headless-step"),
+            size: wgpu::Extent3d {
+                width: 32,
+                height: 32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.surface_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        self.render_to_view(bundle, snapshot, &view, 32, 32)
+    }
+
     pub fn render_rgba8_frame(
         &mut self,
         bundle: &VoxletWorldBundle,
@@ -1978,6 +2041,88 @@ impl VoxletGpuRenderer {
         let stats = self.render_to_view(bundle, snapshot, &out_view, width, height);
         let rgba = readback_texture_rgba8(&self.device, &self.queue, &out_tex, width, height)?;
         Ok((rgba, stats))
+    }
+}
+
+/// 3-slot pipelined headless RGBA8 readback pool reusing [`readback::AsyncReadbackRing`] so video
+/// export overlaps GPU rendering with CPU encoding (GIF / ffmpeg) without per-frame texture stalls.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct HeadlessFramePipeliner {
+    width: u32,
+    height: u32,
+    textures: Vec<(wgpu::Texture, wgpu::TextureView)>,
+    next_slot: usize,
+    ring: readback::AsyncReadbackRing<RenderStats>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl HeadlessFramePipeliner {
+    pub fn new(renderer: &VoxletGpuRenderer, width: u32, height: u32) -> Self {
+        let w = width.max(16);
+        let h = height.max(16);
+        let slot_count = readback::MAX_FRAMES_IN_FLIGHT;
+        let textures = (0..slot_count)
+            .map(|i| {
+                let tex = renderer.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(&format!("voxlet-pipelined-out-{i}")),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: renderer.surface_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                (tex, view)
+            })
+            .collect();
+        Self {
+            width: w,
+            height: h,
+            textures,
+            next_slot: 0,
+            ring: readback::AsyncReadbackRing::new(slot_count),
+        }
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.ring.is_full()
+    }
+
+    pub fn in_flight(&self) -> usize {
+        self.ring.in_flight()
+    }
+
+    pub fn submit_frame(
+        &mut self,
+        renderer: &mut VoxletGpuRenderer,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+    ) -> Result<(), GpuError> {
+        let slot = self.next_slot;
+        self.next_slot = (self.next_slot + 1) % self.textures.len();
+        let (tex, view) = &self.textures[slot];
+        let stats = renderer.render_to_view(bundle, snapshot, view, self.width, self.height);
+        let copy_enc = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("voxlet-pipelined-copy"),
+            });
+        self.ring
+            .submit(&renderer.device, &renderer.queue, copy_enc, tex, stats)?;
+        Ok(())
+    }
+
+    pub fn recv_oldest(
+        &mut self,
+        renderer: &VoxletGpuRenderer,
+    ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        self.ring.recv_oldest(&renderer.device)
     }
 }
 

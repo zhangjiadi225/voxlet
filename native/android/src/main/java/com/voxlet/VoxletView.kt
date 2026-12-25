@@ -11,8 +11,11 @@ import android.view.TextureView
 import android.widget.FrameLayout
 
 object VoxletNativeBridge {
-  init {
+  val isAvailable: Boolean = try {
     System.loadLibrary("voxlet_ffi")
+    true
+  } catch (_: UnsatisfiedLinkError) {
+    false
   }
 
   external fun nativeCreate(maxMemoryMb: Int, pixelUpscale: Int): Long
@@ -22,6 +25,9 @@ object VoxletNativeBridge {
   external fun nativeResize(handle: Long, width: Int, height: Int)
   external fun nativeSendPacket(handle: Long, packetJson: String): Int
   external fun nativeStepAndRender(handle: Long, dtMs: Float): Int
+  external fun nativePollEvents(handle: Long): String?
+  external fun nativeSetPixelUpscale(handle: Long, pixelUpscale: Int)
+  external fun nativeCompileExec(requestJson: String): String
 }
 
 class VoxletView(
@@ -31,15 +37,28 @@ class VoxletView(
 ) : FrameLayout(context), TextureView.SurfaceTextureListener, Choreographer.FrameCallback {
 
   var onError: ((String) -> Unit)? = null
+  var onEventsJson: ((String) -> Unit)? = null
   var onGestureCaptured: ((MotionEvent) -> Unit)? = null
   var interactiveGestures: Boolean = true
+  var isTransparent: Boolean = false
+    set(value) {
+      field = value
+      textureView.isOpaque = !value
+      if (handle != 0L) {
+        sendPacket("""{"cmd":"setRenderStyle","transparent_bg":$value,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}""")
+      }
+    }
   var isPaused: Boolean = false
     set(value) {
       field = value
       syncFrameLoop()
     }
 
-  private var handle: Long = VoxletNativeBridge.nativeCreate(maxMemoryMb, pixelUpscale)
+  private var handle: Long = if (VoxletNativeBridge.isAvailable) {
+    VoxletNativeBridge.nativeCreate(maxMemoryMb, pixelUpscale)
+  } else {
+    0L
+  }
   private val textureView = TextureView(context)
   private var activeSurface: Surface? = null
   private var surfaceReady = false
@@ -85,15 +104,36 @@ class VoxletView(
     addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
+  fun setPixelUpscale(upscale: Int) {
+    if (handle != 0L) {
+      VoxletNativeBridge.nativeSetPixelUpscale(handle, upscale.coerceIn(1, 8))
+    }
+  }
+
   fun loadVxcBytes(bytes: ByteArray): Boolean {
-    if (handle == 0L) return false
+    if (!VoxletNativeBridge.isAvailable || handle == 0L) {
+      onError?.invoke("Voxlet native library unavailable on this Android ABI")
+      return false
+    }
     val rc = VoxletNativeBridge.nativeLoadVxc(handle, bytes)
     if (rc != 0) {
       onError?.invoke("Failed to decode .vxc bundle (code $rc)")
       return false
     }
+    if (isTransparent) {
+      sendPacket("""{"cmd":"setRenderStyle","transparent_bg":true,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}""")
+    }
+    pollPendingEvents()
     syncFrameLoop()
     return true
+  }
+
+  private fun pollPendingEvents() {
+    if (handle == 0L) return
+    val json = VoxletNativeBridge.nativePollEvents(handle)
+    if (!json.isNullOrEmpty()) {
+      onEventsJson?.invoke(json)
+    }
   }
 
   fun sendPacket(packetJson: String): Boolean {
@@ -197,6 +237,7 @@ class VoxletView(
       onError?.invoke("Voxlet GPU frame render failed (code $rc)")
       return
     }
+    pollPendingEvents()
     Choreographer.getInstance().postFrameCallback(this)
   }
 }

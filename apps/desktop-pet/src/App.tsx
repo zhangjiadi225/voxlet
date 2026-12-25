@@ -103,10 +103,9 @@ export function App() {
     };
   }, []);
 
-  // Apply transparent background style once mounted.
+  // Apply companion style immediately (VoxletStage queues packets until WASM/WebGPU is ready).
   useEffect(() => {
-    const timer = window.setTimeout(applyCompanionStyle, 120);
-    return () => window.clearTimeout(timer);
+    applyCompanionStyle();
   }, [applyCompanionStyle]);
 
   // Connect to local zero-dependency agent-hook-bridge.mjs SSE stream.

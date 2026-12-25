@@ -8,6 +8,8 @@ pub mod runtime;
 pub mod targets;
 
 pub use runtime::{EmbeddedSurfaceState, VoxletEngineRuntime};
+
+#[cfg(not(target_arch = "wasm32"))]
 pub use targets::c_abi::*;
 
 #[cfg(target_os = "android")]

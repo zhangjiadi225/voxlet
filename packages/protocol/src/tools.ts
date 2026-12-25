@@ -1,0 +1,293 @@
+/**
+ * Zero-dependency LLM Function Calling / JSON Schema tool definitions for embedded & restricted
+ * agent environments (mobile apps, browsers, sandboxed runtimes without stdio MCP subprocesses).
+ *
+ * Compatible with OpenAI Tools, Anthropic Tool Use, Gemini Function Declarations, and Vercel AI SDK.
+ */
+
+export interface VoxletJsonSchema {
+  type?: string | string[];
+  description?: string;
+  enum?: Array<string | number | boolean>;
+  properties?: Record<string, VoxletJsonSchema>;
+  additionalProperties?: boolean | VoxletJsonSchema;
+  items?: VoxletJsonSchema;
+  required?: string[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+}
+
+export interface VoxletAgentToolDefinition {
+  name:
+    | 'voxlet_craft_pixel'
+    | 'voxlet_convert_image'
+    | 'voxlet_convert_mesh'
+    | 'voxlet_inspect_bundle'
+    | 'voxlet_validate_bundle'
+    | 'voxlet_send_packet';
+  description: string;
+  parameters: VoxletJsonSchema;
+}
+
+export const VOXLET_PIXEL_GRID_RECIPE_SCHEMA: VoxletJsonSchema = {
+  type: 'object',
+  description:
+    'Zero-image L0 animated pixel sprite recipe. Uses single-character palette keys in ASCII row strings; "." and space are transparent.',
+  required: ['id', 'palette', 'frames'],
+  properties: {
+    id: {
+      type: 'string',
+      description: 'Short alphanumeric/underscore sprite ID (e.g. "cherry_cat", "coding_bot").',
+    },
+    world_height_voxels: {
+      type: 'number',
+      description: 'Rendered world height in voxels (recommended 16-24 for avatars).',
+      default: 20,
+      minimum: 8,
+      maximum: 64,
+    },
+    fps: {
+      type: 'number',
+      description: 'Default clip playback frame rate (recommended 4-8 for crisp pixel loops).',
+      default: 6,
+      minimum: 1,
+      maximum: 24,
+    },
+    mirror_x: {
+      type: 'boolean',
+      description:
+        'When true, each row encodes only the left half of a symmetric character and mirrors horizontally (cuts token cost in half).',
+      default: false,
+    },
+    mirror_center_overlap: {
+      type: 'boolean',
+      description: 'When true with mirror_x, shares the center column for odd-width sprites.',
+      default: false,
+    },
+    auto_outline: {
+      type: 'string',
+      description:
+        'Optional hex outline color (e.g. "#161b2e") auto-wrapped 1px around opaque silhouette.',
+    },
+    padding: {
+      type: 'number',
+      description: 'Transparent border margin in pixels (default 1 prevents edge clipping).',
+      default: 1,
+      minimum: 0,
+      maximum: 8,
+    },
+    indexed_delta: {
+      type: 'boolean',
+      description: 'Compact 256-color indexed-delta encoding (default true).',
+      default: true,
+    },
+    palette: {
+      type: 'object',
+      description: 'Map of single ASCII character -> hex color (#RGB, #RRGGBB, or #RRGGBBAA).',
+      additionalProperties: { type: 'string' },
+    },
+    frames: {
+      type: 'array',
+      description:
+        'Animation frames; each frame is an array of equal-width ASCII rows (recommended 12x12 to 32x32, or half-width with mirror_x:true).',
+      minItems: 1,
+      items: {
+        type: 'array',
+        minItems: 1,
+        items: { type: 'string' },
+      },
+    },
+    clips: {
+      type: 'array',
+      description:
+        'Named animation clips referencing inclusive 0-based frame ranges (e.g. idle, thinking, speaking, celebrate).',
+      items: {
+        type: 'object',
+        required: ['id', 'start_frame', 'end_frame_incl'],
+        properties: {
+          id: { type: 'string' },
+          start_frame: { type: 'number', minimum: 0 },
+          end_frame_incl: { type: 'number', minimum: 0 },
+          fps: { type: 'number', minimum: 1, maximum: 24 },
+        },
+      },
+    },
+  },
+};
+
+export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
+  type: 'object',
+  description:
+    'Live command packet sent to a mounted VoxletView / VoxletStage renderer. Always inspect the bundle first for exact actor_id, clip_id, and socket_id.',
+  required: ['cmd'],
+  properties: {
+    cmd: {
+      type: 'string',
+      enum: [
+        'playActorClip',
+        'setAgentState',
+        'setEmotion',
+        'setLookAt',
+        'setAudioLevel',
+        'setSpeechBubble',
+        'setSocketPart',
+        'setNightBlend',
+        'setRenderStyle',
+        'setSecondaryMotion',
+        'setPixelUpscale',
+        'selectPreset',
+        'setPaused',
+        'setTimeScale',
+        'pointerInteract',
+        'spawnParticleBurst',
+        'setParticleEmitter',
+      ],
+    },
+    actor_id: { type: 'string', description: 'Exact actor_id from bundle summary (e.g. "hero_sprite").' },
+    clip_id: { type: 'string', description: 'Exact clip_id from bundle summary (e.g. "idle").' },
+    state: {
+      type: 'string',
+      enum: ['idle', 'listening', 'thinking', 'speaking', 'working', 'celebrating', 'sleeping'],
+    },
+    emotion: { type: 'string', description: 'Emotion name (e.g. "happy", "curious", "alert").' },
+    intensity: { type: 'number', minimum: 0, maximum: 1 },
+    x: { type: 'number', minimum: -1, maximum: 1 },
+    y: { type: 'number', minimum: -1, maximum: 1 },
+    level: { type: 'number', minimum: 0, maximum: 1 },
+    text: { type: 'string' },
+    emoji: { type: 'string' },
+    duration_ms: { type: 'number', minimum: 100 },
+    socket_id: { type: 'string' },
+    part_id: { type: ['string', 'null'] },
+    value: { type: 'number' },
+    id: { type: 'string' },
+    paused: { type: 'boolean' },
+    scale: { type: 'number' },
+    upscale: { type: 'number', minimum: 1, maximum: 8 },
+    transparent_bg: { type: 'boolean' },
+    parallax_strength: { type: 'number' },
+    dof_strength: { type: 'number' },
+    sprite_lighting: { type: 'number' },
+    enabled: { type: 'boolean' },
+    breathing_amp: { type: 'number' },
+    sway_amp: { type: 'number' },
+    dx: { type: 'number' },
+    dy: { type: 'number' },
+    impulse: { type: 'boolean' },
+    count: { type: 'number', minimum: 1, maximum: 512 },
+    rate: { type: 'number', minimum: 0 },
+  },
+  additionalProperties: true,
+};
+
+export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
+  {
+    name: 'voxlet_craft_pixel',
+    description:
+      'Generate a compact animated pixel avatar or sprite offline purely on device (zero image-gen API, zero network, <10ms). Outputs a live `.vxc` bundle AND a crisp CPU-rendered transparent `poster.png` thumbnail.',
+    parameters: {
+      type: 'object',
+      required: ['recipe'],
+      properties: {
+        recipe: VOXLET_PIXEL_GRID_RECIPE_SCHEMA,
+        poster_size: {
+          type: 'number',
+          description: 'Max edge in pixels for the nearest-neighbor transparent poster PNG (default 160).',
+          default: 160,
+          minimum: 32,
+          maximum: 512,
+        },
+      },
+    },
+  },
+  {
+    name: 'voxlet_convert_image',
+    description:
+      'Convert a local PNG/JPEG/WebP image or multi-frame spritesheet offline into a live `.vxc` bundle and transparent `poster.png`.',
+    parameters: {
+      type: 'object',
+      required: ['input_path'],
+      properties: {
+        input_path: { type: 'string', description: 'Local file path or file:// URI to source image.' },
+        id: { type: 'string', description: 'Output asset ID.' },
+        target_height: { type: 'number', default: 96, minimum: 16, maximum: 256 },
+        mode: { type: 'string', enum: ['contrast', 'lanczos', 'nearest', 'center'], default: 'contrast' },
+        palette_colors: { type: 'number', minimum: 4, maximum: 256 },
+        grid: { type: 'string', description: 'Optional spritesheet grid "COLSxROWS" (e.g. "4x2").' },
+        auto_slice: { type: 'boolean', description: 'Auto-detect spritesheet cells when true.' },
+        clips: { type: 'string', description: 'Optional clip specs like "idle:0-3,celebrate:4-7".' },
+        fps: { type: 'number', default: 6, minimum: 1, maximum: 24 },
+        poster_size: { type: 'number', default: 160, minimum: 32, maximum: 512 },
+      },
+    },
+  },
+  {
+    name: 'voxlet_convert_mesh',
+    description:
+      'Convert a local 3D `.glb`, `.vrm`, or `.obj` mesh offline into a `.vxc` bundle (recommended resolution <= 160 on mobile).',
+    parameters: {
+      type: 'object',
+      required: ['input_path'],
+      properties: {
+        input_path: { type: 'string', description: 'Local file path or file:// URI to .glb/.vrm/.obj mesh.' },
+        id: { type: 'string' },
+        resolution: { type: 'number', default: 128, minimum: 32, maximum: 256 },
+        representation: { type: 'string', enum: ['surfel', 'sparse_voxel'], default: 'surfel' },
+        surfel_outline: { type: 'boolean', default: false },
+        retarget_presets: { type: 'boolean', default: true },
+        attach_modular_sockets: { type: 'boolean', default: false },
+      },
+    },
+  },
+  {
+    name: 'voxlet_inspect_bundle',
+    description:
+      'Inspect a local `.vxc` bundle offline to discover exact `actor_id`, `clip_id`, `socket_id`, and `camera_presets` before sending control packets.',
+    parameters: {
+      type: 'object',
+      required: ['vxc_path'],
+      properties: {
+        vxc_path: { type: 'string', description: 'Local file path or file:// URI to a `.vxc` bundle.' },
+      },
+    },
+  },
+  {
+    name: 'voxlet_validate_bundle',
+    description: 'Run offline CPU structural and spatial validation on a `.vxc` bundle.',
+    parameters: {
+      type: 'object',
+      required: ['vxc_path'],
+      properties: {
+        vxc_path: { type: 'string', description: 'Local file path or file:// URI to a `.vxc` bundle.' },
+        strict_spatial: { type: 'boolean', default: false },
+      },
+    },
+  },
+  {
+    name: 'voxlet_send_packet',
+    description:
+      'Send a live HostPacket command to the currently mounted Voxlet renderer (e.g. play clip, change emotion/agent state, toggle night lighting, spawn particles).',
+    parameters: {
+      type: 'object',
+      required: ['packet'],
+      properties: {
+        packet: VOXLET_HOST_PACKET_SCHEMA,
+      },
+    },
+  },
+];
+
+/**
+ * Concise system-prompt snippet for mobile/embedded AI Agents authoring live Voxlet avatars
+ * without shell, CLI, or desktop MCP access.
+ */
+export const VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT = [
+  'You can author and control live animated Voxlet avatars completely offline on device:',
+  '1. For crisp pixel avatars/mascots (zero external image gen), call `voxlet_craft_pixel` with a 12x12 to 24x24 grid (use `mirror_x: true` for symmetric faces to halve tokens, set `auto_outline: "#161b2e"`, `padding: 1`, and define clips such as `idle`, `thinking`, `speaking`, `celebrate`).',
+  '2. For user photos or generated artwork/spritesheets, call `voxlet_convert_image` (pass `grid` + `clips` for animated sheets).',
+  '3. Every compiled avatar outputs both a live `.vxc` bundle and a transparent `poster.png` thumbnail (use `poster.png` for list cells and Reduce Motion fallback; mount `<VoxletView>` only for active detail/mirror views).',
+  '4. Always read `summary.actors[0].id` and `summary.actors[0].clips` from the tool response (or call `voxlet_inspect_bundle`) before calling `voxlet_send_packet` — never guess `actor_id` or `clip_id`.',
+].join('\n');
