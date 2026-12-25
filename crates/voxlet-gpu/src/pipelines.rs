@@ -25,11 +25,15 @@ pub(super) const PARTICLE_EMITTER_WGSL_SOURCE: &str = concat!(
 pub(super) const SURFEL_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
+    include_str!("shaders/surfel_projection.wgsl"),
+    "\n",
     include_str!("shaders/surfel.wgsl"),
 );
 
 pub(super) const SURFEL_PRETRANSFORMED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/surfel_projection.wgsl"),
     "\n",
     include_str!("shaders/surfel_pretransformed.wgsl"),
 );

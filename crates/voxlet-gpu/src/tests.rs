@@ -1632,3 +1632,54 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
     assert_eq!(st_morph.active_surfels, count);
     assert_ne!(rgba_norm, rgba_morph);
 }
+
+#[test]
+fn oblique_particle_plane_keeps_a_solid_interior_for_both_tangent_orders() {
+    use voxlet_format::{SurfelAsset, UnpackedSurfel};
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    // Both bind matrices are identity at rest. Replace the sphere samples with
+    // a 16 x 16 plane centered at the existing camera target.
+    let mut asset = skinned_sphere(32 * 32);
+    for (i, point) in asset.points.iter_mut().enumerate() {
+        *point = SurfelAsset::pack_point(
+            asset.bounds_min,
+            asset.bounds_max,
+            asset.radius_scale,
+            &UnpackedSurfel {
+                pos: [
+                    (i % 32) as f32 * 0.5 - 7.75,
+                    (i / 32) as f32 * 0.5 - 7.75,
+                    10.0,
+                ],
+                normal: [0., 0., 1.],
+                radius: 0.395,
+                rgb: [246, 178, 94],
+                metallic: 0.,
+                roughness: 1.,
+                emissive: 0.4,
+            },
+        );
+    }
+    let bundle = make_surfel_bundle(asset);
+    renderer.upload_bundle(&bundle);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.camera.pitch_rad = 0.085;
+    for yaw in [0., std::f32::consts::FRAC_PI_2] {
+        sim.camera.yaw_rad = yaw;
+        let mut snap = sim.evaluate_snapshot();
+        for compute in [false, true] {
+            snap.surfel_use_compute = compute;
+            let (rgba, stats) = renderer
+                .render_rgba8_frame(&bundle, &snap, 256, 256)
+                .unwrap();
+            assert_eq!(stats.surfel_ewa_draws, 1);
+            let holes = (125..131)
+                .flat_map(|y| (80..176).map(move |x| y * 256 + x))
+                .filter(|&i| rgba[4 * i] < 60)
+                .count();
+            assert_eq!(holes, 0, "yaw={yaw} compute={compute}");
+        }
+    }
+}

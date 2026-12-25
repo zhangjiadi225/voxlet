@@ -1,6 +1,6 @@
-//! Direct oriented points share the mesh importer's deterministic prefix order and codec.
+//! Direct oriented points share the mesh importer's within-tier order and codec.
 //! Never prune authored strokes. The permutation is also applied to the source addresses.
-use super::{order_progressive_lod, pack_surfel_asset, CandidateSurfel};
+use super::{arrange_tiers, pack_surfel_asset, CandidateSurfel};
 use crate::pipelines::mesh::types::srgb_to_linear;
 use glam::Vec3;
 use voxlet_format::{SurfelAsset, SurfelLodLevel, UnpackedSurfel};
@@ -8,6 +8,7 @@ use voxlet_format::{SurfelAsset, SurfelLodLevel, UnpackedSurfel};
 pub(crate) fn pack_oriented(
     id: String,
     points: &[UnpackedSurfel],
+    ranks: &[u8],
     spacing: f32,
     area: f32,
     double_sided: bool,
@@ -32,16 +33,29 @@ pub(crate) fn pack_oriented(
             toggle_group: 0,
         })
         .collect();
-    let (order, tiers) = order_progressive_lod(&mut ordered, spacing);
-    // Area per remaining sample grows inversely with the prefix length.
-    // Authored full-detail radii stay exact. Coverage is measured separately after packing.
-    let levels = tiers
-        .into_iter()
-        .map(|n| SurfelLodLevel {
-            count: n as u32,
-            radius_multiplier: (ordered.len() as f32 / n as f32).sqrt(),
-        })
-        .collect();
+    // A global spatial hash can discard all representatives of a small feature.
+    // Subsample each parametric grid in its own coordinates instead. A level
+    // halves the density, so the covering radius grows by sqrt(2) per level.
+    let n = ordered.len();
+    let depth = n.div_ceil(4_000).next_power_of_two().ilog2() as u8;
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(ranks[i].min(depth)));
+    let mut levels = vec![];
+    let mut counts = vec![];
+    for rank in 0..=depth {
+        let count = order.partition_point(|&i| ranks[i] >= rank);
+        if count == 0 || counts.last() == Some(&count) {
+            continue;
+        }
+        counts.push(count);
+        levels.push(SurfelLodLevel {
+            count: count as u32,
+            radius_multiplier: ((1u32 << rank) as f32).sqrt(),
+        });
+    }
+    counts.reverse();
+    levels.reverse();
+    arrange_tiers(&mut ordered, &mut order, &counts);
     (
         pack_surfel_asset(
             id,

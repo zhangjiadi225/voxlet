@@ -8,7 +8,22 @@ use voxlet_format::UnpackedSurfel;
 pub(crate) struct Samples {
     pub points: Vec<UnpackedSurfel>,
     pub refs: Vec<Address>,
+    pub ranks: Vec<u8>,
     pub area: f32,
+}
+
+/// Nested square and checkerboard grids. Keeping end rows/columns prevents
+/// dropping a narrow rim or opening seams where the number of cells is even.
+fn grid_rank(x: usize, y: usize, cols: usize, rows: usize) -> u8 {
+    let trailing = |i: usize, n: usize| {
+        if i + 1 == n {
+            usize::BITS
+        } else {
+            i.trailing_zeros()
+        }
+    };
+    let (a, b) = (trailing(x, cols), trailing(y, rows));
+    (2 * a.min(b) + u32::from(a == b)) as u8
 }
 
 impl Node {
@@ -42,7 +57,8 @@ impl Node {
                            normal: Vec3,
                            radius: f32,
                            mut m: Material,
-                           point: Option<&str>| {
+                           point: Option<&str>,
+                           rank: u8| {
                 let mut visible = true;
                 for (i, stroke) in patch.strokes.iter().enumerate() {
                     if stroke.region.contains(section as u32, uv, point) {
@@ -66,6 +82,7 @@ impl Node {
                     roughness: m.roughness,
                     emissive: m.emissive,
                 });
+                samples.ranks.push(rank);
                 samples.refs.push(Address {
                     patch: index as u32,
                     section: section as u32,
@@ -88,6 +105,7 @@ impl Node {
                             positive(p.radius)?,
                             mat,
                             Some(name),
+                            u8::MAX,
                         );
                         samples.area += PI * p.radius * p.radius;
                     }
@@ -112,6 +130,7 @@ impl Node {
                                     radius,
                                     patch.material,
                                     None,
+                                    grid_rank(x, y, cols, rows),
                                 );
                             }
                         }
@@ -148,6 +167,7 @@ impl Node {
                                     radius,
                                     patch.material,
                                     None,
+                                    grid_rank(i, j, cols, rows),
                                 );
                             }
                         }

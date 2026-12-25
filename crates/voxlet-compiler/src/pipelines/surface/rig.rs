@@ -109,6 +109,7 @@ impl SurfaceModel {
                 let (asset, order) = pack_oriented(
                     sid.clone(),
                     &samples.points,
+                    &samples.ranks,
                     self.spacing,
                     samples.area,
                     self.double_sided,
