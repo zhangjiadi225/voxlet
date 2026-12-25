@@ -98,7 +98,7 @@ pub(crate) struct SurfelRendererState {
     cached_draw_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
     cached_compute_bg: Option<(usize, u64, Arc<wgpu::BindGroup>)>,
     cached_pre_bg: Option<(u64, Arc<wgpu::BindGroup>)>,
-    pub prev_lod_counts: HashMap<u32, u32>,
+    pub prev_lod_counts: HashMap<(u32, u32), u32>,
     pub surfel_morph: Option<SurfelCrossFormMorphRuntime>,
 }
 
@@ -495,7 +495,7 @@ impl SurfelRendererState {
     }
 
     fn select_instance_lod(
-        prev_lod_counts: &mut HashMap<u32, u32>,
+        prev_lod_counts: &mut HashMap<(u32, u32), u32>,
         asset: &GpuSurfelAsset,
         inst: &EvaluatedSurfelInstance,
         world_per_pixel: f32,
@@ -516,9 +516,10 @@ impl SurfelRendererState {
                 .clamp(1.0, total as f32) as u32;
 
         // Keep LOD stable during active shatter/implode effects and apply 12% hysteresis on camera zoom.
+        let key = (inst.actor_index, inst.surfel_index);
         let desired = if shatter_amount > 0.001 {
-            prev_lod_counts.get(&inst.actor_index).copied().unwrap_or(raw_desired)
-        } else if let Some(&prev) = prev_lod_counts.get(&inst.actor_index) {
+            prev_lod_counts.get(&key).copied().unwrap_or(raw_desired)
+        } else if let Some(&prev) = prev_lod_counts.get(&key) {
             let diff = raw_desired.abs_diff(prev) as f32;
             if diff < (prev as f32) * 0.12 {
                 prev
@@ -531,7 +532,7 @@ impl SurfelRendererState {
 
         // Pick calibrated discrete LOD tier from asset table (never cuts mid-tier across Morton slices).
         let (k, r_mul) = SurfelAsset::select_lod_from_table(&asset.lod_levels, total, desired);
-        prev_lod_counts.insert(inst.actor_index, k);
+        prev_lod_counts.insert(key, k);
 
         // Estimate average screen-space surfel radius in virtual pixels.
         let avg_local_r = (asset.surface_area / (k.max(1) as f32 * std::f32::consts::PI)).sqrt();

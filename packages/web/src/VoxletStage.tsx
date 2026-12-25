@@ -344,10 +344,11 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
               rafId = requestAnimationFrame(tick);
               return;
             }
-            const dtMs = Math.min(50, Math.max(1, nowMs - lastMs));
+            const rawDtMs = nowMs - lastMs;
+            const simDtMs = Math.min(50, Math.max(1, rawDtMs));
             lastMs = nowMs;
             fpsFrames += 1;
-            fpsAccum += dtMs;
+            fpsAccum += Math.max(0.1, rawDtMs);
             if (fpsAccum >= 500) {
               onFpsSample?.(Math.round((fpsFrames * 1000) / fpsAccum));
               fpsFrames = 0;
@@ -355,7 +356,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             }
 
             try {
-              const evJson = engine.stepAndRender(dtMs);
+              const evJson = engine.stepAndRender(simDtMs);
               if (evJson && onEventsRef.current) {
                 const parsed = decodeVoxletEvents(evJson);
                 if (parsed.length > 0) onEventsRef.current(parsed);

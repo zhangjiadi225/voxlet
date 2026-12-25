@@ -56,9 +56,12 @@ fn resolve_material_color(slot_idx: u32) -> GpuMaterialSlot {
     return s_palette[min(slot_idx, 255u)];
 }
 
+fn compute_ortho_depth_raw(world_pos: vec3<f32>) -> f32 {
+    return dot(world_pos - u_cam.cam_origin.xyz, u_cam.cam_forward.xyz) / u_cam.cam_origin.w;
+}
+
 fn compute_ortho_depth(world_pos: vec3<f32>) -> f32 {
-    let d = dot(world_pos - u_cam.cam_origin.xyz, u_cam.cam_forward.xyz) / u_cam.cam_origin.w;
-    return clamp(d, 0.0001, 0.9999);
+    return clamp(compute_ortho_depth_raw(world_pos), 0.0001, 0.9999);
 }
 
 struct CameraRay {

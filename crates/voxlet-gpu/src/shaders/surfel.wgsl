@@ -594,7 +594,7 @@ fn cs_surfel_pretransform(
             let clip_c = u_cam.view_proj * vec4<f32>(s.world_pos, 1.0);
             let inv_w = 1.0 / max(abs(clip_c.w), 1e-5);
             let ndc_xy = clip_c.xy * inv_w;
-            let lin_d = compute_ortho_depth(s.world_pos);
+            let lin_d = compute_ortho_depth_raw(s.world_pos);
             let margin = 1.08 + (s.radius * EWA_SUPPORT_SCALE / max(u_cam.cam_up.w, 1.0)) * 2.0;
             if (abs(ndc_xy.x) <= margin && abs(ndc_xy.y) <= margin && lin_d >= 0.0 && lin_d <= 1.0) {
                 visible = true;

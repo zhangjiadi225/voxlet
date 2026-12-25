@@ -88,7 +88,13 @@ fn eval_morph_endpoint(
     mat_cnt: u32,
     skinned: bool,
 ) -> MorphEndpointEval {
-    let w = select(s_msrc_pts[idx], s_mdst_pts[idx], is_dst);
+    // The two endpoints can have different lengths. select would read both buffers.
+    var w: vec4<u32>;
+    if (is_dst) {
+        w = s_mdst_pts[idx];
+    } else {
+        w = s_msrc_pts[idx];
+    }
     let qx = f32(w.x & 65535u) / 65535.0;
     let qy = f32((w.x >> 16u) & 65535u) / 65535.0;
     let qz = f32(w.y & 65535u) / 65535.0;
@@ -106,7 +112,12 @@ fn eval_morph_endpoint(
     var r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
     let safe_cnt = max(mat_cnt, 1u);
     if (skinned) {
-        let sk = select(s_msrc_skin[idx], s_mdst_skin[idx], is_dst);
+        var sk: vec2<u32>;
+        if (is_dst) {
+            sk = s_mdst_skin[idx];
+        } else {
+            sk = s_msrc_skin[idx];
+        }
         let w0 = f32(sk.y & 255u) / 255.0;
         let w1 = f32((sk.y >> 8u) & 255u) / 255.0;
         let w2 = f32((sk.y >> 16u) & 255u) / 255.0;
@@ -168,8 +179,9 @@ fn vs_surfel_morph(
     let pair = s_mpairs[pair_id];
     let src_missing = (pair.x & 0x80000000u) != 0u;
     let dst_missing = (pair.y & 0x80000000u) != 0u;
-    let src_idx = pair.x & 0x7fffffffu;
-    let dst_idx = pair.y & 0x7fffffffu;
+    if (src_missing && dst_missing) {
+        return empty;
+    }
 
     let t_raw = u_smorph.morph_params.x;
     let t = clamp(t_raw, 0.0, 1.0);
@@ -185,29 +197,43 @@ fn vs_surfel_morph(
 
     let src_skinned = (u_smorph.morph_meta.x & 1u) != 0u;
     let dst_skinned = (u_smorph.morph_meta.x & 2u) != 0u;
-    let src_s = eval_morph_endpoint(
-        false,
-        src_idx,
-        u_smorph.src_bounds_min_rscale.xyz,
-        u_smorph.src_bounds_max_lodmul.xyz,
-        u_smorph.src_bounds_min_rscale.w * u_smorph.src_bounds_max_lodmul.w,
-        u_smorph.matrix_meta.x,
-        u_smorph.matrix_meta.y,
-        src_skinned,
-    );
-    let dst_s = eval_morph_endpoint(
-        true,
-        dst_idx,
-        u_smorph.dst_bounds_min_rscale.xyz,
-        u_smorph.dst_bounds_max_lodmul.xyz,
-        u_smorph.dst_bounds_min_rscale.w * u_smorph.dst_bounds_max_lodmul.w,
-        u_smorph.matrix_meta.z,
-        u_smorph.matrix_meta.w,
-        dst_skinned,
-    );
+    var src_s: MorphEndpointEval;
+    var dst_s: MorphEndpointEval;
+    if (!src_missing) {
+        src_s = eval_morph_endpoint(
+            false,
+            pair.x,
+            u_smorph.src_bounds_min_rscale.xyz,
+            u_smorph.src_bounds_max_lodmul.xyz,
+            u_smorph.src_bounds_min_rscale.w * u_smorph.src_bounds_max_lodmul.w,
+            u_smorph.matrix_meta.x,
+            u_smorph.matrix_meta.y,
+            src_skinned,
+        );
+    }
+    if (!dst_missing) {
+        dst_s = eval_morph_endpoint(
+            true,
+            pair.y,
+            u_smorph.dst_bounds_min_rscale.xyz,
+            u_smorph.dst_bounds_max_lodmul.xyz,
+            u_smorph.dst_bounds_min_rscale.w * u_smorph.dst_bounds_max_lodmul.w,
+            u_smorph.matrix_meta.z,
+            u_smorph.matrix_meta.w,
+            dst_skinned,
+        );
+    }
 
-    let p0 = select(src_s.world_pos, mix(dst_s.world_pos, u_smorph.src_centroid_pad.xyz, 0.72), src_missing);
-    let p1 = select(dst_s.world_pos, mix(src_s.world_pos, u_smorph.dst_centroid_pad.xyz, 0.72), dst_missing);
+    // Unpaired points retain the live endpoint's material, normal and radius.
+    if (src_missing) {
+        src_s = dst_s;
+        src_s.world_pos = mix(dst_s.world_pos, u_smorph.src_centroid_pad.xyz, 0.72);
+    } else if (dst_missing) {
+        dst_s = src_s;
+        dst_s.world_pos = mix(src_s.world_pos, u_smorph.dst_centroid_pad.xyz, 0.72);
+    }
+    let p0 = src_s.world_pos;
+    let p1 = dst_s.world_pos;
     let delta = p1 - p0;
     let move_len = length(delta);
     let seed = sm_hash(pair_id * 73856093u + 17u);
@@ -238,36 +264,16 @@ fn vs_surfel_morph(
         center = center + swirl - cam_f * (arc_env * (min(move_len * 0.16, 6.0) + seed * 1.4));
     }
 
-    let n_src = select(src_s.world_normal, dst_s.world_normal, src_missing);
-    let n_dst = select(dst_s.world_normal, src_s.world_normal, dst_missing);
-    let n_mix = mix(n_src, n_dst, t);
-    let n = select(n_src, normalize(n_mix), length(n_mix) > 1e-4);
+    let n_mix = mix(src_s.world_normal, dst_s.world_normal, t);
+    let n = select(src_s.world_normal, normalize(n_mix), length(n_mix) > 1e-4);
 
-    let a_src = select(src_s.albedo, dst_s.albedo, src_missing);
-    let a_dst = select(dst_s.albedo, src_s.albedo, dst_missing);
-    let albedo = mix(a_src, a_dst, t);
-    let metallic = mix(
-        select(src_s.metallic, dst_s.metallic, src_missing),
-        select(dst_s.metallic, src_s.metallic, dst_missing),
-        t,
-    );
-    let roughness = mix(
-        select(src_s.roughness, dst_s.roughness, src_missing),
-        select(dst_s.roughness, src_s.roughness, dst_missing),
-        t,
-    );
-    let base_em = mix(
-        select(src_s.emissive, dst_s.emissive, src_missing),
-        select(dst_s.emissive, src_s.emissive, dst_missing),
-        t,
-    );
+    let albedo = mix(src_s.albedo, dst_s.albedo, t);
+    let metallic = mix(src_s.metallic, dst_s.metallic, t);
+    let roughness = mix(src_s.roughness, dst_s.roughness, t);
+    let base_em = mix(src_s.emissive, dst_s.emissive, t);
     let emissive = clamp(base_em + arc_env * 0.22, 0.0, 1.0);
 
-    let r_base = mix(
-        select(src_s.radius, dst_s.radius, src_missing),
-        select(dst_s.radius, src_s.radius, dst_missing),
-        t,
-    );
+    let r_base = mix(src_s.radius, dst_s.radius, t);
     if (r_base <= 1e-4) {
         return empty;
     }

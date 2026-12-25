@@ -10,6 +10,8 @@ pub enum GpuError {
     NoAdapter,
     #[error("failed to request wgpu device: {0}")]
     RequestDevice(String),
+    #[error("voxel pool requires {bytes} bytes, exceeding the device limit of {limit} bytes")]
+    PoolTooLarge { bytes: u64, limit: u64 },
     #[error("GPU buffer map error: {0}")]
     BufferMap(String),
     #[error("media render error: {0}")]
@@ -115,6 +117,8 @@ pub(crate) struct BrickFramePoolMeta {
 }
 
 pub(crate) struct CardPoolMeta {
+    /// Shares the lifetime of this card's pool offsets, including across bundle replacement.
+    pub accessor: Option<voxlet_format::IndexedDeltaAccessor>,
     pub width: u32,
     pub height: u32,
     pub pivot_uv: [f32; 2],
