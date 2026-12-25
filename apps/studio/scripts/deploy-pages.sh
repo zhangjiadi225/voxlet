@@ -51,7 +51,7 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 
 echo "=== [3/4] Staging static site -> $STAGE_DIR (trimming duplicate bundles) ==="
 cp -R "$DIST_DIR/." "$STAGE_DIR/"
-rm -rf "$STAGE_DIR/wasm" "$STAGE_DIR/voxlet-wasm/voxlet_ffi.wasm" "$STAGE_DIR/factory/bundles/deepseek_whale.vxc"
+rm -rf "$STAGE_DIR/wasm" "$STAGE_DIR/voxlet-wasm/voxlet_ffi.wasm" "$STAGE_DIR/factory/bundles/deepseek_whale.vxc" "$STAGE_DIR/video-showcase"
 touch "$STAGE_DIR/.nojekyll"
 du -sh "$STAGE_DIR"
 
