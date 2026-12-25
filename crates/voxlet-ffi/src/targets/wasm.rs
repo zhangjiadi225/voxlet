@@ -1,5 +1,6 @@
 //! WebAssembly `wasm-bindgen` Exports (`@voxlet/web` + `apps/studio`).
 
+#[cfg(feature = "web-compiler")]
 use voxlet_compiler::{
     convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc,
     ImageConvertOptions,
@@ -181,6 +182,7 @@ impl WasmVoxletEngine {
     }
 }
 
+#[cfg(feature = "web-compiler")]
 #[wasm_bindgen(js_name = convertImageToVxc)]
 pub fn convert_image_to_vxc(image_bytes: &[u8], config_json: &str) -> Result<Vec<u8>, JsValue> {
     let opts: ImageConvertOptions = serde_json::from_str(config_json)
@@ -190,6 +192,7 @@ pub fn convert_image_to_vxc(image_bytes: &[u8], config_json: &str) -> Result<Vec
     Ok(bytes)
 }
 
+#[cfg(feature = "web-compiler")]
 #[wasm_bindgen(js_name = convertMeshToVxc)]
 pub fn convert_mesh_to_vxc(
     glb_bytes: &[u8],
@@ -201,6 +204,7 @@ pub fn convert_mesh_to_vxc(
     Ok(bytes)
 }
 
+#[cfg(feature = "web-compiler")]
 #[wasm_bindgen(js_name = convertMeshToSurfelVxc)]
 pub fn convert_mesh_to_surfel_vxc(
     glb_bytes: &[u8],

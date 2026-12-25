@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build:wasm": "cargo xtask package-web",
+    "build:wasm:studio": "cargo xtask package-web --with-compiler",
     "build:ios": "cargo xtask package-ios",
     "build:android": "cargo xtask package-android",
     "build:cli": "cargo xtask package-cli",

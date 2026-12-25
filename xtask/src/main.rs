@@ -1,5 +1,5 @@
 //! Cross-platform packaging automation for pure-npm zero-download distribution:
-//! - `cargo xtask package-web`                -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm`
+//! - `cargo xtask package-web [--with-compiler]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only by default; pass `--with-compiler` for Studio Pixel Lab)
 //! - `cargo xtask package-ios`                -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`)
 //! - `cargo xtask package-android`            -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt`
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
@@ -246,21 +246,31 @@ fn package_ios() -> Result<(), String> {
     Ok(())
 }
 
-fn package_web() -> Result<(), String> {
+fn package_web(with_compiler: bool) -> Result<(), String> {
     let root = repo_root();
-    run(Command::new("cargo").current_dir(&root).args([
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(&root).args([
         "build",
         "--release",
         "-p",
         "voxlet-ffi",
         "--target",
         "wasm32-unknown-unknown",
-    ]))?;
+    ]);
+    if with_compiler {
+        cmd.args(["--features", "web-compiler"]);
+    }
+    run(&mut cmd)?;
 
     let wasm_in = root.join("target/wasm32-unknown-unknown/release/voxlet_ffi.wasm");
     let out_dir = root.join("packages/web/wasm");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
+    let mode = if with_compiler {
+        "with web-compiler"
+    } else {
+        "render-only"
+    };
     if Command::new("wasm-bindgen").arg("--version").output().is_ok() {
         run(Command::new("wasm-bindgen").args([
             "--target",
@@ -274,11 +284,11 @@ fn package_web() -> Result<(), String> {
         if stale_raw.exists() {
             let _ = fs::remove_file(&stale_raw);
         }
-        println!("Generated wasm-bindgen web package -> {}", out_dir.display());
+        println!("Generated wasm-bindgen web package ({mode}) -> {}", out_dir.display());
     } else {
         fs::copy(&wasm_in, out_dir.join("voxlet_ffi.wasm")).map_err(|e| e.to_string())?;
         println!(
-            "Compiled raw WASM binary -> {} (install `wasm-bindgen-cli` to regenerate JS glue)",
+            "Compiled raw WASM binary ({mode}) -> {} (install `wasm-bindgen-cli` to regenerate JS glue)",
             out_dir.join("voxlet_ffi.wasm").display()
         );
     }
@@ -515,8 +525,8 @@ fn package_npm() -> Result<(), String> {
     built.push("licenses");
 
     if target_installed("wasm32-unknown-unknown") {
-        package_web()?;
-        built.push("web (wasm)");
+        package_web(false)?;
+        built.push("web (render-only wasm)");
     } else {
         skipped.push("web (missing wasm32-unknown-unknown target)");
     }
@@ -558,7 +568,24 @@ fn main() {
     let res = match task.as_str() {
         "package-ios" => package_ios(),
         "package-android" => package_android(),
-        "package-web" => package_web(),
+        "package-web" => {
+            let mut with_compiler = false;
+            let mut unknown = None;
+            for flag in args {
+                if flag == "--with-compiler" {
+                    with_compiler = true;
+                } else {
+                    unknown = Some(flag);
+                    break;
+                }
+            }
+            match unknown {
+                Some(flag) => Err(format!(
+                    "unknown package-web flag '{flag}' (expected --with-compiler)"
+                )),
+                None => package_web(with_compiler),
+            }
+        }
         "package-cli" => {
             let mut target = None;
             while let Some(flag) = args.next() {
@@ -573,7 +600,7 @@ fn main() {
         "sync-licenses" => sync_licenses(),
         "package-npm" => package_npm(),
         _ => Err(
-            "Usage: cargo xtask <package-ios | package-android | package-web | package-cli [--target T] | sync-licenses | package-npm>"
+            "Usage: cargo xtask <package-ios | package-android | package-web [--with-compiler] | package-cli [--target T] | sync-licenses | package-npm>"
                 .into(),
         ),
     };
