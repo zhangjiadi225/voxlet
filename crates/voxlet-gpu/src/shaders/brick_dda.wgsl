@@ -194,8 +194,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
             if (mx >= gx || my >= gy || mz >= gz) {
                 break;
             }
-            let block_id = s_voxel_pool[macro_base + u32((mz * gy + my) * gx + mx)];
-            if (block_id == 4294967295u) {
+            let entry = s_voxel_pool[macro_base + u32((mz * gy + my) * gx + mx)];
+            if (entry == 0xffffffffu) {
                 // Skip the entire empty 8×8×8 macro block in one step!
                 let mb_x = f32(select(mx * 8, (mx + 1) * 8, step_dir.x > 0));
                 let mb_y = f32(select(my * 8, (my + 1) * 8, step_dir.y > 0));
@@ -227,8 +227,29 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
             let lx = cell.x & 7;
             let ly = cell.y & 7;
             let lz = cell.z & 7;
-            let w_idx = blocks_base + block_id * 1024u + u32(((lz * 8 + ly) * 8 + lx) * 2);
-            let rgba_w = s_voxel_pool[w_idx];
+            let bit_idx = u32((lz * 8 + ly) * 8 + lx);
+            var w_idx = 0u;
+            var rgba_w = 0u;
+            if ((entry & 0x80000000u) != 0u) {
+                w_idx = blocks_base + (entry & 0x7fffffffu) + bit_idx * 2u;
+                rgba_w = s_voxel_pool[w_idx];
+            } else {
+                let base = blocks_base + entry;
+                let word = bit_idx >> 5u;
+                let bit = bit_idx & 31u;
+                let mask_w = s_voxel_pool[base + word];
+                if ((mask_w & (1u << bit)) != 0u) {
+                    let packed = s_voxel_pool[base + 16u + (word >> 1u)];
+                    let prefix_before = (packed >> ((word & 1u) * 16u)) & 65535u;
+                    var below_mask = 0u;
+                    if (bit != 0u) {
+                        below_mask = (1u << bit) - 1u;
+                    }
+                    let rank = prefix_before + countOneBits(mask_w & below_mask);
+                    w_idx = base + 24u + rank * 2u;
+                    rgba_w = s_voxel_pool[w_idx];
+                }
+            }
             let alpha_u = rgba_w >> 24u;
             if (alpha_u > 0u) {
                 let norm_w = s_voxel_pool[w_idx + 1u];

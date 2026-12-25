@@ -11,12 +11,14 @@
 //!   (or arbitrary cross-resolution / 2D↔3D point clouds) using uniform perceptual Oklab buckets
 //!   and normalized coordinates, then refines assignments with bounded local pair-swaps.
 
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use voxlet_format::{CardFacing, SurfelAsset, VoxletWorldBundle, SURFACE_EMPTY_CELL};
 use voxlet_sim::{CameraState, EvaluatedCardInstance, EvaluatedSurfelInstance, SimFrameSnapshot};
 
-use crate::types::SurfelMorphPairGpu;
+use crate::types::{BrickFramePoolMeta, SurfaceMask, SurfelMorphPairGpu};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -74,11 +76,29 @@ struct IndexedWorldPt {
 
 #[inline]
 fn srgb_to_linear_f32(c: u8) -> f32 {
-    let v = c as f32 / 255.0;
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
+    static LINEAR: OnceLock<[f32; 256]> = OnceLock::new();
+    LINEAR.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let v = i as f32 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    })[c as usize]
+}
+
+// Direct-mapped palette cache. Compare all RGB bits on collisions. Alpha is not a color channel.
+fn cached_oklab() -> impl FnMut([u8; 4]) -> [f32; 3] {
+    let mut slots = [(u32::MAX, [0.0; 3]); 256];
+    move |rgba| {
+        let rgb = u32::from_le_bytes(rgba) & 0x00ff_ffff;
+        let slot = &mut slots[(rgb.wrapping_mul(0x9e37_79b9) >> 24) as usize];
+        if slot.0 != rgb {
+            *slot = (rgb, rgba_to_oklab(rgba));
+        }
+        slot.1
     }
 }
 
@@ -243,6 +263,7 @@ pub fn build_pixel_morph_table_ex(
         return Vec::new();
     }
 
+    let mut lookup = cached_oklab();
     let pix_a = frame_a[..total_a * 4].as_chunks::<4>().0;
     let pix_b = frame_b[..total_b * 4].as_chunks::<4>().0;
 
@@ -257,10 +278,10 @@ pub fn build_pixel_morph_table_ex(
         let mut ok_b = vec![[0.0f32; 3]; total_b];
         for i in 0..total_a {
             if pix_a[i][3] >= 128 {
-                ok_a[i] = rgba_to_oklab(pix_a[i]);
+                ok_a[i] = lookup(pix_a[i]);
             }
             if pix_b[i][3] >= 128 {
-                ok_b[i] = rgba_to_oklab(pix_b[i]);
+                ok_b[i] = lookup(pix_b[i]);
             }
         }
 
@@ -367,7 +388,7 @@ pub fn build_pixel_morph_table_ex(
             let idx = row + x;
             let ca = pix_a[idx];
             if !used_a[idx] && ca[3] >= 128 {
-                let ok = rgba_to_oklab(ca);
+                let ok = lookup(ca);
                 rem_a.push(UnmatchedPx {
                     x,
                     y,
@@ -387,7 +408,7 @@ pub fn build_pixel_morph_table_ex(
             let idx = row + x;
             let cb = pix_b[idx];
             if !used_b[idx] && cb[3] >= 128 {
-                let ok = rgba_to_oklab(cb);
+                let ok = lookup(cb);
                 rem_b.push(UnmatchedPx {
                     x,
                     y,
@@ -637,6 +658,15 @@ pub fn extract_brick_morph_points(
     brick_instances: &[voxlet_sim::EvaluatedBrickInstance],
     max_points: usize,
 ) -> Vec<WorldMorphPoint> {
+    extract_indexed_brick_points(bundle, brick_instances, max_points, &[])
+}
+
+pub(crate) fn extract_indexed_brick_points(
+    bundle: &VoxletWorldBundle,
+    brick_instances: &[voxlet_sim::EvaluatedBrickInstance],
+    max_points: usize,
+    frame_metas: &[Vec<BrickFramePoolMeta>],
+) -> Vec<WorldMorphPoint> {
     let cap = max_points.max(1);
     let mut points = Vec::new();
 
@@ -673,51 +703,44 @@ pub fn extract_brick_morph_points(
             let pt_size = inst_scale * 1.15 * (stride as f32).sqrt().min(2.0);
             let mut seen = 0usize;
 
-            for mz in 0..gz {
-                let bz0 = mz * 8;
-                for my in 0..gy {
-                    let by0 = my * 8;
-                    for mx in 0..gx {
-                        let blk_id = sparse.macro_cells[(mz * gy + my) * gx + mx];
-                        if blk_id == SURFACE_EMPTY_CELL {
-                            continue;
-                        }
-                        let Some(blk) = sparse.blocks.get(blk_id as usize) else {
-                            continue;
-                        };
-                        let bx0 = mx * 8;
-                        for lz in 0..8usize {
-                            for ly in 0..8usize {
-                                for lx in 0..8usize {
-                                    let w_idx = ((lz * 8 + ly) * 8 + lx) * 2;
-                                    let Some(&rgba_u32) = blk.get(w_idx) else {
-                                        continue;
-                                    };
-                                    if (rgba_u32 >> 24) == 0 {
-                                        continue;
-                                    }
-                                    seen += 1;
-                                    if stride > 1 && !seen.is_multiple_of(stride) {
-                                        continue;
-                                    }
-                                    let local = Vec3::new(
-                                        (bx0 + lx) as f32 + 0.5,
-                                        (by0 + ly) as f32 + 0.5,
-                                        (bz0 + lz) as f32 + 0.5,
-                                    ) - pivot;
-                                    let world_pos = inst.world_from_local.transform_point3(local);
-                                    let mut rgba = rgba_u32.to_le_bytes();
-                                    rgba[3] = 255; // alpha encodes metallic in SparseSurfaceVolume
-                                    points.push(WorldMorphPoint {
-                                        pos: world_pos.to_array(),
-                                        size: pt_size,
-                                        rgba,
-                                        outline_group: inst.outline_group,
-                                    });
-                                }
-                            }
-                        }
+            let masks = frame_metas
+                .get(inst.brick_index as usize)
+                .and_then(|frames| frames.get(fi))
+                .map_or(&[][..], |frame| frame.masks.as_slice());
+            for (cell, &blk_id) in sparse.macro_cells[..macro_len].iter().enumerate() {
+                if blk_id == SURFACE_EMPTY_CELL {
+                    continue;
+                }
+                let Some(blk) = sparse.blocks.get(blk_id as usize) else {
+                    continue;
+                };
+                // Standalone cross-form extraction may not have a renderer or uploaded pool.
+                let local_mask;
+                let mask = if let Some(mask) = masks.get(blk_id as usize) {
+                    mask
+                } else {
+                    local_mask = SurfaceMask::new(blk);
+                    &local_mask
+                };
+                let (x, y, z) = (cell % gx * 8, cell / gx % gy * 8, cell / (gx * gy) * 8);
+                for i in mask.indices() {
+                    seen += 1;
+                    if stride > 1 && !seen.is_multiple_of(stride) {
+                        continue;
                     }
+                    let local = Vec3::new(
+                        (x + (i & 7)) as f32 + 0.5,
+                        (y + ((i >> 3) & 7)) as f32 + 0.5,
+                        (z + (i >> 6)) as f32 + 0.5,
+                    ) - pivot;
+                    let mut rgba = blk[2 * i].to_le_bytes();
+                    rgba[3] = 255; // alpha encodes metallic in SparseSurfaceVolume
+                    points.push(WorldMorphPoint {
+                        pos: inst.world_from_local.transform_point3(local).to_array(),
+                        size: pt_size,
+                        rgba,
+                        outline_group: inst.outline_group,
+                    });
                 }
             }
         } else {
@@ -923,51 +946,56 @@ pub fn build_surfel_morph_pairs(
     dst: &SurfelAsset,
     dst_count: usize,
 ) -> Vec<SurfelMorphPairGpu> {
+    let a = surfel_sort_keys(&src.points[..src_count.min(src.points.len())]);
+    let b = surfel_sort_keys(&dst.points[..dst_count.min(dst.points.len())]);
+    pair_surfel_keys(&a, &b)
+}
+
+pub(crate) fn surfel_sort_keys(points: &[[u32; 4]]) -> Vec<u32> {
+    let mut lookup = cached_oklab();
+    points
+        .iter()
+        .map(|w| {
+            let bucket = oklab_bucket(lookup(w[2].to_le_bytes())) as u32;
+            // Same bucket/Z/Y/X ordering as the full record, in just four bytes.
+            (bucket << 24)
+                | (((w[1] & 0xffff) >> 12) << 20)
+                | ((w[0] >> 27) << 15)
+                | (((w[0] & 0xffff) >> 6) << 5)
+        })
+        .collect()
+}
+
+pub(crate) fn pair_surfel_keys(src: &[u32], dst: &[u32]) -> Vec<SurfelMorphPairGpu> {
     const MISSING_BIT: u32 = 0x8000_0000;
-    let n_src = src_count.min(src.points.len());
-    let n_dst = dst_count.min(dst.points.len());
+    let (n_src, n_dst) = (src.len(), dst.len());
     if n_src == 0 || n_dst == 0 {
         return Vec::new();
     }
-
-    let make_keys = |asset: &SurfelAsset, n: usize| -> Vec<(u64, u32)> {
-        let mut keys = Vec::with_capacity(n);
-        for (i, &w) in asset.points[..n].iter().enumerate() {
-            let qx = (w[0] & 0xFFFF) as u64;
-            let qy = ((w[0] >> 16) & 0xFFFF) as u64;
-            let qz = (w[1] & 0xFFFF) as u64;
-            let rgb = w[2].to_le_bytes();
-            let bucket = oklab_bucket(rgba_to_oklab([rgb[0], rgb[1], rgb[2], 255])) as u64;
-            // Pack (bucket: 5b, z_band: 4b, y_band: 5b, x_band: 10b) into a single fast u64 sort key.
-            let key = (bucket << 24)
-                | ((qz >> 12) << 20)
-                | ((qy >> 11) << 15)
-                | ((qx >> 6) << 5);
-            keys.push((key, i as u32));
-        }
-        keys.sort_unstable_by_key(|&(k, _)| k);
-        keys
+    let sorted = |keys: &[u32]| {
+        let mut order: Vec<_> = (0..keys.len() as u32).collect();
+        order.sort_unstable_by_key(|&i| keys[i as usize]);
+        order
     };
-
-    let src_sorted = make_keys(src, n_src);
-    let dst_sorted = make_keys(dst, n_dst);
+    let src_sorted = sorted(src);
+    let dst_sorted = sorted(dst);
     let paired = n_src.min(n_dst);
     let total = n_src.max(n_dst);
     let mut out = Vec::with_capacity(total);
 
     for i in 0..paired {
         out.push(SurfelMorphPairGpu {
-            src_idx: src_sorted[i].1,
-            dst_idx: dst_sorted[i].1,
+            src_idx: src_sorted[i],
+            dst_idx: dst_sorted[i],
         });
     }
-    for &(_, s_idx) in &src_sorted[paired..] {
+    for &s_idx in &src_sorted[paired..] {
         out.push(SurfelMorphPairGpu {
             src_idx: s_idx,
             dst_idx: MISSING_BIT,
         });
     }
-    for &(_, d_idx) in &dst_sorted[paired..] {
+    for &d_idx in &dst_sorted[paired..] {
         out.push(SurfelMorphPairGpu {
             src_idx: MISSING_BIT,
             dst_idx: d_idx,
@@ -1240,6 +1268,24 @@ pub fn project_morph_table_to_world_particles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linear_lut_and_palette_hits_match_exact_conversion_including_collisions() {
+        let mut lookup = cached_oklab();
+        for c in 0..=255u8 {
+            let v = c as f32 / 255.0;
+            let expected = if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            };
+            assert_eq!(srgb_to_linear_f32(c), expected);
+            for rgba in [[c, c, c, 255], [255 - c, 0, c, 0], [c, c, c, 128]] {
+                assert_eq!(lookup(rgba), rgba_to_oklab(rgba));
+                assert_eq!(lookup(rgba), rgba_to_oklab(rgba));
+            }
+        }
+    }
 
     #[test]
     fn oklab_bucketing_is_domain_agnostic() {

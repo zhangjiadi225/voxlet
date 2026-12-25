@@ -101,6 +101,16 @@ pub struct CardInstanceGpu {
     pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), z = pack(ffd_bend_i16, ffd_squash_i16), w = pack(ffd_hair_wave_i16, ffd_blink_u16)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct CardEffectUniformGpu {
+    pub anchor_yaw: [f32; 4],
+    pub size_pivot: [f32; 4],
+    pub tex_meta: [u32; 4],
+    pub wind_pitch: [f32; 4],
+    pub morph_params: [f32; 4],
+}
+
 pub(crate) struct GpuChunkMesh {
     pub aabb_min: Vec3,
     pub aabb_max: Vec3,
@@ -109,14 +119,82 @@ pub(crate) struct GpuChunkMesh {
     pub index_count: u32,
 }
 
+/// Bit i corresponds to (z * 8 + y) * 8 + x in the original sparse leaf.
+pub(crate) struct SurfaceMask(pub [u32; 16]);
+
+impl SurfaceMask {
+    pub fn new(block: &[u32]) -> Self {
+        let mut mask = [0; 16];
+        for (i, pair) in block.as_chunks::<2>().0.iter().take(512).enumerate() {
+            if pair[0] >> 24 != 0 {
+                mask[i / 32] |= 1 << (i % 32);
+            }
+        }
+        Self(mask)
+    }
+
+    pub fn indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(word, &bits)| {
+            let mut remaining = bits;
+            std::iter::from_fn(move || {
+                if remaining == 0 {
+                    return None;
+                }
+                let bit = remaining.trailing_zeros() as usize;
+                remaining &= remaining - 1;
+                Some(word * 32 + bit)
+            })
+        })
+    }
+
+    pub fn word_len(&self) -> u32 {
+        let count: u32 = self.0.iter().map(|w| w.count_ones()).sum();
+        (24 + 2 * count).min(1024)
+    }
+
+    pub fn append(&self, block: &[u32], bytes: &mut Vec<u8>) {
+        if self.word_len() == 1024 {
+            let end = bytes.len() + 4096;
+            for word in block.iter().take(1024) {
+                bytes.extend_from_slice(&word.to_le_bytes());
+            }
+            bytes.resize(end, 0);
+            return;
+        }
+        for word in self.0 {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        let mut prefix = 0u16;
+        for word in self.0 {
+            bytes.extend_from_slice(&prefix.to_le_bytes());
+            prefix += word.count_ones() as u16;
+        }
+        for i in self.indices() {
+            bytes.extend_from_slice(&block[i * 2].to_le_bytes());
+            bytes.extend_from_slice(&block[i * 2 + 1].to_le_bytes());
+        }
+    }
+}
+
 pub(crate) struct BrickFramePoolMeta {
+    pub masks: Vec<SurfaceMask>,
     /// Byte offset for dense `u8` `.vox` bricks, or `u32` word offset for sparse surface volumes.
     pub offset_or_word: u32,
     pub is_sparse_surface: bool,
     pub grid_dims: [u16; 3],
 }
 
+pub(crate) const INDEXED_CARD_PAGE_SLOTS: usize = 8;
+
+#[derive(Default)]
+pub(crate) struct IndexedCardPages {
+    // Oldest first. The stored slot is stable when an entry moves to the back.
+    lru: Vec<(usize, u32)>,
+    padding: Vec<u8>,
+}
+
 pub(crate) struct CardPoolMeta {
+    pub pages: Option<IndexedCardPages>,
     /// Shares the lifetime of this card's pool offsets, including across bundle replacement.
     pub accessor: Option<voxlet_format::IndexedDeltaAccessor>,
     pub width: u32,
@@ -128,6 +206,60 @@ pub(crate) struct CardPoolMeta {
     pub palette_word_offset: u32,
     /// Byte offsets for material-palette and per-card indexed cards, or `u32` word offsets for RGBA8 true-color cards.
     pub frame_offsets: Vec<u32>,
+}
+
+impl CardPoolMeta {
+    pub fn resolve_pair(
+        &mut self,
+        frames: [usize; 2],
+        mut miss: impl FnMut(u32, usize),
+    ) -> Option<[u32; 2]> {
+        let Some(pages) = &mut self.pages else {
+            return Some(frames.map(|i| self.frame_offsets[i]));
+        };
+        let mut offsets = [0; 2];
+        for (i, frame) in frames.into_iter().enumerate() {
+            let offset = if let Some(hit) = pages.lru.iter().position(|&(f, _)| f == frame) {
+                pages.lru.remove(hit).1
+            } else {
+                let offset = if pages.lru.len() < INDEXED_CARD_PAGE_SLOTS {
+                    self.frame_offsets[pages.lru.len()]
+                } else {
+                    // Never replace a resident endpoint while resolving its partner.
+                    let victim = pages.lru.iter().position(|&(f, _)| f != frames[1 - i])?;
+                    pages.lru.remove(victim).1
+                };
+                miss(offset, frame);
+                offset
+            };
+            pages.lru.push((frame, offset));
+            offsets[i] = offset;
+        }
+        Some(offsets)
+    }
+
+    pub fn with_page(
+        &mut self,
+        card: &voxlet_format::PixelCardAsset,
+        frame: usize,
+        upload: impl FnOnce(&[u8]),
+    ) {
+        let (Some(pages), Some(accessor)) = (&mut self.pages, &mut self.accessor) else {
+            return;
+        };
+        let mut decoder = accessor.frames(card);
+        let Some(plane) = decoder.decode_indices(frame) else {
+            return;
+        };
+        if plane.len().is_multiple_of(4) {
+            upload(plane);
+        } else {
+            pages.padding.clear();
+            pages.padding.extend_from_slice(plane);
+            pages.padding.resize(plane.len().next_multiple_of(4), 0);
+            upload(&pages.padding);
+        }
+    }
 }
 
 #[repr(C)]
