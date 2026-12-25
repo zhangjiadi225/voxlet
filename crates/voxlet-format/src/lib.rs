@@ -16,6 +16,7 @@ pub mod pack;
 pub mod scene_graph;
 pub mod storyboard;
 pub mod surfel;
+pub mod v5;
 pub use agent::{
     AgentBehaviorState, AgentStateMachineSpec, AgentStateRule, SecondaryMotionSpec,
     SpeechBubbleSpec,
@@ -38,12 +39,18 @@ pub use surfel::{
     UnpackedSurfelSkin,
 };
 
+pub use v5::{
+    VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcV5Archive, VxcV5Manifest, CARD_GOP_SIZE,
+};
+
 use crate::surfel::WireSurfelAsset;
 
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
 pub const VXC_SCHEMA_VERSION_V2: u16 = 2;
 pub const VXC_SCHEMA_VERSION_V3: u16 = 3;
-pub const VXC_SCHEMA_VERSION: u16 = 4;
+pub const VXC_SCHEMA_VERSION_V4: u16 = 4;
+pub const VXC_SCHEMA_VERSION_V5: u16 = 5;
+pub const VXC_SCHEMA_VERSION: u16 = 5;
 pub const CHUNK_SIDE: usize = 32;
 pub const SUBBLOCK_SIDE: usize = 8;
 pub const SUBBLOCKS_PER_AXIS: usize = CHUNK_SIDE / SUBBLOCK_SIDE; // 4
@@ -1013,10 +1020,17 @@ impl VoxletWorldBundle {
         Ok(())
     }
 
-    /// Encodes into compact `.vxc` binary container:
-    /// `[4B Magic "VXC1"][2B SchemaVersion][8B FNV64 Checksum][LZ4 Prepend-Size Compressed Payload]`.
-    /// Emits Schema v3 when no surfel assets/bindings are present so legacy v3 decoders stay compatible.
+    /// Write an independently addressable v5 container.
     pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {
+        self.encode_vxc_v5()
+    }
+
+    pub fn encode_vxc_v5(&self) -> Result<Vec<u8>, FormatError> {
+        v5::encode(self)
+    }
+
+    /// Legacy monolithic LZ4 format. As before, assets without surfels use v3.
+    pub fn encode_vxc_v4(&self) -> Result<Vec<u8>, FormatError> {
         let (version, raw) = if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
             let v3 = WorldBundleV3Ref {
                 meta: &self.meta,
@@ -1058,7 +1072,7 @@ impl VoxletWorldBundle {
                 surfel_bindings: &self.surfel_bindings,
             };
             (
-                VXC_SCHEMA_VERSION,
+                VXC_SCHEMA_VERSION_V4,
                 bincode::serialize(&v4).map_err(|e| FormatError::Codec(e.to_string()))?,
             )
         };
@@ -1073,13 +1087,16 @@ impl VoxletWorldBundle {
         Ok(out)
     }
 
-    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits` (supports v4, v3, and v2).
+    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits` (supports v2 through v5).
     pub fn decode_vxc(bytes: &[u8], limits: &VoxletLimits) -> Result<Self, FormatError> {
         if bytes.len() < 14 || bytes[0..4] != VXC_MAGIC {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXC_SCHEMA_VERSION
+        if version == VXC_SCHEMA_VERSION_V5 {
+            return VxcV5Archive::open(bytes, limits)?.decode_full();
+        }
+        if version != VXC_SCHEMA_VERSION_V4
             && version != VXC_SCHEMA_VERSION_V3
             && version != VXC_SCHEMA_VERSION_V2
         {
@@ -1108,7 +1125,7 @@ impl VoxletWorldBundle {
             });
         }
 
-        let bundle: Self = if version == VXC_SCHEMA_VERSION {
+        let bundle: Self = if version == VXC_SCHEMA_VERSION_V4 {
             let wire: WorldBundleV4Wire =
                 bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
             wire.into_bundle()?
@@ -1423,7 +1440,7 @@ mod tests {
             surfel_bindings: vec![],
         };
 
-        let bytes = bundle.encode_vxc().expect("encode .vxc");
+        let bytes = bundle.encode_vxc_v4().expect("encode v3 .vxc");
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), VXC_SCHEMA_VERSION_V3);
         let decoded =
             VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).expect("decode .vxc");
@@ -1468,8 +1485,11 @@ mod tests {
             root_bone_id: None,
             inverse_bind_matrices: vec![],
         });
-        let v4_bytes = v4_bundle.encode_vxc().expect("encode v4 .vxc");
-        assert_eq!(u16::from_le_bytes([v4_bytes[4], v4_bytes[5]]), VXC_SCHEMA_VERSION);
+        let v4_bytes = v4_bundle.encode_vxc_v4().expect("encode v4 .vxc");
+        assert_eq!(
+            u16::from_le_bytes([v4_bytes[4], v4_bytes[5]]),
+            VXC_SCHEMA_VERSION_V4
+        );
         let v4_dec = VoxletWorldBundle::decode_vxc(&v4_bytes, &VoxletLimits::default())
             .expect("decode v4 .vxc");
         assert_eq!(v4_dec.surfels.len(), 1);

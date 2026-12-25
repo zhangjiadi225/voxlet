@@ -16,6 +16,7 @@ pub mod media;
 pub mod mesher;
 pub mod morph;
 pub(crate) mod overlay;
+mod particle_emitter;
 mod pipelines;
 mod readback;
 pub mod surfel_rt;
@@ -293,6 +294,7 @@ pub struct VoxletGpuRenderer {
     scene_bg: wgpu::BindGroup,
     surfel_cam_bg: wgpu::BindGroup,
     surfel_state: SurfelRendererState,
+    persistent: Option<Box<particle_emitter::Emitter>>,
 
     brick_inst_buf: wgpu::Buffer,
     brick_inst_cap: usize,
@@ -636,6 +638,7 @@ impl VoxletGpuRenderer {
             particle_morph_buf,
             particle_morph_cap,
             cross_form_morph: None,
+            persistent: None,
             brick_shatter_cache: None,
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
@@ -1120,6 +1123,7 @@ impl VoxletGpuRenderer {
         }
         self.brick_shatter_cache = None;
         self.surfel_state.upload_surfels(&self.device, bundle);
+        self.persistent = None;
         Ok(())
     }
 
@@ -1562,6 +1566,23 @@ impl VoxletGpuRenderer {
         };
         let mut encoder = new_encoder();
 
+        if snapshot.particle_emitter.is_some() || !snapshot.particle_bursts.is_empty() {
+            self.persistent.get_or_insert_with(|| {
+                Box::new(particle_emitter::Emitter::new(&self.device, &self.cam_ubuf))
+            });
+        } else if self.persistent.as_ref().is_some_and(|p| p.idle()) {
+            self.persistent = None;
+        }
+        if let Some(particles) = &mut self.persistent {
+            particles.step(
+                &self.device,
+                &self.queue,
+                &self.cam_ubuf,
+                &mut encoder,
+                snapshot,
+            );
+        }
+
         // The render-only web bridge doesn't consume native benchmark telemetry.
         #[cfg(not(target_arch = "wasm32"))]
         let (mut surfel_compute_draws, mut surfel_point_draws, mut surfel_ewa_draws) = (0, 0, 0);
@@ -1720,6 +1741,9 @@ impl VoxletGpuRenderer {
                 if !shattering && !card_effects.is_empty() {
                     draw_effects(&mut rpass, 0..card_effects.len());
                 }
+            }
+            if let Some(particles) = &self.persistent {
+                particles.draw(&mut rpass);
             }
         }
 
@@ -1912,6 +1936,10 @@ impl VoxletGpuRenderer {
             card_instances: gpu_cards.len() + card_effects.len(),
             surfel_instances: surfel_draws.len() + usize::from(surfel_morph_draw.is_some()),
             active_surfels: active_surfels_count,
+            persistent_particles_capacity: self
+                .persistent
+                .as_ref()
+                .map_or(0, |_| particle_emitter::CAPACITY),
             #[cfg(not(target_arch = "wasm32"))]
             surfel_compute_draws,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1963,7 +1991,7 @@ mod tests {
     use voxlet_sim::packet::HostPacket;
     use voxlet_sim::VoxletSimulation;
 
-    fn make_card_test_bundle() -> VoxletWorldBundle {
+    pub(super) fn make_card_test_bundle() -> VoxletWorldBundle {
         let mut rgba = vec![0u8; 16 * 16 * 4];
         for y in 2..14 {
             for x in 3..13 {
@@ -2058,7 +2086,7 @@ mod tests {
         }
     }
 
-    fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRenderer> {
+    pub(super) fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRenderer> {
         match VoxletGpuRenderer::new_headless(pixel_upscale) {
             Ok(renderer) => Some(renderer),
             Err(GpuError::NoAdapter) => {
@@ -2080,6 +2108,7 @@ mod tests {
         for source in [
             pipelines::UNIFIED_WGSL_SOURCE,
             pipelines::SURFEL_WGSL_SOURCE,
+            pipelines::PARTICLE_EMITTER_WGSL_SOURCE,
             pipelines::SURFEL_PRETRANSFORMED_WGSL_SOURCE,
             pipelines::SURFEL_MORPH_WGSL_SOURCE,
             pipelines::SURFEL_EWA_RESOLVE_WGSL_SOURCE,

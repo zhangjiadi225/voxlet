@@ -37,6 +37,35 @@ pub enum HostPacket {
         progress: f32,
         frame_index: Option<u32>,
     },
+    SetParticleEmitter {
+        enabled: bool,
+        rate: f32,
+        origin: [f32; 3],
+        speed: f32,
+        spread: f32,
+        lifetime_sec: f32,
+        gravity: f32,
+        size: f32,
+        color_rgba: [u8; 4],
+        end_color_rgba: [u8; 4],
+        emissive: f32,
+        drag: f32,
+        bounce: f32,
+    },
+    SpawnParticleBurst {
+        count: u32,
+        origin: [f32; 3],
+        speed: f32,
+        spread: f32,
+        lifetime_sec: f32,
+        gravity: f32,
+        size: f32,
+        color_rgba: [u8; 4],
+        end_color_rgba: [u8; 4],
+        emissive: f32,
+        drag: f32,
+        bounce: f32,
+    },
     /// Set manual 3D GPU pixel shatter dispersion (`0.0` intact .. `1.0` exploded cloud).
     SetShatter { amount: f32 },
     /// Trigger a deterministic 2.8s burst -> swirl -> magnet-reassemble GPU pixel explosion pulse.
@@ -201,6 +230,41 @@ mod tests {
                 },
                 "seekActorClip",
             ),
+            (
+                HostPacket::SetParticleEmitter {
+                    enabled: true,
+                    rate: 12.0,
+                    origin: [0.0; 3],
+                    speed: 5.0,
+                    spread: 0.2,
+                    lifetime_sec: 1.0,
+                    gravity: -9.8,
+                    size: 1.0,
+                    color_rgba: [255; 4],
+                    end_color_rgba: [0; 4],
+                    emissive: 0.5,
+                    drag: 0.1,
+                    bounce: 0.4,
+                },
+                "setParticleEmitter",
+            ),
+            (
+                HostPacket::SpawnParticleBurst {
+                    count: 4,
+                    origin: [0.0; 3],
+                    speed: 5.0,
+                    spread: 0.2,
+                    lifetime_sec: 1.0,
+                    gravity: -9.8,
+                    size: 1.0,
+                    color_rgba: [255; 4],
+                    end_color_rgba: [0; 4],
+                    emissive: 0.5,
+                    drag: 0.1,
+                    bounce: 0.4,
+                },
+                "spawnParticleBurst",
+            ),
             (HostPacket::SetShatter { amount: 0.2 }, "setShatter"),
             (HostPacket::TriggerShatter, "triggerShatter"),
             (HostPacket::SetImplode { amount: 0.2 }, "setImplode"),
@@ -315,7 +379,9 @@ mod tests {
                 "setSurfelStyle",
             ),
         ];
+        let protocol = include_str!("../../../packages/protocol/src/index.ts");
         for (pkt, expected_cmd) in samples {
+            assert!(protocol.contains(&format!("cmd: '{expected_cmd}'")));
             let v: serde_json::Value = serde_json::to_value(&pkt).unwrap();
             assert_eq!(v["cmd"].as_str(), Some(expected_cmd));
         }
@@ -340,6 +406,7 @@ mod tests {
             (EngineEvent::PresetReached { id: "p".into() }, "presetReached"),
         ];
         for (ev, expected) in events {
+            assert!(protocol.contains(&format!("event: '{expected}'")));
             let v: serde_json::Value = serde_json::to_value(&ev).unwrap();
             assert_eq!(v["event"].as_str(), Some(expected));
         }

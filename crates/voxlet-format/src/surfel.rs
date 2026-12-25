@@ -431,13 +431,13 @@ fn unzigzag_u16(z: u16) -> u16 {
 }
 
 #[inline]
-fn zigzag_u8(d: u8) -> u8 {
+pub(crate) fn zigzag_u8(d: u8) -> u8 {
     let s = d as i8;
     ((s << 1) ^ (s >> 7)) as u8
 }
 
 #[inline]
-fn unzigzag_u8(z: u8) -> u8 {
+pub(crate) fn unzigzag_u8(z: u8) -> u8 {
     (z >> 1) ^ (0u8.wrapping_sub(z & 1))
 }
 
