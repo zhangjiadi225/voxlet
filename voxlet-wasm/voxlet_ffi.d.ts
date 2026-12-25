@@ -24,6 +24,8 @@ export class WasmVoxletEngine {
 
 export function convertImageToVxc(image_bytes: Uint8Array | number[], config_json: string): Uint8Array;
 
+export function convertMeshToSurfelVxc(glb_bytes: Uint8Array | number[], id: string, resolution: number, outline_enabled: boolean): Uint8Array;
+
 export function convertMeshToVxc(glb_bytes: Uint8Array | number[], id: string, resolution: number): Uint8Array;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -32,10 +34,12 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_wasmvoxletengine_free: (a: number, b: number) => void;
     readonly convertImageToVxc: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly convertMeshToSurfelVxc: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly convertMeshToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly voxlet_runtime_create: (a: number, b: number) => number;
     readonly voxlet_runtime_destroy: (a: number) => void;
     readonly voxlet_runtime_load_vxc: (a: number, b: number, c: number) => number;
+    readonly voxlet_runtime_morph_to_vxc: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly voxlet_runtime_poll_events: (a: number, b: number, c: number) => number;
     readonly voxlet_runtime_resize: (a: number, b: number, c: number) => void;
     readonly voxlet_runtime_send_packet: (a: number, b: number) => number;

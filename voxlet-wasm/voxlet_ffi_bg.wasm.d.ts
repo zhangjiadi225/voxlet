@@ -3,10 +3,12 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_wasmvoxletengine_free: (a: number, b: number) => void;
 export const convertImageToVxc: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const convertMeshToSurfelVxc: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const convertMeshToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const voxlet_runtime_create: (a: number, b: number) => number;
 export const voxlet_runtime_destroy: (a: number) => void;
 export const voxlet_runtime_load_vxc: (a: number, b: number, c: number) => number;
+export const voxlet_runtime_morph_to_vxc: (a: number, b: number, c: number, d: number, e: number) => number;
 export const voxlet_runtime_poll_events: (a: number, b: number, c: number) => number;
 export const voxlet_runtime_resize: (a: number, b: number, c: number) => void;
 export const voxlet_runtime_send_packet: (a: number, b: number) => number;
