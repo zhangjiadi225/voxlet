@@ -1292,6 +1292,8 @@ mod tests {
                 radius_multiplier: 1.0,
             }],
             outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
         };
         let rig = RigTemplate {
             id: "hero_rig".into(),

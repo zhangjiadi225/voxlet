@@ -251,6 +251,59 @@ fn shade_pbr_studio(
     return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
 }
 
+fn shade_anime_surface(
+    albedo_srgb: vec3<f32>,
+    emissive: f32,
+    normal: vec3<f32>,
+    world_pos: vec3<f32>,
+) -> vec3<f32> {
+    let night = u_cam.viewport_time.w;
+    let n = normalize(normal);
+    let v = normalize(-u_cam.cam_forward.xyz);
+    let l_key = normalize(mix(vec3<f32>(-0.32, -0.58, 0.75), vec3<f32>(-0.28, -0.48, 0.83), night));
+
+    // Soft studio anime half-Lambert wrap: preserves vibrant painted colors without harsh ACES darkening.
+    let half_l = clamp(dot(n, l_key) * 0.5 + 0.5, 0.0, 1.0);
+    let shade_t = smoothstep(0.18, 0.74, half_l);
+    let day_lit = mix(vec3<f32>(0.86, 0.87, 0.94), vec3<f32>(1.03, 1.02, 1.00), shade_t);
+    let night_lit = mix(vec3<f32>(0.34, 0.42, 0.64), vec3<f32>(0.68, 0.78, 0.98), shade_t);
+    var rgb = albedo_srgb * mix(day_lit, night_lit, night);
+
+    // Subtle rim sheen for crisp 3D volume separation along silhouettes.
+    let ndotv = max(dot(n, v), 0.0);
+    let rim = pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.4);
+    let rim_col = mix(vec3<f32>(0.92, 0.96, 1.0), vec3<f32>(0.45, 0.72, 1.0), night);
+    rgb += rim_col * rim * mix(0.14, 0.34, night);
+
+    // Showroom point lights (subtle fill in day, rich glow at night).
+    let light_cnt = i32(u_cam.wind_params.w);
+    if (light_cnt > 0) {
+        let p_boost = mix(0.12, 0.88, night);
+        var p_acc = vec3<f32>(0.0);
+        for (var li = 0; li < light_cnt; li = li + 1) {
+            let lgt = s_lights[li];
+            let to_l = lgt.pos_radius.xyz - world_pos;
+            let dist = length(to_l);
+            if (dist < lgt.pos_radius.w && dist > 1e-3) {
+                let att = clamp(1.0 - dist / lgt.pos_radius.w, 0.0, 1.0);
+                let n_fac = 0.55 + 0.45 * max(dot(n, to_l / dist), 0.0);
+                p_acc += lgt.color_intensity.rgb * (att * att * lgt.color_intensity.w * p_boost * n_fac);
+            }
+        }
+        rgb += albedo_srgb * p_acc;
+    }
+
+    if (emissive > 0.02) {
+        rgb = mix(
+            rgb,
+            albedo_srgb * (1.12 + emissive * mix(0.25, 0.85, night)),
+            clamp(emissive, 0.0, 1.0),
+        );
+    }
+
+    return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment
 fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(i32(u_cam.viewport_time.x), i32(u_cam.viewport_time.y));
@@ -313,6 +366,8 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         } else if (center_mat_kind == 8 || center_mat_kind == 9) {
             let metallic = clamp((nao.a - 0.04) / 0.96, 0.0, 1.0);
             final_rgb = shade_pbr_studio(alb.rgb, alb.a, center_normal, metallic, idm.w, wpos);
+        } else if (center_mat_kind == 10 || center_mat_kind == 11) {
+            final_rgb = shade_anime_surface(alb.rgb, alb.a, center_normal, wpos);
         } else {
             final_rgb = shade_pixel_lit(alb.rgb, alb.a, center_normal, nao.a, wpos, px);
         }
@@ -421,7 +476,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
-    if (center_group > 1 && center_mat_kind != 7 && center_mat_kind != 8) {
+    if (center_group > 1 && center_mat_kind != 7 && center_mat_kind != 8 && center_mat_kind != 10) {
         let offsets = array<vec2<i32>, 4>(
             vec2<i32>(-1, 0),
             vec2<i32>( 1, 0),
@@ -459,7 +514,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
 
         if (is_silhouette) {
-            if (center_mat_kind == 9) {
+            if (center_mat_kind == 9 || center_mat_kind == 11) {
                 let surfel_ink = mix(
                     vec3<f32>(0.025, 0.028, 0.042),
                     vec3<f32>(0.015, 0.020, 0.038),
@@ -474,7 +529,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 );
                 final_rgb = mix(final_rgb, ink_outline, 0.86);
             }
-        } else if (center_mat_kind != 9) {
+        } else if (center_mat_kind != 9 && center_mat_kind != 11) {
             if (is_self_occ) {
                 final_rgb = final_rgb * 0.78;
             } else if (is_crease) {

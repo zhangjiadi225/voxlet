@@ -751,6 +751,10 @@ export const App: React.FC = () => {
       if (factoryAssets.length === 0 || cancelled) return;
       const featuredOrder = [
         'deepseek-whale-stage',
+        'factory-deepseek_whale_3d',
+        'factory-deepseek_chibi_3d',
+        'factory-nailong_3d',
+        'factory-car_concept_3d',
         'factory-claude_pet',
         'factory-gemini_pet',
         'factory-qwen_pet',
@@ -758,8 +762,6 @@ export const App: React.FC = () => {
         'factory-kimi_pet',
         'factory-glm_pet',
         'factory-grok_pet',
-        'factory-nailong_3d',
-        'factory-car_concept_3d',
         'voxbot-stack-stage',
         'voxbot-turntable-stage',
       ];
@@ -1629,8 +1631,20 @@ export const App: React.FC = () => {
   );
 
   const convertMeshToSurfelVxc = useCallback(
-    (bytes: Uint8Array, id: string, resolution: number, outlineEnabled: boolean) =>
-      stageRef.current?.convertMeshToSurfelVxc(bytes, id, resolution, outlineEnabled) ?? null,
+    (
+      bytes: Uint8Array,
+      id: string,
+      resolution: number,
+      outlineEnabled: boolean,
+      retargetPresets = false
+    ) =>
+      stageRef.current?.convertMeshToSurfelVxc(
+        bytes,
+        id,
+        resolution,
+        outlineEnabled,
+        retargetPresets
+      ) ?? null,
     []
   );
 

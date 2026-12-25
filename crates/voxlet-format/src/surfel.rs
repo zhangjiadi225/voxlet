@@ -88,6 +88,14 @@ pub struct SurfelAsset {
     /// When true, renders studio PBR with 1px silhouette outline (`MaterialKind::SparsePbrOutlined = 9`);
     /// when false, renders pure studio PBR (`MaterialKind::SparsePbrSurface = 8`).
     pub outline_enabled: bool,
+    /// When true, the source mesh contains open double-sided sheets (e.g. hair curls, ribbons, skirts)
+    /// so back-facing surfels are preserved and flipped rather than vertex-culled.
+    #[serde(default)]
+    pub double_sided: bool,
+    /// When true, the majority of the mesh uses unlit / anime MToon materials (`KHR_materials_unlit`)
+    /// and should use luminous soft-toon shading rather than harsh metallic studio PBR shadows.
+    #[serde(default)]
+    pub unlit_shading: bool,
 }
 
 /// Binds a `SurfelAsset` to a `RigTemplate` (either 1 rigid bone or N skinned bones).
@@ -460,7 +468,11 @@ pub(crate) struct WireSurfelAsset {
     point_planes: Vec<u8>,
     skin: Option<WireSurfelSkin>,
     lod_levels: Vec<SurfelLodLevel>,
-    outline_enabled: bool,
+    /// Bit-packed 1-byte surface flags (wire-compatible with v4 `outline_enabled: bool`):
+    /// - bit 0 (`0x01`): `outline_enabled`
+    /// - bit 1 (`0x02`): `double_sided`
+    /// - bit 2 (`0x04`): `unlit_shading`
+    surface_flags: u8,
 }
 
 impl WireSurfelAsset {
@@ -529,6 +541,9 @@ impl WireSurfelAsset {
             }
         });
 
+        let surface_flags = (u8::from(asset.outline_enabled))
+            | (u8::from(asset.double_sided) << 1)
+            | (u8::from(asset.unlit_shading) << 2);
         Self {
             id: asset.id.clone(),
             bounds_min: asset.bounds_min,
@@ -539,7 +554,7 @@ impl WireSurfelAsset {
             point_planes,
             skin,
             lod_levels: asset.lod_levels.clone(),
-            outline_enabled: asset.outline_enabled,
+            surface_flags,
         }
     }
 
@@ -636,7 +651,9 @@ impl WireSurfelAsset {
             points,
             skin,
             lod_levels: self.lod_levels,
-            outline_enabled: self.outline_enabled,
+            outline_enabled: (self.surface_flags & 1) != 0,
+            double_sided: (self.surface_flags & 2) != 0,
+            unlit_shading: (self.surface_flags & 4) != 0,
         })
     }
 }
@@ -675,6 +692,8 @@ mod tests {
                 radius_multiplier: 1.0,
             }],
             outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
         };
         let dec = asset.unpack_point(packed);
         for k in 0..3 {
@@ -754,6 +773,8 @@ mod tests {
                 },
             ],
             outline_enabled: true,
+            double_sided: true,
+            unlit_shading: true,
         };
         let wire = WireSurfelAsset::from_asset(&orig);
         let raw_aos = bincode::serialize(&orig).unwrap();

@@ -28,6 +28,10 @@ struct BatchJobResult {
     vxc_bytes: u64,
     frames: usize,
     active_voxels: usize,
+    surfel_count: usize,
+    surfel_vram_bytes: usize,
+    clip_count: usize,
+    representation: String,
     occupancy_pct: f32,
     resolution: String,
     vxc_path: PathBuf,
@@ -73,6 +77,10 @@ fn run_single_batch_job(
         vxc_bytes: 0,
         frames: 0,
         active_voxels: 0,
+        surfel_count: 0,
+        surfel_vram_bytes: 0,
+        clip_count: 0,
+        representation: String::new(),
         occupancy_pct: 0.0,
         resolution: String::new(),
         vxc_path: vxc_path.clone(),
@@ -134,6 +142,10 @@ fn run_single_batch_job(
     res.raw_input_bytes = out.raw_input_bytes;
     res.frames = out.frames;
     res.active_voxels = out.active_voxels;
+    res.surfel_count = out.surfel_count;
+    res.surfel_vram_bytes = out.surfel_vram_bytes;
+    res.clip_count = out.clip_count;
+    res.representation = out.representation;
     res.occupancy_pct = out.occupancy_pct;
     res.resolution = out.resolution;
 
@@ -389,6 +401,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 rend.upload_bundle(&bundle);
                 let mut sim = VoxletSimulation::new(bundle.clone());
                 let snap = if r.kind == "mesh" {
+                    let has_skeletal_anim = bundle
+                        .rigs
+                        .first()
+                        .map(|rig| {
+                            rig.clips
+                                .iter()
+                                .any(|c| c.id != "turntable" && c.id != "stand")
+                        })
+                        .unwrap_or(false);
+                    if has_skeletal_anim {
+                        sim.reset_and_seek(500);
+                    }
                     sim.evaluate_snapshot()
                 } else {
                     sim.step(16.667)
@@ -493,6 +517,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let jobs_passed = results.iter().filter(|r| r.check_ok).count();
     let total_frames: usize = results.iter().map(|r| r.frames).sum();
     let total_voxels: usize = results.iter().map(|r| r.active_voxels).sum();
+    let total_surfels: usize = results.iter().map(|r| r.surfel_count).sum();
     let total_raw_bytes: u64 = results.iter().map(|r| r.raw_input_bytes).sum();
     let total_vxc_bytes: u64 = results.iter().map(|r| r.vxc_bytes).sum();
     let total_raw_kb = total_raw_bytes as f64 / 1024.0;
@@ -529,6 +554,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "vxc_bytes": r.vxc_bytes,
                 "frames": r.frames,
                 "active_voxels": r.active_voxels,
+                "surfel_count": r.surfel_count,
+                "surfel_vram_bytes": r.surfel_vram_bytes,
+                "clip_count": r.clip_count,
+                "representation": r.representation,
                 "occupancy_pct": r.occupancy_pct,
                 "resolution": r.resolution,
                 "gpu_p50_ms": r.gpu_p50_ms,
@@ -553,6 +582,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "gpu_bench_wall_ms": gpu_bench_wall_ms,
         "total_frames": total_frames,
         "total_voxels": total_voxels,
+        "total_surfels": total_surfels,
         "total_raw_kb": total_raw_kb,
         "total_vxc_kb": total_vxc_kb,
         "compression_ratio": compression_ratio,
@@ -580,12 +610,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
          - **Jobs**: {jobs_passed} / {jobs_total} passed\n\
          - **CPU Stage**: `{cpu_stage_wall_ms:.1} ms` across **{workers}** thread(s) (**{assets_per_sec:.2} assets/s**)\n\
          - **GPU QA Wall**: `{gpu_qa_wall_ms:.1} ms` | **GPU Bench Wall**: `{gpu_bench_wall_ms:.1} ms`\n\
-         - **Totals**: `{total_frames}` RGBA8 frames · `{total_voxels}` sparse 3D voxels · {totals}\n\n\
+         - **Totals**: `{total_frames}` RGBA8 frames · `{total_surfels}` hollow 3D surfels · `{total_voxels}` sparse 3D voxels · {totals}\n\n\
          | Asset | Kind | Resolution | Content | Dissect | Compile | Raw KB | `.vxc` KB | GPU p50 / p95 | FPS p50 | Status |\n\
          | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n",
     );
     for r in &results {
-        let content = if r.active_voxels > 0 {
+        let content = if r.surfel_count > 0 {
+            if r.clip_count > 0 {
+                format!(
+                    "{} surfels ({:.1}% · {} clips)",
+                    r.surfel_count, r.occupancy_pct, r.clip_count
+                )
+            } else {
+                format!("{} surfels ({:.1}%)", r.surfel_count, r.occupancy_pct)
+            }
+        } else if r.active_voxels > 0 {
             format!("{} vox ({:.1}%)", r.active_voxels, r.occupancy_pct)
         } else {
             format!("{}f", r.frames)

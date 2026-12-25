@@ -1038,3 +1038,35 @@ fn test_5_bake_mesh_attach_modular_sockets_is_opt_in_and_strict_spatial_valid() 
     assert_eq!(socket_ids, vec!["head_top", "hand_r", "back"]);
     assert!(rig.sockets.iter().all(|s| s.default_part_id.is_none()));
 }
+
+#[test]
+fn test_6_retarget_aligns_180_deg_facing_yaw_mismatch() {
+    let mut temps = TempPaths::new();
+    let char_a_glb = temps.path("t6_char_a.glb");
+    let char_b_glb = temps.path("t6_char_b_180.glb");
+
+    fs::write(&char_a_glb, build_character_a_mixamo_glb()).expect("write Character A");
+    fs::write(
+        &char_b_glb,
+        build_character_b_vrm_glb(Quat::from_rotation_y(std::f32::consts::PI)),
+    )
+    .expect("write 180-deg rotated Character B");
+
+    let source_a = load_animated_glb_file(&char_a_glb).expect("load A");
+    let target_b = load_animated_glb_file(&char_b_glb).expect("load B");
+    let (_bricks, rig_b, _rep) = bake_animated_glb_parts(&target_b, "yaw_target", 32);
+
+    let clips = retarget_glb_animations_to_rig(&source_a, &rig_b, None);
+    let walk = find_clip(&clips, "walk_cycle");
+    let left_leg = find_track(walk, "leftUpperLeg");
+    let right_leg = find_track(walk, "rightUpperLeg");
+    let ql0 = Quat::from_array(left_leg.keyframes[0].rotation_quat).normalize();
+    let qr0 = Quat::from_array(right_leg.keyframes[0].rotation_quat).normalize();
+    // Even with a 180-degree facing yaw mismatch, opposite-phase leg swing and full angle survive.
+    assert!(track_max_rotation_angle(left_leg) > 0.45);
+    assert!(track_max_rotation_angle(right_leg) > 0.45);
+    assert!(
+        (ql0.x * ql0.w) * (qr0.x * qr0.w) < 0.0,
+        "expected opposite-phase leg swing after 180-deg yaw align: left={ql0:?}, right={qr0:?}"
+    );
+}

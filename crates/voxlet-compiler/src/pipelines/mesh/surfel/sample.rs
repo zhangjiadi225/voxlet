@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use image::RgbaImage;
 use voxlet_format::{
     BoneKeyframe, BoneTrack, BoneVisual, EasingKind, LoopMode, MotionClip3D, RigBoneSpec,
@@ -20,7 +20,7 @@ use super::super::anim::{
 };
 use super::super::types::{
     linear_to_srgb, sample_triangle_material, BakeMeshReport, BakedTriangle, GlbAnimInterpolation,
-    GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
+    GlbAnimProperty, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
 };
 
 const MAX_SURFEL_HARD_CAP: usize = 650_000;
@@ -47,27 +47,45 @@ struct CandidateSurfel {
     radius: f32,
     /// Distance in scaled units to the nearest sharp crease/boundary edge of its source triangle.
     sharp_edge_dist: f32,
-    /// Adaptive target spacing (`1.0x` on edges/textures/curvature/joints, up to `1.72x` on flat uniform planes).
+    /// Adaptive target spacing (`0.78x` on high-contrast details, `1.0x` on edges/curvature/joints, up to `1.55x` on flat planes).
     target_spacing: f32,
+    /// True when sampled from an unlit / anime MToon material (`KHR_materials_unlit`).
+    is_unlit: bool,
+    /// Visibility-toggle isolation group (`0` = always-visible rest geometry; `>0` = scale-toggled
+    /// expression swap or stowed prop so mutually exclusive meshes never prune/shadow each other).
+    toggle_group: u16,
 }
 
 #[derive(Clone, Copy)]
 struct ProbePoint {
     pos: Vec3,
     norm: Vec3,
+    toggle_group: u16,
+}
+
+#[inline]
+fn is_near_zero_scale(s: Vec3) -> bool {
+    s.x.abs() < 1e-4 || s.y.abs() < 1e-4 || s.z.abs() < 1e-4
 }
 
 /// Filters completely enclosed interior dead triangles for closed static meshes via an offline
 /// coarse-grid exterior air flood fill. Conservatively falls back to keeping all triangles if
 /// exterior reachability would discard >85% of surface area (e.g., thin open sheets / flipped shells).
-fn filter_exterior_triangles(tris: &[BakedTriangle], bmin: Vec3, bmax: Vec3) -> Vec<bool> {
+/// When `occluder_mask` is provided, only `occluder_mask[ti]` triangles populate the occupancy
+/// grid, and `!occluder_mask[ti]` triangles (visibility-toggled swaps/props) are always kept.
+fn filter_exterior_triangles(
+    tris: &[BakedTriangle],
+    bmin: Vec3,
+    bmax: Vec3,
+    grid_res: i32,
+    occluder_mask: Option<&[bool]>,
+) -> Vec<bool> {
     let n = tris.len();
     if n < 32 {
         return vec![true; n];
     }
     let extent = (bmax - bmin).max(Vec3::splat(1e-4));
     let max_ext = extent.max_element();
-    let grid_res = 48i32;
     let pad = 2i32;
     let dims = [
         ((extent.x / max_ext) * grid_res as f32).ceil().clamp(4.0, grid_res as f32) as i32 + pad * 2,
@@ -89,8 +107,13 @@ fn filter_exterior_triangles(tris: &[BakedTriangle], bmin: Vec3, bmax: Vec3) -> 
         ]
     };
 
-    // Conservative coarse rasterization of all triangles onto the 48^3 occupancy grid.
-    for tri in tris {
+    // Conservative coarse rasterization of all occluding triangles onto the occupancy grid.
+    for (ti, tri) in tris.iter().enumerate() {
+        if let Some(om) = occluder_mask {
+            if !om[ti] {
+                continue;
+            }
+        }
         let p0 = (tri.pos[0] - bmin) * scale + Vec3::splat(pad as f32);
         let p1 = (tri.pos[1] - bmin) * scale + Vec3::splat(pad as f32);
         let p2 = (tri.pos[2] - bmin) * scale + Vec3::splat(pad as f32);
@@ -144,6 +167,13 @@ fn filter_exterior_triangles(tris: &[BakedTriangle], bmin: Vec3, bmax: Vec3) -> 
     let mut keep = vec![false; n];
     let mut kept_count = 0usize;
     for (ti, tri) in tris.iter().enumerate() {
+        if let Some(om) = occluder_mask {
+            if !om[ti] {
+                keep[ti] = true;
+                kept_count += 1;
+                continue;
+            }
+        }
         let samples = [
             tri.pos[0],
             tri.pos[1],
@@ -248,6 +278,8 @@ fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
     let positions: Vec<Vec3> = surfels.iter().map(|s| s.rest_pos).collect();
     let normals: Vec<Vec3> = surfels.iter().map(|s| s.rest_norm).collect();
     let emissives: Vec<f32> = surfels.iter().map(|s| s.emissive).collect();
+    let unlits: Vec<bool> = surfels.iter().map(|s| s.is_unlit).collect();
+    let toggle_groups: Vec<u16> = surfels.iter().map(|s| s.toggle_group).collect();
 
     let search_r = spacing * 2.8;
     let search_r2 = search_r * search_r;
@@ -263,15 +295,22 @@ fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
             let pos_ref = &positions;
             let nrm_ref = &normals;
             let em_ref = &emissives;
+            let unlit_ref = &unlits;
+            let tg_ref = &toggle_groups;
             scope.spawn(move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
                     let p = pos_ref[i];
                     let nm = nrm_ref[i];
+                    let tg_i = tg_ref[i];
                     let c = grid_ref.cell_of(p);
                     let mut occ = 0.0f32;
                     grid_ref.for_each_in_27(c, |j| {
                         if j == i {
+                            return;
+                        }
+                        let tg_j = tg_ref[j];
+                        if tg_j != 0 && tg_j != tg_i {
                             return;
                         }
                         let diff = pos_ref[j] - p;
@@ -280,12 +319,15 @@ fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
                             return;
                         }
                         let dist = d2.sqrt();
-                        let w = (diff.dot(nm) / dist) - 0.36;
+                        let w = (diff.dot(nm) / dist) - 0.38;
                         if w > 0.0 {
                             occ += w * (1.0 - dist / search_r);
                         }
                     });
-                    let cavity_ao = (1.0 - (occ / 3.2).min(1.0) * 0.42).clamp(0.58, 1.0);
+                    // Keep anime / unlit textures clean and luminous (<= 6% crevice tint);
+                    // apply gentle sculpted cavity shading (<= 24%) for PBR models.
+                    let strength = if unlit_ref[i] { 0.06 } else { 0.24 };
+                    let cavity_ao = (1.0 - (occ / 3.2).min(1.0) * strength).clamp(1.0 - strength, 1.0);
                     *dst = 1.0 - (1.0 - cavity_ao) * (1.0 - em_ref[i]);
                 }
             });
@@ -335,6 +377,7 @@ fn classify_adaptive_spacings(
         .map(|c| (c.skin_joints[0], c.skin_weights[0]))
         .collect();
     let edge_dists: Vec<f32> = candidates.iter().map(|c| c.sharp_edge_dist).collect();
+    let toggle_groups: Vec<u16> = candidates.iter().map(|c| c.toggle_group).collect();
 
     let search_r = base_spacing * 2.35;
     let search_r2 = search_r * search_r;
@@ -352,6 +395,7 @@ fn classify_adaptive_spacings(
             let feat_ref = &features;
             let skin_ref = &skin_sig;
             let ed_ref = &edge_dists;
+            let tg_ref = &toggle_groups;
             scope.spawn(move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
@@ -364,6 +408,7 @@ fn classify_adaptive_spacings(
                     let nm = nrm_ref[i];
                     let fi = feat_ref[i];
                     let (j0_i, w0_i) = skin_ref[i];
+                    let tg_i = tg_ref[i];
                     let c = grid_ref.cell_of(p);
 
                     let mut min_ndot = 1.0f32;
@@ -372,7 +417,7 @@ fn classify_adaptive_spacings(
                     let mut max_skin_diff = 0.0f32;
 
                     grid_ref.for_each_in_27(c, |j| {
-                        if j == i {
+                        if j == i || tg_ref[j] != tg_i {
                             return;
                         }
                         let diff = pos_ref[j] - p;
@@ -414,19 +459,22 @@ fn classify_adaptive_spacings(
                         }
                     });
 
-                    if ed > base_spacing * 2.25
+                    if max_mat_diff > 0.14 {
+                        // Concentrate sharper particle density on eyes, lips, lace, and high-contrast textures.
+                        *dst = base_spacing * 0.78;
+                    } else if ed > base_spacing * 2.25
                         && min_ndot > 0.97
                         && max_plane_dev < base_spacing * 0.22
                         && max_mat_diff < 0.04
                         && max_skin_diff < 0.05
                     {
-                        *dst = base_spacing * 1.72;
+                        *dst = base_spacing * 1.55;
                     } else if min_ndot > 0.94
                         && max_plane_dev < base_spacing * 0.35
                         && max_mat_diff < 0.07
                         && max_skin_diff < 0.12
                     {
-                        *dst = base_spacing * 1.32;
+                        *dst = base_spacing * 1.25;
                     } else {
                         *dst = base_spacing;
                     }
@@ -464,6 +512,7 @@ fn prune_surfels_blue_noise(
     let mut kept_pos: Vec<Vec3> = Vec::with_capacity(candidates.len().min(max_keep));
     let mut kept_nrm: Vec<Vec3> = Vec::with_capacity(candidates.len().min(max_keep));
     let mut kept_min_d: Vec<f32> = Vec::with_capacity(candidates.len().min(max_keep));
+    let mut kept_tg: Vec<u16> = Vec::with_capacity(candidates.len().min(max_keep));
     let mut kept_indices: Vec<usize> = Vec::with_capacity(candidates.len().min(max_keep));
 
     for idx in order {
@@ -473,10 +522,11 @@ fn prune_surfels_blue_noise(
         let c_pos = candidates[idx].rest_pos;
         let c_nrm = candidates[idx].rest_norm;
         let c_min_d = candidates[idx].target_spacing * 0.78;
+        let c_tg = candidates[idx].toggle_group;
         let cell = grid.cell_of(c_pos);
 
         let too_close = grid.any_in_27(cell, |ki| {
-            if kept_nrm[ki].dot(c_nrm) <= 0.35 {
+            if kept_tg[ki] != c_tg || kept_nrm[ki].dot(c_nrm) <= 0.35 {
                 return false;
             }
             let req = 0.5 * (kept_min_d[ki] + c_min_d);
@@ -488,6 +538,7 @@ fn prune_surfels_blue_noise(
             kept_pos.push(c_pos);
             kept_nrm.push(c_nrm);
             kept_min_d.push(c_min_d);
+            kept_tg.push(c_tg);
             grid.insert(ki, cell);
         }
     }
@@ -658,7 +709,7 @@ fn evaluate_prefix_coverage(
         let mut best_norm_dist = f32::INFINITY;
         grid.for_each_in_27(c, |si| {
             let s = &surfels[si];
-            if s.rest_norm.dot(pr.norm) < 0.15 {
+            if s.toggle_group != pr.toggle_group || s.rest_norm.dot(pr.norm) < 0.15 {
                 return;
             }
             let diff = pr.pos - s.rest_pos;
@@ -707,6 +758,7 @@ fn calibrate_radii_and_build_lods(
     let normals: Vec<Vec3> = surfels.iter().map(|s| s.rest_norm).collect();
     let target_sp: Vec<f32> = surfels.iter().map(|s| s.target_spacing).collect();
     let edge_dists: Vec<f32> = surfels.iter().map(|s| s.sharp_edge_dist).collect();
+    let toggle_groups: Vec<u16> = surfels.iter().map(|s| s.toggle_group).collect();
 
     let cell_sz = (base_spacing * 3.4).max(0.6);
     let grid = FlatSpatialGrid::build(&positions, cell_sz);
@@ -722,18 +774,20 @@ fn calibrate_radii_and_build_lods(
             let nrm_ref = &normals;
             let tsp_ref = &target_sp;
             let ed_ref = &edge_dists;
+            let tg_ref = &toggle_groups;
             scope.spawn(move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
                     let p = pos_ref[i];
                     let nrm = nrm_ref[i];
                     let sp = tsp_ref[i];
+                    let tg_i = tg_ref[i];
                     let c = grid_ref.cell_of(p);
                     let mut d1 = f32::INFINITY;
                     let mut d2 = f32::INFINITY;
                     let mut d3 = f32::INFINITY;
                     grid_ref.for_each_in_27(c, |j| {
-                        if j == i || nrm_ref[j].dot(nrm) < 0.25 {
+                        if j == i || tg_ref[j] != tg_i || nrm_ref[j].dot(nrm) < 0.25 {
                             return;
                         }
                         let dist = (pos_ref[j] - p).length();
@@ -756,12 +810,12 @@ fn calibrate_radii_and_build_lods(
                         sp
                     };
                     let min_local_r = sp * 0.78;
-                    let max_local_r = sp * 1.58;
-                    let mut r = (local_spacing * 0.94).clamp(min_local_r, max_local_r);
+                    let max_local_r = sp * 1.44;
+                    let mut r = (local_spacing * 0.88).clamp(min_local_r, max_local_r);
                     // Trim excessive overhang past sharp hard-surface edges without opening gaps.
                     let ed = ed_ref[i];
                     if ed < base_spacing * 1.15 {
-                        let edge_cap = (ed + base_spacing * 0.48).max(base_spacing * 0.80);
+                        let edge_cap = (ed + base_spacing * 0.44).max(base_spacing * 0.78);
                         r = r.min(edge_cap);
                     }
                     *dst = r;
@@ -794,7 +848,7 @@ fn calibrate_radii_and_build_lods(
         lods.push(SurfelLodLevel {
             count: cnt as u32,
             radius_multiplier: if cnt == n {
-                cal_mul.clamp(1.0, 1.18)
+                cal_mul.clamp(1.0, 1.12)
             } else {
                 cal_mul
             },
@@ -824,6 +878,7 @@ fn sample_surface_candidates(
     bind_tris: Option<&[SkinnedBakedTriangle]>,
     textures: &[RgbaImage],
     keep_mask: &[bool],
+    tri_toggle_groups: Option<&[u16]>,
     cfg: SamplingConfig,
 ) -> (Vec<CandidateSurfel>, Vec<ProbePoint>, f32) {
     let SamplingConfig {
@@ -888,37 +943,7 @@ fn sample_surface_candidates(
         let rp1 = (tri.pos[1] - origin_offset) * scale;
         let rp2 = (tri.pos[2] - origin_offset) * scale;
         let rface_n = (rp1 - rp0).cross(rp2 - rp0).normalize_or(Vec3::Z);
-
-        let (bp0, bp1, bp2, bnorm, skin_ref) = if let Some(st_slice) = bind_tris {
-            let st = &st_slice[ti];
-            let bp0 = (st.tri.pos[0] - origin_offset) * scale;
-            let bp1 = (st.tri.pos[1] - origin_offset) * scale;
-            let bp2 = (st.tri.pos[2] - origin_offset) * scale;
-            let bf = (bp1 - bp0).cross(bp2 - bp0).normalize_or(Vec3::Z);
-            (
-                bp0,
-                bp1,
-                bp2,
-                [
-                    st.tri.norm[0].normalize_or(bf),
-                    st.tri.norm[1].normalize_or(bf),
-                    st.tri.norm[2].normalize_or(bf),
-                ],
-                Some(st),
-            )
-        } else {
-            (
-                rp0,
-                rp1,
-                rp2,
-                [
-                    tri.norm[0].normalize_or(rface_n),
-                    tri.norm[1].normalize_or(rface_n),
-                    tri.norm[2].normalize_or(rface_n),
-                ],
-                None,
-            )
-        };
+        let skin_ref = bind_tris.map(|st_slice| &st_slice[ti]);
 
         for _ in 0..count {
             let (u, v) = r2_sample(seq_idx);
@@ -928,7 +953,7 @@ fn sample_surface_candidates(
             let b1 = su * (1.0 - v);
             let b2 = su * v;
             let uv = tri.uv[0] * b0 + tri.uv[1] * b1 + tri.uv[2] * b2;
-            let Some(mat) = sample_triangle_material(tri, textures, uv) else {
+            let Some(mat) = sample_triangle_material(tri, textures, uv, [b0, b1, b2]) else {
                 continue;
             };
             let rest_pos = rp0 * b0 + rp1 * b1 + rp2 * b2;
@@ -945,13 +970,19 @@ fn sample_surface_candidates(
             }
             let rest_norm = (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2)
                 .normalize_or(rface_n);
-            let bind_pos = bp0 * b0 + bp1 * b1 + bp2 * b2;
-            let bind_norm = (bnorm[0] * b0 + bnorm[1] * b1 + bnorm[2] * b2).normalize_or(rest_norm);
+            // Store surfels in scaled rest-pose rig world space so `radius` matches 1:1 with
+            // `rig_rest_worlds[gi].inverse()` (avoiding 100x radius/position distortion on
+            // cm-exported or rigid-bone-attached armatures like `RobotExpressive.glb`).
+            let bind_pos = rest_pos;
+            let bind_norm = rest_norm;
             let (skin_joints, skin_weights) = if let Some(st) = skin_ref {
                 interpolate_tri_skin_by_joint_id(&st.joints, &st.weights, [b0, b1, b2])
             } else {
                 ([0; 4], [1.0, 0.0, 0.0, 0.0])
             };
+            let tri_tg = tri_toggle_groups
+                .and_then(|tgs| tgs.get(ti).copied())
+                .unwrap_or(0);
             candidates.push(CandidateSurfel {
                 rest_pos,
                 bind_pos,
@@ -966,9 +997,14 @@ fn sample_surface_candidates(
                 radius: base_spacing * 0.9,
                 sharp_edge_dist,
                 target_spacing: base_spacing,
+                is_unlit: tri.is_unlit,
+                toggle_group: tri_tg,
             });
         }
 
+        let probe_tg = tri_toggle_groups
+            .and_then(|tgs| tgs.get(ti).copied())
+            .unwrap_or(0);
         for _ in 0..p_count {
             let (u, v) = r2_sample(seq_idx);
             seq_idx += 1;
@@ -977,19 +1013,24 @@ fn sample_surface_candidates(
             let b1 = su * (1.0 - v);
             let b2 = su * v;
             let uv = tri.uv[0] * b0 + tri.uv[1] * b1 + tri.uv[2] * b2;
-            if sample_triangle_material(tri, textures, uv).is_none() {
+            if sample_triangle_material(tri, textures, uv, [b0, b1, b2]).is_none() {
                 continue;
             }
             let pos = rp0 * b0 + rp1 * b1 + rp2 * b2;
             let norm = (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2)
                 .normalize_or(rface_n);
-            probes.push(ProbePoint { pos, norm });
+            probes.push(ProbePoint {
+                pos,
+                norm,
+                toggle_group: probe_tg,
+            });
         }
     }
 
     (candidates, probes, total_area)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pack_surfel_asset(
     id: impl Into<String>,
     surfels: &[CandidateSurfel],
@@ -998,6 +1039,8 @@ fn pack_surfel_asset(
     joint_palette: Option<Vec<u16>>,
     scaled_ibms: Option<&[Mat4]>,
     outline_enabled: bool,
+    double_sided: bool,
+    unlit_shading: bool,
 ) -> SurfelAsset {
     let mut bmin = Vec3::splat(f32::INFINITY);
     let mut bmax = Vec3::splat(f32::NEG_INFINITY);
@@ -1122,6 +1165,8 @@ fn pack_surfel_asset(
         skin,
         lod_levels,
         outline_enabled,
+        double_sided,
+        unlit_shading,
     }
 }
 
@@ -1199,8 +1244,10 @@ pub fn bake_mesh_to_surfel(
         ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
     ];
 
-    let keep_mask = filter_exterior_triangles(&mesh.triangles, bmin, bmax);
+    let keep_mask = filter_exterior_triangles(&mesh.triangles, bmin, bmax, 48, None);
     let mut est_area = 0.0f32;
+    let mut ds_area = 0.0f32;
+    let mut unlit_area = 0.0f32;
     for (ti, tri) in mesh.triangles.iter().enumerate() {
         if !keep_mask[ti] {
             continue;
@@ -1211,14 +1258,23 @@ pub fn bake_mesh_to_surfel(
         let a: f32 = 0.5 * (p1 - p0).cross(p2 - p0).length();
         if a.is_finite() {
             est_area += a;
+            if tri.double_sided {
+                ds_area += a;
+            }
+            if tri.is_unlit {
+                unlit_area += a;
+            }
         }
     }
+    let double_sided = est_area > 0.0 && (ds_area / est_area) > 0.04;
+    let unlit_shading = est_area > 0.0 && (unlit_area / est_area) > 0.50;
     let (target_n, spacing) = compute_target_budget(est_area.max(1.0), max_resolution, max_surfels);
     let (mut candidates, probes, surface_area) = sample_surface_candidates(
         &mesh.triangles,
         None,
         &mesh.textures,
         &keep_mask,
+        None,
         SamplingConfig {
             origin_offset,
             scale,
@@ -1241,6 +1297,8 @@ pub fn bake_mesh_to_surfel(
         None,
         None,
         outline_enabled,
+        double_sided,
+        unlit_shading,
     );
     let report = BakeMeshReport {
         brick_dims: dims,
@@ -1268,58 +1326,150 @@ pub fn bake_animated_glb_to_surfel(
     outline_enabled: bool,
 ) -> (SurfelAsset, SurfelRigBinding, RigTemplate, BakeMeshReport) {
     let res = max_resolution.clamp(16, 384) as f32;
-    let rest_locals: Vec<(Vec3, Quat, Vec3)> = glb
-        .joints
-        .iter()
-        .map(|j| {
-            (
-                Vec3::from_array(j.rest_translation),
-                Quat::from_array(j.rest_rotation).normalize(),
-                Vec3::from_array(j.rest_scale),
-            )
-        })
-        .collect();
-    let rest_worlds = compute_joint_world_mats(&glb.joints, &rest_locals);
-    let rest_skin_mats: Vec<Mat4> = glb
+    let node_to_joint: HashMap<usize, usize> = glb
         .joints
         .iter()
         .enumerate()
-        .map(|(ji, j)| rest_worlds[ji] * j.inverse_bind_matrix)
+        .map(|(ji, j)| (j.node_idx, ji))
         .collect();
 
-    // Evaluate rest-pose triangles for accurate surface area, spacing, and crevice AO.
+    // Detect scale-toggled visibility-swap bones (e.g. expression meshes & stowed props whose
+    // glTF rest_scale is [0,0,0] but scale to [1,1,1] in clips, or vice versa). We sample them
+    // in their visible reference scale and isolate them into distinct toggle_groups so mutually
+    // exclusive parts never prune, occlude, or distort each other's radii.
+    let joint_cnt = glb.joints.len();
+    let mut is_rest_hidden = vec![false; joint_cnt];
+    let mut is_toggle_joint = vec![false; joint_cnt];
+    let mut active_sample_scale: Vec<Vec3> = glb
+        .joints
+        .iter()
+        .enumerate()
+        .map(|(ji, j)| {
+            let rs = Vec3::from_array(j.rest_scale);
+            if is_near_zero_scale(rs) {
+                is_rest_hidden[ji] = true;
+                is_toggle_joint[ji] = true;
+            }
+            rs
+        })
+        .collect();
+    for anim in &glb.animations {
+        for ch in &anim.channels {
+            if ch.property != GlbAnimProperty::Scale {
+                continue;
+            }
+            let Some(&ji) = node_to_joint.get(&ch.joint_node_idx) else {
+                continue;
+            };
+            for v in &ch.values {
+                let sv = Vec3::new(v[0], v[1], v[2]);
+                if is_near_zero_scale(sv) {
+                    is_toggle_joint[ji] = true;
+                } else if is_near_zero_scale(active_sample_scale[ji]) {
+                    active_sample_scale[ji] = sv;
+                }
+            }
+        }
+    }
+    // Propagate hidden-at-rest and toggle_group flags topologically down the joint hierarchy.
+    let mut joint_rest_hidden_tree = is_rest_hidden.clone();
+    let mut joint_toggle_group = vec![0u16; joint_cnt];
+    for (ji, j) in glb.joints.iter().enumerate() {
+        if let Some(pi) = j.parent_joint_idx {
+            if pi < ji {
+                if joint_rest_hidden_tree[pi] {
+                    joint_rest_hidden_tree[ji] = true;
+                }
+                joint_toggle_group[ji] = joint_toggle_group[pi];
+            }
+        }
+        if is_toggle_joint[ji] {
+            joint_toggle_group[ji] = (ji as u16).saturating_add(1);
+        }
+    }
+
+    let sample_locals: Vec<(Vec3, Quat, Vec3)> = glb
+        .joints
+        .iter()
+        .enumerate()
+        .map(|(ji, j)| {
+            (
+                Vec3::from_array(j.rest_translation),
+                Quat::from_array(j.rest_rotation).normalize(),
+                active_sample_scale[ji],
+            )
+        })
+        .collect();
+    let sample_worlds = compute_joint_world_mats(&glb.joints, &sample_locals);
+    let sample_skin_mats: Vec<Mat4> = glb
+        .joints
+        .iter()
+        .enumerate()
+        .map(|(ji, j)| sample_worlds[ji] * j.inverse_bind_matrix)
+        .collect();
+
+    let sample_skin_nmats: Vec<(Mat3, f32)> = sample_skin_mats
+        .iter()
+        .map(|m| {
+            let upper = Mat3::from_mat4(*m);
+            let det = upper.determinant();
+            if det.abs() > 1e-8 {
+                (upper.inverse().transpose(), det)
+            } else {
+                (Mat3::IDENTITY, 1.0)
+            }
+        })
+        .collect();
+
+    // Evaluate visible-reference triangles for surface sampling, area, spacing, and crevice AO.
     let mut rest_world_tris = Vec::with_capacity(glb.skinned_tris.len());
+    let mut tri_toggle_groups = Vec::with_capacity(glb.skinned_tris.len());
+    let mut tri_rest_visible = Vec::with_capacity(glb.skinned_tris.len());
     for st in &glb.skinned_tris {
         let tri = &st.tri;
         let mut wp = [Vec3::ZERO; 3];
         let mut wn = [Vec3::ZERO; 3];
+        let mut det_acc = 0.0f32;
+        let mut dom_j = 0usize;
+        let mut dom_w = -1.0f32;
         for k in 0..3 {
             let w = st.weights[k];
             let wsum = w[0] + w[1] + w[2] + w[3];
             if wsum <= 1e-5 {
                 wp[k] = tri.pos[k];
                 wn[k] = tri.norm[k];
+                det_acc += 1.0;
             } else {
                 let inv_s = 1.0 / wsum;
                 let mut p_acc = Vec3::ZERO;
                 let mut n_acc = Vec3::ZERO;
+                let mut d_acc = 0.0f32;
                 for s in 0..4 {
                     if w[s] <= 1e-5 {
                         continue;
                     }
-                    let sm = rest_skin_mats
-                        .get(st.joints[k][s] as usize)
+                    let ji = st.joints[k][s] as usize;
+                    if w[s] > dom_w {
+                        dom_w = w[s];
+                        dom_j = ji;
+                    }
+                    let sm = sample_skin_mats.get(ji).copied().unwrap_or(Mat4::IDENTITY);
+                    let (nm, det) = sample_skin_nmats
+                        .get(ji)
                         .copied()
-                        .unwrap_or(Mat4::IDENTITY);
+                        .unwrap_or((Mat3::IDENTITY, 1.0));
                     let wf = w[s] * inv_s;
                     p_acc += sm.transform_point3(tri.pos[k]) * wf;
-                    n_acc += sm.transform_vector3(tri.norm[k]) * wf;
+                    n_acc += (nm * tri.norm[k]) * wf;
+                    d_acc += det.signum() * wf;
                 }
                 wp[k] = p_acc;
                 wn[k] = n_acc;
+                det_acc += d_acc;
             }
         }
-        let fnrm = (wp[1] - wp[0]).cross(wp[2] - wp[0]).normalize_or(Vec3::Z);
+        let raw_fn = (wp[1] - wp[0]).cross(wp[2] - wp[0]).normalize_or(Vec3::Z);
+        let fnrm = if det_acc < 0.0 { -raw_fn } else { raw_fn };
         rest_world_tris.push(BakedTriangle {
             pos: wp,
             norm: [
@@ -1329,13 +1479,31 @@ pub fn bake_animated_glb_to_surfel(
             ],
             ..tri.clone()
         });
+        tri_toggle_groups.push(joint_toggle_group.get(dom_j).copied().unwrap_or(0));
+        tri_rest_visible.push(!joint_rest_hidden_tree.get(dom_j).copied().unwrap_or(false));
     }
 
-    let (rest_bmin, rest_bmax) = if !rest_world_tris.is_empty() {
-        bbox_of_tris(&rest_world_tris)
-    } else {
-        bbox_of_tris(&glb.base_mesh.triangles)
-    };
+    // Frame scale/origin from rest-visible geometry so stowed props never distort framing.
+    let mut rest_bmin = Vec3::splat(f32::INFINITY);
+    let mut rest_bmax = Vec3::splat(f32::NEG_INFINITY);
+    for (ti, tri) in rest_world_tris.iter().enumerate() {
+        if !tri_rest_visible[ti] {
+            continue;
+        }
+        for p in tri.pos {
+            rest_bmin = rest_bmin.min(p);
+            rest_bmax = rest_bmax.max(p);
+        }
+    }
+    if !rest_bmin.x.is_finite() {
+        let (fb_min, fb_max) = if !rest_world_tris.is_empty() {
+            bbox_of_tris(&rest_world_tris)
+        } else {
+            bbox_of_tris(&glb.base_mesh.triangles)
+        };
+        rest_bmin = fb_min;
+        rest_bmax = fb_max;
+    }
     let extent = (rest_bmax - rest_bmin).max(Vec3::splat(1e-4));
     let scale = (res - 2.0) / extent.max_element();
     let origin_offset = Vec3::new(
@@ -1349,24 +1517,67 @@ pub fn bake_animated_glb_to_surfel(
         ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
     ];
 
-    // Conservative keep mask on skinned meshes so animated limbs/clothing never lose visible regions.
-    let keep_mask = vec![true; rest_world_tris.len()];
-    let mut est_area = 0.0f32;
-    for tri in &rest_world_tris {
+    // Conservative 64^3 exterior visibility filter removes completely enclosed hidden interior
+    // shells while preserving all visibility-toggled expression swaps & stowed props.
+    let occluder_mask: Vec<bool> = tri_toggle_groups
+        .iter()
+        .zip(&tri_rest_visible)
+        .map(|(&tg, &vis)| vis && tg == 0)
+        .collect();
+    let keep_mask = filter_exterior_triangles(
+        &rest_world_tris,
+        rest_bmin,
+        rest_bmax,
+        64,
+        Some(&occluder_mask),
+    );
+    let mut base_area = 0.0f32;
+    let mut total_kept_area = 0.0f32;
+    let mut ds_area = 0.0f32;
+    let mut unlit_area = 0.0f32;
+    for (ti, tri) in rest_world_tris.iter().enumerate() {
+        if !keep_mask[ti] {
+            continue;
+        }
         let p0 = (tri.pos[0] - origin_offset) * scale;
         let p1 = (tri.pos[1] - origin_offset) * scale;
         let p2 = (tri.pos[2] - origin_offset) * scale;
         let a: f32 = 0.5 * (p1 - p0).cross(p2 - p0).length();
         if a.is_finite() {
-            est_area += a;
+            total_kept_area += a;
+            if tri_rest_visible[ti] {
+                base_area += a;
+                if tri.double_sided {
+                    ds_area += a;
+                }
+                if tri.is_unlit {
+                    unlit_area += a;
+                }
+            }
         }
     }
-    let (target_n, spacing) = compute_target_budget(est_area.max(1.0), max_resolution, max_surfels);
+    let est_area = if base_area > 1e-3 {
+        base_area
+    } else {
+        total_kept_area
+    };
+    let double_sided = est_area > 0.0 && (ds_area / est_area) > 0.04;
+    let unlit_shading = est_area > 0.0 && (unlit_area / est_area) > 0.50;
+    let (base_target_n, spacing) =
+        compute_target_budget(est_area.max(1.0), max_resolution, max_surfels);
+    let swap_boost = if base_area > 1e-3 {
+        (total_kept_area / base_area).clamp(1.0, 2.2)
+    } else {
+        1.0
+    };
+    let target_n = (((base_target_n as f32) * swap_boost).round() as usize)
+        .clamp(MIN_SURFEL_TARGET, max_surfels.unwrap_or(MAX_SURFEL_HARD_CAP));
     let (mut candidates, probes, surface_area) = sample_surface_candidates(
         &rest_world_tris,
         Some(&glb.skinned_tris),
         &glb.base_mesh.textures,
         &keep_mask,
+        Some(&tri_toggle_groups),
         SamplingConfig {
             origin_offset,
             scale,
@@ -1403,15 +1614,51 @@ pub fn bake_animated_glb_to_surfel(
         used_joints.push(0);
     }
 
-    // Exact similarity transform mapping scaled bind coords -> scaled joint-local space:
-    // A(p) = (p - origin_offset) * scale
-    // A^{-1}(p_s) = p_s / scale + origin_offset
-    // scaled_ibm = S(scale) * ibm * A^{-1}
-    let inv_a = Mat4::from_translation(origin_offset) * Mat4::from_scale(Vec3::splat(1.0 / scale));
-    let s_mat = Mat4::from_scale(Vec3::splat(scale));
+    // Build RigTemplate bones first so `scaled_ibms` is computed as the exact inverse of each
+    // emitted bone's rest-pose rig world matrix. Because `s.bind_pos` is sampled directly from
+    // `rest_world_tris` (already in scaled rest-pose rig world space), `W_rig_rest[j] * IBM_j = I`
+    // holds identically for skinned, multi-skin, and rigid bone-attached meshes even when the
+    // source armature carries non-unit scales (e.g. `scale=100` on `RobotExpressive.glb`).
+    let bone_ids = unique_bone_ids_for_surfel(&glb.joints);
+    let mut rig_bones = Vec::with_capacity(glb.joints.len());
+    let mut rig_rest_worlds = Vec::with_capacity(glb.joints.len());
+    for (ji, j) in glb.joints.iter().enumerate() {
+        let rest_offset = if j.parent_joint_idx.is_none() {
+            (Vec3::from_array(j.rest_translation) - origin_offset) * scale
+        } else {
+            Vec3::from_array(j.rest_translation) * scale
+        };
+        let rest_rot = Quat::from_array(j.rest_rotation).normalize();
+        let ref_scale = active_sample_scale[ji];
+        let local_m = Mat4::from_scale_rotation_translation(ref_scale, rest_rot, rest_offset);
+        let wm = match j.parent_joint_idx {
+            Some(pi) if pi < ji => rig_rest_worlds[pi] * local_m,
+            _ => local_m,
+        };
+        rig_rest_worlds.push(wm);
+        rig_bones.push(RigBoneSpec {
+            id: bone_ids[ji].clone(),
+            parent_index: j.parent_joint_idx.map(|p| p as u16),
+            rest_offset: rest_offset.to_array(),
+            rest_rotation_quat: rest_rot.to_array(),
+            rest_scale: ref_scale.to_array(),
+            visual: BoneVisual::Empty,
+        });
+    }
+
     let scaled_ibms: Vec<Mat4> = used_joints
         .iter()
-        .map(|&gi| s_mat * glb.joints[gi as usize].inverse_bind_matrix * inv_a)
+        .map(|&gi| {
+            let wm = rig_rest_worlds
+                .get(gi as usize)
+                .copied()
+                .unwrap_or(Mat4::IDENTITY);
+            if wm.determinant().abs() > 1e-12 {
+                wm.inverse()
+            } else {
+                Mat4::IDENTITY
+            }
+        })
         .collect();
     let ibm_arrays: Vec<[f32; 16]> = scaled_ibms.iter().map(|m| m.to_cols_array()).collect();
 
@@ -1424,33 +1671,10 @@ pub fn bake_animated_glb_to_surfel(
         Some(used_joints.clone()),
         Some(&scaled_ibms),
         outline_enabled,
+        double_sided,
+        unlit_shading,
     );
 
-    // Build RigTemplate with Empty bone visuals (rendered seamlessly by the unified SurfelAsset).
-    let bone_ids = unique_bone_ids_for_surfel(&glb.joints);
-    let mut rig_bones = Vec::with_capacity(glb.joints.len());
-    for (ji, j) in glb.joints.iter().enumerate() {
-        let rest_offset = if j.parent_joint_idx.is_none() {
-            (Vec3::from_array(j.rest_translation) - origin_offset) * scale
-        } else {
-            Vec3::from_array(j.rest_translation) * scale
-        };
-        rig_bones.push(RigBoneSpec {
-            id: bone_ids[ji].clone(),
-            parent_index: j.parent_joint_idx.map(|p| p as u16),
-            rest_offset: rest_offset.to_array(),
-            rest_rotation_quat: Quat::from_array(j.rest_rotation).normalize().to_array(),
-            rest_scale: j.rest_scale,
-            visual: BoneVisual::Empty,
-        });
-    }
-
-    let node_to_joint: HashMap<usize, usize> = glb
-        .joints
-        .iter()
-        .enumerate()
-        .map(|(ji, j)| (j.node_idx, ji))
-        .collect();
     let mut clips = Vec::with_capacity(glb.animations.len());
     for (ci, anim) in glb.animations.iter().enumerate() {
         let dur = anim.duration_sec.max(1.0 / 60.0);
@@ -1461,13 +1685,14 @@ pub fn bake_animated_glb_to_surfel(
             .collect();
         animated_joints.sort_unstable();
         animated_joints.dedup();
+        let animated_set: HashSet<usize> = animated_joints.iter().copied().collect();
         let sample_times = collect_clip_sample_times(anim, dur);
         let mut tracks = Vec::with_capacity(animated_joints.len());
         for ji in animated_joints {
             let j = &glb.joints[ji];
             let rest_t = Vec3::from_array(j.rest_translation);
             let rest_r_inv = Quat::from_array(j.rest_rotation).normalize().inverse();
-            let rest_s = j.rest_scale;
+            let ref_s = active_sample_scale[ji];
             let mut keyframes = Vec::with_capacity(sample_times.len());
             let mut prev_q: Option<Quat> = None;
             let is_step = anim
@@ -1490,9 +1715,9 @@ pub fn bake_animated_glb_to_surfel(
                     translation: ((at - rest_t) * scale).to_array(),
                     rotation_quat: dq.to_array(),
                     scale: [
-                        safe_scale_ratio(a_s.x, rest_s[0]),
-                        safe_scale_ratio(a_s.y, rest_s[1]),
-                        safe_scale_ratio(a_s.z, rest_s[2]),
+                        safe_scale_ratio(a_s.x, ref_s.x),
+                        safe_scale_ratio(a_s.y, ref_s.y),
+                        safe_scale_ratio(a_s.z, ref_s.z),
                     ],
                     easing: if is_step {
                         EasingKind::StepHold
@@ -1506,6 +1731,29 @@ pub fn bake_animated_glb_to_surfel(
                 bone_id: bone_ids[ji].clone(),
                 keyframes,
             });
+        }
+        // Keep rest-hidden toggle bones (rest_scale == 0 in glTF) hidden in clips that omit them.
+        for (ji, &hidden) in is_rest_hidden.iter().enumerate() {
+            if hidden && !animated_set.contains(&ji) && !is_near_zero_scale(active_sample_scale[ji])
+            {
+                tracks.push(BoneTrack {
+                    bone_id: bone_ids[ji].clone(),
+                    keyframes: vec![
+                        BoneKeyframe {
+                            t: 0.0,
+                            scale: [0.0, 0.0, 0.0],
+                            easing: EasingKind::StepHold,
+                            ..Default::default()
+                        },
+                        BoneKeyframe {
+                            t: 1.0,
+                            scale: [0.0, 0.0, 0.0],
+                            easing: EasingKind::StepHold,
+                            ..Default::default()
+                        },
+                    ],
+                });
+            }
         }
         let mode = if is_clip_loop_seamless(&tracks) {
             LoopMode::Loop

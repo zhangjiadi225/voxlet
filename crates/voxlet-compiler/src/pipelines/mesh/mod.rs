@@ -255,6 +255,7 @@ mod tests {
             ],
             norm: [Vec3::Z, Vec3::Z, Vec3::Z],
             uv: [Vec2::ZERO, Vec2::X, Vec2::Y],
+            color: [[1.0; 4]; 3],
             base_color: [0.8, 0.1, 0.1, 1.0],
             texture_idx: None,
             metallic_factor: 1.0,
@@ -267,6 +268,8 @@ mod tests {
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: 0.5,
             is_glass: false,
+            double_sided: false,
+            is_unlit: false,
         };
         let (brick, rep) = bake_mesh_to_sparse_brick(
             &LoadedMesh {
@@ -867,5 +870,257 @@ mod tests {
         let decoded = voxlet_format::VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
         assert_eq!(decoded.surfels.len(), 1);
         assert_eq!(decoded.surfel_bindings.len(), 1);
+    }
+
+    #[test]
+    fn surfel_multi_skin_and_rigid_bone_attached_meshes_stay_unit_scale_at_rest() {
+        let mut bin = Vec::new();
+        let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| -> (usize, usize) {
+            let off = buf.len();
+            for &v in vals {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            (off, buf.len() - off)
+        };
+        let push_u8s = |buf: &mut Vec<u8>, vals: &[u8]| -> (usize, usize) {
+            let off = buf.len();
+            buf.extend_from_slice(vals);
+            while !buf.len().is_multiple_of(4) {
+                buf.push(0);
+            }
+            (off, vals.len())
+        };
+
+        // Armature scale=100 + rigid child mesh (like RobotExpressive.glb).
+        let (p0_off, p0_len) = push_f32s(
+            &mut bin,
+            &[0.008, 0.010, 0.0, 0.014, 0.010, 0.0, 0.011, 0.016, 0.0],
+        );
+        let (p2_off, p2_len) = push_f32s(
+            &mut bin,
+            &[-0.02, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.04, 0.0],
+        );
+        let (j_off, j_len) = push_u8s(&mut bin, &[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+        let (w_off, w_len) = push_f32s(
+            &mut bin,
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        );
+        let mut ibm0_vals = Vec::with_capacity(32);
+        ibm0_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
+        ibm0_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array());
+        let (ibm0_off, ibm0_len) = push_f32s(&mut bin, &ibm0_vals);
+        let (t_off, t_len) = push_f32s(&mut bin, &[0.0, 0.5, 1.0]);
+        let (tr_off, tr_len) = push_f32s(
+            &mut bin,
+            &[0.0, 0.002, 0.0, 0.0, 0.007, 0.0, 0.0, 0.002, 0.0],
+        );
+
+        let json = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [
+                { "name": "Root", "children": [1, 5] },
+                { "name": "Armature", "scale": [100.0, 100.0, 100.0], "children": [2] },
+                { "name": "Body", "translation": [0.0, 0.002, 0.0], "children": [3, 4] },
+                { "name": "HandR_Joint", "translation": [0.01, 0.01, 0.0] },
+                { "name": "Torso_Rigid", "mesh": 1, "translation": [0.0, 0.004, 0.0], "scale": [0.25, 0.25, 0.25] },
+                { "name": "HandR_Mesh", "mesh": 0, "skin": 0 }
+            ],
+            "skins": [{ "joints": [2, 3], "inverseBindMatrices": 4 }],
+            "meshes": [
+                { "primitives": [{ "attributes": { "POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 3 } }] },
+                { "primitives": [{ "attributes": { "POSITION": 1 } }] }
+            ],
+            "animations": [{
+                "name": "Bounce",
+                "samplers": [{ "input": 5, "output": 6, "interpolation": "LINEAR" }],
+                "channels": [{ "sampler": 0, "target": { "node": 2, "path": "translation" } }]
+            }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": p0_off, "byteLength": p0_len },
+                { "buffer": 0, "byteOffset": p2_off, "byteLength": p2_len },
+                { "buffer": 0, "byteOffset": j_off, "byteLength": j_len },
+                { "buffer": 0, "byteOffset": w_off, "byteLength": w_len },
+                { "buffer": 0, "byteOffset": ibm0_off, "byteLength": ibm0_len },
+                { "buffer": 0, "byteOffset": t_off, "byteLength": t_len },
+                { "buffer": 0, "byteOffset": tr_off, "byteLength": tr_len }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4" },
+                { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 5, "componentType": 5126, "count": 3, "type": "SCALAR" },
+                { "bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC3" }
+            ]
+        });
+
+        let loaded = load_animated_glb_bytes(&pack_glb(json, &bin), "robot_scale100.glb").unwrap();
+        let (surfel, binding, rig, _) =
+            bake_animated_glb_to_surfel(&loaded, "robot_surfel", 64, Some(4096), false);
+        assert!(
+            (surfel.bounds_max[0] - surfel.bounds_min[0])
+                .max(surfel.bounds_max[2] - surfel.bounds_min[2])
+                > 40.0,
+            "surfel bounds must stay full scaled world size (got {:?}..{:?})",
+            surfel.bounds_min,
+            surfel.bounds_max
+        );
+
+        let mut bone_worlds = Vec::with_capacity(rig.bones.len());
+        for (bi, b) in rig.bones.iter().enumerate() {
+            let lm = Mat4::from_scale_rotation_translation(
+                Vec3::from_array(b.rest_scale),
+                Quat::from_array(b.rest_rotation_quat).normalize(),
+                Vec3::from_array(b.rest_offset),
+            );
+            let wm = match b.parent_index {
+                Some(pi) if (pi as usize) < bi => bone_worlds[pi as usize] * lm,
+                _ => lm,
+            };
+            bone_worlds.push(wm);
+        }
+        let skin = surfel.skin.as_ref().unwrap();
+        for (li, &gi) in skin.joint_palette.iter().enumerate() {
+            let sm =
+                bone_worlds[gi as usize] * Mat4::from_cols_array(&binding.inverse_bind_matrices[li]);
+            assert!(
+                sm.abs_diff_eq(Mat4::IDENTITY, 1e-3),
+                "bone '{}' rest skin matrix must be identity (got {sm:?})",
+                rig.bones[gi as usize].id
+            );
+        }
+    }
+
+    #[test]
+    fn glb_color0_vertex_colors_and_scale_zero_visibility_swaps_bake_cleanly() {
+        let mut bin = Vec::<u8>::new();
+        let append_f32s = |bin: &mut Vec<u8>, vals: &[f32]| -> (usize, usize) {
+            let off = bin.len();
+            for v in vals {
+                bin.extend_from_slice(&v.to_le_bytes());
+            }
+            (off, bin.len() - off)
+        };
+        let (p_off, p_len) = append_f32s(
+            &mut bin,
+            &[
+                -0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0,
+            ],
+        );
+        // Deep blue linear COLOR_0 on VEC3
+        let (c_off, c_len) = append_f32s(
+            &mut bin,
+            &[
+                0.02, 0.08, 0.65, 0.02, 0.08, 0.65, 0.02, 0.08, 0.65,
+            ],
+        );
+        let (t_off, t_len) = append_f32s(&mut bin, &[0.0, 1.0]);
+        let (s_show_off, s_show_len) = append_f32s(&mut bin, &[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+        let (s_hide_off, s_hide_len) = append_f32s(&mut bin, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+
+        let json = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "buffers": [{ "byteLength": bin.len() }],
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [
+                { "name": "Root", "children": [1, 2] },
+                { "name": "BaseFace", "mesh": 0 },
+                { "name": "SmileSwap", "mesh": 0, "scale": [0.0, 0.0, 0.0] }
+            ],
+            "materials": [{
+                "pbrMetallicRoughness": { "metallicFactor": 0.0, "roughnessFactor": 1.0 }
+            }],
+            "meshes": [{
+                "primitives": [{
+                    "attributes": { "POSITION": 0, "COLOR_0": 1 },
+                    "material": 0
+                }]
+            }],
+            "animations": [
+                {
+                    "name": "idle",
+                    "samplers": [{ "input": 2, "output": 3, "interpolation": "STEP" }],
+                    "channels": [{ "sampler": 0, "target": { "node": 1, "path": "scale" } }]
+                },
+                {
+                    "name": "play",
+                    "samplers": [
+                        { "input": 2, "output": 4, "interpolation": "STEP" },
+                        { "input": 2, "output": 3, "interpolation": "STEP" }
+                    ],
+                    "channels": [
+                        { "sampler": 0, "target": { "node": 1, "path": "scale" } },
+                        { "sampler": 1, "target": { "node": 2, "path": "scale" } }
+                    ]
+                }
+            ],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": p_off, "byteLength": p_len },
+                { "buffer": 0, "byteOffset": c_off, "byteLength": c_len },
+                { "buffer": 0, "byteOffset": t_off, "byteLength": t_len },
+                { "buffer": 0, "byteOffset": s_show_off, "byteLength": s_show_len },
+                { "buffer": 0, "byteOffset": s_hide_off, "byteLength": s_hide_len }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR" },
+                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "VEC3" },
+                { "bufferView": 4, "componentType": 5126, "count": 2, "type": "VEC3" }
+            ]
+        });
+
+        let loaded = load_animated_glb_bytes(&pack_glb(json, &bin), "swap_color0.glb").unwrap();
+        let (surfel, binding, rig, _) =
+            bake_animated_glb_to_surfel(&loaded, "swap_surfel", 48, Some(2048), false);
+        assert!(surfel.point_count() > 100);
+
+        // Verify COLOR_0 deep blue carried into surfels (blue channel >> red channel).
+        let sample_pt = surfel.unpack_point(surfel.points[0]);
+        assert!(
+            sample_pt.rgb[2] > sample_pt.rgb[0].saturating_add(120),
+            "expected deep blue COLOR_0 tint, got {:?}",
+            sample_pt.rgb
+        );
+
+        // Verify SmileSwap bone was preserved with unit reference scale & surfels sampled on it.
+        let smile_bi = rig
+            .bones
+            .iter()
+            .position(|b| b.id.contains("smileswap") || b.id.contains("SmileSwap"))
+            .expect("scale-toggled SmileSwap bone must exist");
+        assert!(rig.bones[smile_bi].rest_scale[0] > 0.5);
+        let skin = surfel.skin.as_ref().unwrap();
+        let smile_li = skin
+            .joint_palette
+            .iter()
+            .position(|&gi| gi as usize == smile_bi)
+            .expect("SmileSwap must be bound in surfel joint_palette");
+        assert!(binding.inverse_bind_matrices[smile_li].iter().all(|v| v.is_finite()));
+
+        // In `idle` (which omitted SmileSwap), SmileSwap must receive a [0,0,0] hide track.
+        let idle = rig.clips.iter().find(|c| c.id == "idle").unwrap();
+        let idle_smile = idle
+            .tracks
+            .iter()
+            .find(|t| t.bone_id == rig.bones[smile_bi].id)
+            .expect("idle clip must emit a hide track for rest-hidden SmileSwap");
+        assert_eq!(idle_smile.keyframes[0].scale, [0.0, 0.0, 0.0]);
+
+        // In `play`, SmileSwap scales to [1,1,1] and BaseFace hides to [0,0,0].
+        let play = rig.clips.iter().find(|c| c.id == "play").unwrap();
+        let play_smile = play
+            .tracks
+            .iter()
+            .find(|t| t.bone_id == rig.bones[smile_bi].id)
+            .unwrap();
+        assert!((play_smile.keyframes[0].scale[0] - 1.0).abs() < 1e-4);
     }
 }

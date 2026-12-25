@@ -71,20 +71,30 @@ pub fn bake_mesh_to_sparse_brick(
                     1.0 - (v_gltf * tri.uv_scale.y + tri.uv_offset.y),
                 );
 
+                let vcol = [
+                    tri.color[0][0] * w + tri.color[1][0] * u + tri.color[2][0] * v,
+                    tri.color[0][1] * w + tri.color[1][1] * u + tri.color[2][1] * v,
+                    tri.color[0][2] * w + tri.color[1][2] * u + tri.color[2][2] * v,
+                    tri.color[0][3] * w + tri.color[1][3] * u + tri.color[2][3] * v,
+                ];
                 let (mut base_lin, eff_alpha) = if let Some(t) = tex {
                     let tc = sample_tex_rgba(t, uv_t);
                     (
                         [
-                            srgb_to_linear(tc[0]) * tri.base_color[0],
-                            srgb_to_linear(tc[1]) * tri.base_color[1],
-                            srgb_to_linear(tc[2]) * tri.base_color[2],
+                            srgb_to_linear(tc[0]) * tri.base_color[0] * vcol[0],
+                            srgb_to_linear(tc[1]) * tri.base_color[1] * vcol[1],
+                            srgb_to_linear(tc[2]) * tri.base_color[2] * vcol[2],
                         ],
-                        tc[3] * tri.base_color[3],
+                        tc[3] * tri.base_color[3] * vcol[3],
                     )
                 } else {
                     (
-                        [tri.base_color[0], tri.base_color[1], tri.base_color[2]],
-                        tri.base_color[3],
+                        [
+                            tri.base_color[0] * vcol[0],
+                            tri.base_color[1] * vcol[1],
+                            tri.base_color[2] * vcol[2],
+                        ],
+                        tri.base_color[3] * vcol[3],
                     )
                 };
 

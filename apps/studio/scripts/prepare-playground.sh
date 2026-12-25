@@ -37,6 +37,15 @@ else
     --out "$PUB_DIR/deepseek-whale-stage.vxc"
 fi
 
+if [[ -s "$REPO_ROOT/examples/factory/out/factory-report.json" ]]; then
+  echo "Syncing factory Surfel 3D & sprite bundles -> $PUB_DIR/factory/ ..."
+  rm -rf "$PUB_DIR/factory"
+  mkdir -p "$PUB_DIR/factory/bundles" "$PUB_DIR/factory/qa"
+  cp "$REPO_ROOT/examples/factory/out/factory-report.json" "$PUB_DIR/factory/factory-report.json"
+  cp -f "$REPO_ROOT/examples/factory/out/bundles/"*.vxc "$PUB_DIR/factory/bundles/" 2>/dev/null || true
+  cp -f "$REPO_ROOT/examples/factory/out/qa/"*.png "$PUB_DIR/factory/qa/" 2>/dev/null || true
+fi
+
 echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
 for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
   "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \

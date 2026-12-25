@@ -24,7 +24,8 @@ export interface VoxletStageHandle {
     glbBytes: Uint8Array,
     id: string,
     resolution: number,
-    outlineEnabled?: boolean
+    outlineEnabled?: boolean,
+    retargetPresets?: boolean
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
@@ -187,12 +188,13 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         glbBytes: Uint8Array,
         id: string,
         resolution: number,
-        outlineEnabled = false
+        outlineEnabled = false,
+        retargetPresets = false
       ) => {
         const fn = moduleRef.current?.convertMeshToSurfelVxc;
         if (typeof fn !== 'function') return null;
         try {
-          return fn(glbBytes, id, resolution, outlineEnabled);
+          return fn(glbBytes, id, resolution, outlineEnabled, retargetPresets);
         } catch (err) {
           onError?.((err as Error).message);
           return null;
