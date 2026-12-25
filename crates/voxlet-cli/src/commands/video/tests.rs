@@ -161,3 +161,91 @@ fn annotated_shot_can_be_reviewed_and_promoted_as_an_explicit_slice() {
     assert_eq!(asset.samples()[0].anchor_px, [2., 4.]);
     assert_eq!(asset.provenance.source_frame_range, Some([1, 2]));
 }
+
+#[test]
+fn video_render_pipelines_the_selected_range_and_propagates_worker_failures() {
+    use std::{fs, process::Command};
+    let stage = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let project = stage.path().join("pipeline.vxvideo");
+    let frames: Vec<_> = (0..16)
+        .map(|id| RgbaImage::from_pixel(16, 10, Rgba([id * 15, 32, 197, 255])))
+        .collect();
+    ingest_frames_as_video_project(
+        &frames,
+        &project,
+        MediaTimeBase { num: 1, den: 60 },
+        &IngestOptions::default(),
+    )
+    .unwrap();
+    let render = |out: &Path, mode| {
+        run(&[
+            "video",
+            "render",
+            project.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--start",
+            "2",
+            "--end",
+            "15",
+            mode,
+        ])
+    };
+    let png = stage.path().join("png");
+    let result = render(&png, "--dense-particles");
+    if result
+        .as_ref()
+        .is_err_and(|e| e == &voxlet_gpu::GpuError::NoAdapter.to_string())
+    {
+        eprintln!("skipping video render: no GPU adapter");
+        return;
+    }
+    result.unwrap();
+    assert_eq!(fs::read_dir(&png).unwrap().count(), 13);
+    for (id, frame) in frames.iter().enumerate().take(15).skip(2) {
+        let saved = image::open(png.join(format!("f_{id:05}.png"))).unwrap();
+        assert_eq!(&saved.into_rgba8(), frame);
+    }
+
+    // Fail on the first save while enough work remains to fill both channels.
+    let blocked = stage.path().join("blocked");
+    fs::create_dir_all(blocked.join("f_00002.png")).unwrap();
+    let error = render(&blocked, "--source-ref").unwrap_err();
+    assert!(error.contains("f_00002.png"), "{error}");
+    assert!(!blocked.join("f_00003.png").exists());
+
+    let mp4 = stage.path().join("movie.mp4");
+    let can_mux = ["ffmpeg", "ffprobe"]
+        .iter()
+        .all(|bin| Command::new(bin).arg("-version").output().is_ok());
+    if can_mux {
+        render(&mp4, "--source-ref").unwrap();
+        let probe = Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&mp4)
+            .output()
+            .unwrap();
+        assert!(probe.status.success());
+        assert_eq!(String::from_utf8(probe.stdout).unwrap().trim(), "13");
+    }
+
+    fs::remove_file(project.join("source/frames/f_00008.png")).unwrap();
+    let error = render(&png, "--dense-particles").unwrap_err();
+    assert!(error.contains("f_00008.png"), "{error}");
+    if can_mux {
+        let original = fs::read(&mp4).unwrap();
+        let error = render(&mp4, "--source-ref").unwrap_err();
+        assert!(error.contains("f_00008.png"), "{error}");
+        assert_eq!(fs::read(&mp4).unwrap(), original);
+    }
+}

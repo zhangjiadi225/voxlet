@@ -26,6 +26,16 @@ pub struct RenderStats {
     pub card_instances: usize,
     pub surfel_instances: usize,
     pub active_surfels: usize,
+    /// Compute dispatches can feed an EWA draw, so these counts may overlap.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub surfel_compute_draws: usize,
+    /// Instances, counted once across depth and accumulation, including shared draws.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub surfel_ewa_draws: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub surfel_point_draws: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub voxel_pool_bytes: u64,
     pub virtual_width: u32,
     pub virtual_height: u32,
 }

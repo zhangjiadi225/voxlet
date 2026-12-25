@@ -95,13 +95,17 @@ fn sample_linear(center: vec2f) -> vec4f {
     return blend(src, dst);
 }
 
-@fragment fn particles(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let ij = vec2i(pos.xy);
-    var src = textureLoad(layer_tex, ij, 0);
+fn blend_particles(sample: vec4f, dst: vec4f) -> vec4f {
+    var src = sample;
     if src.a > 1.0 {
         src = vec4f(src.rgb / src.a, 1.0);
     }
-    return blend(src, textureLoad(previous, ij, 0));
+    return blend(src, dst);
+}
+
+@fragment fn particles(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let ij = vec2i(pos.xy);
+    return blend_particles(textureLoad(layer_tex, ij, 0), textureLoad(previous, ij, 0));
 }
 
 fn candidates(ij: vec2i) -> vec4f {

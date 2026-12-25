@@ -1,8 +1,18 @@
 use super::{args::range, export, MediaResult, Options, Session};
-use std::{fs, path::Path, time::Instant};
+use image::RgbaImage;
+use std::{
+    fs,
+    path::Path,
+    sync::mpsc::{sync_channel, Receiver, SyncSender},
+    thread,
+    time::Instant,
+};
 use voxlet_compiler::media::storage::save_rgba8;
 use voxlet_format::media::{FieldEffect, ParticleFieldState, ReconstructionMode};
-use voxlet_gpu::media::MediaBackdrop;
+use voxlet_gpu::media::{
+    decode_plan_planes, MediaBackdrop, MediaRenderStats, MediaRenderer, PredecodedFrame,
+    MAX_FRAMES_IN_FLIGHT,
+};
 use voxlet_sim::media::MediaPacket;
 
 pub(super) fn burst(layer_id: &str, [w, h]: [u32; 2], start_pts: i64) -> ParticleFieldState {
@@ -103,13 +113,8 @@ pub fn run(path: &Path, mut opts: Options<'_>) -> MediaResult<()> {
             .sim
             .apply_packet(MediaPacket::SetParticleField { field })?;
     }
-    if opts.one("--dense-particles")?.is_some() {
-        session
-            .sim
-            .apply_packet(MediaPacket::RestoreReconstruction {
-                mode: ReconstructionMode::DenseParticleField,
-            })?;
-    } else if opts.one("--source-ref")?.is_some() {
+    let dense = opts.one("--dense-particles")?.is_some();
+    if !dense && opts.one("--source-ref")?.is_some() {
         session
             .sim
             .apply_packet(MediaPacket::RestoreReconstruction {
@@ -129,7 +134,7 @@ pub fn run(path: &Path, mut opts: Options<'_>) -> MediaResult<()> {
     } else {
         MediaBackdrop::Transparent
     };
-    let mut encoder = if mp4 {
+    let encoder = if mp4 {
         Some(export::Encoder::start(
             &session,
             &session.frames[start as usize..end as usize],
@@ -140,11 +145,14 @@ pub fn run(path: &Path, mut opts: Options<'_>) -> MediaResult<()> {
         fs::create_dir_all(out)?;
         None
     };
-    let mut total_particles: u64 = 0;
-    let mut total_gpu_ms: f64 = 0.0;
-    let mut peak_pool_bytes: usize = 0;
-    for id in start..end {
+    // Seek and decode lazily on the same worker. The simulator is never shared,
+    // and long clips do not require a second timeline of materialized plans.
+    let decode = (start..end).map(move |id| -> MediaResult<PredecodedFrame> {
         let mut plan = session.seek(id)?;
+        if dense {
+            // RestoreReconstruction would discard the selected transform/field edits.
+            plan.reconstruction_mode = ReconstructionMode::DenseParticleField;
+        }
         if let Some(layer_id) = particle_layer {
             let env = particle_envelope(id, &particle_range, particle_ramp);
             if env <= 0.0 {
@@ -159,38 +167,231 @@ pub fn run(path: &Path, mut opts: Options<'_>) -> MediaResult<()> {
                 }
             }
         }
-        let (image, stats) = session.draw_with_stats(&mut gpu, &plan, backdrop)?;
-        total_particles += stats.particles_drawn as u64;
-        total_gpu_ms += stats.render_ms;
-        peak_pool_bytes = peak_pool_bytes.max(stats.pool_peak_bytes);
-        match &mut encoder {
-            Some(enc) => enc.write(&image)?,
-            None => save_rgba8(&out.join(format!("f_{id:05}.png")), &image)?,
-        }
-    }
-    if let Some(enc) = encoder {
-        enc.finish()?;
-    }
+        let source = session.source_for_plan(&plan)?;
+        Ok(decode_plan_planes(&session.root, &plan, source.as_deref())?)
+    });
+    let count = decode.len();
+    let totals = run_pipeline(
+        decode,
+        |rx, tx| render_frames(&mut gpu, backdrop, rx, tx),
+        encoder,
+        out,
+    )?;
     let wall_s = wall_start.elapsed().as_secs_f64();
-    let rendered = (end - start) as f64;
     println!(
-        "{} frames at {}x{} -> {} (wall={:.2}s, gpu={:.2}s, {:.2} ms/frame, particles={}, peak_pool={:.1} MiB)",
-        end - start,
-        canvas[0],
-        canvas[1],
-        out.display(),
-        wall_s,
-        total_gpu_ms / 1000.0,
-        total_gpu_ms / rendered.max(1.0),
-        total_particles,
-        peak_pool_bytes as f64 / (1024.0 * 1024.0),
+        "{count} frames at {}x{} -> {} (wall={wall_s:.3}s, fps={:.2}, \
+         decode={:.2}ms, upload={:.2}ms, gpu_submit={:.2}ms, readback={:.2}ms, encode={:.2}ms, \
+         aligned_dense={}, gaussian_splat={}, source_ref={}, composite={}, particles={}, peak_pool={:.1} MiB)",
+        canvas[0], canvas[1], out.display(), count as f64 / wall_s,
+        totals.decode_ms, totals.upload_ms, totals.gpu_submit_ms, totals.readback_ms, totals.encode_ms,
+        totals.aligned_dense, totals.gaussian_splat, totals.source_ref, totals.composite, totals.particles,
+        totals.peak_pool as f64 / (1024.0 * 1024.0),
     );
     Ok(())
 }
 
+type RenderedFrame = (u32, Vec<u8>, MediaRenderStats);
+
+fn run_pipeline(
+    decode: impl ExactSizeIterator<Item = MediaResult<PredecodedFrame>> + Send,
+    render: impl FnOnce(Receiver<PredecodedFrame>, SyncSender<RenderedFrame>) -> MediaResult<()>,
+    encoder: Option<export::Encoder>,
+    out: &Path,
+) -> MediaResult<Totals> {
+    let count = decode.len();
+    thread::scope(|scope| {
+        let (decoded_tx, decoded_rx) = sync_channel(MAX_FRAMES_IN_FLIGHT);
+        let (rendered_tx, rendered_rx) = sync_channel(MAX_FRAMES_IN_FLIGHT);
+        let decoder = scope.spawn(move || -> Result<(), String> {
+            for frame in decode {
+                let frame = frame.map_err(|err| err.to_string())?;
+                if decoded_tx.send(frame).is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        });
+        let writer = scope.spawn(move || {
+            encode_frames(rendered_rx, encoder, out, count).map_err(|err| err.to_string())
+        });
+        // Both endpoints are dropped on every return path before joining. A failed
+        // writer unblocks the GPU, which in turn unblocks a full decode channel.
+        let render = render(decoded_rx, rendered_tx);
+        let encoded = writer.join().map_err(|_| "video encoder panicked")?;
+        let decoded = decoder.join().map_err(|_| "video decoder panicked")?;
+        let totals = encoded?;
+        render?;
+        decoded?;
+        totals.ok_or_else(|| "incomplete video frame range".into())
+    })
+}
+
+fn render_frames(
+    gpu: &mut MediaRenderer,
+    backdrop: MediaBackdrop,
+    decoded: Receiver<PredecodedFrame>,
+    rendered: SyncSender<RenderedFrame>,
+) -> MediaResult<()> {
+    let drain_one = |gpu: &mut MediaRenderer| -> MediaResult<()> {
+        rendered
+            .send(gpu.recv_completed_frame()?)
+            .map_err(|_| "video encoder stopped".into())
+    };
+    for frame in decoded {
+        gpu.enqueue_plan(frame, backdrop)?;
+        if gpu.in_flight_frames() == MAX_FRAMES_IN_FLIGHT {
+            drain_one(gpu)?;
+        }
+    }
+    while gpu.in_flight_frames() != 0 {
+        drain_one(gpu)?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Totals {
+    decode_ms: f64,
+    upload_ms: f64,
+    gpu_submit_ms: f64,
+    readback_ms: f64,
+    encode_ms: f64,
+    aligned_dense: usize,
+    gaussian_splat: usize,
+    source_ref: usize,
+    composite: usize,
+    particles: u64,
+    peak_pool: usize,
+}
+
+fn encode_frames(
+    rendered: Receiver<RenderedFrame>,
+    mut encoder: Option<export::Encoder>,
+    out: &Path,
+    count: usize,
+) -> MediaResult<Option<Totals>> {
+    let mut totals = Totals::default();
+    for _ in 0..count {
+        let Ok((id, rgba, stats)) = rendered.recv() else {
+            // An upstream stage failed. Drop the encoder without publishing a partial movie.
+            return Ok(None);
+        };
+        let start = Instant::now();
+        if let Some(enc) = &mut encoder {
+            enc.write(&rgba)
+                .map_err(|err| format!("FFmpeg frame {id}: {err}"))?;
+        } else {
+            let image = RgbaImage::from_raw(stats.width, stats.height, rgba)
+                .ok_or("invalid frame dimensions")?;
+            let path = out.join(format!("f_{id:05}.png"));
+            save_rgba8(&path, &image).map_err(|err| format!("{}: {err}", path.display()))?;
+        }
+        totals.encode_ms += start.elapsed().as_secs_f64() * 1000.;
+        totals.decode_ms += stats.decode_ms;
+        totals.upload_ms += stats.upload_ms;
+        totals.gpu_submit_ms += stats.gpu_submit_ms;
+        totals.readback_ms += stats.readback_ms;
+        totals.aligned_dense += stats.aligned_dense_layers;
+        totals.gaussian_splat += stats.gaussian_splat_layers;
+        totals.source_ref += stats.source_ref_layers;
+        totals.composite += stats.composite_layers;
+        totals.particles += stats.particles_drawn as u64;
+        totals.peak_pool = totals.peak_pool.max(stats.pool_peak_bytes);
+    }
+    if let Some(enc) = encoder {
+        let start = Instant::now();
+        enc.finish()?;
+        totals.encode_ms += start.elapsed().as_secs_f64() * 1000.;
+    }
+    Ok(Some(totals))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::particle_envelope;
+    use super::*;
+    use voxlet_compiler::{
+        media::storage::ScratchDir,
+        pipelines::video::{ingest_frames_as_video_project, IngestOptions},
+    };
+    use voxlet_format::media::MediaTimeBase;
+
+    #[test]
+    fn bounded_workers_propagate_errors_without_an_adapter() {
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let project = dir.path().join("worker.vxvideo");
+        let pixels = RgbaImage::from_pixel(16, 10, image::Rgba([53, 12, 167, 255]));
+        let frames = vec![pixels.clone(); 16];
+        ingest_frames_as_video_project(
+            &frames,
+            &project,
+            MediaTimeBase { num: 1, den: 60 },
+            &IngestOptions::default(),
+        )
+        .unwrap();
+        let session = Session::open(&project).unwrap();
+        // Keep the real scoped workers and channels, substituting known bytes
+        // for the GPU so backpressure and shutdown are exercised even in CI.
+        let decode = |fail_at| {
+            let mut session = Session::open(&project).unwrap();
+            (0..16).map(move |i| -> MediaResult<_> {
+                if i == fail_at {
+                    return Err("decode failed".into());
+                }
+                let plan = session.seek(i)?;
+                let source = session.source_for_plan(&plan)?;
+                Ok(decode_plan_planes(&session.root, &plan, source.as_deref())?)
+            })
+        };
+        let render =
+            |rx: Receiver<PredecodedFrame>, tx: SyncSender<RenderedFrame>| -> MediaResult<()> {
+                for (id, frame) in rx.into_iter().enumerate() {
+                    let stats = MediaRenderStats {
+                        width: 16,
+                        height: 10,
+                        decode_ms: frame.decode_ms,
+                        aligned_dense_layers: 1,
+                        particles_drawn: 160,
+                        ..Default::default()
+                    };
+                    tx.send((id as u32, pixels.as_raw().clone(), stats))
+                        .map_err(|_| "writer closed")?;
+                }
+                Ok(())
+            };
+        let out = dir.path().join("frames");
+        let failure = |result: MediaResult<Totals>| result.err().unwrap().to_string();
+        let gpu_error = run_pipeline(decode(16), |_, _| Err("GPU failed".into()), None, &out);
+        assert_eq!(failure(gpu_error), "GPU failed");
+        let blocked = dir.path().join("blocked");
+        fs::create_dir_all(blocked.join("f_00000.png")).unwrap();
+        let error = failure(run_pipeline(decode(16), render, None, &blocked));
+        assert!(error.contains("f_00000.png"), "{error}");
+        let totals = run_pipeline(decode(16), render, None, &out).unwrap();
+        assert_eq!((totals.aligned_dense, totals.particles), (16, 2560));
+        assert_eq!(
+            image::open(out.join("f_00015.png")).unwrap().into_rgba8(),
+            pixels
+        );
+
+        let movie = dir.path().join("movie.mp4");
+        let error = failure(run_pipeline(decode(5), render, None, &out));
+        assert_eq!(error, "decode failed");
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok()
+        {
+            let start = || {
+                Some(export::Encoder::start(&session, &session.frames, [16, 10], &movie).unwrap())
+            };
+            run_pipeline(decode(16), render, start(), &movie).unwrap();
+            let original = fs::read(&movie).unwrap();
+            assert!(!original.is_empty());
+            let error = failure(run_pipeline(decode(5), render, start(), &movie));
+            assert_eq!(error, "decode failed");
+            assert_eq!(fs::read(movie).unwrap(), original);
+        }
+    }
 
     #[test]
     fn particle_envelope_ramps_smoothly_and_zeroes_outside_range() {

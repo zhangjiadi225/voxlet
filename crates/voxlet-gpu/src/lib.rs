@@ -1562,6 +1562,9 @@ impl VoxletGpuRenderer {
         };
         let mut encoder = new_encoder();
 
+        // The render-only web bridge doesn't consume native benchmark telemetry.
+        #[cfg(not(target_arch = "wasm32"))]
+        let (mut surfel_compute_draws, mut surfel_point_draws, mut surfel_ewa_draws) = (0, 0, 0);
         // Optional P1 Compute pre-transform + visibility compaction pass (runs before G-Buffer pass).
         if surfel_draws.iter().any(|d| d.compute_bg.is_some()) {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -1574,6 +1577,10 @@ impl VoxletGpuRenderer {
                 if let Some(cbg) = &draw.compute_bg {
                     cpass.set_bind_group(1, cbg.as_ref(), &[]);
                     cpass.dispatch_workgroups(draw.active_count.div_ceil(128), 1, 1);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        surfel_compute_draws += 1;
+                    }
                 }
             }
         }
@@ -1625,6 +1632,10 @@ impl VoxletGpuRenderer {
                                 rpass.set_pipeline(&self.surfel_point_pipeline);
                                 rpass.set_bind_group(1, dbg.as_ref(), &[]);
                                 rpass.draw(0..draw.active_count, 0..1);
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    surfel_point_draws += 1;
+                                }
                             }
                         } else if let Some(dbg) = &draw.draw_bg {
                             rpass.set_pipeline(&self.surfel_quad_pipeline);
@@ -1740,6 +1751,11 @@ impl VoxletGpuRenderer {
                 for draw in &surfel_draws {
                     if !draw.use_ewa {
                         continue;
+                    }
+                    // Compute instances share one indirect draw. Count each contributor once.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        surfel_ewa_draws += 1;
                     }
                     if let Some(pbg) = &draw.pre_bg {
                         ewa_dpass.set_pipeline(&self.surfel_pre_ewa_depth_pipeline);
@@ -1896,6 +1912,14 @@ impl VoxletGpuRenderer {
             card_instances: gpu_cards.len() + card_effects.len(),
             surfel_instances: surfel_draws.len() + usize::from(surfel_morph_draw.is_some()),
             active_surfels: active_surfels_count,
+            #[cfg(not(target_arch = "wasm32"))]
+            surfel_compute_draws,
+            #[cfg(not(target_arch = "wasm32"))]
+            surfel_ewa_draws,
+            #[cfg(not(target_arch = "wasm32"))]
+            surfel_point_draws,
+            #[cfg(not(target_arch = "wasm32"))]
+            voxel_pool_bytes: self.voxel_pool_sbuf.size(),
             virtual_width: vw,
             virtual_height: vh,
         }
@@ -2268,6 +2292,7 @@ mod tests {
                 .render_rgba8_frame(&bundle, snap, 256, 128)
                 .unwrap();
             assert_eq!(stats.card_instances, 6);
+            assert_eq!(stats.voxel_pool_bytes, renderer.voxel_pool_sbuf.size());
             pixels
         };
         renderer.try_upload_bundle(&bundle).unwrap();
@@ -3349,6 +3374,9 @@ mod tests {
             .render_rgba8_frame(&bundle, &snap, 256, 128)
             .unwrap();
         assert_eq!((stats.surfel_instances, stats.active_surfels), (2, 1024));
+        assert_eq!(stats.surfel_compute_draws, 2);
+        assert_eq!(stats.surfel_ewa_draws, 2);
+        assert_eq!(stats.surfel_point_draws, 0);
         for half in [0, 1] {
             assert!(
                 pixels
@@ -3372,6 +3400,8 @@ mod tests {
             .unwrap();
         assert_ne!(pixels, burst_pixels);
         assert_eq!(stats.active_surfels, 1024);
+        assert_eq!(stats.surfel_compute_draws, 2);
+        assert_eq!(stats.surfel_ewa_draws, 0);
         renderer.set_max_surfel_points_per_frame(2048);
         assert_eq!(prepare(&mut renderer, &snap).1, 2048);
         renderer.set_max_surfel_points_per_frame(0);
@@ -3428,6 +3458,8 @@ mod tests {
             .render_rgba8_frame(&bundle_a, &snap, 256, 256)
             .expect("normal surfel render should succeed");
         assert_eq!(st_norm.surfel_instances, 1);
+        assert_eq!(st_norm.surfel_compute_draws, 0);
+        assert_eq!(st_norm.surfel_ewa_draws, 1);
         assert!(st_norm.active_surfels > 200);
         let bg = [22u8, 26, 36];
         let lit_px = rgba_norm
@@ -3519,6 +3551,16 @@ mod tests {
             .render_rgba8_frame(&bundle_a, &implode_snap, 256, 256)
             .expect("surfel GPU singularity render should succeed");
         assert_ne!(rgba_shat, rgba_imp, "singularity collapse must differ from shatter");
+
+        // Point lists bypass compute even when explicitly requested.
+        implode_snap.shatter_amount = 0.95;
+        implode_snap.surfel_use_compute = true;
+        let (_, points) = renderer
+            .render_rgba8_frame(&bundle_a, &implode_snap, 256, 256)
+            .unwrap();
+        assert_eq!(points.surfel_compute_draws, 0);
+        assert_eq!(points.surfel_ewa_draws, 0);
+        assert_eq!(points.surfel_point_draws, 1);
 
         // 5. Dual-endpoint Surfel <-> Surfel full-PBR Cross-Form Morph (8B index pairs)
         let captured = renderer

@@ -1,9 +1,12 @@
 //! Only decoded input textures count against this budget. Render targets are canvas-sized.
+use super::particle::LayerDraw;
 use crate::GpuError;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
-use voxlet_format::media::BlobRef;
+use std::time::Instant;
+use voxlet_format::media::{BlobRef, ReconstructionMode, Visibility};
+use voxlet_sim::media::MediaFramePlan;
 
 pub const DEFAULT_BUDGET_BYTES: usize = 256 * 1024 * 1024;
 
@@ -45,12 +48,19 @@ impl Default for MediaTexturePool {
     }
 }
 
-pub(super) fn blob_path(root: &Path, blob: &BlobRef) -> Result<PathBuf, GpuError> {
-    if blob.rel_path.is_empty() || blob.rel_path.contains(['\\', ':']) {
+fn blob_path(root: &Path, blob: &BlobRef) -> Result<PathBuf, GpuError> {
+    if blob.rel_path.contains(['\\', ':']) {
+        return Err(GpuError::Media("invalid relative media path".into()));
+    }
+    checked_path(root, Path::new(&blob.rel_path))
+}
+
+fn checked_path(root: &Path, relative: &Path) -> Result<PathBuf, GpuError> {
+    if relative.as_os_str().is_empty() {
         return Err(GpuError::Media("invalid relative media path".into()));
     }
     let mut path = root.to_owned();
-    for part in Path::new(&blob.rel_path).components() {
+    for part in relative.components() {
         let Component::Normal(name) = part else {
             return Err(GpuError::Media("invalid relative media path".into()));
         };
@@ -60,6 +70,211 @@ pub(super) fn blob_path(root: &Path, blob: &BlobRef) -> Result<PathBuf, GpuError
         }
     }
     Ok(path)
+}
+
+pub(super) struct PlaneFiles {
+    size: [u32; 2],
+    path: PathBuf,
+    alpha: Option<PathBuf>,
+}
+
+pub(super) struct DecodedPlane {
+    pub identity: u64,
+    pub rgba: image::RgbaImage,
+}
+
+impl PlaneFiles {
+    // Different project roots and replaced files may share the same manifest revision.
+    fn identity(&self) -> Result<u64, GpuError> {
+        let mut identity = DefaultHasher::new();
+        self.size.hash(&mut identity);
+        for file in std::iter::once(&self.path).chain(&self.alpha) {
+            file.hash(&mut identity);
+            let meta = file
+                .metadata()
+                .map_err(|e| GpuError::Media(format!("{}: {e}", file.display())))?;
+            meta.len().hash(&mut identity);
+            meta.modified().ok().hash(&mut identity);
+        }
+        Ok(identity.finish())
+    }
+
+    fn decode(&self) -> Result<image::RgbaImage, GpuError> {
+        let size = self.size;
+        let read = |file: &Path| {
+            let img = image::open(file)
+                .map_err(|e| GpuError::Media(format!("{}: {e}", file.display())))?;
+            if [img.width(), img.height()] != size {
+                return Err(GpuError::Media(format!(
+                    "{}: expected {size:?}",
+                    file.display()
+                )));
+            }
+            Ok(img)
+        };
+        let mut rgba = read(&self.path)?.into_rgba8();
+        if let Some(alpha) = &self.alpha {
+            let matte = read(alpha)?;
+            let gray = matte
+                .as_luma8()
+                .ok_or_else(|| GpuError::Media("expected grayscale Alpha8".into()))?;
+            for (p, a) in rgba.pixels_mut().zip(gray.pixels()) {
+                p[3] = a[0];
+            }
+        }
+        Ok(rgba)
+    }
+}
+
+/// Indices refer to the original immutable plan. None denotes the full source frame.
+pub(super) struct LayerInputs<T> {
+    pub layer: Option<usize>,
+    pub draw: LayerDraw,
+    pub color: T,
+    pub emission: Option<T>,
+    pub mask: Option<T>,
+}
+
+impl<T> LayerInputs<T> {
+    pub fn map<U>(
+        self,
+        mut load: impl FnMut(TexturePlane, T) -> Result<U, GpuError>,
+    ) -> Result<LayerInputs<U>, GpuError> {
+        let plane = if self.layer.is_some() {
+            TexturePlane::Color
+        } else {
+            TexturePlane::Source
+        };
+        Ok(LayerInputs {
+            layer: self.layer,
+            draw: self.draw,
+            color: load(plane, self.color)?,
+            emission: self
+                .emission
+                .map(|p| load(TexturePlane::Emission, p))
+                .transpose()?,
+            mask: self.mask.map(|p| load(TexturePlane::Mask, p)).transpose()?,
+        })
+    }
+}
+
+pub(super) fn plan_inputs(
+    root: &Path,
+    plan: &MediaFramePlan,
+    source_frame_path: Option<&Path>,
+) -> Result<Vec<LayerInputs<PlaneFiles>>, GpuError> {
+    if plan.reconstruction_mode == ReconstructionMode::SourceReference
+        || (plan.reconstruction_mode == ReconstructionMode::DenseParticleField
+            && plan.layers.is_empty())
+    {
+        let source = source_frame_path
+            .ok_or_else(|| GpuError::Media("source frame path required".into()))?;
+        // Explicit source files may be outside the manifest. Check every component
+        // beneath the project root for local frames, including intermediate links.
+        let path = match source.strip_prefix(root) {
+            Ok(rel) => checked_path(root, rel)?,
+            Err(_)
+                if source.is_symlink()
+                    || source.components().any(|c| c == Component::ParentDir) =>
+            {
+                return Err(GpuError::Media("invalid source frame path".into()));
+            }
+            Err(_) => source.to_owned(),
+        };
+        return Ok(vec![LayerInputs {
+            layer: None,
+            draw: if plan.reconstruction_mode == ReconstructionMode::SourceReference {
+                LayerDraw::Source
+            } else {
+                LayerDraw::AlignedDense
+            },
+            color: PlaneFiles {
+                size: plan.canvas,
+                path,
+                alpha: None,
+            },
+            emission: None,
+            mask: None,
+        }]);
+    }
+
+    let mut layers = Vec::new();
+    for (index, layer) in plan.layers.iter().enumerate() {
+        let sample = &layer.sample;
+        if !(layer.visible && layer.opacity > 0. && sample.visibility != Visibility::Occluded) {
+            continue;
+        }
+        let draw = LayerDraw::for_layer(plan, layer)?;
+        let size = [sample.rect.width, sample.rect.height];
+        let files = |blob: &BlobRef, size| -> Result<_, GpuError> {
+            Ok(PlaneFiles {
+                size,
+                path: blob_path(root, blob)?,
+                alpha: None,
+            })
+        };
+        let color = sample
+            .color
+            .as_ref()
+            .ok_or_else(|| GpuError::Media("visible layer missing color".into()))?;
+        let mut color = files(color, size)?;
+        color.alpha = sample
+            .alpha
+            .as_ref()
+            .map(|b| blob_path(root, b))
+            .transpose()?;
+        let emission = sample
+            .emission
+            .as_ref()
+            .map(|b| files(b, size))
+            .transpose()?;
+        let mask = match draw {
+            LayerDraw::Field(i) => plan.fields[i].spec.as_ref().and_then(|s| s.mask.as_ref()),
+            _ => None,
+        }
+        .map(|b| files(b, [b.width, b.height]))
+        .transpose()?;
+        layers.push(LayerInputs {
+            layer: Some(index),
+            draw,
+            color,
+            emission,
+            mask,
+        });
+    }
+    layers.sort_by_key(|l| plan.layers[l.layer.unwrap()].z_order);
+    Ok(layers)
+}
+
+/// Pixels and the exact plan they were decoded for. No file access is needed on submission.
+pub struct PredecodedFrame {
+    pub(super) plan: MediaFramePlan,
+    pub(super) layers: Vec<LayerInputs<DecodedPlane>>,
+    pub decode_ms: f64,
+}
+
+pub fn decode_plan_planes(
+    root_dir: &Path,
+    plan: &MediaFramePlan,
+    source_frame_path: Option<&Path>,
+) -> Result<PredecodedFrame, GpuError> {
+    let start = Instant::now();
+    let layers = plan_inputs(root_dir, plan, source_frame_path)?
+        .into_iter()
+        .map(|layer| {
+            layer.map(|_, files| {
+                Ok(DecodedPlane {
+                    identity: files.identity()?,
+                    rgba: files.decode()?,
+                })
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(PredecodedFrame {
+        plan: plan.clone(),
+        layers,
+        decode_ms: start.elapsed().as_secs_f64() * 1000.,
+    })
 }
 
 pub(super) fn check_size(device: &wgpu::Device, size: [u32; 2]) -> Result<(), GpuError> {
@@ -124,9 +339,39 @@ impl MediaTexturePool {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         key: MediaTextureKey,
+        files: PlaneFiles,
+        decode_ms: &mut f64,
+    ) -> Result<wgpu::TextureView, GpuError> {
+        let start = Instant::now();
+        let identity = files.identity()?;
+        *decode_ms += start.elapsed().as_secs_f64() * 1000.;
+        self.get_or_upload(device, queue, key, files.size, identity, || {
+            let start = Instant::now();
+            let rgba = files.decode()?;
+            *decode_ms += start.elapsed().as_secs_f64() * 1000.;
+            Ok(rgba)
+        })
+    }
+
+    pub(super) fn load_predecoded(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: MediaTextureKey,
+        plane: DecodedPlane,
+    ) -> Result<wgpu::TextureView, GpuError> {
+        let size = [plane.rgba.width(), plane.rgba.height()];
+        self.get_or_upload(device, queue, key, size, plane.identity, || Ok(plane.rgba))
+    }
+
+    fn get_or_upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: MediaTextureKey,
         size: [u32; 2],
-        path: &Path,
-        alpha: Option<&Path>,
+        identity: u64,
+        pixels: impl FnOnce() -> Result<image::RgbaImage, GpuError>,
     ) -> Result<wgpu::TextureView, GpuError> {
         check_size(device, size)?;
         let [w, h] = size;
@@ -137,18 +382,6 @@ impl MediaTexturePool {
                 self.budget
             )));
         }
-        // Different project roots and replaced files may share the same manifest revision.
-        let mut identity = DefaultHasher::new();
-        size.hash(&mut identity);
-        for file in std::iter::once(path).chain(alpha) {
-            file.hash(&mut identity);
-            let meta = file
-                .metadata()
-                .map_err(|e| GpuError::Media(format!("{}: {e}", file.display())))?;
-            meta.len().hash(&mut identity);
-            meta.modified().ok().hash(&mut identity);
-        }
-        let identity = identity.finish();
         self.clock += 1;
         if let Some(e) = self.entries.get_mut(&key) {
             if identity == e.identity {
@@ -156,27 +389,7 @@ impl MediaTexturePool {
                 return Ok(e.view.clone());
             }
         }
-        let read = |file: &Path| {
-            let img = image::open(file)
-                .map_err(|e| GpuError::Media(format!("{}: {e}", file.display())))?;
-            if [img.width(), img.height()] != size {
-                return Err(GpuError::Media(format!(
-                    "{}: expected {size:?}",
-                    file.display()
-                )));
-            }
-            Ok(img)
-        };
-        let mut rgba = read(path)?.into_rgba8();
-        if let Some(alpha) = alpha {
-            let matte = read(alpha)?;
-            let gray = matte
-                .as_luma8()
-                .ok_or_else(|| GpuError::Media("expected grayscale Alpha8".into()))?;
-            for (p, a) in rgba.pixels_mut().zip(gray.pixels()) {
-                p[3] = a[0];
-            }
-        }
+        let rgba = pixels()?;
         self.remove(&key);
         while self.allocated > self.budget - bytes {
             let oldest = self
@@ -223,6 +436,10 @@ impl MediaTexturePool {
 
 #[cfg(test)]
 impl MediaTexturePool {
+    pub(super) fn cached_view(&self, key: &MediaTextureKey) -> wgpu::TextureView {
+        self.entries[key].view.clone()
+    }
+
     pub(super) fn contains_frame(&self, id: u32) -> bool {
         self.entries.keys().any(|key| key.frame_id == id)
     }

@@ -80,21 +80,25 @@ impl Session {
         )?)
     }
 
+    pub fn source_for_plan(&self, plan: &MediaFramePlan) -> MediaResult<Option<PathBuf>> {
+        if plan.reconstruction_mode == ReconstructionMode::SourceReference
+            || (plan.reconstruction_mode == ReconstructionMode::DenseParticleField
+                && plan.layers.is_empty()
+                && self.video)
+        {
+            Ok(Some(self.source(plan.frame_id)?))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn draw_with_stats(
         &self,
         gpu: &mut MediaRenderer,
         plan: &MediaFramePlan,
         backdrop: MediaBackdrop,
     ) -> MediaResult<(RgbaImage, voxlet_gpu::media::MediaRenderStats)> {
-        let source = if plan.reconstruction_mode == ReconstructionMode::SourceReference
-            || (plan.reconstruction_mode == ReconstructionMode::DenseParticleField
-                && plan.layers.is_empty()
-                && self.video)
-        {
-            Some(self.source(plan.frame_id)?)
-        } else {
-            None
-        };
+        let source = self.source_for_plan(plan)?;
         let (data, stats) =
             gpu.render_plan_to_rgba8(&self.root, plan, source.as_deref(), backdrop)?;
         Ok((

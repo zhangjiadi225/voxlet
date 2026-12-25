@@ -186,7 +186,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
          Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
          Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
-         GPU Draw Batching          : {} visible chunks + 1 instanced OBB draw ({} bricks) + 1 instanced card draw ({} cards) + {} surfel draws ({} surfels, compute={})",
+         GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
+         Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
         bundle.actors.len(),
         st.brick_instances,
         st.surfel_instances,
@@ -203,6 +204,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         st.surfel_instances,
         st.active_surfels,
         surfel_compute,
+        st.surfel_compute_draws,
+        st.surfel_ewa_draws,
+        st.surfel_point_draws,
+        st.voxel_pool_bytes as f64 / (1024.0 * 1024.0),
     );
     Ok(())
 }
