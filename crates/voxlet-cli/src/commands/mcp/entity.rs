@@ -32,20 +32,22 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
     let draft = args.get("draft").and_then(Value::as_str);
     match dispatch(edit, Path::new(path), request.clone(), draft) {
         Ok(payload) => {
-            let preview = if !edit && request["op"] == "render" {
-                let root = if Path::new(path).is_dir() {
-                    Path::new(path)
+            let preview =
+                if !edit && matches!(request["op"].as_str(), Some("render" | "scene_render")) {
+                    let root = if Path::new(path).is_dir() {
+                        Path::new(path)
+                    } else {
+                        Path::new(path).parent().unwrap_or(Path::new("."))
+                    };
+                    payload
+                        .pointer("/frames/0/image/path")
+                        .or_else(|| payload.pointer("/image/path"))
+                        .and_then(Value::as_str)
+                        .and_then(|p| voxlet_compiler::media::storage::local_path(root, p).ok())
+                        .and_then(|p| std::fs::read(p).ok())
                 } else {
-                    Path::new(path).parent().unwrap_or(Path::new("."))
+                    None
                 };
-                payload
-                    .pointer("/frames/0/image/path")
-                    .and_then(Value::as_str)
-                    .and_then(|p| voxlet_compiler::media::storage::local_path(root, p).ok())
-                    .and_then(|p| std::fs::read(p).ok())
-            } else {
-                None
-            };
             let mut result = tool_text_ok(payload);
             if let (Some(bytes), Some(items)) = (preview, result["content"].as_array_mut()) {
                 items.push(

@@ -6,13 +6,14 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 use voxlet_authoring::{
     playback::Replay,
     repository::{load_product, ImageProof, Review},
+    scene::Scene,
 };
 use voxlet_compiler::{
     entity::{EntityBuildReport, SourceMap, REST},
     media::storage,
     pipelines::surface::probes::Detail,
 };
-use voxlet_format::fnv1a_64;
+use voxlet_format::{fnv1a_64, VoxletWorldBundle};
 use voxlet_gpu::VoxletGpuRenderer;
 
 #[derive(Deserialize)]
@@ -80,6 +81,119 @@ fn save(
     })
 }
 
+fn changed_pixels(rgba: &[u8], other: &[u8]) -> usize {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(other.as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count()
+}
+
+fn force_detail(bundle: &mut VoxletWorldBundle, detail: Option<Detail>) -> Result<(), String> {
+    if let Some(detail) = detail {
+        for s in &mut bundle.surfels {
+            let tier = match detail {
+                Detail::Full => s.lod_levels.last(),
+                Detail::Coarse => s.lod_levels.first(),
+            }
+            .copied()
+            .ok_or("missing detail tier")?;
+            s.lod_levels = vec![tier];
+        }
+    }
+    Ok(())
+}
+
+fn part_index(bundle: &VoxletWorldBundle, map: &SourceMap, part: &str) -> Result<u32, String> {
+    let SourceMap::Surface { parts } = map else {
+        return Err("use visibility probes for individual pixel layers".into());
+    };
+    let asset = parts
+        .get(part)
+        .and_then(|p| p.surfel_id.as_ref())
+        .ok_or("no draw for comparison part")?;
+    let index = bundle
+        .surfels
+        .iter()
+        .position(|s| s.id == *asset)
+        .ok_or("unbound comparison part")?;
+    Ok(index as u32)
+}
+
+/// Omit a single instance (or its particle part) at the same evaluated instant.
+/// This measures a change in the rendered frame, including shading and shadows.
+pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Compare {
+        op: String,
+        actor: String,
+        camera: String,
+        time_ms: u32,
+        size: [u32; 2],
+        #[serde(default)]
+        compare_part: Option<String>,
+        #[serde(default)]
+        detail: Option<Detail>,
+    }
+    let req: Compare = serde_json::from_value(request).map_err(|e| e.to_string())?;
+    let [w, h] = req.size;
+    if !req.size.iter().all(|d| (16..=4096).contains(d)) {
+        return Err("expected dimensions in 16..4096".into());
+    }
+    let mut scene = Scene::open(root)?;
+    let artifact = format!(
+        "scene-{:016x}",
+        fnv1a_64(&serde_json::to_vec(&scene.stage).map_err(|e| e.to_string())?)
+    );
+    let instance = scene
+        .stage
+        .cast
+        .actors
+        .get(&req.actor)
+        .ok_or("unknown actor")?;
+    let map = scene.maps.get(&instance.asset).ok_or("missing scene map")?;
+    let camera = scene.camera(&req.camera)?;
+    let bundle = &mut scene.world;
+    force_detail(bundle, req.detail)?;
+    let idx = req
+        .compare_part
+        .as_deref()
+        .map(|part| part_index(bundle, map, part))
+        .transpose()?;
+    let mut replay = Replay::new(bundle);
+    replay.sim.camera = camera;
+    let observed = replay.at(req.time_ms)?;
+    let pose = observed.actor(&req.actor)?;
+    let mut without = observed.frame.clone();
+    if idx.is_none() {
+        without.card_instances.drain(pose.cards.clone());
+    }
+    without.surfel_instances.retain(|draw| {
+        draw.actor_index as usize != pose.actor_index || idx.is_some_and(|i| i != draw.surfel_index)
+    });
+    if without.surfel_instances.len() == observed.frame.surfel_instances.len()
+        && without.card_instances.len() == observed.frame.card_instances.len()
+    {
+        return Err("missing target draw in this pose".into());
+    }
+    let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
+    renderer.upload_bundle(bundle);
+    let (actual, stats) = renderer
+        .render_rgba8_frame(bundle, &observed.frame, w, h)
+        .map_err(|e| e.to_string())?;
+    let (reference, _) = renderer
+        .render_rgba8_frame(bundle, &without, w, h)
+        .map_err(|e| e.to_string())?;
+    Ok(
+        json!({"op":req.op,"actor":req.actor,"actual_clip":pose.resolved,"time_ms":observed.frame.time_ms,"camera":req.camera,
+        "size":req.size,"detail":req.detail,"particles":stats.active_surfels,"without_part":req.compare_part,
+        "changed_pixels":changed_pixels(&actual,&reference),"image":save(root,&artifact,w,h,&actual)?,
+        "reference":save(root,&artifact,w,h,&reference)?}),
+    )
+}
+
 pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Result<Value, String> {
     let [width, height] = req.size;
     if req.op != "render"
@@ -109,31 +223,11 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
         let artifact = &rep.asset.as_ref().ok_or("missing artifact")?.artifact;
         let mut product = load_product(root, rep)?;
         let bundle = &mut product.bundle;
+        force_detail(bundle, req.detail)?;
         let actor = &bundle.actors.first().ok_or("missing preview actor")?.id;
-        if let Some(detail) = req.detail {
-            for s in &mut bundle.surfels {
-                let tier = match detail {
-                    Detail::Full => s.lod_levels.last(),
-                    Detail::Coarse => s.lod_levels.first(),
-                }
-                .copied()
-                .ok_or("missing detail tier")?;
-                s.lod_levels = vec![tier];
-            }
-        }
         let isolate = match (&product.locations, &req.compare_part) {
-            (SourceMap::Surface { parts }, Some(id)) => {
-                let asset = parts
-                    .get(id)
-                    .and_then(|p| p.surfel_id.as_ref())
-                    .ok_or("no draw for comparison part")?;
-                Some(
-                    bundle
-                        .surfels
-                        .iter()
-                        .position(|s| s.id == *asset)
-                        .ok_or("unbound comparison part")? as u32,
-                )
+            (SourceMap::Surface { .. }, Some(id)) => {
+                Some(part_index(bundle, &product.locations, id)?)
             }
             _ => None,
         };
@@ -167,13 +261,7 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
                     let (without, _) = renderer
                         .render_rgba8_frame(bundle, frame, width, height)
                         .map_err(|e| e.to_string())?;
-                    let changed = rgba
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .zip(without.as_chunks::<4>().0)
-                        .filter(|(a, b)| a != b)
-                        .count();
+                    let changed = changed_pixels(&rgba, &without);
                     Some(
                         json!({"without":req.compare_part,"changed_pixels":changed,"reference":save(root,artifact,width,height,&without)?}),
                     )

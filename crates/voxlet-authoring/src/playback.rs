@@ -3,6 +3,7 @@
 use glam::{Affine2, Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use voxlet_compiler::entity::{Product, SourceMap};
+use voxlet_compiler::pipelines::sprite::parts::FrameMap;
 use voxlet_format::{fnv1a_64, VoxletWorldBundle};
 use voxlet_sim::{
     observation::{ActorPose, ObservedFrame},
@@ -88,6 +89,41 @@ impl Replay {
     }
 }
 
+pub(crate) fn pixel_frame<'a>(
+    world: &VoxletWorldBundle,
+    frames: &'a [FrameMap],
+    frame: &ObservedFrame,
+    pose: &ActorPose,
+) -> Result<(usize, &'a FrameMap, Vec<u8>), String> {
+    let cards = frame
+        .frame
+        .card_instances
+        .get(pose.cards.clone())
+        .ok_or("invalid card draw range")?;
+    let [instance] = cards else {
+        return Err("expected one articulated card".into());
+    };
+    let fi = if instance.frame_index == instance.prev_frame_index || instance.frame_blend >= 1.0 {
+        instance.frame_index
+    } else if instance.frame_blend <= 0.0 {
+        instance.prev_frame_index
+    } else {
+        return Err("blended frame needs per-pixel attribution".into());
+    } as usize;
+    let map = frames.get(fi).ok_or("missing visible frame map")?;
+    let card = world
+        .cards
+        .get(instance.card_index as usize)
+        .ok_or("missing card")?;
+    let pixels = card
+        .decode_true_color_frame_rgba(fi)
+        .ok_or("missing visible frame")?;
+    if format!("{:016x}", fnv1a_64(&pixels)) != map.image_id {
+        return Err("visible image differs from the ownership map".into());
+    }
+    Ok((fi, map, pixels))
+}
+
 pub fn locate(
     world: &VoxletWorldBundle,
     source: &SourceMap,
@@ -98,34 +134,7 @@ pub fn locate(
     let part = &marker.part;
     match source {
         SourceMap::Pixels { frames } => {
-            let cards = frame
-                .frame
-                .card_instances
-                .get(pose.cards.clone())
-                .ok_or("invalid card draw range")?;
-            let [instance] = cards else {
-                return Err("expected one articulated card".into());
-            };
-            let fi = if instance.frame_index == instance.prev_frame_index
-                || instance.frame_blend >= 1.0
-            {
-                instance.frame_index
-            } else if instance.frame_blend <= 0.0 {
-                instance.prev_frame_index
-            } else {
-                return Err("blended frame needs per-pixel attribution".into());
-            } as usize;
-            let map = frames.get(fi).ok_or("missing visible frame map")?;
-            let card = world
-                .cards
-                .get(instance.card_index as usize)
-                .ok_or("missing card")?;
-            let pixels = card
-                .decode_true_color_frame_rgba(fi)
-                .ok_or("missing visible frame")?;
-            if format!("{:016x}", fnv1a_64(&pixels)) != map.image_id {
-                return Err("visible image differs from the ownership map".into());
-            }
+            let (fi, map, _) = pixel_frame(world, frames, frame, pose)?;
             let region = map
                 .parts
                 .get(part)

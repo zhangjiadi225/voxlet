@@ -87,11 +87,15 @@ pub fn dispatch(
             "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":index.repository.policy.visual_review}));
     }
     let op = request["op"].as_str().ok_or("missing query op")?;
-    if op == "scene" {
+    if matches!(op, "scene" | "scene_render") {
         if draft.is_some() {
             return Err("a saved scene is already pinned".into());
         }
-        return super::scene::inspect(path, request);
+        return if op == "scene_render" {
+            super::review::compare(path, request)
+        } else {
+            super::scene::inspect(path, request)
+        };
     }
     if op == "find" {
         let filter: Search =

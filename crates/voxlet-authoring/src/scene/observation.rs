@@ -1,8 +1,11 @@
+use super::measure::{Frame, Probe};
 use super::{set_action, Scene};
-use crate::playback::{locate, Marker, Replay};
+use crate::playback::{Marker, Replay};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use voxlet_compiler::pipelines::surface::probes::Detail;
 use voxlet_sim::camera::CameraState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,10 +28,13 @@ pub struct Inspection {
     pub times_ms: Vec<u32>,
     pub markers: Vec<Marker>,
     pub views: Vec<String>,
+    pub viewport: Option<[u32; 2]>,
+    pub detail: Detail,
+    pub probes: BTreeMap<String, Probe>,
 }
 
 impl Scene {
-    pub(crate) fn camera(&self, id: &str) -> Result<CameraState, String> {
+    pub fn camera(&self, id: &str) -> Result<CameraState, String> {
         self.world
             .camera_presets
             .iter()
@@ -105,6 +111,8 @@ impl Scene {
             for &t in times {
                 let observed = replay.at(t)?;
                 let camera = observed.frame.camera;
+                let viewport = req.viewport.unwrap_or([640, 480]);
+                let frame = Frame::new(self, &observed, viewport, req.detail)?;
                 let (origin, right, up, forward, ..) = camera.ortho_basis(1.);
                 let mut actors = vec![];
                 for (actor, spec) in &self.stage.cast.actors {
@@ -116,17 +124,15 @@ impl Scene {
                     let offset = pose.root.transform_point3(Vec3::ZERO) - origin;
                     let mut markers = vec![];
                     if focus.as_ref().is_none_or(|f| f == actor) {
-                        let map = self.maps.get(&spec.asset).ok_or("missing source map")?;
                         for marker in &req.markers {
-                            let location = locate(&self.world, map, &observed, pose, marker)?;
-                            markers.push(json!({"marker":marker,"location":location}));
+                            markers.push(frame.observe(actor, marker)?);
                         }
                     }
                     actors.push(json!({"actor":actor,"asset":spec.asset,"clip":pose.resolved,"clock_ms":pose.clock_ms,
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
                         "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
                 }
-                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors}));
+                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":frame.measure(&req.probes)}));
             }
         }
         Ok(
