@@ -31,7 +31,7 @@ fn load_vxasset_frames(path: &Path) -> Result<(Vec<RgbaImage>, Option<f32>), Com
     Ok((frames, fps))
 }
 
-fn resolve_pixelize_with_palette_ref(
+pub(crate) fn resolve_pixelize_with_palette_ref(
     pixelize: Option<&PixelizeConfig>,
     palette_ref: Option<&Path>,
     matting_cmd: Option<&str>,

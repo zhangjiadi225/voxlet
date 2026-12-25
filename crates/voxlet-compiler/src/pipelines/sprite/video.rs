@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use image::RgbaImage;
 
 use super::chroma::normalize_frames_with_pixelize;
-use super::dissect::{load_and_key_image, write_sprite_normal_maps};
+use super::dissect::{
+    load_and_key_image, resolve_pixelize_with_palette_ref, write_sprite_normal_maps,
+};
 use super::pack_writer::{write_dissected_pack_and_scene, PackWriteParams};
 use super::types::{ActionClipRange, DissectSpriteReport, SpriteAlignMode};
 use crate::pack::CompileError;
@@ -48,6 +50,14 @@ pub struct DissectVideoOptions {
     pub bg_tolerance: f32,
     pub align: SpriteAlignMode,
     pub pixelize: Option<PixelizeConfig>,
+    /// Optional canonical anchor image or `.vxasset` to lock Oklab palette colors across clips.
+    pub palette_ref: Option<PathBuf>,
+    /// When true, automatically trims each action video to its lowest-seam periodic loop interval.
+    pub auto_loop: bool,
+    /// Minimum frame count considered by `--auto-loop` (default: ~1/3 of clip length, at least 4).
+    pub min_loop_frames: Option<usize>,
+    /// Maximum frame count considered by `--auto-loop` (default: full clip length).
+    pub max_loop_frames: Option<usize>,
     pub matting_cmd: Option<String>,
     pub export_normal_map: bool,
     pub ffmpeg_bin: Option<PathBuf>,
@@ -70,11 +80,117 @@ impl Default for DissectVideoOptions {
                 bg_tolerance: 38.0,
                 ..PixelizeConfig::default()
             }),
+            palette_ref: None,
+            auto_loop: false,
+            min_loop_frames: None,
+            max_loop_frames: None,
             matting_cmd: None,
             export_normal_map: false,
             ffmpeg_bin: None,
         }
     }
+}
+
+/// Selected half-open frame range `[start, end_excl)` for a periodic seamless loop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoopRangeSelection {
+    pub start: usize,
+    pub end_excl: usize,
+    pub seam_mae: f32,
+}
+
+fn thumb_rgba_diff(a: &RgbaImage, b: &RgbaImage) -> f32 {
+    let mut sum = 0u64;
+    let mut active = 0u64;
+    for (pa, pb) in a.pixels().zip(b.pixels()) {
+        if pa[3] < 16 && pb[3] < 16 {
+            continue;
+        }
+        active += 1;
+        for c in 0..4 {
+            sum += (pa[c] as i32 - pb[c] as i32).unsigned_abs() as u64;
+        }
+    }
+    if active == 0 {
+        return 0.0;
+    }
+    (sum as f64 / (active as f64 * 4.0 * 255.0)) as f32
+}
+
+/// Finds the lowest-seam periodic loop slice `[start, end_excl)` inside `frames` using
+/// compact 32×32 thumbnails and velocity-continuity matching (`diff(start, end)` +
+/// `diff(start + 1, end + 1)`) so swinging/walking motions close in the same direction.
+pub fn detect_seamless_loop_range(
+    frames: &[RgbaImage],
+    min_loop_frames: Option<usize>,
+    max_loop_frames: Option<usize>,
+) -> LoopRangeSelection {
+    let n = frames.len();
+    if n < 5 {
+        return LoopRangeSelection {
+            start: 0,
+            end_excl: n,
+            seam_mae: 0.0,
+        };
+    }
+
+    let thumbs: Vec<RgbaImage> = frames
+        .iter()
+        .map(|f| image::imageops::resize(f, 32, 32, image::imageops::FilterType::Triangle))
+        .collect();
+
+    let min_len = min_loop_frames
+        .unwrap_or_else(|| (n / 3).max(4))
+        .clamp(3, n - 1);
+    let max_len = max_loop_frames.unwrap_or(n - 1).clamp(min_len, n - 1);
+
+    let step_diffs: Vec<f32> = (0..n - 1)
+        .map(|i| thumb_rgba_diff(&thumbs[i], &thumbs[i + 1]))
+        .collect();
+    let global_motion: f32 =
+        step_diffs.iter().copied().sum::<f32>() / step_diffs.len().max(1) as f32;
+    let mut prefix_motion = vec![0.0f32; n];
+    for i in 0..n - 1 {
+        prefix_motion[i + 1] = prefix_motion[i] + step_diffs[i];
+    }
+
+    let mut best = LoopRangeSelection {
+        start: 0,
+        end_excl: n,
+        seam_mae: thumb_rgba_diff(&thumbs[0], &thumbs[n - 1]),
+    };
+    let mut best_score = f32::INFINITY;
+
+    for start in 0..(n - min_len) {
+        let max_end = (start + max_len).min(n - 1);
+        for end in (start + min_len)..=max_end {
+            let len = end - start;
+            let avg_motion = (prefix_motion[end] - prefix_motion[start]) / len.max(1) as f32;
+            // Skip completely frozen spans when the source video actually contains motion.
+            if global_motion > 0.008 && avg_motion < global_motion * 0.25 {
+                continue;
+            }
+            let pos_diff = thumb_rgba_diff(&thumbs[start], &thumbs[end]);
+            let vel_diff = if end + 1 < n && start + 1 < end {
+                thumb_rgba_diff(&thumbs[start + 1], &thumbs[end + 1])
+            } else {
+                pos_diff
+            };
+            // Combine seam pose match + motion direction match; tiny preference for richer length
+            // when seam scores are effectively tied.
+            let score = pos_diff * 0.65 + vel_diff * 0.35 - (len as f32 / n as f32) * 0.002;
+            if score < best_score {
+                best_score = score;
+                best = LoopRangeSelection {
+                    start,
+                    end_excl: end,
+                    seam_mae: pos_diff,
+                };
+            }
+        }
+    }
+
+    best
 }
 
 /// Parses `--action clip_id:path/to/video.mp4` into a [`VideoActionInput`].
@@ -292,15 +408,27 @@ pub fn dissect_video_to_pack(
         let (selected_paths, eff_fps) =
             subsample_paths(extracted, base_fps, opts.max_frames_per_action);
 
-        let start_frame = all_raw_frames.len();
+        let mut action_frames: Vec<RgbaImage> = Vec::with_capacity(selected_paths.len());
         for p in &selected_paths {
             let (im, bg) =
                 load_and_key_image(p, opts.matting_cmd.as_deref(), opts.bg_tolerance)?;
             if detected_bg.is_none() {
                 detected_bg = bg;
             }
-            all_raw_frames.push(im);
+            action_frames.push(im);
         }
+        if opts.auto_loop && action_frames.len() >= 5 {
+            let loop_sel = detect_seamless_loop_range(
+                &action_frames,
+                opts.min_loop_frames,
+                opts.max_loop_frames,
+            );
+            if loop_sel.end_excl > loop_sel.start {
+                action_frames = action_frames[loop_sel.start..loop_sel.end_excl].to_vec();
+            }
+        }
+        let start_frame = all_raw_frames.len();
+        all_raw_frames.extend(action_frames);
         let end_frame_incl = all_raw_frames.len().saturating_sub(1);
         clip_ranges.push(ActionClipRange {
             id: action.clip_id.clone(),
@@ -310,6 +438,13 @@ pub fn dissect_video_to_pack(
         });
     }
 
+    let effective_pixelize = resolve_pixelize_with_palette_ref(
+        opts.pixelize.as_ref(),
+        opts.palette_ref.as_deref(),
+        opts.matting_cmd.as_deref(),
+        opts.bg_tolerance,
+    )?;
+
     // Video frames come from a fixed frame canvas, so `Auto` selects `Union` alignment
     // (preserving vertical jumps & camera framing) whenever all clips share dimensions.
     let (norm_frames, frame_size) = normalize_frames_with_pixelize(
@@ -317,7 +452,7 @@ pub fn dissect_video_to_pack(
         opts.target_height,
         opts.align,
         true,
-        opts.pixelize.as_ref(),
+        effective_pixelize.as_ref(),
     );
 
     let rep = write_dissected_pack_and_scene(
@@ -523,5 +658,51 @@ mod tests {
         assert_eq!(decoded.cards[0].frame_count(), rep.frame_count);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detect_seamless_loop_recovers_full_period_with_velocity_continuity() {
+        use image::Rgba;
+
+        // Build 20 frames: 2 ramp-in frames + two 8-frame sinusoidal pendulum cycles (period = 8)
+        // + 2 tail frames. Half-period (4 frames) matches position at zero crossing with opposite
+        // velocity, so velocity continuity must pick the true period of 8 frames.
+        let make_frame = |cx: i32| -> RgbaImage {
+            let mut img = RgbaImage::from_pixel(32, 32, Rgba([0, 0, 0, 0]));
+            for y in 8..24 {
+                for x in (cx - 4).max(0)..(cx + 4).min(32) {
+                    img.put_pixel(x as u32, y, Rgba([230, 95, 65, 255]));
+                }
+            }
+            img
+        };
+
+        let mut frames = Vec::new();
+        frames.push(make_frame(4)); // ramp-in noise
+        frames.push(make_frame(5)); // ramp-in noise
+        for i in 0..16 {
+            let angle = (i as f32 / 8.0) * std::f32::consts::TAU;
+            let cx = (16.0 + angle.sin() * 8.0).round() as i32;
+            frames.push(make_frame(cx));
+        }
+        frames.push(make_frame(28)); // tail drift
+        frames.push(make_frame(29));
+
+        let sel = detect_seamless_loop_range(&frames, Some(4), Some(12));
+        let len = sel.end_excl - sel.start;
+        assert_eq!(
+            len, 8,
+            "expected true 8-frame full cycle (not half-period 4), got {:?} (len={len})",
+            sel
+        );
+        assert!(
+            sel.seam_mae < 0.02,
+            "expected near-zero loop seam MAE, got {}",
+            sel.seam_mae
+        );
+
+        // Short sequence safely returns full range without panicking.
+        let short = detect_seamless_loop_range(&frames[..3], None, None);
+        assert_eq!((short.start, short.end_excl), (0, 3));
     }
 }

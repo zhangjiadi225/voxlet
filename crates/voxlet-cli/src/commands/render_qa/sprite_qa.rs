@@ -427,7 +427,7 @@ pub(crate) fn evaluate_sprite_qa(bundle: &VoxletWorldBundle) -> SpriteQaReport {
 /// Renders a compact annotated filmstrip contact sheet for the first true-color card in `bundle`,
 /// overlaid with frame labels, shared median foot baseline (red), median center tick (cyan),
 /// and per-frame foot anchor dot (amber) so AI VLMs and humans spot drift/clipping immediately.
-pub(super) fn render_sprite_filmstrip(
+pub(crate) fn render_sprite_filmstrip(
     bundle: &VoxletWorldBundle,
     report: &SpriteQaReport,
 ) -> Option<RgbaImage> {

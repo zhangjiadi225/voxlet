@@ -11,6 +11,7 @@ mod craft_pixel;
 mod dissect_layers;
 mod dissect_sprite;
 mod dissect_video;
+mod entity;
 mod image;
 mod inspect;
 mod mcp;
@@ -48,9 +49,15 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "dissect-video",
-        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
-        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs",
+        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
+        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs (with optional --auto-loop)",
         run: dissect_video::run,
+    },
+    CommandSpec {
+        name: "entity",
+        usage: entity::USAGE,
+        summary: "Manage & build canonical entity.json manifests unifying L0–L4 representations and @rep_key storyboards",
+        run: entity::run,
     },
     CommandSpec {
         name: "dissect-layers",

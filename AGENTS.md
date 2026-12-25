@@ -11,7 +11,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `composite.wgsl`), instanced batching, planar water reflection, dual-frame smooth card shader, AAA PBR studio shader |
 | `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`**: `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `showroom`), CSG builder, `.vox`/PNG codec, validator |
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `particles`) and `targets/` (`c_abi`, `android_jni`, `wasm`) |
-| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
+| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `craft-pixel`, `entity`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` |
 | `packages/web/` | `<VoxletStage />` React + bundled WASM + WebGPU component (zero-config, no secondary download) |
 | `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) with optional offline npm native packages |

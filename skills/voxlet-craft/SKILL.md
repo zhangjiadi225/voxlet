@@ -21,7 +21,8 @@ Use this skill whenever **creating, importing, dissecting, baking, batch-manufac
 | Need | Pipeline | CLI / Job Kind | Output |
 | :--- | :--- | :--- | :--- |
 | Zero-image 8–48px retro sprite / Socket prop / icon | **L0 Pixel Grid** | `voxlet craft-pixel` / MCP `voxlet_craft_pixel` (`pixel_grid`) | Pixel-exact `StepHold` Indexed-Delta `.vxpack` / `.vxc` + instant Sprite QA |
-| Animated 2D anime / pixel character | **Pipeline A** (2D Sprite) | `voxlet dissect-sprite` (`--palette-ref`, `--indexed-delta`, `.vxasset` bridge) | Crisp `StepHold` RGBA8 / Indexed-Delta `PixelCardAsset` + multi-clip rig |
+| Animated 2D anime / pixel character | **Pipeline A** (2D Sprite) | `voxlet dissect-sprite` (`--palette-ref`, `--indexed-delta`, `.vxasset` bridge) / `voxlet dissect-video --auto-loop` | Crisp `StepHold` RGBA8 / Indexed-Delta `PixelCardAsset` + multi-clip rig |
+| Cross-form reusable entity (`L0–L4` + `@rep_key` video) | **Canonical Entity** | `voxlet entity init / build / inspect` (`entity.json`) | Shared `anchor.vxasset`, per-rep `.vxc`, Sprite QA & resolved storyboard MP4 |
 | Parallax cutout illustration / diorama | **Pipeline B** (2.5D Layered) | `voxlet dissect-layers` (`layers`) | Depth-ordered RGBA8 cards with `roll` sway |
 | High-detail 3D hero / car / character | **Pipeline C** (3D PBR Surface Shell) | `voxlet bake-mesh` (`mesh`, `.glb`/`.vrm`/`.obj`, up to **`384³`**) | `8×8×8` `SparseSurfaceVolume` + octahedral normals + studio PBR + crevice AO + showroom stage |
 | Multi-building living world / scroll | **Pipeline D** (Macro World) | Hand-authored `pack.json` + `scene.json` + `voxlet build` | Greedy `32³` chunks + splines + `director_cues` |

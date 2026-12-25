@@ -38,8 +38,9 @@ pub use types::{
     LayerSpec, ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
 };
 pub use video::{
-    dissect_single_video_to_pack, dissect_video_to_pack, extract_video_frames_with_ffmpeg,
-    parse_video_action_spec, DissectVideoOptions, VideoActionInput,
+    detect_seamless_loop_range, dissect_single_video_to_pack, dissect_video_to_pack,
+    extract_video_frames_with_ffmpeg, parse_video_action_spec, DissectVideoOptions,
+    LoopRangeSelection, VideoActionInput,
 };
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 mod sprite_qa;
 
-pub(crate) use sprite_qa::evaluate_sprite_qa;
+pub(crate) use sprite_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 
 use std::collections::HashMap;
 use std::fs;

@@ -1,0 +1,270 @@
+//! Canonical Entity CLI (`voxlet entity init|build|inspect`).
+//!
+//! Orchestrates L0–L4 representations declared in a single `entity.json` manifest:
+//! compiles `.vxc` bundles with shared anchor palette & world scale, runs optional Sprite QA,
+//! and renders L4 storyboards referencing representations as `@<rep_key>`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use voxlet_compiler::{
+    compile_entity_manifest, load_entity_manifest, scaffold_entity_manifest, EntityBuildReport,
+};
+use voxlet_format::{VoxletLimits, VoxletWorldBundle};
+
+use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
+
+pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
+  voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--qa] [--render-video <out.mp4>]
+  voxlet entity inspect <entity.json | entity-build.json> [--json]";
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return Err(format!("usage:\n  voxlet {USAGE}"));
+    };
+    match sub {
+        "-h" | "--help" => {
+            println!("voxlet {USAGE}");
+            Ok(())
+        }
+        "init" => run_init(&args[1..]),
+        "build" => run_build(&args[1..]),
+        "inspect" => run_inspect(&args[1..]),
+        other => Err(format!("unknown entity subcommand '{other}'\nusage:\n  voxlet {USAGE}")),
+    }
+}
+
+fn run_init(args: &[String]) -> Result<(), String> {
+    let mut entity_id: Option<String> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut anchor: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                i += 1;
+                out_path = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out <entity.json>")?,
+                ));
+            }
+            "--anchor" => {
+                i += 1;
+                anchor = Some(args.get(i).ok_or("missing --anchor <image>")?.to_string());
+            }
+            other if !other.starts_with('-') => {
+                entity_id = Some(other.to_string());
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let id = entity_id.ok_or("missing <entity_id>")?;
+    let out = out_path.ok_or("--out <entity.json> is required")?;
+    let manifest = scaffold_entity_manifest(&id, anchor.as_deref());
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    fs::write(&out, text).map_err(|e| e.to_string())?;
+    println!("Initialized entity manifest '{}' -> {}", id, out.display());
+    Ok(())
+}
+
+fn run_build(args: &[String]) -> Result<(), String> {
+    let mut manifest_path: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
+    let mut only_rep: Option<String> = None;
+    let mut run_qa = false;
+    let mut video_out: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                i += 1;
+                out_dir = Some(PathBuf::from(args.get(i).ok_or("missing --out <dir>")?));
+            }
+            "--only" => {
+                i += 1;
+                only_rep = Some(args.get(i).ok_or("missing --only <rep_key>")?.to_string());
+            }
+            "--qa" => {
+                run_qa = true;
+            }
+            "--render-video" => {
+                i += 1;
+                video_out = Some(
+                    args.get(i)
+                        .ok_or("missing --render-video <out.mp4>")?
+                        .to_string(),
+                );
+            }
+            other if !other.starts_with('-') => {
+                manifest_path = Some(PathBuf::from(other));
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let mpath = manifest_path.ok_or("missing <entity.json> path")?;
+    let out = out_dir.ok_or("--out <out_dir> is required")?;
+    let t0 = Instant::now();
+
+    let report =
+        compile_entity_manifest(&mpath, &out, only_rep.as_deref()).map_err(|e| e.to_string())?;
+
+    println!(
+        "Built entity '{}' ({} representations) -> {} in {:.1} ms",
+        report.entity_id,
+        report.representations.len(),
+        out.display(),
+        t0.elapsed().as_secs_f64() * 1000.0
+    );
+    if let Some(anchor) = &report.anchor_asset_path {
+        println!("  anchor: {anchor}");
+    }
+    for rep in report.representations.values() {
+        println!(
+            "  - {} [{}]: {:.1} KB ({} frames, {}, clips: [{}]) -> {}",
+            rep.key,
+            rep.kind,
+            rep.vxc_bytes as f64 / 1024.0,
+            rep.frames,
+            rep.resolution,
+            rep.clip_ids.join(", "),
+            rep.vxc_path
+        );
+    }
+
+    if run_qa {
+        let qa_root = out.join("qa");
+        fs::create_dir_all(&qa_root).map_err(|e| e.to_string())?;
+        let limits = VoxletLimits::default();
+        for rep in report.representations.values() {
+            let bytes = fs::read(&rep.vxc_path).map_err(|e| e.to_string())?;
+            let bundle = VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
+            let has_tc_card = bundle.cards.iter().any(|c| c.is_true_color());
+            if !has_tc_card {
+                continue;
+            }
+            let qa = evaluate_sprite_qa(&bundle);
+            let qa_dir = qa_root.join(&rep.key);
+            fs::create_dir_all(&qa_dir).map_err(|e| e.to_string())?;
+            let json_path = qa_dir.join("sprite-qa.json");
+            let text = serde_json::to_string_pretty(&qa).map_err(|e| e.to_string())?;
+            fs::write(&json_path, text).map_err(|e| e.to_string())?;
+            if let Some(strip) = render_sprite_filmstrip(&bundle, &qa) {
+                strip
+                    .save(qa_dir.join("sprite-filmstrip.png"))
+                    .map_err(|e| e.to_string())?;
+            }
+            let issue_count: usize = qa.cards.iter().map(|c| c.issues.len()).sum();
+            println!(
+                "  QA [{}]: passed={}, issues={} -> {}",
+                rep.key,
+                qa.passed,
+                issue_count,
+                json_path.display()
+            );
+        }
+    }
+
+    if let Some(out_mp4) = video_out {
+        let sb_path = report
+            .resolved_storyboard_path
+            .as_ref()
+            .ok_or("cannot --render-video: entity.json has no 'storyboard' field")?;
+        let primary_vxc = report
+            .primary_vxc_path
+            .as_ref()
+            .ok_or("cannot --render-video: no primary representation compiled")?;
+        let rv_args = vec![
+            primary_vxc.clone(),
+            "--storyboard".into(),
+            sb_path.clone(),
+            "--out".into(),
+            out_mp4,
+            "--width".into(),
+            "960".into(),
+            "--height".into(),
+            "540".into(),
+            "--upscale".into(),
+            "2".into(),
+        ];
+        super::render_video::run(&rv_args)?;
+    }
+
+    Ok(())
+}
+
+fn run_inspect(args: &[String]) -> Result<(), String> {
+    let mut path: Option<PathBuf> = None;
+    let mut as_json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            other if !other.starts_with('-') => path = Some(PathBuf::from(other)),
+            other => return Err(format!("unknown option '{other}'")),
+        }
+    }
+    let p = path.ok_or("missing <entity.json | entity-build.json> path")?;
+    let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+
+    if let Ok(build_rep) = serde_json::from_str::<EntityBuildReport>(&raw) {
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&build_rep).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!(
+                "EntityBuild '{}' ({}, license: {})",
+                build_rep.entity_id, build_rep.display_name, build_rep.license
+            );
+            for rep in build_rep.representations.values() {
+                println!(
+                    "  - {} [{}]: {:.1} KB, {}, clips=[{}]",
+                    rep.key,
+                    rep.kind,
+                    rep.vxc_bytes as f64 / 1024.0,
+                    rep.resolution,
+                    rep.clip_ids.join(", ")
+                );
+            }
+        }
+        return Ok(());
+    }
+
+    let manifest = load_entity_manifest(Path::new(&p)).map_err(|e| e.to_string())?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "Entity '{}' ({}, license: {}, world_height: {}v, palette: {:?})",
+            manifest.entity_id,
+            manifest.display_name,
+            manifest.license,
+            manifest.world_height_voxels,
+            manifest.palette_colors
+        );
+        if let Some(a) = &manifest.anchor {
+            println!("  anchor: {a}");
+        }
+        for (k, spec) in &manifest.representations {
+            println!("  - {k} [{}]", spec.kind_name());
+        }
+        if let Some(sb) = &manifest.storyboard {
+            println!("  storyboard: {sb}");
+        }
+    }
+    Ok(())
+}
