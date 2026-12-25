@@ -1062,6 +1062,8 @@ mod tests {
             cards: vec![],
             placed_cards: vec![],
             rigs: vec![rig],
+            surfels: vec![],
+            surfel_bindings: vec![],
             splines: vec![],
             actors: vec![
                 // Clean actor on ground -> green (72, 224, 136)

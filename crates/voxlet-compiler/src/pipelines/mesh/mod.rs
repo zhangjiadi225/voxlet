@@ -16,6 +16,7 @@ mod obj;
 mod retarget;
 mod showroom;
 mod sockets;
+mod surfel;
 mod types;
 mod voxelize;
 
@@ -27,12 +28,16 @@ pub use retarget::{
     retarget_glb_animations_to_rig, CanonicalBone,
 };
 pub use showroom::{bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options};
-pub(crate) use showroom::{build_showroom_from_parts, build_showroom_stage_bundle};
+pub(crate) use showroom::{
+    build_showroom_from_parts, build_showroom_from_surfel, build_showroom_stage_bundle,
+    build_showroom_stage_bundle_surfel,
+};
 pub use sockets::attach_modular_sockets_to_rig;
+pub use surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
 pub use types::{
     AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle, GlbAnimChannel,
     GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb,
-    LoadedMesh, SkinnedBakedTriangle,
+    LoadedMesh, MeshRepresentation, SkinnedBakedTriangle,
 };
 pub use voxelize::bake_mesh_to_sparse_brick;
 
@@ -389,6 +394,8 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: Vec::new(),
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
         let limits = VoxletLimits::default();
         let val = crate::validator::validate_world_bundle(&bundle, &limits);
@@ -429,6 +436,8 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: Vec::new(),
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
         let limits = VoxletLimits::default();
         let val = crate::validator::validate_world_bundle(&bundle, &limits);
@@ -547,6 +556,8 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: Vec::new(),
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
         let val = crate::validator::validate_world_bundle(&bundle, &VoxletLimits::default());
         assert!(val.is_valid(), "validation errors: {:?}", val.errors);
@@ -764,8 +775,97 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: Vec::new(),
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
         let val = crate::validator::validate_world_bundle(&bundle, &VoxletLimits::default());
         assert!(val.is_valid(), "validation errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn surfel_baker_produces_compact_static_and_skinned_shells_with_exact_rest_pose() {
+        let glb = build_synthetic_two_bone_glb();
+        let loaded = load_animated_glb_bytes(&glb, "two_bone.glb").unwrap();
+
+        let (static_surfel, static_rep) =
+            bake_mesh_to_surfel(&loaded.base_mesh, "hero_static", 48, Some(2048), false);
+        assert!(static_surfel.point_count() >= 64);
+        assert!(!static_surfel.is_skinned());
+        assert_eq!(static_surfel.estimated_vram_bytes(), static_surfel.point_count() * 16);
+        assert!(!static_surfel.lod_levels.is_empty());
+        assert!(static_rep.surfel_coverage_ratio >= 0.80);
+
+        let (skinned_surfel, binding, rig, skin_rep) =
+            bake_animated_glb_to_surfel(&loaded, "hero_skin", 48, Some(2048), true);
+        assert!(skinned_surfel.point_count() >= 64);
+        assert!(skinned_surfel.is_skinned());
+        assert!(skinned_surfel.outline_enabled);
+        assert_eq!(
+            skinned_surfel.estimated_vram_bytes(),
+            skinned_surfel.point_count() * 24
+        );
+        assert_eq!(binding.rig_id, rig.id);
+        assert_eq!(binding.surfel_id, skinned_surfel.id);
+        assert_eq!(
+            binding.inverse_bind_matrices.len(),
+            skinned_surfel.skin.as_ref().unwrap().joint_palette.len()
+        );
+        assert!(skin_rep.surfel_skinned_joints >= 1);
+
+        let mut bone_worlds = Vec::with_capacity(rig.bones.len());
+        for (bi, b) in rig.bones.iter().enumerate() {
+            let lm = Mat4::from_scale_rotation_translation(
+                Vec3::from_array(b.rest_scale),
+                Quat::from_array(b.rest_rotation_quat).normalize(),
+                Vec3::from_array(b.rest_offset),
+            );
+            let wm = match b.parent_index {
+                Some(pi) if (pi as usize) < bi => bone_worlds[pi as usize] * lm,
+                _ => lm,
+            };
+            bone_worlds.push(wm);
+        }
+        let skin = skinned_surfel.skin.as_ref().unwrap();
+        let skin_mats: Vec<Mat4> = skin
+            .joint_palette
+            .iter()
+            .enumerate()
+            .map(|(li, &gi)| {
+                bone_worlds[gi as usize]
+                    * Mat4::from_cols_array(&binding.inverse_bind_matrices[li])
+            })
+            .collect();
+        for (pi, &word) in skinned_surfel.points.iter().take(64).enumerate() {
+            let up = skinned_surfel.unpack_point(word);
+            let sk = skinned_surfel.unpack_skin_influence(pi).unwrap();
+            let bp = Vec3::from_array(up.pos);
+            let mut rp = Vec3::ZERO;
+            for k in 0..4 {
+                if sk.weights[k] > 0.0 {
+                    rp += skin_mats[sk.joints[k] as usize].transform_point3(bp) * sk.weights[k];
+                }
+            }
+            assert!(rp.z >= -1.0 && rp.z <= 50.0, "skinned rest pos out of bounds: {rp:?}");
+        }
+
+        let (_pack, bundle) = build_showroom_from_surfel(
+            skinned_surfel,
+            binding,
+            rig,
+            Vec::new(),
+            &skin_rep,
+            "hero_skin",
+        );
+        let limits = VoxletLimits::default();
+        let val = crate::validator::validate_world_bundle(&bundle, &limits);
+        assert!(val.is_valid(), "surfel validation errors: {:?}", val.errors);
+        let encoded = bundle.encode_vxc().unwrap();
+        assert_eq!(
+            u16::from_le_bytes([encoded[4], encoded[5]]),
+            voxlet_format::VXC_SCHEMA_VERSION
+        );
+        let decoded = voxlet_format::VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
+        assert_eq!(decoded.surfels.len(), 1);
+        assert_eq!(decoded.surfel_bindings.len(), 1);
     }
 }

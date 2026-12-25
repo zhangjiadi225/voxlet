@@ -53,8 +53,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "bake-mesh",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd>]",
-        summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel surface shells (up to 384³)",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd>]",
+        summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 3D Surfel particle shells",
         run: bake_mesh::run,
     },
     CommandSpec {
@@ -113,7 +113,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "bench",
-        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]",
+        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline]",
         summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait)",
         run: bench::run,
     },

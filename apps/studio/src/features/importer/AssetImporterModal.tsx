@@ -14,12 +14,14 @@ import {
   SANS,
   SegmentedControl,
   Slider,
+  Switch,
   useI18n,
 } from '../../shared';
 import {
   estimateMeshBudget,
   pixelizeImagePreview,
   type ImagePixelizePreviewResult,
+  type MeshRepresentationMode,
   type PixelDownscaleMode,
 } from './pixelPreview';
 
@@ -42,6 +44,12 @@ export interface AssetImporterModalProps {
   ) => void;
   convertImageToVxc: (bytes: Uint8Array, configJson: string) => Uint8Array | null;
   convertMeshToVxc: (bytes: Uint8Array, id: string, resolution: number) => Uint8Array | null;
+  convertMeshToSurfelVxc?: (
+    bytes: Uint8Array,
+    id: string,
+    resolution: number,
+    outlineEnabled: boolean
+  ) => Uint8Array | null;
   autoLoadSample?: 'image' | 'glb' | null;
   onAutoLoadConsumed?: () => void;
 }
@@ -73,6 +81,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   onConvertMesh,
   convertImageToVxc,
   convertMeshToVxc,
+  convertMeshToSurfelVxc,
   autoLoadSample = null,
   onAutoLoadConsumed,
 }) => {
@@ -99,6 +108,8 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
 
   // Mesh mode state
   const [meshResolution, setMeshResolution] = useState<number>(128);
+  const [meshRepresentation, setMeshRepresentation] = useState<MeshRepresentationMode>('surfel');
+  const [surfelOutline, setSurfelOutline] = useState<boolean>(false);
 
   // Conversion fallback & sample loading state
   const [cliFallback, setCliFallback] = useState<string | null>(null);
@@ -165,7 +176,10 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     bgTolerance,
   ]);
 
-  const meshBudget = useMemo(() => estimateMeshBudget(meshResolution), [meshResolution]);
+  const meshBudget = useMemo(
+    () => estimateMeshBudget(meshResolution, meshRepresentation),
+    [meshResolution, meshRepresentation]
+  );
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -298,8 +312,21 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     return parts.join(' ');
   };
 
-  const buildMeshCliCmd = (): string =>
-    `voxlet bake-mesh "${fileName}" --out-pack ${assetId}.vxpack --out-scene ${assetId}.vxc --id ${assetId} --resolution ${meshResolution}`;
+  const buildMeshCliCmd = (): string => {
+    const parts = [
+      'voxlet bake-mesh',
+      `"${fileName}"`,
+      `--out-pack ${assetId}.vxpack`,
+      `--out-scene ${assetId}.vxc`,
+      `--id ${assetId}`,
+      `--resolution ${meshResolution}`,
+    ];
+    if (meshRepresentation === 'surfel') {
+      parts.push('--representation surfel');
+      if (surfelOutline) parts.push('--surfel-outline');
+    }
+    return parts.join(' ');
+  };
 
   const handleCopyCli = async () => {
     if (!cliFallback) return;
@@ -353,10 +380,16 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     setConverting(true);
     setErrorMsg(null);
     const cliCmd = buildMeshCliCmd();
-    const specBadge = `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
+    const specBadge =
+      meshRepresentation === 'surfel'
+        ? `${meshBudget.estimatedVoxels.toLocaleString()} surfels · ${meshResolution}³${surfelOutline ? ' · 1px' : ''}`
+        : `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
 
     try {
-      const vxcBytes = convertMeshToVxc(fileBytes, assetId, meshResolution);
+      const vxcBytes =
+        meshRepresentation === 'surfel'
+          ? (convertMeshToSurfelVxc?.(fileBytes, assetId, meshResolution, surfelOutline) ?? null)
+          : convertMeshToVxc(fileBytes, assetId, meshResolution);
       if (vxcBytes && vxcBytes.byteLength > 0) {
         onConvertMesh(assetId, vxcBytes, specBadge, cliCmd);
         onClose();
@@ -970,9 +1003,52 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           {mode === 'mesh' && (
             <div style={{ display: 'grid', gap: 12 }}>
               <div className="vx-card" style={{ gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <span style={{ fontSize: 11.5, color: COLORS.textSecondary }}>
+                    {tr('3D Representation', '3D 粒子表现模式')}
+                  </span>
+                  <SegmentedControl<MeshRepresentationMode>
+                    fullWidth
+                    size="xs"
+                    ariaLabel={tr('3D Representation', '3D 粒子表现模式')}
+                    value={meshRepresentation}
+                    onChange={setMeshRepresentation}
+                    options={[
+                      {
+                        value: 'surfel',
+                        label: tr('Hollow Surfel Shell (Unified)', '空壳表层粒子 (Surfel 统一)'),
+                      },
+                      {
+                        value: 'sparse-voxel',
+                        label: tr('Sparse Voxel (8³ DDA)', '稀疏体素 (8³ DDA 兼容)'),
+                      },
+                    ]}
+                  />
+                </div>
+
+                {meshRepresentation === 'surfel' && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
+                        {tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                      </div>
+                      <div style={{ fontSize: 10, color: COLORS.textTertiary }}>
+                        {tr('Off = pure studio PBR; On = cel-inked outer silhouette', '默认关闭（纯棚拍 PBR）；开启后为外轮廓添加 1px 墨线')}
+                      </div>
+                    </div>
+                    <Switch
+                      checked={surfelOutline}
+                      onChange={setSurfelOutline}
+                      ariaLabel={tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                    />
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.textSecondary }}>
-                    {tr('Sparse Surface Voxel Resolution (8×8×8)', '稀疏表层体素分辨率 (8×8×8)')}
+                    {meshRepresentation === 'surfel'
+                      ? tr('Surface Particle Shell Density', '表层粒子壳采样密度')
+                      : tr('Sparse Surface Voxel Resolution (8×8×8)', '稀疏表层体素分辨率 (8×8×8)')}
                   </span>
                   <span className="vx-num" style={{ fontSize: 13, color: '#82c4ff', fontWeight: 600 }}>
                     {meshResolution}³
@@ -1002,12 +1078,20 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {[
-                  [tr('Grid Size', '体素网格尺寸'), `${meshResolution} × ${meshResolution} × ${meshResolution}`],
-                  [tr('Est. Surface Voxels', '预估表层体素数'), meshBudget.estimatedVoxels.toLocaleString()],
-                  [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
-                  [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
-                ].map(([label, val], idx) => (
+                {(meshRepresentation === 'surfel'
+                  ? [
+                      [tr('Est. Surface Particles', '预估表层粒子数'), meshBudget.estimatedVoxels.toLocaleString()],
+                      [tr('Est. Resident VRAM', '预估常驻显存'), `~${meshBudget.estimatedVramKb} KB`],
+                      [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
+                      [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
+                    ]
+                  : [
+                      [tr('Grid Size', '体素网格尺寸'), `${meshResolution} × ${meshResolution} × ${meshResolution}`],
+                      [tr('Est. Surface Voxels', '预估表层体素数'), meshBudget.estimatedVoxels.toLocaleString()],
+                      [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
+                      [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
+                    ]
+                ).map(([label, val], idx) => (
                   <div
                     key={label}
                     style={{
@@ -1031,6 +1115,56 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+
+              <div
+                style={{
+                  background: COLORS.bgTrough,
+                  border: BORDER,
+                  borderRadius: 9,
+                  padding: '9px 11px',
+                  display: 'grid',
+                  gap: 5,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 10.5, fontWeight: 500, color: COLORS.textSecondary }}>
+                    {tr('Equivalent CLI Command', '等效 CLI 命令')}
+                  </span>
+                  <button
+                    type="button"
+                    className="vx-btn"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(buildMeshCliCmd());
+                        setCopiedCli(true);
+                        window.setTimeout(() => setCopiedCli(false), 1600);
+                      } catch {
+                        setCopiedCli(false);
+                      }
+                    }}
+                    style={{
+                      padding: '2px 7px',
+                      fontSize: 10,
+                      color: copiedCli ? COLORS.green : undefined,
+                    }}
+                  >
+                    {copiedCli ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                    <span>{copiedCli ? tr('Copied', '已复制') : tr('Copy', '复制')}</span>
+                  </button>
+                </div>
+                <code
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 10,
+                    color: COLORS.textTertiary,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {buildMeshCliCmd()}
+                </code>
               </div>
             </div>
           )}
@@ -1110,7 +1244,10 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                     type="button"
                     className="vx-btn vx-btn-primary"
                     onClick={() => {
-                      const specBadge = `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
+                      const specBadge =
+                        meshRepresentation === 'surfel'
+                          ? `${meshBudget.estimatedVoxels.toLocaleString()} surfels · ${meshResolution}³${surfelOutline ? ' · 1px' : ''}`
+                          : `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
                       onConvertMesh(assetId, null, specBadge, cliFallback);
                       onClose();
                     }}

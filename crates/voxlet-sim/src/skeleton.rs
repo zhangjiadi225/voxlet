@@ -5,11 +5,41 @@ use std::collections::HashMap;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use voxlet_format::{
     BoneKeyframe, BoneVisual, CardFacing, LoopMode, MotionClip3D, PixelCardAsset, RigTemplate,
-    SceneActorSpec, VoxelBrickAsset,
+    SceneActorSpec, SurfelAsset, SurfelRigBinding, VoxelBrickAsset,
 };
 
 use crate::ik::solve_two_bone_ik;
 use crate::math::{apply_easing, wrap_angle};
+
+#[derive(Debug, Clone, Copy)]
+pub struct EvaluatedSurfelInstance {
+    pub surfel_index: u32,
+    pub actor_index: u32,
+    /// Offset into `SimFrameSnapshot.surfel_skin_matrices`.
+    pub matrix_offset: u32,
+    /// `1` for static/rigid single-bone attachment, `> 1` (or `joint_palette.len()`) for 4-bone GPU skinning.
+    pub matrix_count: u32,
+    pub is_skinned: bool,
+    pub outline_group: u16,
+    pub outline_enabled: bool,
+    pub bounds_center: Vec3,
+    pub bounds_radius: f32,
+    pub world_centroid: Vec3,
+    pub uniform_scale: f32,
+}
+
+#[inline]
+pub fn mat4_to_affine3x4(m: Mat4) -> [[f32; 4]; 3] {
+    let c0 = m.x_axis;
+    let c1 = m.y_axis;
+    let c2 = m.z_axis;
+    let c3 = m.w_axis;
+    [
+        [c0.x, c1.x, c2.x, c3.x],
+        [c0.y, c1.y, c2.y, c3.y],
+        [c0.z, c1.z, c2.z, c3.z],
+    ]
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct EvaluatedBrickInstance {
@@ -359,13 +389,19 @@ pub fn evaluate_actor_skeleton(
     deform: CardDeformContext,
     bricks: &[VoxelBrickAsset],
     cards: &[PixelCardAsset],
+    surfels: &[SurfelAsset],
+    surfel_bindings: &[SurfelRigBinding],
     brick_lookup: &HashMap<String, usize>,
     card_lookup: &HashMap<String, usize>,
+    surfel_lookup: &HashMap<String, usize>,
+    surfel_outline_override: Option<bool>,
     bone_rot_overrides: &HashMap<(usize, String), (f32, Quat)>,
     cross_fade: Option<ClipCrossFade<'_>>,
     socket_parts: &HashMap<(String, String), Option<String>>,
     out_bricks: &mut Vec<EvaluatedBrickInstance>,
     out_cards: &mut Vec<EvaluatedCardInstance>,
+    out_surfels: &mut Vec<EvaluatedSurfelInstance>,
+    out_skin_matrices: &mut Vec<[[f32; 4]; 3]>,
 ) {
     let (resolved_clip_id, _) =
         select_directional_clip_or_frame(rig, clip_id, None, effective_yaw, camera_yaw);
@@ -763,6 +799,138 @@ pub fn evaluate_actor_skeleton(
             BoneVisual::Empty | BoneVisual::IkLimb(_) => {}
         }
     }
+
+    // Emit unified hollow surface particle (`SurfelAsset`) instances bound to this rig.
+    for binding in surfel_bindings {
+        if binding.rig_id != rig.id {
+            continue;
+        }
+        let Some(&s_idx) = surfel_lookup.get(&binding.surfel_id) else {
+            continue;
+        };
+        let surfel = &surfels[s_idx];
+        if surfel.points.is_empty() {
+            continue;
+        }
+        let matrix_offset = out_skin_matrices.len() as u32;
+        let outline_enabled = surfel_outline_override.unwrap_or(surfel.outline_enabled);
+
+        if let Some(skin) = &surfel.skin {
+            let j_count = skin.joint_palette.len();
+            if j_count > 0 {
+                let mut sum_centroid = Vec3::ZERO;
+                let mut sum_weight = 0.0f32;
+                let mut w_min = Vec3::splat(f32::INFINITY);
+                let mut w_max = Vec3::splat(f32::NEG_INFINITY);
+
+                for (lj, &gi) in skin.joint_palette.iter().enumerate() {
+                    let b_world = bone_world_mats
+                        .get(gi as usize)
+                        .copied()
+                        .unwrap_or(actor_root_mat);
+                    let ibm = binding
+                        .inverse_bind_matrices
+                        .get(lj)
+                        .map(Mat4::from_cols_array)
+                        .unwrap_or(Mat4::IDENTITY);
+                    let skin_mat = b_world * ibm;
+                    out_skin_matrices.push(mat4_to_affine3x4(skin_mat));
+
+                    if let Some(&q) = skin.bone_weighted_centroids.get(lj) {
+                        if q[3] > 1e-6 {
+                            let wp = skin_mat.transform_point3(Vec3::new(q[0] / q[3], q[1] / q[3], q[2] / q[3]));
+                            sum_centroid += wp * q[3];
+                            sum_weight += q[3];
+                        }
+                    }
+                    if let Some(&(bmin, bmax)) = skin.bone_local_bounds.get(lj) {
+                        for ix in 0..2 {
+                            for iy in 0..2 {
+                                for iz in 0..2 {
+                                    let corner = Vec3::new(
+                                        if ix == 0 { bmin[0] } else { bmax[0] },
+                                        if iy == 0 { bmin[1] } else { bmax[1] },
+                                        if iz == 0 { bmin[2] } else { bmax[2] },
+                                    );
+                                    let wc = b_world.transform_point3(corner);
+                                    w_min = w_min.min(wc);
+                                    w_max = w_max.max(wc);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let (bounds_center, bounds_radius) = if w_min.x.is_finite() {
+                    let c = (w_min + w_max) * 0.5;
+                    let r = ((w_max - w_min).length() * 0.5 + surfel.radius_scale * spec.scale)
+                        .max(1.0);
+                    (c, r)
+                } else {
+                    let bmin = Vec3::from_array(surfel.bounds_min);
+                    let bmax = Vec3::from_array(surfel.bounds_max);
+                    let c = actor_root_mat.transform_point3((bmin + bmax) * 0.5);
+                    let r = ((bmax - bmin).length() * 0.5 * spec.scale).max(1.0);
+                    (c, r)
+                };
+                let world_centroid = if sum_weight > 1e-5 {
+                    sum_centroid / sum_weight
+                } else {
+                    bounds_center
+                };
+                let uniform_scale = (root_scale.x + root_scale.y + root_scale.z) / 3.0;
+                out_surfels.push(EvaluatedSurfelInstance {
+                    surfel_index: s_idx as u32,
+                    actor_index: actor_idx as u32,
+                    matrix_offset,
+                    matrix_count: j_count as u32,
+                    is_skinned: true,
+                    outline_group: spec.outline_group,
+                    outline_enabled,
+                    bounds_center,
+                    bounds_radius,
+                    world_centroid,
+                    uniform_scale: uniform_scale.max(0.01),
+                });
+                continue;
+            }
+        }
+
+        // Static / rigid single-bone attachment
+        let root_bi = binding
+            .root_bone_id
+            .as_deref()
+            .and_then(|rid| rig.bones.iter().position(|b| b.id == rid))
+            .unwrap_or(0);
+        let rigid_mat = bone_world_mats
+            .get(root_bi)
+            .copied()
+            .unwrap_or(actor_root_mat);
+        out_skin_matrices.push(mat4_to_affine3x4(rigid_mat));
+        let bmin = Vec3::from_array(surfel.bounds_min);
+        let bmax = Vec3::from_array(surfel.bounds_max);
+        let local_center = (bmin + bmax) * 0.5;
+        let bounds_center = rigid_mat.transform_point3(local_center);
+        let sx = rigid_mat.x_axis.truncate().length();
+        let sy = rigid_mat.y_axis.truncate().length();
+        let sz = rigid_mat.z_axis.truncate().length();
+        let max_s = sx.max(sy).max(sz).max(0.01);
+        let bounds_radius = ((bmax - bmin).length() * 0.5 * max_s + surfel.radius_scale * max_s)
+            .max(1.0);
+        out_surfels.push(EvaluatedSurfelInstance {
+            surfel_index: s_idx as u32,
+            actor_index: actor_idx as u32,
+            matrix_offset,
+            matrix_count: 1,
+            is_skinned: false,
+            outline_group: spec.outline_group,
+            outline_enabled,
+            bounds_center,
+            bounds_radius,
+            world_centroid: bounds_center,
+            uniform_scale: max_s,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -989,6 +1157,8 @@ mod tests {
                 ortho_height_voxels: 40.0,
             }],
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
 
         let mut sim = VoxletSimulation::new(bundle);
@@ -1156,6 +1326,8 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: vec![CameraPreset::default()],
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
 
         let mut sim = VoxletSimulation::new(bundle);

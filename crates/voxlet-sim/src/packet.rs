@@ -114,6 +114,14 @@ pub enum HostPacket {
         socket_id: String,
         part_id: Option<String>,
     },
+    /// Configure 3D hollow surface particle (`SurfelAsset`) rendering options at runtime:
+    /// optional 1px silhouette outline override, progressive LOD budget multiplier (`0.25 .. 2.0`),
+    /// and GPU Compute skinning pre-transform toggle.
+    SetSurfelStyle {
+        outline: Option<bool>,
+        lod_bias: f32,
+        use_compute_skin: bool,
+    },
 }
 
 /// Native media has a separate dispatch path from the world simulation.
@@ -297,6 +305,14 @@ mod tests {
                     part_id: Some("crown".into()),
                 },
                 "setSocketPart",
+            ),
+            (
+                HostPacket::SetSurfelStyle {
+                    outline: Some(true),
+                    lod_bias: 1.0,
+                    use_compute_skin: false,
+                },
+                "setSurfelStyle",
             ),
         ];
         for (pkt, expected_cmd) in samples {

@@ -306,6 +306,53 @@ fn estimate_actor_aabb_with_maps(
         }
     }
 
+    for binding in &bundle.surfel_bindings {
+        if binding.rig_id != rig.id {
+            continue;
+        }
+        let Some(surfel) = bundle.surfels.iter().find(|s| s.id == binding.surfel_id) else {
+            continue;
+        };
+        if let Some(skin) = &surfel.skin {
+            if !skin.bone_local_bounds.is_empty() {
+                for (lj, &(bmin, bmax)) in skin.bone_local_bounds.iter().enumerate() {
+                    let Some(&gi) = skin.joint_palette.get(lj) else {
+                        continue;
+                    };
+                    let bi = gi as usize;
+                    if bi >= bone_pos.len() {
+                        continue;
+                    }
+                    let wp = bone_pos[bi];
+                    let wr = bone_rot[bi];
+                    let ws = bone_scale[bi];
+                    for corner in aabb_corners(WorldAabb { min: bmin, max: bmax }) {
+                        let p = actor_pos + actor_rot * ((wp + wr * (corner * ws)) * scale);
+                        expand_aabb(&mut acc, p);
+                    }
+                }
+                continue;
+            }
+        }
+        let root_bi = binding
+            .root_bone_id
+            .as_deref()
+            .and_then(|rid| rig.bones.iter().position(|b| b.id == rid))
+            .unwrap_or(0);
+        let (wp, wr, ws) = if root_bi < bone_pos.len() {
+            (bone_pos[root_bi], bone_rot[root_bi], bone_scale[root_bi])
+        } else {
+            (Vec3::ZERO, Quat::IDENTITY, Vec3::ONE)
+        };
+        for corner in aabb_corners(WorldAabb {
+            min: surfel.bounds_min,
+            max: surfel.bounds_max,
+        }) {
+            let p = actor_pos + actor_rot * ((wp + wr * (corner * ws)) * scale);
+            expand_aabb(&mut acc, p);
+        }
+    }
+
     acc.unwrap_or(WorldAabb {
         min: [
             actor_pos.x - 1.5 * scale,
@@ -1009,6 +1056,8 @@ mod tests {
             director_cues: vec![],
             camera_presets: vec![CameraPreset::default()],
             scroll_tour: vec![],
+            surfels: vec![],
+            surfel_bindings: vec![],
         }
     }
 

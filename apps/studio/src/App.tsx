@@ -310,6 +310,9 @@ export const App: React.FC = () => {
   const [spriteLighting, setSpriteLighting] = useState<number>(0.5);
   const [parallaxStrength, setParallaxStrength] = useState<number>(0.0);
   const [dofStrength, setDofStrength] = useState<number>(0.0);
+  const [surfelOutlineOverride, setSurfelOutlineOverride] = useState<boolean | null>(null);
+  const [surfelLodBias, setSurfelLodBias] = useState<number>(1.0);
+  const [surfelComputeSkin, setSurfelComputeSkin] = useState<boolean>(false);
   const [agentState, setAgentState] = useState<VoxletAgentState>('idle');
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [secondaryMotionEnabled, setSecondaryMotionEnabled] = useState<boolean>(false);
@@ -447,6 +450,15 @@ export const App: React.FC = () => {
       sprite_lighting: spriteLighting,
     });
   }, [transparentBg, parallaxStrength, dofStrength, spriteLighting]);
+
+  useEffect(() => {
+    stageRef.current?.sendPacket({
+      cmd: 'setSurfelStyle',
+      outline: surfelOutlineOverride,
+      lod_bias: surfelLodBias,
+      use_compute_skin: surfelComputeSkin,
+    });
+  }, [surfelOutlineOverride, surfelLodBias, surfelComputeSkin]);
 
   useEffect(() => {
     stageRef.current?.sendPacket({
@@ -1077,6 +1089,7 @@ export const App: React.FC = () => {
     setSocketSelections({});
     setTelemetry(null);
     setFrameParticles(null);
+    setSurfelOutlineOverride(null);
     setDeformAmount(0);
     setActiveClipId(asset.clips[0]?.id ?? 'idle');
     setPrevClipId('');
@@ -1607,6 +1620,12 @@ export const App: React.FC = () => {
     []
   );
 
+  const convertMeshToSurfelVxc = useCallback(
+    (bytes: Uint8Array, id: string, resolution: number, outlineEnabled: boolean) =>
+      stageRef.current?.convertMeshToSurfelVxc(bytes, id, resolution, outlineEnabled) ?? null,
+    []
+  );
+
   const handleConvertImage = useCallback(
     (
       name: string,
@@ -1678,6 +1697,12 @@ export const App: React.FC = () => {
           parallax_strength: parallaxStrength,
           dof_strength: dofStrength,
           sprite_lighting: spriteLighting,
+        });
+        stageRef.current?.sendPacket({
+          cmd: 'setSurfelStyle',
+          outline: surfelOutlineOverride,
+          lod_bias: surfelLodBias,
+          use_compute_skin: surfelComputeSkin,
         });
         stageRef.current?.sendPacket({
           cmd: 'setSecondaryMotion',
@@ -2021,6 +2046,14 @@ export const App: React.FC = () => {
           onSetSpriteLighting={setSpriteLighting}
           onSetParallaxStrength={setParallaxStrength}
           onSetDofStrength={setDofStrength}
+          surfelPoints={inspectionMeta?.sceneStats?.surfelPoints ?? 0}
+          surfelVramBytes={inspectionMeta?.sceneStats?.surfelVramBytes ?? 0}
+          surfelOutline={surfelOutlineOverride ?? inspectionMeta?.sceneStats?.surfelOutline ?? false}
+          surfelLodBias={surfelLodBias}
+          surfelComputeSkin={surfelComputeSkin}
+          onSetSurfelOutline={setSurfelOutlineOverride}
+          onSetSurfelLodBias={setSurfelLodBias}
+          onSetSurfelComputeSkin={setSurfelComputeSkin}
           agentState={agentState}
           audioLevel={audioLevel}
           secondaryMotionEnabled={secondaryMotionEnabled}
@@ -2108,6 +2141,7 @@ export const App: React.FC = () => {
         onConvertMesh={handleConvertMesh}
         convertImageToVxc={convertImageToVxc}
         convertMeshToVxc={convertMeshToVxc}
+        convertMeshToSurfelVxc={convertMeshToSurfelVxc}
         autoLoadSample={importerAutoSample}
         onAutoLoadConsumed={() => setImporterAutoSample(null)}
       />

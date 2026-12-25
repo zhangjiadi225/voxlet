@@ -89,7 +89,13 @@ export type VoxletHostPacket =
   | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
   | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
   | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
-  | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null };
+  | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
+  | {
+      cmd: 'setSurfelStyle';
+      outline?: boolean | null;
+      lod_bias: number;
+      use_compute_skin: boolean;
+    };
 
 export interface VoxletParticleFieldState {
   layer_id: string;
@@ -144,6 +150,11 @@ export interface VoxletSceneStats {
   chunks: number;
   bricks: number;
   cards: number;
+  surfels?: number;
+  surfelPoints?: number;
+  surfelVramBytes?: number;
+  surfelSkinned?: boolean;
+  surfelOutline?: boolean;
   actors: number;
   totalFrames: number;
   bundleBytes: number;
@@ -256,6 +267,7 @@ export interface VoxletParticleSample {
 }
 
 export interface VoxletFrameParticles {
+  kind?: 'card' | 'surfel';
   width: number;
   height: number;
   totalCells: number;
@@ -266,6 +278,10 @@ export interface VoxletFrameParticles {
   deltaFromPrev: number;
   dominantColors: VoxletParticleColor[];
   sampleParticles: VoxletParticleSample[];
+  vramBytes?: number;
+  skinned?: boolean;
+  lodTiers?: number;
+  outlineEnabled?: boolean;
 }
 
 export interface VoxletPlaybackTelemetry {
@@ -309,6 +325,12 @@ export interface WasmVoxletModule {
   default?: (wasmUrl?: string | URL) => Promise<unknown>;
   convertImageToVxc?(imageBytes: Uint8Array, configJson: string): Uint8Array;
   convertMeshToVxc?(glbBytes: Uint8Array, id: string, resolution: number): Uint8Array;
+  convertMeshToSurfelVxc?(
+    glbBytes: Uint8Array,
+    id: string,
+    resolution: number,
+    outlineEnabled: boolean
+  ): Uint8Array;
   WasmVoxletEngine: {
     createOnCanvas(
       canvas: HTMLCanvasElement,

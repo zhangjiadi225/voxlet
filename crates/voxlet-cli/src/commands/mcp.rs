@@ -13,10 +13,10 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use serde_json::{json, Value};
 use voxlet_compiler::{
-    convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, estimate_actor_aabb,
+    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc, estimate_actor_aabb,
     inspect_world_bundle, resolve_recipe_spatial_rules, validate_world_bundle,
-    validate_world_spatial, ActorPlacementSpec, ImageConvertOptions, PixelDownscaleMode,
-    PixelizeConfig, SpatialPlacementRule,
+    validate_world_spatial, ActorPlacementSpec, ImageConvertOptions, MeshRepresentation,
+    PixelDownscaleMode, PixelizeConfig, SpatialPlacementRule,
 };
 use voxlet_format::{
     ActorBehavior, SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle, WorldAabb,
@@ -367,7 +367,9 @@ fn tool_definitions() -> Vec<Value> {
                     "palette_colors": { "type": "integer", "minimum": 2, "maximum": 256, "description": "Optional Oklab palette quantization color count." },
                     "dither_strength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Bayer 4x4 dithering strength." },
                     "bg_tolerance": { "type": "number", "minimum": 0.0, "description": "Flood-fill background removal tolerance." },
-                    "resolution": { "type": "integer", "minimum": 16, "maximum": 384, "description": "Voxel shell resolution for .glb/.vrm meshes." }
+                    "resolution": { "type": "integer", "minimum": 16, "maximum": 384, "description": "Voxel shell or surfel density resolution for .glb/.vrm meshes." },
+                    "representation": { "type": "string", "enum": ["sparse_voxel", "surfel"], "description": "3D mesh representation: legacy 8x8x8 sparse voxel shell or hollow PBR surfel shell (default sparse_voxel)." },
+                    "surfel_outline": { "type": "boolean", "description": "Enable optional 1px silhouette outline on 3D surfel shells (default false)." }
                 },
                 "required": ["input_path", "out_vxc_path"],
                 "additionalProperties": false
@@ -462,6 +464,8 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         "chunks": bundle.chunks.len(),
         "bricks": bundle.bricks.len(),
         "cards": bundle.cards.len(),
+        "surfels": bundle.surfels.len(),
+        "surfel_points": bundle.surfels.iter().map(|s| s.point_count()).sum::<usize>(),
         "actors": bundle.actors.len(),
         "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>()
     });
@@ -1056,6 +1060,8 @@ fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
         "total_chunks": stats.total_chunks,
         "brick_instances": stats.brick_instances,
         "card_instances": stats.card_instances,
+        "surfel_instances": stats.surfel_instances,
+        "active_surfels": stats.active_surfels,
         "png_bytes": png_bytes.len(),
         "time_ms": sim.time_ms,
         "night_blend": sim.night_blend
@@ -1128,7 +1134,30 @@ fn call_convert_asset(args: &Value) -> Value {
             .and_then(Value::as_u64)
             .unwrap_or(256)
             .clamp(16, 384) as u16;
-        let (vxc_bytes, report) = match convert_glb_bytes_to_vxc(&bytes, &id, resolution) {
+        let rep = match args
+            .get("representation")
+            .and_then(Value::as_str)
+            .unwrap_or("sparse_voxel")
+        {
+            "sparse_voxel" | "sparse-voxel" => MeshRepresentation::SparseVoxel,
+            "surfel" => MeshRepresentation::Surfel,
+            other => {
+                return tool_error(format!(
+                    "invalid representation '{other}' (expected sparse_voxel|surfel)"
+                ));
+            }
+        };
+        let surfel_outline = args
+            .get("surfel_outline")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let (vxc_bytes, report) = match convert_glb_bytes_to_vxc_with_representation(
+            &bytes,
+            &id,
+            resolution,
+            rep,
+            surfel_outline,
+        ) {
             Ok(res) => res,
             Err(e) => return tool_error(format!("GLB/VRM conversion failed: {e}")),
         };
@@ -1139,7 +1168,9 @@ fn call_convert_asset(args: &Value) -> Value {
             ));
         }
         tool_text_ok(json!({
-            "kind": "mesh",
+            "kind": if rep == MeshRepresentation::Surfel { "surfel" } else { "mesh" },
+            "representation": if rep == MeshRepresentation::Surfel { "surfel" } else { "sparse_voxel" },
+            "surfel_outline": surfel_outline,
             "id": id,
             "out_vxc_path": out_vxc_path.display().to_string(),
             "dims": report.dims,

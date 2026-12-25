@@ -71,6 +71,16 @@ pub struct LoadedAnimatedGlb {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum MeshRepresentation {
+    /// Legacy 2-level `8×8×8` sparse micro-voxel shell rendered via GPU 3D-DDA.
+    #[default]
+    SparseVoxel,
+    /// Hollow 3D Surface Particle Shell (`SurfelAsset`) rendered natively as oriented PBR surfels
+    /// with progressive prefix LOD, 4-bone GPU skinning, and zero-resampling GPU effects.
+    Surfel,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum BakeAnimMode {
     #[default]
     Auto,
@@ -81,22 +91,30 @@ pub enum BakeAnimMode {
 
 #[derive(Debug, Clone)]
 pub struct BakeAnimOptions {
+    pub representation: MeshRepresentation,
     pub mode: BakeAnimMode,
     pub bake_fps: f32,
     pub retarget_presets: bool,
     pub retarget_clip_paths: Vec<PathBuf>,
     /// Opt-in procedural modular attachment sockets (`head_top`, `hand_r`, `back`) for humanoid rigs.
     pub attach_modular_sockets: bool,
+    /// Optional cap on baked surfel count (`None` derives budget automatically from surface area & resolution).
+    pub max_surfels: Option<usize>,
+    /// When true, sets `SurfelAsset.outline_enabled = true` (studio PBR + 1px silhouette outline).
+    pub surfel_outline: bool,
 }
 
 impl Default for BakeAnimOptions {
     fn default() -> Self {
         Self {
+            representation: MeshRepresentation::SparseVoxel,
             mode: BakeAnimMode::Auto,
             bake_fps: 12.0,
             retarget_presets: false,
             retarget_clip_paths: Vec::new(),
             attach_modular_sockets: false,
+            max_surfels: None,
+            surfel_outline: false,
         }
     }
 }
@@ -136,6 +154,107 @@ pub struct BakeMeshReport {
     pub total_blocks: usize,
     pub active_voxels: usize,
     pub occupancy_ratio: f32,
+    /// Non-zero when baked with `MeshRepresentation::Surfel`.
+    pub surfel_count: usize,
+    pub surfel_skinned_joints: usize,
+    pub surfel_vram_bytes: usize,
+    pub surfel_lod_tiers: usize,
+    /// Offline verified interior surface coverage ratio (`0.0 ..= 1.0`, `1.0` = zero holes).
+    pub surfel_coverage_ratio: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SampledTriMaterial {
+    pub base_lin: [f32; 3],
+    pub roughness: f32,
+    pub metallic: f32,
+    pub emissive: f32,
+}
+
+/// Evaluates glTF/OBJ triangle PBR material at interpolated UV coordinates.
+/// Returns `None` when the sample is discarded by alpha mask/blend cutoff.
+pub(crate) fn sample_triangle_material(
+    tri: &BakedTriangle,
+    textures: &[RgbaImage],
+    uv: Vec2,
+) -> Option<SampledTriMaterial> {
+    let v_gltf = 1.0 - uv.y;
+    let uv_t = Vec2::new(
+        uv.x * tri.uv_scale.x + tri.uv_offset.x,
+        1.0 - (v_gltf * tri.uv_scale.y + tri.uv_offset.y),
+    );
+    let tex = tri.texture_idx.and_then(|ti| textures.get(ti));
+    let mr_tex = tri.mr_texture_idx.and_then(|ti| textures.get(ti));
+    let em_tex = tri.emissive_texture_idx.and_then(|ti| textures.get(ti));
+
+    let (mut base_lin, eff_alpha) = if let Some(t) = tex {
+        let tc = sample_tex_rgba(t, uv_t);
+        (
+            [
+                srgb_to_linear(tc[0]) * tri.base_color[0],
+                srgb_to_linear(tc[1]) * tri.base_color[1],
+                srgb_to_linear(tc[2]) * tri.base_color[2],
+            ],
+            tc[3] * tri.base_color[3],
+        )
+    } else {
+        (
+            [tri.base_color[0], tri.base_color[1], tri.base_color[2]],
+            tri.base_color[3],
+        )
+    };
+
+    if !tri.is_glass
+        && ((tri.alpha_mode == AlphaMode::Mask && eff_alpha < tri.alpha_cutoff)
+            || (tri.alpha_mode == AlphaMode::Blend && eff_alpha < 0.25))
+    {
+        return None;
+    }
+
+    let (roughness, metallic) = if tri.is_glass {
+        base_lin = [0.015, 0.035, 0.065];
+        (0.05f32, 0.28f32)
+    } else if let Some(mt) = mr_tex {
+        let mc = sample_tex_rgba(mt, uv_t);
+        (
+            (mc[1] * tri.roughness_factor).clamp(0.04, 1.0),
+            (mc[2] * tri.metallic_factor).clamp(0.0, 1.0),
+        )
+    } else {
+        (
+            tri.roughness_factor.clamp(0.04, 1.0),
+            tri.metallic_factor.clamp(0.0, 1.0),
+        )
+    };
+
+    let em_lin = if let Some(et) = em_tex {
+        let ec = sample_tex_rgba(et, uv_t);
+        [
+            srgb_to_linear(ec[0]) * tri.emissive_factor[0],
+            srgb_to_linear(ec[1]) * tri.emissive_factor[1],
+            srgb_to_linear(ec[2]) * tri.emissive_factor[2],
+        ]
+    } else {
+        tri.emissive_factor
+    };
+    let em_mag = em_lin[0].max(em_lin[1]).max(em_lin[2]);
+    let emissive = if em_mag > 0.04 {
+        base_lin = [
+            base_lin[0].max(em_lin[0]).min(1.0),
+            base_lin[1].max(em_lin[1]).min(1.0),
+            base_lin[2].max(em_lin[2]).min(1.0),
+        ];
+        (em_mag / 1.5).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    Some(SampledTriMaterial {
+        base_lin,
+        roughness,
+        metallic,
+        emissive,
+    })
 }
 
 #[derive(Default)]

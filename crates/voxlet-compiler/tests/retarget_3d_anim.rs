@@ -796,6 +796,7 @@ fn test_2_bake_character_b_vrm_retargets_external_mixamo_clips_and_validates() {
             retarget_presets: false,
             retarget_clip_paths: vec![char_a_glb.clone()],
             attach_modular_sockets: false,
+            ..BakeAnimOptions::default()
         },
     )
     .expect("bake Character B with external retarget clips");
