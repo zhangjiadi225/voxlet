@@ -48,8 +48,42 @@ pub use crate::skeleton::{
 };
 use crate::spline::{sample_environment_z, CompiledSpline};
 
+/// World-space spawn parameters. Gravity is signed Z acceleration, spread is
+/// the cone half-angle in radians (PI produces a full sphere).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParticleParams {
+    pub origin: [f32; 3],
+    pub speed: f32,
+    pub spread: f32,
+    pub lifetime_sec: f32,
+    pub gravity: f32,
+    pub size: f32,
+    pub color_rgba: [u8; 4],
+    pub end_color_rgba: [u8; 4],
+    pub emissive: f32,
+    pub drag: f32,
+    pub bounce: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParticleEmitter {
+    pub rate: f32,
+    pub params: ParticleParams,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParticleBurst {
+    pub count: u32,
+    pub params: ParticleParams,
+}
+
 #[derive(Debug, Clone)]
 pub struct SimFrameSnapshot {
+    /// Per-simulation sequence. A second view of this snapshot must not step particles again.
+    pub frame_id: u64,
+    pub dt_sec: f32,
+    pub particle_emitter: Option<ParticleEmitter>,
+    pub particle_bursts: Vec<ParticleBurst>,
     pub time_ms: u64,
     pub camera: CameraState,
     pub night_blend: f32,
@@ -143,6 +177,9 @@ pub struct VoxletSimulation {
     pub time_scale: f32,
     pub tour_playing: bool,
     pub night_blend: f32,
+    frame_id: u64,
+    particle_emitter: Option<ParticleEmitter>,
+    particle_bursts: Vec<ParticleBurst>,
     shatter_manual: f32,
     shatter_pulse_ms: Option<f32>,
     shatter_phase: f32,
@@ -351,6 +388,9 @@ impl VoxletSimulation {
             time_scale: 1.0,
             tour_playing: false,
             night_blend,
+            frame_id: 0,
+            particle_emitter: None,
+            particle_bursts: Vec::new(),
             shatter_manual: 0.0,
             shatter_pulse_ms: None,
             shatter_phase: 0.0,
@@ -384,6 +424,17 @@ impl VoxletSimulation {
         let pkt: HostPacket = serde_json::from_str(json_str).map_err(|e| e.to_string())?;
         self.apply_packet(pkt);
         Ok(())
+    }
+
+    /// Disabling emission leaves already spawned particles alive until expiry.
+    pub fn set_particle_emitter(&mut self, emitter: Option<ParticleEmitter>) {
+        self.particle_emitter = emitter;
+    }
+
+    pub fn spawn_particle_burst(&mut self, burst: ParticleBurst) {
+        if burst.count > 0 && burst.params.lifetime_sec > 0.0 {
+            self.particle_bursts.push(burst);
+        }
     }
 
     pub fn apply_packet(&mut self, packet: HostPacket) {
@@ -500,6 +551,65 @@ impl VoxletSimulation {
                         apply_seek(st, &self.bundle, &self.rig_lookup);
                     }
                 }
+            }
+            HostPacket::SetParticleEmitter {
+                enabled,
+                rate,
+                origin,
+                speed,
+                spread,
+                lifetime_sec,
+                gravity,
+                size,
+                color_rgba,
+                end_color_rgba,
+                emissive,
+                drag,
+                bounce,
+            } => {
+                let params = ParticleParams {
+                    origin,
+                    speed,
+                    spread,
+                    lifetime_sec,
+                    gravity,
+                    size,
+                    color_rgba,
+                    end_color_rgba,
+                    emissive,
+                    drag,
+                    bounce,
+                };
+                self.set_particle_emitter(enabled.then_some(ParticleEmitter { rate, params }));
+            }
+            HostPacket::SpawnParticleBurst {
+                count,
+                origin,
+                speed,
+                spread,
+                lifetime_sec,
+                gravity,
+                size,
+                color_rgba,
+                end_color_rgba,
+                emissive,
+                drag,
+                bounce,
+            } => {
+                let params = ParticleParams {
+                    origin,
+                    speed,
+                    spread,
+                    lifetime_sec,
+                    gravity,
+                    size,
+                    color_rgba,
+                    end_color_rgba,
+                    emissive,
+                    drag,
+                    bounce,
+                };
+                self.spawn_particle_burst(ParticleBurst { count, params });
             }
             HostPacket::SetShatter { amount } => {
                 self.shatter_mode = 0;
@@ -1212,8 +1322,10 @@ impl VoxletSimulation {
     }
 
     pub fn step(&mut self, dt_ms: f32) -> SimFrameSnapshot {
+        let mut elapsed_ms = 0.0;
         if !self.paused && dt_ms > 0.0 {
-            self.step_internal(dt_ms * self.time_scale);
+            elapsed_ms = dt_ms * self.time_scale;
+            self.step_internal(elapsed_ms);
         } else {
             advance_camera_track(
                 &mut self.camera,
@@ -1281,7 +1393,9 @@ impl VoxletSimulation {
                 self.shatter_phase += dt_ms * 0.001;
             }
         }
-        self.evaluate_snapshot()
+        let mut snapshot = self.evaluate_snapshot();
+        snapshot.dt_sec = elapsed_ms * 0.001;
+        snapshot
     }
 
     fn step_internal(&mut self, dt_ms: f32) {
@@ -1659,7 +1773,12 @@ impl VoxletSimulation {
             }
         }
 
+        self.frame_id = self.frame_id.wrapping_add(1);
         SimFrameSnapshot {
+            frame_id: self.frame_id,
+            dt_sec: 0.0,
+            particle_emitter: self.particle_emitter,
+            particle_bursts: std::mem::take(&mut self.particle_bursts),
             time_ms: self.time_ms,
             camera: self.camera,
             night_blend: self.night_blend,

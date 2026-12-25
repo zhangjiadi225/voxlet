@@ -26,6 +26,8 @@ pub struct RenderStats {
     pub card_instances: usize,
     pub surfel_instances: usize,
     pub active_surfels: usize,
+    /// Zero until the first active emitter or burst. Live counts remain GPU-only.
+    pub persistent_particles_capacity: u32,
     /// Compute dispatches can feed an EWA draw, so these counts may overlap.
     #[cfg(not(target_arch = "wasm32"))]
     pub surfel_compute_draws: usize,

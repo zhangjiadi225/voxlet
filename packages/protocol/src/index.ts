@@ -29,6 +29,21 @@ export interface VoxletAgentStateMachineSpec {
   secondary_motion: VoxletSecondaryMotionSpec;
 }
 
+/** World units, seconds, signed Z gravity, and a cone half-angle in radians. */
+export interface VoxletParticleParams {
+  origin: [number, number, number];
+  speed: number;
+  spread: number;
+  lifetime_sec: number;
+  gravity: number;
+  size: number;
+  color_rgba: [number, number, number, number];
+  end_color_rgba: [number, number, number, number];
+  emissive: number;
+  drag: number;
+  bounce: number;
+}
+
 /**
  * Single Source of Truth for Host <-> Rust Engine (`voxlet_sim::packet`) lightweight messages.
  * Shared across `@voxlet/web`, `@voxlet/react-native`, and `@voxlet/studio`.
@@ -51,6 +66,8 @@ export type VoxletHostPacket =
       progress: number;
       frame_index?: number | null;
     }
+  | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
+  | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
   | { cmd: 'setShatter'; amount: number }
   | { cmd: 'triggerShatter' }
   | { cmd: 'setImplode'; amount: number }

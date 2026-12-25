@@ -16,6 +16,12 @@ pub(super) const UNIFIED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/composite.wgsl"),
 );
 
+pub(super) const PARTICLE_EMITTER_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/particle_emitter.wgsl"),
+);
+
 pub(super) const SURFEL_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
@@ -66,6 +72,69 @@ pub(crate) struct VoxletPipelines {
     pub surfel_morph_pipeline: wgpu::RenderPipeline,
     pub composite_pipeline: wgpu::RenderPipeline,
     pub blit_pipeline: wgpu::RenderPipeline,
+}
+
+fn gbuffer_targets() -> [Option<wgpu::ColorTargetState>; 3] {
+    std::array::from_fn(|_| {
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
+    })
+}
+
+fn gbuffer_depth() -> Option<wgpu::DepthStencilState> {
+    Some(wgpu::DepthStencilState {
+        format: wgpu::TextureFormat::Depth32Float,
+        depth_write_enabled: true,
+        depth_compare: wgpu::CompareFunction::LessEqual,
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    })
+}
+
+/// Delay both shader compilation and allocation until the first emitter or burst.
+pub(super) fn create_emitter_pipelines(
+    device: &wgpu::Device,
+) -> (wgpu::ComputePipeline, wgpu::RenderPipeline) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxlet-persistent-particles"),
+        source: wgpu::ShaderSource::Wgsl(PARTICLE_EMITTER_WGSL_SOURCE.into()),
+    });
+    let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("voxlet-particle-step"),
+        layout: None,
+        module: &shader,
+        entry_point: Some("cs_particle_step_emit"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let render = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-particle-draw"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_persistent_particles"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_persistent_particles"),
+            targets: &gbuffer_targets(),
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: gbuffer_depth(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+    (compute, render)
 }
 
 pub(crate) fn create_voxlet_pipelines(
@@ -195,31 +264,8 @@ pub(crate) fn create_voxlet_pipelines(
         ],
     });
 
-    let gbuf_targets = [
-        Some(wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        Some(wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        Some(wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-    ];
-
-    let depth_state = Some(wgpu::DepthStencilState {
-        format: wgpu::TextureFormat::Depth32Float,
-        depth_write_enabled: true,
-        depth_compare: wgpu::CompareFunction::LessEqual,
-        stencil: wgpu::StencilState::default(),
-        bias: wgpu::DepthBiasState::default(),
-    });
+    let gbuf_targets = gbuffer_targets();
+    let depth_state = gbuffer_depth();
 
     let geom_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-geom-pll"),
@@ -599,13 +645,7 @@ pub(crate) fn create_voxlet_pipelines(
         ],
     });
 
-    let surfel_depth_state = Some(wgpu::DepthStencilState {
-        format: wgpu::TextureFormat::Depth32Float,
-        depth_write_enabled: true,
-        depth_compare: wgpu::CompareFunction::LessEqual,
-        stencil: wgpu::StencilState::default(),
-        bias: wgpu::DepthBiasState::default(),
-    });
+    let surfel_depth_state = gbuffer_depth();
     let surfel_depth_readonly_state = Some(wgpu::DepthStencilState {
         format: wgpu::TextureFormat::Depth32Float,
         depth_write_enabled: false,

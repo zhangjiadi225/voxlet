@@ -224,7 +224,7 @@ pub fn encode_rgba_frames_indexed_delta(
     (palette, delta_frames)
 }
 
-fn apply_delta(indices: &mut [u8], delta: &[u8]) {
+pub(crate) fn apply_delta(indices: &mut [u8], delta: &[u8]) {
     for (index, &change) in indices.iter_mut().zip(delta) {
         *index ^= change;
     }
