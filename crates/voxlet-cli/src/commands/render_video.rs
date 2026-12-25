@@ -1,0 +1,873 @@
+//! Deterministic HD Video & Storyboard Renderer (`voxlet render-video`).
+//!
+//! Renders scenes or `.vxc` bundles with fixed-timestep GPU sampling to MP4, WebM, MOV, GIF,
+//! or PNG sequences. Invokes external `ffmpeg` strictly via subprocess pipe (zero GPL linking).
+
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Instant;
+
+use image::codecs::gif::{GifEncoder, Repeat};
+use image::{Delay, Frame, RgbaImage};
+use voxlet_format::{
+    AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence, VoxletWorldBundle,
+};
+use voxlet_gpu::morph::extract_snapshot_morph_points;
+use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_sim::packet::HostPacket;
+use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
+
+use super::load_or_compile_world;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Mp4,
+    Webm,
+    Mov,
+    Gif,
+    Webp,
+    PngSeq,
+}
+
+struct VideoRenderArgs {
+    input: String,
+    out: PathBuf,
+    storyboard: Option<PathBuf>,
+    fps: Option<u32>,
+    duration_ms: Option<u64>,
+    width: u32,
+    height: u32,
+    aspect: Option<AspectPreset>,
+    upscale: u32,
+    clip: Option<String>,
+    preset: Option<String>,
+    tour: bool,
+    transparent: bool,
+    format: Option<OutputFormat>,
+}
+
+struct VideoEncoderCtx {
+    format: OutputFormat,
+    out_path: PathBuf,
+    width: u32,
+    height: u32,
+    fps: u32,
+    transparent: bool,
+}
+
+enum FrameSink {
+    PngSequence { dir: PathBuf, index: u32 },
+    Gif { encoder: GifEncoder<fs::File>, delay_ms: u32 },
+    Ffmpeg { child: Child, stdin: std::process::ChildStdin },
+}
+
+impl FrameSink {
+    fn open(ctx: &VideoEncoderCtx) -> Result<Self, String> {
+        match ctx.format {
+            OutputFormat::PngSeq => {
+                fs::create_dir_all(&ctx.out_path).map_err(|e| {
+                    format!(
+                        "failed creating PNG sequence dir '{}': {e}",
+                        ctx.out_path.display()
+                    )
+                })?;
+                Ok(Self::PngSequence {
+                    dir: ctx.out_path.clone(),
+                    index: 0,
+                })
+            }
+            OutputFormat::Gif => {
+                if let Some(parent) = ctx.out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                }
+                let file = fs::File::create(&ctx.out_path).map_err(|e| e.to_string())?;
+                let mut encoder = GifEncoder::new_with_speed(file, 10);
+                encoder
+                    .set_repeat(Repeat::Infinite)
+                    .map_err(|e| e.to_string())?;
+                let delay_ms = (1000 / ctx.fps.max(1)).max(10);
+                Ok(Self::Gif { encoder, delay_ms })
+            }
+            OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mov | OutputFormat::Webp => {
+                if let Some(parent) = ctx.out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                }
+                let ffmpeg = find_ffmpeg()?;
+                let mut cmd = Command::new(&ffmpeg);
+                cmd.args([
+                    "-y",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-s",
+                    &format!("{}x{}", ctx.width, ctx.height),
+                    "-r",
+                    &ctx.fps.to_string(),
+                    "-i",
+                    "pipe:0",
+                ]);
+                match ctx.format {
+                    OutputFormat::Mp4 => {
+                        cmd.args([
+                            "-c:v",
+                            "libx264",
+                            "-preset",
+                            "medium",
+                            "-crf",
+                            "18",
+                            "-pix_fmt",
+                            "yuv420p",
+                            "-movflags",
+                            "+faststart",
+                        ]);
+                    }
+                    OutputFormat::Webm => {
+                        cmd.args([
+                            "-c:v",
+                            "libvpx-vp9",
+                            "-crf",
+                            "24",
+                            "-b:v",
+                            "0",
+                            "-pix_fmt",
+                            if ctx.transparent {
+                                "yuva420p"
+                            } else {
+                                "yuv420p"
+                            },
+                        ]);
+                    }
+                    OutputFormat::Mov => {
+                        if ctx.transparent {
+                            cmd.args([
+                                "-c:v",
+                                "prores_ks",
+                                "-profile:v",
+                                "4444",
+                                "-pix_fmt",
+                                "yuva444p10le",
+                            ]);
+                        } else {
+                            cmd.args([
+                                "-c:v",
+                                "prores_ks",
+                                "-profile:v",
+                                "3",
+                                "-pix_fmt",
+                                "yuv422p10le",
+                            ]);
+                        }
+                    }
+                    OutputFormat::Webp => {
+                        if !ffmpeg_has_encoder(&ffmpeg, "libwebp_anim") {
+                            return Err(format!(
+                                "ffmpeg at '{}' was built without the 'libwebp_anim' encoder; install ffmpeg with libwebp support (e.g. `brew install ffmpeg-full`) or use `--format webm` / `--format gif`.",
+                                ffmpeg.display()
+                            ));
+                        }
+                        cmd.args([
+                            "-c:v",
+                            "libwebp_anim",
+                            "-lossless",
+                            "0",
+                            "-quality",
+                            "88",
+                            "-loop",
+                            "0",
+                        ]);
+                        if ctx.transparent {
+                            cmd.args(["-pix_fmt", "yuva420p"]);
+                        }
+                    }
+                    OutputFormat::Gif | OutputFormat::PngSeq => {}
+                }
+                cmd.arg(&ctx.out_path)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::inherit());
+
+                let mut child = cmd.spawn().map_err(|e| {
+                    format!("failed spawning ffmpeg ({}): {e}", ffmpeg.display())
+                })?;
+                let stdin = child
+                    .stdin
+                    .take()
+                    .ok_or("failed opening stdin pipe to ffmpeg")?;
+                Ok(Self::Ffmpeg { child, stdin })
+            }
+        }
+    }
+
+    fn write_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
+        match self {
+            Self::PngSequence { dir, index } => {
+                let path = dir.join(format!("frame_{index:05}.png"));
+                *index += 1;
+                let img = RgbaImage::from_raw(width, height, rgba.to_vec())
+                    .ok_or("failed to wrap RGBA image buffer")?;
+                img.save(&path)
+                    .map_err(|e| format!("failed saving '{}': {e}", path.display()))
+            }
+            Self::Gif { encoder, delay_ms } => {
+                let img = RgbaImage::from_raw(width, height, rgba.to_vec())
+                    .ok_or("failed to wrap RGBA image buffer")?;
+                let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(*delay_ms, 1));
+                encoder.encode_frame(frame).map_err(|e| e.to_string())
+            }
+            Self::Ffmpeg { stdin, .. } => stdin
+                .write_all(rgba)
+                .map_err(|e| format!("failed writing raw RGBA frame to ffmpeg pipe: {e}")),
+        }
+    }
+
+    fn finish(self) -> Result<(), String> {
+        match self {
+            Self::PngSequence { .. } | Self::Gif { .. } => Ok(()),
+            Self::Ffmpeg { mut child, stdin } => {
+                drop(stdin);
+                let status = child
+                    .wait()
+                    .map_err(|e| format!("failed waiting for ffmpeg exit: {e}"))?;
+                if !status.success() {
+                    return Err(format!("ffmpeg exited with non-zero status: {status}"));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let parsed = parse_args(args)?;
+    let storyboard = match &parsed.storyboard {
+        Some(path) => {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("failed reading storyboard '{}': {e}", path.display()))?;
+            let mut seq: StoryboardSequence = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid storyboard JSON '{}': {e}", path.display()))?;
+            sort_storyboard_events(&mut seq.events);
+            Some(seq)
+        }
+        None => None,
+    };
+    let storyboard_dir = parsed
+        .storyboard
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+
+    let fps = parsed
+        .fps
+        .or_else(|| storyboard.as_ref().map(|s| s.fps))
+        .unwrap_or(30)
+        .clamp(1, 120);
+    let duration_ms = parsed
+        .duration_ms
+        .or_else(|| storyboard.as_ref().map(|s| s.duration_ms))
+        .unwrap_or(4000)
+        .max(16);
+    let transparent = parsed.transparent
+        || storyboard
+            .as_ref()
+            .is_some_and(|s| s.transparent_bg);
+    let format = match parsed.format {
+        Some(f) => f,
+        None => infer_output_format(&parsed.out)?,
+    };
+
+    let (width, height) = match parsed.aspect.or_else(|| storyboard.as_ref().map(|s| s.aspect)) {
+        Some(aspect) => aspect.resolve_dimensions(parsed.width, parsed.height),
+        None => match format {
+            OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mov | OutputFormat::Webp => {
+                AspectPreset::Custom.resolve_dimensions(parsed.width, parsed.height)
+            }
+            OutputFormat::Gif | OutputFormat::PngSeq => (parsed.width.max(16), parsed.height.max(16)),
+        },
+    };
+
+    let t_start = Instant::now();
+    let mut bundle = load_or_compile_world(&parsed.input)?;
+    let mut renderer = VoxletGpuRenderer::new_headless(parsed.upscale.clamp(1, 8))
+        .map_err(|e| format!("wgpu init error: {e}"))?;
+    renderer.upload_bundle(&bundle);
+
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    if let Some(pid) = &parsed.preset {
+        let preset = bundle
+            .camera_presets
+            .iter()
+            .find(|p| p.id == *pid)
+            .ok_or_else(|| format!("camera preset '{pid}' not found in scene"))?;
+        sim.camera = preset.into();
+    }
+    if let Some(cid) = &parsed.clip {
+        sim.apply_packet(HostPacket::PlayActorClip {
+            actor_id: "*".into(),
+            clip_id: cid.clone(),
+        });
+    }
+    if parsed.tour {
+        sim.apply_packet(HostPacket::SetTourPlaying { playing: true });
+    }
+    if transparent {
+        sim.apply_packet(HostPacket::SetRenderStyle {
+            transparent_bg: true,
+            parallax_strength: 0.0,
+            dof_strength: 0.0,
+            sprite_lighting: 0.0,
+        });
+    }
+
+    let enc_ctx = VideoEncoderCtx {
+        format,
+        out_path: parsed.out.clone(),
+        width,
+        height,
+        fps,
+        transparent,
+    };
+    let mut sink = FrameSink::open(&enc_ctx)?;
+
+    let dt_ms = 1000.0 / fps as f32;
+    let total_frames = ((duration_ms as f64 * fps as f64) / 1000.0)
+        .ceil()
+        .max(1.0) as u32;
+    let events = storyboard
+        .as_ref()
+        .map(|s| s.events.as_slice())
+        .unwrap_or(&[]);
+    let mut dispatch_ctx = DispatchCtx {
+        events,
+        cursor: 0,
+        storyboard_dir: storyboard_dir.as_deref(),
+        bundle: &mut bundle,
+        sim: &mut sim,
+        renderer: &mut renderer,
+    };
+    let mut last_snapshot: Option<SimFrameSnapshot> = None;
+
+    for frame_idx in 0..total_frames {
+        let current_time_ms = ((frame_idx as f64 * 1000.0) / fps as f64).round() as u64;
+        dispatch_ctx.dispatch_due(current_time_ms, last_snapshot.as_ref())?;
+
+        let snap = if frame_idx == 0 {
+            dispatch_ctx.sim.evaluate_snapshot()
+        } else {
+            dispatch_ctx.renderer.advance_cross_form_morph(
+                dt_ms,
+                dispatch_ctx.sim.curve_p1,
+                dispatch_ctx.sim.curve_p2,
+                dispatch_ctx.sim.morph_arc_strength,
+            );
+            dispatch_ctx.sim.step(dt_ms)
+        };
+
+        let (rgba, _stats) = dispatch_ctx
+            .renderer
+            .render_rgba8_frame(dispatch_ctx.bundle, &snap, width, height)
+            .map_err(|e| format!("GPU render failed at frame {frame_idx}: {e}"))?;
+        sink.write_frame(&rgba, width, height)?;
+        last_snapshot = Some(snap);
+    }
+
+    sink.finish()?;
+
+    println!(
+        "Video render complete in {:.1} ms: {} frames ({}x{} @ {} fps, {} ms, {:?}{}) -> {}",
+        t_start.elapsed().as_secs_f64() * 1000.0,
+        total_frames,
+        width,
+        height,
+        fps,
+        duration_ms,
+        format,
+        if transparent { ", transparent" } else { "" },
+        parsed.out.display(),
+    );
+    Ok(())
+}
+
+fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
+    let mut input: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut storyboard: Option<PathBuf> = None;
+    let mut fps: Option<u32> = None;
+    let mut duration_ms: Option<u64> = None;
+    let mut width: u32 = 1280;
+    let mut height: u32 = 720;
+    let mut aspect: Option<AspectPreset> = None;
+    let mut upscale: u32 = 2;
+    let mut clip: Option<String> = None;
+    let mut preset: Option<String> = None;
+    let mut tour = false;
+    let mut transparent = false;
+    let mut format: Option<OutputFormat> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                i += 1;
+                out = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out <output_path>")?,
+                ));
+            }
+            "--storyboard" => {
+                i += 1;
+                storyboard = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --storyboard <file.json>")?,
+                ));
+            }
+            "--fps" => {
+                i += 1;
+                fps = Some(
+                    args.get(i)
+                        .ok_or("missing --fps <u32>")?
+                        .parse()
+                        .map_err(|_| "invalid --fps")?,
+                );
+            }
+            "--duration-ms" => {
+                i += 1;
+                duration_ms = Some(
+                    args.get(i)
+                        .ok_or("missing --duration-ms <u64>")?
+                        .parse()
+                        .map_err(|_| "invalid --duration-ms")?,
+                );
+            }
+            "--width" => {
+                i += 1;
+                width = args
+                    .get(i)
+                    .ok_or("missing --width <u32>")?
+                    .parse()
+                    .map_err(|_| "invalid --width")?;
+            }
+            "--height" => {
+                i += 1;
+                height = args
+                    .get(i)
+                    .ok_or("missing --height <u32>")?
+                    .parse()
+                    .map_err(|_| "invalid --height")?;
+            }
+            "--aspect" => {
+                i += 1;
+                aspect = Some(parse_aspect(
+                    args.get(i)
+                        .ok_or("missing --aspect <16:9|9:16|1:1|custom>")?,
+                )?);
+            }
+            "--upscale" => {
+                i += 1;
+                upscale = args
+                    .get(i)
+                    .ok_or("missing --upscale <u32>")?
+                    .parse()
+                    .map_err(|_| "invalid --upscale")?;
+            }
+            "--clip" => {
+                i += 1;
+                clip = Some(
+                    args.get(i)
+                        .ok_or("missing --clip <clip_id>")?
+                        .to_string(),
+                );
+            }
+            "--preset" => {
+                i += 1;
+                preset = Some(
+                    args.get(i)
+                        .ok_or("missing --preset <preset_id>")?
+                        .to_string(),
+                );
+            }
+            "--tour" => tour = true,
+            "--transparent" => transparent = true,
+            "--format" => {
+                i += 1;
+                format = Some(parse_format(
+                    args.get(i)
+                        .ok_or("missing --format <mp4|webm|mov|gif|webp|png-seq>")?,
+                )?);
+            }
+            other if !other.starts_with('-') => {
+                input = Some(other.to_string());
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    Ok(VideoRenderArgs {
+        input: input.ok_or("missing <scene.json | bundle.vxc> input path")?,
+        out: out.ok_or("--out <output_path> is required")?,
+        storyboard,
+        fps,
+        duration_ms,
+        width,
+        height,
+        aspect,
+        upscale,
+        clip,
+        preset,
+        tour,
+        transparent,
+        format,
+    })
+}
+
+fn parse_aspect(s: &str) -> Result<AspectPreset, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "16:9" | "landscape" | "landscape_16x9" => Ok(AspectPreset::Landscape16x9),
+        "9:16" | "portrait" | "portrait_9x16" => Ok(AspectPreset::Portrait9x16),
+        "1:1" | "square" | "square_1x1" => Ok(AspectPreset::Square1x1),
+        "custom" => Ok(AspectPreset::Custom),
+        other => Err(format!(
+            "invalid --aspect '{other}' (expected 16:9|9:16|1:1|custom)"
+        )),
+    }
+}
+
+fn parse_format(s: &str) -> Result<OutputFormat, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "mp4" => Ok(OutputFormat::Mp4),
+        "webm" => Ok(OutputFormat::Webm),
+        "mov" => Ok(OutputFormat::Mov),
+        "gif" => Ok(OutputFormat::Gif),
+        "webp" => Ok(OutputFormat::Webp),
+        "png-seq" | "png_seq" | "pngseq" => Ok(OutputFormat::PngSeq),
+        other => Err(format!(
+            "invalid --format '{other}' (expected mp4|webm|mov|gif|webp|png-seq)"
+        )),
+    }
+}
+
+fn infer_output_format(path: &Path) -> Result<OutputFormat, String> {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("mp4") => Ok(OutputFormat::Mp4),
+        Some("webm") => Ok(OutputFormat::Webm),
+        Some("mov") => Ok(OutputFormat::Mov),
+        Some("gif") => Ok(OutputFormat::Gif),
+        Some("webp") => Ok(OutputFormat::Webp),
+        Some("png") | None => Ok(OutputFormat::PngSeq),
+        Some(ext) => Err(format!(
+            "cannot infer output format from extension '.{ext}' (pass --format mp4|webm|mov|gif|webp|png-seq)"
+        )),
+    }
+}
+
+fn sort_storyboard_events(events: &mut [StoryboardEvent]) {
+    events.sort_by_key(|e| e.time_ms);
+}
+
+struct DispatchCtx<'a> {
+    events: &'a [StoryboardEvent],
+    cursor: usize,
+    storyboard_dir: Option<&'a Path>,
+    bundle: &'a mut VoxletWorldBundle,
+    sim: &'a mut VoxletSimulation,
+    renderer: &'a mut VoxletGpuRenderer,
+}
+
+impl DispatchCtx<'_> {
+    fn dispatch_due(
+        &mut self,
+        current_time_ms: u64,
+        last_snapshot: Option<&SimFrameSnapshot>,
+    ) -> Result<(), String> {
+        while self.cursor < self.events.len() && self.events[self.cursor].time_ms <= current_time_ms
+        {
+            let ev = &self.events[self.cursor].event;
+            self.cursor += 1;
+            match ev {
+                StoryboardEventKind::PlayClip { actor_id, clip_id } => {
+                    self.sim.apply_packet(HostPacket::PlayActorClip {
+                        actor_id: actor_id.clone(),
+                        clip_id: clip_id.clone(),
+                    });
+                }
+                StoryboardEventKind::CameraPreset { id } => {
+                    self.sim
+                        .apply_packet(HostPacket::SelectPreset { id: id.clone() });
+                }
+                StoryboardEventKind::NightBlend { value } => {
+                    self.sim
+                        .apply_packet(HostPacket::SetNightBlend { value: *value });
+                }
+                StoryboardEventKind::PixelUpscale { upscale } => {
+                    let u = (*upscale).clamp(1, 8);
+                    self.sim
+                        .apply_packet(HostPacket::SetPixelUpscale { upscale: u });
+                    self.renderer.set_pixel_upscale(u);
+                }
+                StoryboardEventKind::TriggerShatter => {
+                    self.sim.apply_packet(HostPacket::TriggerShatter);
+                }
+                StoryboardEventKind::TriggerImplode => {
+                    self.sim.apply_packet(HostPacket::TriggerImplode);
+                }
+                StoryboardEventKind::SetShatter { amount } => {
+                    self.sim
+                        .apply_packet(HostPacket::SetShatter { amount: *amount });
+                }
+                StoryboardEventKind::CrossFormMorph {
+                    target_bundle_path,
+                    duration_ms,
+                    style,
+                } => {
+                    let resolved =
+                        resolve_storyboard_path(self.storyboard_dir, target_bundle_path);
+                    let src_snap = match last_snapshot {
+                        Some(s) => s.clone(),
+                        None => self.sim.evaluate_snapshot(),
+                    };
+                    let src_points =
+                        extract_snapshot_morph_points(self.bundle, &src_snap, 24_000);
+                    let new_bundle = load_or_compile_world(&resolved.display().to_string())?;
+                    let saved_cam = self.sim.camera;
+                    let saved_night = self.sim.night_blend;
+                    let saved_time = self.sim.time_ms;
+                    let saved_transparent = self.sim.transparent_bg;
+                    let saved_parallax = self.sim.parallax_strength;
+                    let saved_dof = self.sim.dof_strength;
+                    let saved_sprite_lighting = self.sim.sprite_lighting;
+                    let mut next_sim = VoxletSimulation::new(new_bundle.clone());
+                    next_sim.camera = saved_cam;
+                    next_sim.night_blend = saved_night;
+                    next_sim.transparent_bg = saved_transparent;
+                    next_sim.parallax_strength = saved_parallax;
+                    next_sim.dof_strength = saved_dof;
+                    next_sim.sprite_lighting = saved_sprite_lighting;
+                    if saved_time > 0 {
+                        next_sim.reset_and_seek(saved_time);
+                    }
+                    if let Some(p) = new_bundle.camera_presets.first() {
+                        next_sim.apply_packet(HostPacket::SelectPreset { id: p.id.clone() });
+                    }
+                    let dst_snap = next_sim.evaluate_snapshot();
+                    self.renderer.upload_bundle(&new_bundle);
+                    self.renderer.begin_cross_form_morph(
+                        &src_points,
+                        &new_bundle,
+                        &dst_snap,
+                        *duration_ms,
+                        *style,
+                    );
+                    *self.bundle = new_bundle;
+                    *self.sim = next_sim;
+                }
+                StoryboardEventKind::AgentState { actor_id, state } => {
+                    self.sim.apply_packet(HostPacket::SetAgentState {
+                        actor_id: actor_id.clone(),
+                        state: *state,
+                    });
+                }
+                StoryboardEventKind::SpeechBubble {
+                    actor_id,
+                    text,
+                    emoji,
+                    duration_ms,
+                } => {
+                    self.sim.apply_packet(HostPacket::SetSpeechBubble {
+                        actor_id: actor_id.clone(),
+                        text: text.clone(),
+                        emoji: emoji.clone(),
+                        duration_ms: *duration_ms,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn resolve_storyboard_path(base_dir: Option<&Path>, raw: &str) -> PathBuf {
+    let p = Path::new(raw);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else if let Some(dir) = base_dir {
+        dir.join(p)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+fn ffmpeg_has_encoder(ffmpeg: &Path, encoder: &str) -> bool {
+    Command::new(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|line| line.split_whitespace().nth(1) == Some(encoder))
+        })
+}
+
+fn find_ffmpeg() -> Result<PathBuf, String> {
+    if let Some(custom) = env::var_os("FFMPEG_PATH") {
+        let p = PathBuf::from(&custom);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    if Command::new("ffmpeg")
+        .arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return Ok(PathBuf::from("ffmpeg"));
+    }
+    for candidate in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
+        let p = PathBuf::from(candidate);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    Err(
+        "ffmpeg not found. Install it (e.g. `brew install ffmpeg`), set FFMPEG_PATH, or use `--format png-seq` / `--format gif`."
+            .to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn infers_output_format_from_extension() {
+        assert_eq!(
+            infer_output_format(Path::new("out/demo.mp4")).unwrap(),
+            OutputFormat::Mp4
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/demo.WEBM")).unwrap(),
+            OutputFormat::Webm
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/demo.mov")).unwrap(),
+            OutputFormat::Mov
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/demo.gif")).unwrap(),
+            OutputFormat::Gif
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/demo.webp")).unwrap(),
+            OutputFormat::Webp
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/frames")).unwrap(),
+            OutputFormat::PngSeq
+        );
+        assert!(infer_output_format(Path::new("out/demo.avi")).is_err());
+    }
+
+    #[test]
+    fn webp_format_inference_and_flag_parsing() {
+        assert_eq!(
+            infer_output_format(Path::new("out/sticker.webp")).unwrap(),
+            OutputFormat::Webp
+        );
+        assert_eq!(
+            infer_output_format(Path::new("out/sticker.WEBP")).unwrap(),
+            OutputFormat::Webp
+        );
+        assert_eq!(parse_format("webp").unwrap(), OutputFormat::Webp);
+        assert_eq!(parse_format("WEBP").unwrap(), OutputFormat::Webp);
+
+        let cli_args: Vec<String> = [
+            "scene.json",
+            "--out",
+            "out/anim.webp",
+            "--format",
+            "webp",
+            "--transparent",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let parsed = parse_args(&cli_args).unwrap();
+        assert_eq!(parsed.format, Some(OutputFormat::Webp));
+        assert!(parsed.transparent);
+    }
+
+    #[test]
+    fn aspect_presets_resolve_even_dimensions() {
+        let cases = [
+            (AspectPreset::Landscape16x9, 1280, 720),
+            (AspectPreset::Portrait9x16, 1280, 720),
+            (AspectPreset::Square1x1, 1280, 720),
+            (AspectPreset::Custom, 641, 361),
+        ];
+        for (preset, bw, bh) in cases {
+            let (w, h) = preset.resolve_dimensions(bw, bh);
+            assert!(w >= 16 && h >= 16, "dimensions too small: {w}x{h}");
+            assert!(w.is_multiple_of(2), "width must be even: {w}");
+            assert!(h.is_multiple_of(2), "height must be even: {h}");
+        }
+        assert_eq!(
+            AspectPreset::Landscape16x9.resolve_dimensions(1280, 720),
+            (1280, 720)
+        );
+        assert_eq!(
+            AspectPreset::Square1x1.resolve_dimensions(1280, 720),
+            (720, 720)
+        );
+    }
+
+    #[test]
+    fn storyboard_events_sort_and_fire_deterministically() {
+        let mut events = vec![
+            StoryboardEvent {
+                time_ms: 1500,
+                event: StoryboardEventKind::NightBlend { value: 0.9 },
+            },
+            StoryboardEvent {
+                time_ms: 0,
+                event: StoryboardEventKind::NightBlend { value: 0.1 },
+            },
+            StoryboardEvent {
+                time_ms: 500,
+                event: StoryboardEventKind::SetShatter { amount: 0.5 },
+            },
+        ];
+        sort_storyboard_events(&mut events);
+        let times: Vec<u64> = events.iter().map(|e| e.time_ms).collect();
+        assert_eq!(times, vec![0, 500, 1500]);
+
+        let mut cursor = 0usize;
+        let collect_due = |cur: &mut usize, now: u64| -> Vec<u64> {
+            let mut fired = Vec::new();
+            while *cur < events.len() && events[*cur].time_ms <= now {
+                fired.push(events[*cur].time_ms);
+                *cur += 1;
+            }
+            fired
+        };
+        assert_eq!(collect_due(&mut cursor, 0), vec![0]);
+        assert_eq!(collect_due(&mut cursor, 499), Vec::<u64>::new());
+        assert_eq!(collect_due(&mut cursor, 1000), vec![500]);
+        assert_eq!(collect_due(&mut cursor, 2000), vec![1500]);
+        assert_eq!(collect_due(&mut cursor, 3000), Vec::<u64>::new());
+    }
+}

@@ -9,8 +9,11 @@ mod build;
 mod check;
 mod dissect_layers;
 mod dissect_sprite;
+mod inspect;
+mod mcp;
 mod pack_build;
 mod render_qa;
+mod render_video;
 
 use std::fs;
 use std::path::Path;
@@ -29,19 +32,19 @@ pub struct CommandSpec {
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "dissect-sprite",
-        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38]",
+        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
         summary: "Dissect 2D spritesheets or multi-state folders into lossless RGBA8 Asset Packs",
         run: dissect_sprite::run,
     },
     CommandSpec {
         name: "dissect-layers",
-        usage: "dissect-layers --layer <name:path:y:z:h[:sway]> ... --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38]",
-        summary: "Dissect layered cutouts into depth-ordered 2.5D animated scenes",
+        usage: "dissect-layers <--layer <name:path:y:z:h[:sway]> ... | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
+        summary: "Dissect layered cutouts, depth maps, or sprite stacks into 2.5D animated scenes",
         run: dissect_layers::run,
     },
     CommandSpec {
         name: "bake-mesh",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320]",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --auto-rig-cmd <cmd>]",
         summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel surface shells (up to 384³)",
         run: bake_mesh::run,
     },
@@ -59,15 +62,33 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "check",
-        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc>",
-        summary: "Validate pack/scene schema integrity, references, and VoxletLimits",
+        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc> [--strict-spatial]",
+        summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         run: check::run,
     },
     CommandSpec {
+        name: "inspect",
+        usage: "inspect <scene.json | bundle.vxc> [--json]",
+        summary: "Export semantic 3D scene graph, spatial relations, issues, and camera framing report",
+        run: inspect::run,
+    },
+    CommandSpec {
+        name: "mcp",
+        usage: "mcp",
+        summary: "Run native stdio JSON-RPC 2.0 MCP server for AI Agent scene perception & rendering",
+        run: mcp::run,
+    },
+    CommandSpec {
         name: "render-qa",
-        usage: "render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour]",
-        summary: "Render headless GPU QA stills, 4-panel choreography sheet & living GIF",
+        usage: "render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views]",
+        summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics & living GIF",
         run: render_qa::run,
+    },
+    CommandSpec {
+        name: "render-video",
+        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq]",
+        summary: "Deterministically render HD animated videos or storyboards via headless GPU",
+        run: render_video::run,
     },
     CommandSpec {
         name: "bench",

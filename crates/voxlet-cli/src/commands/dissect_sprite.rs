@@ -2,10 +2,22 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use voxlet_compiler::{
-    dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack, parse_align_mode,
-    parse_clip_specs, DissectActionsOptions, DissectSpriteOptions, SpriteActionInput,
-    SpriteAlignMode,
+    dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack,
+    export_layer_normal_maps, parse_align_mode, parse_clip_specs, DissectActionsOptions,
+    DissectSpriteOptions, PixelDownscaleMode, PixelizeConfig, SpriteActionInput, SpriteAlignMode,
 };
+
+fn parse_downscale_mode(s: &str) -> Result<PixelDownscaleMode, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "contrast" => Ok(PixelDownscaleMode::Contrast),
+        "lanczos" => Ok(PixelDownscaleMode::Lanczos),
+        "nearest" => Ok(PixelDownscaleMode::Nearest),
+        "center" => Ok(PixelDownscaleMode::Center),
+        other => Err(format!(
+            "invalid --pixelize-mode '{other}', expected contrast, lanczos, nearest, or center"
+        )),
+    }
+}
 
 fn parse_action_spec(spec: &str) -> Result<SpriteActionInput, String> {
     let (clip_id, rest) = spec
@@ -61,6 +73,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut max_frames: Option<usize> = None;
     let mut align: SpriteAlignMode = SpriteAlignMode::Auto;
     let mut bg_tolerance: f32 = 38.0;
+    let mut pixelize_mode: Option<PixelDownscaleMode> = None;
+    let mut outline_expand: Option<f32> = None;
+    let mut palette_colors: Option<u16> = None;
+    let mut dither_strength: Option<f32> = None;
+    let mut matting_cmd: Option<String> = None;
+    let mut export_normal_map = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -169,6 +187,59 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .parse()
                     .map_err(|_| "invalid --bg-tolerance")?;
             }
+            "--pixelize-mode" => {
+                i += 1;
+                pixelize_mode = Some(parse_downscale_mode(
+                    args.get(i).ok_or("missing --pixelize-mode")?,
+                )?);
+            }
+            "--outline-expand" => {
+                i += 1;
+                let v: f32 = args
+                    .get(i)
+                    .ok_or("missing --outline-expand")?
+                    .parse()
+                    .map_err(|_| "invalid --outline-expand")?;
+                if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+                    return Err("--outline-expand must be within 0.0..=1.0".into());
+                }
+                outline_expand = Some(v);
+            }
+            "--palette-colors" => {
+                i += 1;
+                let k: u16 = args
+                    .get(i)
+                    .ok_or("missing --palette-colors")?
+                    .parse()
+                    .map_err(|_| "invalid --palette-colors")?;
+                if k < 2 {
+                    return Err("--palette-colors must be >= 2".into());
+                }
+                palette_colors = Some(k);
+            }
+            "--dither" => {
+                i += 1;
+                let v: f32 = args
+                    .get(i)
+                    .ok_or("missing --dither")?
+                    .parse()
+                    .map_err(|_| "invalid --dither")?;
+                if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+                    return Err("--dither must be within 0.0..=1.0".into());
+                }
+                dither_strength = Some(v);
+            }
+            "--matting-cmd" => {
+                i += 1;
+                matting_cmd = Some(
+                    args.get(i)
+                        .ok_or("missing --matting-cmd <cmd>")?
+                        .to_string(),
+                );
+            }
+            "--export-normal-map" => {
+                export_normal_map = true;
+            }
             other if !other.starts_with('-') => {
                 image_path = Some(PathBuf::from(other));
             }
@@ -178,10 +249,27 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
+    let pixelize = if pixelize_mode.is_some()
+        || outline_expand.is_some()
+        || palette_colors.is_some()
+        || dither_strength.is_some()
+    {
+        let defaults = PixelizeConfig::default();
+        Some(PixelizeConfig {
+            mode: pixelize_mode.unwrap_or(defaults.mode),
+            outline_expand: outline_expand.unwrap_or(defaults.outline_expand),
+            palette_colors: palette_colors.or(defaults.palette_colors),
+            dither_strength: dither_strength.unwrap_or(defaults.dither_strength),
+            bg_tolerance,
+            ..defaults
+        })
+    } else {
+        None
+    };
     let t0 = Instant::now();
 
     let rep = if !actions.is_empty() {
-        dissect_actions_to_pack(
+        let rep = dissect_actions_to_pack(
             &pack_dir,
             out_scene.as_deref(),
             &DissectActionsOptions {
@@ -195,9 +283,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 stride,
                 bg_tolerance,
                 align,
+                pixelize,
+                matting_cmd: matting_cmd.clone(),
             },
         )
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        if export_normal_map {
+            export_layer_normal_maps(&pack_dir.join("cards"), 2.0)
+                .map_err(|e| e.to_string())?;
+        }
+        rep
     } else if let Some(dir) = from_dir {
         let states_filter: Option<Vec<String>> = states_str.map(|s| {
             s.split(',')
@@ -217,6 +312,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 fps,
                 bg_tolerance,
                 align,
+                pixelize,
+                matting_cmd: matting_cmd.clone(),
+                export_normal_map,
                 ..DissectSpriteOptions::default()
             },
         )
@@ -245,6 +343,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 stride,
                 align,
                 manifest_path,
+                pixelize,
+                matting_cmd,
+                export_normal_map,
             },
         )
         .map_err(|e| e.to_string())?
