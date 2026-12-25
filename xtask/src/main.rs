@@ -3,7 +3,7 @@
 //! - `cargo xtask package-ios`                -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`)
 //! - `cargo xtask package-android`            -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt`
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
-//! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` + `COMMERCIAL_LICENSE.md` into all publishable npm packages
+//! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
 
 use std::env;
@@ -85,7 +85,7 @@ fn host_rust_target() -> String {
 
 fn sync_licenses() -> Result<(), String> {
     let root = repo_root();
-    let files = ["LICENSE", "COMMERCIAL_LICENSE.md"];
+    let files = ["LICENSE"];
     for file in files {
         let src = root.join(file);
         if !src.exists() {
@@ -101,7 +101,7 @@ fn sync_licenses() -> Result<(), String> {
         }
     }
     println!(
-        "Synced LICENSE + COMMERCIAL_LICENSE.md into {} publishable npm packages",
+        "Synced LICENSE into {} publishable npm packages",
         PUBLISHABLE_PACKAGE_DIRS.len()
     );
     Ok(())

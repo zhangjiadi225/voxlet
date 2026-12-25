@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_原生直连-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![Live Demo](https://img.shields.io/badge/在线体验_WebGPU_工作台-zhangjiadi225.github.io%2Fvoxlet-0A84FF?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
-[![License](https://img.shields.io/badge/协议-AGPL--3.0_%2F_商业授权-E11D48)](./COMMERCIAL_LICENSE.md)
+[![License](https://img.shields.io/badge/协议-MIT-10B981)](./LICENSE)
 
 **[English](./README.md)** · **简体中文** · **[项目愿景](./docs/VISION.zh-CN.md)** · **[在线 WebGPU 工作台（中/英双语）](https://zhangjiadi225.github.io/voxlet/)** · **[官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
 
@@ -105,7 +105,7 @@ export function WebPreview() {
 
 </div>
 
-> **协议与素材声明**：Voxlet **引擎源码**采用 **GNU AGPL-3.0 + 商业授权双协议**（详见 [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md)）。官方原创 **山海经 VoxDex** 与 **VoxBot** 资产采用 **MIT** 协议；其余社区/第三方示例素材（`examples/packs/deepseek-whale`、`examples/factory/*`、`docs/media/deepseek-whale-*` 等）**严格仅限非商用**，详见各目录 `NOTICE.md`。
+> **协议与素材声明**：Voxlet **引擎源码**与官方原创 **山海经 VoxDex / VoxBot** 资产均采用 **[MIT 协议](./LICENSE)**；其余社区/第三方示例素材（`examples/packs/deepseek-whale`、`examples/factory/*`、`docs/media/deepseek-whale-*` 等）**严格仅限非商用**，不包含在 MIT 授权范围内，详见各目录 `NOTICE.md`。
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // Web 端替换为 '@voxlet/web' 的 <VoxletStage />
@@ -238,8 +238,6 @@ pnpm run check   # cargo clippy -D warnings + cargo test --workspace + pnpm run 
 
 ## 开源协议
 
-**引擎源码**（`crates/*`、`packages/*`、`native/*`、`apps/studio/*`、`xtask/*`）采用双协议授权：
-1. **[GNU AGPL-3.0](./LICENSE)** — 免费用于开源项目（含 Web/SaaS/网络服务），但必须按 AGPL-3.0 协议完整开源衍生源码。
-2. **[商业授权](./COMMERCIAL_LICENSE.md)** — 如需闭源商用、豁免 AGPL-3.0 开源义务，请私聊作者 GitHub **`@zhangjiadi225`** 获取书面授权。
+**引擎源码**（`crates/*`、`packages/*`、`native/*`、`apps/*`、`xtask/*`）采用 **[MIT 协议](./LICENSE)**，个人、开源与商业项目均可自由使用与集成。
 
-**视觉资源与示例素材**：官方原创资产（`examples/packs/shanhai-dex`、`examples/packs/voxbot-*`）采用 **MIT** 协议；其余第三方/社区素材（`examples/packs/deepseek-whale`、`examples/factory/*`、`docs/media/deepseek-whale-*` 及在线演示站社区条目）**严格仅限非商用**，不包含在引擎商业授权范围内。第三方署名详见各目录 `NOTICE.md`。
+**视觉资源与示例素材**：官方原创资产（`examples/packs/shanhai-dex`、`examples/packs/voxbot-*`）采用 **MIT** 协议；其余第三方/社区素材（`examples/packs/deepseek-whale`、`examples/factory/*`、`docs/media/deepseek-whale-*` 及在线演示站社区条目）**严格仅限非商用**，不包含在引擎 MIT 协议范围内。第三方署名详见各目录 `NOTICE.md`。

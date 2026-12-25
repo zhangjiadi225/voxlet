@@ -1,7 +1,7 @@
 {
   "name": "@voxlet/cli",
   "version": "0.2.0",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "description": "Zero-Rust-install CLI wrapper for Voxlet (dissect-sprite, dissect-layers, bake-mesh, build, check, render-qa, bench, batch)",
   "repository": {
@@ -19,8 +19,7 @@
   "files": [
     "bin",
     "scripts",
-    "LICENSE",
-    "COMMERCIAL_LICENSE.md"
+    "LICENSE"
   ],
   "optionalDependencies": {
     "@voxlet/cli-darwin-arm64": "workspace:*",

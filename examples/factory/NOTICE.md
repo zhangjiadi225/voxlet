@@ -1,6 +1,6 @@
 # Asset Factory Third-Party Notices (`examples/factory`)
 
-> **All demo assets referenced or produced by `examples/factory/run-factory-bench.sh` are STRICTLY FOR NON-COMMERCIAL demonstration, benchmarking, and visual QA only.** They are NOT covered by any commercial license for the Voxlet engine (see [`../../COMMERCIAL_LICENSE.md`](../../COMMERCIAL_LICENSE.md)).
+> **All demo assets referenced or produced by `examples/factory/run-factory-bench.sh` are STRICTLY FOR NON-COMMERCIAL demonstration, benchmarking, and visual QA only.** They are NOT covered by the Voxlet engine's MIT license (see [`../../LICENSE`](../../LICENSE)).
 
 | Asset ID | Upstream Source | License / Terms | Notes |
 | :--- | :--- | :--- | :--- |

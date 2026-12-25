@@ -2,7 +2,7 @@
   "name": "@voxlet/desktop-pet",
   "private": true,
   "version": "0.2.0",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "description": "Standalone transparent always-on-top Tauri v2 desktop companion powered by @voxlet/web",
   "scripts": {

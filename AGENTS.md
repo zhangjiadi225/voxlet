@@ -35,7 +35,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 3. **Unified registries**: Register CLI subcommands in `crates/voxlet-cli/src/commands/mod.rs` (`COMMANDS`), factory pipelines in `crates/voxlet-compiler/src/pipelines/mod.rs` (`PIPELINE_REGISTRY`), and Studio assets/tabs/presets in `apps/studio/src/registries/`.
 4. **Right tool for the art complexity (L0 vs L1–L3)**: Never fabricate complex organic portraits/illustrations with procedural math ellipsoid loops — feed real artwork or 3D meshes through `voxlet dissect-sprite`, `voxlet dissect-layers`, or `voxlet bake-mesh`. For simple 8×8–48×48 retro sprites, Socket accessories, icons, VFX sparks, and simple voxel props, use zero-image L0 `voxlet craft-pixel` (`voxlet_craft_pixel` MCP) or CSG ops.
 5. **Mandatory QA gate**: Never ship an Asset Pack or scene until `voxlet check` exits 0 AND you have visually inspected GPU-rendered outputs from `voxlet render-qa`.
-6. **Dual License & Non-Commercial Assets**: Engine code is **GNU AGPL-3.0 + Commercial License** (see [`LICENSE`](./LICENSE) and [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md); closed-source commercial use requires private authorization from `@zhangjiadi225`). **All visual assets, packs, scenes, and demo renders are strictly NON-COMMERCIAL** (see per-directory `NOTICE.md`).
+6. **MIT Engine & Non-Commercial Third-Party Assets**: Engine code (`crates/*`, `packages/*`, `native/*`, `apps/*`, `xtask/*`) and official packs (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are licensed under **MIT** (see [`LICENSE`](./LICENSE)). **Third-party/community visual assets, packs, scenes, and demo renders** (`examples/packs/deepseek-whale`, `examples/factory/*`, `docs/media/deepseek-whale-*`) remain **strictly NON-COMMERCIAL** (see per-directory `NOTICE.md`).
 7. **AI-native progressive complexity & runtime focus**: Follow [`docs/VISION.md`](./docs/VISION.md) — keep L0 zero-image pixel grids and L1 simple 2D pixel animation frictionless, never embed heavy diffusion models or Python/CUDA dependencies into core Rust crates, and prioritize cross-platform deterministic rendering, asset reuse, and AI QA feedback.
 
 ## Which Skill to Load
@@ -51,5 +51,5 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 export PATH="$HOME/.cargo/bin:$PATH"
 pnpm run check        # runs clippy -D warnings, cargo test --workspace, and pnpm run build:ts
 pnpm run package:npm  # builds host-available WASM, CLI, iOS, Android npm artifacts + syncs licenses
-pnpm run pack:npm     # dry-run packs and verifies every .tgz contains LICENSE, COMMERCIAL_LICENSE.md, and binaries
+pnpm run pack:npm     # dry-run packs and verifies every .tgz contains LICENSE and binaries
 ```

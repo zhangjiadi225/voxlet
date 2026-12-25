@@ -16,7 +16,7 @@ const distTag = tagIdx >= 0 ? args[tagIdx + 1] : null;
 const onlyIdx = args.indexOf('--only');
 const onlySet = onlyIdx >= 0 && args[onlyIdx + 1] ? new Set(args[onlyIdx + 1].split(',').map((s) => s.trim())) : null;
 
-const REQUIRED_LICENSES = ['LICENSE', 'COMMERCIAL_LICENSE.md'];
+const REQUIRED_LICENSES = ['LICENSE'];
 
 /** Ordered publishable package registry (leaf dependencies first). */
 const PACKAGES = [
@@ -129,7 +129,7 @@ function inspectTarball(tgzPath, pkg) {
   return { count: entries.size, missing };
 }
 
-// 1. Always sync root LICENSE and COMMERCIAL_LICENSE.md into every package.
+// 1. Always sync root LICENSE into every package.
 execFileSync('cargo', ['xtask', 'sync-licenses'], {
   cwd: REPO_ROOT,
   stdio: 'inherit',
