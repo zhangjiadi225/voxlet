@@ -1,63 +1,17 @@
 // Run each operation in a fresh CLI or MCP process. The output folder contains
 // the library, two pinned takes, an unapproved repair and machine-readable results.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { openSession, read, root } from './session.mjs';
 
-const root = fileURLToPath(new URL('.', import.meta.url));
-const [exe = 'voxlet', parent = tmpdir(), option] = process.argv.slice(2);
-if (option && option !== '--render') throw new Error('Use exercise.mjs <voxlet> <output-parent> [--render]');
-const render = option === '--render';
-mkdirSync(parent, { recursive: true });
-const work = mkdtempSync(join(resolve(parent), 'inspection-'));
+const { work, render, operations, run, cli, mcp, qa, save } = openSession('inspection');
 const library = join(work, 'library');
 const project = join(library, 'robot');
 const repairs = join(work, 'repair');
-const read = path => JSON.parse(readFileSync(path, 'utf8'));
-const save = (name, data) => writeFileSync(join(work, name), JSON.stringify(data, null, 2) + '\n');
 const source = read(join(root, 'entity.json'));
 const policy = read(join(root, 'checks.json'));
 const started = performance.now();
-const operations = [];
-console.log('Inspection directory', work);
-
-function run(args, input) {
-  const begin = performance.now();
-  const text = execFileSync(exe, args, {
-    encoding: 'utf8', input, maxBuffer: 32 * 1024 * 1024, stdio: 'pipe',
-  });
-  operations.push({ operation: args[0] === 'entity' ? args[1] : args[0], ms: Math.round(performance.now() - begin) });
-  return text;
-}
-
-function cli(path, request, draft) {
-  return JSON.parse(run(['entity', request.mode ? 'edit' : 'query', path, '--request', JSON.stringify(request),
-    ...(draft ? ['--draft', draft] : [])]));
-}
-
-function mcp(path, request, draft, expectedError) {
-  const name = request.mode ? 'voxlet_entity_edit' : 'voxlet_entity_query';
-  const rpc = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { path, request, draft } } };
-  const response = JSON.parse(run(['mcp'], JSON.stringify(rpc) + '\n')).result;
-  const text = response.content[0].text;
-  if (expectedError) {
-    assert.equal(response.isError, true);
-    assert.match(text, expectedError);
-    return;
-  }
-  assert.equal(response.isError, false, text);
-  return JSON.parse(text);
-}
-
-function qa(path, name, args) {
-  run(['check', path]);
-  if (render) run(['render-qa', path, '--out', join(work, 'qa', name), '--seek-ms', '300',
-    '--width', '768', '--height', '440', '--upscale', '1', '--gif-frames', '0', ...args]);
-}
 
 // First session creates the source. The next process only knows the library.
 const { build, revision } = mcp(project, { mode: 'create', source, policy });
@@ -100,7 +54,7 @@ for (const rep of ['front', 'solid']) {
     if (rep === 'front') assert.equal(sample.probes.light.visible_in_scene, 22);
     else {
       assert.equal(sample.probes.sensor.hit.part, 'body');
-      for (const name of ['hand_frame', 'arm_frame', 'hand_head']) {
+      for (const name of ['hand_frame', 'arm_frame', 'hand_head', 'hand_wheel_r', 'hand_wheel_l']) {
         const measurement = sample.probes[name];
         assert.equal(measurement.status, 'pass', name + ' at ' + sample.time_ms + ' ms ' + JSON.stringify(measurement));
       }

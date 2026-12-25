@@ -1,5 +1,6 @@
 //! A motion pattern carries joint intent across proportions. Frame numbers,
 //! painted pixels and instance IDs are local to their source.
+mod poses;
 use crate::guard::Mutation;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -27,7 +28,10 @@ pub struct Channel {
     pub parent_track: Option<String>,
     #[serde(default)]
     pub axis: Option<[f32; 3]>,
-    pub angles_deg: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angles_deg: Option<Vec<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poses: Option<Vec<String>>,
 }
 
 fn axis(doc: &Document, joint: &str) -> Result<Option<Vec3>, String> {
@@ -51,27 +55,18 @@ fn axis(doc: &Document, joint: &str) -> Result<Option<Vec3>, String> {
 impl Pattern {
     fn read(doc: &Document, name: &str) -> Result<Self, String> {
         let action = doc.actions.get(name).ok_or("missing source action")?;
-        for (rep, source) in &doc.representations {
-            if let Representation::Pixels(art) = source {
-                for layer in &art.layers {
-                    if layer.keys.get(name).is_some_and(|keys| {
-                        keys.iter()
-                            .any(|k| k.frame != 0 || k.hidden || k.shift != [0.; 2])
-                    }) {
-                        return Err(format!(
-                            "{rep}/{}: remap the local pixel keys explicitly",
-                            layer.part
-                        ));
-                    }
-                }
-            }
-        }
-        if action.angles_deg.is_empty() {
-            return Err("no joint tracks to transfer".into());
+        let poses = poses::read(doc, name)?;
+        let ids: BTreeSet<_> = action.angles_deg.keys().chain(poses.keys()).collect();
+        if ids.is_empty() {
+            return Err("no joint or named pixel tracks to transfer".into());
         }
         let mut tracks = BTreeMap::new();
-        for (id, angles) in &action.angles_deg {
-            let part = &doc.parts[id];
+        for &id in &ids {
+            let angles = action.angles_deg.get(id);
+            let part = doc
+                .parts
+                .get(id)
+                .ok_or_else(|| format!("{name}: unknown part {id}"))?;
             let selector = Selector {
                 role: Some(part.role.clone()),
                 side: part.side.clone(),
@@ -82,12 +77,14 @@ impl Pattern {
                 Channel {
                     selector,
                     parent_role: part.parent.as_ref().map(|p| doc.parts[p].role.clone()),
-                    parent_track: part
-                        .parent
-                        .clone()
-                        .filter(|p| action.angles_deg.contains_key(p)),
-                    axis: axis(doc, id)?.map(|a| a.to_array()),
-                    angles_deg: angles.clone(),
+                    parent_track: part.parent.clone().filter(|p| ids.contains(p)),
+                    axis: if angles.is_some() {
+                        axis(doc, id)?.map(|a| a.to_array())
+                    } else {
+                        None
+                    },
+                    angles_deg: angles.cloned(),
+                    poses: poses.get(id).cloned(),
                 },
             );
         }
@@ -102,10 +99,40 @@ impl Pattern {
         if doc.actions.contains_key(name) {
             return Err(format!("{name}: action already exists"));
         }
+        if self.tracks.is_empty() {
+            return Err("empty motion pattern".into());
+        }
+        let has_pixels = doc
+            .representations
+            .values()
+            .any(|r| matches!(r, Representation::Pixels(_)));
+        let has_surface = doc
+            .representations
+            .values()
+            .any(|r| matches!(r, Representation::Surface(_)));
+        if has_surface && self.tracks.values().all(|c| c.angles_deg.is_none()) {
+            return Err("pixel poses alone cannot drive the target surface".into());
+        }
         let mut binding = BTreeMap::new();
         let mut assigned = BTreeSet::new();
+        let mut pixel_only_parts = BTreeSet::new();
         for (key, channel) in &self.tracks {
-            if channel.angles_deg.len() != self.beats_ms.len() {
+            if channel.angles_deg.is_none() && channel.poses.is_none() {
+                return Err(format!("{key}: empty track"));
+            }
+            if let Some(poses) = &channel.poses {
+                if !has_pixels {
+                    return Err(format!("{key}: no target layer for pixel poses"));
+                }
+                if poses.len() != self.beats_ms.len() {
+                    return Err(format!("{key}: expected one pose per beat"));
+                }
+            }
+            if channel
+                .angles_deg
+                .as_ref()
+                .is_some_and(|v| v.len() != self.beats_ms.len())
+            {
                 return Err(format!("{key}: expected one angle per beat"));
             }
             if channel.selector.role.is_none() && channel.selector.id.is_none() {
@@ -117,9 +144,11 @@ impl Pattern {
             if !assigned.insert(part) {
                 return Err(format!("{key}: multiple channels claim {part}"));
             }
+            if channel.angles_deg.is_none() {
+                pixel_only_parts.insert(part);
+            }
             binding.insert(key, part);
         }
-        let mut ops = vec![];
         for (key, channel) in &self.tracks {
             let id = binding[key];
             let parent = doc.parts[id].parent.as_deref();
@@ -136,7 +165,10 @@ impl Pattern {
                     return Err(format!("{key}/{id}: expected parent {expected}"));
                 }
             }
-            if let (Some(reference), Some(current)) = (channel.axis, axis(doc, id)?) {
+            if let Some(reference) = channel.axis {
+                let Some(current) = axis(doc, id)? else {
+                    continue;
+                };
                 if Vec3::from(reference)
                     .try_normalize()
                     .is_none_or(|a| a.dot(current) < 0.9999)
@@ -144,28 +176,51 @@ impl Pattern {
                     return Err(format!("{key}/{id}: incompatible hinge axis"));
                 }
             }
-            ops.push(Edit {
-                part: id.into(),
-                change: Change::Animate {
-                    action: name.into(),
-                    beats_ms: self.beats_ms.clone(),
-                    looped: self.looped,
-                    angles_deg: Some(channel.angles_deg.clone()),
-                    keys: None,
-                },
-            });
         }
-        let rep = doc
-            .representations
-            .keys()
-            .next()
-            .ok_or("missing representation")?
-            .clone();
-        // Each target representation compiles against its own pivots, hinge
-        // axes and lengths. Only a trial can establish the actual excursion.
-        let candidate = doc.edited(&rep, &ops)?;
+        // Angles are shared. Resolve named drawings separately in every target
+        // representation. The exported mutations are replayed in this order.
+        let mut changes = Vec::new();
+        let mut candidate = doc.clone();
+        for (index, (rep, source)) in doc.representations.iter().enumerate() {
+            let mut ops = vec![];
+            for (key, channel) in &self.tracks {
+                let id = binding[key];
+                let angles_deg = if index == 0 {
+                    channel.angles_deg.clone()
+                } else {
+                    None
+                };
+                let keys = match (source, &channel.poses) {
+                    (Representation::Pixels(art), Some(names)) => {
+                        Some(poses::resolve(art, rep, id, names)?)
+                    }
+                    _ => None,
+                };
+                if angles_deg.is_none() && keys.is_none() {
+                    continue;
+                }
+                ops.push(Edit {
+                    part: id.into(),
+                    change: Change::Animate {
+                        action: name.into(),
+                        beats_ms: self.beats_ms.clone(),
+                        looped: self.looped,
+                        angles_deg,
+                        keys,
+                    },
+                });
+            }
+            if !ops.is_empty() {
+                candidate = candidate.edited(rep, &ops)?;
+                changes.push(Mutation {
+                    rep: rep.clone(),
+                    ops,
+                });
+            }
+        }
         Ok(
-            json!({"status":"can_generate","binding":binding,"changes":[Mutation{rep,ops}],
+            json!({"status":"can_generate","binding":binding,"changes":changes,
+            "pixel_only_parts":pixel_only_parts,
             "candidate_revision":candidate.revision()?,"requires_playback_check":true}),
         )
     }

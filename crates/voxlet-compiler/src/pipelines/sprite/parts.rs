@@ -34,13 +34,16 @@ pub struct Layer {
     #[serde(default)]
     pub anchors: BTreeMap<String, [f32; 2]>,
     pub frames: Vec<Vec<String>>,
+    /// Named local poses can travel between layers with different drawings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub poses: BTreeMap<String, LayerKey>,
     #[serde(default)]
     pub keys: BTreeMap<String, Vec<LayerKey>>,
     #[serde(default)]
     pub reverse_angle: bool,
 }
 
-#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LayerKey {
     pub frame: usize,
@@ -129,14 +132,19 @@ impl Layer {
         let prior = std::mem::replace(&mut self.frames[0], rows);
         let mut used = false;
         for (name, clip) in actions {
-            let keys = self
-                .keys
+            self.keys
                 .entry(name.clone())
                 .or_insert_with(|| vec![LayerKey::default(); clip.beats_ms.len()]);
-            for key in keys.iter_mut().filter(|k| k.frame == 0) {
-                key.frame = self.frames.len();
-                used = true;
-            }
+        }
+        for key in self
+            .keys
+            .values_mut()
+            .flatten()
+            .chain(self.poses.values_mut())
+            .filter(|k| k.frame == 0)
+        {
+            key.frame = self.frames.len();
+            used = true;
         }
         if used {
             self.frames.push(prior);
@@ -235,14 +243,19 @@ impl PixelArt {
                     "{part}: missing frame, ragged rows or unknown color"
                 ));
             }
+            let invalid =
+                |k: &LayerKey| k.frame >= layer.frames.len() || !Vec2::from(k.shift).is_finite();
+            for (name, pose) in &layer.poses {
+                if crate::media::storage::check_id(name).is_err() || invalid(pose) {
+                    return Err(format!("{part}: invalid named pose {name}"));
+                }
+            }
             for (action, keys) in &layer.keys {
                 if doc
                     .actions
                     .get(action)
                     .is_none_or(|a| a.beats_ms.len() != keys.len())
-                    || keys
-                        .iter()
-                        .any(|k| k.frame >= layer.frames.len() || !Vec2::from(k.shift).is_finite())
+                    || keys.iter().any(invalid)
                 {
                     return Err(format!("{part}: invalid frames for action {action}"));
                 }

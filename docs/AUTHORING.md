@@ -13,7 +13,7 @@ D=examples/authoring/inspector
 node "$D/exercise.mjs" "$V" target/qa --render
 ```
 
-The script prints a new `inspection-*` directory on each run. It uses fresh processes for command line and MCP requests. It builds both representations, rediscovers the asset in a library, puts two instances into each scene, checks motion and support from two cameras, and tries repairing a damaged copy. Read `result.json` for operation times, attempts and instance selection, `scene-*.json` for each observation, and `trial.json` for before/after checks. Inspect the images under `qa/` and the draft images referenced by `review.json` (relative to `repair/`). Omitting `--render` runs the non-GPU checks only. The script leaves acceptance to the reviewer.
+The script prints a new `inspection-*` directory on each run. It uses fresh processes for command line and MCP requests. It builds both representations, rediscovers the asset in a library, puts two instances into each scene, checks motion, support and hand-to-wheel clearance from two cameras, and tries repairing a damaged copy. Read `result.json` for operation times, attempts and instance selection, `scene-*.json` for each observation, and `trial.json` for before/after checks. Inspect the images under `qa/` and the draft images referenced by `review.json` (relative to `repair/`). Omitting `--render` runs the non-GPU checks only. The script leaves acceptance to the reviewer.
 
 For a smaller source, use `voxlet schema entity-v2 --example`. The existing `entity init` command creates the earlier manifest format. To work on the complete [example](../examples/authoring/inspector/entity.json) step by step, use a fresh output directory.
 
@@ -87,6 +87,21 @@ S=examples/authoring/flex/entity.json
 Copy `evidence.marker` from `pick` or the `marker` on a scene ray into `trace`, `join` or `motion`. A marker names the part and either a fixed `anchor` or a `particle`. Raw points use `{"kind":"point","patch":"wall","point_id":"p1"}`. Generated patches use `kind:"sample"` with `patch`, `section` and exact `uv`. Erasure or resampling can invalidate that address. Pick again if the sample is missing. Trace returns joint names, decoded weights and posed centers. Axes for relative measurements come from the named part's bone. A tracked center alone does not establish on-screen visibility.
 
 For a smooth two-joint field the renderer and scene probes also account for the change in weight across the disc when computing its tangents. This derivative is estimated at load time only if the stored weights agree with a single smoothstep field to within one 8-bit code. Otherwise the engine keeps the affine tangents. Check seams at the extreme angles and in between, then review different viewpoints and detail levels. A passed pair of seam markers only measures that pair.
+
+## Transferring a gesture
+
+```sh
+node examples/authoring/inspector/transfer.mjs target/debug/voxlet target/qa --render
+```
+
+This [example](../examples/authoring/inspector/transfer.mjs) moves a wave with two pinches to a longer arm. It changes the elbow and finger IDs, the order of the drawings and the blend along the new elbow. Both the input project and a deliberately damaged copy keep their active revision. Inspect `plan.json` for the resolved roles, `trial.json` for the checks, `review.json` for image paths under `target/` in the run directory, and `repair.json` for the attempt that restores the missing angle at 300 ms.
+
+`contacts.json` records two additional observations. Adjacent pixel runs show whether the visible drawings touch at an edge. Rays through the open grip pick the inner faces of the two jaws. The example follows those exact particles during playback. Their center distance differs from the distance between the authored tip anchors because each disc covers an area.
+
+1. Name the drawings in each pixel layer. A source can define `"poses":{"open":{},"closed":{"frame":1}}` while the target uses `{"op":"name_pose","part":"digit.inner","pose":"closed","key":{"frame":2,"shift":[0.38,0]}}`. Each name resolves locally to a frame, shift and visibility. Naming a pose leaves existing action keys unchanged. If a drawing changes, export needs an unambiguous label for its exact key.
+2. Query the donor with `{"op":"action","action":"wave.r"}`. Pass the returned `evidence.pattern` as `pattern` in an action query on a target without that clip. Inspect `evidence.binding`, `pixel_only_parts` and `changes`. Each part in `pixel_only_parts` has named drawings with no direct hinge track. It can inherit a parent's movement. To test a moving 3D grip, give the fingers their own joints and measure the gap. A pattern made only of pixel poses cannot drive a surface.
+3. Send the ordered `changes` together in one `trial`. The shared angles are written once. Each pixel view resolves its own drawing keys. An ambiguous match, missing pose, incompatible axis, lock or angle outside the target's limits blocks the proposal. Check `candidate_revision` against the planned revision and replay the result.
+4. In the target policy, `join` checks two markers at a required zero-based `beat`. An optional `search` such as `[{"part":"digit.inner","deltas_deg":[30]}]` permits that adjustment to the existing angle at that beat. Use `separation` with a specific `beat` to check the following open pose. Omitting it checks every authored beat. These distances use canvas pixels or model units and do not prove contact between samples.
 
 ## Repair, acceptance and recovery
 

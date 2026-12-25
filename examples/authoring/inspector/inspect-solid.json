@@ -76,7 +76,7 @@
         "origin": [
           -68,
           -100,
-          63
+          75
         ],
         "direction": [
           0,
@@ -119,6 +119,30 @@
         "second": {
           "actor": "mira",
           "part": "head"
+        },
+        "margin": 1
+      },
+      "hand_wheel_r": {
+        "kind": "separation",
+        "first": {
+          "actor": "mira",
+          "part": "hand.r"
+        },
+        "second": {
+          "actor": "mira",
+          "part": "wheel.r"
+        },
+        "margin": 1
+      },
+      "hand_wheel_l": {
+        "kind": "separation",
+        "first": {
+          "actor": "mira",
+          "part": "hand.l"
+        },
+        "second": {
+          "actor": "mira",
+          "part": "wheel.l"
         },
         "margin": 1
       }
