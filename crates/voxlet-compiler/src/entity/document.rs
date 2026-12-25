@@ -29,6 +29,7 @@ pub struct Document {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Representation {
     Pixels(PixelArt),
+    Surface(crate::pipelines::surface::SurfaceModel),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

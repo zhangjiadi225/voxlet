@@ -4,6 +4,7 @@ use super::{
 };
 use crate::media::storage::{self, content_hash, local_path, ScratchDir};
 use crate::pipelines::sprite::parts::FrameMap;
+use crate::pipelines::surface::PartMap;
 use crate::validator::{validate_asset_pack, validate_world_bundle};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use voxlet_format::{
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceMap {
     Pixels { frames: Vec<FrameMap> },
+    Surface { parts: BTreeMap<String, PartMap> },
 }
 
 #[derive(Debug)]
@@ -62,6 +64,10 @@ impl Document {
             .ok_or_else(|| format!("unknown representation {key}"))?;
         let id = format!("{}_{}", self.entity_id, key);
         let (mut bundle, locations) = match rep {
+            Representation::Surface(model) => {
+                let (world, parts) = model.compile(self, &id)?;
+                (world, SourceMap::Surface { parts })
+            }
             Representation::Pixels(art) => {
                 let (world, frames) = art.compile(self, &id)?;
                 (world, SourceMap::Pixels { frames })
@@ -80,6 +86,10 @@ impl Document {
         let Product { bundle, locations } = self.compile(key)?;
         let limits = VoxletLimits::default();
         let (kind, frames, resolution) = match &locations {
+            SourceMap::Surface { .. } => {
+                let count: usize = bundle.surfels.iter().map(|s| s.point_count()).sum();
+                ("surface", 1, format!("{count} oriented particles"))
+            }
             SourceMap::Pixels { frames } => {
                 let card = &bundle.cards[0];
                 (

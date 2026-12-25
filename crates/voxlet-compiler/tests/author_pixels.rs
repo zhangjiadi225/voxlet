@@ -39,7 +39,9 @@ fn regions_survive_same_color_overlap_hiding_and_pivot_rotation() {
     assert_eq!(pack.cards[0].rgba_frames, world.cards[0].rgba_frames);
     assert_eq!(world.rigs[0].clips[1].duration_ms, 490);
     let map: SourceMap = serde_json::from_slice(&encoded.locations).unwrap();
-    let SourceMap::Pixels { frames } = &map;
+    let SourceMap::Pixels { frames } = &map else {
+        panic!("expected pixels")
+    };
     let flat = &frames[1].parts;
     assert_eq!(flat["base"].visible, 0);
     assert!(flat["base"].occluded_by.contains("arm"));

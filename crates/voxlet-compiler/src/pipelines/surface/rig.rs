@@ -1,0 +1,205 @@
+use super::{finite, positive, PartMap, SurfaceModel};
+use crate::entity::{Document, REST};
+use crate::pipelines::mesh::pack_oriented;
+use glam::{Quat, Vec3};
+use std::collections::BTreeMap;
+use voxlet_format::{
+    ActorBehavior, BoneKeyframe, BoneTrack, BoneVisual, BundleMetadata, CameraPreset, EasingKind,
+    EnvironmentSpec, LoopMode, MaterialPalette, MotionClip3D, PointLightSpec, RigBoneSpec,
+    RigTemplate, SceneActorSpec, SurfaceMode, SurfelRigBinding, VoxletLimits, VoxletWorldBundle,
+};
+
+impl SurfaceModel {
+    fn clips(&self, doc: &Document) -> Result<Vec<MotionClip3D>, String> {
+        let mut clips = vec![MotionClip3D {
+            id: REST.into(),
+            duration_ms: 1000,
+            mode: LoopMode::Hold,
+            art_tick_hz: 0,
+            tracks: Vec::new(),
+        }];
+        for (id, action) in &doc.actions {
+            let mut tracks = Vec::new();
+            for (bone, angles) in &action.angles_deg {
+                let axis = self.nodes[bone]
+                    .axis()
+                    .map_err(|e| format!("{id}/{bone}: {e}"))?;
+                if angles.windows(2).any(|a| (a[1] - a[0]).abs() > 180.) {
+                    return Err(format!("{id}/{bone}: subdivide rotations over 180 degrees"));
+                }
+                let keyframes = action
+                    .beats_ms
+                    .iter()
+                    .zip(angles)
+                    .map(|(&time, degrees)| BoneKeyframe {
+                        t: time as f32 / action.duration_ms() as f32,
+                        rotation_quat: Quat::from_axis_angle(axis, degrees.to_radians()).to_array(),
+                        easing: EasingKind::Linear,
+                        ..Default::default()
+                    })
+                    .collect();
+                tracks.push(BoneTrack {
+                    bone_id: bone.clone(),
+                    keyframes,
+                });
+            }
+            clips.push(MotionClip3D {
+                id: id.clone(),
+                duration_ms: action.duration_ms(),
+                mode: action.mode(),
+                art_tick_hz: 0,
+                tracks,
+            });
+        }
+        Ok(clips)
+    }
+
+    pub(crate) fn compile(
+        &self,
+        doc: &Document,
+        id: &str,
+    ) -> Result<(VoxletWorldBundle, BTreeMap<String, PartMap>), String> {
+        positive(self.spacing)?;
+        if self.nodes.keys().ne(doc.parts.keys()) {
+            return Err("surface requires one node per part".into());
+        }
+        let rig_id = format!("{id}.rig");
+        let mut bones = Vec::new();
+        let mut indices = BTreeMap::new();
+        let mut parts = BTreeMap::<String, PartMap>::new();
+        let mut surfels = Vec::new();
+        let mut bindings = Vec::new();
+        let limits = VoxletLimits::default();
+        let mut remaining = limits.max_surfel_points_per_frame;
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for part in doc.part_order()? {
+            let node = &self.nodes[part];
+            node.validate().map_err(|e| format!("{part}: {e}"))?;
+            let parent = doc.parts[part].parent.as_deref();
+            let origin = Vec3::from(node.offset)
+                + parent.map_or(Vec3::ZERO, |p| Vec3::from(parts[p].rest_origin));
+            finite(origin.to_array())?;
+            indices.insert(part, bones.len() as u16);
+            bones.push(RigBoneSpec {
+                id: part.into(),
+                parent_index: parent.map(|p| indices[p]),
+                rest_offset: node.offset,
+                rest_rotation_quat: Quat::IDENTITY.to_array(),
+                rest_scale: [1.; 3],
+                visual: BoneVisual::Empty,
+            });
+            let mut map = PartMap {
+                surfel_id: None,
+                patches: node.patches.keys().cloned().collect(),
+                points: vec![],
+                anchors: node.anchors.clone(),
+                rest_origin: origin.to_array(),
+            };
+            let samples = node
+                .sample(
+                    self.spacing,
+                    [0.5; 2],
+                    remaining.min(limits.max_surfel_points_per_asset),
+                )
+                .map_err(|e| format!("{part}: {e}"))?;
+            if !samples.points.is_empty() {
+                remaining -= samples.points.len();
+                let sid = format!("{id}.{part}");
+                let (asset, order) = pack_oriented(
+                    sid.clone(),
+                    &samples.points,
+                    self.spacing,
+                    samples.area,
+                    self.double_sided,
+                );
+                map.points = order.into_iter().map(|i| samples.refs[i]).collect();
+                map.surfel_id = Some(sid.clone());
+                min = min
+                    .min(origin + Vec3::from(asset.bounds_min) - Vec3::splat(asset.radius_scale));
+                max = max
+                    .max(origin + Vec3::from(asset.bounds_max) + Vec3::splat(asset.radius_scale));
+                surfels.push(asset);
+                bindings.push(SurfelRigBinding {
+                    rig_id: rig_id.clone(),
+                    surfel_id: sid,
+                    root_bone_id: Some(part.into()),
+                    inverse_bind_matrices: vec![],
+                });
+            }
+            parts.insert(part.to_owned(), map);
+        }
+        if surfels.is_empty() {
+            return Err("surface has no oriented points".into());
+        }
+        let extent = positive((max - min).length())?;
+        let target = finite(((min + max) * 0.5).to_array())?;
+        let rig = RigTemplate {
+            id: rig_id.clone(),
+            walk_reference_speed: 1.,
+            bones,
+            clips: self.clips(doc)?,
+            sockets: vec![],
+        };
+        let actor = SceneActorSpec {
+            id: doc.entity_id.clone(),
+            role_tag: "entity".into(),
+            rig_id,
+            initial_position: [0.; 3],
+            initial_yaw: 0.,
+            scale: 1.,
+            surface_mode: SurfaceMode::Free3D,
+            outline_group: 0,
+            palette_remap: vec![],
+            visual_overrides: vec![],
+            behavior: ActorBehavior::Stationary {
+                clip_id: REST.into(),
+                phase_offset_ms: 0,
+            },
+        };
+        Ok((
+            VoxletWorldBundle {
+                meta: BundleMetadata {
+                    id: id.into(),
+                    title: String::new(),
+                    author: String::new(),
+                    description: "Oriented surface particles".into(),
+                },
+                palette: MaterialPalette::default(),
+                environment: EnvironmentSpec {
+                    world_min: (min.min(Vec3::ZERO) - Vec3::splat(extent)).to_array(),
+                    world_max: (max.max(Vec3::ZERO) + Vec3::splat(extent)).to_array(),
+                    base_ground_z: min.z,
+                    lights: vec![PointLightSpec {
+                        position: (target + Vec3::new(-0.5, -0.8, 0.7) * extent).to_array(),
+                        color_rgb: [1., 0.96, 0.9],
+                        radius: extent * 2.4,
+                        intensity: 1.4,
+                        flicker_phase: 0.,
+                    }],
+                    ..Default::default()
+                },
+                chunks: vec![],
+                bricks: vec![],
+                cards: vec![],
+                placed_cards: vec![],
+                rigs: vec![rig],
+                splines: vec![],
+                actors: vec![actor],
+                director_cues: vec![],
+                camera_presets: vec![CameraPreset {
+                    id: "overview".into(),
+                    name: "Overview".into(),
+                    target: target.to_array(),
+                    yaw_rad: 0.32,
+                    pitch_rad: 0.16,
+                    ortho_height_voxels: extent * 1.12,
+                }],
+                scroll_tour: vec![],
+                surfels,
+                surfel_bindings: bindings,
+            },
+            parts,
+        ))
+    }
+}
