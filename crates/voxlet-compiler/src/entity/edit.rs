@@ -1,7 +1,7 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Document, Lock, Representation, SourceMap};
+use super::{Action, Document, Lock, Representation, SourceMap};
 use crate::pipelines::sprite::parse_hex_rgba;
-use crate::pipelines::sprite::parts::LayerKey;
+use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{Effect, Patch, Stroke};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,18 @@ pub enum Change {
         action: String,
         beat: usize,
         delta_px: [f32; 2],
+    },
+    /// Add a joint track or a pixel layer sequence. Existing tracks and
+    /// action clocks cannot be replaced implicitly.
+    Animate {
+        action: String,
+        beats_ms: Vec<u32>,
+        #[serde(default)]
+        looped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        angles_deg: Option<Vec<f32>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keys: Option<Vec<LayerKey>>,
     },
     /// Changes the shared action, so all representations are rebuilt.
     Angle {
@@ -67,7 +79,7 @@ impl Change {
                     },
                 ..
             } => Lock::Color,
-            Self::Angle { .. } | Self::ShiftLayer { .. } => Lock::Motion,
+            Self::Angle { .. } | Self::ShiftLayer { .. } | Self::Animate { .. } => Lock::Motion,
             _ => Lock::Shape,
         }
     }
@@ -87,7 +99,7 @@ impl Document {
         // representations touched by a shared track.
         if ops
             .iter()
-            .any(|op| matches!(op.change, Change::Angle { .. }))
+            .any(|op| matches!(op.change, Change::Angle { .. } | Change::Animate { .. }))
         {
             for name in next.representations.keys() {
                 next.compile(name)?;
@@ -124,6 +136,41 @@ impl Document {
             return Err(format!("unknown representation {key}"));
         };
         match &edit.change {
+            Change::Animate {
+                action,
+                beats_ms,
+                looped,
+                angles_deg,
+                keys,
+            } => {
+                if angles_deg.is_none() && keys.is_none() {
+                    return Err(format!("{part}: supply angles_deg or layer keys"));
+                }
+                let clip = self
+                    .actions
+                    .entry(action.clone())
+                    .or_insert_with(|| Action {
+                        beats_ms: beats_ms.clone(),
+                        angles_deg: Default::default(),
+                        looped: *looped,
+                    });
+                if clip.beats_ms != *beats_ms || clip.looped != *looped {
+                    return Err(format!("{action}: conflicting action clock"));
+                }
+                if let Some(angles) = angles_deg {
+                    if clip.angles_deg.contains_key(part) {
+                        return Err(format!("{action}/{part}: angle track already exists"));
+                    }
+                    clip.angles_deg.insert(part.clone(), angles.clone());
+                }
+                if let Some(keys) = keys {
+                    let layer = self.pixel_layer(key, part)?;
+                    if layer.keys.contains_key(action) {
+                        return Err(format!("{action}/{part}: layer track already exists"));
+                    }
+                    layer.keys.insert(action.clone(), keys.clone());
+                }
+            }
             Change::Angle {
                 action,
                 beat,
@@ -241,6 +288,16 @@ impl Document {
         Ok(())
     }
 
+    fn pixel_layer(&mut self, key: &str, part: &str) -> Result<&mut Layer, String> {
+        let Some(Representation::Pixels(art)) = self.representations.get_mut(key) else {
+            return Err("expected pixel art".into());
+        };
+        art.layers
+            .iter_mut()
+            .find(|l| l.part == part)
+            .ok_or("missing layer".into())
+    }
+
     fn layer_key(
         &mut self,
         key: &str,
@@ -254,14 +311,7 @@ impl Document {
             .ok_or("missing action")?
             .beats_ms
             .len();
-        let Some(Representation::Pixels(art)) = self.representations.get_mut(key) else {
-            return Err("expected pixel art".into());
-        };
-        let layer = art
-            .layers
-            .iter_mut()
-            .find(|l| l.part == part)
-            .ok_or("missing layer")?;
+        let layer = self.pixel_layer(key, part)?;
         let keys = layer
             .keys
             .entry(action.to_owned())

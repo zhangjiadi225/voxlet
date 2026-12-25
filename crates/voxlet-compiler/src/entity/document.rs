@@ -165,15 +165,22 @@ impl Document {
                     .parts
                     .get(part)
                     .ok_or_else(|| format!("{id}: unknown joint {part}"))?;
-                if angles.len() != times.len()
-                    || angles.iter().any(|a| {
-                        !a.is_finite()
-                            || joint.limits_deg.is_some_and(|[lo, hi]| *a < lo || *a > hi)
-                    })
-                {
+                if angles.len() != times.len() {
                     return Err(format!(
-                        "{id}: invalid samples or limit violation at {part}"
+                        "{id}/{part}: expected {} angles, received {}",
+                        times.len(),
+                        angles.len()
                     ));
+                }
+                for (beat, angle) in angles.iter().enumerate() {
+                    if !angle.is_finite() {
+                        return Err(format!("{id}/{part}: nonfinite angle at beat {beat}"));
+                    }
+                    if let Some([lo, hi]) = joint.limits_deg {
+                        if *angle < lo || *angle > hi {
+                            return Err(format!("{id}/{part}: limit violation at beat {beat}, {angle} outside [{lo}, {hi}] degrees"));
+                        }
+                    }
                 }
             }
         }

@@ -1,8 +1,10 @@
 //! The same read protocol runs in the CLI, MCP server and device compilers.
+mod action;
 use crate::{
     guard::Policy,
     playback::{locate, Marker, MotionGoal, Replay},
 };
+pub use action::{Channel, Pattern};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use voxlet_compiler::{
@@ -19,6 +21,11 @@ pub enum Query {
         selector: Selector,
     },
     Checks,
+    Action {
+        action: String,
+        #[serde(default)]
+        pattern: Option<Pattern>,
+    },
     Pixel {
         rep: String,
         action: String,
@@ -103,19 +110,12 @@ impl Query {
                 .ok_or("missing preview actor")
         };
         let evidence = match self {
+            Self::Action { action, pattern } => {
+                action::inspect(doc, action, pattern.as_ref(), fetch)?
+            }
             Self::Describe { selector } => {
                 let selected = doc.select(selector)?;
-                let mut parts = serde_json::Map::new();
-                for id in &selected {
-                    let part = &doc.parts[*id];
-                    let tracks: Vec<_> = doc
-                        .actions
-                        .iter()
-                        .filter(|(_, a)| a.angles_deg.contains_key(*id))
-                        .map(|(id, _)| id)
-                        .collect();
-                    parts.insert((*id).into(), json!({"source":part,"driven_by":tracks}));
-                }
+                let parts = action::parts(doc, &selected)?;
                 let mut reps = serde_json::Map::new();
                 for (key, rep) in &doc.representations {
                     let Some((artifact, product)) = fetch(key)? else {
@@ -147,7 +147,7 @@ impl Query {
                                     .iter()
                                     .find(|l| l.part == part)
                                     .ok_or("missing layer")?;
-                                json!({"pivot":l.pivot,"offset":l.offset,"anchors":l.anchors,"source_frames":l.frames.len(),"reverse_angle":l.reverse_angle})
+                                json!({"pivot":l.pivot,"offset":l.offset,"anchors":l.anchors,"source_frames":l.frames.len(),"reverse_angle":l.reverse_angle,"keys":l.keys})
                             }
                             Representation::Surface(surface) => {
                                 let node = surface.nodes.get(part).ok_or("missing surface node")?;

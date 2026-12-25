@@ -302,7 +302,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             rep: { type: 'string', description: 'Build just this representation.' },
             request: {
               type: 'object',
-              description: 'For query, supply an op and its arguments. Use describe, checks, pixel, pick, section, coverage, fit, motion or trace.',
+              description: 'For query, supply an op and its arguments. Use describe, action, checks, pixel, pick, section, coverage, fit, motion or trace.',
             },
             policy: { type: 'object', description: 'Fixed rules and visual_review for checks, trial and repair.' },
             changes: { type: 'array', items: { type: 'object' }, description: 'Trial batches with rep and ops targeting named parts.' },

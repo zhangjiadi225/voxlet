@@ -56,11 +56,12 @@ pub(crate) fn source_schema() -> Value {
 }
 pub(crate) fn query_schema() -> Value {
     json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","find","checks","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "op":{"enum":["describe","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
         "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, support) for a saved scene."},
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
         "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
+        "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg and optional parent and axis requirements."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"]},
@@ -79,7 +80,7 @@ pub(crate) fn edit_schema() -> Value {
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","items":{"type":"object","required":["op","part"],"properties":{
-                "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","angle","move_patch","draw","add_patch","remove_patch","resample"]}
+                "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample"]}
             }}}
         }}}
     }})
