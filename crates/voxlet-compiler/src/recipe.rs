@@ -15,6 +15,7 @@ use voxlet_format::{
 
 use crate::csg::{RiverEmbankmentSpec, WorldVoxelCanvas};
 use crate::pack::{load_asset_pack, CompileError, PaletteManifestSpec};
+use crate::spatial::{resolve_recipe_spatial_rules, ActorPlacementSpec, AutoFrameCameraRule};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -136,6 +137,10 @@ pub struct SceneRecipeSpec {
     pub camera_presets: Vec<CameraPreset>,
     #[serde(default)]
     pub scroll_tour: Vec<CameraKeyframe>,
+    #[serde(default)]
+    pub spatial_placements: Vec<ActorPlacementSpec>,
+    #[serde(default)]
+    pub auto_frame_cameras: Vec<AutoFrameCameraRule>,
 }
 
 fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F)
@@ -393,7 +398,7 @@ pub fn compile_recipe_with_packs(
         recipe.camera_presets.clone()
     };
 
-    VoxletWorldBundle {
+    let mut bundle = VoxletWorldBundle {
         meta: recipe.meta.clone(),
         palette,
         environment: recipe.environment.clone(),
@@ -407,5 +412,13 @@ pub fn compile_recipe_with_packs(
         director_cues: recipe.director_cues.clone(),
         camera_presets: presets,
         scroll_tour: recipe.scroll_tour.clone(),
-    }
+    };
+
+    resolve_recipe_spatial_rules(
+        &mut bundle,
+        &recipe.spatial_placements,
+        &recipe.auto_frame_cameras,
+    );
+
+    bundle
 }

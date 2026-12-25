@@ -1,5 +1,6 @@
 //! WebAssembly `wasm-bindgen` Exports (`@voxlet/web` + `apps/studio`).
 
+use voxlet_compiler::{convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, ImageConvertOptions};
 use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -59,17 +60,21 @@ impl WasmVoxletEngine {
             .or_else(|| caps.formats.first().copied())
             .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
 
+        let alpha_mode = caps
+            .alpha_modes
+            .iter()
+            .copied()
+            .find(|m| *m == wgpu::CompositeAlphaMode::PreMultiplied)
+            .or_else(|| caps.alpha_modes.first().copied())
+            .unwrap_or(wgpu::CompositeAlphaMode::Auto);
+
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width,
             height,
             present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode: caps
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
+            alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
@@ -93,6 +98,23 @@ impl WasmVoxletEngine {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    #[wasm_bindgen(js_name = morphToVxc)]
+    pub fn morph_to_vxc(
+        &mut self,
+        bytes: &[u8],
+        duration_ms: f32,
+        style: u8,
+    ) -> Result<(), JsValue> {
+        self.runtime
+            .morph_to_vxc_bytes(bytes, duration_ms, style)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = setPixelUpscale)]
+    pub fn set_pixel_upscale(&mut self, upscale: u32) {
+        self.runtime.set_pixel_upscale(upscale);
+    }
+
     #[wasm_bindgen(js_name = sendPacket)]
     pub fn send_packet(&mut self, json_packet: &str) -> Result<(), JsValue> {
         self.runtime
@@ -111,6 +133,13 @@ impl WasmVoxletEngine {
             .step_and_render(dt_ms)
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(self.runtime.drain_events_json())
+    }
+
+    #[wasm_bindgen(js_name = stepDeterministic)]
+    pub fn step_deterministic(&mut self, dt_ms: f32) -> Result<String, JsValue> {
+        self.runtime
+            .step_deterministic(dt_ms)
+            .map_err(|e| JsValue::from_str(&e))
     }
 
     #[wasm_bindgen(js_name = getInspectionMetaJson)]
@@ -132,4 +161,39 @@ impl WasmVoxletEngine {
     pub fn get_frame_particles_json(&mut self, frame_index: u32) -> String {
         self.runtime.frame_particles_json(frame_index)
     }
+
+    #[wasm_bindgen(js_name = setInspectActor)]
+    pub fn set_inspect_actor(&mut self, actor_id: &str) {
+        self.runtime.set_actor_inspection_target(actor_id);
+    }
+
+    #[wasm_bindgen(js_name = pickActorAt)]
+    pub fn pick_actor_at(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
+        self.runtime.pick_actor_at_ndc(ndc_x, ndc_y, aspect)
+    }
+
+    #[wasm_bindgen(js_name = getSpeechBubblesJson)]
+    pub fn get_speech_bubbles_json(&self) -> String {
+        self.runtime.speech_bubbles_json()
+    }
+}
+
+#[wasm_bindgen(js_name = convertImageToVxc)]
+pub fn convert_image_to_vxc(image_bytes: &[u8], config_json: &str) -> Result<Vec<u8>, JsValue> {
+    let opts: ImageConvertOptions = serde_json::from_str(config_json)
+        .map_err(|e| JsValue::from_str(&format!("invalid image convert config: {e}")))?;
+    let (bytes, _report) =
+        convert_image_bytes_to_vxc(image_bytes, &opts).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(bytes)
+}
+
+#[wasm_bindgen(js_name = convertMeshToVxc)]
+pub fn convert_mesh_to_vxc(
+    glb_bytes: &[u8],
+    id: &str,
+    resolution: u16,
+) -> Result<Vec<u8>, JsValue> {
+    let (bytes, _report) = convert_glb_bytes_to_vxc(glb_bytes, id, resolution)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(bytes)
 }

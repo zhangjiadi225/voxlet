@@ -1,14 +1,25 @@
 use std::path::Path;
 
-use voxlet_compiler::{load_asset_pack, validate_asset_pack, validate_world_bundle};
+use voxlet_compiler::{
+    load_asset_pack, validate_asset_pack, validate_world_bundle, validate_world_spatial,
+};
 use voxlet_format::VoxletLimits;
 
 use super::{is_asset_pack_target, load_or_compile_world};
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let target = args
-        .first()
-        .ok_or("missing <pack.json | pack.vxpack | scene.json | bundle.vxc>")?;
+    let mut target: Option<&str> = None;
+    let mut strict_spatial = false;
+
+    for arg in args {
+        match arg.as_str() {
+            "--strict-spatial" => strict_spatial = true,
+            other if !other.starts_with('-') => target = Some(other),
+            other => return Err(format!("unknown option '{other}'")),
+        }
+    }
+
+    let target = target.ok_or("missing <pack.json | pack.vxpack | scene.json | bundle.vxc>")?;
     let path = Path::new(target);
     let limits = VoxletLimits::default();
 
@@ -36,7 +47,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let bundle = load_or_compile_world(target)?;
-    let report = validate_world_bundle(&bundle, &limits);
+    let mut report = validate_world_bundle(&bundle, &limits);
+    let spatial_report = validate_world_spatial(&bundle, strict_spatial);
+    report.warnings.extend(spatial_report.warnings);
+    report.errors.extend(spatial_report.errors);
     for w in &report.warnings {
         println!("WARN: {w}");
     }

@@ -3,6 +3,7 @@ pub mod importers;
 pub mod pack;
 pub mod pipelines;
 pub mod recipe;
+pub mod spatial;
 pub mod validator;
 
 // Stable facade aliases preserving direct module paths.
@@ -22,10 +23,17 @@ pub use pipelines::mesh::{
     bake_mesh_file_to_outputs, bake_mesh_to_sparse_brick, load_glb_bytes, load_mesh_file,
     load_obj_mesh, AlphaMode, BakeMeshReport, BakedTriangle, LoadedMesh,
 };
+pub use pipelines::pixelize::{
+    convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, expand_outlines_contrast_aware,
+    oklab_to_srgb, pixelize_rgba_image, quantize_rgba_oklab, srgb_to_oklab, ImageConvertOptions,
+    ImageConvertReport, MeshConvertReport, PixelDownscaleMode, PixelizeConfig,
+};
 pub use pipelines::sprite::{
-    dissect_actions_to_pack, dissect_dir_to_pack, dissect_layers_to_pack,
-    dissect_spritesheet_to_pack, parse_clip_specs, parse_sprite_manifest,
-    remove_background_floodfill, subsample_frames, tight_alpha_bbox, DissectActionsOptions,
+    auto_depth_layers_from_image, depth_map_layers_from_image, dissect_actions_to_pack,
+    dissect_dir_to_pack, dissect_layers_to_pack, dissect_sprite_stack_to_pack,
+    dissect_spritesheet_to_pack, export_layer_normal_maps, generate_sprite_normal_map,
+    parse_clip_specs, parse_sprite_manifest, remove_background_floodfill, run_depth_sidecar,
+    run_matting_sidecar, subsample_frames, tight_alpha_bbox, DissectActionsOptions,
     DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect, LayerSpec,
     ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
 };
@@ -36,7 +44,13 @@ pub use pipelines::{
 pub use recipe::{
     compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
 };
-pub use validator::{validate_asset_pack, validate_world_bundle, ValidationReport};
+pub use spatial::{
+    estimate_actor_aabb, inspect_world_bundle, resolve_recipe_spatial_rules, ActorPlacementSpec,
+    AutoFrameCameraRule, SpatialPlacementRule,
+};
+pub use validator::{
+    validate_asset_pack, validate_world_bundle, validate_world_spatial, ValidationReport,
+};
 
 #[cfg(test)]
 mod tests {

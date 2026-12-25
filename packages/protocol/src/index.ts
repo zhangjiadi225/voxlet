@@ -1,3 +1,34 @@
+export type VoxletAgentState =
+  | 'idle'
+  | 'thinking'
+  | 'coding'
+  | 'talking'
+  | 'celebrate'
+  | 'error'
+  | 'sleeping';
+
+export interface VoxletAgentStateRule {
+  state: VoxletAgentState;
+  clip_id: string;
+  transition_ms: number;
+  motion_boost: number;
+}
+
+export interface VoxletSecondaryMotionSpec {
+  breathing_amp: number;
+  breathing_hz: number;
+  sway_amp_rad: number;
+  sway_hz: number;
+  squash_strength: number;
+  blink_interval_ms: number;
+}
+
+export interface VoxletAgentStateMachineSpec {
+  default_state: VoxletAgentState;
+  rules: VoxletAgentStateRule[];
+  secondary_motion: VoxletSecondaryMotionSpec;
+}
+
 /**
  * Single Source of Truth for Host <-> Rust Engine (`voxlet_sim::packet`) lightweight messages.
  * Shared across `@voxlet/web`, `@voxlet/react-native`, and `@voxlet/studio`.
@@ -24,6 +55,7 @@ export type VoxletHostPacket =
   | { cmd: 'triggerShatter' }
   | { cmd: 'setImplode'; amount: number }
   | { cmd: 'triggerImplode' }
+  | { cmd: 'setPixelUpscale'; upscale: number }
   | {
       cmd: 'setTransitionConfig';
       p1x: number;
@@ -34,7 +66,29 @@ export type VoxletHostPacket =
       subframe_smooth: boolean;
       clip_morph: boolean;
       arc_strength: number;
-    };
+    }
+  | { cmd: 'setAgentState'; actor_id: string; state: VoxletAgentState }
+  | { cmd: 'setLookAt'; actor_id: string; x: number; y: number }
+  | { cmd: 'setAudioLevel'; actor_id: string; level: number }
+  | {
+      cmd: 'setSpeechBubble';
+      actor_id: string;
+      text: string;
+      emoji?: string | null;
+      duration_ms: number;
+    }
+  | {
+      cmd: 'setRenderStyle';
+      transparent_bg: boolean;
+      parallax_strength: number;
+      dof_strength: number;
+      sprite_lighting: number;
+    }
+  | { cmd: 'setSecondaryMotion'; enabled: boolean; breathing_amp: number; sway_amp: number }
+  | { cmd: 'pointerInteract'; actor_id: string; dx: number; dy: number; impulse: boolean }
+  | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
+  | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
+  | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number };
 
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
@@ -49,6 +103,79 @@ export interface VoxletInspectionClip {
   keyframeIndices: number[];
 }
 
+export interface VoxletActorSummary {
+  id: string;
+  rigId: string;
+  roleTag: string;
+  clipCount: number;
+  clips: VoxletInspectionClip[];
+}
+
+export interface VoxletSceneStats {
+  chunks: number;
+  bricks: number;
+  cards: number;
+  actors: number;
+  totalFrames: number;
+  bundleBytes: number;
+}
+
+export interface VoxletSpeechBubble {
+  actor_id: string;
+  text: string;
+  emoji?: string | null;
+  remaining_ms: number;
+  world_pos: [number, number, number];
+}
+
+export interface VoxletEmotionBurst {
+  actor_id: string;
+  emotion: string;
+  progress: number;
+  intensity: number;
+  world_pos: [number, number, number];
+}
+
+export type VoxletAspectPreset = 'landscape16x9' | 'portrait9x16' | 'square1x1' | 'custom';
+
+export type VoxletStoryboardEventKind =
+  | { kind: 'play_clip'; actor_id: string; clip_id: string }
+  | { kind: 'camera_preset'; id: string }
+  | { kind: 'night_blend'; value: number }
+  | { kind: 'pixel_upscale'; upscale: number }
+  | { kind: 'agent_state'; actor_id: string; state: VoxletAgentState }
+  | {
+      kind: 'speech_bubble';
+      actor_id: string;
+      text: string;
+      emoji?: string | null;
+      duration_ms: number;
+    }
+  | { kind: 'trigger_shatter' }
+  | { kind: 'trigger_implode' }
+  | { kind: 'set_shatter'; amount: number }
+  | {
+      kind: 'cross_form_morph';
+      target_bundle_path: string;
+      duration_ms: number;
+      style: number;
+    };
+
+export interface VoxletStoryboardEvent {
+  time_ms: number;
+  event: VoxletStoryboardEventKind;
+}
+
+export interface VoxletStoryboardSequence {
+  id: string;
+  title: string;
+  fps: number;
+  duration_ms: number;
+  aspect: VoxletAspectPreset;
+  transparent_bg: boolean;
+  events: VoxletStoryboardEvent[];
+}
+
 export interface VoxletInspectionMeta {
   bundleId: string;
   title: string;
@@ -58,6 +185,8 @@ export interface VoxletInspectionMeta {
   actorId: string;
   clips: VoxletInspectionClip[];
   frameDeltas: number[];
+  actors?: VoxletActorSummary[];
+  sceneStats?: VoxletSceneStats;
 }
 
 export interface VoxletParticleColor {
@@ -114,18 +243,26 @@ export interface VoxletPlaybackTelemetry {
 
 export interface WasmVoxletEngineInstance {
   loadVxc(bytes: Uint8Array): void;
+  morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
+  setPixelUpscale?(upscale: number): void;
   sendPacket(jsonPacket: string): void;
   resize(width: number, height: number): void;
   stepAndRender(dtMs: number): string | undefined | null;
+  stepDeterministic?(dtMs: number): string | undefined | null;
   getInspectionMetaJson?(): string;
   getPlaybackTelemetryJson?(): string;
   getFrameRgba?(frameIndex: number): Uint8Array;
   getFrameParticlesJson?(frameIndex: number): string;
+  setInspectActor?(actorId: string): void;
+  pickActorAt?(ndcX: number, ndcY: number, aspect: number): string | undefined | null;
+  getSpeechBubblesJson?(): string;
   free?(): void;
 }
 
 export interface WasmVoxletModule {
   default?: (wasmUrl?: string | URL) => Promise<unknown>;
+  convertImageToVxc?(imageBytes: Uint8Array, configJson: string): Uint8Array;
+  convertMeshToVxc?(glbBytes: Uint8Array, id: string, resolution: number): Uint8Array;
   WasmVoxletEngine: {
     createOnCanvas(
       canvas: HTMLCanvasElement,

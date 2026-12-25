@@ -47,9 +47,30 @@ pub(crate) fn compute_camera_frustum(
     let depth_span = depth_half * 2.0;
     let cam_origin = snapped_target - cam_forward * depth_half;
 
+    let hd2d_params = [
+        if snap.transparent_bg { 1.0 } else { 0.0 },
+        snap.parallax_strength.clamp(0.0, 1.0),
+        snap.dof_strength.clamp(0.0, 1.0),
+        snap.sprite_lighting.clamp(0.0, 1.0),
+    ];
+
     let view = Mat4::look_to_rh(cam_origin, cam_forward, cam_up);
     let proj = Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, 0.0, depth_span);
-    let view_proj = proj * view;
+    let view_proj = if hd2d_params[1] > 0.005 {
+        let p = hd2d_params[1];
+        // Smoothly widen vertical FOV while matching focal plane scale at `snapped_target`.
+        let fov_y = 0.003 + p * 0.48;
+        let tan_half = (fov_y * 0.5).tan();
+        let focus_dist = half_h / tan_half.max(1e-4);
+        let persp_origin = snapped_target - cam_forward * focus_dist;
+        let persp_view = Mat4::look_to_rh(persp_origin, cam_forward, cam_up);
+        let aspect = (vw as f32) / (vh.max(1) as f32);
+        let z_near = (focus_dist - depth_half).max(1.0);
+        let z_far = focus_dist + depth_half;
+        Mat4::perspective_rh(fov_y, aspect, z_near, z_far) * persp_view
+    } else {
+        proj * view
+    };
 
     let env = &bundle.environment;
     let (water_bounds, water_params, water_deep, water_shallow, water_foam) =
@@ -100,6 +121,7 @@ pub(crate) fn compute_camera_frustum(
         morph_size_pivot: [0.0; 4],
         morph_wind_pitch: [0.0; 4],
         morph_params: [0.0; 4],
+        hd2d_params,
     };
 
     FrustumBasis {

@@ -1,0 +1,461 @@
+import {
+  ArrayBufferTarget as Mp4ArrayBufferTarget,
+  Muxer as Mp4Muxer,
+} from 'mp4-muxer';
+import {
+  ArrayBufferTarget as WebmArrayBufferTarget,
+  Muxer as WebmMuxer,
+} from 'webm-muxer';
+
+export type ExportAspectRatio = '16:9' | '9:16' | '1:1';
+export type DeterministicVideoFormat = 'mp4' | 'webm';
+
+export interface RecordCanvasOptions {
+  sourceCanvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  fps: number;
+  durationMs: number;
+  transparent: boolean;
+  onProgress?: (u: number) => void;
+  signal?: AbortSignal;
+}
+
+export interface DeterministicVideoOptions {
+  sourceCanvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  fps: number;
+  durationMs: number;
+  format: DeterministicVideoFormat;
+  transparent: boolean;
+  renderFrameAt: (timeMs: number) => Promise<void>;
+  onProgress?: (u: number) => void;
+  signal?: AbortSignal;
+}
+
+export interface ProbedWebCodecsConfig {
+  codec: string;
+  config: VideoEncoderConfig;
+}
+
+export function isWebCodecsSupported(): boolean {
+  return (
+    typeof VideoEncoder !== 'undefined' &&
+    typeof VideoFrame !== 'undefined' &&
+    typeof VideoEncoder.isConfigSupported === 'function'
+  );
+}
+
+function roundEven(value: number): number {
+  const n = Math.max(16, Math.round(value));
+  return n + (n % 2);
+}
+
+/**
+ * Resolve export canvas dimensions with even pixel counts suitable for H.264/VP9 encoders.
+ */
+export function resolveExportDimensions(
+  aspect: ExportAspectRatio,
+  baseHeight: number
+): { width: number; height: number } {
+  const h = roundEven(baseHeight);
+  switch (aspect) {
+    case '16:9':
+      return { width: roundEven((h * 16) / 9), height: h };
+    case '9:16':
+      return { width: h, height: roundEven((h * 16) / 9) };
+    case '1:1':
+      return { width: h, height: h };
+  }
+}
+
+export function pickSupportedWebMMime(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return '';
+}
+
+function drawFittedFrame(
+  ctx: CanvasRenderingContext2D,
+  sourceCanvas: HTMLCanvasElement,
+  targetW: number,
+  targetH: number,
+  transparent: boolean
+): void {
+  if (transparent) {
+    ctx.clearRect(0, 0, targetW, targetH);
+  } else {
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, targetW, targetH);
+  }
+
+  const srcW = Math.max(1, sourceCanvas.width);
+  const srcH = Math.max(1, sourceCanvas.height);
+  const scale = Math.min(targetW / srcW, targetH / srcH);
+  const drawW = Math.round(srcW * scale);
+  const drawH = Math.round(srcH * scale);
+  const dx = Math.round((targetW - drawW) / 2);
+  const dy = Math.round((targetH - drawH) / 2);
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sourceCanvas, 0, 0, srcW, srcH, dx, dy, drawW, drawH);
+}
+
+/**
+ * Record a live WebGPU/2D canvas to WebM via `captureStream` + `MediaRecorder`.
+ */
+export function recordCanvasToWebM(opts: RecordCanvasOptions): Promise<Blob> {
+  const { sourceCanvas, width, height, fps, durationMs, transparent, onProgress, signal } = opts;
+
+  if (typeof MediaRecorder === 'undefined') {
+    return Promise.reject(new Error('MediaRecorder is unavailable in this browser.'));
+  }
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Recording cancelled.', 'AbortError'));
+  }
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = roundEven(width);
+  outCanvas.height = roundEven(height);
+  const ctx = outCanvas.getContext('2d', { alpha: true });
+  if (!ctx) {
+    return Promise.reject(new Error('Failed to acquire 2D compositing context.'));
+  }
+
+  const safeFps = Math.max(1, Math.min(60, Math.round(fps)));
+  const safeDuration = Math.max(250, durationMs);
+  const mimeType = pickSupportedWebMMime();
+  const stream = outCanvas.captureStream(safeFps);
+  const chunks: BlobPart[] = [];
+
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, {
+      ...(mimeType ? { mimeType } : {}),
+      videoBitsPerSecond: safeDuration > 6000 ? 6_000_000 : 8_000_000,
+    });
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    return Promise.reject(err);
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    let rafId = 0;
+    let settled = false;
+    const startMs = performance.now();
+
+    const cleanup = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      signal?.removeEventListener('abort', onAbort);
+      stream.getTracks().forEach((t) => t.stop());
+    };
+
+    const stopSafely = () => {
+      if (recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          // ignore double-stop
+        }
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      stopSafely();
+      reject(new DOMException('Recording cancelled.', 'AbortError'));
+    };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        chunks.push(ev.data);
+      }
+    };
+
+    recorder.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('MediaRecorder encountered an encoding error.'));
+    };
+
+    recorder.onstop = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      onProgress?.(1);
+      resolve(new Blob(chunks, { type: mimeType || 'video/webm' }));
+    };
+
+    // Paint initial frame before starting encoder.
+    drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
+    recorder.start(100);
+
+    const step = (now: number) => {
+      if (settled) return;
+      drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
+      const elapsed = now - startMs;
+      onProgress?.(Math.min(1, elapsed / safeDuration));
+      if (elapsed >= safeDuration) {
+        stopSafely();
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+  });
+}
+
+/**
+ * Probe the first WebCodecs VideoEncoder configuration supported for the requested container.
+ */
+export async function probeWebCodecsCodec(
+  format: DeterministicVideoFormat,
+  width: number,
+  height: number,
+  fps: number
+): Promise<ProbedWebCodecsConfig | null> {
+  if (!isWebCodecsSupported()) return null;
+
+  const outW = roundEven(width);
+  const outH = roundEven(height);
+  const safeFps = Math.max(1, Math.min(60, Math.round(fps)));
+  const bitrate = outW * outH >= 1920 * 1080 ? 10_000_000 : 6_000_000;
+  const candidates =
+    format === 'mp4'
+      ? ['avc1.42001f', 'avc1.420028', 'avc1.640028', 'avc1.64002a']
+      : ['vp09.00.10.08', 'vp8'];
+
+  for (const codec of candidates) {
+    const config: VideoEncoderConfig = {
+      codec,
+      width: outW,
+      height: outH,
+      bitrate,
+      framerate: safeFps,
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (support.supported) {
+        return { codec, config: support.config ?? config };
+      }
+    } catch {
+      // Try next fallback codec.
+    }
+  }
+  return null;
+}
+
+/**
+ * Deterministically step and encode frames via WebCodecs + mp4-muxer / webm-muxer.
+ */
+export async function exportDeterministicVideoWebCodecs(
+  opts: DeterministicVideoOptions
+): Promise<Blob> {
+  const {
+    sourceCanvas,
+    width,
+    height,
+    fps,
+    durationMs,
+    format,
+    transparent,
+    renderFrameAt,
+    onProgress,
+    signal,
+  } = opts;
+
+  if (!isWebCodecsSupported()) {
+    throw new Error('WebCodecs VideoEncoder is unavailable in this browser.');
+  }
+  if (signal?.aborted) {
+    throw new DOMException('Export cancelled.', 'AbortError');
+  }
+
+  const outW = roundEven(width);
+  const outH = roundEven(height);
+  const safeFps = Math.max(1, Math.min(60, Math.round(fps)));
+  const safeDuration = Math.max(250, durationMs);
+  const totalFrames = Math.max(1, Math.ceil((safeDuration * safeFps) / 1000));
+
+  const probed = await probeWebCodecsCodec(format, outW, outH, safeFps);
+  if (!probed) {
+    throw new Error(
+      `No supported WebCodecs encoder for ${format.toUpperCase()} (${outW}×${outH} @ ${safeFps}fps).`
+    );
+  }
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const ctx = outCanvas.getContext('2d', { alpha: true });
+  if (!ctx) {
+    throw new Error('Failed to acquire 2D compositing context.');
+  }
+
+  let mp4Target: Mp4ArrayBufferTarget | null = null;
+  let mp4Muxer: Mp4Muxer<Mp4ArrayBufferTarget> | null = null;
+  let webmTarget: WebmArrayBufferTarget | null = null;
+  let webmMuxer: WebmMuxer<WebmArrayBufferTarget> | null = null;
+
+  if (format === 'mp4') {
+    mp4Target = new Mp4ArrayBufferTarget();
+    mp4Muxer = new Mp4Muxer({
+      target: mp4Target,
+      video: {
+        codec: 'avc',
+        width: outW,
+        height: outH,
+        frameRate: safeFps,
+      },
+      fastStart: 'in-memory',
+    });
+  } else {
+    webmTarget = new WebmArrayBufferTarget();
+    const muxCodec = probed.codec.startsWith('vp09') ? 'V_VP9' : 'V_VP8';
+    webmMuxer = new WebmMuxer({
+      target: webmTarget,
+      video: {
+        codec: muxCodec,
+        width: outW,
+        height: outH,
+        frameRate: safeFps,
+      },
+    });
+  }
+
+  let encoderError: Error | null = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (mp4Muxer) {
+        mp4Muxer.addVideoChunk(chunk, meta);
+      } else if (webmMuxer) {
+        webmMuxer.addVideoChunk(chunk, meta);
+      }
+    },
+    error: (err) => {
+      encoderError = err instanceof Error ? err : new Error(String(err));
+    },
+  });
+
+  try {
+    encoder.configure(probed.config);
+    const frameDurationUs = Math.round(1_000_000 / safeFps);
+    const keyframeInterval = Math.max(1, safeFps * 2);
+
+    for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+      if (signal?.aborted) {
+        throw new DOMException('Export cancelled.', 'AbortError');
+      }
+      if (encoderError) {
+        throw encoderError;
+      }
+
+      while (encoder.encodeQueueSize > 8) {
+        if (signal?.aborted) {
+          throw new DOMException('Export cancelled.', 'AbortError');
+        }
+        if (encoderError) {
+          throw encoderError;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 4));
+      }
+
+      const timeMs = (frameIdx * 1000) / safeFps;
+      await renderFrameAt(timeMs);
+
+      if (signal?.aborted) {
+        throw new DOMException('Export cancelled.', 'AbortError');
+      }
+      if (encoderError) {
+        throw encoderError;
+      }
+
+      drawFittedFrame(ctx, sourceCanvas, outW, outH, transparent);
+
+      const frame = new VideoFrame(outCanvas, {
+        timestamp: Math.round(frameIdx * (1_000_000 / safeFps)),
+        duration: frameDurationUs,
+      });
+      try {
+        encoder.encode(frame, { keyFrame: frameIdx % keyframeInterval === 0 });
+      } finally {
+        frame.close();
+      }
+
+      onProgress?.((frameIdx + 1) / totalFrames);
+    }
+
+    if (encoderError) {
+      throw encoderError;
+    }
+    await encoder.flush();
+    if (encoderError) {
+      throw encoderError;
+    }
+  } finally {
+    if (encoder.state !== 'closed') {
+      try {
+        encoder.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+  }
+
+  if (mp4Muxer && mp4Target) {
+    mp4Muxer.finalize();
+    return new Blob([mp4Target.buffer], { type: 'video/mp4' });
+  }
+  if (webmMuxer && webmTarget) {
+    webmMuxer.finalize();
+    return new Blob([webmTarget.buffer], { type: 'video/webm' });
+  }
+  throw new Error('Muxer failed to initialize.');
+}
+
+/**
+ * Capture a single PNG snapshot of the canvas with optional alpha preservation.
+ */
+export function captureCanvasPng(
+  sourceCanvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  transparent: boolean
+): Promise<Blob> {
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = roundEven(width);
+  outCanvas.height = roundEven(height);
+  const ctx = outCanvas.getContext('2d', { alpha: true });
+  if (!ctx) {
+    return Promise.reject(new Error('Failed to acquire 2D compositing context.'));
+  }
+
+  drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
+
+  return new Promise<Blob>((resolve, reject) => {
+    outCanvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error('Failed to encode PNG snapshot.'));
+      }
+    }, 'image/png');
+  });
+}

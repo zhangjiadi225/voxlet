@@ -4,12 +4,15 @@ import type {
   VoxletInspectionClip,
   VoxletInspectionMeta,
   VoxletPlaybackTelemetry,
+  VoxletStoryboardSequence,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
+import { StoryboardEditor } from './StoryboardEditor';
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 const BORDER = '1px solid #232d3f';
 
+export type DockMode = 'frames' | 'storyboard';
 type ParticleTab = 'summary' | 'grid';
 type ZoomKey = 'S' | 'M' | 'L';
 
@@ -65,6 +68,19 @@ export interface TimelineDockProps {
   onSeekProgress: (progress: number) => void;
   getFrameRgba: (globalFrameIdx: number) => Uint8Array | null;
   cacheEpoch: number;
+  dockMode: DockMode;
+  onChangeDockMode: (mode: DockMode) => void;
+  storyboard: VoxletStoryboardSequence;
+  storyboardPlaying: boolean;
+  storyboardPlayheadMs: number;
+  availableClips: string[];
+  availablePresets: string[];
+  availableAssets: Array<{ id: string; title: string; bundleUrl?: string }>;
+  defaultActorId: string;
+  onSelectInspectActor?: (actorId: string) => void;
+  onChangeStoryboard: (next: VoxletStoryboardSequence) => void;
+  onPlayStoryboard: () => void;
+  onStopStoryboard: () => void;
 }
 
 export const TimelineDock: React.FC<TimelineDockProps> = ({
@@ -87,6 +103,19 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onSeekProgress,
   getFrameRgba,
   cacheEpoch,
+  dockMode,
+  onChangeDockMode,
+  storyboard,
+  storyboardPlaying,
+  storyboardPlayheadMs,
+  availableClips,
+  availablePresets,
+  availableAssets,
+  defaultActorId,
+  onSelectInspectActor,
+  onChangeStoryboard,
+  onPlayStoryboard,
+  onStopStoryboard,
 }) => {
   const [particleTab, setParticleTab] = useState<ParticleTab>('summary');
   const [zoom, setZoom] = useState<ZoomKey>('M');
@@ -334,6 +363,46 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           >
             F{String(localFrameIdx).padStart(2, '0')}/{frameCount} · #{String(globalFrameIdx).padStart(3, '0')}
           </span>
+
+          {meta?.actors && meta.actors.length > 1 && (
+            <>
+              <span style={{ width: 1, height: 16, background: '#232d3f', margin: '0 4px' }} />
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  color: '#94a3b8',
+                  fontSize: 10,
+                }}
+              >
+                <span>ACTOR</span>
+                <select
+                  aria-label="Inspect Actor"
+                  value={meta.actorId}
+                  onChange={(e) => onSelectInspectActor?.(e.target.value)}
+                  style={{
+                    background: '#0b0f17',
+                    color: '#7dd3fc',
+                    border: BORDER,
+                    borderRadius: 3,
+                    height: 22,
+                    padding: '0 6px',
+                    fontSize: 10.5,
+                    fontFamily: MONO,
+                    maxWidth: 185,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {meta.actors.map((actor) => (
+                    <option key={actor.id} value={actor.id}>
+                      {actor.roleTag ? `${actor.id} · ${actor.roleTag}` : actor.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
         </div>
 
         {/* Right: Speed, Zoom, Particle View Switch */}
@@ -383,6 +452,31 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
           <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
             {([
+              ['frames', 'Frames · 帧轨'],
+              ['storyboard', 'Storyboard · 导演分镜'],
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                onClick={() => onChangeDockMode(mode)}
+                style={{
+                  background: dockMode === mode ? '#1e3a5f' : '#111620',
+                  color: dockMode === mode ? '#e0f2fe' : '#64748b',
+                  border: 'none',
+                  padding: '2px 8px',
+                  fontSize: 10,
+                  fontFamily: MONO,
+                  cursor: 'pointer',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <span style={{ width: 1, height: 16, background: '#232d3f' }} />
+
+          <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
+            {([
               ['summary', '粒子摘要'],
               ['grid', '粒子明细'],
             ] as const).map(([tab, label]) => (
@@ -406,8 +500,21 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         </div>
       </div>
 
-      {/* Main Dock Split: 3D Sparse Volume Telemetry OR 2D NLE Filmstrip + Particle Data */}
-      {is3dVoxel ? (
+      {/* Main Dock Split: Storyboard Editor OR 3D Sparse Volume Telemetry OR 2D NLE Filmstrip + Particle Data */}
+      {dockMode === 'storyboard' ? (
+        <StoryboardEditor
+          sequence={storyboard}
+          playing={storyboardPlaying}
+          playheadMs={storyboardPlayheadMs}
+          defaultActorId={defaultActorId}
+          availableClips={availableClips}
+          availablePresets={availablePresets}
+          availableAssets={availableAssets}
+          onChange={onChangeStoryboard}
+          onPlay={onPlayStoryboard}
+          onStop={onStopStoryboard}
+        />
+      ) : is3dVoxel ? (
         <div
           style={{
             flex: 1,
@@ -446,7 +553,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               </span>
               <span style={{ fontSize: 10.5, color: '#64748b' }}>
                 {selectedAsset?.isMacroScene
-                  ? '32³ greedy chunks · 68 articulated actors · water reflection · choreography'
+                  ? `32³ greedy chunks · ${meta?.sceneStats?.actors ?? 0} articulated actors · water reflection · choreography`
                   : '2-level 8×8×8 sparse shell · 4 studio lights · 3D skeletal animations'}
               </span>
             </div>
@@ -531,20 +638,30 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 <>
                   <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
                     <div style={{ fontSize: 8.5, color: '#64748b' }}>WORLD CHUNKS</div>
-                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>76</div>
+                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'}
+                    </div>
                   </div>
                   <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
                     <div style={{ fontSize: 8.5, color: '#64748b' }}>RIGGED ACTORS</div>
-                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>68</div>
+                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'}
+                    </div>
                   </div>
                   <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
                     <div style={{ fontSize: 8.5, color: '#64748b' }}>DYNAMIC BRICKS</div>
-                    <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>607</div>
+                    <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'}
+                    </div>
                   </div>
                   <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
                     <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
                     <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
-                      {(selectedAsset?.vxcKb ?? 63.3).toFixed(1)} KB
+                      {meta?.sceneStats && meta.sceneStats.bundleBytes > 0
+                        ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
+                        : selectedAsset?.vxcKb
+                          ? `${selectedAsset.vxcKb.toFixed(1)} KB`
+                          : '—'}
                     </div>
                   </div>
                 </>

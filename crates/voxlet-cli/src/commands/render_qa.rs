@@ -1,12 +1,17 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
 use image::codecs::gif::{GifEncoder, Repeat};
-use image::{Delay, Frame, RgbaImage};
+use image::{Delay, Frame, Rgba, RgbaImage};
+use voxlet_compiler::{estimate_actor_aabb, inspect_world_bundle};
+use voxlet_format::{
+    SceneNodeKind, SpatialInspectReport, SpatialIssueSeverity, VoxletWorldBundle, WorldAabb,
+};
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
-use voxlet_sim::VoxletSimulation;
+use voxlet_sim::{CameraState, VoxletSimulation};
 
 use super::load_or_compile_world;
 
@@ -25,6 +30,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut tour_gif: bool = false;
     let mut shatter_gif: bool = false;
     let mut implode_gif: bool = false;
+    let mut diag_views: bool = false;
     let mut override_clip: Option<String> = None;
     let mut override_preset: Option<String> = None;
 
@@ -133,6 +139,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--implode" => {
                 implode_gif = true;
+            }
+            "--diag-views" => {
+                diag_views = true;
             }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
@@ -262,8 +271,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
 
+    let mut diag_path_msg = String::new();
+    if diag_views {
+        let diag_img = render_diag_6views_image(&bundle, &mut renderer, &mut sim, seek_ms)?;
+        let diag_path = out.join("diag-6views.png");
+        diag_img.save(&diag_path).map_err(|e| e.to_string())?;
+        diag_path_msg = format!("\n  - {}", diag_path.display());
+    }
+
     println!(
-        "GPU QA Render complete in {:.1} ms (virtual pixel grid {}x{}, visible chunks {}/{}, OBB bricks {}, 2.5D cards {}):\n  - {}\n  - {}\n  - {}\n  - {}",
+        "GPU QA Render complete in {:.1} ms (virtual pixel grid {}x{}, visible chunks {}/{}, OBB bricks {}, 2.5D cards {}):\n  - {}\n  - {}\n  - {}\n  - {}{}",
         t_start.elapsed().as_secs_f64() * 1000.0,
         stats_day.virtual_width,
         stats_day.virtual_height,
@@ -275,7 +292,832 @@ pub fn run(args: &[String]) -> Result<(), String> {
         night_path.display(),
         strip_path.display(),
         gif_path.display(),
+        diag_path_msg,
     );
     Ok(())
+}
+
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x0E, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x0E],
+        '+' => [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
+        '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
+        ':' => [0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00],
+        '/' => [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
+        _ => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+    }
+}
+
+#[inline]
+fn blend_pixel(img: &mut RgbaImage, x: u32, y: u32, color: [u8; 3], alpha: f32) {
+    if x >= img.width() || y >= img.height() {
+        return;
+    }
+    let a = alpha.clamp(0.0, 1.0);
+    let inv = 1.0 - a;
+    let dst = img.get_pixel(x, y);
+    let r = (dst[0] as f32 * inv + color[0] as f32 * a).round().clamp(0.0, 255.0) as u8;
+    let g = (dst[1] as f32 * inv + color[1] as f32 * a).round().clamp(0.0, 255.0) as u8;
+    let b = (dst[2] as f32 * inv + color[2] as f32 * a).round().clamp(0.0, 255.0) as u8;
+    img.put_pixel(x, y, Rgba([r, g, b, 255]));
+}
+
+fn draw_compact_label(
+    img: &mut RgbaImage,
+    clip: (u32, u32, u32, u32),
+    x: i32,
+    y: i32,
+    text: &str,
+    fg: [u8; 3],
+) {
+    let (ox, oy, max_x, max_y) = clip;
+    let char_w = 6i32;
+    let pad_x = 3i32;
+    let pad_y = 2i32;
+    let box_w = (text.len() as i32) * char_w + pad_x * 2 - 1;
+    let box_h = 7 + pad_y * 2;
+
+    let min_x = ox as i32 + 2;
+    let min_y = oy as i32 + 2;
+    let clamp_x = (max_x as i32 - box_w - 2).max(min_x);
+    let clamp_y = (max_y as i32 - box_h - 2).max(min_y);
+    let bx = x.clamp(min_x, clamp_x);
+    let by = y.clamp(min_y, clamp_y);
+
+    for dy in 0..box_h {
+        let py = by + dy;
+        if py < oy as i32 || py >= max_y as i32 {
+            continue;
+        }
+        for dx in 0..box_w {
+            let px = bx + dx;
+            if px < ox as i32 || px >= max_x as i32 {
+                continue;
+            }
+            blend_pixel(img, px as u32, py as u32, [16, 20, 28], 0.72);
+        }
+    }
+
+    for (ci, ch) in text.chars().enumerate() {
+        let rows = glyph_5x7(ch);
+        for (ry, bits) in rows.iter().enumerate() {
+            let py = by + pad_y + ry as i32;
+            if py < oy as i32 || py >= max_y as i32 {
+                continue;
+            }
+            for rx in 0..5i32 {
+                if (bits & (1 << (4 - rx))) != 0 {
+                    let px = bx + pad_x + (ci as i32) * char_w + rx;
+                    if px >= ox as i32 && px < max_x as i32 {
+                        img.put_pixel(px as u32, py as u32, Rgba([fg[0], fg[1], fg[2], 255]));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clip_segment_to_rect(
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Option<(i32, i32, i32, i32)> {
+    if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+        return None;
+    }
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let mut t0 = 0.0f32;
+    let mut t1 = 1.0f32;
+    let checks = [
+        (-dx, x0 - min_x),
+        (dx, max_x - x0),
+        (-dy, y0 - min_y),
+        (dy, max_y - y0),
+    ];
+    for (p, q) in checks {
+        if p.abs() < 1e-8 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    Some((
+        (x0 + t0 * dx).round() as i32,
+        (y0 + t0 * dy).round() as i32,
+        (x0 + t1 * dx).round() as i32,
+        (y0 + t1 * dy).round() as i32,
+    ))
+}
+
+fn draw_line_clipped(
+    img: &mut RgbaImage,
+    clip: (u32, u32, u32, u32),
+    p0: (f32, f32),
+    p1: (f32, f32),
+    color: [u8; 3],
+    alpha: f32,
+) {
+    let (ox, oy, max_x, max_y) = clip;
+    if max_x <= ox || max_y <= oy {
+        return;
+    }
+    let Some((mut x0, mut y0, x1, y1)) = clip_segment_to_rect(
+        p0.0,
+        p0.1,
+        p1.0,
+        p1.1,
+        ox as f32,
+        oy as f32,
+        (max_x - 1) as f32,
+        (max_y - 1) as f32,
+    ) else {
+        return;
+    };
+    let dx = (x1 - x0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let dy = -(y1 - y0).abs();
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx + dy;
+    loop {
+        if x0 >= ox as i32 && x0 < max_x as i32 && y0 >= oy as i32 && y0 < max_y as i32 {
+            blend_pixel(img, x0 as u32, y0 as u32, color, alpha);
+        }
+        if x0 == x1 && y0 == y1 {
+            break;
+        }
+        let e2 = 2 * err;
+        if e2 >= dy {
+            if x0 == x1 {
+                break;
+            }
+            err += dy;
+            x0 += sx;
+        }
+        if e2 <= dx {
+            if y0 == y1 {
+                break;
+            }
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
+/// Projects 3D world coordinates using exact orthographic camera projection to draw:
+/// - Ground-plane world coordinate grid at `z = bundle.environment.base_ground_z`
+/// - Vertical Z-axis height ticks (`0`, `+16`, `+32`, ...) along the left side of the subject box
+/// - Projected 12-edge 3D AABB wireframes for actors color-coded from `report.issues`
+///   (green = clean, amber = warning, red = error).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_world_overlay_on_view(
+    img: &mut RgbaImage,
+    ox: u32,
+    oy: u32,
+    w: u32,
+    h: u32,
+    bundle: &VoxletWorldBundle,
+    cam: &CameraState,
+    report: &SpatialInspectReport,
+) {
+    if w < 2 || h < 2 || ox >= img.width() || oy >= img.height() {
+        return;
+    }
+    let max_x = (ox + w).min(img.width());
+    let max_y = (oy + h).min(img.height());
+    let clip = (ox, oy, max_x, max_y);
+
+    let aspect = (w as f32) / (h.max(1) as f32);
+    let (target_v, right_v, up_v, _fwd_v, half_w, half_h) = cam.ortho_basis(aspect);
+    let target = target_v.to_array();
+    let right = right_v.to_array();
+    let up = up_v.to_array();
+
+    let project = |p: [f32; 3]| -> (f32, f32) {
+        let dx = p[0] - target[0];
+        let dy = p[1] - target[1];
+        let dz = p[2] - target[2];
+        let u = dx * right[0] + dy * right[1] + dz * right[2];
+        let v = dx * up[0] + dy * up[1] + dz * up[2];
+        let sx = ox as f32 + (0.5 + u / (2.0 * half_w)) * (w as f32);
+        let sy = oy as f32 + (0.5 - v / (2.0 * half_h)) * (h as f32);
+        (sx, sy)
+    };
+
+    // 1. Ground-plane world coordinate grid at z = base_ground_z
+    let ground_z = bundle.environment.base_ground_z;
+    let subject_aabb = target_scene_aabb(bundle);
+    let view_span = (half_w * 2.0).max(half_h * 2.0);
+    let world_span = (bundle.environment.world_max[0] - bundle.environment.world_min[0])
+        .abs()
+        .max((bundle.environment.world_max[1] - bundle.environment.world_min[1]).abs())
+        .max(16.0);
+    let ref_span = view_span.min(world_span).max(8.0);
+    let grid_step = if ref_span <= 64.0 {
+        8.0f32
+    } else if ref_span <= 160.0 {
+        16.0f32
+    } else if ref_span <= 360.0 {
+        32.0f32
+    } else {
+        64.0f32
+    };
+
+    let half_extent = (view_span * 1.25)
+        .min(world_span * 0.75)
+        .max(grid_step * 4.0);
+    let raw_x0 = (target[0] - half_extent)
+        .max(bundle.environment.world_min[0].min(subject_aabb.min[0]) - grid_step);
+    let raw_x1 = (target[0] + half_extent)
+        .min(bundle.environment.world_max[0].max(subject_aabb.max[0]) + grid_step);
+    let raw_y0 = (target[1] - half_extent)
+        .max(bundle.environment.world_min[1].min(subject_aabb.min[1]) - grid_step);
+    let raw_y1 = (target[1] + half_extent)
+        .min(bundle.environment.world_max[1].max(subject_aabb.max[1]) + grid_step);
+
+    let ix_min = (raw_x0 / grid_step).floor() as i32;
+    let ix_max = (raw_x1 / grid_step).ceil() as i32;
+    let iy_min = (raw_y0 / grid_step).floor() as i32;
+    let iy_max = (raw_y1 / grid_step).ceil() as i32;
+    let gx0 = ix_min as f32 * grid_step;
+    let gx1 = ix_max as f32 * grid_step;
+    let gy0 = iy_min as f32 * grid_step;
+    let gy1 = iy_max as f32 * grid_step;
+
+    for ix in ix_min..=ix_max.min(ix_min + 64) {
+        let x = ix as f32 * grid_step;
+        let (col, alpha) = if ix == 0 {
+            ([110, 210, 145], 0.42)
+        } else if ix % 4 == 0 {
+            ([172, 200, 228], 0.30)
+        } else {
+            ([148, 176, 206], 0.20)
+        };
+        draw_line_clipped(
+            img,
+            clip,
+            project([x, gy0, ground_z]),
+            project([x, gy1, ground_z]),
+            col,
+            alpha,
+        );
+    }
+    for iy in iy_min..=iy_max.min(iy_min + 64) {
+        let y = iy as f32 * grid_step;
+        let (col, alpha) = if iy == 0 {
+            ([225, 118, 118], 0.42)
+        } else if iy % 4 == 0 {
+            ([172, 200, 228], 0.30)
+        } else {
+            ([148, 176, 206], 0.20)
+        };
+        draw_line_clipped(
+            img,
+            clip,
+            project([gx0, y, ground_z]),
+            project([gx1, y, ground_z]),
+            col,
+            alpha,
+        );
+    }
+
+    // 2. Vertical Z-axis height tick markers along the left side of the subject AABB
+    let base_corners = [
+        (subject_aabb.min[0], subject_aabb.min[1]),
+        (subject_aabb.max[0], subject_aabb.min[1]),
+        (subject_aabb.min[0], subject_aabb.max[1]),
+        (subject_aabb.max[0], subject_aabb.max[1]),
+    ];
+    let left_corner = base_corners
+        .into_iter()
+        .min_by(|a, b| {
+            let ua = (a.0 - target[0]) * right[0] + (a.1 - target[1]) * right[1];
+            let ub = (b.0 - target[0]) * right[0] + (b.1 - target[1]) * right[1];
+            ua.total_cmp(&ub)
+        })
+        .unwrap_or((subject_aabb.min[0], subject_aabb.min[1]));
+    let margin = (half_w * 0.06).clamp(1.5, 12.0);
+    let pole_x = left_corner.0 - right[0] * margin;
+    let pole_y = left_corner.1 - right[1] * margin;
+
+    let z_height = (subject_aabb.max[2] - ground_z).max(8.0);
+    let mut z_step = if z_height <= 24.0 {
+        8.0f32
+    } else if z_height <= 80.0 {
+        16.0f32
+    } else if z_height <= 180.0 {
+        32.0f32
+    } else {
+        64.0f32
+    };
+    let px_per_voxel_z = (up[2].abs() / (2.0 * half_h)) * (h as f32);
+    if px_per_voxel_z > 0.08 {
+        while z_step * px_per_voxel_z < 13.0 && z_step < 256.0 {
+            z_step *= 2.0;
+        }
+        let k_min = (((subject_aabb.min[2].min(ground_z) - ground_z) / z_step).floor() as i32)
+            .min(0);
+        let k_max = (((subject_aabb.max[2] - ground_z) / z_step).ceil() as i32)
+            .max(1)
+            .min(k_min + 12);
+        let z_lo = ground_z + k_min as f32 * z_step;
+        let z_hi = ground_z + k_max as f32 * z_step;
+
+        let p_lo = project([pole_x, pole_y, z_lo]);
+        let p_hi = project([pole_x, pole_y, z_hi]);
+        draw_line_clipped(img, clip, p_lo, p_hi, [112, 206, 255], 0.80);
+
+        for k in k_min..=k_max {
+            let z = ground_z + k as f32 * z_step;
+            let (tx, ty) = project([pole_x, pole_y, z]);
+            draw_line_clipped(
+                img,
+                clip,
+                (tx - 5.0, ty),
+                (tx + 2.0, ty),
+                [146, 224, 255],
+                0.90,
+            );
+            let rel = (k as f32 * z_step).round() as i32;
+            let label = if rel == 0 {
+                "0".to_string()
+            } else if rel > 0 {
+                format!("+{rel}")
+            } else {
+                format!("{rel}")
+            };
+            let label_w = (label.len() as i32) * 6 + 6;
+            let lx = if (tx as i32) - label_w - 7 >= ox as i32 + 2 {
+                (tx as i32) - label_w - 7
+            } else {
+                (tx as i32) + 5
+            };
+            draw_compact_label(img, clip, lx, (ty as i32) - 5, &label, [218, 240, 255]);
+        }
+        draw_compact_label(
+            img,
+            clip,
+            (p_hi.0 as i32) - 6,
+            (p_hi.1 as i32) - 14,
+            "Z",
+            [146, 224, 255],
+        );
+    }
+
+    // 3. Projected 3D AABB wireframe boxes for actors, color-coded from report.issues
+    let mut actor_severity: HashMap<&str, SpatialIssueSeverity> = HashMap::new();
+    for issue in &report.issues {
+        if let Some(aid) = issue.actor_id.as_deref() {
+            actor_severity
+                .entry(aid)
+                .and_modify(|cur| {
+                    if matches!(issue.severity, SpatialIssueSeverity::Error)
+                        || (matches!(issue.severity, SpatialIssueSeverity::Warning)
+                            && matches!(cur, SpatialIssueSeverity::Info))
+                    {
+                        *cur = issue.severity;
+                    }
+                })
+                .or_insert(issue.severity);
+        }
+    }
+
+    const BOX_EDGES: [(usize, usize); 12] = [
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 5),
+        (5, 6),
+        (6, 7),
+        (7, 4),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ];
+
+    for node in &report.scene_graph.nodes {
+        if node.kind != SceneNodeKind::Actor {
+            continue;
+        }
+        let color = match actor_severity.get(node.id.as_str()) {
+            Some(SpatialIssueSeverity::Error) => [244, 88, 88],
+            Some(SpatialIssueSeverity::Warning) => [250, 196, 64],
+            _ => [72, 224, 136],
+        };
+        let [x0, y0, z0] = node.aabb.min;
+        let [x1, y1, z1] = node.aabb.max;
+        let pts = [
+            project([x0, y0, z0]),
+            project([x1, y0, z0]),
+            project([x1, y1, z0]),
+            project([x0, y1, z0]),
+            project([x0, y0, z1]),
+            project([x1, y0, z1]),
+            project([x1, y1, z1]),
+            project([x0, y1, z1]),
+        ];
+        for (a, b) in BOX_EDGES {
+            draw_line_clipped(img, clip, pts[a], pts[b], color, 0.88);
+        }
+    }
+}
+
+fn draw_badge_label(img: &mut RgbaImage, ox: u32, oy: u32, label: &str) {
+    let char_w = 6u32;
+    let pad_x = 6u32;
+    let pad_y = 4u32;
+    let badge_w = (label.len() as u32) * char_w + pad_x * 2;
+    let badge_h = 7 + pad_y * 2;
+    for y in 0..badge_h {
+        for x in 0..badge_w {
+            let px = ox + 8 + x;
+            let py = oy + 8 + y;
+            if px < img.width() && py < img.height() {
+                let dst = img.get_pixel(px, py);
+                let bg = [
+                    ((dst[0] as u16 * 3 + 20 * 7) / 10) as u8,
+                    ((dst[1] as u16 * 3 + 24 * 7) / 10) as u8,
+                    ((dst[2] as u16 * 3 + 32 * 7) / 10) as u8,
+                    255,
+                ];
+                img.put_pixel(px, py, Rgba(bg));
+            }
+        }
+    }
+    let fg = Rgba([244, 240, 224, 255]);
+    for (ci, ch) in label.chars().enumerate() {
+        let rows = glyph_5x7(ch);
+        for (ry, bits) in rows.iter().enumerate() {
+            for rx in 0..5u32 {
+                if (bits & (1 << (4 - rx))) != 0 {
+                    let px = ox + 8 + pad_x + (ci as u32) * char_w + rx;
+                    let py = oy + 8 + pad_y + (ry as u32);
+                    if px < img.width() && py < img.height() {
+                        img.put_pixel(px, py, fg);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_cell_border_and_reticle(img: &mut RgbaImage, ox: u32, oy: u32, w: u32, h: u32) {
+    let border = Rgba([28, 32, 40, 255]);
+    for x in 0..w {
+        img.put_pixel(ox + x, oy, border);
+        img.put_pixel(ox + x, oy + h - 1, border);
+    }
+    for y in 0..h {
+        img.put_pixel(ox, oy + y, border);
+        img.put_pixel(ox + w - 1, oy + y, border);
+    }
+    let cx = ox + w / 2;
+    let cy = oy + h / 2;
+    let ret = Rgba([255, 224, 128, 255]);
+    for d in -8i32..=8i32 {
+        if d.abs() < 2 {
+            continue;
+        }
+        let px = (cx as i32 + d) as u32;
+        let py = (cy as i32 + d) as u32;
+        img.put_pixel(px, cy, ret);
+        img.put_pixel(cx, py, ret);
+    }
+}
+
+fn target_scene_aabb(bundle: &VoxletWorldBundle) -> WorldAabb {
+    let mut union_box: Option<WorldAabb> = None;
+    for actor in &bundle.actors {
+        let b = estimate_actor_aabb(bundle, actor);
+        union_box = Some(match union_box {
+            Some(acc) => acc.union(&b),
+            None => b,
+        });
+    }
+    union_box.unwrap_or(WorldAabb {
+        min: bundle.environment.world_min,
+        max: bundle.environment.world_max,
+    })
+}
+
+fn ortho_fit_height(aabb: WorldAabb, yaw: f32, pitch: f32, aspect: f32) -> f32 {
+    let (sin_y, cos_y) = yaw.sin_cos();
+    let (sin_p, cos_p) = pitch.sin_cos();
+    let right = [cos_y, sin_y, 0.0f32];
+    let fwd = [-sin_y * cos_p, cos_y * cos_p, -sin_p];
+    let up = [
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    let center = aabb.center();
+    let mut max_u = 0.0f32;
+    let mut max_v = 0.0f32;
+    for &x in &[aabb.min[0], aabb.max[0]] {
+        for &y in &[aabb.min[1], aabb.max[1]] {
+            for &z in &[aabb.min[2], aabb.max[2]] {
+                let dx = x - center[0];
+                let dy = y - center[1];
+                let dz = z - center[2];
+                let u = (dx * right[0] + dy * right[1] + dz * right[2]).abs();
+                let v = (dx * up[0] + dy * up[1] + dz * up[2]).abs();
+                max_u = max_u.max(u);
+                max_v = max_v.max(v);
+            }
+        }
+    }
+    let need_h = (max_v * 2.0) / 0.72;
+    let need_w = (max_u * 2.0) / (0.72 * aspect.max(0.25));
+    need_h.max(need_w).clamp(16.0, 1600.0)
+}
+
+pub(crate) fn render_diag_6views_image(
+    bundle: &VoxletWorldBundle,
+    renderer: &mut VoxletGpuRenderer,
+    sim: &mut VoxletSimulation,
+    seek_ms: u64,
+) -> Result<RgbaImage, String> {
+    let cell_w = 420u32;
+    let cell_h = 300u32;
+    let aspect = (cell_w as f32) / (cell_h as f32);
+    let mut sheet = RgbaImage::new(cell_w * 3, cell_h * 2);
+
+    let report = inspect_world_bundle(bundle);
+    let aabb = target_scene_aabb(bundle);
+    let center = aabb.center();
+    let pi = std::f32::consts::PI;
+    let half_pi = std::f32::consts::FRAC_PI_2;
+    let views: [(&str, f32, f32); 6] = [
+        ("FRONT", 0.0, 0.14),
+        ("BACK", pi, 0.14),
+        ("LEFT", -half_pi, 0.14),
+        ("RIGHT", half_pi, 0.14),
+        ("TOP", 0.0, 1.50),
+        ("HERO 3/4", 0.62, 0.52),
+    ];
+
+    let saved_cam = sim.camera;
+    let saved_night = sim.night_blend;
+    let saved_tour = sim.tour_playing;
+    sim.tour_playing = false;
+    sim.apply_packet(HostPacket::SetNightBlend { value: 0.0 });
+    sim.reset_and_seek(seek_ms);
+
+    for (vi, (label, yaw, pitch)) in views.iter().enumerate() {
+        sim.camera.target = center.into();
+        sim.camera.yaw_rad = *yaw;
+        sim.camera.pitch_rad = *pitch;
+        sim.camera.ortho_height_voxels = ortho_fit_height(aabb, *yaw, *pitch, aspect);
+        let snap = sim.evaluate_snapshot();
+        let (rgba, _) = renderer
+            .render_rgba8_frame(bundle, &snap, cell_w, cell_h)
+            .map_err(|e| e.to_string())?;
+        let cell = RgbaImage::from_raw(cell_w, cell_h, rgba)
+            .ok_or("failed to wrap diag view RGBA image")?;
+        let ox = ((vi as u32) % 3) * cell_w;
+        let oy = ((vi as u32) / 3) * cell_h;
+        for y in 0..cell_h {
+            for x in 0..cell_w {
+                sheet.put_pixel(ox + x, oy + y, *cell.get_pixel(x, y));
+            }
+        }
+        draw_world_overlay_on_view(
+            &mut sheet,
+            ox,
+            oy,
+            cell_w,
+            cell_h,
+            bundle,
+            &sim.camera,
+            &report,
+        );
+        draw_cell_border_and_reticle(&mut sheet, ox, oy, cell_w, cell_h);
+        draw_badge_label(&mut sheet, ox, oy, label);
+    }
+
+    sim.camera = saved_cam;
+    sim.night_blend = saved_night;
+    sim.tour_playing = saved_tour;
+    Ok(sheet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voxlet_format::{
+        ActorBehavior, BoneVisual, BundleMetadata, EnvironmentSpec, LoopMode, MaterialPalette,
+        MotionClip3D, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode, VoxelBrickAsset,
+        VoxelBrickFrame,
+    };
+
+    #[test]
+    fn glyph_5x7_supports_digits_punctuation_and_axis_letters() {
+        for ch in [
+            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '-', '.', ':', 'Z', 'X', 'Y',
+            'M', 'S', 'V', 'U', 'W',
+        ] {
+            let rows = glyph_5x7(ch);
+            assert!(
+                rows.iter().any(|&b| b != 0),
+                "glyph '{ch}' must have non-empty bitmap"
+            );
+        }
+    }
+
+    #[test]
+    fn draw_world_overlay_renders_grid_ticks_and_color_coded_aabbs() {
+        let brick = VoxelBrickAsset {
+            id: "box".into(),
+            dims: [6, 6, 12],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "idle".into(),
+                voxels: vec![1; 6 * 6 * 12],
+                sparse_surface: None,
+            }],
+        };
+        let rig = RigTemplate {
+            id: "box_rig".into(),
+            walk_reference_speed: 5.0,
+            bones: vec![RigBoneSpec {
+                id: "body".into(),
+                parent_index: None,
+                rest_offset: [0.0; 3],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0; 3],
+                visual: BoneVisual::Brick {
+                    brick_id: "box".into(),
+                    default_frame: 0,
+                },
+            }],
+            clips: vec![MotionClip3D {
+                id: "idle".into(),
+                duration_ms: 1000,
+                mode: LoopMode::Loop,
+                art_tick_hz: 12,
+                tracks: vec![],
+            }],
+        };
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "overlay-test".into(),
+                title: "Overlay Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec {
+                world_min: [-20.0, -20.0, 0.0],
+                world_max: [20.0, 20.0, 48.0],
+                base_ground_z: 0.0,
+                ..EnvironmentSpec::default()
+            },
+            chunks: vec![],
+            bricks: vec![brick],
+            cards: vec![],
+            placed_cards: vec![],
+            rigs: vec![rig],
+            splines: vec![],
+            actors: vec![
+                // Clean actor on ground -> green (72, 224, 136)
+                SceneActorSpec {
+                    id: "clean_actor".into(),
+                    role_tag: "test".into(),
+                    rig_id: "box_rig".into(),
+                    initial_position: [-12.0, 0.0, 0.0],
+                    initial_yaw: 0.0,
+                    scale: 1.0,
+                    surface_mode: SurfaceMode::Ground,
+                    outline_group: 1,
+                    palette_remap: vec![],
+                    visual_overrides: vec![],
+                    behavior: ActorBehavior::Stationary {
+                        clip_id: "idle".into(),
+                        phase_offset_ms: 0,
+                    },
+                },
+                // Floating actor -> warning (amber: 250, 196, 64)
+                SceneActorSpec {
+                    id: "floating_actor".into(),
+                    role_tag: "test".into(),
+                    rig_id: "box_rig".into(),
+                    initial_position: [0.0, 0.0, 10.0],
+                    initial_yaw: 0.0,
+                    scale: 1.0,
+                    surface_mode: SurfaceMode::Ground,
+                    outline_group: 2,
+                    palette_remap: vec![],
+                    visual_overrides: vec![],
+                    behavior: ActorBehavior::Stationary {
+                        clip_id: "idle".into(),
+                        phase_offset_ms: 0,
+                    },
+                },
+                // Out-of-bounds actor -> error (red: 244, 88, 88)
+                SceneActorSpec {
+                    id: "oob_actor".into(),
+                    role_tag: "test".into(),
+                    rig_id: "box_rig".into(),
+                    initial_position: [22.0, 0.0, 0.0],
+                    initial_yaw: 0.0,
+                    scale: 1.0,
+                    surface_mode: SurfaceMode::Ground,
+                    outline_group: 3,
+                    palette_remap: vec![],
+                    visual_overrides: vec![],
+                    behavior: ActorBehavior::Stationary {
+                        clip_id: "idle".into(),
+                        phase_offset_ms: 0,
+                    },
+                },
+            ],
+            director_cues: vec![],
+            camera_presets: vec![],
+            scroll_tour: vec![],
+        };
+
+        let report = inspect_world_bundle(&bundle);
+        let cam = CameraState {
+            target: [4.0, 0.0, 10.0].into(),
+            yaw_rad: 0.35,
+            pitch_rad: 0.38,
+            ortho_height_voxels: 56.0,
+        };
+        let mut img = RgbaImage::from_pixel(360, 240, Rgba([20, 24, 32, 255]));
+        draw_world_overlay_on_view(&mut img, 0, 0, 360, 240, &bundle, &cam, &report);
+
+        // Verify green (clean), amber (warning), and red (error) wireframe pixels were rendered
+        let has_green = img
+            .pixels()
+            .any(|p| p[1] > 180 && p[0] < 110 && p[2] < 160);
+        let has_amber = img
+            .pixels()
+            .any(|p| p[0] > 200 && p[1] > 150 && p[2] < 100);
+        let has_red = img
+            .pixels()
+            .any(|p| p[0] > 200 && p[1] < 105 && p[2] < 105);
+        assert!(has_green, "expected green AABB wireframe for clean actor");
+        assert!(has_amber, "expected amber AABB wireframe for warning actor");
+        assert!(has_red, "expected red AABB wireframe for error actor");
+    }
 }
 

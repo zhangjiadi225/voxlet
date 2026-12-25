@@ -4,6 +4,7 @@ import {
   type VoxletEngineEvent,
   type VoxletFrameParticles,
   type VoxletPlaybackTelemetry,
+  type VoxletSpeechBubble,
   type VoxletStageHandle,
   type WasmVoxletModule,
 } from '@voxlet/web';
@@ -12,13 +13,27 @@ import { assetUrl, BORDER, MONO } from '../../shared';
 import type { ViewMode } from '../header';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
 
+const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
+  backgroundImage:
+    'linear-gradient(45deg, #161d29 25%, transparent 25%), linear-gradient(-45deg, #161d29 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #161d29 75%), linear-gradient(-45deg, transparent 75%, #161d29 75%)',
+  backgroundSize: '20px 20px',
+  backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+  backgroundColor: '#0b0e14',
+};
+
 export interface StageViewportProps {
   stageRef: React.RefObject<VoxletStageHandle | null>;
   selectedAsset: StudioAsset;
   viewMode: ViewMode;
   previewMedia: string;
   nightBlend: number;
+  transparentBg: boolean;
+  activeBubble: VoxletSpeechBubble | null;
   paused: boolean;
+  pixelUpscale: number;
+  morphOnSwitch: boolean;
+  morphDurationMs: number;
+  morphStyle: number;
   dragMode: 'pan' | 'orbit';
   tourPlaying: boolean;
   statusText: string;
@@ -38,6 +53,7 @@ export interface StageViewportProps {
   onToggleClipPicker: () => void;
   onCloseClipPicker: () => void;
   onSelectClip: (clipId: string) => void;
+  onLookAt?: (x: number, y: number) => void;
 }
 
 export const StageViewport: React.FC<StageViewportProps> = ({
@@ -46,7 +62,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   viewMode,
   previewMedia,
   nightBlend,
+  transparentBg,
+  activeBubble,
   paused,
+  pixelUpscale,
+  morphOnSwitch,
+  morphDurationMs,
+  morphStyle,
   dragMode,
   tourPlaying,
   statusText,
@@ -66,8 +88,23 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onToggleClipPicker,
   onCloseClipPicker,
   onSelectClip,
+  onLookAt,
 }) => (
   <main
+    onPointerMove={(e) => {
+      if (!onLookAt || e.buttons !== 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      onLookAt(
+        Math.max(-1, Math.min(1, nx * 0.65)),
+        Math.max(-1, Math.min(1, ny * 0.65))
+      );
+    }}
+    onPointerLeave={() => {
+      onLookAt?.(0, 0);
+    }}
     style={{
       position: 'relative',
       overflow: 'hidden',
@@ -76,7 +113,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      background: nightBlend >= 0.5 ? '#0e1422' : '#e6eef7',
+      ...(transparentBg
+        ? TRANSPARENT_CHECKERBOARD
+        : { background: nightBlend >= 0.5 ? '#0e1422' : '#e6eef7' }),
       borderRight: BORDER,
     }}
   >
@@ -97,7 +136,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         wasmBinaryUrl={assetUrl('voxlet-wasm/voxlet_ffi_bg.wasm')}
         bundleUrl={selectedAsset.bundleUrl}
         bundleBytes={selectedAsset.bundleBytes ?? null}
-        pixelUpscale={selectedAsset.upscale}
+        pixelUpscale={pixelUpscale}
+        transparent={transparentBg}
+        morphOnSwitch={morphOnSwitch}
+        morphDurationMs={morphDurationMs}
+        morphStyle={morphStyle}
         defaultDragMode={dragMode}
         paused={paused}
         onEvents={onEvents}
@@ -212,6 +255,46 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         Reset Cam
       </button>
     </div>
+
+    {viewMode !== 'live' && activeBubble && (
+      <div
+        style={{
+          position: 'absolute',
+          top: '18%',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          maxWidth: '62%',
+          padding: '7px 12px',
+          background: '#111620',
+          color: '#e2e8f0',
+          border: '2px solid #38bdf8',
+          boxShadow: '0 4px 0 #0b0e14, 0 0 0 2px #0b0e14',
+          borderRadius: 2,
+          fontFamily: MONO,
+          fontSize: 12,
+          lineHeight: 1.35,
+          pointerEvents: 'none',
+          zIndex: 12,
+          textAlign: 'center',
+        }}
+      >
+        {activeBubble.emoji ? <span style={{ marginRight: 6 }}>{activeBubble.emoji}</span> : null}
+        <span>{activeBubble.text}</span>
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: -7,
+            transform: 'translateX(-50%) rotate(45deg)',
+            width: 10,
+            height: 10,
+            background: '#111620',
+            borderRight: '2px solid #38bdf8',
+            borderBottom: '2px solid #38bdf8',
+          }}
+        />
+      </div>
+    )}
 
     <div
       style={{

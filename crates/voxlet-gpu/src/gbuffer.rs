@@ -9,6 +9,9 @@ pub(crate) struct PixelGbufferTargets {
     pub depth_view: wgpu::TextureView,
     pub _composite_tex: wgpu::Texture,
     pub composite_view: wgpu::TextureView,
+    pub overlay_tex: wgpu::Texture,
+    #[allow(dead_code)]
+    pub overlay_view: wgpu::TextureView,
     pub gbuf_read_bind_group: wgpu::BindGroup,
     pub blit_bind_group: wgpu::BindGroup,
 }
@@ -16,6 +19,7 @@ pub(crate) struct PixelGbufferTargets {
 impl PixelGbufferTargets {
     pub fn create(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         gbuf_read_bgl: &wgpu::BindGroupLayout,
         blit_bgl: &wgpu::BindGroupLayout,
         nearest_sampler: &wgpu::Sampler,
@@ -53,6 +57,42 @@ impl PixelGbufferTargets {
         let (_, normal_ao_view) = make_color("voxlet-gbuf-normal-ao", false);
         let (_, id_mat_view) = make_color("voxlet-gbuf-id-mat", false);
         let (composite_tex, composite_view) = make_color("voxlet-composite-lowres", true);
+
+        let overlay_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("voxlet-pixel-overlay"),
+            size: wgpu::Extent3d {
+                width: vw,
+                height: vh,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let zeros = vec![0u8; (vw as usize) * (vh as usize) * 4];
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &overlay_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &zeros,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(vw * 4),
+                rows_per_image: Some(vh),
+            },
+            wgpu::Extent3d {
+                width: vw,
+                height: vh,
+                depth_or_array_layers: 1,
+            },
+        );
+        let overlay_view = overlay_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
         let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("voxlet-gbuf-depth"),
@@ -105,6 +145,10 @@ impl PixelGbufferTargets {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(nearest_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&overlay_view),
+                },
             ],
         });
 
@@ -117,6 +161,8 @@ impl PixelGbufferTargets {
             depth_view,
             _composite_tex: composite_tex,
             composite_view,
+            overlay_tex,
+            overlay_view,
             gbuf_read_bind_group,
             blit_bind_group,
         }

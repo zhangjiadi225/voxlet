@@ -4,6 +4,7 @@
 //! - [`camera_uniform`] — Texel-snapped oblique handscroll orthographic camera & frustum math.
 //! - [`gbuffer`]        — Virtual pixel-art G-Buffer render targets & bind groups.
 //! - [`mesher`]         — Cross-chunk Greedy Quad Mesher with 4-level Voxel Corner AO.
+//! - [`overlay`]        — Pixel-native virtual-grid speech bubbles & animated emotion bursts.
 //! - [`pipelines`]      — Multi-stage `wgpu` BindGroupLayouts & RenderPipelines (`shaders/*.wgsl`).
 //! - [`readback`]       — Aligned headless RGBA8 frame readback for CLI QA & video encoding.
 //! - [`types`]          — Pod GPU buffer layouts, error types, and render statistics.
@@ -12,28 +13,87 @@ mod camera_uniform;
 mod gbuffer;
 pub mod mesher;
 pub mod morph;
+pub(crate) mod overlay;
 mod pipelines;
 mod readback;
 pub mod types;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use bytemuck::Zeroable;
-use voxlet_format::{CardFacing, VoxletWorldBundle, CHUNK_SIDE};
+use glam::{Mat4, Vec3};
+use voxlet_format::{CardFacing, PixelCardAsset, VoxletWorldBundle, CHUNK_SIDE};
 use voxlet_sim::SimFrameSnapshot;
 use wgpu::util::DeviceExt;
 
 use crate::camera_uniform::compute_camera_frustum;
 use crate::gbuffer::PixelGbufferTargets;
 use crate::mesher::greedy_mesh_chunk;
-use crate::morph::{build_pixel_morph_table, MorphPixelGpu};
+use crate::morph::{
+    build_pixel_morph_table, build_world_morph_particles, extract_snapshot_morph_points,
+    project_morph_table_to_world_particles, MorphParticle3DGpu, MorphPixelGpu, WorldMorphPoint,
+};
 use crate::pipelines::{create_voxlet_pipelines, VoxletPipelines};
 use crate::readback::readback_texture_rgba8;
 pub use crate::types::{GpuError, RenderStats};
 use crate::types::{
-    pack_u8_slice_to_u32_words, rgba8_to_f32, BrickFramePoolMeta, BrickInstanceGpu,
-    CameraUniformGpu, CardInstanceGpu, CardPoolMeta, GpuChunkMesh, GpuMaterialSlot, GpuPointLight,
+    pack_snorm_i16, pack_u8_slice_to_u32_words, pack_unorm_u16, rgba8_to_f32, BrickFramePoolMeta,
+    BrickInstanceGpu, CameraUniformGpu, CardInstanceGpu, CardPoolMeta, GpuChunkMesh,
+    GpuMaterialSlot, GpuPointLight,
 };
+
+const CARD_GRID_SUBDIV: usize = 8;
+const CARD_GRID_INDEX_COUNT: u32 = (CARD_GRID_SUBDIV * CARD_GRID_SUBDIV * 6) as u32;
+
+struct CrossFormMorphRuntime {
+    particles_len: u32,
+    elapsed_ms: f32,
+    duration_ms: f32,
+    style: u8,
+    blend: f32,
+    arc_strength: f32,
+}
+
+fn resolve_card_frame_rgba8<'a>(
+    bundle: &VoxletWorldBundle,
+    card: &'a PixelCardAsset,
+    frame_idx: usize,
+) -> Option<Cow<'a, [u8]>> {
+    let total = (card.width as usize).saturating_mul(card.height as usize);
+    if total == 0 {
+        return None;
+    }
+    if card.is_true_color() {
+        if card.rgba_frames.is_empty() {
+            return None;
+        }
+        let fi = frame_idx.min(card.rgba_frames.len() - 1);
+        let f = &card.rgba_frames[fi];
+        if f.len() < total * 4 {
+            return None;
+        }
+        Some(Cow::Borrowed(&f[..total * 4]))
+    } else {
+        if card.frames.is_empty() {
+            return None;
+        }
+        let fi = frame_idx.min(card.frames.len() - 1);
+        let f = &card.frames[fi];
+        if f.len() < total {
+            return None;
+        }
+        let mut out = Vec::with_capacity(total * 4);
+        for &mat in &f[..total] {
+            if mat == 0 {
+                out.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                out.extend_from_slice(&bundle.palette.slot(mat).albedo_rgba);
+            }
+        }
+        Some(Cow::Owned(out))
+    }
+}
 
 pub struct VoxletGpuRenderer {
     pub device: wgpu::Device,
@@ -50,6 +110,7 @@ pub struct VoxletGpuRenderer {
     card_pipeline: wgpu::RenderPipeline,
     shatter_pipeline: wgpu::RenderPipeline,
     morph_pipeline: wgpu::RenderPipeline,
+    particle_morph_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
 
@@ -73,11 +134,15 @@ pub struct VoxletGpuRenderer {
     morph_inst_cap: usize,
     morph_uploaded_key: Option<(usize, usize, usize)>,
     morph_cache: HashMap<(usize, usize, usize), Vec<MorphPixelGpu>>,
+    particle_morph_buf: wgpu::Buffer,
+    particle_morph_cap: usize,
+    cross_form_morph: Option<CrossFormMorphRuntime>,
 
     chunk_meshes: Vec<GpuChunkMesh>,
     brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
     card_frame_offsets: Vec<CardPoolMeta>,
     light_count: u32,
+    overlay_dirty: bool,
 
     targets: Option<PixelGbufferTargets>,
 }
@@ -137,6 +202,7 @@ impl VoxletGpuRenderer {
             card_pipeline,
             shatter_pipeline,
             morph_pipeline,
+            particle_morph_pipeline,
             composite_pipeline,
             blit_pipeline,
         } = create_voxlet_pipelines(&device, surface_format);
@@ -166,15 +232,33 @@ impl VoxletGpuRenderer {
             usage: wgpu::BufferUsages::INDEX,
         });
 
-        let quad_verts: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        let quad_indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
+        let mut quad_verts: Vec<[f32; 2]> =
+            Vec::with_capacity((CARD_GRID_SUBDIV + 1) * (CARD_GRID_SUBDIV + 1));
+        for gy in 0..=CARD_GRID_SUBDIV {
+            let v = gy as f32 / CARD_GRID_SUBDIV as f32;
+            for gx in 0..=CARD_GRID_SUBDIV {
+                let u = gx as f32 / CARD_GRID_SUBDIV as f32;
+                quad_verts.push([u, v]);
+            }
+        }
+        let mut quad_indices: Vec<u16> = Vec::with_capacity(CARD_GRID_INDEX_COUNT as usize);
+        let stride = (CARD_GRID_SUBDIV + 1) as u16;
+        for gy in 0..(CARD_GRID_SUBDIV as u16) {
+            for gx in 0..(CARD_GRID_SUBDIV as u16) {
+                let i0 = gy * stride + gx;
+                let i1 = i0 + 1;
+                let i2 = i0 + stride + 1;
+                let i3 = i0 + stride;
+                quad_indices.extend_from_slice(&[i0, i1, i2, i0, i2, i3]);
+            }
+        }
         let quad_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("unit-quad-vbuf"),
+            label: Some("card-ffd-grid-vbuf"),
             contents: bytemuck::cast_slice(&quad_verts),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let quad_ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("unit-quad-ibuf"),
+            label: Some("card-ffd-grid-ibuf"),
             contents: bytemuck::cast_slice(&quad_indices),
             usage: wgpu::BufferUsages::INDEX,
         });
@@ -252,6 +336,13 @@ impl VoxletGpuRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let particle_morph_cap = 32_768usize;
+        let particle_morph_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("voxlet-particle-morph-buf"),
+            size: (particle_morph_cap * std::mem::size_of::<MorphParticle3DGpu>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         Self {
             device,
@@ -266,6 +357,7 @@ impl VoxletGpuRenderer {
             card_pipeline,
             shatter_pipeline,
             morph_pipeline,
+            particle_morph_pipeline,
             composite_pipeline,
             blit_pipeline,
             cube_vbuf,
@@ -286,10 +378,14 @@ impl VoxletGpuRenderer {
             morph_inst_cap,
             morph_uploaded_key: None,
             morph_cache: HashMap::new(),
+            particle_morph_buf,
+            particle_morph_cap,
+            cross_form_morph: None,
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
             card_frame_offsets: Vec::new(),
             light_count: 0,
+            overlay_dirty: false,
             targets: None,
         }
     }
@@ -299,7 +395,78 @@ impl VoxletGpuRenderer {
         if next != self.pixel_upscale {
             self.pixel_upscale = next;
             self.targets = None;
+            self.overlay_dirty = false;
         }
+    }
+
+    pub fn begin_cross_form_morph(
+        &mut self,
+        src_points: &[WorldMorphPoint],
+        dst_bundle: &VoxletWorldBundle,
+        dst_snapshot: &SimFrameSnapshot,
+        duration_ms: f32,
+        style: u8,
+    ) {
+        let dst_points = extract_snapshot_morph_points(dst_bundle, dst_snapshot, 24_000);
+        let particles = build_world_morph_particles(src_points, &dst_points);
+        if particles.is_empty() {
+            self.cross_form_morph = None;
+            return;
+        }
+        if particles.len() > self.particle_morph_cap {
+            self.particle_morph_cap = particles.len().next_power_of_two();
+            self.particle_morph_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("voxlet-particle-morph-buf"),
+                size: (self.particle_morph_cap * std::mem::size_of::<MorphParticle3DGpu>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        self.queue
+            .write_buffer(&self.particle_morph_buf, 0, bytemuck::cast_slice(&particles));
+        self.cross_form_morph = Some(CrossFormMorphRuntime {
+            particles_len: particles.len() as u32,
+            elapsed_ms: 0.0,
+            duration_ms: duration_ms.clamp(40.0, 5000.0),
+            style,
+            blend: 0.0,
+            arc_strength: 0.65,
+        });
+    }
+
+    pub fn advance_cross_form_morph(
+        &mut self,
+        dt_ms: f32,
+        curve_p1: [f32; 2],
+        curve_p2: [f32; 2],
+        arc_strength: f32,
+    ) -> bool {
+        let Some(cf) = self.cross_form_morph.as_mut() else {
+            return false;
+        };
+        cf.elapsed_ms += dt_ms.max(0.0);
+        if cf.elapsed_ms >= cf.duration_ms {
+            self.cross_form_morph = None;
+            return false;
+        }
+        let u = (cf.elapsed_ms / cf.duration_ms.max(40.0)).clamp(0.0, 1.0);
+        cf.blend = voxlet_sim::math::eval_cubic_bezier(
+            curve_p1[0],
+            curve_p1[1],
+            curve_p2[0],
+            curve_p2[1],
+            u,
+        );
+        cf.arc_strength = arc_strength.clamp(0.0, 1.5);
+        true
+    }
+
+    pub fn is_cross_form_morph_active(&self) -> bool {
+        self.cross_form_morph.is_some()
+    }
+
+    pub fn cancel_cross_form_morph(&mut self) {
+        self.cross_form_morph = None;
     }
 
     pub fn upload_bundle(&mut self, bundle: &VoxletWorldBundle) {
@@ -513,12 +680,14 @@ impl VoxletGpuRenderer {
         }
         self.targets = Some(PixelGbufferTargets::create(
             &self.device,
+            &self.queue,
             &self.gbuf_read_bgl,
             &self.blit_bgl,
             &self.nearest_sampler,
             vw,
             vh,
         ));
+        self.overlay_dirty = false;
     }
 
     pub fn render_to_view(
@@ -529,239 +698,408 @@ impl VoxletGpuRenderer {
         output_w: u32,
         output_h: u32,
     ) -> RenderStats {
+        if let Some(u) = snapshot.pixel_upscale_override {
+            self.set_pixel_upscale(u);
+        }
         let vw = (output_w / self.pixel_upscale).max(16);
         let vh = (output_h / self.pixel_upscale).max(16);
         self.ensure_gbuffer(vw, vh);
 
         let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        let cam_forward = Vec3::new(
+            frustum.uniform.cam_forward[0],
+            frustum.uniform.cam_forward[1],
+            frustum.uniform.cam_forward[2],
+        );
 
-        // Prepare optional 1-to-1 GPU pixel morph draw ONLY for explicit cross-clip transitions.
+        let mut cross_form_draw_count: u32 = 0;
         let mut morph_draw_count: u32 = 0;
-        if snapshot.shatter_amount <= 0.001 && snapshot.card_instances.len() == 1 {
-            let ci = &snapshot.card_instances[0];
-            if ci.is_cross_clip_morph
-                && ci.prev_frame_index != ci.frame_index
-                && ci.frame_blend.abs() > 0.005
-                && (1.0 - ci.frame_blend).abs() > 0.005
-            {
-                let c_idx = ci.card_index as usize;
-                if let (Some(meta), Some(card)) = (
-                    self.card_frame_offsets.get(c_idx),
-                    bundle.cards.get(c_idx),
-                ) {
-                    let cw = card.width as usize;
-                    let ch = card.height as usize;
-                    let raw_frames = &card.rgba_frames;
-                    if cw > 0 && ch > 0 && !raw_frames.is_empty() {
-                        let fa = (ci.prev_frame_index as usize).min(raw_frames.len() - 1);
-                        let fb = (ci.frame_index as usize).min(raw_frames.len() - 1);
-                        let key = (c_idx, fa, fb);
-                        if !self.morph_cache.contains_key(&key) {
-                            if self.morph_cache.len() >= 32 {
-                                self.morph_cache.clear();
-                                self.morph_uploaded_key = None;
+        let mut multi_morph_particles: Vec<MorphParticle3DGpu> = Vec::new();
+        let mut multi_morph_max_arc: f32 = 0.0;
+        let mut morphing_card_count: usize = 0;
+        let mut gpu_bricks = Vec::new();
+        let mut gpu_cards = Vec::new();
+
+        if let Some(cf) = &self.cross_form_morph {
+            // Case A: Cross-form 3D world-space particle morph replaces bricks & cards.
+            frustum.uniform.morph_params = [cf.blend, cf.arc_strength, cf.style as f32, 0.0];
+            cross_form_draw_count = cf.particles_len;
+        } else {
+            // Case B: Normal frame (bricks + cards / shatter / single-card morph / multi-card morph).
+            if snapshot.shatter_amount <= 0.001 && snapshot.card_instances.len() == 1 {
+                let ci = &snapshot.card_instances[0];
+                if ci.is_cross_clip_morph
+                    && ci.prev_frame_index != ci.frame_index
+                    && ci.frame_blend.abs() > 0.005
+                    && (1.0 - ci.frame_blend).abs() > 0.005
+                {
+                    let c_idx = ci.card_index as usize;
+                    if let (Some(meta), Some(card)) = (
+                        self.card_frame_offsets.get(c_idx),
+                        bundle.cards.get(c_idx),
+                    ) {
+                        let cw = card.width as usize;
+                        let ch = card.height as usize;
+                        let fc = card.frame_count();
+                        if cw > 0 && ch > 0 && fc > 0 {
+                            let fa = (ci.prev_frame_index as usize).min(fc - 1);
+                            let fb = (ci.frame_index as usize).min(fc - 1);
+                            let key = (c_idx, fa, fb);
+                            if !self.morph_cache.contains_key(&key) {
+                                if let (Some(buf_a), Some(buf_b)) = (
+                                    resolve_card_frame_rgba8(bundle, card, fa),
+                                    resolve_card_frame_rgba8(bundle, card, fb),
+                                ) {
+                                    if self.morph_cache.len() >= 32 {
+                                        self.morph_cache.clear();
+                                        self.morph_uploaded_key = None;
+                                    }
+                                    let tbl =
+                                        build_pixel_morph_table(cw, ch, &buf_a, &buf_b);
+                                    self.morph_cache.insert(key, tbl);
+                                }
                             }
-                            let tbl =
-                                build_pixel_morph_table(cw, ch, &raw_frames[fa], &raw_frames[fb]);
-                            self.morph_cache.insert(key, tbl);
-                        }
-                        if let Some(pairs) = self.morph_cache.get(&key) {
-                            if !pairs.is_empty() {
-                                if pairs.len() > self.morph_inst_cap {
-                                    self.morph_inst_cap = pairs.len().next_power_of_two();
-                                    self.morph_inst_buf =
-                                        self.device.create_buffer(&wgpu::BufferDescriptor {
-                                            label: Some("voxlet-morph-inst-buf"),
-                                            size: (self.morph_inst_cap
-                                                * std::mem::size_of::<MorphPixelGpu>())
-                                                as u64,
-                                            usage: wgpu::BufferUsages::VERTEX
-                                                | wgpu::BufferUsages::COPY_DST,
-                                            mapped_at_creation: false,
-                                        });
-                                    self.morph_uploaded_key = None;
+                            if let Some(pairs) = self.morph_cache.get(&key) {
+                                if !pairs.is_empty() {
+                                    if pairs.len() > self.morph_inst_cap {
+                                        self.morph_inst_cap = pairs.len().next_power_of_two();
+                                        self.morph_inst_buf =
+                                            self.device.create_buffer(&wgpu::BufferDescriptor {
+                                                label: Some("voxlet-morph-inst-buf"),
+                                                size: (self.morph_inst_cap
+                                                    * std::mem::size_of::<MorphPixelGpu>())
+                                                    as u64,
+                                                usage: wgpu::BufferUsages::VERTEX
+                                                    | wgpu::BufferUsages::COPY_DST,
+                                                mapped_at_creation: false,
+                                            });
+                                        self.morph_uploaded_key = None;
+                                    }
+                                    if self.morph_uploaded_key != Some(key) {
+                                        self.queue.write_buffer(
+                                            &self.morph_inst_buf,
+                                            0,
+                                            bytemuck::cast_slice(pairs),
+                                        );
+                                        self.morph_uploaded_key = Some(key);
+                                    }
+                                    let px_sz = (ci.size_voxels.x / (cw as f32))
+                                        .max(ci.size_voxels.y / (ch as f32));
+                                    frustum.uniform.morph_anchor_yaw = [
+                                        ci.anchor_world.x,
+                                        ci.anchor_world.y,
+                                        ci.anchor_world.z,
+                                        ci.yaw,
+                                    ];
+                                    frustum.uniform.morph_size_pivot = [
+                                        ci.size_voxels.x,
+                                        ci.size_voxels.y,
+                                        meta.pivot_uv[0],
+                                        meta.pivot_uv[1],
+                                    ];
+                                    frustum.uniform.morph_wind_pitch = [
+                                        ci.outline_group as f32,
+                                        ci.wind_amplitude,
+                                        ci.pitch,
+                                        ci.roll,
+                                    ];
+                                    frustum.uniform.morph_params = [
+                                        ci.frame_blend,
+                                        ci.morph_arc_strength,
+                                        px_sz,
+                                        (meta.facing_code & 127) as f32,
+                                    ];
+                                    morph_draw_count = pairs.len() as u32;
+                                    morphing_card_count = 1;
                                 }
-                                if self.morph_uploaded_key != Some(key) {
-                                    self.queue.write_buffer(
-                                        &self.morph_inst_buf,
-                                        0,
-                                        bytemuck::cast_slice(pairs),
-                                    );
-                                    self.morph_uploaded_key = Some(key);
-                                }
-                                let px_sz = (ci.size_voxels.x / (cw as f32))
-                                    .max(ci.size_voxels.y / (ch as f32));
-                                frustum.uniform.morph_anchor_yaw = [
-                                    ci.anchor_world.x,
-                                    ci.anchor_world.y,
-                                    ci.anchor_world.z,
-                                    ci.yaw,
-                                ];
-                                frustum.uniform.morph_size_pivot = [
-                                    ci.size_voxels.x,
-                                    ci.size_voxels.y,
-                                    meta.pivot_uv[0],
-                                    meta.pivot_uv[1],
-                                ];
-                                frustum.uniform.morph_wind_pitch = [
-                                    ci.outline_group as f32,
-                                    ci.wind_amplitude,
-                                    ci.pitch,
-                                    ci.roll,
-                                ];
-                                frustum.uniform.morph_params = [
-                                    ci.frame_blend,
-                                    ci.morph_arc_strength,
-                                    px_sz,
-                                    (meta.facing_code & 127) as f32,
-                                ];
-                                morph_draw_count = pairs.len() as u32;
                             }
                         }
                     }
                 }
             }
+
+            gpu_bricks.reserve(snapshot.brick_instances.len());
+            for inst in &snapshot.brick_instances {
+                let world_center = inst.world_from_local.w_axis.truncate();
+                let rel = world_center - frustum.snapped_target;
+                let bound_r =
+                    (inst.dims[0].max(inst.dims[1]).max(inst.dims[2]) as f32) * 1.2 + 8.0;
+                if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
+                    || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
+                {
+                    continue;
+                }
+                let Some(frames) = self.brick_frame_offsets.get(inst.brick_index as usize) else {
+                    continue;
+                };
+                if frames.is_empty() {
+                    continue;
+                }
+                let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
+                let w_cols = inst.world_from_local.to_cols_array_2d();
+                let inv_cols = inst.local_from_world.to_cols_array_2d();
+                let pad = if inst.twist_yaw.abs() > 0.01 {
+                    (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
+                } else {
+                    0.25
+                };
+                let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
+                    let g0 = (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
+                    let g1 = f_meta.grid_dims[2] as u32;
+                    (g0, g1, 1.0f32)
+                } else {
+                    let p0 = (inst.remap_pair0[0] as u32)
+                        | ((inst.remap_pair0[1] as u32) << 8)
+                        | ((inst.remap_pair0[2] as u32) << 16)
+                        | ((inst.remap_pair0[3] as u32) << 24);
+                    let p1 = (inst.remap_pair1[0] as u32)
+                        | ((inst.remap_pair1[1] as u32) << 8)
+                        | ((inst.remap_pair1[2] as u32) << 16)
+                        | ((inst.remap_pair1[3] as u32) << 24);
+                    (p0, p1, 0.0f32)
+                };
+
+                gpu_bricks.push(BrickInstanceGpu {
+                    w_col0: w_cols[0],
+                    w_col1: w_cols[1],
+                    w_col2: w_cols[2],
+                    w_col3: w_cols[3],
+                    inv_col0: inv_cols[0],
+                    inv_col1: inv_cols[1],
+                    inv_col2: inv_cols[2],
+                    inv_col3: inv_cols[3],
+                    dims_offset: [
+                        inst.dims[0] as u32,
+                        inst.dims[1] as u32,
+                        inst.dims[2] as u32,
+                        f_meta.offset_or_word,
+                    ],
+                    pivot_outline: [
+                        inst.pivot[0],
+                        inst.pivot[1],
+                        inst.pivot[2],
+                        inst.outline_group as f32,
+                    ],
+                    deform_params: [inst.twist_yaw, inst.bend, pad, sparse_flag],
+                    remap_packed: [rp0, rp1],
+                });
+            }
+
+            if gpu_bricks.len() > self.brick_inst_cap {
+                self.brick_inst_cap = gpu_bricks.len().next_power_of_two();
+                self.brick_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("voxlet-brick-inst-buf"),
+                    size: (self.brick_inst_cap * std::mem::size_of::<BrickInstanceGpu>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if !gpu_bricks.is_empty() {
+                self.queue
+                    .write_buffer(&self.brick_inst_buf, 0, bytemuck::cast_slice(&gpu_bricks));
+            }
+
+            let allow_multi_morph = snapshot.shatter_amount <= 0.001 && morph_draw_count == 0;
+            if morph_draw_count == 0 {
+                gpu_cards.reserve(snapshot.card_instances.len());
+                for ci in &snapshot.card_instances {
+                let rel = ci.anchor_world - frustum.snapped_target;
+                let bound_r = ci.size_voxels.max_element() + 8.0;
+                if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
+                    || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
+                {
+                    continue;
+                }
+                let c_idx = ci.card_index as usize;
+                let Some(meta) = self.card_frame_offsets.get(c_idx) else {
+                    continue;
+                };
+                if meta.frame_offsets.is_empty() {
+                    continue;
+                }
+
+                if allow_multi_morph
+                    && ci.is_cross_clip_morph
+                    && ci.prev_frame_index != ci.frame_index
+                    && ci.frame_blend > 0.005
+                    && ci.frame_blend < 0.995
+                {
+                    if let Some(card) = bundle.cards.get(c_idx) {
+                        let cw = card.width as usize;
+                        let ch = card.height as usize;
+                        let fc = card.frame_count();
+                        if cw > 0 && ch > 0 && fc > 0 {
+                            let fa = (ci.prev_frame_index as usize).min(fc - 1);
+                            let fb = (ci.frame_index as usize).min(fc - 1);
+                            let key = (c_idx, fa, fb);
+                            if !self.morph_cache.contains_key(&key) {
+                                if let (Some(buf_a), Some(buf_b)) = (
+                                    resolve_card_frame_rgba8(bundle, card, fa),
+                                    resolve_card_frame_rgba8(bundle, card, fb),
+                                ) {
+                                    if self.morph_cache.len() >= 32 {
+                                        self.morph_cache.clear();
+                                        self.morph_uploaded_key = None;
+                                    }
+                                    let tbl =
+                                        build_pixel_morph_table(cw, ch, &buf_a, &buf_b);
+                                    self.morph_cache.insert(key, tbl);
+                                }
+                            }
+                            if let Some(pairs) = self.morph_cache.get(&key) {
+                                if !pairs.is_empty() {
+                                    let px_sz = (ci.size_voxels.x / (cw as f32))
+                                        .max(ci.size_voxels.y / (ch as f32));
+                                    project_morph_table_to_world_particles(
+                                        pairs,
+                                        ci,
+                                        meta.pivot_uv,
+                                        px_sz,
+                                        frustum.cam_right,
+                                        frustum.cam_up,
+                                        cam_forward,
+                                        &mut multi_morph_particles,
+                                    );
+                                    multi_morph_max_arc =
+                                        multi_morph_max_arc.max(ci.morph_arc_strength);
+                                    morphing_card_count += 1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let f_off = meta.frame_offsets
+                    [(ci.frame_index as usize).min(meta.frame_offsets.len() - 1)];
+                let prev_f_off = meta.frame_offsets
+                    [(ci.prev_frame_index as usize).min(meta.frame_offsets.len() - 1)];
+                let blend_u16 = (ci.frame_blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
+                let ffd_z = (pack_snorm_i16(ci.ffd_bend) as u32)
+                    | ((pack_snorm_i16(ci.ffd_squash) as u32) << 16);
+                let ffd_w = (pack_snorm_i16(ci.ffd_hair_wave) as u32)
+                    | ((pack_unorm_u16(ci.ffd_blink) as u32) << 16);
+                gpu_cards.push(CardInstanceGpu {
+                    anchor_yaw: [
+                        ci.anchor_world.x,
+                        ci.anchor_world.y,
+                        ci.anchor_world.z,
+                        ci.yaw,
+                    ],
+                    size_pivot: [
+                        ci.size_voxels.x,
+                        ci.size_voxels.y,
+                        meta.pivot_uv[0],
+                        meta.pivot_uv[1],
+                    ],
+                    tex_meta: [
+                        meta.width,
+                        meta.height,
+                        f_off,
+                        ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
+                    ],
+                    wind_pitch: [ci.wind_phase, ci.wind_amplitude, ci.pitch, ci.roll],
+                    blend_meta: [prev_f_off, blend_u16, ffd_z, ffd_w],
+                });
+            }
+
+            if !multi_morph_particles.is_empty() {
+                frustum.uniform.morph_params = [0.0, multi_morph_max_arc, 0.0, 1.0];
+                if multi_morph_particles.len() > self.particle_morph_cap {
+                    self.particle_morph_cap = multi_morph_particles.len().next_power_of_two();
+                    self.particle_morph_buf =
+                        self.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("voxlet-particle-morph-buf"),
+                            size: (self.particle_morph_cap
+                                * std::mem::size_of::<MorphParticle3DGpu>())
+                                as u64,
+                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                }
+                self.queue.write_buffer(
+                    &self.particle_morph_buf,
+                    0,
+                    bytemuck::cast_slice(&multi_morph_particles),
+                );
+            }
+
+            if gpu_cards.len() > self.card_inst_cap {
+                self.card_inst_cap = gpu_cards.len().next_power_of_two();
+                self.card_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("voxlet-card-inst-buf"),
+                    size: (self.card_inst_cap * std::mem::size_of::<CardInstanceGpu>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if !gpu_cards.is_empty() {
+                self.queue
+                    .write_buffer(&self.card_inst_buf, 0, bytemuck::cast_slice(&gpu_cards));
+            }
+            }
         }
 
+        // Write camera uniform ONCE per frame before command submission.
         self.queue
             .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&frustum.uniform));
 
-        let mut gpu_bricks = Vec::with_capacity(snapshot.brick_instances.len());
-        for inst in &snapshot.brick_instances {
-            let world_center = inst.world_from_local.w_axis.truncate();
-            let rel = world_center - frustum.snapped_target;
-            let bound_r = (inst.dims[0].max(inst.dims[1]).max(inst.dims[2]) as f32) * 1.2 + 8.0;
-            if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
-                || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
-            {
-                continue;
-            }
-            let Some(frames) = self.brick_frame_offsets.get(inst.brick_index as usize) else {
-                continue;
-            };
-            if frames.is_empty() {
-                continue;
-            }
-            let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
-            let w_cols = inst.world_from_local.to_cols_array_2d();
-            let inv_cols = inst.local_from_world.to_cols_array_2d();
-            let pad = if inst.twist_yaw.abs() > 0.01 {
-                (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
-            } else {
-                0.25
-            };
-            let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
-                let g0 = (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
-                let g1 = f_meta.grid_dims[2] as u32;
-                (g0, g1, 1.0f32)
-            } else {
-                let p0 = (inst.remap_pair0[0] as u32)
-                    | ((inst.remap_pair0[1] as u32) << 8)
-                    | ((inst.remap_pair0[2] as u32) << 16)
-                    | ((inst.remap_pair0[3] as u32) << 24);
-                let p1 = (inst.remap_pair1[0] as u32)
-                    | ((inst.remap_pair1[1] as u32) << 8)
-                    | ((inst.remap_pair1[2] as u32) << 16)
-                    | ((inst.remap_pair1[3] as u32) << 24);
-                (p0, p1, 0.0f32)
-            };
-
-            gpu_bricks.push(BrickInstanceGpu {
-                w_col0: w_cols[0],
-                w_col1: w_cols[1],
-                w_col2: w_cols[2],
-                w_col3: w_cols[3],
-                inv_col0: inv_cols[0],
-                inv_col1: inv_cols[1],
-                inv_col2: inv_cols[2],
-                inv_col3: inv_cols[3],
-                dims_offset: [
-                    inst.dims[0] as u32,
-                    inst.dims[1] as u32,
-                    inst.dims[2] as u32,
-                    f_meta.offset_or_word,
-                ],
-                pivot_outline: [
-                    inst.pivot[0],
-                    inst.pivot[1],
-                    inst.pivot[2],
-                    inst.outline_group as f32,
-                ],
-                deform_params: [inst.twist_yaw, inst.bend, pad, sparse_flag],
-                remap_packed: [rp0, rp1],
-            });
-        }
-
-        if gpu_bricks.len() > self.brick_inst_cap {
-            self.brick_inst_cap = gpu_bricks.len().next_power_of_two();
-            self.brick_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("voxlet-brick-inst-buf"),
-                size: (self.brick_inst_cap * std::mem::size_of::<BrickInstanceGpu>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-        if !gpu_bricks.is_empty() {
-            self.queue
-                .write_buffer(&self.brick_inst_buf, 0, bytemuck::cast_slice(&gpu_bricks));
-        }
-
-        let mut gpu_cards = Vec::with_capacity(snapshot.card_instances.len());
-        for ci in &snapshot.card_instances {
-            let rel = ci.anchor_world - frustum.snapped_target;
-            let bound_r = ci.size_voxels.max_element() + 8.0;
-            if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
-                || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
-            {
-                continue;
-            }
-            let Some(meta) = self.card_frame_offsets.get(ci.card_index as usize) else {
-                continue;
-            };
-            if meta.frame_offsets.is_empty() {
-                continue;
-            }
-            let f_off =
-                meta.frame_offsets[(ci.frame_index as usize).min(meta.frame_offsets.len() - 1)];
-            let prev_f_off =
-                meta.frame_offsets[(ci.prev_frame_index as usize).min(meta.frame_offsets.len() - 1)];
-            let blend_u16 = (ci.frame_blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
-            gpu_cards.push(CardInstanceGpu {
-                anchor_yaw: [
-                    ci.anchor_world.x,
-                    ci.anchor_world.y,
-                    ci.anchor_world.z,
-                    ci.yaw,
-                ],
-                size_pivot: [
-                    ci.size_voxels.x,
-                    ci.size_voxels.y,
-                    meta.pivot_uv[0],
-                    meta.pivot_uv[1],
-                ],
-                tex_meta: [
-                    meta.width,
-                    meta.height,
-                    f_off,
-                    ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
-                ],
-                wind_pitch: [ci.wind_phase, ci.wind_amplitude, ci.pitch, ci.roll],
-                blend_meta: [prev_f_off, blend_u16, 0, 0],
-            });
-        }
-
-        if gpu_cards.len() > self.card_inst_cap {
-            self.card_inst_cap = gpu_cards.len().next_power_of_two();
-            self.card_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("voxlet-card-inst-buf"),
-                size: (self.card_inst_cap * std::mem::size_of::<CardInstanceGpu>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-        if !gpu_cards.is_empty() {
-            self.queue
-                .write_buffer(&self.card_inst_buf, 0, bytemuck::cast_slice(&gpu_cards));
+        // Update virtual-grid pixel overlay (speech bubbles & emotion bursts) only when needed.
+        let has_overlay =
+            !snapshot.speech_bubbles.is_empty() || !snapshot.emotion_bursts.is_empty();
+        if has_overlay {
+            let view_proj = Mat4::from_cols_array_2d(&frustum.uniform.view_proj);
+            let overlay_rgba = overlay::rasterize_pixel_overlay(
+                vw,
+                vh,
+                view_proj,
+                &snapshot.speech_bubbles,
+                &snapshot.emotion_bursts,
+            );
+            let targets = self.targets.as_ref().unwrap();
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &targets.overlay_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &overlay_rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(vw * 4),
+                    rows_per_image: Some(vh),
+                },
+                wgpu::Extent3d {
+                    width: vw,
+                    height: vh,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.overlay_dirty = true;
+        } else if self.overlay_dirty {
+            let zeros = vec![0u8; (vw as usize) * (vh as usize) * 4];
+            let targets = self.targets.as_ref().unwrap();
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &targets.overlay_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &zeros,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(vw * 4),
+                    rows_per_image: Some(vh),
+                },
+                wgpu::Extent3d {
+                    width: vw,
+                    height: vh,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.overlay_dirty = false;
         }
 
         let targets = self.targets.as_ref().unwrap();
@@ -832,16 +1170,20 @@ impl VoxletGpuRenderer {
                 rpass.draw_indexed(0..cm.index_count, 0, 0..1);
             }
 
-            if !gpu_bricks.is_empty() {
-                rpass.set_pipeline(&self.brick_pipeline);
-                rpass.set_vertex_buffer(0, self.cube_vbuf.slice(..));
-                rpass.set_vertex_buffer(1, self.brick_inst_buf.slice(..));
-                rpass.set_index_buffer(self.cube_ibuf.slice(..), wgpu::IndexFormat::Uint16);
-                rpass.draw_indexed(0..36, 0, 0..(gpu_bricks.len() as u32));
-            }
+            if cross_form_draw_count > 0 {
+                rpass.set_pipeline(&self.particle_morph_pipeline);
+                rpass.set_vertex_buffer(0, self.particle_morph_buf.slice(..));
+                rpass.draw(0..6, 0..cross_form_draw_count);
+            } else {
+                if !gpu_bricks.is_empty() {
+                    rpass.set_pipeline(&self.brick_pipeline);
+                    rpass.set_vertex_buffer(0, self.cube_vbuf.slice(..));
+                    rpass.set_vertex_buffer(1, self.brick_inst_buf.slice(..));
+                    rpass.set_index_buffer(self.cube_ibuf.slice(..), wgpu::IndexFormat::Uint16);
+                    rpass.draw_indexed(0..36, 0, 0..(gpu_bricks.len() as u32));
+                }
 
-            if !gpu_cards.is_empty() {
-                if snapshot.shatter_amount > 0.001 {
+                if snapshot.shatter_amount > 0.001 && !gpu_cards.is_empty() {
                     rpass.set_pipeline(&self.shatter_pipeline);
                     rpass.set_vertex_buffer(0, self.card_inst_buf.slice(..));
                     for (ci_idx, card) in gpu_cards.iter().enumerate() {
@@ -858,11 +1200,18 @@ impl VoxletGpuRenderer {
                     rpass.set_vertex_buffer(0, self.morph_inst_buf.slice(..));
                     rpass.draw(0..6, 0..morph_draw_count);
                 } else {
-                    rpass.set_pipeline(&self.card_pipeline);
-                    rpass.set_vertex_buffer(0, self.quad_vbuf.slice(..));
-                    rpass.set_vertex_buffer(1, self.card_inst_buf.slice(..));
-                    rpass.set_index_buffer(self.quad_ibuf.slice(..), wgpu::IndexFormat::Uint16);
-                    rpass.draw_indexed(0..6, 0, 0..(gpu_cards.len() as u32));
+                    if !gpu_cards.is_empty() {
+                        rpass.set_pipeline(&self.card_pipeline);
+                        rpass.set_vertex_buffer(0, self.quad_vbuf.slice(..));
+                        rpass.set_vertex_buffer(1, self.card_inst_buf.slice(..));
+                        rpass.set_index_buffer(self.quad_ibuf.slice(..), wgpu::IndexFormat::Uint16);
+                        rpass.draw_indexed(0..CARD_GRID_INDEX_COUNT, 0, 0..(gpu_cards.len() as u32));
+                    }
+                    if !multi_morph_particles.is_empty() {
+                        rpass.set_pipeline(&self.particle_morph_pipeline);
+                        rpass.set_vertex_buffer(0, self.particle_morph_buf.slice(..));
+                        rpass.draw(0..6, 0..(multi_morph_particles.len() as u32));
+                    }
                 }
             }
         }
@@ -914,7 +1263,7 @@ impl VoxletGpuRenderer {
             visible_chunks,
             total_chunks: self.chunk_meshes.len(),
             brick_instances: gpu_bricks.len(),
-            card_instances: gpu_cards.len(),
+            card_instances: gpu_cards.len() + morphing_card_count,
             virtual_width: vw,
             virtual_height: vh,
         }
@@ -945,5 +1294,454 @@ impl VoxletGpuRenderer {
         let stats = self.render_to_view(bundle, snapshot, &out_view, width, height);
         let rgba = readback_texture_rgba8(&self.device, &self.queue, &out_tex, width, height)?;
         Ok((rgba, stats))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voxlet_format::{
+        ActorBehavior, BoneVisual, BundleMetadata, CameraPreset, EnvironmentSpec, LoopMode,
+        MaterialPalette, MotionClip3D, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode,
+    };
+    use voxlet_sim::packet::HostPacket;
+    use voxlet_sim::VoxletSimulation;
+
+    fn make_card_test_bundle() -> VoxletWorldBundle {
+        let mut rgba = vec![0u8; 16 * 16 * 4];
+        for y in 2..14 {
+            for x in 3..13 {
+                let idx = (y * 16 + x) * 4;
+                // Distinct dark eye band around y=4..6 (uv.y ~ 0.25..0.38)
+                let col = if (4..=5).contains(&y) && (x == 6 || x == 9) {
+                    [20, 20, 30, 255]
+                } else {
+                    [235, 195, 165, 255]
+                };
+                rgba[idx..idx + 4].copy_from_slice(&col);
+            }
+        }
+        VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "gpu_ffd_overlay_test".into(),
+                title: "GPU FFD & Overlay Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette {
+                name: "default".into(),
+                slots: Vec::new(),
+            },
+            environment: EnvironmentSpec::default(),
+            chunks: Vec::new(),
+            bricks: Vec::new(),
+            cards: vec![PixelCardAsset {
+                id: "hero_card".into(),
+                width: 16,
+                height: 16,
+                pivot_uv: [0.5, 0.0],
+                facing: CardFacing::CameraBillboardYaw,
+                frames: Vec::new(),
+                rgba_frames: vec![rgba],
+            }],
+            placed_cards: Vec::new(),
+            rigs: vec![RigTemplate {
+                id: "hero_rig".into(),
+                bones: vec![RigBoneSpec {
+                    id: "root".into(),
+                    parent_index: None,
+                    rest_offset: [0.0, 0.0, 0.0],
+                    rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    rest_scale: [1.0, 1.0, 1.0],
+                    visual: BoneVisual::PixelCard {
+                        card_id: "hero_card".into(),
+                        size_voxels: [16.0, 16.0],
+                    },
+                }],
+                clips: vec![MotionClip3D {
+                    id: "idle".into(),
+                    duration_ms: 1000,
+                    mode: LoopMode::Loop,
+                    art_tick_hz: 0,
+                    tracks: Vec::new(),
+                }],
+                walk_reference_speed: 12.0,
+            }],
+            splines: Vec::new(),
+            actors: vec![SceneActorSpec {
+                id: "pet_0".into(),
+                role_tag: "agent".into(),
+                rig_id: "hero_rig".into(),
+                initial_position: [0.0, 0.0, 0.0],
+                initial_yaw: 0.0,
+                scale: 1.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 1,
+                palette_remap: Vec::new(),
+                visual_overrides: Vec::new(),
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "idle".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: Vec::new(),
+            camera_presets: vec![CameraPreset {
+                id: "hero".into(),
+                name: "Hero".into(),
+                target: [0.0, 0.0, 10.0],
+                yaw_rad: 0.0,
+                pitch_rad: 0.2,
+                ortho_height_voxels: 42.0,
+            }],
+            scroll_tour: Vec::new(),
+        }
+    }
+
+    fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRenderer> {
+        match VoxletGpuRenderer::new_headless(pixel_upscale) {
+            Ok(renderer) => Some(renderer),
+            Err(GpuError::NoAdapter) => {
+                eprintln!("skipping headless GPU test: no compatible wgpu adapter available");
+                None
+            }
+            Err(err) => panic!(
+                "headless wgpu renderer and WGSL shader compilation should succeed: {err:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn headless_gpu_shaders_ffd_card_and_overlay_render_cleanly() {
+        let Some(mut renderer) = new_headless_or_skip(2) else {
+            return;
+        };
+        let bundle = make_card_test_bundle();
+        renderer.upload_bundle(&bundle);
+
+        let mut sim = VoxletSimulation::new(bundle.clone());
+        sim.apply_packet(HostPacket::SetLookAt {
+            actor_id: "pet_0".into(),
+            x: 0.75,
+            y: 0.0,
+        });
+        sim.apply_packet(HostPacket::SetAudioLevel {
+            actor_id: "pet_0".into(),
+            level: 0.6,
+        });
+        let base_snap = sim.step(100.0);
+        let (base_rgba, stats) = renderer
+            .render_rgba8_frame(&bundle, &base_snap, 320, 240)
+            .expect("baseline FFD card render should succeed");
+        assert_eq!(stats.card_instances, 1);
+        assert_eq!(stats.virtual_width, 160);
+        assert_eq!(stats.virtual_height, 120);
+        assert!(!renderer.overlay_dirty);
+
+        // Activate speech bubble + emotion burst and render with overlay
+        sim.apply_packet(HostPacket::SetSpeechBubble {
+            actor_id: "pet_0".into(),
+            text: "Hello Voxlet!".into(),
+            emoji: Some("sparkle".into()),
+            duration_ms: 500,
+        });
+        sim.apply_packet(HostPacket::SetEmotion {
+            actor_id: "pet_0".into(),
+            emotion: "love".into(),
+            intensity: 1.0,
+        });
+        let ov_snap = sim.step(120.0);
+        assert!(!ov_snap.speech_bubbles.is_empty());
+        assert!(!ov_snap.emotion_bursts.is_empty());
+        let (ov_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &ov_snap, 320, 240)
+            .expect("overlay render should succeed");
+        assert!(renderer.overlay_dirty);
+        assert_ne!(
+            base_rgba, ov_rgba,
+            "overlay bubble/burst must visibly change the blitted output frame"
+        );
+
+        // Clear overlay and verify dirty flag resets cleanly
+        sim.apply_packet(HostPacket::SetSpeechBubble {
+            actor_id: "*".into(),
+            text: String::new(),
+            emoji: None,
+            duration_ms: 0,
+        });
+        sim.apply_packet(HostPacket::SetEmotion {
+            actor_id: "*".into(),
+            emotion: String::new(),
+            intensity: 0.0,
+        });
+        let cleared_snap = sim.step(16.0);
+        assert!(cleared_snap.speech_bubbles.is_empty());
+        assert!(cleared_snap.emotion_bursts.is_empty());
+        let (_cleared_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &cleared_snap, 320, 240)
+            .expect("post-clear render should succeed");
+        assert!(!renderer.overlay_dirty);
+
+        // Verify blink shader changes rendered output inside the eye band when ffd_blink > 0.15
+        let mut open_snap = cleared_snap.clone();
+        open_snap.card_instances[0].ffd_bend = 0.0;
+        open_snap.card_instances[0].ffd_squash = 0.0;
+        open_snap.card_instances[0].ffd_hair_wave = 0.0;
+        open_snap.card_instances[0].ffd_blink = 0.0;
+        let (open_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &open_snap, 320, 240)
+            .expect("open-eye card render should succeed");
+
+        let mut blink_snap = open_snap.clone();
+        blink_snap.card_instances[0].ffd_blink = 0.9;
+        let (blink_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &blink_snap, 320, 240)
+            .expect("blinked card render should succeed");
+        assert_ne!(
+            open_rgba, blink_rgba,
+            "ffd_blink > 0.15 must visibly compress eye-band texels"
+        );
+
+        let mut bent_snap = open_snap;
+        bent_snap.card_instances[0].ffd_bend = 0.85;
+        bent_snap.card_instances[0].ffd_squash = 0.6;
+        let (bent_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &bent_snap, 320, 240)
+            .expect("FFD deformed card render should succeed");
+        assert_ne!(
+            open_rgba, bent_rgba,
+            "2D FFD bend/squash on 8x8 grid must visibly deform the card"
+        );
+    }
+
+    #[test]
+    fn ffd_pack_helpers_round_trip_signed_and_unsigned_ranges() {
+        let unpack_snorm16 = |bits: u32| -> f32 {
+            let v = bits & 65535;
+            let s = if v >= 32768 { v as i32 - 65536 } else { v as i32 };
+            s as f32 / 32767.0
+        };
+        for &val in &[-1.0f32, -0.5, 0.0, 0.25, 1.0] {
+            let packed = pack_snorm_i16(val) as u32;
+            assert!((unpack_snorm16(packed) - val).abs() < 1e-4);
+        }
+        assert_eq!(pack_unorm_u16(-0.5), 0);
+        assert_eq!(pack_unorm_u16(0.0), 0);
+        assert_eq!(pack_unorm_u16(1.0), 65535);
+        assert_eq!(pack_unorm_u16(1.5), 65535);
+    }
+
+    #[test]
+    fn perspective_parallax_brick_dda_renders_non_empty_pixels() {
+        use voxlet_format::{
+            encode_octahedral_normal, MaterialKind, MaterialSlot, SparseSurfaceVolume,
+            VoxelBrickAsset, VoxelBrickFrame, WaterRegionSpec,
+        };
+
+        let mut palette = MaterialPalette::default();
+        palette.set_slot(
+            1,
+            MaterialSlot {
+                albedo_rgba: [224, 72, 54, 255],
+                night_rgba: [150, 48, 38, 255],
+                emissive: 0,
+                roughness: 180,
+                wind_weight: 0,
+                kind: MaterialKind::Solid,
+            },
+        );
+
+        let dense_brick = VoxelBrickAsset {
+            id: "dense_cube".into(),
+            dims: [8, 8, 8],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "idle".into(),
+                voxels: vec![1u8; 8 * 8 * 8],
+                sparse_surface: None,
+            }],
+        };
+
+        let mut sparse_block = vec![0u32; 1024];
+        let oct = encode_octahedral_normal([0.0, -0.6, 0.8]);
+        let rgba_word = u32::from_le_bytes([56, 148, 238, 255]);
+        let norm_word = (oct[0] as u32) | ((oct[1] as u32) << 8) | (120u32 << 16);
+        for z in 1..7usize {
+            for y in 1..7usize {
+                for x in 1..7usize {
+                    let w_idx = ((z * 8 + y) * 8 + x) * 2;
+                    sparse_block[w_idx] = rgba_word;
+                    sparse_block[w_idx + 1] = norm_word;
+                }
+            }
+        }
+        let sparse_brick = VoxelBrickAsset {
+            id: "sparse_cube".into(),
+            dims: [8, 8, 8],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "idle".into(),
+                voxels: Vec::new(),
+                sparse_surface: Some(SparseSurfaceVolume {
+                    grid_dims: [1, 1, 1],
+                    macro_cells: vec![0],
+                    blocks: vec![sparse_block],
+                }),
+            }],
+        };
+
+        let make_brick_rig = |rig_id: &str, brick_id: &str| RigTemplate {
+            id: rig_id.into(),
+            bones: vec![RigBoneSpec {
+                id: "body".into(),
+                parent_index: None,
+                rest_offset: [0.0, 0.0, 0.0],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0, 1.0, 1.0],
+                visual: BoneVisual::Brick {
+                    brick_id: brick_id.into(),
+                    default_frame: 0,
+                },
+            }],
+            clips: vec![MotionClip3D {
+                id: "idle".into(),
+                duration_ms: 1000,
+                mode: LoopMode::Loop,
+                art_tick_hz: 0,
+                tracks: Vec::new(),
+            }],
+            walk_reference_speed: 10.0,
+        };
+
+        let mut env = EnvironmentSpec {
+            silk_bg_day_rgba: [18, 22, 30, 255],
+            silk_bg_night_rgba: [10, 12, 18, 255],
+            ..EnvironmentSpec::default()
+        };
+        env.water = None;
+
+        let mut bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "gpu_persp_brick_test".into(),
+                title: "Perspective Brick DDA Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette,
+            environment: env,
+            chunks: Vec::new(),
+            bricks: vec![dense_brick, sparse_brick],
+            cards: Vec::new(),
+            placed_cards: Vec::new(),
+            rigs: vec![
+                make_brick_rig("dense_rig", "dense_cube"),
+                make_brick_rig("sparse_rig", "sparse_cube"),
+            ],
+            splines: Vec::new(),
+            actors: vec![
+                SceneActorSpec {
+                    id: "dense_actor".into(),
+                    role_tag: "prop".into(),
+                    rig_id: "dense_rig".into(),
+                    initial_position: [-7.0, -8.0, 2.0],
+                    initial_yaw: 0.2,
+                    scale: 1.0,
+                    surface_mode: SurfaceMode::Free3D,
+                    outline_group: 2,
+                    palette_remap: Vec::new(),
+                    visual_overrides: Vec::new(),
+                    behavior: ActorBehavior::Stationary {
+                        clip_id: "idle".into(),
+                        phase_offset_ms: 0,
+                    },
+                },
+                SceneActorSpec {
+                    id: "sparse_actor".into(),
+                    role_tag: "prop".into(),
+                    rig_id: "sparse_rig".into(),
+                    initial_position: [7.0, 8.0, 2.0],
+                    initial_yaw: -0.2,
+                    scale: 1.0,
+                    surface_mode: SurfaceMode::Free3D,
+                    outline_group: 3,
+                    palette_remap: Vec::new(),
+                    visual_overrides: Vec::new(),
+                    behavior: ActorBehavior::Stationary {
+                        clip_id: "idle".into(),
+                        phase_offset_ms: 0,
+                    },
+                },
+            ],
+            director_cues: Vec::new(),
+            camera_presets: vec![CameraPreset {
+                id: "hero".into(),
+                name: "Hero".into(),
+                target: [0.0, 0.0, 6.0],
+                yaw_rad: 0.0,
+                pitch_rad: 0.38,
+                ortho_height_voxels: 36.0,
+            }],
+            scroll_tour: Vec::new(),
+        };
+
+        let Some(mut renderer) = new_headless_or_skip(2) else {
+            return;
+        };
+        renderer.upload_bundle(&bundle);
+
+        let mut sim = VoxletSimulation::new(bundle.clone());
+        let mut ortho_snap = sim.evaluate_snapshot();
+        ortho_snap.parallax_strength = 0.0;
+        let (ortho_rgba, ortho_stats) = renderer
+            .render_rgba8_frame(&bundle, &ortho_snap, 320, 240)
+            .expect("orthographic brick render should succeed");
+        assert_eq!(ortho_stats.brick_instances, 2);
+
+        let mut persp_snap = ortho_snap.clone();
+        persp_snap.parallax_strength = 0.5;
+        let (persp_rgba, persp_stats) = renderer
+            .render_rgba8_frame(&bundle, &persp_snap, 320, 240)
+            .expect("perspective-parallax brick DDA render should succeed");
+        assert_eq!(persp_stats.brick_instances, 2);
+
+        let bg = [18u8, 22, 30];
+        let non_bg_pixels = persp_rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| {
+                px[0].abs_diff(bg[0]) > 4
+                    || px[1].abs_diff(bg[1]) > 4
+                    || px[2].abs_diff(bg[2]) > 4
+            })
+            .count();
+        assert!(
+            non_bg_pixels > 400,
+            "expected substantial non-background brick pixels under parallax_strength=0.5, got {non_bg_pixels}"
+        );
+        assert_ne!(
+            ortho_rgba, persp_rgba,
+            "perspective parallax rays must visibly shift depth-offset bricks relative to ortho"
+        );
+
+        // Also exercise the perspective water intersection path in composite.wgsl.
+        bundle.environment.water = Some(WaterRegionSpec {
+            x_min: -40.0,
+            x_max: 40.0,
+            y_min: -40.0,
+            y_max: 40.0,
+            surface_z: 1.0,
+            flow_velocity: [1.0, 0.0],
+            deep_color_rgba: [24, 68, 108, 255],
+            shallow_color_rgba: [48, 128, 168, 255],
+            foam_color_rgba: [230, 240, 245, 255],
+            reflection_strength: 0.5,
+        });
+        let (water_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &persp_snap, 320, 240)
+            .expect("perspective-parallax water composite render should succeed");
+        assert_ne!(
+            persp_rgba, water_rgba,
+            "water plane intersection under parallax_strength=0.5 must render visibly"
+        );
     }
 }

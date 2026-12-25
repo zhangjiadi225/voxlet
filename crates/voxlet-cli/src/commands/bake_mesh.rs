@@ -1,7 +1,53 @@
+use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Instant;
 
-use voxlet_compiler::bake_mesh_file_to_outputs;
+use voxlet_compiler::pipelines::mesh::{
+    bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions,
+};
+
+fn parse_anim_mode(s: &str) -> Result<BakeAnimMode, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "auto" => Ok(BakeAnimMode::Auto),
+        "static" => Ok(BakeAnimMode::Static),
+        "parts" => Ok(BakeAnimMode::Parts),
+        "frames" => Ok(BakeAnimMode::Frames),
+        other => Err(format!(
+            "invalid --anim-mode '{other}', expected auto, static, parts, or frames"
+        )),
+    }
+}
+
+fn run_auto_rig_adapter(cmd_str: &str, in_mesh: &PathBuf, id: &str) -> Result<PathBuf, String> {
+    let mut parts = cmd_str.split_whitespace();
+    let program = parts
+        .next()
+        .ok_or("empty --auto-rig-cmd")?;
+    let extra_args: Vec<&str> = parts.collect();
+    let temp_path = std::env::temp_dir().join(format!(
+        "voxlet_autorig_{}_{}.glb",
+        std::process::id(),
+        id
+    ));
+    let status = Command::new(program)
+        .args(&extra_args)
+        .arg(in_mesh)
+        .arg(&temp_path)
+        .status()
+        .map_err(|e| format!("failed to launch --auto-rig-cmd '{program}': {e}"))?;
+    if !status.success() {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("--auto-rig-cmd exited with status {status}"));
+    }
+    if !temp_path.exists() {
+        return Err(format!(
+            "--auto-rig-cmd did not produce expected output '{}'",
+            temp_path.display()
+        ));
+    }
+    Ok(temp_path)
+}
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut mesh_path: Option<PathBuf> = None;
@@ -9,6 +55,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut out_scene: Option<PathBuf> = None;
     let mut id = "baked_mesh".to_string();
     let mut resolution: u16 = 128;
+    let mut anim_opts = BakeAnimOptions::default();
+    let mut auto_rig_cmd: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -37,6 +85,38 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .parse()
                     .map_err(|_| "invalid --resolution")?;
             }
+            "--anim-mode" => {
+                i += 1;
+                let s = args
+                    .get(i)
+                    .ok_or("missing --anim-mode <auto|static|parts|frames>")?;
+                anim_opts.mode = parse_anim_mode(s)?;
+            }
+            "--bake-fps" => {
+                i += 1;
+                anim_opts.bake_fps = args
+                    .get(i)
+                    .ok_or("missing --bake-fps <N>")?
+                    .parse()
+                    .map_err(|_| "invalid --bake-fps")?;
+            }
+            "--retarget-presets" => {
+                anim_opts.retarget_presets = true;
+            }
+            "--retarget-clip" => {
+                i += 1;
+                anim_opts.retarget_clip_paths.push(PathBuf::from(
+                    args.get(i).ok_or("missing --retarget-clip <anim.glb>")?,
+                ));
+            }
+            "--auto-rig-cmd" => {
+                i += 1;
+                auto_rig_cmd = Some(
+                    args.get(i)
+                        .ok_or("missing --auto-rig-cmd <cmd>")?
+                        .to_string(),
+                );
+            }
             other if !other.starts_with('-') => {
                 mesh_path = Some(PathBuf::from(other));
             }
@@ -48,9 +128,31 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mp = mesh_path.ok_or("missing <model.glb|model.obj>")?;
     let op = out_pack.ok_or("--out-pack <pack.vxpack> is required")?;
     let t0 = Instant::now();
-    let rep = bake_mesh_file_to_outputs(&mp, &op, out_scene.as_deref(), &id, resolution)
-        .map_err(|e| e.to_string())?;
 
+    let mut temp_rigged: Option<PathBuf> = None;
+    let effective_input = if let Some(cmd) = auto_rig_cmd.as_deref() {
+        let rigged = run_auto_rig_adapter(cmd, &mp, &id)?;
+        temp_rigged = Some(rigged.clone());
+        rigged
+    } else {
+        mp
+    };
+
+    let res = bake_mesh_file_with_anim_options(
+        &effective_input,
+        &op,
+        out_scene.as_deref(),
+        &id,
+        resolution,
+        &anim_opts,
+    )
+    .map_err(|e| e.to_string());
+
+    if let Some(tp) = temp_rigged {
+        let _ = fs::remove_file(tp);
+    }
+
+    let rep = res?;
     println!(
         "Baked sparse surface '{}' -> {} in {:.1} ms\n  dims: {:?}, macro grid: {:?}, occupied 8^3 blocks: {}/{} ({:.1}%), active surface voxels: {}",
         id,

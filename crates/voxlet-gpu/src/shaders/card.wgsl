@@ -15,17 +15,37 @@ struct CardVsOut {
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) tex_meta: vec4<u32>,
     @location(4) @interpolate(flat) blend_meta: vec4<u32>,
+    @location(5) world_right: vec3<f32>,
+    @location(6) world_up: vec3<f32>,
 };
+
+fn unpack_snorm16(bits: u32) -> f32 {
+    let v = bits & 65535u;
+    return select(f32(v), f32(i32(v) - 65536), v >= 32768u) / 32767.0;
+}
 
 @vertex
 fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     let facing = inst.tex_meta.w & 127u;
     let size = inst.size_pivot.xy;
     let piv = inst.size_pivot.zw;
-    let local_xy = (quad_uv - piv) * size;
+    var local_xy = (quad_uv - piv) * size;
 
     let stepped_t = floor(u_cam.viewport_time.z * 12.0) / 12.0;
     let wind_amp = inst.wind_pitch.y * u_cam.wind_params.z;
+
+    let ffd_bend = unpack_snorm16(inst.blend_meta.z);
+    let ffd_squash = unpack_snorm16(inst.blend_meta.z >> 16u);
+    let ffd_hair_wave = unpack_snorm16(inst.blend_meta.w);
+
+    // Smooth 2D mesh FFD deformation in local card space before world projection.
+    local_xy.y *= (1.0 + ffd_squash * 0.09);
+    local_xy.x *= (1.0 - ffd_squash * 0.05);
+    let h_norm = clamp(quad_uv.y, 0.0, 1.0);
+    local_xy.x += ffd_bend * h_norm * h_norm * size.x * 0.14;
+    let edge_w = smoothstep(0.16, 0.48, abs(quad_uv.x - 0.5)) * smoothstep(0.18, 0.88, h_norm);
+    local_xy.x += sin(stepped_t * 5.4 + h_norm * 6.2 + inst.wind_pitch.x) * ffd_hair_wave * edge_w * size.x * 0.065;
+    local_xy.y += cos(stepped_t * 5.4 + quad_uv.x * 5.0) * ffd_hair_wave * edge_w * size.y * 0.025;
 
     let yaw = inst.anchor_yaw.w;
     let pitch = inst.wind_pitch.z;
@@ -81,7 +101,38 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     out.uv = vec2<f32>(quad_uv.x, 1.0 - quad_uv.y);
     out.tex_meta = inst.tex_meta;
     out.blend_meta = inst.blend_meta;
+    out.world_right = right_dir;
+    out.world_up = up_dir;
     return out;
+}
+
+fn card_luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+fn sample_card_bevel_height(
+    dst_base: u32,
+    src_base: u32,
+    blend: f32,
+    w: i32,
+    h: i32,
+    x: i32,
+    y: i32,
+) -> f32 {
+    if (x < 0 || y < 0 || x >= w || y >= h) {
+        return 0.0;
+    }
+    let idx = u32(y * w + x);
+    let d = unpack4x8unorm(s_voxel_pool[dst_base + idx]);
+    var rgba = d;
+    if (blend > 0.002 && blend < 0.998 && src_base != dst_base) {
+        let s = unpack4x8unorm(s_voxel_pool[src_base + idx]);
+        rgba = mix(s, d, blend);
+    }
+    if (rgba.a < 0.5) {
+        return 0.0;
+    }
+    return 0.45 + 0.55 * card_luma(rgba.rgb);
 }
 
 @fragment
@@ -89,7 +140,13 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let w = i32(in.tex_meta.x);
     let h = i32(in.tex_meta.y);
     let tx = clamp(i32(floor(in.uv.x * f32(w))), 0, w - 1);
-    let ty = clamp(i32(floor(in.uv.y * f32(h))), 0, h - 1);
+    let ffd_blink = f32(in.blend_meta.w >> 16u) / 65535.0;
+    var uv_y = in.uv.y;
+    if (ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
+        let eye_scale = max(1.0 - ffd_blink * 0.55, 0.25);
+        uv_y = clamp(0.31 + (uv_y - 0.31) / eye_scale, 0.24, 0.38);
+    }
+    let ty = clamp(i32(floor(uv_y * f32(h))), 0, h - 1);
     let is_rgba = (in.tex_meta.w & 128u) != 0u;
     let outline_grp = in.tex_meta.w >> 8u;
     let id_rg = encode_outline_id(outline_grp);
@@ -112,8 +169,24 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
         } else if (dst_rgba.a < 0.5) {
             discard;
         }
+        var out_normal = normalize(in.world_normal);
+        let sprite_lit = u_cam.hd2d_params.w;
+        if (sprite_lit > 0.01) {
+            let h_l = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx - 1, ty);
+            let h_r = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx + 1, ty);
+            let h_u = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx, ty - 1);
+            let h_d = sample_card_bevel_height(in.tex_meta.z, in.blend_meta.x, b, w, h, tx, ty + 1);
+            let dx = h_r - h_l;
+            let dy = h_d - h_u;
+            let tilt_strength = sprite_lit * 0.85;
+            out_normal = normalize(
+                out_normal
+                    - normalize(in.world_right) * (dx * tilt_strength)
+                    + normalize(in.world_up) * (dy * tilt_strength)
+            );
+        }
         out.albedo_emissive = vec4<f32>(out_rgb, 0.0);
-        out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+        out.normal_ao = vec4<f32>(out_normal * 0.5 + 0.5, 1.0);
         out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
         return out;
     }
@@ -438,6 +511,124 @@ fn vs_card_morph(
     let sparkle = arc_env * min(move_len * 0.9, 0.18);
 
     let outline_grp = u32(round(u_cam.morph_wind_pitch.x));
+    let id_rg = encode_outline_id(outline_grp);
+
+    var out: ShatterVsOut;
+    out.clip_pos = u_cam.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_pos = world_pos;
+    out.world_normal = normal;
+    out.color_emissive = vec4<f32>(out_rgb, clamp(sparkle, 0.0, 1.0));
+    out.mat_meta = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
+    return out;
+}
+
+// ============================================================================
+// Pass 1F: Universal 3D World-Space Particle Morph (Cross-Form & Multi-Card)
+// ============================================================================
+
+@vertex
+fn vs_particle_morph(
+    @builtin(vertex_index) vid: u32,
+    @location(0) src_pos_size: vec4<f32>,
+    @location(1) dst_pos_size: vec4<f32>,
+    @location(2) rgba_pair: vec2<u32>,
+    @location(3) meta_pad: vec2<u32>,
+) -> ShatterVsOut {
+    var empty: ShatterVsOut;
+    empty.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    empty.world_pos = vec3<f32>(0.0);
+    empty.world_normal = vec3<f32>(0.0, 0.0, 1.0);
+    empty.color_emissive = vec4<f32>(0.0);
+    empty.mat_meta = vec4<f32>(0.0);
+
+    let use_per_particle_blend = u_cam.morph_params.w > 0.5;
+    let t_raw = select(u_cam.morph_params.x, f32(meta_pad.y >> 16u) / 65535.0, use_per_particle_blend);
+    let t_clamped = clamp(t_raw, 0.0, 1.0);
+    let kind = meta_pad.x & 3u;
+
+    var scale = 1.0;
+    if (kind == 1u) {
+        scale = 1.0 - t_clamped;
+    } else if (kind == 2u) {
+        scale = t_clamped;
+    }
+    if (scale < 0.04) {
+        return empty;
+    }
+
+    let seed_f = f32((meta_pad.x >> 8u) & 255u) / 255.0;
+    let arc_strength = u_cam.morph_params.y;
+    let style = u32(round(u_cam.morph_params.z));
+    let arc_env = sin(t_clamped * 3.14159265) * arc_strength;
+
+    let src_pos = src_pos_size.xyz;
+    let dst_pos = dst_pos_size.xyz;
+    let delta = dst_pos - src_pos;
+    let move_len = length(delta);
+    let motion_gate = clamp(move_len * 2.5, 0.0, 1.0);
+
+    let cam_r = normalize(u_cam.cam_right.xyz);
+    let cam_u = normalize(u_cam.cam_up.xyz);
+    let cam_f = normalize(u_cam.cam_forward.xyz);
+    let normal = -cam_f;
+
+    var world_center = mix(src_pos, dst_pos, t_raw);
+    var sparkle = arc_env * min(move_len * 0.08, 0.22);
+
+    if (style == 1u) {
+        // Style 1: Helical vortex around midpoint along camera forward axis
+        let mid = (src_pos + dst_pos) * 0.5;
+        let rel = world_center - mid;
+        let ang = arc_env * (2.6 + seed_f * 2.4) * select(-1.0, 1.0, (meta_pad.x & 256u) != 0u);
+        let ca = cos(ang);
+        let sa = sin(ang);
+        let r_comp = dot(rel, cam_r);
+        let u_comp = dot(rel, cam_u);
+        let f_comp = dot(rel, cam_f);
+        let rx = r_comp * ca - u_comp * sa;
+        let ry = r_comp * sa + u_comp * ca;
+        let bloom = 1.0 + arc_env * (0.28 + 0.18 * seed_f);
+        world_center = mid + (cam_r * rx + cam_u * ry) * bloom + cam_f * (f_comp + arc_env * (seed_f - 0.5) * 4.5);
+        sparkle = clamp(arc_env * 0.35 + 0.10 * sin(t_clamped * 3.14159265), 0.0, 1.0);
+    } else if (style == 2u) {
+        // Style 2: 3D shatter-reform outward burst then magnetic snap
+        let h1 = shatter_hash((meta_pad.x & 0xffffu) * 73856093u + 1u) * 2.0 - 1.0;
+        let h2 = shatter_hash((meta_pad.x & 0xffffu) * 19349663u + 2u) * 2.0 - 1.0;
+        let h3 = shatter_hash((meta_pad.x & 0xffffu) * 83492791u + 3u) * 2.0 - 1.0;
+        var burst_dir = vec3<f32>(h1, h2, h3);
+        let blen = length(burst_dir);
+        burst_dir = select(cam_u, burst_dir / max(blen, 0.001), blen > 0.01);
+        let burst_mag = arc_env * (6.0 + seed_f * 14.0 + min(move_len * 0.35, 10.0));
+        world_center = world_center + burst_dir * burst_mag;
+        sparkle = clamp(arc_env * 0.45, 0.0, 1.0);
+    } else {
+        // Style 0: Smooth flow arc + gentle perpendicular swirl
+        let move_r = dot(delta, cam_r);
+        let move_u = dot(delta, cam_u);
+        let swirl = (cam_r * (-move_u) + cam_u * move_r) * (arc_env * 0.22 * (seed_f - 0.5));
+        let depth_arc = normal * (arc_env * motion_gate * (min(move_len * 0.18, 6.0) + seed_f * 1.4));
+        world_center = world_center + swirl + depth_arc;
+    }
+
+    var corner_uv = vec2<f32>(0.0, 0.0);
+    if (vid == 1u) {
+        corner_uv = vec2<f32>(1.0, 0.0);
+    } else if (vid == 2u || vid == 4u) {
+        corner_uv = vec2<f32>(1.0, 1.0);
+    } else if (vid == 5u) {
+        corner_uv = vec2<f32>(0.0, 1.0);
+    }
+
+    let base_sz = mix(src_pos_size.w, dst_pos_size.w, t_clamped);
+    let pixel_sz = base_sz * scale * (1.0 + 0.35 * arc_env);
+    let corner_off = (corner_uv - vec2<f32>(0.5, 0.5)) * pixel_sz;
+    let world_pos = world_center + cam_r * corner_off.x + cam_u * corner_off.y;
+
+    let src_rgb = unpack4x8unorm(rgba_pair.x).rgb;
+    let dst_rgb = unpack4x8unorm(rgba_pair.y).rgb;
+    let out_rgb = mix(src_rgb, dst_rgb, t_clamped);
+
+    let outline_grp = meta_pad.y & 65535u;
     let id_rg = encode_outline_id(outline_grp);
 
     var out: ShatterVsOut;

@@ -1,0 +1,164 @@
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+
+use voxlet_compiler::inspect_world_bundle;
+use voxlet_format::SpatialInspectReport;
+
+use super::load_or_compile_world;
+
+fn write_report<W: Write>(
+    out: &mut W,
+    report: &SpatialInspectReport,
+    as_json: bool,
+) -> io::Result<()> {
+    if as_json {
+        let json = serde_json::to_string_pretty(report)
+            .map_err(|e| io::Error::other(format!("failed to serialize report: {e}")))?;
+        return writeln!(out, "{json}");
+    }
+
+    let mut kind_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for node in &report.scene_graph.nodes {
+        *kind_counts.entry(format!("{:?}", node.kind)).or_insert(0) += 1;
+    }
+    let mut edge_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for edge in &report.scene_graph.edges {
+        *edge_counts
+            .entry(format!("{:?}", edge.relation))
+            .or_insert(0) += 1;
+    }
+
+    writeln!(out, "Scene Graph: '{}'", report.scene_graph.bundle_id)?;
+    writeln!(
+        out,
+        "  World Bounds: [{:.1}, {:.1}, {:.1}] .. [{:.1}, {:.1}, {:.1}]",
+        report.scene_graph.world_min[0],
+        report.scene_graph.world_min[1],
+        report.scene_graph.world_min[2],
+        report.scene_graph.world_max[0],
+        report.scene_graph.world_max[1],
+        report.scene_graph.world_max[2],
+    )?;
+    writeln!(
+        out,
+        "  Nodes ({}): {}",
+        report.scene_graph.nodes.len(),
+        kind_counts
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )?;
+    writeln!(
+        out,
+        "  Edges ({}): {}",
+        report.scene_graph.edges.len(),
+        if edge_counts.is_empty() {
+            "none".to_string()
+        } else {
+            edge_counts
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    )?;
+
+    if !report.camera_framing.is_empty() {
+        writeln!(out, "  Camera Framing:")?;
+        for cam in &report.camera_framing {
+            writeln!(
+                out,
+                "    - {}: visible={}/{}, primary_coverage={:.2}, occluded={}",
+                cam.preset_id,
+                cam.visible_actors,
+                cam.total_actors,
+                cam.primary_coverage_ratio,
+                cam.occluded
+            )?;
+        }
+    }
+
+    if report.issues.is_empty() {
+        writeln!(out, "  Issues: none")?;
+    } else {
+        writeln!(out, "  Issues ({}):", report.issues.len())?;
+        for issue in &report.issues {
+            writeln!(
+                out,
+                "    - [{:?}] {}: {}",
+                issue.severity, issue.code, issue.message
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let mut input: Option<String> = None;
+    let mut as_json = false;
+
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            other if !other.starts_with('-') => input = Some(other.to_string()),
+            other => return Err(format!("unknown option '{other}'")),
+        }
+    }
+
+    let target = input.ok_or("missing <scene.json | bundle.vxc>")?;
+    let bundle = load_or_compile_world(&target)?;
+    let report = inspect_world_bundle(&bundle);
+
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    emit_report(&mut out, &report, as_json)
+}
+
+fn emit_report<W: Write>(
+    out: &mut W,
+    report: &SpatialInspectReport,
+    as_json: bool,
+) -> Result<(), String> {
+    match write_report(out, report, as_json) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(format!("failed writing inspect report: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voxlet_format::SemanticSceneGraph;
+
+    struct BrokenPipeWriter;
+
+    impl Write for BrokenPipeWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn inspect_ignores_broken_pipe_cleanly() {
+        let report = SpatialInspectReport {
+            scene_graph: SemanticSceneGraph {
+                bundle_id: "pipe-test".into(),
+                world_min: [0.0; 3],
+                world_max: [16.0; 3],
+                nodes: vec![],
+                edges: vec![],
+            },
+            issues: vec![],
+            camera_framing: vec![],
+        };
+        assert!(emit_report(&mut BrokenPipeWriter, &report, true).is_ok());
+        assert!(emit_report(&mut BrokenPipeWriter, &report, false).is_ok());
+    }
+}

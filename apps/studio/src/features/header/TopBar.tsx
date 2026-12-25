@@ -11,6 +11,7 @@ export interface TopBarProps {
   viewMode: ViewMode;
   fps: number;
   onChangeViewMode: (mode: ViewMode) => void;
+  onOpenExporter: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -19,6 +20,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   viewMode,
   fps,
   onChangeViewMode,
+  onOpenExporter,
 }) => {
   const frameMs = fps > 0 ? (1000 / fps).toFixed(1) : '0.0';
   const specText =
@@ -69,6 +71,49 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            fontFamily: MONO,
+            fontSize: 10,
+            color: '#94a3b8',
+            background: '#141a26',
+            border: BORDER,
+            borderRadius: 3,
+            padding: '2px 7px',
+          }}
+        >
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              background: '#34d399',
+              boxShadow: '0 0 6px rgba(52, 211, 153, 0.7)',
+            }}
+          />
+          Agent Ready
+        </span>
+
+        <button
+          onClick={onOpenExporter}
+          style={{
+            background: '#141a26',
+            color: '#7dd3fc',
+            border: '1px solid #28456e',
+            borderRadius: 3,
+            padding: '4px 10px',
+            fontSize: 11,
+            fontFamily: MONO,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Export Video
+        </button>
+
         <div style={{ display: 'inline-flex', border: BORDER, borderRadius: 3, overflow: 'hidden' }}>
           {(['live', 'preview'] as ViewMode[]).map((m) => (
             <button

@@ -4,6 +4,7 @@
 //! never duplicates per-kind dissection/baking glue.
 
 pub mod mesh;
+pub mod pixelize;
 pub mod sprite;
 
 use std::fs;
@@ -192,6 +193,8 @@ fn run_sprite_actions_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOut
         stride: ctx.job["stride"].as_u64().unwrap_or(1) as usize,
         bg_tolerance: ctx.job["bg_tolerance"].as_f64().unwrap_or(38.0) as f32,
         align: parse_align_mode(ctx.job["align"].as_str().unwrap_or("auto"))?,
+        pixelize: None,
+        matting_cmd: ctx.job["matting_cmd"].as_str().map(str::to_string),
     };
     let _ = fs::remove_dir_all(&pack_dir);
     let _ = fs::remove_dir_all(&scene_dir);
@@ -296,6 +299,9 @@ fn run_sprite_sheet_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutpu
         stride: ctx.job["stride"].as_u64().unwrap_or(1) as usize,
         max_frames_per_action: ctx.job["max_frames"].as_u64().map(|v| v as usize),
         align: parse_align_mode(ctx.job["align"].as_str().unwrap_or("auto"))?,
+        pixelize: None,
+        matting_cmd: ctx.job["matting_cmd"].as_str().map(str::to_string),
+        export_normal_map: ctx.job["export_normal_map"].as_bool().unwrap_or(false),
     };
     let _ = fs::remove_dir_all(&pack_dir);
     let _ = fs::remove_dir_all(&scene_dir);

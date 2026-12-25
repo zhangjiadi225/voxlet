@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -7,108 +7,149 @@ use image::RgbaImage;
 use serde_json::Value;
 
 use super::obj::load_obj_mesh;
-use super::types::{AlphaMode, BakedTriangle, LoadedMesh};
+use super::types::{
+    AlphaMode, BakedTriangle, GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty,
+    GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
+};
 use crate::importers::ImportError;
 use crate::pack::CompileError;
 
-/// Parses a glTF 2.0 binary `.glb` buffer (supports `POSITION`, `NORMAL`, `TEXCOORD_0`, indices,
-/// `baseColorFactor`, and embedded PNG/JPEG `baseColorTexture`).
-pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileError> {
-    if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
-        return Err(CompileError::Import {
-            path: label.into(),
-            source: ImportError::Image("invalid GLB header".into()),
-        });
-    }
-    let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    if version != 2 {
-        return Err(CompileError::Import {
-            path: label.into(),
-            source: ImportError::Image(format!("unsupported GLB version {version}")),
-        });
-    }
+/// Proper +90 deg rotation around +X mapping glTF Y-up `(x, y, z)` -> Voxlet Z-up `(x, -z, y)`.
+#[inline]
+fn gltf_to_voxlet_vec(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, -v.z, v.y)
+}
 
-    let mut cur = 12usize;
-    let mut json_slice: &[u8] = &[];
-    let mut bin_slice: &[u8] = &[];
-    while cur + 8 <= bytes.len() {
-        let len = u32::from_le_bytes(bytes[cur..cur + 4].try_into().unwrap()) as usize;
-        let kind = u32::from_le_bytes(bytes[cur + 4..cur + 8].try_into().unwrap());
-        cur += 8;
-        if cur + len > bytes.len() {
-            break;
+#[inline]
+fn gltf_to_voxlet_quat(q: Quat) -> Quat {
+    let qn = q.normalize();
+    Quat::from_xyzw(qn.x, -qn.z, qn.y, qn.w).normalize()
+}
+
+#[inline]
+fn gltf_to_voxlet_scale(s: Vec3) -> Vec3 {
+    Vec3::new(s.x, s.z, s.y)
+}
+
+#[inline]
+fn gltf_to_voxlet_mat4(m: Mat4) -> Mat4 {
+    let r = Mat4::from_cols_array(&[
+        1.0, 0.0, 0.0, 0.0, // col 0
+        0.0, 0.0, 1.0, 0.0, // col 1: (0, 1, 0) -> (0, 0, 1)
+        0.0, -1.0, 0.0, 0.0, // col 2: (0, 0, 1) -> (0, -1, 0)
+        0.0, 0.0, 0.0, 1.0, // col 3
+    ]);
+    r * m * r.transpose()
+}
+
+fn parse_node_trs(node: &Value) -> (Vec3, Quat, Vec3) {
+    if let Some(arr) = node["matrix"].as_array().filter(|a| a.len() == 16) {
+        let mut m = [0.0f32; 16];
+        for (i, v) in arr.iter().enumerate() {
+            m[i] = v.as_f64().unwrap_or(0.0) as f32;
         }
-        if kind == 0x4E4F534A {
-            json_slice = &bytes[cur..cur + len];
-        } else if kind == 0x004E4942 {
-            bin_slice = &bytes[cur..cur + len];
-        }
-        cur += len;
+        let (s, r, t) = Mat4::from_cols_array(&m).to_scale_rotation_translation();
+        return (t, r.normalize(), s);
     }
+    let t = node["translation"]
+        .as_array()
+        .filter(|a| a.len() == 3)
+        .map(|a| {
+            Vec3::new(
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+                a[2].as_f64().unwrap_or(0.0) as f32,
+            )
+        })
+        .unwrap_or(Vec3::ZERO);
+    let r = node["rotation"]
+        .as_array()
+        .filter(|a| a.len() == 4)
+        .map(|a| {
+            Quat::from_xyzw(
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+                a[2].as_f64().unwrap_or(0.0) as f32,
+                a[3].as_f64().unwrap_or(1.0) as f32,
+            )
+            .normalize()
+        })
+        .unwrap_or(Quat::IDENTITY);
+    let s = node["scale"]
+        .as_array()
+        .filter(|a| a.len() == 3)
+        .map(|a| {
+            Vec3::new(
+                a[0].as_f64().unwrap_or(1.0) as f32,
+                a[1].as_f64().unwrap_or(1.0) as f32,
+                a[2].as_f64().unwrap_or(1.0) as f32,
+            )
+        })
+        .unwrap_or(Vec3::ONE);
+    (t, r, s)
+}
 
-    let doc: Value = serde_json::from_slice(json_slice).map_err(|e| CompileError::Json {
-        path: label.into(),
-        message: e.to_string(),
-    })?;
+fn parse_node_local_mat(node: &Value) -> Mat4 {
+    if let Some(arr) = node["matrix"].as_array().filter(|a| a.len() == 16) {
+        let mut m = [0.0f32; 16];
+        for (i, v) in arr.iter().enumerate() {
+            m[i] = v.as_f64().unwrap_or(0.0) as f32;
+        }
+        return Mat4::from_cols_array(&m);
+    }
+    let (t, r, s) = parse_node_trs(node);
+    Mat4::from_scale_rotation_translation(s, r, t)
+}
 
-    let buffer_views = doc["bufferViews"].as_array();
-    let accessors = doc["accessors"].as_array();
+struct GlbBufferReader<'a> {
+    buffer_views: Option<&'a Vec<Value>>,
+    accessors: Option<&'a Vec<Value>>,
+    bin_slice: &'a [u8],
+}
 
-    let view_slice = |bv_idx: usize| -> Option<&[u8]> {
-        let bv = buffer_views?.get(bv_idx)?;
+impl<'a> GlbBufferReader<'a> {
+    fn view_slice(&self, bv_idx: usize) -> Option<&'a [u8]> {
+        let bv = self.buffer_views?.get(bv_idx)?;
         let off = bv["byteOffset"].as_u64().unwrap_or(0) as usize;
         let len = bv["byteLength"].as_u64()? as usize;
-        bin_slice.get(off..off + len)
-    };
+        self.bin_slice.get(off..off + len)
+    }
 
-    let read_f32_vec3 = |acc_idx: usize| -> Vec<Vec3> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
-            return Vec::new();
-        };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
-            return Vec::new();
-        };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
+    fn accessor_meta(&self, acc_idx: usize, default_stride: usize) -> Option<(&'a [u8], usize, usize, usize, u64)> {
+        let acc = self.accessors?.get(acc_idx)?;
+        let bv_idx = acc["bufferView"].as_u64().map(|v| v as usize)?;
+        let raw = self.view_slice(bv_idx)?;
         let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
         let count = acc["count"].as_u64().unwrap_or(0) as usize;
-        let stride = buffer_views
+        let comp = acc["componentType"].as_u64().unwrap_or(5126);
+        let stride = self
+            .buffer_views
             .and_then(|bvs| bvs.get(bv_idx))
             .and_then(|bv| bv["byteStride"].as_u64())
             .map(|s| s as usize)
-            .unwrap_or(12);
+            .unwrap_or(default_stride);
+        Some((raw, base_off, count, stride, comp))
+    }
+
+    fn read_f32_scalars(&self, acc_idx: usize) -> Vec<f32> {
+        let Some((raw, base_off, count, stride, _)) = self.accessor_meta(acc_idx, 4) else {
+            return Vec::new();
+        };
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             let o = base_off + i * stride;
-            if o + 12 > raw.len() {
+            if o + 4 > raw.len() {
                 break;
             }
-            let x = f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
-            let y = f32::from_le_bytes(raw[o + 4..o + 8].try_into().unwrap());
-            let z = f32::from_le_bytes(raw[o + 8..o + 12].try_into().unwrap());
-            out.push(Vec3::new(x, y, z)); // keep raw glTF Y-up until node world transform is applied
+            out.push(f32::from_le_bytes(raw[o..o + 4].try_into().unwrap()));
         }
         out
-    };
+    }
 
-    let read_f32_vec2 = |acc_idx: usize| -> Vec<Vec2> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
+    fn read_f32_vec2(&self, acc_idx: usize) -> Vec<Vec2> {
+        let Some((raw, base_off, count, stride, _)) = self.accessor_meta(acc_idx, 8) else {
             return Vec::new();
         };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
-            return Vec::new();
-        };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
-        let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let count = acc["count"].as_u64().unwrap_or(0) as usize;
-        let stride = buffer_views
-            .and_then(|bvs| bvs.get(bv_idx))
-            .and_then(|bv| bv["byteStride"].as_u64())
-            .map(|s| s as usize)
-            .unwrap_or(8);
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             let o = base_off + i * stride;
@@ -120,21 +161,30 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             out.push(Vec2::new(u, 1.0 - v)); // glTF top-left UV origin -> bottom-left for sample_tex
         }
         out
-    };
+    }
 
-    let read_indices = |acc_idx: usize| -> Vec<usize> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
+    fn read_f32_vec3(&self, acc_idx: usize) -> Vec<Vec3> {
+        let Some((raw, base_off, count, stride, _)) = self.accessor_meta(acc_idx, 12) else {
             return Vec::new();
         };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let o = base_off + i * stride;
+            if o + 12 > raw.len() {
+                break;
+            }
+            let x = f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
+            let y = f32::from_le_bytes(raw[o + 4..o + 8].try_into().unwrap());
+            let z = f32::from_le_bytes(raw[o + 8..o + 12].try_into().unwrap());
+            out.push(Vec3::new(x, y, z));
+        }
+        out
+    }
+
+    fn read_indices(&self, acc_idx: usize) -> Vec<usize> {
+        let Some((raw, base_off, count, _, comp)) = self.accessor_meta(acc_idx, 2) else {
             return Vec::new();
         };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
-        let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let count = acc["count"].as_u64().unwrap_or(0) as usize;
-        let comp = acc["componentType"].as_u64().unwrap_or(5123);
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             match comp {
@@ -159,25 +209,12 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             }
         }
         out
-    };
+    }
 
-    let read_mat4_vec = |acc_idx: usize| -> Vec<Mat4> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
+    fn read_mat4_vec(&self, acc_idx: usize) -> Vec<Mat4> {
+        let Some((raw, base_off, count, stride, _)) = self.accessor_meta(acc_idx, 64) else {
             return Vec::new();
         };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
-            return Vec::new();
-        };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
-        let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let count = acc["count"].as_u64().unwrap_or(0) as usize;
-        let stride = buffer_views
-            .and_then(|bvs| bvs.get(bv_idx))
-            .and_then(|bv| bv["byteStride"].as_u64())
-            .map(|s| s as usize)
-            .unwrap_or(64);
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             let o = base_off + i * stride;
@@ -192,27 +229,19 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             out.push(Mat4::from_cols_array(&m));
         }
         out
-    };
+    }
 
-    let read_u16_vec4 = |acc_idx: usize| -> Vec<[u16; 4]> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
+    fn read_u16_vec4(&self, acc_idx: usize) -> Vec<[u16; 4]> {
+        let Some(acc) = self.accessors.and_then(|a| a.get(acc_idx)) else {
             return Vec::new();
         };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
-            return Vec::new();
-        };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
-        let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let count = acc["count"].as_u64().unwrap_or(0) as usize;
         let comp = acc["componentType"].as_u64().unwrap_or(5121);
         let default_stride = if comp == 5123 { 8 } else { 4 };
-        let stride = buffer_views
-            .and_then(|bvs| bvs.get(bv_idx))
-            .and_then(|bv| bv["byteStride"].as_u64())
-            .map(|s| s as usize)
-            .unwrap_or(default_stride);
+        let Some((raw, base_off, count, stride, comp)) =
+            self.accessor_meta(acc_idx, default_stride)
+        else {
+            return Vec::new();
+        };
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             let o = base_off + i * stride;
@@ -239,31 +268,23 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             }
         }
         out
-    };
+    }
 
-    let read_f32_vec4 = |acc_idx: usize| -> Vec<[f32; 4]> {
-        let Some(acc) = accessors.and_then(|a| a.get(acc_idx)) else {
+    fn read_f32_vec4(&self, acc_idx: usize) -> Vec<[f32; 4]> {
+        let Some(acc) = self.accessors.and_then(|a| a.get(acc_idx)) else {
             return Vec::new();
         };
-        let Some(bv_idx) = acc["bufferView"].as_u64().map(|v| v as usize) else {
-            return Vec::new();
-        };
-        let Some(raw) = view_slice(bv_idx) else {
-            return Vec::new();
-        };
-        let base_off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let count = acc["count"].as_u64().unwrap_or(0) as usize;
         let comp = acc["componentType"].as_u64().unwrap_or(5126);
         let default_stride = match comp {
             5121 => 4,
             5123 => 8,
             _ => 16,
         };
-        let stride = buffer_views
-            .and_then(|bvs| bvs.get(bv_idx))
-            .and_then(|bv| bv["byteStride"].as_u64())
-            .map(|s| s as usize)
-            .unwrap_or(default_stride);
+        let Some((raw, base_off, count, stride, comp)) =
+            self.accessor_meta(acc_idx, default_stride)
+        else {
+            return Vec::new();
+        };
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             let o = base_off + i * stride;
@@ -304,6 +325,387 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
             }
         }
         out
+    }
+}
+
+fn push_transformed(out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedBakedTriangle], wm: Mat4) {
+    let upper = Mat3::from_mat4(wm);
+    let det = upper.determinant();
+    let nmat = if det.abs() > 1e-6 {
+        upper.inverse().transpose()
+    } else {
+        Mat3::IDENTITY
+    };
+    for st in local_tris {
+        let tri = &st.tri;
+        let p0 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[0]));
+        let p1 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[1]));
+        let p2 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[2]));
+        let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
+        let n0 = gltf_to_voxlet_vec(nmat * tri.norm[0]).normalize_or(face_n);
+        let n1 = gltf_to_voxlet_vec(nmat * tri.norm[1]).normalize_or(face_n);
+        let n2 = gltf_to_voxlet_vec(nmat * tri.norm[2]).normalize_or(face_n);
+        out.push(BakedTriangle {
+            pos: [p0, p1, p2],
+            norm: [n0, n1, n2],
+            ..tri.clone()
+        });
+    }
+}
+
+fn push_skinned(
+    out: &mut Vec<BakedTriangle>,
+    local_tris: &[SkinnedBakedTriangle],
+    joint_mats: &[Mat4],
+) {
+    for st in local_tris {
+        let tri = &st.tri;
+        let mut wp = [Vec3::ZERO; 3];
+        let mut wn = [Vec3::ZERO; 3];
+        for k in 0..3 {
+            let w = st.weights[k];
+            let wsum = w[0] + w[1] + w[2] + w[3];
+            if wsum <= 1e-5 {
+                wp[k] = gltf_to_voxlet_vec(tri.pos[k]);
+                wn[k] = gltf_to_voxlet_vec(tri.norm[k]);
+            } else {
+                let inv_s = 1.0 / wsum;
+                let mut p_acc = Vec3::ZERO;
+                let mut n_acc = Vec3::ZERO;
+                for j in 0..4 {
+                    if w[j] <= 1e-5 {
+                        continue;
+                    }
+                    let jm = joint_mats
+                        .get(st.joints[k][j] as usize)
+                        .copied()
+                        .unwrap_or(Mat4::IDENTITY);
+                    let wf = w[j] * inv_s;
+                    p_acc += jm.transform_point3(tri.pos[k]) * wf;
+                    n_acc += jm.transform_vector3(tri.norm[k]) * wf;
+                }
+                wp[k] = gltf_to_voxlet_vec(p_acc);
+                wn[k] = gltf_to_voxlet_vec(n_acc);
+            }
+        }
+        let face_n = (wp[1] - wp[0]).cross(wp[2] - wp[0]).normalize_or(Vec3::Z);
+        out.push(BakedTriangle {
+            pos: wp,
+            norm: [
+                wn[0].normalize_or(face_n),
+                wn[1].normalize_or(face_n),
+                wn[2].normalize_or(face_n),
+            ],
+            ..tri.clone()
+        });
+    }
+}
+
+/// Parses skin joint hierarchy into strictly topologically sorted Voxlet Z-up `GlbJointSpec`s,
+/// returning `(sorted_joints, orig_skin_joint_idx_to_sorted_idx, root_ancestor_gltf_mats)`.
+fn build_topological_joints(
+    nodes: &[Value],
+    node_parents: &[Option<usize>],
+    node_worlds: &[Mat4],
+    skin_joint_nodes: &[usize],
+    ibms: &[Mat4],
+) -> (Vec<GlbJointSpec>, Vec<u16>, HashMap<usize, Mat4>) {
+    let joint_node_set: HashSet<usize> = skin_joint_nodes.iter().copied().collect();
+    let mut node_to_orig_idx: HashMap<usize, usize> = HashMap::new();
+    for (orig_i, &ni) in skin_joint_nodes.iter().enumerate() {
+        node_to_orig_idx.entry(ni).or_insert(orig_i);
+    }
+
+    // Find nearest ancestor joint for each skin joint node.
+    let mut parent_orig_of: Vec<Option<usize>> = Vec::with_capacity(skin_joint_nodes.len());
+    for &ni in skin_joint_nodes {
+        let mut cur = node_parents.get(ni).copied().flatten();
+        let mut found = None;
+        let mut guard = 0usize;
+        while let Some(p) = cur {
+            if guard > nodes.len() {
+                break;
+            }
+            guard += 1;
+            if let Some(&orig_p) = node_to_orig_idx.get(&p) {
+                found = Some(orig_p);
+                break;
+            }
+            cur = node_parents.get(p).copied().flatten();
+        }
+        parent_orig_of.push(found);
+    }
+
+    // Compute depth-first topological order (parent always emitted before children).
+    let n = skin_joint_nodes.len();
+    let mut state = vec![0u8; n]; // 0 = unvisited, 1 = visiting, 2 = done
+    let mut order = Vec::with_capacity(n);
+
+    fn visit(
+        i: usize,
+        parent_of: &[Option<usize>],
+        state: &mut [u8],
+        order: &mut Vec<usize>,
+    ) {
+        if state[i] != 0 {
+            return;
+        }
+        state[i] = 1;
+        if let Some(p) = parent_of[i] {
+            if p < state.len() {
+                visit(p, parent_of, state, order);
+            }
+        }
+        state[i] = 2;
+        order.push(i);
+    }
+
+    for i in 0..n {
+        visit(i, &parent_orig_of, &mut state, &mut order);
+    }
+
+    let mut orig_to_sorted = vec![0u16; n];
+    for (sorted_i, &orig_i) in order.iter().enumerate() {
+        orig_to_sorted[orig_i] = sorted_i as u16;
+    }
+
+    let mut sorted_joints = Vec::with_capacity(n);
+    let mut root_ancestors = HashMap::new();
+    for &orig_i in &order {
+        let ni = skin_joint_nodes[orig_i];
+        let node = &nodes[ni];
+        let name = node["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("joint_{orig_i}"));
+        let parent_joint_idx = parent_orig_of[orig_i].map(|p| orig_to_sorted[p] as usize);
+        let (mut t, mut r, mut s) = parse_node_trs(node);
+
+        // If this root joint sits under a non-joint ancestor node, fold that ancestor transform
+        // into the joint's rest TRS and remember it so matching animation channels stay aligned.
+        if parent_joint_idx.is_none() {
+            if let Some(p_node) = node_parents.get(ni).copied().flatten() {
+                if !joint_node_set.contains(&p_node) {
+                    let anc_m = node_worlds.get(p_node).copied().unwrap_or(Mat4::IDENTITY);
+                    if !anc_m.abs_diff_eq(Mat4::IDENTITY, 1e-5) {
+                        let local_m = Mat4::from_scale_rotation_translation(s, r, t);
+                        let (cs, cr, ct) = (anc_m * local_m).to_scale_rotation_translation();
+                        t = ct;
+                        r = cr.normalize();
+                        s = cs;
+                        root_ancestors.insert(ni, anc_m);
+                    }
+                }
+            }
+        }
+
+        let ibm_gltf = ibms.get(orig_i).copied().unwrap_or(Mat4::IDENTITY);
+        sorted_joints.push(GlbJointSpec {
+            node_idx: ni,
+            name,
+            parent_joint_idx,
+            rest_translation: gltf_to_voxlet_vec(t).to_array(),
+            rest_rotation: gltf_to_voxlet_quat(r).to_array(),
+            rest_scale: gltf_to_voxlet_scale(s).to_array(),
+            inverse_bind_matrix: gltf_to_voxlet_mat4(ibm_gltf),
+        });
+    }
+
+    (sorted_joints, orig_to_sorted, root_ancestors)
+}
+
+fn parse_animations(
+    doc: &Value,
+    reader: &GlbBufferReader<'_>,
+    joint_nodes: &HashSet<usize>,
+    root_ancestors: &HashMap<usize, Mat4>,
+) -> Vec<GlbAnimationClip> {
+    let Some(anims) = doc["animations"].as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(anims.len());
+    for (ai, anim) in anims.iter().enumerate() {
+        let name = anim["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("anim_{ai}"));
+        let Some(samplers) = anim["samplers"].as_array() else {
+            continue;
+        };
+        let Some(channels_arr) = anim["channels"].as_array() else {
+            continue;
+        };
+
+        let mut duration_sec = 0.0f32;
+        let mut channels = Vec::new();
+
+        for ch in channels_arr {
+            let Some(target_node) = ch["target"]["node"].as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            if !joint_nodes.is_empty() && !joint_nodes.contains(&target_node) {
+                continue;
+            }
+            let property = match ch["target"]["path"].as_str().unwrap_or("") {
+                "translation" => GlbAnimProperty::Translation,
+                "rotation" => GlbAnimProperty::Rotation,
+                "scale" => GlbAnimProperty::Scale,
+                _ => continue,
+            };
+            let Some(samp_idx) = ch["sampler"].as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            let Some(samp) = samplers.get(samp_idx) else {
+                continue;
+            };
+            let interpolation = match samp["interpolation"].as_str().unwrap_or("LINEAR") {
+                "STEP" => GlbAnimInterpolation::Step,
+                "CUBICSPLINE" => GlbAnimInterpolation::CubicSpline,
+                _ => GlbAnimInterpolation::Linear,
+            };
+            let Some(in_acc) = samp["input"].as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            let Some(out_acc) = samp["output"].as_u64().map(|v| v as usize) else {
+                continue;
+            };
+
+            let times = reader.read_f32_scalars(in_acc);
+            if times.is_empty() {
+                continue;
+            }
+            let anc = root_ancestors.get(&target_node).copied();
+            let anc_decomp = anc.map(|m| m.to_scale_rotation_translation());
+
+            let raw_values: Vec<[f32; 4]> = match property {
+                GlbAnimProperty::Translation | GlbAnimProperty::Scale => reader
+                    .read_f32_vec3(out_acc)
+                    .into_iter()
+                    .map(|v| [v.x, v.y, v.z, 0.0])
+                    .collect(),
+                GlbAnimProperty::Rotation => reader.read_f32_vec4(out_acc),
+            };
+
+            let values: Vec<[f32; 4]> = if interpolation == GlbAnimInterpolation::CubicSpline {
+                // glTF CubicSpline stores [in_tangent, value, out_tangent] per keyframe.
+                (0..times.len())
+                    .filter_map(|ki| raw_values.get(ki * 3 + 1).copied())
+                    .collect()
+            } else {
+                raw_values
+            };
+
+            if values.len() != times.len() {
+                continue;
+            }
+
+            let converted: Vec<[f32; 4]> = values
+                .into_iter()
+                .map(|v| match property {
+                    GlbAnimProperty::Translation => {
+                        let p = Vec3::new(v[0], v[1], v[2]);
+                        let p = if let Some(m) = anc {
+                            m.transform_point3(p)
+                        } else {
+                            p
+                        };
+                        let pv = gltf_to_voxlet_vec(p);
+                        [pv.x, pv.y, pv.z, 0.0]
+                    }
+                    GlbAnimProperty::Rotation => {
+                        let q = Quat::from_xyzw(v[0], v[1], v[2], v[3]).normalize();
+                        let q = if let Some((_, ar, _)) = anc_decomp {
+                            (ar.normalize() * q).normalize()
+                        } else {
+                            q
+                        };
+                        gltf_to_voxlet_quat(q).to_array()
+                    }
+                    GlbAnimProperty::Scale => {
+                        let s = Vec3::new(v[0], v[1], v[2]);
+                        let s = if let Some((as_, _, _)) = anc_decomp {
+                            as_ * s
+                        } else {
+                            s
+                        };
+                        let sv = gltf_to_voxlet_scale(s);
+                        [sv.x, sv.y, sv.z, 0.0]
+                    }
+                })
+                .collect();
+
+            if let Some(&last_t) = times.last() {
+                duration_sec = duration_sec.max(last_t);
+            }
+            channels.push(GlbAnimChannel {
+                joint_node_idx: target_node,
+                property,
+                interpolation,
+                times,
+                values: converted,
+            });
+        }
+
+        if !channels.is_empty() {
+            out.push(GlbAnimationClip {
+                name,
+                duration_sec: duration_sec.max(1.0 / 60.0),
+                channels,
+            });
+        }
+    }
+    out
+}
+
+/// Parses a glTF 2.0 binary `.glb` buffer including topologically sorted skin joints,
+/// bind-pose per-vertex skin weights, and embedded animations (all converted to Voxlet Z-up).
+pub fn load_animated_glb_bytes(
+    bytes: &[u8],
+    label: &str,
+) -> Result<LoadedAnimatedGlb, CompileError> {
+    if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
+        return Err(CompileError::Import {
+            path: label.into(),
+            source: ImportError::Image("invalid GLB header".into()),
+        });
+    }
+    let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+    if version != 2 {
+        return Err(CompileError::Import {
+            path: label.into(),
+            source: ImportError::Image(format!("unsupported GLB version {version}")),
+        });
+    }
+
+    let mut cur = 12usize;
+    let mut json_slice: &[u8] = &[];
+    let mut bin_slice: &[u8] = &[];
+    while cur + 8 <= bytes.len() {
+        let len = u32::from_le_bytes(bytes[cur..cur + 4].try_into().unwrap()) as usize;
+        let kind = u32::from_le_bytes(bytes[cur + 4..cur + 8].try_into().unwrap());
+        cur += 8;
+        if cur + len > bytes.len() {
+            break;
+        }
+        if kind == 0x4E4F534A {
+            json_slice = &bytes[cur..cur + len];
+        } else if kind == 0x004E4942 {
+            bin_slice = &bytes[cur..cur + len];
+        }
+        cur += len;
+    }
+
+    let doc: Value = serde_json::from_slice(json_slice).map_err(|e| CompileError::Json {
+        path: label.into(),
+        message: e.to_string(),
+    })?;
+
+    let reader = GlbBufferReader {
+        buffer_views: doc["bufferViews"].as_array(),
+        accessors: doc["accessors"].as_array(),
+        bin_slice,
     };
 
     let mut textures: Vec<RgbaImage> = Vec::new();
@@ -311,7 +713,7 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
     if let Some(images) = doc["images"].as_array() {
         for (ii, im) in images.iter().enumerate() {
             if let Some(bv) = im["bufferView"].as_u64().map(|v| v as usize) {
-                if let Some(raw) = view_slice(bv) {
+                if let Some(raw) = reader.view_slice(bv) {
                     if let Ok(decoded) = image::load_from_memory(raw) {
                         let ti = textures.len();
                         textures.push(decoded.to_rgba8());
@@ -322,13 +724,7 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
         }
     }
 
-    struct SkinnedTri {
-        tri: BakedTriangle,
-        joints: [[u16; 4]; 3],
-        weights: [[f32; 4]; 3],
-    }
-
-    let mut mesh_prims: Vec<Vec<SkinnedTri>> = Vec::new();
+    let mut mesh_prims: Vec<Vec<SkinnedBakedTriangle>> = Vec::new();
     if let Some(meshes) = doc["meshes"].as_array() {
         mesh_prims.reserve(meshes.len());
         for mesh in meshes {
@@ -342,26 +738,26 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                 else {
                     continue;
                 };
-                let pos = read_f32_vec3(pos_acc);
+                let pos = reader.read_f32_vec3(pos_acc);
                 let norm = prim["attributes"]["NORMAL"]
                     .as_u64()
-                    .map(|v| read_f32_vec3(v as usize))
+                    .map(|v| reader.read_f32_vec3(v as usize))
                     .unwrap_or_default();
                 let uv = prim["attributes"]["TEXCOORD_0"]
                     .as_u64()
-                    .map(|v| read_f32_vec2(v as usize))
+                    .map(|v| reader.read_f32_vec2(v as usize))
                     .unwrap_or_default();
                 let joints_attr = prim["attributes"]["JOINTS_0"]
                     .as_u64()
-                    .map(|v| read_u16_vec4(v as usize))
+                    .map(|v| reader.read_u16_vec4(v as usize))
                     .unwrap_or_default();
                 let weights_attr = prim["attributes"]["WEIGHTS_0"]
                     .as_u64()
-                    .map(|v| read_f32_vec4(v as usize))
+                    .map(|v| reader.read_f32_vec4(v as usize))
                     .unwrap_or_default();
                 let indices: Vec<usize> = prim["indices"]
                     .as_u64()
-                    .map(|v| read_indices(v as usize))
+                    .map(|v| reader.read_indices(v as usize))
                     .unwrap_or_else(|| (0..pos.len()).collect());
 
                 let mut base_color = [0.85f32, 0.85, 0.88, 1.0];
@@ -414,7 +810,8 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                         }
                         tex_idx = resolve_tex_idx(&pbr["baseColorTexture"]);
                         if let Some(xform) =
-                            pbr["baseColorTexture"]["extensions"]["KHR_texture_transform"].as_object()
+                            pbr["baseColorTexture"]["extensions"]["KHR_texture_transform"]
+                                .as_object()
                         {
                             if let Some(sc) = xform.get("scale").and_then(|v| v.as_array()) {
                                 if sc.len() == 2 {
@@ -475,7 +872,7 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                     }
                     let (p0, p1, p2) = (pos[i0], pos[i1], pos[i2]);
                     let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Y);
-                    local_tris.push(SkinnedTri {
+                    local_tris.push(SkinnedBakedTriangle {
                         tri: BakedTriangle {
                             pos: [p0, p1, p2],
                             norm: [
@@ -518,150 +915,25 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
         }
     }
 
-    let gltf_to_voxlet = |v: Vec3| Vec3::new(v.x, -v.z, v.y);
-    let push_transformed =
-        |out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedTri], wm: Mat4| {
-            let upper = Mat3::from_mat4(wm);
-            let det = upper.determinant();
-            let nmat = if det.abs() > 1e-6 {
-                upper.inverse().transpose()
-            } else {
-                Mat3::IDENTITY
-            };
-            for st in local_tris {
-                let tri = &st.tri;
-                let p0 = gltf_to_voxlet(wm.transform_point3(tri.pos[0]));
-                let p1 = gltf_to_voxlet(wm.transform_point3(tri.pos[1]));
-                let p2 = gltf_to_voxlet(wm.transform_point3(tri.pos[2]));
-                let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
-                let n0 = gltf_to_voxlet(nmat * tri.norm[0]).normalize_or(face_n);
-                let n1 = gltf_to_voxlet(nmat * tri.norm[1]).normalize_or(face_n);
-                let n2 = gltf_to_voxlet(nmat * tri.norm[2]).normalize_or(face_n);
-                out.push(BakedTriangle {
-                    pos: [p0, p1, p2],
-                    norm: [n0, n1, n2],
-                    uv: tri.uv,
-                    base_color: tri.base_color,
-                    texture_idx: tri.texture_idx,
-                    metallic_factor: tri.metallic_factor,
-                    roughness_factor: tri.roughness_factor,
-                    mr_texture_idx: tri.mr_texture_idx,
-                    emissive_factor: tri.emissive_factor,
-                    emissive_texture_idx: tri.emissive_texture_idx,
-                    uv_scale: tri.uv_scale,
-                    uv_offset: tri.uv_offset,
-                    alpha_mode: tri.alpha_mode,
-                    alpha_cutoff: tri.alpha_cutoff,
-                    is_glass: tri.is_glass,
-                });
-            }
-        };
-
-    let push_skinned = |out: &mut Vec<BakedTriangle>,
-                        local_tris: &[SkinnedTri],
-                        joint_mats: &[Mat4]| {
-        for st in local_tris {
-            let tri = &st.tri;
-            let mut wp = [Vec3::ZERO; 3];
-            let mut wn = [Vec3::ZERO; 3];
-            for k in 0..3 {
-                let w = st.weights[k];
-                let wsum = w[0] + w[1] + w[2] + w[3];
-                if wsum <= 1e-5 {
-                    wp[k] = gltf_to_voxlet(tri.pos[k]);
-                    wn[k] = gltf_to_voxlet(tri.norm[k]);
-                } else {
-                    let inv_s = 1.0 / wsum;
-                    let mut p_acc = Vec3::ZERO;
-                    let mut n_acc = Vec3::ZERO;
-                    for j in 0..4 {
-                        if w[j] <= 1e-5 {
-                            continue;
-                        }
-                        let jm = joint_mats
-                            .get(st.joints[k][j] as usize)
-                            .copied()
-                            .unwrap_or(Mat4::IDENTITY);
-                        let wf = w[j] * inv_s;
-                        p_acc += jm.transform_point3(tri.pos[k]) * wf;
-                        n_acc += jm.transform_vector3(tri.norm[k]) * wf;
-                    }
-                    wp[k] = gltf_to_voxlet(p_acc);
-                    wn[k] = gltf_to_voxlet(n_acc);
-                }
-            }
-            let face_n = (wp[1] - wp[0]).cross(wp[2] - wp[0]).normalize_or(Vec3::Z);
-            out.push(BakedTriangle {
-                pos: wp,
-                norm: [
-                    wn[0].normalize_or(face_n),
-                    wn[1].normalize_or(face_n),
-                    wn[2].normalize_or(face_n),
-                ],
-                uv: tri.uv,
-                base_color: tri.base_color,
-                texture_idx: tri.texture_idx,
-                metallic_factor: tri.metallic_factor,
-                roughness_factor: tri.roughness_factor,
-                mr_texture_idx: tri.mr_texture_idx,
-                emissive_factor: tri.emissive_factor,
-                emissive_texture_idx: tri.emissive_texture_idx,
-                uv_scale: tri.uv_scale,
-                uv_offset: tri.uv_offset,
-                alpha_mode: tri.alpha_mode,
-                alpha_cutoff: tri.alpha_cutoff,
-                is_glass: tri.is_glass,
-            });
-        }
-    };
-
     let mut triangles = Vec::new();
+    let mut skinned_tris = Vec::new();
+    let mut parsed_joints: Vec<GlbJointSpec> = Vec::new();
+    let mut root_ancestors: HashMap<usize, Mat4> = HashMap::new();
+    let mut joint_node_set: HashSet<usize> = HashSet::new();
+
     if let Some(nodes) = doc["nodes"].as_array().filter(|n| !n.is_empty()) {
-        let parse_local = |node: &Value| -> Mat4 {
-            if let Some(arr) = node["matrix"].as_array().filter(|a| a.len() == 16) {
-                let mut m = [0.0f32; 16];
-                for (i, v) in arr.iter().enumerate() {
-                    m[i] = v.as_f64().unwrap_or(0.0) as f32;
+        let mut node_parents = vec![None; nodes.len()];
+        for (ni, n) in nodes.iter().enumerate() {
+            if let Some(children) = n["children"].as_array() {
+                for ch in children {
+                    if let Some(ci) = ch.as_u64().map(|v| v as usize) {
+                        if ci < node_parents.len() {
+                            node_parents[ci] = Some(ni);
+                        }
+                    }
                 }
-                return Mat4::from_cols_array(&m);
             }
-            let t = node["translation"]
-                .as_array()
-                .filter(|a| a.len() == 3)
-                .map(|a| {
-                    Vec3::new(
-                        a[0].as_f64().unwrap_or(0.0) as f32,
-                        a[1].as_f64().unwrap_or(0.0) as f32,
-                        a[2].as_f64().unwrap_or(0.0) as f32,
-                    )
-                })
-                .unwrap_or(Vec3::ZERO);
-            let r = node["rotation"]
-                .as_array()
-                .filter(|a| a.len() == 4)
-                .map(|a| {
-                    Quat::from_xyzw(
-                        a[0].as_f64().unwrap_or(0.0) as f32,
-                        a[1].as_f64().unwrap_or(0.0) as f32,
-                        a[2].as_f64().unwrap_or(0.0) as f32,
-                        a[3].as_f64().unwrap_or(1.0) as f32,
-                    )
-                    .normalize()
-                })
-                .unwrap_or(Quat::IDENTITY);
-            let s = node["scale"]
-                .as_array()
-                .filter(|a| a.len() == 3)
-                .map(|a| {
-                    Vec3::new(
-                        a[0].as_f64().unwrap_or(1.0) as f32,
-                        a[1].as_f64().unwrap_or(1.0) as f32,
-                        a[2].as_f64().unwrap_or(1.0) as f32,
-                    )
-                })
-                .unwrap_or(Vec3::ONE);
-            Mat4::from_scale_rotation_translation(s, r, t)
-        };
+        }
 
         let mut stack: Vec<(usize, Mat4)> = Vec::new();
         let active_scene = doc["scene"].as_u64().unwrap_or(0) as usize;
@@ -678,20 +950,8 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                 }
             }
         } else {
-            let mut has_parent = vec![false; nodes.len()];
-            for n in nodes {
-                if let Some(children) = n["children"].as_array() {
-                    for ch in children {
-                        if let Some(ci) = ch.as_u64().map(|v| v as usize) {
-                            if ci < has_parent.len() {
-                                has_parent[ci] = true;
-                            }
-                        }
-                    }
-                }
-            }
-            for (ni, p) in has_parent.iter().enumerate() {
-                if !*p {
+            for (ni, p) in node_parents.iter().enumerate() {
+                if p.is_none() {
                     stack.push((ni, Mat4::IDENTITY));
                 }
             }
@@ -704,10 +964,9 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                 continue;
             }
             visited[ni] = true;
-            let node = &nodes[ni];
-            let wm = parent_m * parse_local(node);
+            let wm = parent_m * parse_node_local_mat(&nodes[ni]);
             node_worlds[ni] = wm;
-            if let Some(children) = node["children"].as_array() {
+            if let Some(children) = nodes[ni]["children"].as_array() {
                 for ch in children {
                     if let Some(ci) = ch.as_u64().map(|v| v as usize) {
                         if ci < nodes.len() {
@@ -719,6 +978,9 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
         }
 
         let skins_arr = doc["skins"].as_array();
+        let mut primary_skin_idx: Option<usize> = None;
+        let mut orig_to_sorted_map: HashMap<usize, Vec<u16>> = HashMap::new();
+
         for (ni, node) in nodes.iter().enumerate() {
             if !visited[ni] {
                 continue;
@@ -733,27 +995,80 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
                 if let Some(skin) = skins_arr.and_then(|s| s.get(si)) {
                     let ibms = skin["inverseBindMatrices"]
                         .as_u64()
-                        .map(|a| read_mat4_vec(a as usize))
+                        .map(|a| reader.read_mat4_vec(a as usize))
                         .unwrap_or_default();
-                    let joints: Vec<Mat4> = skin["joints"]
+                    let skin_joint_nodes: Vec<usize> = skin["joints"]
                         .as_array()
                         .map(|arr| {
                             arr.iter()
-                                .enumerate()
-                                .map(|(ji, jv)| {
-                                    let j_node = jv.as_u64().unwrap_or(0) as usize;
-                                    let j_world = node_worlds
-                                        .get(j_node)
-                                        .copied()
-                                        .unwrap_or(Mat4::IDENTITY);
-                                    let ibm = ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
-                                    j_world * ibm
-                                })
+                                .map(|jv| jv.as_u64().unwrap_or(0) as usize)
                                 .collect()
                         })
                         .unwrap_or_default();
-                    if !joints.is_empty() {
-                        push_skinned(&mut triangles, local_tris, &joints);
+                    let joint_mats: Vec<Mat4> = skin_joint_nodes
+                        .iter()
+                        .enumerate()
+                        .map(|(ji, &j_node)| {
+                            let j_world = node_worlds
+                                .get(j_node)
+                                .copied()
+                                .unwrap_or(Mat4::IDENTITY);
+                            let ibm = ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
+                            j_world * ibm
+                        })
+                        .collect();
+                    if !joint_mats.is_empty() {
+                        push_skinned(&mut triangles, local_tris, &joint_mats);
+
+                        if primary_skin_idx.is_none() {
+                            primary_skin_idx = Some(si);
+                            let (sorted, orig_to_sorted, ancestors) = build_topological_joints(
+                                nodes,
+                                &node_parents,
+                                &node_worlds,
+                                &skin_joint_nodes,
+                                &ibms,
+                            );
+                            joint_node_set = sorted.iter().map(|j| j.node_idx).collect();
+                            parsed_joints = sorted;
+                            root_ancestors = ancestors;
+                            orig_to_sorted_map.insert(si, orig_to_sorted);
+                        }
+
+                        if primary_skin_idx == Some(si) {
+                            let remap = &orig_to_sorted_map[&si];
+                            for st in local_tris {
+                                let p0 = gltf_to_voxlet_vec(st.tri.pos[0]);
+                                let p1 = gltf_to_voxlet_vec(st.tri.pos[1]);
+                                let p2 = gltf_to_voxlet_vec(st.tri.pos[2]);
+                                let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
+                                let remap_j = |js: [u16; 4]| -> [u16; 4] {
+                                    [
+                                        remap.get(js[0] as usize).copied().unwrap_or(0),
+                                        remap.get(js[1] as usize).copied().unwrap_or(0),
+                                        remap.get(js[2] as usize).copied().unwrap_or(0),
+                                        remap.get(js[3] as usize).copied().unwrap_or(0),
+                                    ]
+                                };
+                                skinned_tris.push(SkinnedBakedTriangle {
+                                    tri: BakedTriangle {
+                                        pos: [p0, p1, p2],
+                                        norm: [
+                                            gltf_to_voxlet_vec(st.tri.norm[0]).normalize_or(face_n),
+                                            gltf_to_voxlet_vec(st.tri.norm[1]).normalize_or(face_n),
+                                            gltf_to_voxlet_vec(st.tri.norm[2]).normalize_or(face_n),
+                                        ],
+                                        ..st.tri.clone()
+                                    },
+                                    joints: [
+                                        remap_j(st.joints[0]),
+                                        remap_j(st.joints[1]),
+                                        remap_j(st.joints[2]),
+                                    ],
+                                    weights: st.weights,
+                                });
+                            }
+                        }
                         continue;
                     }
                 }
@@ -766,10 +1081,23 @@ pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileEr
         }
     }
 
-    Ok(LoadedMesh {
-        triangles,
-        textures,
+    let animations = parse_animations(&doc, &reader, &joint_node_set, &root_ancestors);
+
+    Ok(LoadedAnimatedGlb {
+        base_mesh: LoadedMesh {
+            triangles,
+            textures,
+        },
+        skinned_tris,
+        joints: parsed_joints,
+        animations,
     })
+}
+
+/// Parses a glTF 2.0 binary `.glb` buffer (supports `POSITION`, `NORMAL`, `TEXCOORD_0`, indices,
+/// `baseColorFactor`, and embedded PNG/JPEG `baseColorTexture`).
+pub fn load_glb_bytes(bytes: &[u8], label: &str) -> Result<LoadedMesh, CompileError> {
+    load_animated_glb_bytes(bytes, label).map(|g| g.base_mesh)
 }
 
 /// Loads either a `.obj` or `.glb` file by extension / magic bytes.
@@ -785,3 +1113,22 @@ pub fn load_mesh_file(path: &Path) -> Result<LoadedMesh, CompileError> {
     }
 }
 
+/// Loads an animated `.glb` / `.vrm` file, falling back cleanly to static `LoadedMesh` with
+/// empty `joints`/`animations` for `.obj` or unrigged `.glb`.
+pub fn load_animated_glb_file(path: &Path) -> Result<LoadedAnimatedGlb, CompileError> {
+    let bytes = fs::read(path).map_err(|e| CompileError::Io {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    })?;
+    if bytes.starts_with(b"glTF") {
+        load_animated_glb_bytes(&bytes, &path.display().to_string())
+    } else {
+        let base_mesh = load_obj_mesh(path)?;
+        Ok(LoadedAnimatedGlb {
+            base_mesh,
+            skinned_tris: Vec::new(),
+            joints: Vec::new(),
+            animations: Vec::new(),
+        })
+    }
+}
