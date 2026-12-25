@@ -85,6 +85,8 @@ pub struct BakeAnimOptions {
     pub bake_fps: f32,
     pub retarget_presets: bool,
     pub retarget_clip_paths: Vec<PathBuf>,
+    /// Opt-in procedural modular attachment sockets (`head_top`, `hand_r`, `back`) for humanoid rigs.
+    pub attach_modular_sockets: bool,
 }
 
 impl Default for BakeAnimOptions {
@@ -94,6 +96,7 @@ impl Default for BakeAnimOptions {
             bake_fps: 12.0,
             retarget_presets: false,
             retarget_clip_paths: Vec::new(),
+            attach_modular_sockets: false,
         }
     }
 }

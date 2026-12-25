@@ -7,6 +7,7 @@
 //! - [`anim`]     — Multi-bone `Parts` and multi-frame `Frames` sparse animation bakers.
 //! - [`retarget`] — Canonical humanoid bone classifier (VRM/Mixamo/Rigify) & loop-seamless clip generator.
 //! - [`voxelize`] — Conservative triangle rasterization, smooth crevice AO & `8×8×8` sparse packing.
+//! - [`sockets`]  — Opt-in procedural modular attachment sockets (`head_top`, `hand_r`, `back`).
 //! - [`showroom`] — Adaptive dark-studio showroom stage, 4 point lights & 3D skeletal clips.
 
 mod anim;
@@ -14,6 +15,7 @@ mod glb;
 mod obj;
 mod retarget;
 mod showroom;
+mod sockets;
 mod types;
 mod voxelize;
 
@@ -26,6 +28,7 @@ pub use retarget::{
 };
 pub use showroom::{bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options};
 pub(crate) use showroom::{build_showroom_from_parts, build_showroom_stage_bundle};
+pub use sockets::attach_modular_sockets_to_rig;
 pub use types::{
     AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle, GlbAnimChannel,
     GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb,
@@ -537,7 +540,225 @@ mod tests {
                 walk_reference_speed: 1.0,
                 bones,
                 clips,
+                sockets: Vec::new(),
             }],
+            splines: Vec::new(),
+            actors: Vec::new(),
+            director_cues: Vec::new(),
+            camera_presets: Vec::new(),
+            scroll_tour: Vec::new(),
+        };
+        let val = crate::validator::validate_world_bundle(&bundle, &VoxletLimits::default());
+        assert!(val.is_valid(), "validation errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn multi_skin_and_rigid_bone_attached_meshes_bake_all_parts_at_full_scale() {
+        let mut bin = Vec::new();
+        let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| -> (usize, usize) {
+            let off = buf.len();
+            for &v in vals {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            (off, buf.len() - off)
+        };
+        let push_u8s = |buf: &mut Vec<u8>, vals: &[u8]| -> (usize, usize) {
+            let off = buf.len();
+            buf.extend_from_slice(vals);
+            while !buf.len().is_multiple_of(4) {
+                buf.push(0);
+            }
+            (off, vals.len())
+        };
+
+        // Armature scale = 100, so local coordinates are in 0.01x cm-style units (like RobotExpressive).
+        // Mesh 0 (skin 0 -> HandR bone): 1 tri around x = +0.01 (world x = +1.0)
+        let (p0_off, p0_len) = push_f32s(
+            &mut bin,
+            &[
+                0.008, 0.010, 0.0, //
+                0.014, 0.010, 0.0, //
+                0.011, 0.016, 0.0, //
+            ],
+        );
+        // Mesh 1 (skin 1 -> HandL bone): 1 tri around x = -0.01 (world x = -1.0)
+        let (p1_off, p1_len) = push_f32s(
+            &mut bin,
+            &[
+                -0.014, 0.010, 0.0, //
+                -0.008, 0.010, 0.0, //
+                -0.011, 0.016, 0.0, //
+            ],
+        );
+        // Mesh 2 (rigid Torso attached under Body joint, local scale 0.25 -> world size ~1.0)
+        let (p2_off, p2_len) = push_f32s(
+            &mut bin,
+            &[
+                -0.02, 0.0, 0.0, //
+                0.02, 0.0, 0.0, //
+                0.0, 0.04, 0.0, //
+            ],
+        );
+        let (j_off, j_len) = push_u8s(&mut bin, &[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+        let (w_off, w_len) = push_f32s(
+            &mut bin,
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        );
+
+        // Skin 0 joints: [node 2 (Body), node 3 (HandR)]
+        // Skin 1 joints: [node 2 (Body), node 4 (HandL)]
+        let mut ibm0_vals = Vec::with_capacity(32);
+        ibm0_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
+        ibm0_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array());
+        let (ibm0_off, ibm0_len) = push_f32s(&mut bin, &ibm0_vals);
+
+        let mut ibm1_vals = Vec::with_capacity(32);
+        ibm1_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
+        ibm1_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(0.01, -0.01, 0.0)).to_cols_array());
+        let (ibm1_off, ibm1_len) = push_f32s(&mut bin, &ibm1_vals);
+
+        // Animation moving Body (node 2) up by +0.005 in armature space (+0.5 world units)
+        let (t_off, t_len) = push_f32s(&mut bin, &[0.0, 0.5, 1.0]);
+        let (tr_off, tr_len) = push_f32s(
+            &mut bin,
+            &[
+                0.0, 0.002, 0.0, //
+                0.0, 0.007, 0.0, //
+                0.0, 0.002, 0.0, //
+            ],
+        );
+
+        let json = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [
+                { "name": "Root", "children": [1, 6, 7] },
+                { "name": "Armature", "scale": [100.0, 100.0, 100.0], "children": [2] },
+                { "name": "Body", "translation": [0.0, 0.002, 0.0], "children": [3, 4, 5] },
+                { "name": "HandR_Joint", "translation": [0.01, 0.01, 0.0] },
+                { "name": "HandL_Joint", "translation": [-0.01, 0.01, 0.0] },
+                { "name": "Torso_Rigid", "mesh": 2, "translation": [0.0, 0.004, 0.0], "scale": [0.25, 0.25, 0.25] },
+                { "name": "HandR_Mesh", "mesh": 0, "skin": 0 },
+                { "name": "HandL_Mesh", "mesh": 1, "skin": 1 }
+            ],
+            "skins": [
+                { "joints": [2, 3], "inverseBindMatrices": 5 },
+                { "joints": [2, 4], "inverseBindMatrices": 6 }
+            ],
+            "meshes": [
+                { "primitives": [{ "attributes": { "POSITION": 0, "JOINTS_0": 3, "WEIGHTS_0": 4 } }] },
+                { "primitives": [{ "attributes": { "POSITION": 1, "JOINTS_0": 3, "WEIGHTS_0": 4 } }] },
+                { "primitives": [{ "attributes": { "POSITION": 2 } }] }
+            ],
+            "animations": [{
+                "name": "Bounce",
+                "samplers": [{ "input": 7, "output": 8, "interpolation": "LINEAR" }],
+                "channels": [{ "sampler": 0, "target": { "node": 2, "path": "translation" } }]
+            }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": p0_off, "byteLength": p0_len },
+                { "buffer": 0, "byteOffset": p1_off, "byteLength": p1_len },
+                { "buffer": 0, "byteOffset": p2_off, "byteLength": p2_len },
+                { "buffer": 0, "byteOffset": j_off, "byteLength": j_len },
+                { "buffer": 0, "byteOffset": w_off, "byteLength": w_len },
+                { "buffer": 0, "byteOffset": ibm0_off, "byteLength": ibm0_len },
+                { "buffer": 0, "byteOffset": ibm1_off, "byteLength": ibm1_len },
+                { "buffer": 0, "byteOffset": t_off, "byteLength": t_len },
+                { "buffer": 0, "byteOffset": tr_off, "byteLength": tr_len }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 3, "componentType": 5121, "count": 3, "type": "VEC4" },
+                { "bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 5, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 6, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 7, "componentType": 5126, "count": 3, "type": "SCALAR" },
+                { "bufferView": 8, "componentType": 5126, "count": 3, "type": "VEC3" }
+            ]
+        });
+
+        let glb = pack_glb(json, &bin);
+        let loaded = load_animated_glb_bytes(&glb, "multi_skin_rigid.glb").unwrap();
+
+        // All 4 joints merged: Body, HandR_Joint, HandL_Joint, Torso_Rigid.
+        assert_eq!(loaded.joints.len(), 4);
+        // All 3 meshes preserved (skin 0 + skin 1 + rigid child mesh).
+        assert_eq!(loaded.base_mesh.triangles.len(), 3);
+        assert_eq!(loaded.skinned_tris.len(), 3);
+        // Uniform rest scales (100 and 0.25) pushed down so every bone has unit rest scale.
+        for j in &loaded.joints {
+            let s = Vec3::from_array(j.rest_scale);
+            assert!(
+                (s - Vec3::ONE).length() < 1e-4,
+                "expected unit rest_scale on {}, got {s:?}",
+                j.name
+            );
+        }
+        // Rest world positions via unified skinning must match `base_mesh.triangles` exactly.
+        let rest_locals: Vec<(Vec3, Quat, Vec3)> = loaded
+            .joints
+            .iter()
+            .map(|j| {
+                (
+                    Vec3::from_array(j.rest_translation),
+                    Quat::from_array(j.rest_rotation).normalize(),
+                    Vec3::from_array(j.rest_scale),
+                )
+            })
+            .collect();
+        let rest_worlds = anim::compute_joint_world_mats(&loaded.joints, &rest_locals);
+        for (st, base_tri) in loaded
+            .skinned_tris
+            .iter()
+            .zip(loaded.base_mesh.triangles.iter())
+        {
+            for k in 0..3 {
+                let ji = st.joints[k][0] as usize;
+                let sm = rest_worlds[ji] * loaded.joints[ji].inverse_bind_matrix;
+                let actual = sm.transform_point3(st.tri.pos[k]);
+                assert!(
+                    (actual - base_tri.pos[k]).length() < 1e-3,
+                    "rest-pose mismatch on v{k}: actual={actual:?}, base={:?}",
+                    base_tri.pos[k]
+                );
+            }
+        }
+        // Animation channel on Body scaled by 100 (0.007 * 100 = 0.7 in Voxlet Z).
+        assert_eq!(loaded.animations.len(), 1);
+        let peak_z = loaded.animations[0].channels[0].values[1][2];
+        assert!(
+            (peak_z - 0.7).abs() < 1e-3,
+            "expected scaled Z=0.7, got {peak_z}"
+        );
+
+        // Bake in Parts mode: all 3 visual parts (HandR, HandL, Torso_Rigid) must produce bricks
+        // with full world-scale dimensions (not collapsed to 4x4x4).
+        let (bricks, rig, report) = bake_animated_glb_parts(&loaded, "robot_unit", 64);
+        assert_eq!(bricks.len(), 3, "expected bricks for skin0 + skin1 + rigid mesh");
+        assert!(
+            bricks.iter().all(|b| b.dims[0].max(b.dims[1]).max(b.dims[2]) >= 12),
+            "expected full-resolution bricks, got dims: {:?}",
+            bricks.iter().map(|b| b.dims).collect::<Vec<_>>()
+        );
+        assert!(report.active_voxels > 50);
+
+        let bundle = voxlet_format::VoxletWorldBundle {
+            meta: voxlet_format::BundleMetadata {
+                id: "multi-skin-test".into(),
+                title: "Multi Skin Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: voxlet_format::MaterialPalette::default(),
+            environment: voxlet_format::EnvironmentSpec::default(),
+            chunks: Vec::new(),
+            bricks,
+            cards: Vec::new(),
+            placed_cards: Vec::new(),
+            rigs: vec![rig],
             splines: Vec::new(),
             actors: Vec::new(),
             director_cues: Vec::new(),

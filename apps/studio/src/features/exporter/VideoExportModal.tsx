@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
-import { BORDER, MONO } from '../../shared';
+import {
+  BORDER,
+  COLORS,
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconDownload,
+  MONO,
+  SANS,
+  SegmentedControl,
+  Switch,
+  useI18n,
+} from '../../shared';
 import {
   captureCanvasPng,
   exportDeterministicVideoWebCodecs,
@@ -75,6 +87,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   onEndDeterministicExport,
   onExportDone,
 }) => {
+  const { tr } = useI18n();
   const [aspect, setAspect] = useState<ExportAspectRatio>(() =>
     aspectFromStoryboard(storyboard.aspect)
   );
@@ -177,7 +190,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const handleRecord = async () => {
     const canvas = getSourceCanvas();
     if (!canvas) {
-      setErrorMsg('Live WebGPU canvas is unavailable. Switch to WebGPU mode first.');
+      setErrorMsg('Live WebGPU canvas is unavailable. Switch back to WebGPU mode first.');
       return;
     }
     setErrorMsg(null);
@@ -196,7 +209,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         setStatusMsg(msg);
         onExportDone?.(msg);
       } catch (err) {
-        setErrorMsg((err as Error).message || 'PNG export failed.');
+        setErrorMsg((err as Error).message || 'PNG export failed');
       } finally {
         setRecording(false);
       }
@@ -210,7 +223,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     let webCodecsError: unknown = null;
 
     if (renderFrameAt && isWebCodecsSupported()) {
-      setActivePipelineLabel(`Encoding deterministic ${format.toUpperCase()} frames (WebCodecs)...`);
+      setActivePipelineLabel(`Encoding ${format.toUpperCase()} frame-by-frame (WebCodecs)...`);
       onBeginDeterministicExport?.();
       try {
         const blob = await exportDeterministicVideoWebCodecs({
@@ -244,7 +257,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     }
 
     if (!completedOrCancelled) {
-      setActivePipelineLabel('Recording live WebGPU canvas (MediaRecorder fallback)...');
+      setActivePipelineLabel('Recording WebGPU canvas (MediaRecorder fallback)...');
       setProgress(0);
       const hasEvents = storyboard.events.length > 0;
       if (hasEvents) onStartReplay();
@@ -263,7 +276,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         triggerDownload(blob, filename);
         const note =
           format === 'mp4'
-            ? 'MediaRecorder WebM fallback (MP4 WebCodecs unavailable)'
+            ? 'MediaRecorder WebM fallback'
             : 'MediaRecorder fallback';
         const msg = `Saved ${filename} (${(blob.size / (1024 * 1024)).toFixed(2)} MB · ${note})`;
         setStatusMsg(msg);
@@ -274,7 +287,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         } else {
           const prefix =
             webCodecsError instanceof Error ? `WebCodecs: ${webCodecsError.message}; ` : '';
-          setErrorMsg(`${prefix}${(err as Error).message || 'Video export failed.'}`);
+          setErrorMsg(`${prefix}${(err as Error).message || 'Video export failed'}`);
         }
       } finally {
         if (hasEvents) onStopReplay();
@@ -292,292 +305,232 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
       setCopiedCli(true);
       window.setTimeout(() => setCopiedCli(false), 1600);
     } catch {
-      setErrorMsg('Clipboard unavailable; please select and copy the CLI command manually.');
+      setErrorMsg('Clipboard unavailable; copy the CLI command manually.');
     }
   };
-
-  const pillBtn = (active: boolean): React.CSSProperties => ({
-    background: active ? '#172740' : '#141a26',
-    color: active ? '#7dd3fc' : '#94a3b8',
-    border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-    borderRadius: 3,
-    padding: '5px 8px',
-    fontSize: 11,
-    fontFamily: MONO,
-    cursor: recording ? 'not-allowed' : 'pointer',
-    opacity: recording ? 0.6 : 1,
-  });
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Export Video"
+      aria-label={tr('Export Media', '导出媒体')}
+      className="vx-modal-backdrop"
       onClick={() => {
         if (!recording) onClose();
       }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 80,
-        background: 'rgba(5, 8, 14, 0.74)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
     >
       <div
+        className="vx-modal-sheet"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 520,
-          maxWidth: '100%',
-          background: '#111620',
-          border: '1px solid #2a374e',
-          borderRadius: 6,
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-          overflow: 'hidden',
-          color: '#e2e8f0',
-          fontFamily: MONO,
+          width: 540,
+          maxWidth: '96vw',
+          fontFamily: SANS,
         }}
       >
         {/* Header */}
         <div
           style={{
+            height: 48,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '10px 14px',
-            background: '#0b0e14',
+            padding: '0 16px',
             borderBottom: BORDER,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0', letterSpacing: '0.06em' }}>
-              EXPORT VIDEO · 导出成片
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <IconDownload size={15} color={COLORS.accent} />
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.textPrimary }}>
+              {tr('Export Media', '导出动画与媒体')}
             </span>
             <span
+              className="vx-num"
               style={{
-                fontSize: 10,
-                padding: '1px 6px',
-                borderRadius: 3,
-                background: '#141a26',
+                fontSize: 10.5,
+                padding: '2px 8px',
+                borderRadius: 6,
+                background: COLORS.bgCard,
                 border: BORDER,
-                color: '#7dd3fc',
+                color: '#82c4ff',
               }}
             >
               {dims.width}×{dims.height}
             </span>
           </div>
           <button
+            type="button"
+            aria-label={tr('Close export modal', '关闭导出窗口')}
+            className="vx-btn-ghost"
             onClick={onClose}
             disabled={recording}
             style={{
-              background: 'transparent',
-              color: '#94a3b8',
-              border: 'none',
-              fontSize: 14,
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 0,
               cursor: recording ? 'not-allowed' : 'pointer',
-              padding: '2px 6px',
             }}
           >
-            ✕
+            <IconClose size={14} />
           </button>
         </div>
 
         {/* Body */}
-        <div style={{ padding: 14, display: 'grid', gap: 12, fontSize: 11 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <div style={{ color: '#94a3b8', fontSize: 10, marginBottom: 5 }}>ASPECT RATIO</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                {ASPECT_OPTIONS.map((a) => (
-                  <button
-                    key={a}
-                    disabled={recording}
-                    onClick={() => setAspect(a)}
-                    style={pillBtn(aspect === a)}
-                  >
-                    {a}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ color: '#94a3b8', fontSize: 10, marginBottom: 5 }}>RESOLUTION</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                {RESOLUTION_OPTIONS.map((r) => (
-                  <button
-                    key={r}
-                    disabled={recording}
-                    onClick={() => setResolution(r)}
-                    style={pillBtn(resolution === r)}
-                  >
-                    {r}p
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <div style={{ color: '#94a3b8', fontSize: 10, marginBottom: 5 }}>FRAME RATE</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                {FPS_OPTIONS.map((f) => (
-                  <button
-                    key={f}
-                    disabled={recording}
-                    onClick={() => setFps(f)}
-                    style={pillBtn(fps === f)}
-                  >
-                    {f} fps
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ color: '#94a3b8', fontSize: 10, marginBottom: 5 }}>FORMAT</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.72fr', gap: 4 }}>
-                <button
+        <div style={{ padding: 16, display: 'grid', gap: 12 }}>
+          <div className="vx-card" style={{ gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gap: 5 }}>
+                <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Aspect Ratio', '画幅比例')}</span>
+                <SegmentedControl<ExportAspectRatio>
+                  fullWidth
+                  size="sm"
                   disabled={recording}
-                  onClick={() => setFormat('mp4')}
-                  style={{ ...pillBtn(format === 'mp4'), fontSize: 10, padding: '5px 4px' }}
-                >
-                  MP4 (WebCodecs)
-                </button>
-                <button
+                  value={aspect}
+                  onChange={setAspect}
+                  options={ASPECT_OPTIONS.map((a) => ({ value: a, label: a }))}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gap: 5 }}>
+                <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Resolution', '分辨率')}</span>
+                <SegmentedControl<BaseResolution>
+                  fullWidth
+                  size="sm"
                   disabled={recording}
-                  onClick={() => setFormat('webm')}
-                  style={{ ...pillBtn(format === 'webm'), fontSize: 10, padding: '5px 4px' }}
-                >
-                  WebM (VP9)
-                </button>
-                <button
-                  disabled={recording}
-                  onClick={() => setFormat('png')}
-                  style={{ ...pillBtn(format === 'png'), fontSize: 10, padding: '5px 4px' }}
-                >
-                  PNG
-                </button>
+                  value={resolution}
+                  onChange={setResolution}
+                  options={RESOLUTION_OPTIONS.map((r) => ({ value: r, label: `${r}p` }))}
+                />
               </div>
             </div>
-          </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 12,
-              alignItems: 'center',
-            }}
-          >
-            <div>
-              <div style={{ color: '#94a3b8', fontSize: 10, marginBottom: 5 }}>
-                DURATION (MS)
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gap: 5 }}>
+                <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Frame Rate', '帧率')}</span>
+                <SegmentedControl<number>
+                  fullWidth
+                  size="sm"
+                  disabled={recording}
+                  value={fps}
+                  onChange={setFps}
+                  options={FPS_OPTIONS.map((f) => ({ value: f, label: `${f} fps` }))}
+                />
               </div>
-              <input
-                type="number"
-                min={500}
-                max={60000}
-                step={250}
-                disabled={recording || format === 'png'}
-                value={durationMs}
-                onChange={(e) =>
-                  setDurationMs(Math.max(500, Math.min(60000, Number(e.target.value) || 4000)))
-                }
+
+              <div style={{ display: 'grid', gap: 5 }}>
+                <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Format', '导出格式')}</span>
+                <SegmentedControl<ExportFormat>
+                  fullWidth
+                  size="sm"
+                  disabled={recording}
+                  value={format}
+                  onChange={setFormat}
+                  options={[
+                    { value: 'mp4', label: 'MP4' },
+                    { value: 'webm', label: 'WebM' },
+                    { value: 'png', label: 'PNG' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'end' }}>
+              <div style={{ display: 'grid', gap: 5 }}>
+                <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Duration (ms)', '时长 (ms)')}</span>
+                <input
+                  type="number"
+                  className="vx-input vx-num"
+                  min={500}
+                  max={60000}
+                  step={250}
+                  disabled={recording || format === 'png'}
+                  value={durationMs}
+                  onChange={(e) =>
+                    setDurationMs(Math.max(500, Math.min(60000, Number(e.target.value) || 4000)))
+                  }
+                  style={{
+                    width: '100%',
+                    opacity: format === 'png' ? 0.45 : 1,
+                  }}
+                />
+              </div>
+
+              <div
                 style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  background: '#0b0e14',
-                  color: '#e2e8f0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  background: COLORS.bgTrough,
                   border: BORDER,
-                  borderRadius: 3,
-                  padding: '5px 8px',
-                  fontSize: 11,
-                  fontFamily: MONO,
-                  opacity: format === 'png' ? 0.45 : 1,
+                  borderRadius: 8,
+                  padding: '6px 10px',
+                  height: 31,
                 }}
-              />
+              >
+                <span style={{ fontSize: 11.5, color: COLORS.textSecondary }}>{tr('Transparent BG', '透明背景')}</span>
+                <Switch
+                  disabled={recording}
+                  checked={transparentBg}
+                  onChange={onTransparentBgChange}
+                  ariaLabel={tr('Export with transparent background', '以透明背景导出')}
+                />
+              </div>
             </div>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: '#141a26',
-                border: BORDER,
-                borderRadius: 3,
-                padding: '7px 10px',
-                cursor: recording ? 'not-allowed' : 'pointer',
-                marginTop: 15,
-              }}
-            >
-              <span style={{ color: '#e2e8f0' }}>Transparent BG</span>
-              <input
-                type="checkbox"
-                disabled={recording}
-                checked={transparentBg}
-                onChange={(e) => onTransparentBgChange(e.target.checked)}
-              />
-            </label>
           </div>
 
-          {/* Info Strip */}
+          {/* Pipeline Info Strip */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
               gap: 8,
-              fontSize: 10,
-              color: '#94a3b8',
-              background: '#0b0e14',
+              fontSize: 11,
+              color: COLORS.textSecondary,
+              background: COLORS.bgTrough,
               border: BORDER,
-              borderRadius: 3,
-              padding: '6px 9px',
+              borderRadius: 8,
+              padding: '7px 11px',
             }}
           >
             <span>
-              Pipeline:{' '}
+              {tr('Pipeline:', '导出管线：')}{' '}
               {format === 'png' ? (
-                <span style={{ color: '#e2e8f0' }}>PNG RGBA8 Snapshot</span>
+                <span style={{ color: COLORS.textPrimary }}>{tr('PNG RGBA8 lossless frame', 'PNG RGBA8 无损静帧')}</span>
               ) : probingCodec ? (
-                <span style={{ color: '#94a3b8' }}>Probing WebCodecs...</span>
+                <span style={{ color: COLORS.textTertiary }}>{tr('Probing WebCodecs...', '检测 WebCodecs 中...')}</span>
               ) : deterministicAvailable ? (
-                <span style={{ color: '#4ade80' }}>
-                  Deterministic WebCodecs ({probedCodec})
+                <span className="vx-num" style={{ color: COLORS.green }}>
+                  {tr('WebCodecs deterministic', 'WebCodecs 逐帧零掉帧')} ({probedCodec})
                 </span>
               ) : (
-                <span style={{ color: '#fbbf24' }}>
-                  MediaRecorder Fallback ({mimeHint || 'unsupported'})
+                <span className="vx-num" style={{ color: COLORS.amber }}>
+                  {tr('MediaRecorder fallback', 'MediaRecorder 录制回退')} ({mimeHint || tr('unsupported', '不支持')})
                 </span>
               )}
             </span>
-            <span style={{ whiteSpace: 'nowrap' }}>
-              Storyboard:{' '}
-              <span style={{ color: '#7dd3fc' }}>
-                {storyboard.events.length} events
-              </span>
+            <span className="vx-num" style={{ whiteSpace: 'nowrap', color: COLORS.textTertiary }}>
+              {tr('Storyboard', '分镜')} <span style={{ color: '#82c4ff' }}>{storyboard.events.length}</span>{' '}
+              {tr('events', '条事件')}
             </span>
           </div>
 
           {/* Progress Bar */}
           {recording && format !== 'png' && (
-            <div style={{ display: 'grid', gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#7dd3fc' }}>
+            <div style={{ display: 'grid', gap: 5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#82c4ff' }}>
                 <span>{activePipelineLabel || 'Exporting video...'}</span>
-                <span>{Math.round(progress * 100)}%</span>
+                <span className="vx-num">{Math.round(progress * 100)}%</span>
               </div>
               <div
                 style={{
-                  height: 6,
-                  borderRadius: 3,
-                  background: '#0b0e14',
-                  border: BORDER,
+                  height: 5,
+                  borderRadius: 999,
+                  background: COLORS.bgTrough,
                   overflow: 'hidden',
                 }}
               >
@@ -585,7 +538,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                   style={{
                     width: `${Math.round(progress * 100)}%`,
                     height: '100%',
-                    background: '#38bdf8',
+                    background: COLORS.accent,
                     transition: 'width 60ms linear',
                   }}
                 />
@@ -596,12 +549,12 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           {errorMsg && (
             <div
               style={{
-                padding: '6px 9px',
-                borderRadius: 3,
-                background: '#2a161a',
-                border: '1px solid #7f1d1d',
-                color: '#fca5a5',
-                fontSize: 10.5,
+                padding: '8px 11px',
+                borderRadius: 8,
+                background: 'rgba(255, 69, 58, 0.12)',
+                border: '1px solid rgba(255, 69, 58, 0.35)',
+                color: '#ff6961',
+                fontSize: 11.5,
               }}
             >
               {errorMsg}
@@ -611,115 +564,56 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           {statusMsg && !errorMsg && (
             <div
               style={{
-                padding: '6px 9px',
-                borderRadius: 3,
-                background: '#122620',
-                border: '1px solid #14532d',
-                color: '#86efac',
-                fontSize: 10.5,
+                padding: '8px 11px',
+                borderRadius: 8,
+                background: 'rgba(48, 209, 88, 0.12)',
+                border: '1px solid rgba(48, 209, 88, 0.3)',
+                color: COLORS.green,
+                fontSize: 11.5,
               }}
             >
               {statusMsg}
             </div>
           )}
 
-          {/* Primary Actions */}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            {recording ? (
-              <button
-                onClick={() => abortRef.current?.abort()}
-                style={{
-                  background: '#2a161a',
-                  color: '#fca5a5',
-                  border: '1px solid #7f1d1d',
-                  borderRadius: 3,
-                  padding: '7px 14px',
-                  fontSize: 11,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel Recording
-              </button>
-            ) : (
-              <>
-                <button
-                  onClick={onClose}
-                  style={{
-                    background: '#141a26',
-                    color: '#94a3b8',
-                    border: BORDER,
-                    borderRadius: 3,
-                    padding: '7px 12px',
-                    fontSize: 11,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Close
-                </button>
-                <button
-                  onClick={handleRecord}
-                  style={{
-                    background: '#0284c7',
-                    color: '#f0f9ff',
-                    border: '1px solid #38bdf8',
-                    borderRadius: 3,
-                    padding: '7px 16px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {format === 'png'
-                    ? 'Capture & Download'
-                    : deterministicAvailable
-                      ? `Render ${format.toUpperCase()} & Download`
-                      : 'Record WebM & Download'}
-                </button>
-              </>
-            )}
-          </div>
-
           {/* Offline Lossless CLI Command */}
-          <div style={{ borderTop: BORDER, paddingTop: 10 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 5,
-              }}
-            >
-              <span style={{ color: '#94a3b8', fontSize: 10 }}>
-                OFFLINE LOSSLESS CLI (MP4 / ProRes 4444 / Alpha WebM via ffmpeg)
+          <div
+            style={{
+              background: COLORS.bgTrough,
+              border: BORDER,
+              borderRadius: 9,
+              padding: '9px 11px',
+              display: 'grid',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ color: COLORS.textSecondary, fontSize: 10.5 }}>
+                {tr(
+                  'Offline Lossless CLI Command (ffmpeg · MP4 / ProRes 4444 / Alpha WebM)',
+                  '离线无损 CLI 渲染命令（ffmpeg · MP4 / ProRes 4444 / 透明 WebM）'
+                )}
               </span>
               <button
+                type="button"
+                className="vx-btn"
                 onClick={handleCopyCli}
                 style={{
-                  background: '#141a26',
-                  color: copiedCli ? '#86efac' : '#7dd3fc',
-                  border: BORDER,
-                  borderRadius: 3,
                   padding: '2px 7px',
-                  fontSize: 9.5,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
+                  fontSize: 10,
+                  color: copiedCli ? COLORS.green : undefined,
                 }}
               >
-                {copiedCli ? 'Copied' : 'Copy'}
+                {copiedCli ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                <span>{copiedCli ? tr('Copied', '已复制') : tr('Copy', '复制')}</span>
               </button>
             </div>
             <pre
               style={{
                 margin: 0,
-                padding: '7px 9px',
-                background: '#0b0e14',
-                border: BORDER,
-                borderRadius: 3,
-                color: '#7dd3fc',
-                fontSize: 9.5,
+                fontFamily: MONO,
+                color: '#82c4ff',
+                fontSize: 10,
                 lineHeight: 1.45,
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-all',
@@ -728,6 +622,46 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
               {cliCmd}
             </pre>
           </div>
+        </div>
+
+        {/* Footer Actions */}
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            justifyContent: 'flex-end',
+            padding: '11px 16px',
+            borderTop: BORDER,
+          }}
+        >
+          {recording ? (
+            <button
+              type="button"
+              className="vx-btn vx-btn-danger"
+              onClick={() => abortRef.current?.abort()}
+              style={{ padding: '6px 14px' }}
+            >
+              {tr('Cancel Export', '取消导出')}
+            </button>
+          ) : (
+            <>
+              <button type="button" className="vx-btn" onClick={onClose}>
+                {tr('Close', '关闭')}
+              </button>
+              <button
+                type="button"
+                className="vx-btn vx-btn-primary"
+                onClick={handleRecord}
+                style={{ padding: '6px 16px', fontWeight: 600 }}
+              >
+                {format === 'png'
+                  ? tr('Capture & Download PNG', '截取并下载 PNG')
+                  : deterministicAvailable
+                    ? tr(`Render & Download ${format.toUpperCase()}`, `渲染并下载 ${format.toUpperCase()}`)
+                    : tr('Record & Download WebM', '录制并下载 WebM')}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

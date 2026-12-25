@@ -9,6 +9,7 @@ mod build;
 mod check;
 mod dissect_layers;
 mod dissect_sprite;
+mod dissect_video;
 mod inspect;
 mod mcp;
 mod pack_build;
@@ -32,9 +33,15 @@ pub struct CommandSpec {
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "dissect-sprite",
-        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
-        summary: "Dissect 2D spritesheets or multi-state folders into lossless RGBA8 Asset Packs",
+        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
+        summary: "Dissect 2D spritesheets or multi-state folders into lossless RGBA8 / indexed-delta Asset Packs",
         run: dissect_sprite::run,
+    },
+    CommandSpec {
+        name: "dissect-video",
+        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
+        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs",
+        run: dissect_video::run,
     },
     CommandSpec {
         name: "dissect-layers",
@@ -44,7 +51,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "bake-mesh",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --auto-rig-cmd <cmd>]",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd>]",
         summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel surface shells (up to 384³)",
         run: bake_mesh::run,
     },

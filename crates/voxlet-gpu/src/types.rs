@@ -86,6 +86,10 @@ pub struct BrickInstanceGpu {
 pub struct CardInstanceGpu {
     pub anchor_yaw: [f32; 4],
     pub size_pivot: [f32; 4],
+    /// `[0] = (width & 0xFFFF) | ((height & 0xFFFF) << 16)`,
+    /// `[1] = palette_word_offset` (`u32` word offset for per-card indexed palette, `0` otherwise),
+    /// `[2] = frame_offset` (`u32` word offset for RGBA8, byte offset for indexed/material-palette),
+    /// `[3] = (outline_group << 8) | facing_code` (bits 0..5 = facing, bit 6 = card-indexed, bit 7 = rgba8).
     pub tex_meta: [u32; 4],
     pub wind_pitch: [f32; 4],
     pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), z = pack(ffd_bend_i16, ffd_squash_i16), w = pack(ffd_hair_wave_i16, ffd_blink_u16)
@@ -110,9 +114,11 @@ pub(crate) struct CardPoolMeta {
     pub width: u32,
     pub height: u32,
     pub pivot_uv: [f32; 2],
-    /// Low 7 bits = `CardFacing` code (0/1/2); bit 7 (`128`) = true-color RGBA8 `u32` word pool.
+    /// Low 6 bits (`& 63`) = `CardFacing` code (0/1/2); bit 6 (`64`) = per-card 256-color indexed palette; bit 7 (`128`) = true-color RGBA8 `u32` word pool.
     pub facing_code: u32,
-    /// Byte offsets for palette-indexed cards, or `u32` word offsets for RGBA8 true-color cards.
+    /// `u32` word offset in `s_voxel_pool` of this card's 256-entry RGBA8 palette (`0` for non-indexed cards).
+    pub palette_word_offset: u32,
+    /// Byte offsets for material-palette and per-card indexed cards, or `u32` word offsets for RGBA8 true-color cards.
     pub frame_offsets: Vec<u32>,
 }
 

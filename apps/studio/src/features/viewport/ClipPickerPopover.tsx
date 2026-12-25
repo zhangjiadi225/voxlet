@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { BORDER, MONO } from '../../shared';
+import { BORDER, COLORS, IconClose, IconFilm, SANS, useI18n } from '../../shared';
 
 export interface ClipPickerItem {
   id: string;
@@ -20,10 +20,10 @@ export const ClipPickerPopover: React.FC<ClipPickerPopoverProps> = ({
   clips,
   activeClipId,
   open,
-  onToggle,
   onClose,
   onSelectClip,
 }) => {
+  const { tr } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -38,139 +38,117 @@ export const ClipPickerPopover: React.FC<ClipPickerPopoverProps> = ({
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [open, onClose]);
 
-  if (clips.length === 0) return null;
+  if (clips.length === 0 || !open) return null;
 
   return (
     <div
       ref={containerRef}
-      style={{ position: 'absolute', bottom: 10, right: 10, zIndex: 30 }}
+      role="dialog"
+      aria-label={tr('Quick clip picker', '快速切换动作')}
+      className="vx-glass-dock"
+      style={{
+        position: 'absolute',
+        bottom: 66,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 30,
+        width: 272,
+        maxHeight: 280,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        fontFamily: SANS,
+      }}
     >
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Action clips picker"
-          style={{
-            position: 'absolute',
-            bottom: 34,
-            right: 0,
-            width: 256,
-            maxHeight: 300,
-            background: 'rgba(15, 21, 32, 0.96)',
-            backdropFilter: 'blur(10px)',
-            border: '1px solid #334a6b',
-            borderRadius: 6,
-            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.58)',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '7px 10px',
-              borderBottom: BORDER,
-              fontFamily: MONO,
-              fontSize: 10,
-              color: '#94a3b8',
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ fontWeight: 600, letterSpacing: '0.07em', color: '#cbd5e1' }}>
-              ACTION CLIPS ({clips.length})
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: 9, color: '#475569' }}>ESC</span>
-              <button
-                aria-label="Close clips panel"
-                onClick={onClose}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#64748b',
-                  fontSize: 13,
-                  lineHeight: 1,
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
-              >
-                ×
-              </button>
-            </div>
-          </div>
-          <div style={{ overflowY: 'auto', padding: 6, display: 'grid', gap: 4 }}>
-            {clips.map((clip, idx) => {
-              const selected = activeClipId === clip.id;
-              return (
-                <button
-                  key={clip.id}
-                  onClick={() => onSelectClip(clip.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    padding: '6px 8px',
-                    background: selected ? '#172740' : '#141a26',
-                    color: selected ? '#e0f2fe' : '#cbd5e1',
-                    border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-                    borderRadius: 4,
-                    fontSize: 10.5,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
-                >
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    <span style={{ color: '#475569', marginRight: 5 }}>
-                      {String(idx).padStart(2, '0')}
-                    </span>
-                    {clip.label}
-                  </span>
-                  <span
-                    style={{
-                      color: selected ? '#38bdf8' : '#475569',
-                      fontSize: 9.5,
-                      flexShrink: 0,
-                      marginLeft: 6,
-                    }}
-                  >
-                    {clip.frames}f
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <button
-        aria-expanded={open}
-        onClick={onToggle}
-        title="Switch action clip (C)"
+      <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
-          background: open ? 'rgba(22, 48, 76, 0.96)' : 'rgba(11, 14, 20, 0.86)',
-          color: open ? '#e0f2fe' : '#cbd5e1',
-          border: `1px solid ${open ? '#38bdf8' : '#334a6b'}`,
-          borderRadius: 4,
-          padding: '5px 10px',
-          fontSize: 10.5,
-          fontFamily: MONO,
-          cursor: 'pointer',
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.42)',
+          justifyContent: 'space-between',
+          padding: '8px 11px',
+          borderBottom: BORDER,
+          flexShrink: 0,
         }}
       >
-        <span style={{ color: '#38bdf8', fontSize: 9 }}>▶</span>
-        <span>
-          Clips · <strong style={{ color: '#f1f5f9' }}>{activeClipId}</strong> ({clips.length})
-        </span>
-        <span style={{ fontSize: 9, color: '#94a3b8' }}>{open ? '▴' : '▾'}</span>
-      </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <IconFilm size={13} color={COLORS.accent} />
+          <span style={{ fontSize: 11.5, fontWeight: 600, color: COLORS.textPrimary }}>
+            {tr('Switch Clip', '切换动作')}
+          </span>
+          <span className="vx-num" style={{ fontSize: 10, color: COLORS.textTertiary }}>
+            {clips.length}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className="vx-num" style={{ fontSize: 9.5, color: COLORS.textTertiary }}>
+            ESC
+          </span>
+          <button
+            type="button"
+            aria-label={tr('Close clip picker', '关闭动作列表')}
+            onClick={onClose}
+            className="vx-btn-ghost"
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: 5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 0,
+              cursor: 'pointer',
+            }}
+          >
+            <IconClose size={12} />
+          </button>
+        </div>
+      </div>
+
+      <div style={{ overflowY: 'auto', padding: 6, display: 'grid', gap: 4 }}>
+        {clips.map((clip, idx) => {
+          const selected = activeClipId === clip.id;
+          return (
+            <button
+              key={clip.id}
+              type="button"
+              onClick={() => onSelectClip(clip.id)}
+              className="vx-pill"
+              data-active={selected ? 'true' : 'false'}
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                padding: '6px 9px',
+                borderRadius: 7,
+              }}
+            >
+              <span
+                style={{
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  textAlign: 'left',
+                }}
+              >
+                <span className="vx-num" style={{ opacity: 0.48, marginRight: 6 }}>
+                  {String(idx).padStart(2, '0')}
+                </span>
+                {clip.label}
+              </span>
+              <span
+                className="vx-num"
+                style={{
+                  fontSize: 10,
+                  opacity: selected ? 0.9 : 0.55,
+                  flexShrink: 0,
+                  marginLeft: 8,
+                }}
+              >
+                {clip.frames}f
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };

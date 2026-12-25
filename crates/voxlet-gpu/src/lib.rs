@@ -65,10 +65,9 @@ fn resolve_card_frame_rgba8<'a>(
     if total == 0 {
         return None;
     }
-    if card.is_true_color() {
-        if card.rgba_frames.is_empty() {
-            return None;
-        }
+    if card.is_indexed_palette() {
+        card.decode_true_color_frame_rgba(frame_idx).map(Cow::Owned)
+    } else if !card.rgba_frames.is_empty() {
         let fi = frame_idx.min(card.rgba_frames.len() - 1);
         let f = &card.rgba_frames[fi];
         if f.len() < total * 4 {
@@ -560,7 +559,28 @@ impl VoxletGpuRenderer {
                 CardFacing::FixedPlane => 1u32,
                 CardFacing::HangingBanner => 2u32,
             };
-            let (facing_code, offsets) = if card.is_true_color() {
+            let (facing_code, palette_word_offset, offsets) = if card.is_indexed_palette() {
+                let palette_word_off = align_pool_u32(&mut pool_bytes);
+                let expected = (card.width as usize) * (card.height as usize);
+                let decoded = card.decode_indexed_frames();
+                pool_bytes.reserve(256 * 4 + decoded.len().saturating_mul(expected));
+                for i in 0..256usize {
+                    let rgba = card.card_palette.get(i).copied().unwrap_or([0, 0, 0, 0]);
+                    pool_bytes.extend_from_slice(&rgba);
+                }
+                let mut offsets = Vec::with_capacity(decoded.len());
+                for plane in &decoded {
+                    let off = pool_bytes.len() as u32;
+                    offsets.push(off);
+                    if plane.len() >= expected {
+                        pool_bytes.extend_from_slice(&plane[..expected]);
+                    } else {
+                        pool_bytes.extend_from_slice(plane);
+                        pool_bytes.resize(off as usize + expected, 0);
+                    }
+                }
+                (facing_base | 64u32, palette_word_off, offsets)
+            } else if !card.rgba_frames.is_empty() {
                 let expected_bytes = (card.width as usize) * (card.height as usize) * 4;
                 let mut offsets = Vec::with_capacity(card.rgba_frames.len());
                 for frame in &card.rgba_frames {
@@ -573,7 +593,7 @@ impl VoxletGpuRenderer {
                         pool_bytes.resize((word_off as usize * 4) + expected_bytes, 0);
                     }
                 }
-                (facing_base | 128u32, offsets)
+                (facing_base | 128u32, 0u32, offsets)
             } else {
                 let expected = (card.width as usize) * (card.height as usize);
                 let mut offsets = Vec::with_capacity(card.frames.len());
@@ -587,13 +607,14 @@ impl VoxletGpuRenderer {
                         pool_bytes.resize(off as usize + expected, 0);
                     }
                 }
-                (facing_base, offsets)
+                (facing_base, 0u32, offsets)
             };
             self.card_frame_offsets.push(CardPoolMeta {
                 width: card.width as u32,
                 height: card.height as u32,
                 pivot_uv: card.pivot_uv,
                 facing_code,
+                palette_word_offset,
                 frame_offsets: offsets,
             });
         }
@@ -856,7 +877,7 @@ impl VoxletGpuRenderer {
                                         ci.frame_blend,
                                         ci.morph_arc_strength,
                                         px_sz,
-                                        (meta.facing_code & 127) as f32,
+                                        (meta.facing_code & 63) as f32,
                                     ];
                                     morph_draw_count = pairs.len() as u32;
                                     morphing_card_count = 1;
@@ -1044,8 +1065,8 @@ impl VoxletGpuRenderer {
                         meta.pivot_uv[1],
                     ],
                     tex_meta: [
-                        meta.width,
-                        meta.height,
+                        (meta.width & 0xFFFF) | ((meta.height & 0xFFFF) << 16),
+                        meta.palette_word_offset,
                         f_off,
                         ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
                     ],
@@ -1242,10 +1263,9 @@ impl VoxletGpuRenderer {
                     rpass.set_pipeline(&self.shatter_pipeline);
                     rpass.set_vertex_buffer(0, self.card_inst_buf.slice(..));
                     for (ci_idx, card) in gpu_cards.iter().enumerate() {
-                        let verts = card
-                            .tex_meta[0]
-                            .saturating_mul(card.tex_meta[1])
-                            .saturating_mul(6);
+                        let w = card.tex_meta[0] & 0xFFFF;
+                        let h = card.tex_meta[0] >> 16;
+                        let verts = w.saturating_mul(h).saturating_mul(6);
                         if verts > 0 {
                             rpass.draw(0..verts, ci_idx as u32..(ci_idx as u32 + 1));
                         }
@@ -1398,6 +1418,8 @@ mod tests {
                 facing: CardFacing::CameraBillboardYaw,
                 frames: Vec::new(),
                 rgba_frames: vec![rgba],
+                card_palette: Vec::new(),
+                indexed_delta_frames: Vec::new(),
             }],
             placed_cards: Vec::new(),
             rigs: vec![RigTemplate {
@@ -1421,6 +1443,7 @@ mod tests {
                     tracks: Vec::new(),
                 }],
                 walk_reference_speed: 12.0,
+                sockets: Vec::new(),
             }],
             splines: Vec::new(),
             actors: vec![SceneActorSpec {
@@ -1665,6 +1688,7 @@ mod tests {
                 tracks: Vec::new(),
             }],
             walk_reference_speed: 10.0,
+            sockets: Vec::new(),
         };
 
         let mut env = EnvironmentSpec {
@@ -1821,6 +1845,190 @@ mod tests {
         assert_ne!(
             shatter_rgba, implode_rgba,
             "3D brick singularity implode must visibly differ from outward shatter"
+        );
+    }
+
+    #[test]
+    fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() {
+        let mut rgba_bundle = make_card_test_bundle();
+        // Add a second distinct animation frame so XOR-delta decoding, dual-frame blend,
+        // cross-clip morph, and shatter are all verified end-to-end.
+        let mut frame1 = vec![0u8; 16 * 16 * 4];
+        for y in 2..14 {
+            for x in 3..13 {
+                let idx = (y * 16 + x) * 4;
+                let col = if (5..=6).contains(&y) && (x == 6 || x == 9) {
+                    [20, 20, 30, 255]
+                } else if y >= 10 {
+                    [44, 152, 224, 255]
+                } else {
+                    [235, 195, 165, 255]
+                };
+                frame1[idx..idx + 4].copy_from_slice(&col);
+            }
+        }
+        rgba_bundle.cards[0].rgba_frames.push(frame1);
+
+        let mut indexed_bundle = rgba_bundle.clone();
+        indexed_bundle.cards[0].encode_indexed_delta(255);
+        assert!(indexed_bundle.cards[0].is_indexed_palette());
+        assert!(indexed_bundle.cards[0].is_true_color());
+        assert!(indexed_bundle.cards[0].rgba_frames.is_empty());
+        assert_eq!(indexed_bundle.cards[0].frame_count(), 2);
+
+        // Verify CPU morph point extraction parity (used by cross-form morph).
+        let mut sim = VoxletSimulation::new(rgba_bundle.clone());
+        let mut snap = sim.evaluate_snapshot();
+        let (cam_r, cam_u, cam_f) = crate::morph::camera_basis_from_state(snap.camera);
+        let pts_rgba = crate::morph::extract_card_world_points(
+            &rgba_bundle,
+            &snap.card_instances[0],
+            1,
+            cam_r,
+            cam_u,
+            cam_f,
+        );
+        let pts_indexed = crate::morph::extract_card_world_points(
+            &indexed_bundle,
+            &snap.card_instances[0],
+            1,
+            cam_r,
+            cam_u,
+            cam_f,
+        );
+        assert!(!pts_indexed.is_empty());
+        assert_eq!(pts_rgba.len(), pts_indexed.len());
+        for (a, b) in pts_rgba.iter().zip(pts_indexed.iter()) {
+            assert_eq!(a.rgba, b.rgba);
+            assert_eq!(a.pos, b.pos);
+        }
+
+        let Some(mut renderer) = new_headless_or_skip(2) else {
+            return;
+        };
+
+        // 1. Render raw RGBA8 baseline across frame 0, frame 1, blended+lit, and morph.
+        renderer.upload_bundle(&rgba_bundle);
+        snap.card_instances[0].frame_index = 0;
+        snap.card_instances[0].prev_frame_index = 0;
+        snap.card_instances[0].frame_blend = 0.0;
+        let (rgba_f0, _) = renderer
+            .render_rgba8_frame(&rgba_bundle, &snap, 320, 240)
+            .expect("rgba frame 0 render should succeed");
+
+        snap.card_instances[0].frame_index = 1;
+        snap.card_instances[0].prev_frame_index = 1;
+        let (rgba_f1, _) = renderer
+            .render_rgba8_frame(&rgba_bundle, &snap, 320, 240)
+            .expect("rgba frame 1 render should succeed");
+
+        let mut blend_snap = snap.clone();
+        blend_snap.sprite_lighting = 0.8;
+        blend_snap.card_instances[0].prev_frame_index = 0;
+        blend_snap.card_instances[0].frame_index = 1;
+        blend_snap.card_instances[0].frame_blend = 0.5;
+        let (rgba_blend, _) = renderer
+            .render_rgba8_frame(&rgba_bundle, &blend_snap, 320, 240)
+            .expect("rgba dual-frame blend + bevel lighting render should succeed");
+
+        let mut morph_snap = blend_snap.clone();
+        morph_snap.card_instances[0].is_cross_clip_morph = true;
+        let (rgba_morph, _) = renderer
+            .render_rgba8_frame(&rgba_bundle, &morph_snap, 320, 240)
+            .expect("rgba cross-clip morph render should succeed");
+
+        // 2. Upload 256-color indexed-delta card and verify 4x-compact pool packing metadata.
+        renderer.upload_bundle(&indexed_bundle);
+        let meta = &renderer.card_frame_offsets[0];
+        assert_ne!(meta.facing_code & 64, 0, "bit 6 must mark is_card_indexed");
+        assert_eq!(meta.facing_code & 128, 0, "bit 7 (is_rgba) must be clear");
+        assert_eq!(meta.frame_offsets.len(), 2);
+        assert_eq!(
+            meta.frame_offsets[1] - meta.frame_offsets[0],
+            16 * 16,
+            "indexed frames must pack 1 byte per pixel (4x smaller than RGBA8)"
+        );
+
+        snap.card_instances[0].frame_index = 0;
+        snap.card_instances[0].prev_frame_index = 0;
+        snap.card_instances[0].frame_blend = 0.0;
+        let (idx_f0, stats) = renderer
+            .render_rgba8_frame(&indexed_bundle, &snap, 320, 240)
+            .expect("indexed frame 0 render should succeed");
+        assert_eq!(stats.card_instances, 1);
+        assert_eq!(
+            rgba_f0, idx_f0,
+            "indexed-delta frame 0 must render pixel-exact true colors"
+        );
+
+        let bg = rgba_bundle.environment.silk_bg_day_rgba;
+        let non_bg_pixels = idx_f0
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| {
+                px[0].abs_diff(bg[0]) > 4
+                    || px[1].abs_diff(bg[1]) > 4
+                    || px[2].abs_diff(bg[2]) > 4
+            })
+            .count();
+        assert!(
+            non_bg_pixels > 400,
+            "indexed-delta card must render substantial non-background pixels, got {non_bg_pixels}"
+        );
+
+        snap.card_instances[0].frame_index = 1;
+        snap.card_instances[0].prev_frame_index = 1;
+        let (idx_f1, _) = renderer
+            .render_rgba8_frame(&indexed_bundle, &snap, 320, 240)
+            .expect("indexed frame 1 render should succeed");
+        assert_eq!(
+            rgba_f1, idx_f1,
+            "indexed-delta XOR frame 1 must render pixel-exact true colors"
+        );
+        assert_ne!(
+            idx_f0, idx_f1,
+            "frame 0 and frame 1 must visibly differ after XOR delta decode"
+        );
+
+        let (idx_blend, _) = renderer
+            .render_rgba8_frame(&indexed_bundle, &blend_snap, 320, 240)
+            .expect("indexed dual-frame blend + bevel lighting render should succeed");
+        assert_eq!(
+            rgba_blend, idx_blend,
+            "indexed-delta dual-frame blend and bevel normal lighting must match RGBA8"
+        );
+
+        let (idx_morph, _) = renderer
+            .render_rgba8_frame(&indexed_bundle, &morph_snap, 320, 240)
+            .expect("indexed cross-clip morph render should succeed");
+        assert_eq!(
+            rgba_morph, idx_morph,
+            "indexed-delta cross-clip morph must match RGBA8"
+        );
+
+        let mut shatter_snap = snap;
+        shatter_snap.shatter_amount = 0.45;
+        let (idx_shatter, _) = renderer
+            .render_rgba8_frame(&indexed_bundle, &shatter_snap, 320, 240)
+            .expect("indexed shatter render should succeed");
+        let shatter_non_bg = idx_shatter
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| {
+                px[0].abs_diff(bg[0]) > 4
+                    || px[1].abs_diff(bg[1]) > 4
+                    || px[2].abs_diff(bg[2]) > 4
+            })
+            .count();
+        assert!(
+            shatter_non_bg > 200,
+            "indexed-delta shatter must emit visible shattered pixels, got {shatter_non_bg}"
+        );
+        assert_ne!(
+            idx_f1, idx_shatter,
+            "indexed-delta shatter must visibly explode the card"
         );
     }
 }

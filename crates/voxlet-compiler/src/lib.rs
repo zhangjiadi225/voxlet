@@ -30,12 +30,14 @@ pub use pipelines::pixelize::{
 };
 pub use pipelines::sprite::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_actions_to_pack,
-    dissect_dir_to_pack, dissect_layers_to_pack, dissect_sprite_stack_to_pack,
-    dissect_spritesheet_to_pack, export_layer_normal_maps, generate_sprite_normal_map,
-    parse_clip_specs, parse_sprite_manifest, remove_background_floodfill, run_depth_sidecar,
-    run_matting_sidecar, subsample_frames, tight_alpha_bbox, DissectActionsOptions,
-    DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect, LayerSpec,
-    ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
+    dissect_dir_to_pack, dissect_layers_to_pack, dissect_single_video_to_pack,
+    dissect_sprite_stack_to_pack, dissect_spritesheet_to_pack, dissect_video_to_pack,
+    export_layer_normal_maps, extract_video_frames_with_ffmpeg, generate_sprite_normal_map,
+    parse_clip_specs, parse_sprite_manifest, parse_video_action_spec, remove_background_floodfill,
+    run_depth_sidecar, run_matting_sidecar, subsample_frames, tight_alpha_bbox,
+    DissectActionsOptions, DissectClipSpec, DissectSpriteOptions, DissectSpriteReport,
+    DissectVideoOptions, FrameRect, LayerSpec, ParsedSpriteManifest, SpriteActionInput,
+    SpriteAlignMode, SpriteManifestLayout, VideoActionInput,
 };
 pub use pipelines::{
     parse_align_mode, run_registered_pipeline, PipelineJobContext, PipelineJobOutput,
@@ -93,6 +95,8 @@ mod tests {
             facing: CardFacing::HangingBanner,
             frames: vec![vec![0, 7, 7, 0, 7, 0]],
             rgba_frames: Vec::new(),
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
         };
         let png_bytes = encode_pixel_card_png(&card, &pal).unwrap();
         let parsed_card = import_png_as_pixel_card(
@@ -128,5 +132,82 @@ mod tests {
         assert_eq!(decoded.meta.id, "unit-test-pack");
         assert_eq!(decoded.bricks.len(), 1);
         assert_eq!(decoded.cards.len(), 1);
+    }
+
+    #[test]
+    fn multi_frame_true_color_pack_auto_encodes_indexed_delta_and_respects_opt_out() {
+        use image::{Rgba, RgbaImage};
+        use std::fs;
+
+        let tmp = std::env::temp_dir().join(format!(
+            "voxlet-auto-indexed-delta-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("cards")).unwrap();
+
+        let mut frame_rels = Vec::new();
+        for i in 0..6u8 {
+            let mut img = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
+            for y in 2..14 {
+                for x in 3..13 {
+                    img.put_pixel(x, y, Rgba([40 + i * 10, 120, 220, 255]));
+                }
+            }
+            let rel = format!("cards/f{i:02}.png");
+            img.save(tmp.join(&rel)).unwrap();
+            frame_rels.push(rel);
+        }
+
+        let manifest = AssetPackManifest {
+            meta: AssetPackMeta {
+                id: "delta-auto".into(),
+                name: "Delta Auto".into(),
+                version: "1.0.0".into(),
+                author: "test".into(),
+                license: "MIT".into(),
+                description: String::new(),
+                tags: vec![],
+            },
+            palette: None,
+            bricks: vec![],
+            cards: vec![
+                CardManifestEntry {
+                    id: "auto_card".into(),
+                    file: frame_rels[0].clone(),
+                    frames: frame_rels.clone(),
+                    pivot_uv: [0.5, 0.0],
+                    facing: CardFacing::CameraBillboardYaw,
+                    true_color: true,
+                    indexed_delta: None,
+                },
+                CardManifestEntry {
+                    id: "raw_card".into(),
+                    file: frame_rels[0].clone(),
+                    frames: frame_rels,
+                    pivot_uv: [0.5, 0.0],
+                    facing: CardFacing::CameraBillboardYaw,
+                    true_color: true,
+                    indexed_delta: Some(false),
+                },
+            ],
+            rigs: vec![],
+        };
+
+        let pack = compile_asset_pack_from_dir(&manifest, &tmp).unwrap();
+        let limits = VoxletLimits::default();
+        assert!(validate_asset_pack(&pack, &limits).is_valid());
+
+        assert!(pack.cards[0].is_indexed_palette());
+        assert_eq!(pack.cards[0].codec_name(), "indexed-delta-256");
+        assert_eq!(pack.cards[0].frame_count(), 6);
+        assert!(pack.cards[0].rgba_frames.is_empty());
+
+        assert!(!pack.cards[1].is_indexed_palette());
+        assert_eq!(pack.cards[1].codec_name(), "rgba8");
+        assert_eq!(pack.cards[1].frame_count(), 6);
+        assert_eq!(pack.cards[1].rgba_frames.len(), 6);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -66,6 +66,16 @@ pub struct SimFrameSnapshot {
     pub emotion_bursts: Vec<ActiveEmotionBurst>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActorSocketSnapshot {
+    pub id: String,
+    pub label: String,
+    pub bone_id: String,
+    pub category: String,
+    pub active_part_id: Option<String>,
+    pub options: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ActorPlaybackState {
     pub actor_id: String,
@@ -140,6 +150,7 @@ pub struct VoxletSimulation {
     pub secondary_motion: SecondaryMotionSpec,
     pub state_machine: Option<AgentStateMachineSpec>,
     agent_states: Vec<ActorAgentState>,
+    socket_parts: HashMap<(String, String), Option<String>>,
     speech_bubbles: Vec<ActiveSpeechBubble>,
     active_cue_flags: Vec<bool>,
     pending_events: Vec<EngineEvent>,
@@ -159,7 +170,7 @@ impl VoxletSimulation {
             .enumerate()
             .map(|(i, c)| (c.id.clone(), i))
             .collect();
-        let rig_lookup = bundle
+        let rig_lookup: HashMap<String, usize> = bundle
             .rigs
             .iter()
             .enumerate()
@@ -173,9 +184,18 @@ impl VoxletSimulation {
 
         let mut actor_lookup = HashMap::with_capacity(bundle.actors.len());
         let mut actors = Vec::with_capacity(bundle.actors.len());
+        let mut socket_parts: HashMap<(String, String), Option<String>> = HashMap::new();
 
         for (idx, spec) in bundle.actors.iter().enumerate() {
             actor_lookup.insert(spec.id.clone(), idx);
+            if let Some(&ri) = rig_lookup.get(&spec.rig_id) {
+                for socket in &bundle.rigs[ri].sockets {
+                    socket_parts.insert(
+                        (spec.id.clone(), socket.id.clone()),
+                        socket.default_part_id.clone(),
+                    );
+                }
+            }
             let mut pos = Vec3::from_array(spec.initial_position);
             let mut yaw = spec.initial_yaw;
             let mut progress_u = 0.0f32;
@@ -297,6 +317,7 @@ impl VoxletSimulation {
             secondary_motion: SecondaryMotionSpec::default(),
             state_machine: None,
             agent_states: vec![ActorAgentState::default(); actor_count],
+            socket_parts,
             speech_bubbles: Vec::new(),
             active_cue_flags: vec![false; cue_count],
             pending_events: vec![ready_ev],
@@ -642,6 +663,41 @@ impl VoxletSimulation {
                     }
                 }
             }
+            HostPacket::SetSocketPart {
+                actor_id,
+                socket_id,
+                part_id,
+            } => {
+                let normalized = part_id.filter(|p| !p.is_empty());
+                let target_indices: Vec<usize> = if actor_id == "*" {
+                    (0..self.actors.len()).collect()
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    vec![idx]
+                } else {
+                    Vec::new()
+                };
+                for idx in target_indices {
+                    let spec = &self.bundle.actors[self.actors[idx].spec_idx];
+                    let Some(&ri) = self.rig_lookup.get(&spec.rig_id) else {
+                        continue;
+                    };
+                    let Some(socket) = self.bundle.rigs[ri]
+                        .sockets
+                        .iter()
+                        .find(|s| s.id == socket_id)
+                    else {
+                        continue;
+                    };
+                    let valid = match &normalized {
+                        None => true,
+                        Some(pid) => socket.allowed_parts.iter().any(|p| p.id == *pid),
+                    };
+                    if valid {
+                        self.socket_parts
+                            .insert((spec.id.clone(), socket_id.clone()), normalized.clone());
+                    }
+                }
+            }
         }
     }
 
@@ -882,6 +938,46 @@ impl VoxletSimulation {
     pub fn agent_param(&self, actor_id: &str, name: &str) -> Option<f32> {
         self.actor_agent_state(actor_id)
             .and_then(|a| a.params.get(name).copied())
+    }
+
+    pub fn actor_sockets(&self, actor_id: &str) -> Vec<ActorSocketSnapshot> {
+        let Some(&idx) = self.actor_lookup.get(actor_id) else {
+            return Vec::new();
+        };
+        let Some(st) = self.actors.get(idx) else {
+            return Vec::new();
+        };
+        let Some(spec) = self.bundle.actors.get(st.spec_idx) else {
+            return Vec::new();
+        };
+        let Some(&ri) = self.rig_lookup.get(&spec.rig_id) else {
+            return Vec::new();
+        };
+        let Some(rig) = self.bundle.rigs.get(ri) else {
+            return Vec::new();
+        };
+        rig.sockets
+            .iter()
+            .map(|s| {
+                let active_part_id = self
+                    .socket_parts
+                    .get(&(spec.id.clone(), s.id.clone()))
+                    .cloned()
+                    .unwrap_or_else(|| s.default_part_id.clone());
+                ActorSocketSnapshot {
+                    id: s.id.clone(),
+                    label: s.label.clone(),
+                    bone_id: s.bone_id.clone(),
+                    category: s.category.clone(),
+                    active_part_id,
+                    options: s
+                        .allowed_parts
+                        .iter()
+                        .map(|p| (p.id.clone(), p.label.clone()))
+                        .collect(),
+                }
+            })
+            .collect()
     }
 
     pub fn current_shatter_amount(&self) -> f32 {
@@ -1415,6 +1511,7 @@ impl VoxletSimulation {
                 &self.card_lookup,
                 &dir_frame.bone_rot_overrides,
                 cross_fade,
+                &self.socket_parts,
                 &mut brick_instances,
                 &mut card_instances,
             );
@@ -1561,6 +1658,7 @@ mod tests {
                     },
                 ],
                 walk_reference_speed: 10.0,
+                sockets: Vec::new(),
             }],
             splines: Vec::new(),
             actors: vec![SceneActorSpec {

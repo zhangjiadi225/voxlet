@@ -6,12 +6,34 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    fnv1a_64, FormatError, MaterialPalette, PixelCardAsset, RigTemplate, VoxelBrickAsset,
-    VoxletLimits,
+    fnv1a_64, FormatError, LegacyPixelCardAssetV2, LegacyRigTemplateV2, MaterialPalette,
+    PixelCardAsset, RigTemplate, VoxelBrickAsset, VoxletLimits,
 };
 
 pub const VXPACK_MAGIC: [u8; 4] = *b"VXP1";
-pub const VXPACK_SCHEMA_VERSION: u16 = 2;
+pub const VXPACK_SCHEMA_VERSION_V2: u16 = 2;
+pub const VXPACK_SCHEMA_VERSION: u16 = 3;
+
+#[derive(Deserialize)]
+struct LegacyAssetPackV2 {
+    meta: AssetPackMeta,
+    palette: Option<MaterialPalette>,
+    bricks: Vec<VoxelBrickAsset>,
+    cards: Vec<LegacyPixelCardAssetV2>,
+    rigs: Vec<LegacyRigTemplateV2>,
+}
+
+impl From<LegacyAssetPackV2> for VoxletAssetPack {
+    fn from(v: LegacyAssetPackV2) -> Self {
+        Self {
+            meta: v.meta,
+            palette: v.palette,
+            bricks: v.bricks,
+            cards: v.cards.into_iter().map(Into::into).collect(),
+            rigs: v.rigs.into_iter().map(Into::into).collect(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetPackMeta {
@@ -56,7 +78,7 @@ impl VoxletAssetPack {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXPACK_SCHEMA_VERSION {
+        if version != VXPACK_SCHEMA_VERSION && version != VXPACK_SCHEMA_VERSION_V2 {
             return Err(FormatError::UnsupportedVersion(version));
         }
         let expected_checksum = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
@@ -82,8 +104,13 @@ impl VoxletAssetPack {
             });
         }
 
-        let pack: Self =
-            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+        let pack: Self = if version == VXPACK_SCHEMA_VERSION {
+            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?
+        } else {
+            let legacy: LegacyAssetPackV2 =
+                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+            legacy.into()
+        };
         if pack.bricks.len() > limits.max_bricks {
             return Err(FormatError::LimitExceeded(format!(
                 "asset pack bricks count {} exceeds limit {}",

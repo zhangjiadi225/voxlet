@@ -68,23 +68,23 @@ export const VXC_BUNDLE_PLACEHOLDER_SVG =
 interface ShanhaiSpec {
   dexNo: string;
   id: string;
-  zhName: string;
+  enName: string;
   element: string;
   source: string;
   vxcKb: number;
 }
 
 const SHANHAI_DEX_SPECS: ShanhaiSpec[] = [
-  { dexNo: '#01', id: 'jiuwei', zhName: '青丘小九尾', element: '灵火', source: '《南山经》青丘之山', vxcKb: 459.3 },
-  { dexNo: '#02', id: 'bifang', zhName: '毕方幼鸟', element: '灵火', source: '《西山经》章莪之山', vxcKb: 254.2 },
-  { dexNo: '#03', id: 'danfeng', zhName: '丹穴小凤', element: '灵火', source: '《南山经》丹穴之山', vxcKb: 381.5 },
-  { dexNo: '#04', id: 'feiyi', zhName: '肥遗小火蛇', element: '灵火', source: '《西山经》太华之山', vxcKb: 428.4 },
-  { dexNo: '#05', id: 'huodou', zhName: '祸斗小火犬', element: '灵火', source: '《大荒南经》厌火国', vxcKb: 374.5 },
-  { dexNo: '#06', id: 'yinglong', zhName: '云翼小应龙', element: '云雷', source: '《大荒东经》有翼之龙', vxcKb: 531.8 },
-  { dexNo: '#08', id: 'dijiang', zhName: '帝江小团子', element: '云雷', source: '《西山经》天山', vxcKb: 354.7 },
-  { dexNo: '#12', id: 'kun', zhName: '北海小灵鲲', element: '沧溟', source: '《庄子·逍遥游》北海冥灵', vxcKb: 415.5 },
-  { dexNo: '#20', id: 'feifei', zhName: '朏朏小狸猫', element: '草木', source: '《中山经》霍山', vxcKb: 487.3 },
-  { dexNo: '#29', id: 'baize', zhName: '白泽小玉兽', element: '金石', source: '古代瑞兽 · 通晓万物', vxcKb: 336.7 },
+  { dexNo: '#01', id: 'jiuwei', enName: 'Jiuwei Spirit Fox', element: 'Flame', source: 'Classic of Mountains & Seas · Qingqiu', vxcKb: 459.3 },
+  { dexNo: '#02', id: 'bifang', enName: 'Bifang Flame Crane', element: 'Flame', source: 'Classic of Mountains & Seas · Zhang-e', vxcKb: 254.2 },
+  { dexNo: '#03', id: 'danfeng', enName: 'Danfeng Phoenix', element: 'Flame', source: 'Classic of Mountains & Seas · Danxue', vxcKb: 381.5 },
+  { dexNo: '#04', id: 'feiyi', enName: 'Feiyi Twin Serpent', element: 'Flame', source: 'Classic of Mountains & Seas · Taihua', vxcKb: 428.4 },
+  { dexNo: '#05', id: 'huodou', enName: 'Huodou Ember Hound', element: 'Flame', source: 'Classic of Mountains & Seas · Yanhuo', vxcKb: 374.5 },
+  { dexNo: '#06', id: 'yinglong', enName: 'Yinglong Cloud Dragon', element: 'Storm', source: 'Classic of Mountains & Seas · Winged Dragon', vxcKb: 531.8 },
+  { dexNo: '#08', id: 'dijiang', enName: 'Dijiang Melody Puff', element: 'Storm', source: 'Classic of Mountains & Seas · Tianshan', vxcKb: 354.7 },
+  { dexNo: '#12', id: 'kun', enName: 'Beihai Spirit Kun', element: 'Aqua', source: 'Zhuangzi · Northern Ocean Spirit', vxcKb: 415.5 },
+  { dexNo: '#20', id: 'feifei', enName: 'Feifei Forest Cat', element: 'Flora', source: 'Classic of Mountains & Seas · Huoshan', vxcKb: 487.3 },
+  { dexNo: '#29', id: 'baize', enName: 'Baize Jade Beast', element: 'Gold', source: 'Mythic Sage Beast · Omniscient Guardian', vxcKb: 336.7 },
 ];
 
 function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
@@ -92,67 +92,34 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   const nightImg = assetUrl(`shanhai-media/${spec.id}-night.png`);
   return {
     id: `shanhai-${spec.id}`,
-    label: `${spec.dexNo} ${spec.zhName}`,
+    label: `${spec.dexNo} ${spec.enName}`,
     category: '2.5d-layer',
-    specBadge: `20f · 7 clips · ${spec.element} 2.5D`,
+    specBadge: `20f · ${spec.element} 2.5D`,
     bundleUrl: assetUrl(`shanhai-${spec.id}.vxc`),
     upscale: 1,
     actorId: 'hero_sprite',
     dayImage: dayImg,
     nightImage: nightImg,
     clips: [
-      { id: 'idle', label: 'idle · 待机呼吸', frames: 4, previewGif: dayImg },
-      { id: 'thinking', label: 'thinking · 推演思考', frames: 4, previewGif: dayImg },
-      { id: 'working', label: 'working · 敲键盘干活', frames: 4, previewGif: dayImg },
-      { id: 'talking', label: 'talking · 灵动说话', frames: 4, previewGif: dayImg },
-      { id: 'celebrate', label: 'celebrate · 大吉欢呼', frames: 4, previewGif: dayImg },
-      { id: 'error', label: 'error · 故障受惊', frames: 4, previewGif: dayImg },
-      { id: 'sleep', label: 'sleep · 蜷尾打盹', frames: 4, previewGif: nightImg },
+      { id: 'idle', label: 'idle · Idle', frames: 4, previewGif: dayImg },
+      { id: 'thinking', label: 'thinking · Thinking', frames: 4, previewGif: dayImg },
+      { id: 'working', label: 'working · Working', frames: 4, previewGif: dayImg },
+      { id: 'talking', label: 'talking · Talking', frames: 4, previewGif: dayImg },
+      { id: 'celebrate', label: 'celebrate · Celebrate', frames: 4, previewGif: dayImg },
+      { id: 'error', label: 'error · Alert', frames: 4, previewGif: dayImg },
+      { id: 'sleep', label: 'sleep · Sleep', frames: 4, previewGif: nightImg },
     ],
-    notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · ${spec.vxcKb.toFixed(1)} KB .vxc`,
+    notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · Discrete 2.5D Sprites`,
     vxcKb: spec.vxcKb,
     defaultPreset: 'sprite_overview',
   };
 }
 
-const VOXBOT_3D_DAY = assetUrl('media/voxbot-3d-day.png');
-const VOXBOT_3D_NIGHT = assetUrl('media/voxbot-3d-night.png');
-
-const VOXBOT_3D_ASSET: StudioAsset = {
-  id: 'voxbot-3d-stage',
-  label: 'VoxBot 3D · 复古CRT机甲',
-  category: '3d-voxel',
-  specBadge: '7-bone · 7 clips · 3D Voxel',
-  bundleUrl: assetUrl('voxbot-3d-stage.vxc'),
-  upscale: 1,
-  actorId: 'voxbot_hero',
-  defaultPreset: 'hero_three_quarter',
-  defaultDragMode: 'orbit',
-  dayImage: VOXBOT_3D_DAY,
-  nightImage: VOXBOT_3D_NIGHT,
-  clips: [
-    { id: 'idle', label: 'idle · 待机呼吸', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'thinking', label: 'thinking · 推演思考', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'working', label: 'working · 敲键盘干活', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'talking', label: 'talking · 灵动说话', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'celebrate', label: 'celebrate · 大吉欢呼', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'error', label: 'error · 故障受惊', frames: 8, previewGif: VOXBOT_3D_DAY },
-    { id: 'sleep', label: 'sleep · 蜷尾打盹', frames: 8, previewGif: VOXBOT_3D_NIGHT },
-  ],
-  cameraPresets: [
-    { id: 'hero_three_quarter', label: '3/4 Hero' },
-    { id: 'front_portrait', label: 'Front CRT' },
-    { id: 'side_profile', label: 'Side' },
-    { id: 'rear_battery', label: 'Rear Pack' },
-  ],
-  notice: 'MIT Official · VoxBot Retro CRT Hover-Bot · 7-Bone Animated 3D Voxel Companion',
-};
-
 const VOXBOT_STACK_ASSET: StudioAsset = {
   id: 'voxbot-stack-stage',
-  label: 'VoxBot Stack · 2.5D体素堆叠',
+  label: 'VoxBot Stack · 2.5D Slices',
   category: '2.5d-layer',
-  specBadge: '35-slice · 2.5D Sprite Stack',
+  specBadge: '35-slice · 2.5D Stack',
   bundleUrl: assetUrl('voxbot-stack-stage.vxc'),
   upscale: 1,
   actorId: 'voxbot_stack',
@@ -163,7 +130,7 @@ const VOXBOT_STACK_ASSET: StudioAsset = {
   clips: [
     {
       id: 'idle_turntable',
-      label: 'idle_turntable · 360° 切片旋转',
+      label: 'idle_turntable · 360° Stack Spin',
       frames: 1,
       previewGif: assetUrl('media/voxbot-stack-day.png'),
     },
@@ -173,7 +140,7 @@ const VOXBOT_STACK_ASSET: StudioAsset = {
 
 const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   id: 'voxbot-turntable-stage',
-  label: 'VoxBot 4-Dir · 四向环绕精灵',
+  label: 'VoxBot 4-Dir · Turntable',
   category: '2d-sprite',
   specBadge: '4-Dir (_dir4) · Auto-Turn',
   bundleUrl: assetUrl('voxbot-turntable-stage.vxc'),
@@ -186,7 +153,7 @@ const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   clips: [
     {
       id: 'idle',
-      label: 'idle · 拖动环绕自动切向',
+      label: 'idle · Orbit to Switch Angles',
       frames: 4,
       previewGif: assetUrl('media/voxbot-turntable-day.png'),
     },
@@ -194,55 +161,29 @@ const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   notice: 'MIT Official · VoxBot 4-Direction Turntable (_dir4 camera-relative sprite)',
 };
 
-const QINGMING_BRIDGE_ASSET: StudioAsset = {
-  id: 'qingming-rainbow-bridge',
-  label: '清明上河图 · 68角色宏观世界',
-  category: '3d-voxel',
-  isMacroScene: true,
-  specBadge: '68 actors · 76 chunks · Macro 3D',
-  bundleUrl: assetUrl('qingming-rainbow-bridge.vxc'),
-  upscale: 1,
-  actorId: 'bridge_spectator_0',
-  defaultPreset: 'rainbow_bridge_climax',
-  defaultDragMode: 'orbit',
-  dayImage: assetUrl('media/qingming-scroll-day.png'),
-  nightImage: assetUrl('media/qingming-scroll-night.png'),
-  clips: [],
-  cameraPresets: [
-    { id: 'rainbow_bridge_climax', label: '虹桥过船' },
-    { id: 'full_scroll_overview', label: '全卷鸟瞰' },
-    { id: 'sunyang_wine_tavern', label: '孙羊正店' },
-    { id: 'east_willow_towpath', label: '汴河纤夫' },
-  ],
-  notice: 'Non-Commercial Showcase · Song Bianjing 68-Actor Macro World (PlaceOnDeck Verified)',
-};
-
 export const BUILTIN_ASSETS: StudioAsset[] = [
-  createShanhaiAsset(SHANHAI_DEX_SPECS[0]),
-  VOXBOT_3D_ASSET,
-  ...SHANHAI_DEX_SPECS.slice(1).map(createShanhaiAsset),
-  VOXBOT_STACK_ASSET,
-  VOXBOT_TURNTABLE_ASSET,
   {
     id: 'deepseek-whale-stage',
-    label: 'deepseek_whale',
+    label: 'DeepSeek Whale',
     category: '2d-sprite',
-    specBadge: '128f (32×4) · 140×160 RGBA8',
+    specBadge: '480f (120×4) · Indexed-Delta',
     bundleUrl: assetUrl('deepseek-whale-stage.vxc'),
     upscale: 2,
     actorId: 'hero_sprite',
     dayImage: assetUrl('media/deepseek-whale-showcase.png'),
     nightImage: assetUrl('media/deepseek-whale-night.png'),
     clips: [
-      { id: 'idle', label: 'idle · 待机呼吸', frames: 32, previewGif: assetUrl('media/deepseek-whale-idle.gif') },
-      { id: 'coding', label: 'coding · 敲代码', frames: 32, previewGif: assetUrl('media/deepseek-whale-coding.gif') },
-      { id: 'eat_rice', label: 'eat_rice · 炫白米饭', frames: 32, previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
-      { id: 'pout', label: 'pout · 傲娇转身', frames: 32, previewGif: assetUrl('media/deepseek-whale-pout.gif') },
+      { id: 'idle', label: 'idle · Idle', frames: 120, previewGif: assetUrl('media/deepseek-whale-idle.gif') },
+      { id: 'coding', label: 'coding · Coding', frames: 120, previewGif: assetUrl('media/deepseek-whale-coding.gif') },
+      { id: 'eat_rice', label: 'eat_rice · Eating', frames: 120, previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
+      { id: 'pout', label: 'pout · Pout', frames: 120, previewGif: assetUrl('media/deepseek-whale-pout.gif') },
     ],
-    notice: 'CC BY-NC-SA 4.0 · 上善无形 / ZipZipPipe / dsh-pet / aboutme-pets (Non-Commercial)',
+    notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale · 480 Real Continuous Frames · Indexed-Delta 256c (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
-  QINGMING_BRIDGE_ASSET,
+  ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
+  VOXBOT_STACK_ASSET,
+  VOXBOT_TURNTABLE_ASSET,
 ];
 
 interface FactoryReportJob {
@@ -267,23 +208,31 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
     }
     const report = (await resp.json()) as { jobs?: FactoryReportJob[] };
     if (!Array.isArray(report.jobs)) return [];
+    const excludedFactoryIds = new Set([
+      'deepseek_whale',
+      'deepseek_whale_3d',
+      'fox_3d',
+      'robot_expressive_3d',
+    ]);
     return report.jobs
-      .filter((j) => j.check_ok && j.id !== 'deepseek_whale')
+      .filter((j) => j.check_ok && !excludedFactoryIds.has(j.id))
       .map((j) => {
         const isMesh = j.kind === 'mesh';
         const vxcKb = (j.vxc_bytes ?? 0) / 1024;
         const res = j.resolution ?? '';
+        const cleanLabel = j.label ? j.label.replace(/\s*\((320³|128f|480f)\)/g, '').trim() : j.id;
         return {
           id: `factory-${j.id}`,
-          label: j.id,
+          label: cleanLabel,
           category: isMesh ? '3d-voxel' : '2d-sprite',
           specBadge: isMesh
             ? `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
-            : `${j.frames ?? 0}f · ${res} RGBA8`,
+            : `${j.frames ?? 0}f · Indexed-Delta`,
           bundleUrl: assetUrl(`factory/bundles/${j.id}.vxc`),
           upscale: isMesh ? 1 : 2,
           actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
           defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
+          defaultDragMode: isMesh ? 'orbit' : 'pan',
           dayImage: assetUrl(`factory/qa/${j.id}.png`),
           nightImage: assetUrl(`factory/qa/${j.id}.png`),
           clips: [],

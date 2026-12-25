@@ -549,7 +549,7 @@ pub(crate) fn normalize_frames_with_pixelize(
         }
         let Some((ux0, uy0, ux1, uy1)) = union else {
             let sz = target_height.max(16);
-            return (vec![RgbaImage::new(sz, sz)], [sz, sz]);
+            return (vec![RgbaImage::new(sz, sz); raw_frames.len()], [sz, sz]);
         };
         let uw = ux1 - ux0 + 1;
         let uh = uy1 - uy0 + 1;

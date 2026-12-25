@@ -795,6 +795,7 @@ fn test_2_bake_character_b_vrm_retargets_external_mixamo_clips_and_validates() {
             bake_fps: 12.0,
             retarget_presets: false,
             retarget_clip_paths: vec![char_a_glb.clone()],
+            attach_modular_sockets: false,
         },
     )
     .expect("bake Character B with external retarget clips");
@@ -945,4 +946,94 @@ fn test_3_retarget_handles_non_identity_rest_pose_prefix_and_deduplication() {
     let second_pass = retarget_glb_animations_to_rig(&source_a, &rig_b, None);
     let second_ids: Vec<&str> = second_pass.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(second_ids, vec!["walk_cycle_2", "wave_hello_2"]);
+}
+
+#[test]
+fn test_4_retarget_skips_tpose_and_bindpose_unless_sole_clip() {
+    let mut temps = TempPaths::new();
+    let char_a_glb = temps.path("t4_char_a.glb");
+    let char_b_glb = temps.path("t4_char_b.glb");
+
+    fs::write(&char_a_glb, build_character_a_mixamo_glb()).expect("write Character A GLB");
+    fs::write(&char_b_glb, build_character_b_vrm_glb(Quat::IDENTITY))
+        .expect("write Character B GLB");
+
+    let mut source_a = load_animated_glb_file(&char_a_glb).expect("load Character A");
+    let target_b = load_animated_glb_file(&char_b_glb).expect("load Character B");
+    let (_bricks, rig_b, _rep) = bake_animated_glb_parts(&target_b, "tpose_target", 32);
+
+    // Rename clip 0 to "TPose" while clip 1 remains "Wave Hello": TPose must be skipped.
+    source_a.animations[0].name = "TPose".into();
+    let multi = retarget_glb_animations_to_rig(&source_a, &rig_b, None);
+    let multi_ids: Vec<&str> = multi.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(multi_ids, vec!["wave_hello"]);
+
+    // Also test "bind_pose" alongside another clip.
+    source_a.animations[0].name = "Bind_Pose".into();
+    let multi_bind = retarget_glb_animations_to_rig(&source_a, &rig_b, None);
+    let multi_bind_ids: Vec<&str> = multi_bind.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(multi_bind_ids, vec!["wave_hello"]);
+
+    // When "TPose" is the ONLY clip in the file, it MUST be preserved.
+    source_a.animations.truncate(1);
+    source_a.animations[0].name = "T_Pose".into();
+    let sole = retarget_glb_animations_to_rig(&source_a, &rig_b, None);
+    let sole_ids: Vec<&str> = sole.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(sole_ids, vec!["t_pose"]);
+}
+
+#[test]
+fn test_5_bake_mesh_attach_modular_sockets_is_opt_in_and_strict_spatial_valid() {
+    use voxlet_compiler::validate_world_spatial;
+
+    let mut temps = TempPaths::new();
+    let char_b_glb = temps.path("t5_char_b_vrm.glb");
+    let out_pack = temps.path("t5_sockets.vxpack");
+    let out_scene = temps.path("t5_sockets.vxc");
+
+    fs::write(&char_b_glb, build_character_b_vrm_glb(Quat::IDENTITY))
+        .expect("write Character B GLB");
+
+    bake_mesh_file_with_anim_options(
+        &char_b_glb,
+        &out_pack,
+        Some(&out_scene),
+        "char_b_modular",
+        48,
+        &BakeAnimOptions {
+            mode: BakeAnimMode::Auto,
+            attach_modular_sockets: true,
+            ..Default::default()
+        },
+    )
+    .expect("bake Character B with --attach-modular-sockets");
+
+    let limits = VoxletLimits::default();
+    let pack =
+        VoxletAssetPack::decode_vxpack(&fs::read(&out_pack).unwrap(), &limits).expect("vxpack");
+    let bundle =
+        VoxletWorldBundle::decode_vxc(&fs::read(&out_scene).unwrap(), &limits).expect("vxc");
+
+    let pack_val = validate_asset_pack(&pack, &limits);
+    assert!(pack_val.is_valid(), "pack errors: {:?}", pack_val.errors);
+    let bundle_val = validate_world_bundle(&bundle, &limits);
+    assert!(
+        bundle_val.is_valid(),
+        "bundle errors: {:?}",
+        bundle_val.errors
+    );
+    let spatial_val = validate_world_spatial(&bundle, true);
+    assert!(
+        spatial_val.is_valid(),
+        "strict spatial errors: {:?}",
+        spatial_val.errors
+    );
+
+    // Character B has 7 limb bricks + 6 procedural modular socket bricks = 13 bricks.
+    assert_eq!(pack.bricks.len(), 13);
+    assert_eq!(bundle.bricks.len(), 13);
+    let rig = &bundle.rigs[0];
+    let socket_ids: Vec<&str> = rig.sockets.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(socket_ids, vec!["head_top", "hand_r", "back"]);
+    assert!(rig.sockets.iter().all(|s| s.default_part_id.is_none()));
 }

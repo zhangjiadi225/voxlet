@@ -107,6 +107,12 @@ pub enum HostPacket {
         name: String,
         value: f32,
     },
+    /// Attach or detach (`part_id: None`) a modular rigid part/accessory on a named rig socket.
+    SetSocketPart {
+        actor_id: String,
+        socket_id: String,
+        part_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -264,6 +270,14 @@ mod tests {
                     value: 0.75,
                 },
                 "setAgentParam",
+            ),
+            (
+                HostPacket::SetSocketPart {
+                    actor_id: "a".into(),
+                    socket_id: "head_top".into(),
+                    part_id: Some("crown".into()),
+                },
+                "setSocketPart",
             ),
         ];
         for (pkt, expected_cmd) in samples {

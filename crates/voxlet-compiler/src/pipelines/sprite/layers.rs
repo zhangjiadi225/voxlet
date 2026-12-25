@@ -429,6 +429,7 @@ pub fn dissect_layers_to_pack(
             pivot_uv: [0.5, 0.0],
             facing: CardFacing::CameraBillboardYaw,
             true_color: true,
+            indexed_delta: None,
         });
 
         bones.push(RigBoneSpec {
@@ -515,6 +516,7 @@ pub fn dissect_layers_to_pack(
                 }],
             },
         ],
+        sockets: Vec::new(),
     };
 
     let rig_rel = format!("rigs/{rig_id}.rig.json");
@@ -783,6 +785,7 @@ pub fn dissect_sprite_stack_to_pack(
             pivot_uv: [0.5, 0.5],
             facing: CardFacing::FixedPlane,
             true_color: true,
+            indexed_delta: None,
         });
 
         bones.push(RigBoneSpec {
@@ -824,6 +827,7 @@ pub fn dissect_sprite_stack_to_pack(
                 keyframes: turntable_keyframes,
             }],
         }],
+        sockets: Vec::new(),
     };
 
     let rig_rel = format!("rigs/{rig_id}.rig.json");

@@ -69,6 +69,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut world_height_voxels: f32 = 24.0;
     let mut clips_str: Option<String> = None;
     let mut fps: f32 = 6.0;
+    let mut output_fps: Option<f32> = None;
     let mut stride: usize = 1;
     let mut max_frames: Option<usize> = None;
     let mut align: SpriteAlignMode = SpriteAlignMode::Auto;
@@ -157,6 +158,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .ok_or("missing --fps")?
                     .parse()
                     .map_err(|_| "invalid --fps")?;
+            }
+            "--output-fps" => {
+                i += 1;
+                let v: f32 = args
+                    .get(i)
+                    .ok_or("missing --output-fps")?
+                    .parse()
+                    .map_err(|_| "invalid --output-fps")?;
+                if !v.is_finite() || v <= 0.0 {
+                    return Err("--output-fps must be > 0".into());
+                }
+                output_fps = Some(v);
             }
             "--stride" => {
                 i += 1;
@@ -278,7 +291,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 target_height,
                 world_height_voxels,
                 default_fps: fps,
-                output_fps: None,
+                output_fps,
                 max_frames_per_action: max_frames,
                 stride,
                 bg_tolerance,
@@ -310,6 +323,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 target_height,
                 world_height_voxels,
                 fps,
+                output_fps,
                 bg_tolerance,
                 align,
                 pixelize,
@@ -337,6 +351,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 target_height,
                 clips,
                 fps,
+                output_fps,
                 bg_tolerance,
                 world_height_voxels,
                 max_frames_per_action: max_frames,

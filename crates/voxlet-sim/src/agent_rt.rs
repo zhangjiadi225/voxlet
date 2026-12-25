@@ -309,6 +309,7 @@ mod tests {
                 })
                 .collect(),
             walk_reference_speed: 12.0,
+            sockets: Vec::new(),
         }
     }
 
@@ -665,6 +666,8 @@ mod tests {
             facing: CardFacing::CameraBillboardYaw,
             frames: vec![vec![1u8; 64]],
             rgba_frames: Vec::new(),
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
         });
         bundle.placed_cards.push(PlacedPixelCard {
             card_id: "pet_card".into(),
@@ -752,6 +755,8 @@ mod tests {
             facing: CardFacing::CameraBillboardYaw,
             frames: vec![vec![1u8; 64]],
             rgba_frames: Vec::new(),
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
         });
         sleep_bundle.rigs[0].bones[0].visual = BoneVisual::PixelCard {
             card_id: "pet_card".into(),

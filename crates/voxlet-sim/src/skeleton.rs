@@ -363,6 +363,7 @@ pub fn evaluate_actor_skeleton(
     card_lookup: &HashMap<String, usize>,
     bone_rot_overrides: &HashMap<(usize, String), (f32, Quat)>,
     cross_fade: Option<ClipCrossFade<'_>>,
+    socket_parts: &HashMap<(String, String), Option<String>>,
     out_bricks: &mut Vec<EvaluatedBrickInstance>,
     out_cards: &mut Vec<EvaluatedCardInstance>,
 ) {
@@ -405,7 +406,9 @@ pub fn evaluate_actor_skeleton(
     ];
 
     let mut bone_world_mats = Vec::with_capacity(rig.bones.len());
+    let mut bone_world_positions = Vec::with_capacity(rig.bones.len());
     let mut bone_world_rots = Vec::with_capacity(rig.bones.len());
+    let mut bone_world_scales = Vec::with_capacity(rig.bones.len());
 
     for (bi, bone) in rig.bones.iter().enumerate() {
         let cur_sample = clip
@@ -452,17 +455,23 @@ pub fn evaluate_actor_skeleton(
         let local_scale = Vec3::from_array(bone.rest_scale) * Vec3::from_array(sample.scale);
         let local_mat = Mat4::from_scale_rotation_translation(local_scale, local_rot, local_pos);
 
-        let (parent_mat, parent_rot) = match bone.parent_index {
-            Some(pi) if (pi as usize) < bi => {
-                (bone_world_mats[pi as usize], bone_world_rots[pi as usize])
-            }
-            _ => (actor_root_mat, actor_rot),
+        let (parent_mat, parent_rot, parent_scale) = match bone.parent_index {
+            Some(pi) if (pi as usize) < bi => (
+                bone_world_mats[pi as usize],
+                bone_world_rots[pi as usize],
+                bone_world_scales[pi as usize],
+            ),
+            _ => (actor_root_mat, actor_rot, root_scale),
         };
 
         let world_mat = parent_mat * local_mat;
         let world_rot = (parent_rot * local_rot).normalize();
+        let world_scale = parent_scale * local_scale;
+        let bone_world_pos = world_mat.w_axis.truncate();
         bone_world_mats.push(world_mat);
+        bone_world_positions.push(bone_world_pos);
         bone_world_rots.push(world_rot);
+        bone_world_scales.push(world_scale);
 
         let override_brick = spec
             .visual_overrides
@@ -650,6 +659,110 @@ pub fn evaluate_actor_skeleton(
             }
         }
     }
+
+    for socket in &rig.sockets {
+        let active_part_id = socket_parts
+            .get(&(spec.id.clone(), socket.id.clone()))
+            .map(|opt| opt.as_deref())
+            .unwrap_or(socket.default_part_id.as_deref());
+        let Some(part_id) = active_part_id else {
+            continue;
+        };
+        let Some(part_opt) = socket.allowed_parts.iter().find(|p| p.id == part_id) else {
+            continue;
+        };
+        let Some(bone_idx) = rig.bones.iter().position(|b| b.id == socket.bone_id) else {
+            continue;
+        };
+
+        let bone_pos = bone_world_positions[bone_idx];
+        let bone_rot = bone_world_rots[bone_idx];
+        let bone_scale = bone_world_scales[bone_idx];
+
+        let raw_q = Quat::from_array(socket.local_rotation_quat);
+        let local_rot = if raw_q.length_squared() > 1e-12 {
+            raw_q.normalize()
+        } else {
+            Quat::IDENTITY
+        };
+        let s_rot = (bone_rot * local_rot).normalize();
+        let s_pos = bone_pos + bone_rot * (Vec3::from_array(socket.local_offset) * bone_scale);
+        let s_scale = bone_scale * Vec3::from_array(socket.local_scale);
+
+        match &part_opt.visual {
+            BoneVisual::Brick {
+                brick_id,
+                default_frame,
+            } => {
+                let Some(&b_idx) = brick_lookup.get(brick_id) else {
+                    continue;
+                };
+                let brick = &bricks[b_idx];
+                let frame_count = brick.frames.len().max(1);
+                let f_idx = (*default_frame as usize).min(frame_count - 1);
+                let s_mat = Mat4::from_scale_rotation_translation(s_scale, s_rot, s_pos);
+                out_bricks.push(EvaluatedBrickInstance {
+                    world_from_local: s_mat,
+                    local_from_world: s_mat.inverse(),
+                    brick_index: b_idx as u32,
+                    frame_index: f_idx as u32,
+                    dims: brick.dims,
+                    pivot: brick.pivot,
+                    outline_group: spec.outline_group,
+                    twist_yaw: 0.0,
+                    bend: 0.0,
+                    remap_pair0: remap0,
+                    remap_pair1: remap1,
+                });
+            }
+            BoneVisual::PixelCard {
+                card_id,
+                size_voxels,
+            } => {
+                let Some(&c_idx) = card_lookup.get(card_id) else {
+                    continue;
+                };
+                let card = &cards[c_idx];
+                let (e_yaw, e_pitch, e_roll) = s_rot.to_euler(EulerRot::ZYX);
+                let card_scale_xy = Vec2::new((s_scale.x + s_scale.y) * 0.5, s_scale.z);
+                let max_frame = card.frame_count().saturating_sub(1) as u32;
+                let (_, dir_frame_offset) = select_directional_clip_or_frame(
+                    rig,
+                    &resolved_clip_id,
+                    Some(card),
+                    effective_yaw,
+                    camera_yaw,
+                );
+                let final_fi = dir_frame_offset.min(max_frame);
+                out_cards.push(EvaluatedCardInstance {
+                    anchor_world: s_pos,
+                    size_voxels: Vec2::from_array(*size_voxels) * card_scale_xy,
+                    yaw: e_yaw,
+                    pitch: e_pitch,
+                    roll: e_roll,
+                    card_index: c_idx as u32,
+                    frame_index: final_fi,
+                    prev_frame_index: final_fi,
+                    frame_blend: 0.0,
+                    morph_arc_strength: 0.0,
+                    is_cross_clip_morph: false,
+                    facing: card.facing,
+                    wind_phase: actor_idx as f32 * 0.9,
+                    wind_amplitude: if matches!(card.facing, CardFacing::HangingBanner) {
+                        0.6
+                    } else {
+                        0.0
+                    },
+                    outline_group: spec.outline_group,
+                    ffd_bend: 0.0,
+                    ffd_squash: 0.0,
+                    ffd_hair_wave: 0.0,
+                    ffd_blink: 0.0,
+                });
+            }
+            BoneVisual::Empty | BoneVisual::IkLimb(_) => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -714,6 +827,7 @@ mod tests {
                 })
                 .collect(),
             walk_reference_speed: 12.0,
+            sockets: Vec::new(),
         }
     }
 
@@ -726,6 +840,8 @@ mod tests {
             facing: CardFacing::CameraBillboardYaw,
             frames: vec![vec![1u8; 16]; frame_count],
             rgba_frames: Vec::new(),
+            card_palette: Vec::new(),
+            indexed_delta_frames: Vec::new(),
         }
     }
 
@@ -898,5 +1014,226 @@ mod tests {
             dpitch: 0.0,
         });
         assert_eq!(sim.evaluate_snapshot().card_instances[0].frame_index, 3);
+    }
+
+    #[test]
+    fn set_socket_part_attaches_and_detaches_rigid_voxel_brick_on_animated_bone() {
+        use voxlet_format::{RigSocketSpec, SocketPartOption, VoxelBrickFrame};
+
+        let body_brick = VoxelBrickAsset {
+            id: "body_brick".into(),
+            dims: [4, 4, 6],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "idle".into(),
+                voxels: vec![1u8; 4 * 4 * 6],
+                sparse_surface: None,
+            }],
+        };
+        let crown_brick = VoxelBrickAsset {
+            id: "crown_brick".into(),
+            dims: [2, 2, 2],
+            pivot: [0.5, 0.5, 0.0],
+            frames: vec![VoxelBrickFrame {
+                name: "default".into(),
+                voxels: vec![2u8; 8],
+                sparse_surface: None,
+            }],
+        };
+        let badge_card = make_card("badge_card", 1);
+
+        let rot_90_z = Quat::from_rotation_z(FRAC_PI_2).to_array();
+        let rig = RigTemplate {
+            id: "modular_rig".into(),
+            bones: vec![
+                RigBoneSpec {
+                    id: "root".into(),
+                    parent_index: None,
+                    rest_offset: [0.0, 0.0, 0.0],
+                    rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    rest_scale: [1.0, 1.0, 1.0],
+                    visual: BoneVisual::Brick {
+                        brick_id: "body_brick".into(),
+                        default_frame: 0,
+                    },
+                },
+                RigBoneSpec {
+                    id: "head".into(),
+                    parent_index: Some(0),
+                    rest_offset: [0.0, 0.0, 6.0],
+                    rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    rest_scale: [1.0, 1.0, 1.0],
+                    visual: BoneVisual::Empty,
+                },
+            ],
+            clips: vec![MotionClip3D {
+                id: "turn_head".into(),
+                duration_ms: 1000,
+                mode: LoopMode::Hold,
+                art_tick_hz: 0,
+                tracks: vec![BoneTrack {
+                    bone_id: "head".into(),
+                    keyframes: vec![
+                        BoneKeyframe {
+                            t: 0.0,
+                            translation: [0.0, 0.0, 0.0],
+                            rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                            easing: EasingKind::Linear,
+                            ..Default::default()
+                        },
+                        BoneKeyframe {
+                            t: 1.0,
+                            translation: [0.0, 0.0, 4.0],
+                            rotation_quat: rot_90_z,
+                            easing: EasingKind::Linear,
+                            ..Default::default()
+                        },
+                    ],
+                }],
+            }],
+            walk_reference_speed: 12.0,
+            sockets: vec![RigSocketSpec {
+                id: "head_top".into(),
+                label: "Headgear".into(),
+                bone_id: "head".into(),
+                category: "hat".into(),
+                local_offset: [1.0, 0.0, 2.0],
+                local_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                local_scale: [0.5, 0.5, 0.5],
+                default_part_id: None,
+                allowed_parts: vec![
+                    SocketPartOption {
+                        id: "crown".into(),
+                        label: "Golden Crown".into(),
+                        visual: BoneVisual::Brick {
+                            brick_id: "crown_brick".into(),
+                            default_frame: 0,
+                        },
+                    },
+                    SocketPartOption {
+                        id: "badge".into(),
+                        label: "Star Badge".into(),
+                        visual: BoneVisual::PixelCard {
+                            card_id: "badge_card".into(),
+                            size_voxels: [4.0, 4.0],
+                        },
+                    },
+                ],
+            }],
+        };
+
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "socket_test".into(),
+                title: "Socket Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec::default(),
+            chunks: Vec::new(),
+            bricks: vec![body_brick, crown_brick],
+            cards: vec![badge_card],
+            placed_cards: Vec::new(),
+            rigs: vec![rig],
+            splines: Vec::new(),
+            actors: vec![SceneActorSpec {
+                id: "hero".into(),
+                role_tag: "agent".into(),
+                rig_id: "modular_rig".into(),
+                initial_position: [10.0, 20.0, 0.0],
+                initial_yaw: 0.0,
+                scale: 2.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 7,
+                palette_remap: vec![(1, 5), (2, 9)],
+                visual_overrides: Vec::new(),
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "turn_head".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: Vec::new(),
+            camera_presets: vec![CameraPreset::default()],
+            scroll_tour: Vec::new(),
+        };
+
+        let mut sim = VoxletSimulation::new(bundle);
+        // Disable ambient breathing/sway for exact deterministic transform assertions.
+        sim.secondary_motion_enabled = false;
+
+        let initial_sockets = sim.actor_sockets("hero");
+        assert_eq!(initial_sockets.len(), 1);
+        assert_eq!(initial_sockets[0].id, "head_top");
+        assert_eq!(initial_sockets[0].bone_id, "head");
+        assert_eq!(initial_sockets[0].active_part_id, None);
+        assert_eq!(initial_sockets[0].options.len(), 2);
+
+        // Initially detached -> only body_brick is emitted.
+        let snap0 = sim.evaluate_snapshot();
+        assert_eq!(snap0.brick_instances.len(), 1);
+        assert_eq!(snap0.card_instances.len(), 0);
+
+        // Attach crown brick via HostPacket::SetSocketPart.
+        sim.apply_packet(HostPacket::SetSocketPart {
+            actor_id: "hero".into(),
+            socket_id: "head_top".into(),
+            part_id: Some("crown".into()),
+        });
+        assert_eq!(
+            sim.actor_sockets("hero")[0].active_part_id.as_deref(),
+            Some("crown")
+        );
+
+        let snap_t0 = sim.evaluate_snapshot();
+        assert_eq!(snap_t0.brick_instances.len(), 2);
+        let crown_t0 = snap_t0.brick_instances[1];
+        assert_eq!(crown_t0.brick_index, 1);
+        assert_eq!(crown_t0.outline_group, 7);
+        assert_eq!(crown_t0.twist_yaw, 0.0);
+        assert_eq!(crown_t0.bend, 0.0);
+        assert_eq!(crown_t0.remap_pair0, [1, 5, 2, 9]);
+        // At t=0: head_pos = (10,20,0) + (0,0,6)*2 = (10,20,12); offset (1,0,2)*2 = (2,0,4) -> (12,20,16)
+        let (scale0, _, pos0) = crown_t0.world_from_local.to_scale_rotation_translation();
+        assert!(pos0.distance(Vec3::new(12.0, 20.0, 16.0)) < 1e-3, "pos0={pos0:?}");
+        assert!(scale0.distance(Vec3::ONE) < 1e-3, "scale0={scale0:?}");
+
+        // Advance to end of clip (1000ms): head translated +4Z (world +8Z -> Z=20) & rotated +90° Z.
+        // Local offset (1,0,2)*2 = (2,0,4) rotated +90° Z -> (0,2,4) => world pos (10,22,24).
+        let snap_t1 = sim.step(1000.0);
+        assert_eq!(snap_t1.brick_instances.len(), 2);
+        let crown_t1 = snap_t1.brick_instances[1];
+        let (_, rot1, pos1) = crown_t1.world_from_local.to_scale_rotation_translation();
+        assert!(pos1.distance(Vec3::new(10.0, 22.0, 24.0)) < 1e-3, "pos1={pos1:?}");
+        let expected_rot = Quat::from_rotation_z(FRAC_PI_2);
+        assert!(rot1.angle_between(expected_rot) < 1e-3, "rot1={rot1:?}");
+
+        // Swap socket to PixelCard part ("badge") and verify rigid card emission with zero FFD.
+        sim.apply_packet(HostPacket::SetSocketPart {
+            actor_id: "hero".into(),
+            socket_id: "head_top".into(),
+            part_id: Some("badge".into()),
+        });
+        let snap_card = sim.evaluate_snapshot();
+        assert_eq!(snap_card.brick_instances.len(), 1);
+        assert_eq!(snap_card.card_instances.len(), 1);
+        let badge = snap_card.card_instances[0];
+        assert!(badge.anchor_world.distance(Vec3::new(10.0, 22.0, 24.0)) < 1e-3);
+        assert_eq!(badge.outline_group, 7);
+        assert_eq!(badge.ffd_bend, 0.0);
+        assert_eq!(badge.ffd_squash, 0.0);
+        assert_eq!(badge.ffd_hair_wave, 0.0);
+        assert_eq!(badge.ffd_blink, 0.0);
+
+        // Detach using wildcard actor_id = "*" and part_id = None.
+        sim.apply_packet(HostPacket::SetSocketPart {
+            actor_id: "*".into(),
+            socket_id: "head_top".into(),
+            part_id: None,
+        });
+        assert_eq!(sim.actor_sockets("hero")[0].active_part_id, None);
+        let snap_detached = sim.evaluate_snapshot();
+        assert_eq!(snap_detached.brick_instances.len(), 1);
+        assert_eq!(snap_detached.card_instances.len(), 0);
     }
 }
