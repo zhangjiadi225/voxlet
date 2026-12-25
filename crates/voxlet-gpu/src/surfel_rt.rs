@@ -13,15 +13,50 @@ use voxlet_sim::{EvaluatedSurfelInstance, SimFrameSnapshot};
 use wgpu::util::DeviceExt;
 
 use crate::camera_uniform::FrustumBasis;
-use crate::morph::build_surfel_morph_pairs;
+use crate::morph::{pair_surfel_keys, surfel_sort_keys};
 use crate::types::{
     PretransformedSurfelGpu, SurfelDrawUniformGpu, SurfelMorphUniformGpu,
 };
 
+pub const DEFAULT_MAX_SURFEL_POINTS_PER_FRAME: u32 = 650_000;
+
+// The format selector rounds up. Limit the table to tiers that actually fit the share.
+// Below the first tier, use the format's uncalibrated prefix rule to keep the actor visible.
+fn bounded_lod(levels: &[SurfelLodLevel], total: u32, cap: u32) -> (u32, f32) {
+    if cap == 0 {
+        return (0, 1.0);
+    }
+    let end = levels.partition_point(|tier| tier.count <= cap);
+    SurfelAsset::select_lod_from_table(&levels[..end], total, cap)
+}
+
+fn scratch_limit(limits: &wgpu::Limits) -> usize {
+    let bytes = limits
+        .max_buffer_size
+        .min(u64::from(limits.max_storage_buffer_binding_size));
+    (bytes / std::mem::size_of::<PretransformedSurfelGpu>() as u64) as usize
+}
+
+fn reserve_scratch(used: &mut usize, count: u32, limit: usize) -> bool {
+    if count as usize > limit - *used {
+        return false;
+    }
+    *used += count as usize;
+    true
+}
+
+struct VisibleSurfel {
+    index: usize,
+    count: u32,
+    radius_mul: f32,
+    point_list: bool,
+    compute: bool,
+}
+
 pub(crate) struct GpuSurfelAsset {
-    pub points_buf: Arc<wgpu::Buffer>,
-    pub skin_buf: Arc<wgpu::Buffer>,
-    pub skin_ext_buf: Arc<wgpu::Buffer>,
+    pub points_buf: wgpu::Buffer,
+    pub skin_buf: wgpu::Buffer,
+    pub skin_ext_buf: wgpu::Buffer,
     pub point_count: u32,
     pub is_skinned: bool,
     pub has_ext_joints: bool,
@@ -36,9 +71,8 @@ pub(crate) struct GpuSurfelAsset {
 
 /// Snapshot of a live Surfel endpoint retained across bundle reload for zero-resampling PBR morph.
 pub struct CapturedSurfelEndpoint {
-    pub asset: SurfelAsset,
-    pub points_buf: Arc<wgpu::Buffer>,
-    pub skin_buf: Arc<wgpu::Buffer>,
+    pub(crate) asset: Arc<GpuSurfelAsset>,
+    keys: Vec<u32>,
     pub matrices: Vec<[[f32; 4]; 3]>,
     pub is_skinned: bool,
     pub world_centroid: [f32; 3],
@@ -47,11 +81,7 @@ pub struct CapturedSurfelEndpoint {
 }
 
 pub(crate) struct SurfelCrossFormMorphRuntime {
-    pub src_points_buf: Arc<wgpu::Buffer>,
-    pub src_skin_buf: Arc<wgpu::Buffer>,
-    pub src_bounds_min: [f32; 3],
-    pub src_bounds_max: [f32; 3],
-    pub src_radius_scale: f32,
+    src: Arc<GpuSurfelAsset>,
     pub src_lod_mul: f32,
     pub src_is_skinned: bool,
     pub src_centroid: [f32; 3],
@@ -82,12 +112,11 @@ pub(crate) struct PreparedSurfelDraw {
     pub active_count: u32,
     pub vertex_count: u32,
     pub use_point_list: bool,
-    pub use_compute: bool,
     pub use_ewa: bool,
 }
 
 pub(crate) struct SurfelRendererState {
-    pub assets: Vec<GpuSurfelAsset>,
+    pub assets: Vec<Arc<GpuSurfelAsset>>,
     pub skin_mats_buf: wgpu::Buffer,
     pub skin_mats_cap: usize,
     pub draw_ubufs: Vec<wgpu::Buffer>,
@@ -96,8 +125,9 @@ pub(crate) struct SurfelRendererState {
     pub indirect_buf: wgpu::Buffer,
     pub buf_generation: u64,
     cached_draw_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
-    cached_compute_bg: Option<(usize, u64, Arc<wgpu::BindGroup>)>,
-    cached_pre_bg: Option<(u64, Arc<wgpu::BindGroup>)>,
+    cached_compute_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
+    pub max_points_per_frame: u32,
+    cached_pre_bg: Option<Arc<wgpu::BindGroup>>,
     pub prev_lod_counts: HashMap<(u32, u32), u32>,
     pub surfel_morph: Option<SurfelCrossFormMorphRuntime>,
 }
@@ -128,7 +158,8 @@ impl SurfelRendererState {
             indirect_buf,
             buf_generation: 1,
             cached_draw_bgs: Vec::new(),
-            cached_compute_bg: None,
+            cached_compute_bgs: Vec::new(),
+            max_points_per_frame: DEFAULT_MAX_SURFEL_POINTS_PER_FRAME,
             cached_pre_bg: None,
             prev_lod_counts: HashMap::new(),
             surfel_morph: None,
@@ -140,20 +171,18 @@ impl SurfelRendererState {
         self.prev_lod_counts.clear();
         self.buf_generation = self.buf_generation.wrapping_add(1);
         self.cached_draw_bgs.clear();
-        self.cached_compute_bg = None;
+        self.cached_compute_bgs.clear();
         for s in &bundle.surfels {
             let pts_slice: &[[u32; 4]] = if s.points.is_empty() {
                 &[[0u32; 4]]
             } else {
                 &s.points
             };
-            let points_buf = Arc::new(device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-surfel-points"),
-                    contents: bytemuck::cast_slice(pts_slice),
-                    usage: wgpu::BufferUsages::STORAGE,
-                },
-            ));
+            let points_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("voxlet-surfel-points"),
+                contents: bytemuck::cast_slice(pts_slice),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
 
             let (skin_slice, has_ext, ext_words): (&[[u32; 2]], bool, Vec<[u32; 2]>) =
                 if let Some(sk) = &s.skin {
@@ -181,22 +210,18 @@ impl SurfelRendererState {
                     (&[[0u32; 2]], false, vec![[0u32; 2]])
                 };
 
-            let skin_buf = Arc::new(device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-surfel-skin"),
-                    contents: bytemuck::cast_slice(skin_slice),
-                    usage: wgpu::BufferUsages::STORAGE,
-                },
-            ));
-            let skin_ext_buf = Arc::new(device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-surfel-skin-ext"),
-                    contents: bytemuck::cast_slice(&ext_words),
-                    usage: wgpu::BufferUsages::STORAGE,
-                },
-            ));
+            let skin_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("voxlet-surfel-skin"),
+                contents: bytemuck::cast_slice(skin_slice),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+            let skin_ext_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("voxlet-surfel-skin-ext"),
+                contents: bytemuck::cast_slice(&ext_words),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
 
-            self.assets.push(GpuSurfelAsset {
+            self.assets.push(Arc::new(GpuSurfelAsset {
                 points_buf,
                 skin_buf,
                 skin_ext_buf,
@@ -210,7 +235,7 @@ impl SurfelRendererState {
                 double_sided: s.double_sided,
                 unlit_shading: s.unlit_shading,
                 lod_levels: s.lod_levels.clone(),
-            });
+            }));
         }
     }
 
@@ -219,6 +244,7 @@ impl SurfelRendererState {
         &self,
         bundle: &VoxletWorldBundle,
         snapshot: &SimFrameSnapshot,
+        target: u32,
     ) -> Option<CapturedSurfelEndpoint> {
         let inst = snapshot.surfel_instances.first()?;
         let idx = inst.surfel_index as usize;
@@ -226,7 +252,9 @@ impl SurfelRendererState {
         if gpu_asset.has_ext_joints {
             return None;
         }
-        let asset = bundle.surfels.get(idx)?.clone();
+        let asset = bundle.surfels.get(idx)?;
+        let (count, _) = bounded_lod(&asset.lod_levels, gpu_asset.point_count, target);
+        let keys = surfel_sort_keys(asset.points.get(..count as usize)?);
         let m_off = inst.matrix_offset as usize;
         let m_cnt = (inst.matrix_count as usize).max(1);
         let mats = snapshot
@@ -234,9 +262,8 @@ impl SurfelRendererState {
             .get(m_off..m_off.saturating_add(m_cnt))?
             .to_vec();
         Some(CapturedSurfelEndpoint {
-            asset,
-            points_buf: Arc::clone(&gpu_asset.points_buf),
-            skin_buf: Arc::clone(&gpu_asset.skin_buf),
+            asset: Arc::clone(gpu_asset),
+            keys,
             matrices: mats,
             is_skinned: inst.is_skinned,
             world_centroid: inst.world_centroid.to_array(),
@@ -246,6 +273,7 @@ impl SurfelRendererState {
     }
 
     /// Starts a zero-resampling dual-endpoint full-PBR Surfel ↔ Surfel cross-form morph using 8 B index pairs.
+    #[allow(clippy::too_many_arguments)]
     pub fn begin_surfel_morph(
         &mut self,
         device: &wgpu::Device,
@@ -254,6 +282,7 @@ impl SurfelRendererState {
         dst_snap: &SimFrameSnapshot,
         duration_ms: f32,
         style: u8,
+        target: u32,
     ) -> bool {
         let Some(dst_inst) = dst_snap.surfel_instances.first() else {
             self.surfel_morph = None;
@@ -273,15 +302,15 @@ impl SurfelRendererState {
             return false;
         };
 
-        let src_n = src.asset.points.len();
-        let dst_n = dst_asset.points.len();
-        if src_n == 0 || dst_n == 0 {
-            self.surfel_morph = None;
-            return false;
-        }
-        let (_, src_lod_mul) = src.asset.select_lod(src_n as u32);
-        let (_, dst_lod_mul) = dst_asset.select_lod(dst_n as u32);
-        let pairs = build_surfel_morph_pairs(&src.asset, src_n, dst_asset, dst_n);
+        let (src_n, src_lod_mul) = bounded_lod(
+            &src.asset.lod_levels,
+            src.asset.point_count,
+            target.min(src.keys.len() as u32),
+        );
+        let (dst_n, dst_lod_mul) =
+            bounded_lod(&dst_asset.lod_levels, dst_asset.points.len() as u32, target);
+        let dst_keys = surfel_sort_keys(&dst_asset.points[..dst_n as usize]);
+        let pairs = pair_surfel_keys(&src.keys[..src_n as usize], &dst_keys);
         if pairs.is_empty() {
             self.surfel_morph = None;
             return false;
@@ -306,11 +335,7 @@ impl SurfelRendererState {
         });
 
         self.surfel_morph = Some(SurfelCrossFormMorphRuntime {
-            src_points_buf: src.points_buf,
-            src_skin_buf: src.skin_buf,
-            src_bounds_min: src.asset.bounds_min,
-            src_bounds_max: src.asset.bounds_max,
-            src_radius_scale: src.asset.radius_scale,
+            src: src.asset,
             src_lod_mul,
             src_is_skinned: src.is_skinned,
             src_centroid: src.world_centroid,
@@ -369,6 +394,10 @@ impl SurfelRendererState {
         world_per_pixel: f32,
     ) -> Option<(wgpu::BindGroup, u32)> {
         let sm = self.surfel_morph.as_mut()?;
+        let count = sm.pair_count.min(self.max_points_per_frame);
+        if count == 0 {
+            return None;
+        }
         let dst_gpu = self.assets.get(sm.dst_asset_idx)?;
         let dst_inst = snapshot.surfel_instances.first()?;
 
@@ -411,15 +440,15 @@ impl SurfelRendererState {
             | (if sm.outline_enabled { 4u32 } else { 0 });
         let uniform = SurfelMorphUniformGpu {
             src_bounds_min_rscale: [
-                sm.src_bounds_min[0],
-                sm.src_bounds_min[1],
-                sm.src_bounds_min[2],
-                sm.src_radius_scale,
+                sm.src.bounds_min[0],
+                sm.src.bounds_min[1],
+                sm.src.bounds_min[2],
+                sm.src.radius_scale,
             ],
             src_bounds_max_lodmul: [
-                sm.src_bounds_max[0],
-                sm.src_bounds_max[1],
-                sm.src_bounds_max[2],
+                sm.src.bounds_max[0],
+                sm.src.bounds_max[1],
+                sm.src.bounds_max[2],
                 sm.src_lod_mul,
             ],
             dst_bounds_min_rscale: [
@@ -467,11 +496,11 @@ impl SurfelRendererState {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: sm.src_points_buf.as_entire_binding(),
+                    resource: sm.src.points_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: sm.src_skin_buf.as_entire_binding(),
+                    resource: sm.src.skin_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -491,7 +520,7 @@ impl SurfelRendererState {
                 },
             ],
         });
-        Some((bg, sm.pair_count))
+        Some((bg, count))
     }
 
     fn select_instance_lod(
@@ -501,11 +530,10 @@ impl SurfelRendererState {
         world_per_pixel: f32,
         lod_bias: f32,
         shatter_amount: f32,
-        shatter_mode: u8,
-    ) -> (u32, f32, bool) {
+    ) -> (u32, f32) {
         let total = asset.point_count;
         if total == 0 {
-            return (0, 1.0, false);
+            return (0, 1.0);
         }
         // Compute projected surface-area budget (target ~1.38 virtual pixel spacing, biased by lod_bias).
         let world_area = asset.surface_area * inst.uniform_scale * inst.uniform_scale;
@@ -534,12 +562,7 @@ impl SurfelRendererState {
         let (k, r_mul) = SurfelAsset::select_lod_from_table(&asset.lod_levels, total, desired);
         prev_lod_counts.insert(key, k);
 
-        // Estimate average screen-space surfel radius in virtual pixels.
-        let avg_local_r = (asset.surface_area / (k.max(1) as f32 * std::f32::consts::PI)).sqrt();
-        let avg_px_r = (avg_local_r * r_mul * inst.uniform_scale) / world_per_pixel.max(1e-4);
-        let deep_singularity = shatter_mode == 1 && shatter_amount > 0.88;
-        let use_point_list = deep_singularity || (avg_px_r < 0.52 && k >= 4096);
-        (k, r_mul, use_point_list)
+        (k, r_mul)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -557,6 +580,73 @@ impl SurfelRendererState {
             return (Vec::new(), 0);
         }
 
+        let world_per_pixel = frustum.uniform.cam_forward[3].max(1e-4);
+        let mut visible = Vec::with_capacity(snapshot.surfel_instances.len());
+        let mut desired_total = 0u64;
+        for (index, inst) in snapshot.surfel_instances.iter().enumerate() {
+            let rel = inst.bounds_center - frustum.snapped_target;
+            let cull_r = if snapshot.shatter_amount > 0.001 {
+                inst.bounds_radius * 2.8
+            } else {
+                inst.bounds_radius + 8.0
+            };
+            if rel.dot(frustum.cam_right).abs() > frustum.half_w + cull_r
+                || rel.dot(frustum.cam_up).abs() > frustum.half_h + cull_r
+            {
+                continue;
+            }
+            let Some(asset) = self.assets.get(inst.surfel_index as usize) else {
+                continue;
+            };
+            let (count, radius_mul) = Self::select_instance_lod(
+                &mut self.prev_lod_counts,
+                asset,
+                inst,
+                world_per_pixel,
+                snapshot.surfel_lod_bias,
+                snapshot.shatter_amount,
+            );
+            desired_total += u64::from(count);
+            visible.push(VisibleSurfel {
+                index,
+                count,
+                radius_mul,
+                point_list: false,
+                compute: false,
+            });
+        }
+        if desired_total == 0 || self.max_points_per_frame == 0 {
+            return (Vec::new(), 0);
+        }
+
+        // Plan all dispatches before creating bindings. Growing scratch mid-frame would
+        // leave earlier dispatches pointing at a different output buffer.
+        let limits = device.limits();
+        let limit = scratch_limit(&limits);
+        let mut scratch = 0usize;
+        let budget = u64::from(self.max_points_per_frame);
+        let intact = snapshot.shatter_amount <= 0.001;
+        let mut remainder = 0;
+        for v in &mut visible {
+            let inst = &snapshot.surfel_instances[v.index];
+            let asset = &self.assets[inst.surfel_index as usize];
+            if desired_total > budget {
+                let scaled = u64::from(v.count) * budget + remainder;
+                let cap = (scaled / desired_total) as u32;
+                remainder = scaled % desired_total;
+                (v.count, v.radius_mul) = bounded_lod(&asset.lod_levels, asset.point_count, cap);
+            }
+            let avg_r =
+                (asset.surface_area / (v.count.max(1) as f32 * std::f32::consts::PI)).sqrt();
+            let avg_px_r = avg_r * v.radius_mul * inst.uniform_scale / world_per_pixel;
+            v.point_list = (snapshot.shatter_mode == 1 && snapshot.shatter_amount > 0.88)
+                || (avg_px_r < 0.52 && v.count >= 4096);
+            v.compute = !v.point_list
+                && (snapshot.surfel_use_compute || (intact && v.count >= 16_384))
+                && v.count.div_ceil(128) <= limits.max_compute_workgroups_per_dimension
+                && reserve_scratch(&mut scratch, v.count, limit);
+        }
+
         // Upload all skinning affine matrices once for this frame.
         let mat_count = snapshot.surfel_skin_matrices.len().max(1);
         if mat_count > self.skin_mats_cap {
@@ -569,66 +659,84 @@ impl SurfelRendererState {
             });
             self.buf_generation = self.buf_generation.wrapping_add(1);
             self.cached_draw_bgs.clear();
-            self.cached_compute_bg = None;
+            self.cached_compute_bgs.clear();
         }
         if !snapshot.surfel_skin_matrices.is_empty() {
-            let mut flat_rows: Vec<[f32; 4]> =
-                Vec::with_capacity(snapshot.surfel_skin_matrices.len() * 3);
-            for m in &snapshot.surfel_skin_matrices {
-                flat_rows.extend_from_slice(m);
-            }
-            queue.write_buffer(&self.skin_mats_buf, 0, bytemuck::cast_slice(&flat_rows));
-        }
-
-        let world_per_pixel = frustum.uniform.cam_forward[3].max(1e-4);
-        let mut draws = Vec::with_capacity(snapshot.surfel_instances.len());
-        let mut total_active_surfels = 0usize;
-
-        while self.draw_ubufs.len() < snapshot.surfel_instances.len() {
-            self.draw_ubufs.push(device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-surfel-draw-ubuf"),
-                    contents: bytemuck::bytes_of(&SurfelDrawUniformGpu::zeroed()),
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                },
-            ));
-        }
-        if self.cached_draw_bgs.len() < snapshot.surfel_instances.len() {
-            self.cached_draw_bgs
-                .resize_with(snapshot.surfel_instances.len(), || None);
-        }
-
-        for (i, inst) in snapshot.surfel_instances.iter().enumerate() {
-            let rel = inst.bounds_center - frustum.snapped_target;
-            let cull_r = inst.bounds_radius + if snapshot.shatter_amount > 0.001 {
-                inst.bounds_radius * 1.8
-            } else {
-                8.0
-            };
-            if rel.dot(frustum.cam_right).abs() > frustum.half_w + cull_r
-                || rel.dot(frustum.cam_up).abs() > frustum.half_h + cull_r
-            {
-                continue;
-            }
-            let asset_idx = inst.surfel_index as usize;
-            let Some(asset) = self.assets.get(asset_idx) else {
-                continue;
-            };
-            let (active_count, lod_mul, use_point_list) = Self::select_instance_lod(
-                &mut self.prev_lod_counts,
-                asset,
-                inst,
-                world_per_pixel,
-                snapshot.surfel_lod_bias,
-                snapshot.shatter_amount,
-                snapshot.shatter_mode,
+            queue.write_buffer(
+                &self.skin_mats_buf,
+                0,
+                bytemuck::cast_slice(&snapshot.surfel_skin_matrices),
             );
+        }
+        if scratch > self.pretransformed_cap {
+            self.pretransformed_cap = scratch.next_power_of_two().max(4096).min(limit);
+            self.pretransformed_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("voxlet-surfel-pretransformed"),
+                size: (self.pretransformed_cap * std::mem::size_of::<PretransformedSurfelGpu>())
+                    as u64,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }));
+            self.buf_generation = self.buf_generation.wrapping_add(1);
+            self.cached_compute_bgs.clear();
+            self.cached_pre_bg = None;
+        }
+        if scratch != 0 {
+            // One atomic instance count for all actors. first_instance always stays zero.
+            queue.write_buffer(
+                &self.indirect_buf,
+                0,
+                bytemuck::cast_slice(&[4u32, 0, 0, 0]),
+            );
+        }
+        let mut draws = Vec::with_capacity(visible.len());
+        let mut total_active_surfels = 0usize;
+        // The single shared draw belongs to the first compute dispatch in the plan.
+        let mut shared_draw = (scratch != 0).then(|| {
+            let bg = self.cached_pre_bg.get_or_insert_with(|| {
+                Arc::new(
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("voxlet-surfel-pre-bg"),
+                        layout: surfel_pre_bgl,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self
+                                .pretransformed_buf
+                                .as_ref()
+                                .unwrap()
+                                .as_entire_binding(),
+                        }],
+                    }),
+                )
+            });
+            Arc::clone(bg)
+        });
+
+        while self.draw_ubufs.len() < visible.len() {
+            self.draw_ubufs
+                .push(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("voxlet-surfel-draw-ubuf"),
+                    size: std::mem::size_of::<SurfelDrawUniformGpu>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+        }
+        for cache in [&mut self.cached_draw_bgs, &mut self.cached_compute_bgs] {
+            if cache.len() < visible.len() {
+                cache.resize_with(visible.len(), || None);
+            }
+        }
+        for (i, v) in visible.into_iter().enumerate() {
+            let inst = &snapshot.surfel_instances[v.index];
+            let asset_idx = inst.surfel_index as usize;
+            let asset = &self.assets[asset_idx];
+            let (active_count, lod_mul, use_point_list) = (v.count, v.radius_mul, v.point_list);
             if active_count == 0 {
                 continue;
             }
             total_active_surfels += active_count as usize;
 
-            let use_ewa = snapshot.shatter_amount <= 0.001 && !use_point_list;
+            let use_ewa = intact && !use_point_list;
             let flags = (if inst.is_skinned && asset.is_skinned { 1u32 } else { 0 })
                 | (if asset.has_ext_joints { 2u32 } else { 0 })
                 | (if inst.outline_enabled { 4u32 } else { 0 })
@@ -671,137 +779,76 @@ impl SurfelRendererState {
             };
             queue.write_buffer(&self.draw_ubufs[i], 0, bytemuck::bytes_of(&uniform));
 
-            let use_compute = (snapshot.surfel_use_compute || (use_ewa && active_count >= 16_384))
-                && snapshot.surfel_instances.len() == 1
-                && !use_point_list;
-
-            let (draw_bg, compute_bg, pre_bg) = if use_compute {
-                let need = active_count as usize;
-                if self.pretransformed_buf.is_none() || need > self.pretransformed_cap {
-                    self.pretransformed_cap = need.next_power_of_two().max(4096);
-                    self.pretransformed_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("voxlet-surfel-pretransformed"),
-                        size: (self.pretransformed_cap
-                            * std::mem::size_of::<PretransformedSurfelGpu>())
-                            as u64,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
-                    }));
-                    self.buf_generation = self.buf_generation.wrapping_add(1);
-                    self.cached_compute_bg = None;
-                    self.cached_pre_bg = None;
-                }
-                // Reset indirect draw args (`instance_count = 0`) before GPU compaction.
-                queue.write_buffer(
-                    &self.indirect_buf,
-                    0,
-                    bytemuck::cast_slice(&[vertex_count, 0u32, 0u32, 0u32]),
-                );
-
-                let gen = self.buf_generation;
-                let cbg = match &self.cached_compute_bg {
-                    Some((cached_asset, cached_gen, bg))
-                        if *cached_asset == asset_idx && *cached_gen == gen =>
-                    {
-                        Arc::clone(bg)
-                    }
-                    _ => {
-                        let pbuf = self.pretransformed_buf.as_ref().unwrap();
-                        let bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("voxlet-surfel-compute-bg"),
-                            layout: surfel_compute_bgl,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: self.draw_ubufs[i].as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: asset.points_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: asset.skin_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 3,
-                                    resource: asset.skin_ext_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 4,
-                                    resource: self.skin_mats_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 5,
-                                    resource: pbuf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 6,
-                                    resource: self.indirect_buf.as_entire_binding(),
-                                },
-                            ],
-                        }));
-                        self.cached_compute_bg = Some((asset_idx, gen, Arc::clone(&bg)));
-                        bg
-                    }
-                };
-                let pbg = match &self.cached_pre_bg {
-                    Some((cached_gen, bg)) if *cached_gen == gen => Arc::clone(bg),
-                    _ => {
-                        let pbuf = self.pretransformed_buf.as_ref().unwrap();
-                        let bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("voxlet-surfel-pre-bg"),
-                            layout: surfel_pre_bgl,
-                            entries: &[wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: pbuf.as_entire_binding(),
-                            }],
-                        }));
-                        self.cached_pre_bg = Some((gen, Arc::clone(&bg)));
-                        bg
-                    }
-                };
-                (None, Some(cbg), Some(pbg))
+            let (cached, layout, label) = if v.compute {
+                (
+                    &mut self.cached_compute_bgs[i],
+                    surfel_compute_bgl,
+                    "voxlet-surfel-compute-bg",
+                )
             } else {
-                let gen = self.buf_generation;
-                let dbg = match &self.cached_draw_bgs[i] {
-                    Some((cached_asset, cached_gen, bg))
-                        if *cached_asset == asset_idx && *cached_gen == gen =>
-                    {
-                        Arc::clone(bg)
+                (
+                    &mut self.cached_draw_bgs[i],
+                    surfel_draw_bgl,
+                    "voxlet-surfel-draw-bg",
+                )
+            };
+            let generation = self.buf_generation;
+            let bg = match cached {
+                Some((idx, gen, bg)) if *idx == asset_idx && *gen == generation => Arc::clone(bg),
+                _ => {
+                    // Direct and compute paths have identical inputs. Only compute writes
+                    // the shared output records and atomic draw arguments.
+                    let mut entries = vec![
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.draw_ubufs[i].as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: asset.points_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: asset.skin_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: asset.skin_ext_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: self.skin_mats_buf.as_entire_binding(),
+                        },
+                    ];
+                    if v.compute {
+                        entries.extend([
+                            wgpu::BindGroupEntry {
+                                binding: 5,
+                                resource: self
+                                    .pretransformed_buf
+                                    .as_ref()
+                                    .unwrap()
+                                    .as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 6,
+                                resource: self.indirect_buf.as_entire_binding(),
+                            },
+                        ]);
                     }
-                    _ => {
-                        let bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("voxlet-surfel-draw-bg"),
-                            layout: surfel_draw_bgl,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: self.draw_ubufs[i].as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: asset.points_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: asset.skin_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 3,
-                                    resource: asset.skin_ext_buf.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 4,
-                                    resource: self.skin_mats_buf.as_entire_binding(),
-                                },
-                            ],
-                        }));
-                        self.cached_draw_bgs[i] = Some((asset_idx, gen, Arc::clone(&bg)));
-                        bg
-                    }
-                };
-                (Some(dbg), None, None)
+                    let bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(label),
+                        layout,
+                        entries: &entries,
+                    }));
+                    *cached = Some((asset_idx, generation, Arc::clone(&bg)));
+                    bg
+                }
+            };
+            let (draw_bg, compute_bg, pre_bg) = if v.compute {
+                (None, Some(bg), shared_draw.take())
+            } else {
+                (Some(bg), None, None)
             };
 
             draws.push(PreparedSurfelDraw {
@@ -811,11 +858,52 @@ impl SurfelRendererState {
                 active_count,
                 vertex_count,
                 use_point_list,
-                use_compute,
                 use_ewa,
             });
         }
 
         (draws, total_active_surfels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calibrated_prefix_never_rounds_above_budget() {
+        let tiers = [
+            SurfelLodLevel {
+                count: 64,
+                radius_multiplier: 2.0,
+            },
+            SurfelLodLevel {
+                count: 256,
+                radius_multiplier: 1.0,
+            },
+        ];
+        assert_eq!(bounded_lod(&tiers, 256, 0), (0, 1.0));
+        assert_eq!(bounded_lod(&tiers, 256, 16), (16, 4.0));
+        assert_eq!(bounded_lod(&tiers, 256, 100), (64, 2.0));
+        assert_eq!(bounded_lod(&tiers, 256, 256), (256, 1.0));
+        assert_eq!(bounded_lod(&[], 96, 4096), (96, 1.0));
+    }
+
+    #[test]
+    fn scratch_falls_back_per_instance_at_either_storage_limit() {
+        let size = std::mem::size_of::<PretransformedSurfelGpu>() as u32;
+        for (buffer, storage) in [(size * 20, size * 13 + 1), (size * 13, size * 20)] {
+            let limit = scratch_limit(&wgpu::Limits {
+                max_buffer_size: buffer as u64,
+                max_storage_buffer_binding_size: storage,
+                ..Default::default()
+            });
+            assert_eq!(limit, 13);
+            let mut used = 0;
+            assert!(reserve_scratch(&mut used, 8, limit));
+            assert!(!reserve_scratch(&mut used, 6, limit));
+            assert!(reserve_scratch(&mut used, 5, limit));
+            assert_eq!(used, limit);
+        }
     }
 }

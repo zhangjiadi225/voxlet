@@ -240,8 +240,19 @@ fn shatter_hash(n: u32) -> f32 {
     return f32(x & 0x00ffffffu) / f32(0x01000000u);
 }
 
+struct CardEffectUniform {
+    anchor_yaw: vec4<f32>,
+    size_pivot: vec4<f32>,
+    tex_meta: vec4<u32>,
+    wind_pitch: vec4<f32>,
+    morph_params: vec4<f32>,
+};
+
+@group(1) @binding(4) var<uniform> u_card: CardEffectUniform;
+
 @vertex
-fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> ShatterVsOut {
+fn vs_card_shatter(@builtin(vertex_index) vid: u32, @location(0) pid: u32) -> ShatterVsOut {
+    let inst = u_card;
     var empty: ShatterVsOut;
     empty.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     empty.world_pos = vec3<f32>(0.0);
@@ -249,8 +260,6 @@ fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> Sha
     empty.color_emissive = vec4<f32>(0.0);
     empty.mat_meta = vec4<f32>(0.0);
 
-    let pid = vid / 6u;
-    let corner = vid % 6u;
     let w = max(inst.tex_meta.x & 65535u, 1u);
     let h = max(inst.tex_meta.x >> 16u, 1u);
     let px = pid % w;
@@ -333,15 +342,8 @@ fn vs_card_shatter(@builtin(vertex_index) vid: u32, inst: CardInstanceIn) -> Sha
     let phase = u_cam.effect_params.y;
     let is_implode = u_cam.effect_params.w > 0.5;
 
-    // 6-vertex quad corner offset in camera plane
-    var corner_uv = vec2<f32>(0.0, 0.0);
-    if (corner == 1u) {
-        corner_uv = vec2<f32>(1.0, 0.0);
-    } else if (corner == 2u || corner == 4u) {
-        corner_uv = vec2<f32>(1.0, 1.0);
-    } else if (corner == 5u) {
-        corner_uv = vec2<f32>(0.0, 1.0);
-    }
+    // Triangle strip with the same diagonal as the original two triangles.
+    let corner_uv = vec2<f32>(f32((vid + 1u) & 1u), f32(vid >> 1u));
 
     var world_center = base_pos;
     var pixel_sz = max(size.x / f32(w), size.y / f32(h));
@@ -443,7 +445,7 @@ fn vs_card_morph(
     empty.color_emissive = vec4<f32>(0.0);
     empty.mat_meta = vec4<f32>(0.0);
 
-    let t_raw = u_cam.morph_params.x;
+    let t_raw = u_card.morph_params.x;
     let t_clamped = clamp(t_raw, 0.0, 1.0);
     let kind = meta_pad.x & 3u;
 
@@ -457,12 +459,12 @@ fn vs_card_morph(
         return empty;
     }
 
-    let size = u_cam.morph_size_pivot.xy;
-    let piv = u_cam.morph_size_pivot.zw;
-    let yaw = u_cam.morph_anchor_yaw.w;
-    let pitch = u_cam.morph_wind_pitch.z;
-    let roll = u_cam.morph_wind_pitch.w;
-    let facing = u32(round(u_cam.morph_params.w)) & 63u;
+    let size = u_card.size_pivot.xy;
+    let piv = u_card.size_pivot.zw;
+    let yaw = u_card.anchor_yaw.w;
+    let pitch = u_card.wind_pitch.z;
+    let roll = u_card.wind_pitch.w;
+    let facing = u32(round(u_card.morph_params.w)) & 63u;
 
     let cam_r = normalize(u_cam.cam_right.xyz);
     let cam_u = normalize(u_cam.cam_up.xyz);
@@ -491,13 +493,13 @@ fn vs_card_morph(
     let delta_uv = dst_xy - src_xy;
     let move_len = length(delta_uv);
     let motion_gate = clamp(move_len * 40.0, 0.0, 1.0);
-    let arc_env = sin(t_clamped * 3.14159) * u_cam.morph_params.y;
+    let arc_env = sin(t_clamped * 3.14159) * u_card.morph_params.y;
     let arc_depth = arc_env * motion_gate * (move_len * 18.0 + seed_f * 2.5) + motion_gate * 0.35 + seed_f * 0.04;
     let arc_swirl = vec2<f32>(-delta_uv.y, delta_uv.x) * (arc_env * 0.28 * (seed_f - 0.5));
 
     let cur_uv = mix(src_xy, dst_xy, t_raw) + arc_swirl;
     let local_xy = (cur_uv - piv) * size;
-    let world_center = u_cam.morph_anchor_yaw.xyz
+    let world_center = u_card.anchor_yaw.xyz
         + right_dir * local_xy.x
         + up_dir * local_xy.y
         + normal * arc_depth;
@@ -512,7 +514,7 @@ fn vs_card_morph(
     }
     let overlap = mix(1.06, 1.24, motion_gate);
     let px_boost = 1.0 + arc_env * min(move_len * 2.2, 0.55);
-    let pixel_sz = u_cam.morph_params.z * overlap * scale * px_boost;
+    let pixel_sz = u_card.morph_params.z * overlap * scale * px_boost;
     let corner_off = (corner_uv - vec2<f32>(0.5, 0.5)) * pixel_sz;
     let world_pos = world_center + cam_r * corner_off.x + cam_u * corner_off.y;
 
@@ -521,7 +523,7 @@ fn vs_card_morph(
     let out_rgb = mix(src_rgb, dst_rgb, t_clamped);
     let sparkle = arc_env * min(move_len * 0.9, 0.18);
 
-    let outline_grp = u32(round(u_cam.morph_wind_pitch.x));
+    let outline_grp = u_card.tex_meta.w >> 8u;
     let id_rg = encode_outline_id(outline_grp);
 
     var out: ShatterVsOut;

@@ -23,7 +23,7 @@ use std::collections::HashMap;
 
 use glam::{Vec2, Vec3};
 use voxlet_format::{
-    ActorBehavior, AgentBehaviorState, AgentStateMachineSpec, BoneVisual, CameraPreset, LoopMode,
+    ActorBehavior, AgentBehaviorState, AgentStateMachineSpec, BoneVisual, CameraPreset,
     SecondaryMotionSpec, SurfaceMode, VoxletWorldBundle,
 };
 
@@ -38,12 +38,14 @@ use crate::camera::advance_camera_track;
 use crate::director::evaluate_director_cues;
 use crate::math::eval_cubic_bezier;
 use crate::packet::{EngineEvent, HostPacket};
+use crate::skeleton::{
+    clip_time, evaluate_compiled_actor_skeleton, frame_blend, rotation_keys, CompiledRig, RigReach,
+};
 pub use crate::skeleton::{
     mat4_to_affine3x4, quantize_azimuth_sector, select_directional_clip_or_frame,
     CardDeformContext, ClipCrossFade, EvaluatedBrickInstance, EvaluatedCardInstance,
     EvaluatedSurfelInstance,
 };
-use crate::skeleton::{evaluate_actor_skeleton, sample_bone_frame_blend};
 use crate::spline::{sample_environment_z, CompiledSpline};
 
 #[derive(Debug, Clone)]
@@ -104,6 +106,8 @@ pub struct ActorPlaybackState {
 #[derive(Debug, Clone)]
 struct ActorRuntime {
     spec_idx: usize,
+    visual_overrides: Vec<Option<usize>>,
+    visual_radius: f32,
     position: Vec3,
     yaw: f32,
     pitch: f32,
@@ -128,6 +132,7 @@ pub struct VoxletSimulation {
     card_lookup: HashMap<String, usize>,
     surfel_lookup: HashMap<String, usize>,
     rig_lookup: HashMap<String, usize>,
+    compiled_rigs: Vec<CompiledRig>,
     spline_lookup: HashMap<String, CompiledSpline>,
     actor_lookup: HashMap<String, usize>,
     actors: Vec<ActorRuntime>,
@@ -160,7 +165,7 @@ pub struct VoxletSimulation {
     pub secondary_motion: SecondaryMotionSpec,
     pub state_machine: Option<AgentStateMachineSpec>,
     agent_states: Vec<ActorAgentState>,
-    socket_parts: HashMap<(String, String), Option<String>>,
+    socket_parts: Vec<Vec<Option<usize>>>,
     speech_bubbles: Vec<ActiveSpeechBubble>,
     active_cue_flags: Vec<bool>,
     pending_events: Vec<EngineEvent>,
@@ -200,18 +205,46 @@ impl VoxletSimulation {
 
         let mut actor_lookup = HashMap::with_capacity(bundle.actors.len());
         let mut actors = Vec::with_capacity(bundle.actors.len());
-        let mut socket_parts: HashMap<(String, String), Option<String>> = HashMap::new();
+        let mut socket_parts = Vec::with_capacity(bundle.actors.len());
+        let compiled_rigs: Vec<_> = bundle
+            .rigs
+            .iter()
+            .map(|rig| CompiledRig::new(rig, &bundle.surfel_bindings))
+            .collect();
+        let mut reaches: Vec<Option<RigReach>> = (0..bundle.rigs.len()).map(|_| None).collect();
 
         for (idx, spec) in bundle.actors.iter().enumerate() {
             actor_lookup.insert(spec.id.clone(), idx);
+            let mut visual_overrides = Vec::new();
+            let mut visual_radius = 0.0;
+            let mut parts = Vec::new();
             if let Some(&ri) = rig_lookup.get(&spec.rig_id) {
-                for socket in &bundle.rigs[ri].sockets {
-                    socket_parts.insert(
-                        (spec.id.clone(), socket.id.clone()),
-                        socket.default_part_id.clone(),
-                    );
+                let rig = &bundle.rigs[ri];
+                visual_overrides = CompiledRig::overrides(rig, spec);
+                if bundle.actors.len() > 2 {
+                    let reach = reaches[ri].get_or_insert_with(|| {
+                        RigReach::new(
+                            &bundle,
+                            rig,
+                            &compiled_rigs[ri],
+                            &brick_lookup,
+                            &card_lookup,
+                            &surfel_lookup,
+                        )
+                    });
+                    visual_radius =
+                        reach.actor_radius(spec, &visual_overrides, &bundle, &brick_lookup);
                 }
+                parts = rig
+                    .sockets
+                    .iter()
+                    .map(|s| {
+                        let id = s.default_part_id.as_deref()?;
+                        s.allowed_parts.iter().position(|part| part.id == id)
+                    })
+                    .collect();
             }
+            socket_parts.push(parts);
             let mut pos = Vec3::from_array(spec.initial_position);
             let mut yaw = spec.initial_yaw;
             let mut progress_u = 0.0f32;
@@ -265,6 +298,8 @@ impl VoxletSimulation {
 
             actors.push(ActorRuntime {
                 spec_idx: idx,
+                visual_overrides,
+                visual_radius,
                 position: pos,
                 yaw,
                 pitch: 0.0,
@@ -305,6 +340,7 @@ impl VoxletSimulation {
             card_lookup,
             surfel_lookup,
             rig_lookup,
+            compiled_rigs,
             spline_lookup,
             actor_lookup,
             actors,
@@ -710,21 +746,24 @@ impl VoxletSimulation {
                     let Some(&ri) = self.rig_lookup.get(&spec.rig_id) else {
                         continue;
                     };
-                    let Some(socket) = self.bundle.rigs[ri]
+                    let Some((si, socket)) = self.bundle.rigs[ri]
                         .sockets
                         .iter()
-                        .find(|s| s.id == socket_id)
+                        .enumerate()
+                        .find(|(_, s)| s.id == socket_id)
                     else {
                         continue;
                     };
-                    let valid = match &normalized {
-                        None => true,
-                        Some(pid) => socket.allowed_parts.iter().any(|p| p.id == *pid),
+                    self.socket_parts[idx][si] = match &normalized {
+                        None => None,
+                        Some(pid) => {
+                            let Some(part) = socket.allowed_parts.iter().position(|p| p.id == *pid)
+                            else {
+                                continue;
+                            };
+                            Some(part)
+                        }
                     };
-                    if valid {
-                        self.socket_parts
-                            .insert((spec.id.clone(), socket_id.clone()), normalized.clone());
-                    }
                 }
             }
         }
@@ -816,28 +855,38 @@ impl VoxletSimulation {
                 && st.transition_elapsed_ms < current_dur * 0.5;
             if !mid_early {
                 let spec = &self.bundle.actors[st.spec_idx];
-                let mut prev_frames = HashMap::new();
                 let mut primary_frame: Option<u32> = None;
                 if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
                     let rig = &self.bundle.rigs[ri];
-                    if let Some(clip) = rig.clips.iter().find(|c| c.id == st.active_clip_id) {
-                        if let Some(first_bone) = rig.bones.first() {
-                            primary_frame = Some(
-                                sample_bone_frame_blend(clip, &first_bone.id, st.clip_clock_ms).0,
-                            );
-                        }
-                        for bone in &rig.bones {
-                            if matches!(bone.visual, BoneVisual::PixelCard { .. }) {
-                                let pf =
-                                    sample_bone_frame_blend(clip, &bone.id, st.clip_clock_ms).0;
-                                prev_frames.insert(bone.id.clone(), pf);
+                    if let Some(ci) = rig.clips.iter().position(|c| c.id == st.active_clip_id) {
+                        let (t, _) = clip_time(&rig.clips[ci], st.clip_clock_ms);
+                        for (bi, bone) in rig.bones.iter().enumerate() {
+                            let is_card = matches!(bone.visual, BoneVisual::PixelCard { .. });
+                            if bi == 0 || is_card {
+                                let pf = frame_blend(self.compiled_rigs[ri].keys(rig, ci, bi), t).0;
+                                if bi == 0 {
+                                    primary_frame = Some(pf);
+                                }
+                                if is_card {
+                                    if let Some(previous) =
+                                        st.transition_from_frames.get_mut(&bone.id)
+                                    {
+                                        *previous = pf;
+                                    } else {
+                                        st.transition_from_frames.insert(bone.id.clone(), pf);
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 st.transition_from_clip_id = Some(st.active_clip_id.clone());
                 st.transition_from_clock_ms = st.clip_clock_ms;
-                st.transition_from_frames = prev_frames;
+                // Valid transitions refresh every card bone in-place. A missing
+                // source clip must fall back to sampling, never an older snapshot.
+                if primary_frame.is_none() {
+                    st.transition_from_frames.clear();
+                }
                 st.transition_from_frame = primary_frame.or(Some(0));
                 st.transition_elapsed_ms = 0.0;
             }
@@ -882,10 +931,8 @@ impl VoxletSimulation {
                     BoneVisual::Empty | BoneVisual::IkLimb(_) => {}
                 }
             }
-            for binding in &self.bundle.surfel_bindings {
-                if binding.rig_id != rig.id {
-                    continue;
-                }
+            for &(i, _) in &self.compiled_rigs[ri].bindings {
+                let binding = &self.bundle.surfel_bindings[i];
                 if let Some(&si) = self.surfel_lookup.get(&binding.surfel_id) {
                     let s = &self.bundle.surfels[si];
                     let sw = (s.bounds_max[0] - s.bounds_min[0])
@@ -1002,12 +1049,10 @@ impl VoxletSimulation {
         };
         rig.sockets
             .iter()
-            .map(|s| {
-                let active_part_id = self
-                    .socket_parts
-                    .get(&(spec.id.clone(), s.id.clone()))
-                    .cloned()
-                    .unwrap_or_else(|| s.default_part_id.clone());
+            .enumerate()
+            .map(|(si, s)| {
+                let active_part_id =
+                    self.socket_parts[idx][si].map(|part| s.allowed_parts[part].id.clone());
                 ActorSocketSnapshot {
                     id: s.id.clone(),
                     label: s.label.clone(),
@@ -1063,27 +1108,10 @@ impl VoxletSimulation {
             .override_clip_id
             .as_deref()
             .unwrap_or(st.active_clip_id.as_str());
-        let clip = rig
-            .clips
-            .iter()
-            .find(|c| c.id == clip_id)
-            .or_else(|| rig.clips.first())?;
+        let ci = rig.clips.iter().position(|c| c.id == clip_id).unwrap_or(0);
+        let clip = rig.clips.get(ci)?;
         let dur_ms = clip.duration_ms.max(16);
-        let dur = dur_ms as f64;
-        let effective_clock = if clip.art_tick_hz > 0 {
-            let step_ms = 1000.0 / (clip.art_tick_hz as f64);
-            (st.clip_clock_ms / step_ms).floor() * step_ms
-        } else {
-            st.clip_clock_ms
-        };
-        let norm_t = match clip.mode {
-            LoopMode::Loop => (effective_clock.rem_euclid(dur) / dur) as f32,
-            LoopMode::PingPong => {
-                let cyc = effective_clock.rem_euclid(dur * 2.0) / dur;
-                (if cyc <= 1.0 { cyc } else { 2.0 - cyc }) as f32
-            }
-            LoopMode::Once | LoopMode::Hold => (effective_clock / dur).clamp(0.0, 1.0) as f32,
-        };
+        let (norm_t, effective_clock) = clip_time(clip, st.clip_clock_ms);
         let kfs = clip
             .tracks
             .first()
@@ -1094,17 +1122,18 @@ impl VoxletSimulation {
         let mut global_frame_idx = 0u32;
         let mut prev_frame_idx = 0u32;
         let mut raw_blend = 0.0f32;
-        if let Some(bone) = rig.bones.first() {
-            let (p, n, u) = sample_bone_frame_blend(clip, &bone.id, st.clip_clock_ms);
+        if !rig.bones.is_empty() {
+            let (p, _, u) = frame_blend(self.compiled_rigs[ri].keys(rig, ci, 0), norm_t);
             prev_frame_idx = p;
             global_frame_idx = p;
             raw_blend = u;
             if !kfs.is_empty() {
-                for (i, kf) in kfs.iter().enumerate() {
-                    if kf.t <= norm_t + 1e-5 {
-                        local_frame_idx = i as u32;
-                        global_frame_idx = kf.frame_index as u32;
-                    }
+                if let Some(i) = kfs
+                    .partition_point(|kf| kf.t <= norm_t + 1e-5)
+                    .checked_sub(1)
+                {
+                    local_frame_idx = i as u32;
+                    global_frame_idx = kfs[i].frame_index as u32;
                 }
                 if local_frame_idx as usize + 1 < kfs.len() {
                     let cur_t = kfs[local_frame_idx as usize].t;
@@ -1112,7 +1141,6 @@ impl VoxletSimulation {
                     let span = (next_t - cur_t).max(1e-6);
                     raw_blend = ((norm_t - cur_t) / span).clamp(0.0, 1.0);
                     prev_frame_idx = kfs[local_frame_idx as usize].frame_index as u32;
-                    let _ = n;
                 }
             }
         }
@@ -1141,7 +1169,7 @@ impl VoxletSimulation {
             clip_id: clip.id.clone(),
             duration_ms: dur_ms,
             progress: norm_t.clamp(0.0, 1.0),
-            clip_clock_ms: effective_clock.rem_euclid(dur),
+            clip_clock_ms: effective_clock.rem_euclid(dur_ms as f64),
             local_frame_idx,
             frame_count,
             global_frame_idx,
@@ -1234,7 +1262,6 @@ impl VoxletSimulation {
                     if st.transition_elapsed_ms >= trans_dur {
                         st.transition_from_clip_id = None;
                         st.transition_from_clock_ms = 0.0;
-                        st.transition_from_frames.clear();
                         st.transition_from_frame = None;
                         st.transition_elapsed_ms = 0.0;
                         st.transition_duration_ms = 0.0;
@@ -1282,10 +1309,8 @@ impl VoxletSimulation {
             match &spec.behavior {
                 ActorBehavior::Stationary { clip_id, .. } => {
                     let st = &mut self.actors[actor_idx];
-                    st.active_clip_id = st
-                        .override_clip_id
-                        .clone()
-                        .unwrap_or_else(|| clip_id.clone());
+                    st.active_clip_id
+                        .clone_from(st.override_clip_id.as_ref().unwrap_or(clip_id));
                     st.clip_clock_ms += dt_ms as f64;
                 }
                 ActorBehavior::SplinePatrol {
@@ -1345,7 +1370,7 @@ impl VoxletSimulation {
                                 st.last_stop_idx = None;
                             }
                             st.progress_u = next_u;
-                            st.active_clip_id = walk_clip_id.clone();
+                            st.active_clip_id.clone_from(walk_clip_id);
                             let stride_ratio = (*speed_vps / walk_ref_speed).clamp(0.45, 2.4);
                             st.clip_clock_ms += (dt_ms * stride_ratio) as f64;
                             let (pos, path_yaw) = sp.sample(st.progress_u, *lateral_offset);
@@ -1407,7 +1432,7 @@ impl VoxletSimulation {
                 spec.surface_mode,
             );
             st.yaw = path_yaw;
-            st.active_clip_id = active_clip_id.clone();
+            st.active_clip_id.clone_from(active_clip_id);
             st.clip_clock_ms += dt_ms as f64;
         }
 
@@ -1471,6 +1496,14 @@ impl VoxletSimulation {
             });
         }
 
+        let rotations = rotation_keys(&dir_frame.bone_rot_overrides);
+        let shatter_amount = self.current_shatter_amount();
+        let cull_visuals = self.actors.len() > 2 && shatter_amount <= 0.001;
+        let (target, right, up, _, _, _) = self.camera.ortho_basis(1.0);
+        let height = self.camera.ortho_height_voxels.max(16.0);
+        let wind = Vec2::from_array(self.bundle.environment.wind_direction);
+        let wind_reach = (wind.length() + 0.12) * self.bundle.environment.wind_strength.abs();
+
         for (actor_idx, st) in self.actors.iter().enumerate() {
             let spec = &self.bundle.actors[st.spec_idx];
             let Some(&rig_idx) = self.rig_lookup.get(&spec.rig_id) else {
@@ -1528,8 +1561,9 @@ impl VoxletSimulation {
                             self.bundle.environment.wind_strength,
                             apply_idle_motion,
                             {
-                                let lower = effective_clip_id.to_ascii_lowercase();
-                                lower.contains("sleep") || lower.contains("nap")
+                                let id = effective_clip_id.as_bytes();
+                                id.windows(5).any(|w| w.eq_ignore_ascii_case(b"sleep"))
+                                    || id.windows(3).any(|w| w.eq_ignore_ascii_case(b"nap"))
                             },
                         ),
                     )
@@ -1537,12 +1571,31 @@ impl VoxletSimulation {
                     ((Vec3::ZERO, 0.0, 0.0, Vec3::ONE), CardDeformContext::default())
                 };
 
+            // Cull only visual emission. Movement, cues, springs, clocks and overlays
+            // have independent lifetimes, including while an actor is off camera.
+            let world_pos = st.position + trans_delta;
+            if cull_visuals
+                && self.agent_states[actor_idx].emotion_burst_remaining_ms <= 0.0
+                && !self.speech_bubbles.iter().any(|b| b.actor_id == spec.id)
+            {
+                let actor_r =
+                    st.visual_radius * spec.scale.abs() * scale_mul.abs().max_element().max(1.0)
+                        + wind_reach;
+                let rel = world_pos - target;
+                if rel.dot(right).abs() > height * 3.0 + actor_r + 64.0
+                    || rel.dot(up).abs() > height * 1.5 + actor_r + 64.0
+                {
+                    continue;
+                }
+            }
             let cards_before = card_instances.len();
-            evaluate_actor_skeleton(
+            evaluate_compiled_actor_skeleton(
                 actor_idx,
                 spec,
                 rig,
-                st.position + trans_delta,
+                &self.compiled_rigs[rig_idx],
+                &st.visual_overrides,
+                world_pos,
                 effective_yaw + yaw_delta,
                 st.pitch,
                 st.roll + roll_delta,
@@ -1559,9 +1612,9 @@ impl VoxletSimulation {
                 &self.card_lookup,
                 &self.surfel_lookup,
                 self.surfel_outline_override,
-                &dir_frame.bone_rot_overrides,
+                &rotations,
                 cross_fade,
-                &self.socket_parts,
+                &self.socket_parts[actor_idx],
                 &mut brick_instances,
                 &mut card_instances,
                 &mut surfel_instances,
@@ -1619,7 +1672,7 @@ impl VoxletSimulation {
             surfel_lod_bias: self.surfel_lod_bias,
             surfel_use_compute: self.surfel_use_compute,
             active_cues: dir_frame.active_cues,
-            shatter_amount: self.current_shatter_amount(),
+            shatter_amount,
             shatter_phase: self.shatter_phase,
             shatter_mode: self.shatter_mode,
             pixel_upscale_override: self.pixel_upscale_override,
@@ -1694,21 +1747,21 @@ mod tests {
                     MotionClip3D {
                         id: "idle".into(),
                         duration_ms: 1000,
-                        mode: LoopMode::Loop,
+                        mode: voxlet_format::LoopMode::Loop,
                         art_tick_hz: 0,
                         tracks: Vec::new(),
                     },
                     MotionClip3D {
                         id: "work_code".into(),
                         duration_ms: 1000,
-                        mode: LoopMode::Loop,
+                        mode: voxlet_format::LoopMode::Loop,
                         art_tick_hz: 0,
                         tracks: Vec::new(),
                     },
                     MotionClip3D {
                         id: "happy_dance".into(),
                         duration_ms: 1000,
-                        mode: LoopMode::Loop,
+                        mode: voxlet_format::LoopMode::Loop,
                         art_tick_hz: 0,
                         tracks: Vec::new(),
                     },
