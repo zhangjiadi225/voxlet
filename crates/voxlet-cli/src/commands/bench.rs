@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use voxlet_format::{ActorBehavior, SceneActorSpec, SurfaceMode};
 use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
 use super::load_or_compile_world;
@@ -13,6 +14,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut width: u32 = 1920;
     let mut height: u32 = 1080;
     let mut upscale: u32 = 2;
+    let mut surfel_compute: bool = false;
+    let mut surfel_lod_bias: f32 = 1.0;
+    let mut surfel_outline: Option<bool> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -56,6 +60,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .ok_or("missing --height")?
                     .parse()
                     .map_err(|_| "invalid --height")?;
+            }
+            "--surfel-compute" => {
+                surfel_compute = true;
+            }
+            "--surfel-lod-bias" => {
+                i += 1;
+                surfel_lod_bias = args
+                    .get(i)
+                    .ok_or("missing --surfel-lod-bias <f>")?
+                    .parse()
+                    .map_err(|_| "invalid --surfel-lod-bias")?;
+            }
+            "--surfel-outline" => {
+                surfel_outline = Some(true);
+            }
+            "--no-surfel-outline" => {
+                surfel_outline = Some(false);
             }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
@@ -121,6 +142,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
     let mut sim = VoxletSimulation::new(bundle.clone());
+    if surfel_compute || surfel_outline.is_some() || (surfel_lod_bias - 1.0).abs() > 1e-4 {
+        sim.apply_packet(HostPacket::SetSurfelStyle {
+            outline: surfel_outline,
+            lod_bias: surfel_lod_bias,
+            use_compute_skin: surfel_compute,
+        });
+    }
     for _ in 0..8 {
         let snap = sim.step(16.667);
         let _ = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
@@ -155,12 +183,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let st = last_stats.unwrap();
 
     println!(
-        "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame) ===\n  \
+        "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
          Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
          Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
-         GPU Draw Batching          : {} visible chunks + 1 instanced OBB draw ({} bricks) + 1 instanced card draw ({} cards)",
+         GPU Draw Batching          : {} visible chunks + 1 instanced OBB draw ({} bricks) + 1 instanced card draw ({} cards) + {} surfel draws ({} surfels, compute={})",
         bundle.actors.len(),
         st.brick_instances,
+        st.surfel_instances,
+        st.active_surfels,
         p50_sim,
         p95_sim,
         p50_tot,
@@ -170,6 +200,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         st.visible_chunks,
         st.brick_instances,
         st.card_instances,
+        st.surfel_instances,
+        st.active_surfels,
+        surfel_compute,
     );
     Ok(())
 }

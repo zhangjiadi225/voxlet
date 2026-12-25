@@ -5,14 +5,16 @@ use std::path::Path;
 use glam::Quat;
 use voxlet_format::{
     AssetPackMeta, BundleMetadata, CameraPreset, EnvironmentSpec, MotionClip3D, RigBoneSpec,
-    RigTemplate, SceneActorSpec, SurfaceMode, VoxelBrickAsset, VoxletAssetPack, VoxletWorldBundle,
+    RigTemplate, SceneActorSpec, SurfaceMode, SurfelAsset, SurfelRigBinding, VoxelBrickAsset,
+    VoxletAssetPack, VoxletWorldBundle,
 };
 
 use super::anim::{bake_animated_glb_frames, bake_animated_glb_parts};
 use super::glb::load_animated_glb_file;
 use super::retarget::{generate_retargeted_humanoid_clips, load_and_retarget_glb_clips};
 use super::sockets::attach_modular_sockets_to_rig;
-use super::types::{BakeAnimMode, BakeAnimOptions, BakeMeshReport};
+use super::surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
+use super::types::{BakeAnimMode, BakeAnimOptions, BakeMeshReport, MeshRepresentation};
 use super::voxelize::bake_mesh_to_sparse_brick;
 use crate::pack::CompileError;
 use crate::recipe::SceneRecipeSpec;
@@ -111,6 +113,8 @@ pub(crate) fn build_showroom_from_parts(
         bricks: bricks.clone(),
         cards: vec![],
         rigs: vec![rig.clone()],
+        surfels: vec![],
+        surfel_bindings: vec![],
     };
 
     let half_s = ((max_dim * 0.62).round() as i32).clamp(48, 224);
@@ -174,6 +178,8 @@ pub(crate) fn build_showroom_from_parts(
         extra_cards: vec![],
         placed_cards: vec![],
         extra_rigs: vec![rig],
+        extra_surfels: vec![],
+        extra_surfel_bindings: vec![],
         splines: vec![],
         actors: vec![SceneActorSpec {
             id: "baked_mesh".into(),
@@ -318,6 +324,68 @@ fn write_outputs(
     Ok(())
 }
 
+/// Builds the adaptive dark-studio showroom pack and `.vxc` world bundle for a hollow `SurfelAsset`.
+pub(crate) fn build_showroom_from_surfel(
+    surfel: SurfelAsset,
+    binding: SurfelRigBinding,
+    rig: RigTemplate,
+    extra_bricks: Vec<VoxelBrickAsset>,
+    report: &BakeMeshReport,
+    id: &str,
+) -> (VoxletAssetPack, VoxletWorldBundle) {
+    let (mut pack, mut bundle) = build_showroom_from_parts(extra_bricks, rig, report, id);
+    pack.meta.name = format!("{id} Hollow Surfel Shell");
+    pack.meta.description = format!(
+        "Hollow 3D surface particle shell ({}x{}x{}, {} surfels, {} skinned joints, {:.2} MiB VRAM, {:.1}% verified coverage).",
+        report.brick_dims[0],
+        report.brick_dims[1],
+        report.brick_dims[2],
+        report.surfel_count,
+        report.surfel_skinned_joints,
+        report.surfel_vram_bytes as f64 / (1024.0 * 1024.0),
+        report.surfel_coverage_ratio * 100.0
+    );
+    pack.meta.tags = vec!["3d-surface".into(), "surfel".into(), "hollow-particle".into()];
+    pack.surfels.push(surfel.clone());
+    pack.surfel_bindings.push(binding.clone());
+    bundle.surfels.push(surfel);
+    bundle.surfel_bindings.push(binding);
+    (pack, bundle)
+}
+
+/// Builds a showroom pack & bundle for a static (rigid) `SurfelAsset`.
+pub(crate) fn build_showroom_stage_bundle_surfel(
+    surfel: SurfelAsset,
+    report: &BakeMeshReport,
+    id: &str,
+) -> (VoxletAssetPack, VoxletWorldBundle) {
+    let max_dim = report.brick_dims[0]
+        .max(report.brick_dims[1])
+        .max(report.brick_dims[2]) as f32;
+    let rig_id = format!("{id}_rig");
+    let rig = RigTemplate {
+        id: rig_id.clone(),
+        walk_reference_speed: 1.0,
+        bones: vec![RigBoneSpec {
+            id: "root".into(),
+            parent_index: None,
+            rest_offset: [0.0, 0.0, 0.0],
+            rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+            rest_scale: [1.0, 1.0, 1.0],
+            visual: voxlet_format::BoneVisual::Empty,
+        }],
+        clips: default_static_clips(max_dim),
+        sockets: Vec::new(),
+    };
+    let binding = SurfelRigBinding {
+        rig_id,
+        surfel_id: surfel.id.clone(),
+        root_bone_id: Some("root".into()),
+        inverse_bind_matrices: Vec::new(),
+    };
+    build_showroom_from_surfel(surfel, binding, rig, Vec::new(), report, id)
+}
+
 /// Convenience helper baking a `.glb` / `.obj` directly into a binary `.vxpack` and optional showcase `.vxc` scene.
 pub fn bake_mesh_file_to_outputs(
     mesh_path: &Path,
@@ -333,17 +401,20 @@ pub fn bake_mesh_file_to_outputs(
         id,
         resolution,
         &BakeAnimOptions {
+            representation: MeshRepresentation::SparseVoxel,
             mode: BakeAnimMode::Static,
             bake_fps: 12.0,
             retarget_presets: false,
             retarget_clip_paths: Vec::new(),
             attach_modular_sockets: false,
+            max_surfels: None,
+            surfel_outline: false,
         },
     )
 }
 
-/// Bakes a `.glb` / `.vrm` / `.obj` with explicit animation baking mode (`auto`, `static`,
-/// `parts`, `frames`) and optional canonical humanoid retargeting presets.
+/// Bakes a `.glb` / `.vrm` / `.obj` with explicit representation (`sparse_voxel` or `surfel`),
+/// animation baking mode (`auto`, `static`, `parts`, `frames`), and optional humanoid retargeting.
 pub fn bake_mesh_file_with_anim_options(
     mesh_path: &Path,
     out_pack_path: &Path,
@@ -356,6 +427,58 @@ pub fn bake_mesh_file_with_anim_options(
     let has_skin = !loaded.joints.is_empty() && !loaded.skinned_tris.is_empty();
     let has_anim = has_skin && !loaded.animations.is_empty();
     let has_retarget_clips = has_skin && !anim_opts.retarget_clip_paths.is_empty();
+
+    if anim_opts.representation == MeshRepresentation::Surfel {
+        let use_skinned = has_skin
+            && anim_opts.mode != BakeAnimMode::Static
+            && (has_anim
+                || has_retarget_clips
+                || anim_opts.retarget_presets
+                || anim_opts.attach_modular_sockets
+                || anim_opts.mode == BakeAnimMode::Parts);
+        let (pack, bundle, report) = if use_skinned {
+            let (surfel, binding, mut rig, report) = bake_animated_glb_to_surfel(
+                &loaded,
+                id,
+                resolution,
+                anim_opts.max_surfels,
+                anim_opts.surfel_outline,
+            );
+            for clip_path in &anim_opts.retarget_clip_paths {
+                let extra = load_and_retarget_glb_clips(clip_path, &rig)?;
+                append_unique_clips(&mut rig, extra);
+            }
+            if anim_opts.retarget_presets {
+                let extra = generate_retargeted_humanoid_clips(&rig.bones);
+                append_unique_clips(&mut rig, extra);
+            }
+            let mut socket_bricks = Vec::new();
+            if anim_opts.attach_modular_sockets {
+                attach_modular_sockets_to_rig(&mut rig, &mut socket_bricks, report.brick_dims);
+            }
+            if rig.clips.is_empty() {
+                let max_dim = report.brick_dims[0]
+                    .max(report.brick_dims[1])
+                    .max(report.brick_dims[2]) as f32;
+                rig.clips = default_static_clips(max_dim);
+            }
+            let (pack, bundle) =
+                build_showroom_from_surfel(surfel, binding, rig, socket_bricks, &report, id);
+            (pack, bundle, report)
+        } else {
+            let (surfel, report) = bake_mesh_to_surfel(
+                &loaded.base_mesh,
+                id,
+                resolution,
+                anim_opts.max_surfels,
+                anim_opts.surfel_outline,
+            );
+            let (pack, bundle) = build_showroom_stage_bundle_surfel(surfel, &report, id);
+            (pack, bundle, report)
+        };
+        write_outputs(&pack, &bundle, out_pack_path, out_scene_path)?;
+        return Ok(report);
+    }
 
     let effective_mode = match anim_opts.mode {
         BakeAnimMode::Auto => {

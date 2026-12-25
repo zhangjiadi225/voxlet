@@ -314,5 +314,7 @@ pub fn compile_asset_pack_from_dir(
         bricks,
         cards,
         rigs,
+        surfels: Vec::new(),
+        surfel_bindings: Vec::new(),
     })
 }

@@ -4,14 +4,15 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 use voxlet_format::{
-    BoneVisual, PixelCardAsset, RigTemplate, SceneActorSpec, VoxletLimits, VoxletWorldBundle,
+    BoneVisual, PixelCardAsset, RigTemplate, SceneActorSpec, SurfelAsset, VoxletLimits,
+    VoxletWorldBundle,
 };
 use voxlet_gpu::morph::extract_snapshot_morph_points;
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
 
-use self::particles::{compute_frame_particles, count_frame_pixel_delta};
+use self::particles::{compute_frame_particles, compute_surfel_particles, count_frame_pixel_delta};
 
 pub struct EmbeddedSurfaceState {
     pub instance: wgpu::Instance,
@@ -136,6 +137,21 @@ impl VoxletEngineRuntime {
             .or_else(|| bundle.cards.first())
     }
 
+    pub fn resolve_inspected_surfel<'a>(
+        &self,
+        bundle: &'a VoxletWorldBundle,
+    ) -> Option<&'a SurfelAsset> {
+        self.resolve_inspected_actor(bundle)
+            .and_then(|actor| {
+                bundle
+                    .surfel_bindings
+                    .iter()
+                    .find(|binding| binding.rig_id == actor.rig_id)
+            })
+            .and_then(|binding| bundle.surfels.iter().find(|s| s.id == binding.surfel_id))
+            .or_else(|| bundle.surfels.first())
+    }
+
     fn decode_inspected_card_frames(&self, bundle: &VoxletWorldBundle) -> Vec<Vec<u8>> {
         self.resolve_inspected_card(bundle)
             .filter(|card| card.is_indexed_palette())
@@ -227,26 +243,33 @@ impl VoxletEngineRuntime {
         duration_ms: f32,
         style: u8,
     ) -> Result<(), String> {
-        let prev_state = self.sim.as_mut().map(|prev_sim| {
-            let prev_snap = prev_sim.evaluate_snapshot();
-            let prev_points =
-                extract_snapshot_morph_points(&prev_sim.bundle, &prev_snap, 24_000);
-            (
-                prev_points,
-                prev_sim.camera,
-                prev_sim.curve_p1,
-                prev_sim.curve_p2,
-                prev_sim.transition_duration_ms,
-                prev_sim.subframe_smooth,
-                prev_sim.clip_morph,
-                prev_sim.morph_arc_strength,
-                prev_sim.pixel_upscale_override,
-            )
-        });
+        let prev_state = {
+            let gpu_ref = self.gpu.as_ref();
+            self.sim.as_mut().map(|prev_sim| {
+                let prev_snap = prev_sim.evaluate_snapshot();
+                let prev_surfel = gpu_ref
+                    .and_then(|g| g.renderer.capture_primary_surfel_endpoint(&prev_sim.bundle, &prev_snap));
+                let prev_points =
+                    extract_snapshot_morph_points(&prev_sim.bundle, &prev_snap, 24_000);
+                (
+                    prev_surfel,
+                    prev_points,
+                    prev_sim.camera,
+                    prev_sim.curve_p1,
+                    prev_sim.curve_p2,
+                    prev_sim.transition_duration_ms,
+                    prev_sim.subframe_smooth,
+                    prev_sim.clip_morph,
+                    prev_sim.morph_arc_strength,
+                    prev_sim.pixel_upscale_override,
+                )
+            })
+        };
 
         self.load_vxc_bytes(bytes)?;
 
         let Some((
+            prev_surfel,
             prev_points,
             prev_cam,
             curve_p1,
@@ -276,14 +299,27 @@ impl VoxletEngineRuntime {
                 new_sim.apply_packet(HostPacket::SelectPreset { id: preset_id });
             }
 
-            if !prev_points.is_empty() {
-                let dst_snap = new_sim.evaluate_snapshot();
-                if let Some(gpu) = &mut self.gpu {
+            let dur = duration_ms.clamp(80.0, 4000.0);
+            let dst_snap = new_sim.evaluate_snapshot();
+            if let Some(gpu) = &mut self.gpu {
+                let started_surfel_morph = prev_surfel
+                    .filter(|_| !new_sim.bundle.surfels.is_empty())
+                    .map(|src_ep| {
+                        gpu.renderer.begin_surfel_cross_form_morph(
+                            src_ep,
+                            &new_sim.bundle,
+                            &dst_snap,
+                            dur,
+                            style,
+                        )
+                    })
+                    .unwrap_or(false);
+                if !started_surfel_morph && !prev_points.is_empty() {
                     gpu.renderer.begin_cross_form_morph(
                         &prev_points,
                         &new_sim.bundle,
                         &dst_snap,
-                        duration_ms.clamp(80.0, 4000.0),
+                        dur,
                         style,
                     );
                 }
@@ -356,6 +392,13 @@ impl VoxletEngineRuntime {
             })
             .collect();
         let total_scene_frames: u32 = bundle.cards.iter().map(|c| c.frame_count() as u32).sum();
+        let surfel_points: usize = bundle.surfels.iter().map(|s| s.point_count()).sum();
+        let surfel_vram_bytes: usize = bundle.surfels.iter().map(|s| s.estimated_vram_bytes()).sum();
+        let surfel_skinned = bundle.surfels.iter().any(|s| s.is_skinned());
+        let surfel_outline = self
+            .resolve_inspected_surfel(bundle)
+            .map(|s| s.outline_enabled)
+            .unwrap_or(false);
 
         json!({
             "bundleId": bundle.meta.id,
@@ -371,6 +414,11 @@ impl VoxletEngineRuntime {
                 "chunks": bundle.chunks.len(),
                 "bricks": bundle.bricks.len(),
                 "cards": bundle.cards.len(),
+                "surfels": bundle.surfels.len(),
+                "surfelPoints": surfel_points,
+                "surfelVramBytes": surfel_vram_bytes,
+                "surfelSkinned": surfel_skinned,
+                "surfelOutline": surfel_outline,
                 "actors": bundle.actors.len(),
                 "totalFrames": total_scene_frames,
                 "bundleBytes": self.last_bundle_bytes,
@@ -409,6 +457,11 @@ impl VoxletEngineRuntime {
             return "null".to_string();
         };
         let Some(card) = self.resolve_inspected_card(&sim.bundle) else {
+            if let Some(surfel) = self.resolve_inspected_surfel(&sim.bundle) {
+                let computed = compute_surfel_particles(surfel);
+                self.particle_cache.insert(frame_index, computed.clone());
+                return computed.to_string();
+            }
             return "null".to_string();
         };
         let delta = self
@@ -813,6 +866,8 @@ mod tests {
             cards: vec![card_a, card_b],
             placed_cards: vec![],
             rigs: vec![rig_a, rig_b],
+            surfels: vec![],
+            surfel_bindings: vec![],
             splines: vec![],
             actors: vec![
                 SceneActorSpec {
@@ -1101,6 +1156,8 @@ mod tests {
             cards: vec![indexed_card],
             placed_cards: vec![],
             rigs: vec![rig],
+            surfels: vec![],
+            surfel_bindings: vec![],
             splines: vec![],
             actors: vec![SceneActorSpec {
                 id: "hero_0".into(),
@@ -1166,5 +1223,145 @@ mod tests {
         .expect("detach socket part");
         let meta_after: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
         assert_eq!(meta_after["sockets"][0]["activePartId"], Value::Null);
+    }
+
+    #[test]
+    fn surfel_bundle_inspection_particles_and_style_packet_work() {
+        use voxlet_format::{SurfelAsset, SurfelLodLevel, SurfelRigBinding, UnpackedSurfel};
+
+        let bounds_min = [-2.0, -2.0, 0.0];
+        let bounds_max = [2.0, 2.0, 4.0];
+        let radius_scale = 1.0;
+        let pts = vec![
+            SurfelAsset::pack_point(
+                bounds_min,
+                bounds_max,
+                radius_scale,
+                &UnpackedSurfel {
+                    pos: [0.0, 0.0, 1.0],
+                    radius: 0.4,
+                    rgb: [40, 180, 240],
+                    metallic: 0.2,
+                    normal: [0.0, -1.0, 0.0],
+                    roughness: 0.35,
+                    emissive: 0.0,
+                },
+            ),
+            SurfelAsset::pack_point(
+                bounds_min,
+                bounds_max,
+                radius_scale,
+                &UnpackedSurfel {
+                    pos: [1.0, 0.0, 2.5],
+                    radius: 0.4,
+                    rgb: [40, 180, 240],
+                    metallic: 0.2,
+                    normal: [0.0, 0.0, 1.0],
+                    roughness: 0.35,
+                    emissive: 0.0,
+                },
+            ),
+        ];
+        let surfel = SurfelAsset {
+            id: "hero_shell".into(),
+            bounds_min,
+            bounds_max,
+            radius_scale,
+            surface_area: 16.0,
+            points: pts,
+            skin: None,
+            lod_levels: vec![SurfelLodLevel {
+                count: 2,
+                radius_multiplier: 1.0,
+            }],
+            outline_enabled: false,
+        };
+        let rig = RigTemplate {
+            id: "hero_rig".into(),
+            bones: vec![RigBoneSpec {
+                id: "root".into(),
+                parent_index: None,
+                rest_offset: [0.0; 3],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0; 3],
+                visual: BoneVisual::Empty,
+            }],
+            clips: vec![MotionClip3D {
+                id: "idle".into(),
+                duration_ms: 1000,
+                mode: LoopMode::Loop,
+                art_tick_hz: 0,
+                tracks: vec![],
+            }],
+            walk_reference_speed: 10.0,
+            sockets: vec![],
+        };
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "surfel-rt-test".into(),
+                title: "Surfel Runtime Test".into(),
+                author: "Voxlet".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec::default(),
+            chunks: vec![],
+            bricks: vec![],
+            cards: vec![],
+            placed_cards: vec![],
+            rigs: vec![rig],
+            surfels: vec![surfel],
+            surfel_bindings: vec![SurfelRigBinding {
+                rig_id: "hero_rig".into(),
+                surfel_id: "hero_shell".into(),
+                root_bone_id: Some("root".into()),
+                inverse_bind_matrices: vec![],
+            }],
+            splines: vec![],
+            actors: vec![SceneActorSpec {
+                id: "hero_0".into(),
+                role_tag: "hero".into(),
+                rig_id: "hero_rig".into(),
+                initial_position: [0.0, 0.0, 0.0],
+                initial_yaw: 0.0,
+                scale: 1.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 1,
+                palette_remap: vec![],
+                visual_overrides: vec![],
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "idle".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: vec![],
+            camera_presets: vec![CameraPreset::default()],
+            scroll_tour: vec![],
+        };
+
+        let bytes = bundle.encode_vxc().expect("encode surfel v4 bundle");
+        let mut rt = VoxletEngineRuntime::new(64, 1);
+        rt.load_vxc_bytes(&bytes).expect("load surfel v4 bundle");
+
+        let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+        assert_eq!(meta["sceneStats"]["surfels"], 1);
+        assert_eq!(meta["sceneStats"]["surfelPoints"], 2);
+        assert_eq!(meta["sceneStats"]["surfelVramBytes"], 32);
+        assert_eq!(meta["sceneStats"]["surfelSkinned"], false);
+
+        let particles: Value = serde_json::from_str(&rt.frame_particles_json(0)).unwrap();
+        assert_eq!(particles["kind"], "surfel");
+        assert_eq!(particles["activeCount"], 2);
+        assert_eq!(particles["dominantColors"][0]["hex"], "#28b4f0");
+
+        rt.receive_packet(
+            r#"{"cmd":"setSurfelStyle","outline":true,"lod_bias":1.25,"use_compute_skin":true}"#,
+        )
+        .expect("apply setSurfelStyle");
+        let snap = rt.sim.as_mut().unwrap().evaluate_snapshot();
+        assert_eq!(snap.surfel_instances.len(), 1);
+        assert!(snap.surfel_instances[0].outline_enabled);
+        assert!((snap.surfel_lod_bias - 1.25).abs() < 1e-4);
+        assert!(snap.surfel_use_compute);
     }
 }

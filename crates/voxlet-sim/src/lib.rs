@@ -38,8 +38,9 @@ use crate::director::evaluate_director_cues;
 use crate::math::eval_cubic_bezier;
 use crate::packet::{EngineEvent, HostPacket};
 pub use crate::skeleton::{
-    quantize_azimuth_sector, select_directional_clip_or_frame, CardDeformContext, ClipCrossFade,
-    EvaluatedBrickInstance, EvaluatedCardInstance,
+    mat4_to_affine3x4, quantize_azimuth_sector, select_directional_clip_or_frame,
+    CardDeformContext, ClipCrossFade, EvaluatedBrickInstance, EvaluatedCardInstance,
+    EvaluatedSurfelInstance,
 };
 use crate::skeleton::{evaluate_actor_skeleton, sample_bone_frame_blend};
 use crate::spline::{sample_environment_z, CompiledSpline};
@@ -53,6 +54,10 @@ pub struct SimFrameSnapshot {
     pub wind_strength: f32,
     pub brick_instances: Vec<EvaluatedBrickInstance>,
     pub card_instances: Vec<EvaluatedCardInstance>,
+    pub surfel_instances: Vec<EvaluatedSurfelInstance>,
+    pub surfel_skin_matrices: Vec<[[f32; 4]; 3]>,
+    pub surfel_lod_bias: f32,
+    pub surfel_use_compute: bool,
     pub active_cues: Vec<String>,
     pub shatter_amount: f32,
     pub shatter_phase: f32,
@@ -120,6 +125,7 @@ pub struct VoxletSimulation {
     pub bundle: VoxletWorldBundle,
     brick_lookup: HashMap<String, usize>,
     card_lookup: HashMap<String, usize>,
+    surfel_lookup: HashMap<String, usize>,
     rig_lookup: HashMap<String, usize>,
     spline_lookup: HashMap<String, CompiledSpline>,
     actor_lookup: HashMap<String, usize>,
@@ -146,6 +152,9 @@ pub struct VoxletSimulation {
     pub parallax_strength: f32,
     pub dof_strength: f32,
     pub sprite_lighting: f32,
+    pub surfel_outline_override: Option<bool>,
+    pub surfel_lod_bias: f32,
+    pub surfel_use_compute: bool,
     pub secondary_motion_enabled: bool,
     pub secondary_motion: SecondaryMotionSpec,
     pub state_machine: Option<AgentStateMachineSpec>,
@@ -169,6 +178,12 @@ impl VoxletSimulation {
             .iter()
             .enumerate()
             .map(|(i, c)| (c.id.clone(), i))
+            .collect();
+        let surfel_lookup = bundle
+            .surfels
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.id.clone(), i))
             .collect();
         let rig_lookup: HashMap<String, usize> = bundle
             .rigs
@@ -287,6 +302,7 @@ impl VoxletSimulation {
             bundle,
             brick_lookup,
             card_lookup,
+            surfel_lookup,
             rig_lookup,
             spline_lookup,
             actor_lookup,
@@ -313,6 +329,9 @@ impl VoxletSimulation {
             parallax_strength: 0.0,
             dof_strength: 0.0,
             sprite_lighting: 0.0,
+            surfel_outline_override: None,
+            surfel_lod_bias: 1.0,
+            surfel_use_compute: false,
             secondary_motion_enabled: true,
             secondary_motion: SecondaryMotionSpec::default(),
             state_machine: None,
@@ -482,6 +501,15 @@ impl VoxletSimulation {
             }
             HostPacket::SetPixelUpscale { upscale } => {
                 self.pixel_upscale_override = Some(upscale.clamp(1, 8));
+            }
+            HostPacket::SetSurfelStyle {
+                outline,
+                lod_bias,
+                use_compute_skin,
+            } => {
+                self.surfel_outline_override = outline;
+                self.surfel_lod_bias = lod_bias.clamp(0.25, 2.0);
+                self.surfel_use_compute = use_compute_skin;
             }
             HostPacket::SetAgentState { actor_id, state } => {
                 let target_indices: Vec<usize> = if actor_id == "*" {
@@ -851,6 +879,21 @@ impl VoxletSimulation {
                         }
                     }
                     BoneVisual::Empty | BoneVisual::IkLimb(_) => {}
+                }
+            }
+            for binding in &self.bundle.surfel_bindings {
+                if binding.rig_id != rig.id {
+                    continue;
+                }
+                if let Some(&si) = self.surfel_lookup.get(&binding.surfel_id) {
+                    let s = &self.bundle.surfels[si];
+                    let sw = (s.bounds_max[0] - s.bounds_min[0])
+                        .max(s.bounds_max[1] - s.bounds_min[1])
+                        * 0.5
+                        * spec.scale;
+                    let sh = s.bounds_max[2].max(s.bounds_max[2] - s.bounds_min[2]) * spec.scale;
+                    max_half_w = max_half_w.max(sw);
+                    max_h = max_h.max(sh);
                 }
             }
         }
@@ -1393,6 +1436,8 @@ impl VoxletSimulation {
         let mut brick_instances = Vec::with_capacity(self.actors.len() * 8);
         let mut card_instances =
             Vec::with_capacity(self.bundle.placed_cards.len() + self.actors.len());
+        let mut surfel_instances = Vec::with_capacity(self.actors.len());
+        let mut surfel_skin_matrices: Vec<[[f32; 4]; 3]> = Vec::new();
 
         for pc in &self.bundle.placed_cards {
             let Some(&card_idx) = self.card_lookup.get(&pc.card_id) else {
@@ -1507,13 +1552,19 @@ impl VoxletSimulation {
                 deform,
                 &self.bundle.bricks,
                 &self.bundle.cards,
+                &self.bundle.surfels,
+                &self.bundle.surfel_bindings,
                 &self.brick_lookup,
                 &self.card_lookup,
+                &self.surfel_lookup,
+                self.surfel_outline_override,
                 &dir_frame.bone_rot_overrides,
                 cross_fade,
                 &self.socket_parts,
                 &mut brick_instances,
                 &mut card_instances,
+                &mut surfel_instances,
+                &mut surfel_skin_matrices,
             );
 
             // When not in an explicit cross-clip morph, apply intra-clip sub-frame smoothing toggle.
@@ -1562,6 +1613,10 @@ impl VoxletSimulation {
             wind_strength: self.bundle.environment.wind_strength,
             brick_instances,
             card_instances,
+            surfel_instances,
+            surfel_skin_matrices,
+            surfel_lod_bias: self.surfel_lod_bias,
+            surfel_use_compute: self.surfel_use_compute,
             active_cues: dir_frame.active_cues,
             shatter_amount: self.current_shatter_amount(),
             shatter_phase: self.shatter_phase,
@@ -1680,6 +1735,8 @@ mod tests {
             director_cues: Vec::new(),
             camera_presets: vec![CameraPreset::default()],
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
 
         let mut sim = VoxletSimulation::new(bundle);

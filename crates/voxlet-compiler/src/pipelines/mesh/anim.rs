@@ -749,6 +749,11 @@ pub fn bake_animated_glb_parts(
         total_blocks: total_macro_blocks,
         active_voxels: total_active_voxels,
         occupancy_ratio,
+        surfel_count: 0,
+        surfel_skinned_joints: 0,
+        surfel_vram_bytes: 0,
+        surfel_lod_tiers: 0,
+        surfel_coverage_ratio: 0.0,
     };
     (bricks, rig, report)
 }
@@ -906,6 +911,11 @@ pub fn bake_animated_glb_frames(
         } else {
             0.0
         },
+        surfel_count: 0,
+        surfel_skinned_joints: 0,
+        surfel_vram_bytes: 0,
+        surfel_lod_tiers: 0,
+        surfel_coverage_ratio: 0.0,
     };
     (brick, rig, report)
 }

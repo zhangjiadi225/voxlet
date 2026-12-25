@@ -13,8 +13,10 @@ use super::contrast::{pixelize_rgba_image, PixelizeConfig};
 use crate::importers::ImportError;
 use crate::pack::{CompileError};
 use crate::pipelines::mesh::{
-    bake_animated_glb_parts, bake_mesh_to_sparse_brick, build_showroom_from_parts,
-    build_showroom_stage_bundle, load_animated_glb_bytes, BakeMeshReport,
+    bake_animated_glb_parts, bake_animated_glb_to_surfel, bake_mesh_to_sparse_brick,
+    bake_mesh_to_surfel, build_showroom_from_parts, build_showroom_from_surfel,
+    build_showroom_stage_bundle, build_showroom_stage_bundle_surfel, load_animated_glb_bytes,
+    BakeMeshReport, MeshRepresentation,
 };
 use crate::pipelines::sprite::{remove_background_floodfill, tight_alpha_bbox};
 use crate::recipe::{compile_recipe, SceneRecipeSpec};
@@ -297,6 +299,8 @@ pub fn convert_image_bytes_to_vxc(
         extra_cards: vec![card],
         placed_cards: Vec::new(),
         extra_rigs: vec![rig],
+        extra_surfels: Vec::new(),
+        extra_surfel_bindings: Vec::new(),
         splines: Vec::new(),
         actors: vec![SceneActorSpec {
             id: "hero_sprite".into(),
@@ -371,23 +375,80 @@ pub fn convert_glb_bytes_to_vxc(
     id: &str,
     resolution: u16,
 ) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
+    convert_glb_bytes_to_vxc_with_representation(
+        glb_bytes,
+        id,
+        resolution,
+        MeshRepresentation::SparseVoxel,
+        false,
+    )
+}
+
+/// Converts raw `.glb`/`.vrm` bytes in memory into a hollow 3D surface particle (`SurfelAsset`) `.vxc` bundle.
+/// Automatically preserves smooth 4-bone GPU skinning when the `.glb`/`.vrm` is rigged and animated.
+pub fn convert_glb_bytes_to_surfel_vxc(
+    glb_bytes: &[u8],
+    id: &str,
+    resolution: u16,
+    outline_enabled: bool,
+) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
+    convert_glb_bytes_to_vxc_with_representation(
+        glb_bytes,
+        id,
+        resolution,
+        MeshRepresentation::Surfel,
+        outline_enabled,
+    )
+}
+
+/// Converts raw `.glb`/`.vrm` bytes in memory using an explicit 3D representation (`SparseVoxel` or `Surfel`).
+pub fn convert_glb_bytes_to_vxc_with_representation(
+    glb_bytes: &[u8],
+    id: &str,
+    resolution: u16,
+    representation: MeshRepresentation,
+    surfel_outline: bool,
+) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
     let loaded = load_animated_glb_bytes(glb_bytes, id)?;
     let has_skin = !loaded.joints.is_empty() && !loaded.skinned_tris.is_empty();
     let has_anim = has_skin && !loaded.animations.is_empty();
 
-    let (bundle, report): (voxlet_format::VoxletWorldBundle, BakeMeshReport) = if has_anim {
-        let (bricks, rig, rep) = bake_animated_glb_parts(&loaded, id, resolution);
-        let (_pack, bundle) = build_showroom_from_parts(bricks, rig, &rep, id);
-        (bundle, rep)
-    } else {
-        let (brick, rep): (VoxelBrickAsset, BakeMeshReport) =
-            bake_mesh_to_sparse_brick(&loaded.base_mesh, id, resolution);
-        let (_pack, bundle) = build_showroom_stage_bundle(brick, &rep, id);
-        (bundle, rep)
+    let (bundle, report): (voxlet_format::VoxletWorldBundle, BakeMeshReport) = match representation
+    {
+        MeshRepresentation::Surfel => {
+            if has_anim {
+                let (surfel, binding, rig, rep) =
+                    bake_animated_glb_to_surfel(&loaded, id, resolution, None, surfel_outline);
+                let (_pack, bundle) =
+                    build_showroom_from_surfel(surfel, binding, rig, Vec::new(), &rep, id);
+                (bundle, rep)
+            } else {
+                let (surfel, rep) =
+                    bake_mesh_to_surfel(&loaded.base_mesh, id, resolution, None, surfel_outline);
+                let (_pack, bundle) = build_showroom_stage_bundle_surfel(surfel, &rep, id);
+                (bundle, rep)
+            }
+        }
+        MeshRepresentation::SparseVoxel => {
+            if has_anim {
+                let (bricks, rig, rep) = bake_animated_glb_parts(&loaded, id, resolution);
+                let (_pack, bundle) = build_showroom_from_parts(bricks, rig, &rep, id);
+                (bundle, rep)
+            } else {
+                let (brick, rep): (VoxelBrickAsset, BakeMeshReport) =
+                    bake_mesh_to_sparse_brick(&loaded.base_mesh, id, resolution);
+                let (_pack, bundle) = build_showroom_stage_bundle(brick, &rep, id);
+                (bundle, rep)
+            }
+        }
     };
     let dims = report.brick_dims;
     let active_voxels = report.active_voxels;
-    let occupancy_pct = report.occupancy_ratio * 100.0;
+    let occupancy_pct = if report.surfel_count > 0 {
+        report.surfel_coverage_ratio * 100.0
+    } else {
+        report.occupancy_ratio * 100.0
+    };
     let encoded = bundle.encode_vxc()?;
     let vxc_bytes = encoded.len();
     Ok((

@@ -10,7 +10,7 @@ use jni::JNIEnv;
 use crate::runtime::VoxletEngineRuntime;
 use crate::targets::c_abi::{
     voxlet_runtime_create, voxlet_runtime_destroy, voxlet_runtime_load_vxc,
-    voxlet_runtime_resize, voxlet_runtime_step_and_render,
+    voxlet_runtime_morph_to_vxc, voxlet_runtime_resize, voxlet_runtime_step_and_render,
 };
 
 #[no_mangle]
@@ -46,6 +46,27 @@ pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeLoadVxc(
         handle as *mut VoxletEngineRuntime,
         bytes.as_ptr(),
         bytes.len(),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeMorphToVxc(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    data: JByteArray,
+    duration_ms: f32,
+    style: jint,
+) -> jint {
+    let Ok(bytes) = env.convert_byte_array(data) else {
+        return -1;
+    };
+    voxlet_runtime_morph_to_vxc(
+        handle as *mut VoxletEngineRuntime,
+        bytes.as_ptr(),
+        bytes.len(),
+        duration_ms,
+        style.clamp(0, 255) as u8,
     )
 }
 

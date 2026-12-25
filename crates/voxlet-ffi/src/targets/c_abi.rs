@@ -50,6 +50,33 @@ pub unsafe extern "C" fn voxlet_runtime_load_vxc(
     }
 }
 
+/// Loads a new `.vxc` bundle while smoothly morphing from the previous scene
+/// (using zero-resampling dual-endpoint full-PBR morph for Surfel ↔ Surfel transitions).
+///
+/// # Safety
+/// `handle` and `bytes_ptr` (`bytes_len` bytes) must be valid pointers.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_runtime_morph_to_vxc(
+    handle: *mut VoxletEngineRuntime,
+    bytes_ptr: *const u8,
+    bytes_len: usize,
+    duration_ms: f32,
+    style: u8,
+) -> i32 {
+    if handle.is_null() || bytes_ptr.is_null() {
+        return -1;
+    }
+    let rt = &mut *handle;
+    let slice = slice::from_raw_parts(bytes_ptr, bytes_len);
+    match rt.morph_to_vxc_bytes(slice, duration_ms, style) {
+        Ok(()) => 0,
+        Err(e) => {
+            rt.last_error = Some(e);
+            -2
+        }
+    }
+}
+
 /// Attaches a native Apple `CAMetalLayer*` (`UIView.layer` on iOS or `NSView.layer` on macOS).
 ///
 /// # Safety

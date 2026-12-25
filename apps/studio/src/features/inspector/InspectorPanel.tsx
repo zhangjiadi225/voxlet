@@ -129,6 +129,14 @@ export interface InspectorPanelProps {
   onSetSpriteLighting: (v: number) => void;
   onSetParallaxStrength: (v: number) => void;
   onSetDofStrength: (v: number) => void;
+  surfelPoints?: number;
+  surfelVramBytes?: number;
+  surfelOutline?: boolean;
+  surfelLodBias?: number;
+  surfelComputeSkin?: boolean;
+  onSetSurfelOutline?: (v: boolean) => void;
+  onSetSurfelLodBias?: (v: number) => void;
+  onSetSurfelComputeSkin?: (v: boolean) => void;
   agentState: VoxletAgentState;
   audioLevel: number;
   secondaryMotionEnabled: boolean;
@@ -214,6 +222,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetSpriteLighting,
   onSetParallaxStrength,
   onSetDofStrength,
+  surfelPoints = 0,
+  surfelVramBytes = 0,
+  surfelOutline = false,
+  surfelLodBias = 1.0,
+  surfelComputeSkin = false,
+  onSetSurfelOutline,
+  onSetSurfelLodBias,
+  onSetSurfelComputeSkin,
   agentState,
   audioLevel,
   secondaryMotionEnabled,
@@ -1106,6 +1122,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 />
               </div>
             </section>
+
+            {/* Card 2b: Hollow 3D Surfel Shell (visible when Surfel scene is active) */}
+            {surfelPoints > 0 && (
+              <section className="vx-card">
+                <div style={propRowStyle}>
+                  <span style={cardTitleStyle}>{tr('3D Surfel Shell', '3D 空壳表层粒子')}</span>
+                  <span className="vx-num" style={{ fontSize: 10.5, color: '#82c4ff' }}>
+                    {surfelPoints.toLocaleString()} pts · {(surfelVramBytes / 1024).toFixed(0)} KB
+                  </span>
+                </div>
+
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('1px Silhouette Outline', '1px 外轮廓描边')}</span>
+                  <Switch
+                    checked={surfelOutline}
+                    onChange={(v) => onSetSurfelOutline?.(v)}
+                    ariaLabel={tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={propRowStyle}>
+                    <span style={propLabelStyle}>{tr('Progressive LOD Bias', '渐进式 LOD 密度')}</span>
+                    <span className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary }}>
+                      {Math.round(surfelLodBias * 100)}%
+                    </span>
+                  </div>
+                  <Slider
+                    min={0.25}
+                    max={2.0}
+                    step={0.05}
+                    value={surfelLodBias}
+                    onChange={(v) => onSetSurfelLodBias?.(v)}
+                    ariaLabel={tr('Progressive LOD Bias', '渐进式 LOD 密度')}
+                  />
+                </div>
+
+                <div style={propRowStyle}>
+                  <span style={propLabelStyle}>{tr('GPU Compute Skinning', 'GPU Compute 预变换')}</span>
+                  <Switch
+                    checked={surfelComputeSkin}
+                    onChange={(v) => onSetSurfelComputeSkin?.(v)}
+                    ariaLabel={tr('GPU Compute Skinning', 'GPU Compute 预变换')}
+                  />
+                </div>
+              </section>
+            )}
 
             {/* Card 3: Camera Presets */}
             <section className="vx-card">

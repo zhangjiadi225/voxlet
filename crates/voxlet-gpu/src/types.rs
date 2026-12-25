@@ -20,6 +20,8 @@ pub struct RenderStats {
     pub total_chunks: usize,
     pub brick_instances: usize,
     pub card_instances: usize,
+    pub surfel_instances: usize,
+    pub active_surfels: usize,
     pub virtual_width: u32,
     pub virtual_height: u32,
 }
@@ -120,6 +122,44 @@ pub(crate) struct CardPoolMeta {
     pub palette_word_offset: u32,
     /// Byte offsets for material-palette and per-card indexed cards, or `u32` word offsets for RGBA8 true-color cards.
     pub frame_offsets: Vec<u32>,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct SurfelDrawUniformGpu {
+    pub bounds_min_rscale: [f32; 4],
+    pub bounds_max_lodmul: [f32; 4],
+    pub centroid_extent: [f32; 4],
+    pub meta_counts: [u32; 4],
+    pub active_params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct SurfelMorphUniformGpu {
+    pub src_bounds_min_rscale: [f32; 4],
+    pub src_bounds_max_lodmul: [f32; 4],
+    pub dst_bounds_min_rscale: [f32; 4],
+    pub dst_bounds_max_lodmul: [f32; 4],
+    pub src_centroid_pad: [f32; 4],
+    pub dst_centroid_pad: [f32; 4],
+    pub matrix_meta: [u32; 4],
+    pub morph_meta: [u32; 4],
+    pub morph_params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct SurfelMorphPairGpu {
+    pub src_idx: u32,
+    pub dst_idx: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct PretransformedSurfelGpu {
+    pub pos_radius: [f32; 4],
+    pub packed_meta: [u32; 4],
 }
 
 #[inline]

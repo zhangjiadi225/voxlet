@@ -14,6 +14,7 @@ pub mod card_codec;
 pub mod pack;
 pub mod scene_graph;
 pub mod storyboard;
+pub mod surfel;
 pub use agent::{
     AgentBehaviorState, AgentStateMachineSpec, AgentStateRule, SecondaryMotionSpec,
     SpeechBubbleSpec,
@@ -22,16 +23,26 @@ pub use card_codec::{
     decode_all_indexed_frames_rgba, decode_indexed_delta_frames, decode_indexed_frame_rgba,
     encode_rgba_frames_indexed_delta,
 };
-pub use pack::{AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION};
+pub use pack::{
+    AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION, VXPACK_SCHEMA_VERSION_V2,
+    VXPACK_SCHEMA_VERSION_V3,
+};
 pub use scene_graph::{
     CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
     SpatialInspectReport, SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, WorldAabb,
 };
 pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
+pub use surfel::{
+    SurfelAsset, SurfelLodLevel, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel,
+    UnpackedSurfelSkin,
+};
+
+use crate::surfel::WireSurfelAsset;
 
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
 pub const VXC_SCHEMA_VERSION_V2: u16 = 2;
-pub const VXC_SCHEMA_VERSION: u16 = 3;
+pub const VXC_SCHEMA_VERSION_V3: u16 = 3;
+pub const VXC_SCHEMA_VERSION: u16 = 4;
 pub const CHUNK_SIDE: usize = 32;
 pub const SUBBLOCK_SIDE: usize = 8;
 pub const SUBBLOCKS_PER_AXIS: usize = CHUNK_SIDE / SUBBLOCK_SIDE; // 4
@@ -63,6 +74,24 @@ pub struct VoxletLimits {
     pub max_bricks: usize,
     pub max_actors: usize,
     pub max_instances_per_frame: usize,
+    #[serde(default = "default_max_surfels")]
+    pub max_surfels: usize,
+    #[serde(default = "default_max_surfel_points_per_asset")]
+    pub max_surfel_points_per_asset: usize,
+    #[serde(default = "default_max_surfel_points_per_frame")]
+    pub max_surfel_points_per_frame: usize,
+}
+
+fn default_max_surfels() -> usize {
+    1024
+}
+
+fn default_max_surfel_points_per_asset() -> usize {
+    1_000_000
+}
+
+fn default_max_surfel_points_per_frame() -> usize {
+    1_500_000
 }
 
 impl Default for VoxletLimits {
@@ -73,6 +102,9 @@ impl Default for VoxletLimits {
             max_bricks: 2048,
             max_actors: 8192,
             max_instances_per_frame: 65_536,
+            max_surfels: default_max_surfels(),
+            max_surfel_points_per_asset: default_max_surfel_points_per_asset(),
+            max_surfel_points_per_frame: default_max_surfel_points_per_frame(),
         }
     }
 }
@@ -90,8 +122,10 @@ pub enum MaterialKind {
     SilkGround = 6,
     /// Lossless RGBA8 illustration/anime sprite card preserving exact original RGB colors in daylight.
     TrueColorSprite = 7,
-    /// Modeling-grade sparse micro-voxel outer surface shaded with studio PBR + GGX + clearcoat + ACES.
+    /// Modeling-grade sparse micro-voxel or surfel outer surface shaded with studio PBR + GGX + clearcoat + ACES.
     SparsePbrSurface = 8,
+    /// Studio PBR surface with optional 1px object silhouette outline (`outline_group` edge detection).
+    SparsePbrOutlined = 9,
 }
 
 /// Single slot in the 256-entry shared pixel material palette (index 0 is always transparent air).
@@ -915,6 +949,12 @@ pub struct VoxletWorldBundle {
     pub camera_presets: Vec<CameraPreset>,
     /// Optional automated handscroll unroll tour (`右起左收`).
     pub scroll_tour: Vec<CameraKeyframe>,
+    /// Hollow 3D surface particle shells (Schema v4).
+    #[serde(default)]
+    pub surfels: Vec<SurfelAsset>,
+    /// Rig-to-surfel bindings carrying inverse bind matrices for GPU skinning (Schema v4).
+    #[serde(default)]
+    pub surfel_bindings: Vec<SurfelRigBinding>,
 }
 
 pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
@@ -949,31 +989,99 @@ impl VoxletWorldBundle {
                 limits.max_actors
             )));
         }
+        if self.surfels.len() > limits.max_surfels {
+            return Err(FormatError::LimitExceeded(format!(
+                "surfels count {} exceeds limit {}",
+                self.surfels.len(),
+                limits.max_surfels
+            )));
+        }
+        for s in &self.surfels {
+            s.validate(limits)?;
+        }
+        for binding in &self.surfel_bindings {
+            for m in &binding.inverse_bind_matrices {
+                if !m.iter().all(|v| v.is_finite()) {
+                    return Err(FormatError::Codec(format!(
+                        "surfel binding '{}' -> '{}' contains non-finite inverse bind matrix",
+                        binding.rig_id, binding.surfel_id
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 
     /// Encodes into compact `.vxc` binary container:
     /// `[4B Magic "VXC1"][2B SchemaVersion][8B FNV64 Checksum][LZ4 Prepend-Size Compressed Payload]`.
+    /// Emits Schema v3 when no surfel assets/bindings are present so legacy v3 decoders stay compatible.
     pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {
-        let raw = bincode::serialize(self).map_err(|e| FormatError::Codec(e.to_string()))?;
+        let (version, raw) = if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
+            let v3 = WorldBundleV3Ref {
+                meta: &self.meta,
+                palette: &self.palette,
+                environment: &self.environment,
+                chunks: &self.chunks,
+                bricks: &self.bricks,
+                cards: &self.cards,
+                placed_cards: &self.placed_cards,
+                rigs: &self.rigs,
+                splines: &self.splines,
+                actors: &self.actors,
+                director_cues: &self.director_cues,
+                camera_presets: &self.camera_presets,
+                scroll_tour: &self.scroll_tour,
+            };
+            (
+                VXC_SCHEMA_VERSION_V3,
+                bincode::serialize(&v3).map_err(|e| FormatError::Codec(e.to_string()))?,
+            )
+        } else {
+            let wire_surfels: Vec<WireSurfelAsset> =
+                self.surfels.iter().map(WireSurfelAsset::from_asset).collect();
+            let v4 = WorldBundleV4Ref {
+                meta: &self.meta,
+                palette: &self.palette,
+                environment: &self.environment,
+                chunks: &self.chunks,
+                bricks: &self.bricks,
+                cards: &self.cards,
+                placed_cards: &self.placed_cards,
+                rigs: &self.rigs,
+                splines: &self.splines,
+                actors: &self.actors,
+                director_cues: &self.director_cues,
+                camera_presets: &self.camera_presets,
+                scroll_tour: &self.scroll_tour,
+                surfels: &wire_surfels,
+                surfel_bindings: &self.surfel_bindings,
+            };
+            (
+                VXC_SCHEMA_VERSION,
+                bincode::serialize(&v4).map_err(|e| FormatError::Codec(e.to_string()))?,
+            )
+        };
         let checksum = fnv1a_64(&raw);
         let compressed = lz4_flex::compress_prepend_size(&raw);
 
         let mut out = Vec::with_capacity(14 + compressed.len());
         out.extend_from_slice(&VXC_MAGIC);
-        out.extend_from_slice(&VXC_SCHEMA_VERSION.to_le_bytes());
+        out.extend_from_slice(&version.to_le_bytes());
         out.extend_from_slice(&checksum.to_le_bytes());
         out.extend_from_slice(&compressed);
         Ok(out)
     }
 
-    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits` (supports v3 and legacy v2).
+    /// Decodes and verifies a `.vxc` binary bundle against `VoxletLimits` (supports v4, v3, and v2).
     pub fn decode_vxc(bytes: &[u8], limits: &VoxletLimits) -> Result<Self, FormatError> {
         if bytes.len() < 14 || bytes[0..4] != VXC_MAGIC {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXC_SCHEMA_VERSION && version != VXC_SCHEMA_VERSION_V2 {
+        if version != VXC_SCHEMA_VERSION
+            && version != VXC_SCHEMA_VERSION_V3
+            && version != VXC_SCHEMA_VERSION_V2
+        {
             return Err(FormatError::UnsupportedVersion(version));
         }
         let expected_checksum = u64::from_le_bytes(bytes[6..14].try_into().unwrap());
@@ -1000,7 +1108,13 @@ impl VoxletWorldBundle {
         }
 
         let bundle: Self = if version == VXC_SCHEMA_VERSION {
-            bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?
+            let wire: WorldBundleV4Wire =
+                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+            wire.into_bundle()?
+        } else if version == VXC_SCHEMA_VERSION_V3 {
+            let legacy: LegacyWorldBundleV3 =
+                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+            legacy.into()
         } else {
             let legacy: LegacyWorldBundleV2 =
                 bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
@@ -1008,6 +1122,126 @@ impl VoxletWorldBundle {
         };
         bundle.validate_limits(limits)?;
         Ok(bundle)
+    }
+}
+
+#[derive(Serialize)]
+struct WorldBundleV4Ref<'a> {
+    meta: &'a BundleMetadata,
+    palette: &'a MaterialPalette,
+    environment: &'a EnvironmentSpec,
+    chunks: &'a [SparseWorldChunk],
+    bricks: &'a [VoxelBrickAsset],
+    cards: &'a [PixelCardAsset],
+    placed_cards: &'a [PlacedPixelCard],
+    rigs: &'a [RigTemplate],
+    splines: &'a [NavSpline],
+    actors: &'a [SceneActorSpec],
+    director_cues: &'a [DirectorCueSpec],
+    camera_presets: &'a [CameraPreset],
+    scroll_tour: &'a [CameraKeyframe],
+    surfels: &'a [WireSurfelAsset],
+    surfel_bindings: &'a [SurfelRigBinding],
+}
+
+#[derive(Deserialize)]
+struct WorldBundleV4Wire {
+    meta: BundleMetadata,
+    palette: MaterialPalette,
+    environment: EnvironmentSpec,
+    chunks: Vec<SparseWorldChunk>,
+    bricks: Vec<VoxelBrickAsset>,
+    cards: Vec<PixelCardAsset>,
+    placed_cards: Vec<PlacedPixelCard>,
+    rigs: Vec<RigTemplate>,
+    splines: Vec<NavSpline>,
+    actors: Vec<SceneActorSpec>,
+    director_cues: Vec<DirectorCueSpec>,
+    camera_presets: Vec<CameraPreset>,
+    scroll_tour: Vec<CameraKeyframe>,
+    surfels: Vec<WireSurfelAsset>,
+    surfel_bindings: Vec<SurfelRigBinding>,
+}
+
+impl WorldBundleV4Wire {
+    fn into_bundle(self) -> Result<VoxletWorldBundle, FormatError> {
+        let mut surfels = Vec::with_capacity(self.surfels.len());
+        for ws in self.surfels {
+            surfels.push(ws.into_asset()?);
+        }
+        Ok(VoxletWorldBundle {
+            meta: self.meta,
+            palette: self.palette,
+            environment: self.environment,
+            chunks: self.chunks,
+            bricks: self.bricks,
+            cards: self.cards,
+            placed_cards: self.placed_cards,
+            rigs: self.rigs,
+            splines: self.splines,
+            actors: self.actors,
+            director_cues: self.director_cues,
+            camera_presets: self.camera_presets,
+            scroll_tour: self.scroll_tour,
+            surfels,
+            surfel_bindings: self.surfel_bindings,
+        })
+    }
+}
+
+#[derive(Serialize)]
+struct WorldBundleV3Ref<'a> {
+    meta: &'a BundleMetadata,
+    palette: &'a MaterialPalette,
+    environment: &'a EnvironmentSpec,
+    chunks: &'a [SparseWorldChunk],
+    bricks: &'a [VoxelBrickAsset],
+    cards: &'a [PixelCardAsset],
+    placed_cards: &'a [PlacedPixelCard],
+    rigs: &'a [RigTemplate],
+    splines: &'a [NavSpline],
+    actors: &'a [SceneActorSpec],
+    director_cues: &'a [DirectorCueSpec],
+    camera_presets: &'a [CameraPreset],
+    scroll_tour: &'a [CameraKeyframe],
+}
+
+#[derive(Deserialize)]
+struct LegacyWorldBundleV3 {
+    meta: BundleMetadata,
+    palette: MaterialPalette,
+    environment: EnvironmentSpec,
+    chunks: Vec<SparseWorldChunk>,
+    bricks: Vec<VoxelBrickAsset>,
+    cards: Vec<PixelCardAsset>,
+    placed_cards: Vec<PlacedPixelCard>,
+    rigs: Vec<RigTemplate>,
+    splines: Vec<NavSpline>,
+    actors: Vec<SceneActorSpec>,
+    director_cues: Vec<DirectorCueSpec>,
+    camera_presets: Vec<CameraPreset>,
+    scroll_tour: Vec<CameraKeyframe>,
+}
+
+impl From<LegacyWorldBundleV3> for VoxletWorldBundle {
+    fn from(v: LegacyWorldBundleV3) -> Self {
+        Self {
+            meta: v.meta,
+            palette: v.palette,
+            environment: v.environment,
+            chunks: v.chunks,
+            bricks: v.bricks,
+            cards: v.cards,
+            placed_cards: v.placed_cards,
+            rigs: v.rigs,
+            splines: v.splines,
+            actors: v.actors,
+            director_cues: v.director_cues,
+            camera_presets: v.camera_presets,
+            scroll_tour: v.scroll_tour,
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
+        }
     }
 }
 
@@ -1091,6 +1325,8 @@ impl From<LegacyWorldBundleV2> for VoxletWorldBundle {
             director_cues: v.director_cues,
             camera_presets: v.camera_presets,
             scroll_tour: v.scroll_tour,
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         }
     }
 }
@@ -1128,13 +1364,60 @@ mod tests {
             director_cues: vec![],
             camera_presets: vec![CameraPreset::default()],
             scroll_tour: vec![],
+            surfels: vec![],
+            surfel_bindings: vec![],
         };
 
         let bytes = bundle.encode_vxc().expect("encode .vxc");
+        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), VXC_SCHEMA_VERSION_V3);
         let decoded =
             VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).expect("decode .vxc");
         assert_eq!(decoded.meta.id, "test-scroll");
         assert_eq!(decoded.chunks[0].unpack_dense(), dense);
+
+        // Verify Schema v4 roundtrip with surfel shell + binding
+        let mut v4_bundle = bundle;
+        let packed = SurfelAsset::pack_point(
+            [-1.0, -1.0, 0.0],
+            [1.0, 1.0, 2.0],
+            1.0,
+            &UnpackedSurfel {
+                pos: [0.0, 0.0, 1.0],
+                radius: 0.25,
+                rgb: [220, 100, 40],
+                metallic: 0.5,
+                normal: [0.0, 0.0, 1.0],
+                roughness: 0.3,
+                emissive: 0.0,
+            },
+        );
+        v4_bundle.surfels.push(SurfelAsset {
+            id: "test_shell".into(),
+            bounds_min: [-1.0, -1.0, 0.0],
+            bounds_max: [1.0, 1.0, 2.0],
+            radius_scale: 1.0,
+            surface_area: 12.0,
+            points: vec![packed],
+            skin: None,
+            lod_levels: vec![SurfelLodLevel {
+                count: 1,
+                radius_multiplier: 1.0,
+            }],
+            outline_enabled: false,
+        });
+        v4_bundle.surfel_bindings.push(SurfelRigBinding {
+            rig_id: "r0".into(),
+            surfel_id: "test_shell".into(),
+            root_bone_id: None,
+            inverse_bind_matrices: vec![],
+        });
+        let v4_bytes = v4_bundle.encode_vxc().expect("encode v4 .vxc");
+        assert_eq!(u16::from_le_bytes([v4_bytes[4], v4_bytes[5]]), VXC_SCHEMA_VERSION);
+        let v4_dec = VoxletWorldBundle::decode_vxc(&v4_bytes, &VoxletLimits::default())
+            .expect("decode v4 .vxc");
+        assert_eq!(v4_dec.surfels.len(), 1);
+        assert_eq!(v4_dec.surfel_bindings.len(), 1);
+        assert_eq!(v4_dec.surfels[0].points, vec![packed]);
     }
 
     #[test]

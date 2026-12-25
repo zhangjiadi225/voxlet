@@ -358,6 +358,8 @@ mod tests {
                 ortho_height_voxels: 48.0,
             }],
             scroll_tour: Vec::new(),
+            surfels: Vec::new(),
+            surfel_bindings: Vec::new(),
         };
         bundle.environment.world_min = [-100.0, -100.0, -10.0];
         bundle.environment.world_max = [100.0, 100.0, 100.0];
