@@ -3,11 +3,25 @@
 Single source of truth for TS message types: [`packages/protocol/src/index.ts`](../../../packages/protocol/src/index.ts).
 Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crates/voxlet-sim/src/packet.rs).
 
-## 1. `VoxletHostPacket` Commands (All 16)
+## 1. `VoxletRuntimePacket` Commands (All 36: 31 `HostPacket` + 5 `MediaPacket`)
 
 Send lightweight JSON packets from JS/Swift/Kotlin to the dedicated Rust `wgpu` thread:
 
 ```ts
+export interface VoxletParticleParams {
+  origin: [number, number, number];
+  speed: number;
+  spread: number;
+  lifetime_sec: number;
+  gravity: number;
+  size: number;
+  color_rgba: [number, number, number, number];
+  end_color_rgba: [number, number, number, number];
+  emissive: number;
+  drag: number;
+  bounce: number;
+}
+
 export type VoxletHostPacket =
   | { cmd: 'setNightBlend'; value: number }
   | { cmd: 'panCamera'; dx: number; dy: number }
@@ -26,10 +40,13 @@ export type VoxletHostPacket =
       progress: number;
       frame_index?: number | null;
     }
+  | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
+  | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
   | { cmd: 'setShatter'; amount: number }
   | { cmd: 'triggerShatter' }
   | { cmd: 'setImplode'; amount: number }
   | { cmd: 'triggerImplode' }
+  | { cmd: 'setPixelUpscale'; upscale: number }
   | {
       cmd: 'setTransitionConfig';
       p1x: number;
@@ -40,6 +57,50 @@ export type VoxletHostPacket =
       subframe_smooth: boolean;
       clip_morph: boolean;
       arc_strength: number;
+    }
+  | { cmd: 'setAgentState'; actor_id: string; state: VoxletAgentState }
+  | { cmd: 'setLookAt'; actor_id: string; x: number; y: number }
+  | { cmd: 'setAudioLevel'; actor_id: string; level: number }
+  | {
+      cmd: 'setSpeechBubble';
+      actor_id: string;
+      text: string;
+      emoji?: string | null;
+      duration_ms: number;
+    }
+  | {
+      cmd: 'setRenderStyle';
+      transparent_bg: boolean;
+      parallax_strength: number;
+      dof_strength: number;
+      sprite_lighting: number;
+    }
+  | { cmd: 'setSecondaryMotion'; enabled: boolean; breathing_amp: number; sway_amp: number }
+  | { cmd: 'pointerInteract'; actor_id: string; dx: number; dy: number; impulse: boolean }
+  | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
+  | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
+  | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
+  | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
+  | {
+      cmd: 'setSurfelStyle';
+      outline?: boolean | null;
+      lod_bias: number;
+      use_compute_skin: boolean;
+    };
+
+export type VoxletMediaPacket =
+  | { cmd: 'seekMediaFrame'; frame_id: number }
+  | {
+      cmd: 'setLayerTransform';
+      layer_id: string;
+      transform_2d: [number, number, number, number, number, number];
+      opacity: number;
+    }
+  | { cmd: 'setLayerVisible'; layer_id: string; visible: boolean }
+  | { cmd: 'setParticleField'; field: VoxletParticleFieldState }
+  | {
+      cmd: 'restoreReconstruction';
+      mode?: 'layers_linear' | 'source_reference' | 'dense_particle_field';
     };
 ```
 
@@ -74,7 +135,7 @@ export function DeepSeekWidget({ state }: { state: 'idle' | 'coding' | 'eat_rice
 }
 ```
 
-## 4. Web (`@voxlet/web` — Zero-Config Bundled WASM + WebGPU)
+## 4. Web (`@voxlet/web` — Zero-Config Bundled Slim WASM + WebGPU)
 
 ```tsx
 import { useRef } from 'react';
@@ -95,29 +156,31 @@ export function WebStage() {
 }
 ```
 
-> `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled `@voxlet/web/wasm` module automatically. Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)`).
+> `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled slim render-only `@voxlet/web/wasm` module automatically (~435 KiB gzip). Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)` using `pnpm run build:wasm:studio`).
 > `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes.
 
 ## 5. Sandbox Guardrails (`VoxletLimits`)
 
 Defaults in `crates/voxlet-format/src/lib.rs`:
-- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`)
+- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` v5 as well)
 - `max_chunks`: `4096`
 - `max_bricks`: `2048`
 - `max_actors`: `8192`
 - `max_instances_per_frame`: `65,536`
+- `max_surfels` / `max_surfel_points_per_asset`: enforced before decoding Surfel LOD tiers
 
 ## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
 ```bash
-cargo xtask package-web      # -> packages/web/wasm/{voxlet_ffi.js,voxlet_ffi_bg.wasm,...}
-cargo xtask package-ios      # -> packages/native/ios/prebuilt/VoxletKit.xcframework (+ RN .cache/ios)
-cargo xtask package-android  # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (+ voxlet.aar if Gradle present)
-cargo xtask package-cli      # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
-cargo xtask sync-licenses    # -> copies LICENSE into all 10 publishable packages
-pnpm run package:npm         # -> runs host-buildable artifacts + license sync + TypeScript build
-pnpm run pack:npm            # -> dry-run packs and verifies every .tgz tarball
-pnpm run publish:npm         # -> publishes ready packages with --access public
+cargo xtask package-web                 # -> slim render-only packages/web/wasm/* (~435 KiB gzip)
+cargo xtask package-web --with-compiler # -> Studio WASM with Pixel Lab compiler exports
+cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (+ RN .cache/ios)
+cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (+ voxlet.aar if Gradle present)
+cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
+cargo xtask sync-licenses               # -> copies LICENSE into all 10 publishable packages
+pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build
+pnpm run pack:npm                       # -> dry-run packs and verifies every .tgz tarball
+pnpm run publish:npm                    # -> publishes ready packages with --access public
 ```
 
 `@voxlet/react-native` resolves `@voxlet/native-ios` (`VoxletReactNative.podspec` + `app.plugin.js`) and `@voxlet/native-android` (`android/build.gradle` + `app.plugin.js`) offline first, falling back to `upstream.json` GitHub Release archives only if neither npm binary package nor local `.cache` exists.

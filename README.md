@@ -57,8 +57,10 @@ pnpm run playground
 
 ## What's New in v0.2
 
-- **Schema v3 `256`-Color Indexed-Delta Sprite Codec** (`voxlet-format` + `voxlet-gpu`): Adaptive median-cut palette + XOR inter-frame delta compression with native GPU 1-byte/pixel palette lookup (**4× smaller VRAM**, 100% backward-compatible with v2 `.vxc`/`.vxpack`), enabling **full un-subsampled `480`-frame (`120f × 4 @ 12 FPS`)** crisp discrete sprite animations without blurry deformation.
-- **Native 24 FPS Video-to-Pixel Pipeline (`voxlet dissect-video`)**: Direct `ffmpeg` frame extraction → PixelOE contrast-aware pixelization → 256-color Indexed-Delta `StepHold` Asset Packs.
+- **Addressable Chunked `.vxc` v5 Container & 256-Color Indexed-Delta Codec** (`voxlet-format` + `voxlet-gpu`): Pure-LZ4 independently addressable chunks (`VxcV5Archive`, 100% backward-compatible with v2/v3/v4) featuring 24-frame 8×8 motion-compensated card GOPs, progressive Surfel LOD tiers with adaptive 1/2/4-bone skinning and 64-point local bit-packing, 512-bit sparse voxel occupancy masks (~82% leaf VRAM savings), 48-bit Smallest-Three rig tracks, and an 8-slot LRU GPU card page window (**0.23 MiB** GPU pool for 320–480f sprites).
+- **Hollow 3D Surface Particle Shells (`SurfelAsset`) & 2-Pass EWA Splatting**: 4-bone GPU-skinned 3D surfels with batched Compute pre-transform + `draw_indirect`, `COLOR_0` + glTF/VRM baking, and elliptical weighted average (EWA) G-Buffer resolve.
+- **L0 Zero-Image `craft-pixel`, Canonical `entity.json` & Native 24 FPS `dissect-video --auto-loop`**: Author crisp retro sprites/Socket props directly from ASCII pixel grids (`voxlet craft-pixel` / `voxlet_craft_pixel` MCP), unify L0–L4 representations around one `entity.json`, or extract video/GIF frames via `ffmpeg` → PixelOE → `StepHold` Indexed-Delta packs with automated Sprite QA (`--sprite-qa`).
+- **Native-Resolution Image/Video Particle Pipeline & Opt-In GPU Compute Particle Emitter**: Process `.vxasset`/`.vxvideo` layers via 3-vertex aligned fast path + Gaussian splat fallback, 3-slot `AsyncReadbackRing`, and pipelined `voxlet video render`; drive up to `16,384` persistent physics particles (gravity/drag/bounce/bursts) on GPU via `setParticleEmitter` / `spawnParticleBurst` with zero overhead when unused.
 - **Zero-Deformation Rigid Animation & Modular Rig Sockets**: Crisp frame-accurate sprites (`StepHold`, zero optical-flow warping or jelly bending), rigid multi-skin GLB/VRM baking, and live bone-attached swappable accessories (`RigSocketSpec` / `HostPacket::SetSocketPart`).
 - **Pixel Lab (Dynamic Pixel Density Studio)**: Interactive pixel-density slider (`16 px` → `Max`), `PixelOE / Nearest / Lanczos` filters, outline enhancement, palette quantization (`8 / 16 / 32 / 64` colors + Bayer dithering), and in-browser 3D `.glb/.vrm` voxel resolution baking (`24³–384³`).
 - **Universal GPU Transitions & VFX**: Cubic-Bezier cross-clip blending, Oklab cross-asset particle morph (`2D ↔ 2.5D ↔ 3D`), and universal `Shatter` & `Singularity` particle bursts across every 2D, 2.5D, and 3D asset.
@@ -72,7 +74,7 @@ pnpm run playground
 All JS/TS targets consume Voxlet straight from npm with **no Rust toolchain and no secondary GitHub download**:
 
 ```bash
-# Web / Electron / Tauri (bundled WebGPU WASM, zero config)
+# Web / Electron / Tauri (bundled slim render-only WebGPU WASM ~435 KiB gzip, zero config)
 pnpm add @voxlet/web
 
 # React Native / Expo (auto-installs offline @voxlet/native-ios & @voxlet/native-android via optionalDependencies)
@@ -162,6 +164,9 @@ Voxlet stores **only the outer surface shell ($O(N^2)$ instead of $O(N^3)$)** in
 ## Zero-Token-Waste CLI & Native MCP Server
 
 ```bash
+# 0. Zero-image L0 ASCII pixel grid -> StepHold Indexed-Delta sprite & Sprite QA
+./target/release/voxlet craft-pixel recipe.json --out-vxc target/pet.vxc
+
 # 1. Dissect 2D multi-action spritesheets -> 256-color Indexed-Delta Asset Packs
 ./target/release/voxlet dissect-sprite \
   --action idle:idle.webp:idle.json \

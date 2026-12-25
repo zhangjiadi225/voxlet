@@ -39,6 +39,12 @@ for required in \
     exit 1
   fi
 done
+for sym in convertImageToVxc convertMeshToVxc convertMeshToSurfelVxc; do
+  if ! grep -q "export function ${sym}(" "$DIST_DIR/voxlet-wasm/voxlet_ffi.js"; then
+    echo "error: $DIST_DIR/voxlet-wasm/voxlet_ffi.js is missing Studio compiler export '${sym}' (slim render-only WASM detected). Run 'pnpm run build:wasm:studio' before deploying Pages." >&2
+    exit 1
+  fi
+done
 for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
   if [[ ! -s "$DIST_DIR/shanhai-${creature}.vxc" ]]; then
     echo "error: missing required build output: $DIST_DIR/shanhai-${creature}.vxc" >&2

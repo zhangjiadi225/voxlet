@@ -6,9 +6,9 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 | Path | Responsibility |
 | :--- | :--- |
-| `crates/voxlet-format/` | Schema v2/v3 `.vxc` / `.vxpack` binary codec (LZ4 + FNV64 + 256c Indexed-Delta), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
+| `crates/voxlet-format/` | Schema v2–v5 `.vxc` / `.vxpack` binary codec (addressable chunked v5 container with 24-frame motion-compensated card GOPs, progressive Surfel LOD tiers, adaptive skinning, 48-bit Smallest-Three rig tracks, LZ4 + FNV64 + 256c Indexed-Delta), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
 | `crates/voxlet-sim/` | Pure-CPU simulation, skeletal IK, `yaw/pitch/roll` card orientation, spline patrol, `director_cues`, `HostPacket` (with TS protocol contract test) |
-| `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `composite.wgsl`), instanced batching, planar water reflection, dual-frame smooth card shader, AAA PBR studio shader |
+| `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `surfel*.wgsl`, `particle_emitter.wgsl`, `composite.wgsl`), 2-Pass EWA surfel splatting, Compute pre-transform + `draw_indirect`, 8-slot LRU paged card window, opt-in GPU Compute Ping-Pong persistent particle emitter, native-resolution media splat fast path, 3-slot `AsyncReadbackRing`, planar water reflection, AAA PBR studio shader |
 | `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`**: `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `showroom`), CSG builder, `.vox`/PNG codec, validator |
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `particles`) and `targets/` (`c_abi`, `android_jni`, `wasm`) |
 | `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `craft-pixel`, `entity`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
@@ -19,9 +19,9 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `packages/cli/`, `packages/cli-platforms/*` | `@voxlet/cli` JS launcher + per-OS/arch prebuilt binary packages (`darwin-arm64`, `darwin-x64`, `linux-x64`, `win32-x64`) |
 | `native/ios/`, `native/android/` | Native Swift (`VoxletKit.xcframework`) and Kotlin/JNI (`voxlet.aar`) wrappers |
 | `apps/studio/` | **VOXLET STUDIO** NLE WebGPU workstation (`src/{shared,registries,features/{header,materials,viewport,inspector,timeline}}/`, `scripts/{prepare-playground,deploy-pages}.sh`) |
-| `examples/packs/` | Reusable non-commercial Asset Packs (`song-bianjing`, `deepseek-whale`) |
-| `examples/scenes/` | Runnable non-commercial scenes (`qingming-rainbow-bridge`, `deepseek-whale-stage`, `waterside-tavern`) |
-| `examples/factory/` | Multi-core 9-asset factory benchmark (`run-factory-bench.sh` + `NOTICE.md`) |
+| `examples/packs/` | Official MIT Asset Packs (`shanhai-dex`, `voxbot-*`) and non-commercial demo packs (`song-bianjing`, `deepseek-whale`) |
+| `examples/scenes/` | Runnable scenes (`qingming-rainbow-bridge`, `deepseek-whale-stage`, `waterside-tavern`, `voxbot-*`) |
+| `examples/factory/` | Multi-core 10-asset factory benchmark (`run-factory-bench.sh` + `NOTICE.md`) |
 | `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide) |
 | `docs/` | Project vision (`VISION*.md`), benchmarks (`BENCHMARK_REPORT*.md`), and verified Metal GPU renders (`docs/media/`) |
 | `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
@@ -42,7 +42,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 | Task | Load Skill |
 | :--- | :--- |
-| Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all 9 CLI commands, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
+| Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all 17 CLI commands, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
 | Create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
 
 ## Verification Baseline

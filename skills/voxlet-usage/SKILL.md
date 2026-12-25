@@ -1,23 +1,24 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 9 CLI subcommands, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket control, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 17 CLI subcommands, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, MCP server, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
 
-Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET STUDIO**, integrating Voxlet into React Native / Web / iOS / Android apps, sending `HostPacket` commands, or packaging cross-platform artifacts.
+Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET STUDIO**, integrating Voxlet into React Native / Web / iOS / Android apps, sending `HostPacket` / `MediaPacket` commands, or packaging cross-platform artifacts.
 
-> To **produce** 2D sprites, 2.5D cutouts, 3D baked PBR meshes, Asset Packs, or choreographed worlds, use [`skills/voxlet-craft/SKILL.md`](../voxlet-craft/SKILL.md) instead.
+> To **produce** 2D sprites, 2.5D cutouts, 3D baked PBR/Surfel meshes, Asset Packs, or choreographed worlds, use [`skills/voxlet-craft/SKILL.md`](../voxlet-craft/SKILL.md) instead.
 
 ## Quick Architecture Overview
 
-Voxlet combines **4 rendering primitives** inside a single `.vxc` v2 bundle (LZ4 + FNV64 checksum):
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2/v3/v4):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
-2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
-3. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: Palette-indexed wind banners/foliage OR lossless **true-color RGBA8** animated sprites with dual-frame smooth GPU shader & `yaw/pitch/roll` articulation.
-4. **Spatial Choreography (`director_cues`)**: Spline patrol actors, water reflection/buoyancy, day/night LUT blending, and camera tours.
+2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
+3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.
+4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated v5 GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
+5. **Choreography, Persistent Particles & Native Media**: Spline patrol actors, 7-state Pixel Agent runtime, opt-in GPU Compute Ping-Pong persistent particle emitter (`setParticleEmitter` / `spawnParticleBurst`), native-resolution `.vxasset`/`.vxvideo` Gaussian/aligned particle renderer, water reflection, and camera tours.
 
-## 1. Build & Run the CLI (9 Registered Commands)
+## 1. Build & Run the CLI (17 Registered Commands)
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -30,16 +31,20 @@ Check and benchmark existing official examples:
 ./target/release/voxlet check examples/packs/deepseek-whale/pack.json
 ./target/release/voxlet check examples/scenes/deepseek-whale-stage/scene.json
 ./target/release/voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
+./target/release/voxlet inspect target/qingming.vxc --json
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
 ./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
 ```
 
-See [`references/cli-reference.md`](./references/cli-reference.md) for every subcommand and flag.
+See [`references/cli-reference.md`](./references/cli-reference.md) for all 17 subcommands and flags.
 
 ## 2. Launch & Deploy VOXLET STUDIO (`apps/studio`)
 
 ```bash
-# Compiles official .vxc bundles into apps/studio/public/, copies WASM glue if present, and starts Vite
+# Build Studio WASM (includes Pixel Lab in-browser compiler via --with-compiler)
+pnpm run build:wasm:studio
+
+# Compiles official .vxc bundles into apps/studio/public/ and starts Vite
 pnpm run playground
 
 # Or compile bundles only (CI / headless check)
@@ -49,15 +54,15 @@ bash apps/studio/scripts/prepare-playground.sh --build-only
 pnpm run deploy:pages
 ```
 
-If `/voxlet-wasm/voxlet_ffi.js` is not built or the browser lacks WebGPU, the Studio automatically falls back to **Metal Ref** mode using rendered reference images while still letting you browse materials, clips, and day/night lighting. To enable live in-browser WebGPU rendering, install `wasm-bindgen-cli` and run `pnpm run build:wasm`.
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` for Studio's in-browser Pixel Lab conversion (`deploy-pages.sh` verifies those compiler exports are present). If `/voxlet-wasm/voxlet_ffi.js` is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
 ## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 
 - **React Native / Expo**: `pnpm add @voxlet/react-native` (bundles offline `@voxlet/native-ios` and `@voxlet/native-android` via `optionalDependencies`) → `<VoxletView bundleUri="..." packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} />`.
-- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} defaultDragMode="pan" />`.
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} defaultDragMode="pan" />`.
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-x64,win32-x64}`).
 
-See [`references/host-integration.md`](./references/host-integration.md) for all 16 `VoxletHostPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+See [`references/host-integration.md`](./references/host-integration.md) for all 36 `VoxletRuntimePacket` commands (`VoxletHostPacket` + `VoxletMediaPacket`), `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 
 ## 4. Verification Commands
 
@@ -68,5 +73,5 @@ pnpm run check   # clippy -D warnings + cargo test --workspace + pnpm run build:
 
 ## Reference Files
 
-- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 9 `voxlet` CLI subcommands
-- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, all 16 `HostPacket` commands, and `VoxletLimits` integration guide
+- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 17 `voxlet` CLI subcommands
+- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, all 36 `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide

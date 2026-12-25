@@ -80,7 +80,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "build",
         usage: "build <scene.json> --out <bundle.vxc>",
-        summary: "Compile and validate a scene recipe into a compressed .vxc v2 bundle",
+        summary: "Compile and validate a scene recipe into a compressed .vxc v5 bundle",
         run: build::run,
     },
     CommandSpec {
