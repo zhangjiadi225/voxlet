@@ -140,14 +140,14 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let w = i32(in.tex_meta.x);
     let h = i32(in.tex_meta.y);
     let tx = clamp(i32(floor(in.uv.x * f32(w))), 0, w - 1);
+    let is_rgba = (in.tex_meta.w & 128u) != 0u;
     let ffd_blink = f32(in.blend_meta.w >> 16u) / 65535.0;
     var uv_y = in.uv.y;
-    if (ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
+    if (is_rgba && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
         let eye_scale = max(1.0 - ffd_blink * 0.55, 0.25);
         uv_y = clamp(0.31 + (uv_y - 0.31) / eye_scale, 0.24, 0.38);
     }
     let ty = clamp(i32(floor(uv_y * f32(h))), 0, h - 1);
-    let is_rgba = (in.tex_meta.w & 128u) != 0u;
     let outline_grp = in.tex_meta.w >> 8u;
     let id_rg = encode_outline_id(outline_grp);
 

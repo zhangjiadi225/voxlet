@@ -4,20 +4,20 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use voxlet_format::{
     ActorBehavior, BoneKeyframe, BoneTrack, BoneVisual, BundleMetadata, CameraKeyframe,
-    CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode, MaterialKind, MotionClip3D,
+    CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode, MotionClip3D,
     PixelCardAsset, PointLightSpec, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode,
     VoxelBrickAsset,
 };
 
 use super::contrast::{pixelize_rgba_image, PixelizeConfig};
 use crate::importers::ImportError;
-use crate::pack::{CompileError, PaletteManifestSpec, PaletteSlotEntry};
+use crate::pack::{CompileError};
 use crate::pipelines::mesh::{
     bake_animated_glb_parts, bake_mesh_to_sparse_brick, build_showroom_from_parts,
     build_showroom_stage_bundle, load_animated_glb_bytes, BakeMeshReport,
 };
 use crate::pipelines::sprite::{remove_background_floodfill, tight_alpha_bbox};
-use crate::recipe::{compile_recipe, CsgRecipeOp, SceneRecipeSpec};
+use crate::recipe::{compile_recipe, SceneRecipeSpec};
 
 /// Options for converting raw PNG/WebP/JPEG bytes into a single-frame `.vxc` sprite bundle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,46 +56,8 @@ pub struct MeshConvertReport {
     pub vxc_bytes: usize,
 }
 
-fn sprite_stage_palette(name: &str) -> PaletteManifestSpec {
-    PaletteManifestSpec {
-        name: name.to_string(),
-        slots: vec![
-            PaletteSlotEntry {
-                index: 1,
-                name: "stage_dark".into(),
-                albedo_rgba: [38, 46, 68, 255],
-                night_rgba: Some([22, 28, 44, 255]),
-                emissive: 0,
-                roughness: 205,
-                wind_weight: 0,
-                kind: MaterialKind::SilkGround,
-            },
-            PaletteSlotEntry {
-                index: 2,
-                name: "stage_accent".into(),
-                albedo_rgba: [77, 107, 254, 255],
-                night_rgba: Some([92, 134, 255, 255]),
-                emissive: 90,
-                roughness: 160,
-                wind_weight: 0,
-                kind: MaterialKind::Solid,
-            },
-            PaletteSlotEntry {
-                index: 3,
-                name: "stage_tile".into(),
-                albedo_rgba: [52, 64, 92, 255],
-                night_rgba: Some([30, 38, 58, 255]),
-                emissive: 0,
-                roughness: 195,
-                wind_weight: 0,
-                kind: MaterialKind::SilkGround,
-            },
-        ],
-    }
-}
-
 /// Converts raw PNG/WebP/JPEG bytes in memory into a self-contained `.vxc` bundle featuring a
-/// lossless RGBA8 `PixelCardAsset` with a gentle breathing idle clip on a minimal showcase stage.
+/// lossless RGBA8 `PixelCardAsset` with a gentle breathing idle clip on a clean pedestal-free stage.
 pub fn convert_image_bytes_to_vxc(
     image_bytes: &[u8],
     opts: &ImageConvertOptions,
@@ -301,9 +263,8 @@ pub fn convert_image_bytes_to_vxc(
         clips: vec![idle_clip, happy_clip, thinking_clip],
     };
 
-    let target_z = 2.5 + card_h * 0.48;
+    let target_z = card_h * 0.48;
     let ortho_h = card_h * 1.28;
-    let half_pad = ((card_w * 0.58).round() as i32).max(4);
     let recipe = SceneRecipeSpec {
         meta: BundleMetadata {
             id: format!("{}-stage", opts.id),
@@ -312,11 +273,11 @@ pub fn convert_image_bytes_to_vxc(
             description: "Lossless RGBA8 sprite converted in-memory from source artwork.".into(),
         },
         packs: Vec::new(),
-        palette: Some(sprite_stage_palette(&format!("{}-stage", opts.id))),
+        palette: None,
         environment: EnvironmentSpec {
             world_min: [-48.0, -48.0, 0.0],
             world_max: [48.0, 48.0, card_h + 24.0],
-            base_ground_z: 2.0,
+            base_ground_z: 0.0,
             lights: vec![PointLightSpec {
                 position: [6.0, -18.0, card_h * 0.7],
                 color_rgb: [0.55, 0.78, 1.0],
@@ -328,20 +289,7 @@ pub fn convert_image_bytes_to_vxc(
             silk_bg_night_rgba: [14, 20, 36, 255],
             ..EnvironmentSpec::default()
         },
-        world_ops: vec![
-            CsgRecipeOp::DitheredBox {
-                min: [-half_pad, -half_pad / 2 - 4, 0],
-                max: [half_pad, half_pad / 2 + 4, 1],
-                material_primary: 1,
-                material_alt: 3,
-                period: 3,
-            },
-            CsgRecipeOp::FillBox {
-                min: [-half_pad, -half_pad / 2 - 4, 1],
-                max: [half_pad, -half_pad / 2 - 4, 1],
-                material: 2,
-            },
-        ],
+        world_ops: Vec::new(),
         extra_bricks: Vec::new(),
         extra_cards: vec![card],
         placed_cards: Vec::new(),
@@ -351,7 +299,7 @@ pub fn convert_image_bytes_to_vxc(
             id: "hero_sprite".into(),
             role_tag: "sprite_avatar".into(),
             rig_id,
-            initial_position: [0.0, 0.0, 2.0],
+            initial_position: [0.0, 0.0, 0.0],
             initial_yaw: 0.0,
             scale: 1.0,
             surface_mode: SurfaceMode::Ground,

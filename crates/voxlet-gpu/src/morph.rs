@@ -621,30 +621,17 @@ pub fn extract_card_world_points(
     out
 }
 
-/// Extracts bounded world-space morph points from all cards and 3D bricks (`SparseSurfaceVolume`
-/// and dense `VoxelBrick`) in a simulation snapshot without unbounded allocation on large models.
-pub fn extract_snapshot_morph_points(
+/// Extracts bounded world-space morph points from 3D bricks (`SparseSurfaceVolume` and dense
+/// `VoxelBrick`) in a simulation snapshot without unbounded allocation on large models.
+pub fn extract_brick_morph_points(
     bundle: &VoxletWorldBundle,
-    snapshot: &SimFrameSnapshot,
+    brick_instances: &[voxlet_sim::EvaluatedBrickInstance],
     max_points: usize,
 ) -> Vec<WorldMorphPoint> {
     let cap = max_points.max(1);
-    let (cam_right, cam_up, cam_forward) = camera_basis_from_state(snapshot.camera);
     let mut points = Vec::new();
 
-    for ci in &snapshot.card_instances {
-        let card_pts = extract_card_world_points(
-            bundle,
-            ci,
-            ci.frame_index as usize,
-            cam_right,
-            cam_up,
-            cam_forward,
-        );
-        points.extend(card_pts);
-    }
-
-    for inst in &snapshot.brick_instances {
+    for inst in brick_instances {
         let Some(brick) = bundle.bricks.get(inst.brick_index as usize) else {
             continue;
         };
@@ -792,6 +779,104 @@ pub fn extract_snapshot_morph_points(
     }
 
     points
+}
+
+/// Extracts bounded world-space morph points from all cards and 3D bricks (`SparseSurfaceVolume`
+/// and dense `VoxelBrick`) in a simulation snapshot without unbounded allocation on large models.
+pub fn extract_snapshot_morph_points(
+    bundle: &VoxletWorldBundle,
+    snapshot: &SimFrameSnapshot,
+    max_points: usize,
+) -> Vec<WorldMorphPoint> {
+    let cap = max_points.max(1);
+    let (cam_right, cam_up, cam_forward) = camera_basis_from_state(snapshot.camera);
+    let mut points = Vec::new();
+
+    for ci in &snapshot.card_instances {
+        let card_pts = extract_card_world_points(
+            bundle,
+            ci,
+            ci.frame_index as usize,
+            cam_right,
+            cam_up,
+            cam_forward,
+        );
+        points.extend(card_pts);
+    }
+
+    points.extend(extract_brick_morph_points(
+        bundle,
+        &snapshot.brick_instances,
+        cap,
+    ));
+
+    if points.len() > cap {
+        let len = points.len();
+        let mut sampled = Vec::with_capacity(cap);
+        for i in 0..cap {
+            let idx = ((i as u64) * (len as u64) / (cap as u64)) as usize;
+            sampled.push(points[idx]);
+        }
+        points = sampled;
+    }
+
+    points
+}
+
+/// Builds 3D world-space shatter (`mode == 0`: outward explosion) or singularity (`mode == 1`:
+/// helical collapse to centroid) particles from extracted world points so ANY 3D voxel asset
+/// shares the same shatter & implode base animation capabilities as 2D/2.5D pixel cards.
+pub fn build_world_shatter_particles(
+    pts: &[WorldMorphPoint],
+    mode: u8,
+) -> Vec<MorphParticle3DGpu> {
+    if pts.is_empty() {
+        return Vec::new();
+    }
+    let (mn, mx, centroid) = compute_bounds_and_centroid(pts);
+    let span = Vec3::new(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+    let extent = (span.length() * 0.5).max(8.0);
+    let c = Vec3::from_array(centroid);
+
+    let mut out = Vec::with_capacity(pts.len());
+    for (idx, pt) in pts.iter().enumerate() {
+        let seed = pt_seed(idx, pt.pos);
+        let seed_f = (seed as f32) / 255.0;
+        let packed = u32::from_le_bytes(pt.rgba);
+        let p = Vec3::from_array(pt.pos);
+
+        let (dst_pos, dst_size) = if mode == 1 {
+            // Singularity / Implode: spiral every voxel cleanly into the 3D centroid point
+            (centroid, (pt.size * 0.14).max(0.12))
+        } else {
+            // Shatter / Explode: radial burst + seeded 3D scatter + upward pop
+            let h1 = (((seed.wrapping_mul(73) ^ (idx as u32)) & 255) as f32 / 127.5) - 1.0;
+            let h2 = (((seed.wrapping_mul(151) ^ (idx as u32 >> 2)) & 255) as f32 / 127.5) - 1.0;
+            let h3 = (((seed.wrapping_mul(211) ^ (idx as u32 >> 4)) & 255) as f32 / 127.5) - 1.0;
+            let jitter = Vec3::new(h1, h2, h3);
+            let radial = p - c;
+            let dir = (radial.normalize_or_zero() * 0.72 + jitter.normalize_or_zero() * 0.45)
+                .normalize_or_zero();
+            let dir = if dir.length_squared() < 1e-4 {
+                Vec3::Z
+            } else {
+                dir
+            };
+            let dist = extent * (0.65 + seed_f * 1.05);
+            let target = p + dir * dist + Vec3::new(0.0, 0.0, extent * (0.16 + seed_f * 0.35));
+            (target.to_array(), (pt.size * 0.68).max(0.25))
+        };
+
+        out.push(MorphParticle3DGpu {
+            src_pos: pt.pos,
+            src_size: pt.size,
+            dst_pos,
+            dst_size,
+            rgba_pair: [packed, packed],
+            meta: [seed << 8, pt.outline_group as u32],
+        });
+    }
+    out
 }
 
 fn compute_bounds_and_centroid(pts: &[WorldMorphPoint]) -> ([f32; 3], [f32; 3], [f32; 3]) {
@@ -1089,5 +1174,38 @@ mod tests {
         assert_eq!(shrink.len(), 30);
         assert_eq!(shrink.iter().filter(|p| (p.meta[0] & 3) == 0).count(), 12);
         assert_eq!(shrink.iter().filter(|p| (p.meta[0] & 3) == 1).count(), 18);
+    }
+
+    #[test]
+    fn world_shatter_particles_explode_and_converge_cleanly() {
+        let pts: Vec<WorldMorphPoint> = (0..16)
+            .map(|i| WorldMorphPoint {
+                pos: [(i % 4) as f32 * 2.0, (i / 4) as f32 * 2.0, 4.0],
+                size: 1.0,
+                rgba: [94, 242, 255, 255],
+                outline_group: 100,
+            })
+            .collect();
+        let exploded = build_world_shatter_particles(&pts, 0);
+        assert_eq!(exploded.len(), pts.len());
+        for p in &exploded {
+            let dx = p.dst_pos[0] - p.src_pos[0];
+            let dy = p.dst_pos[1] - p.src_pos[1];
+            let dz = p.dst_pos[2] - p.src_pos[2];
+            assert!(
+                (dx * dx + dy * dy + dz * dz).sqrt() > 4.0,
+                "shatter mode must propel 3D voxels outward"
+            );
+        }
+
+        let converged = build_world_shatter_particles(&pts, 1);
+        assert_eq!(converged.len(), pts.len());
+        let first_dst = converged[0].dst_pos;
+        for p in &converged {
+            assert_eq!(
+                p.dst_pos, first_dst,
+                "implode mode must converge every 3D voxel to the exact shared centroid"
+            );
+        }
     }
 }

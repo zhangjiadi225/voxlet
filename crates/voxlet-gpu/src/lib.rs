@@ -31,7 +31,8 @@ use crate::camera_uniform::compute_camera_frustum;
 use crate::gbuffer::PixelGbufferTargets;
 use crate::mesher::greedy_mesh_chunk;
 use crate::morph::{
-    build_pixel_morph_table, build_world_morph_particles, extract_snapshot_morph_points,
+    build_pixel_morph_table, build_world_morph_particles, build_world_shatter_particles,
+    extract_brick_morph_points, extract_snapshot_morph_points,
     project_morph_table_to_world_particles, MorphParticle3DGpu, MorphPixelGpu, WorldMorphPoint,
 };
 use crate::pipelines::{create_voxlet_pipelines, VoxletPipelines};
@@ -137,6 +138,7 @@ pub struct VoxletGpuRenderer {
     particle_morph_buf: wgpu::Buffer,
     particle_morph_cap: usize,
     cross_form_morph: Option<CrossFormMorphRuntime>,
+    brick_shatter_cache: Option<(u8, u32)>,
 
     chunk_meshes: Vec<GpuChunkMesh>,
     brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
@@ -381,6 +383,7 @@ impl VoxletGpuRenderer {
             particle_morph_buf,
             particle_morph_cap,
             cross_form_morph: None,
+            brick_shatter_cache: None,
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
             card_frame_offsets: Vec::new(),
@@ -668,6 +671,7 @@ impl VoxletGpuRenderer {
                 });
             }
         }
+        self.brick_shatter_cache = None;
     }
 
     fn ensure_gbuffer(&mut self, virtual_w: u32, virtual_h: u32) {
@@ -713,6 +717,7 @@ impl VoxletGpuRenderer {
         );
 
         let mut cross_form_draw_count: u32 = 0;
+        let mut brick_shatter_draw_count: u32 = 0;
         let mut morph_draw_count: u32 = 0;
         let mut multi_morph_particles: Vec<MorphParticle3DGpu> = Vec::new();
         let mut multi_morph_max_arc: f32 = 0.0;
@@ -722,10 +727,54 @@ impl VoxletGpuRenderer {
 
         if let Some(cf) = &self.cross_form_morph {
             // Case A: Cross-form 3D world-space particle morph replaces bricks & cards.
+            self.brick_shatter_cache = None;
             frustum.uniform.morph_params = [cf.blend, cf.arc_strength, cf.style as f32, 0.0];
             cross_form_draw_count = cf.particles_len;
         } else {
-            // Case B: Normal frame (bricks + cards / shatter / single-card morph / multi-card morph).
+            // Case B: Normal frame (bricks + cards / universal shatter & implode / card morph).
+            if snapshot.shatter_amount > 0.001 && !snapshot.brick_instances.is_empty() {
+                let mode = snapshot.shatter_mode;
+                let need_rebuild = match self.brick_shatter_cache {
+                    Some((cached_mode, count)) => cached_mode != mode || count == 0,
+                    None => true,
+                };
+                if need_rebuild {
+                    let pts = extract_brick_morph_points(bundle, &snapshot.brick_instances, 18_000);
+                    let particles = build_world_shatter_particles(&pts, mode);
+                    if !particles.is_empty() {
+                        if particles.len() > self.particle_morph_cap {
+                            self.particle_morph_cap = particles.len().next_power_of_two();
+                            self.particle_morph_buf =
+                                self.device.create_buffer(&wgpu::BufferDescriptor {
+                                    label: Some("voxlet-particle-morph-buf"),
+                                    size: (self.particle_morph_cap
+                                        * std::mem::size_of::<MorphParticle3DGpu>())
+                                        as u64,
+                                    usage: wgpu::BufferUsages::VERTEX
+                                        | wgpu::BufferUsages::COPY_DST,
+                                    mapped_at_creation: false,
+                                });
+                        }
+                        self.queue.write_buffer(
+                            &self.particle_morph_buf,
+                            0,
+                            bytemuck::cast_slice(&particles),
+                        );
+                        self.brick_shatter_cache = Some((mode, particles.len() as u32));
+                    } else {
+                        self.brick_shatter_cache = None;
+                    }
+                }
+                if let Some((cached_mode, count)) = self.brick_shatter_cache {
+                    let style = if cached_mode == 1 { 1.0 } else { 2.0 };
+                    let arc = if cached_mode == 1 { 0.85 } else { 0.65 };
+                    frustum.uniform.morph_params = [snapshot.shatter_amount, arc, style, 0.0];
+                    brick_shatter_draw_count = count;
+                }
+            } else {
+                self.brick_shatter_cache = None;
+            }
+
             if snapshot.shatter_amount <= 0.001 && snapshot.card_instances.len() == 1 {
                 let ci = &snapshot.card_instances[0];
                 if ci.is_cross_clip_morph
@@ -818,6 +867,7 @@ impl VoxletGpuRenderer {
                 }
             }
 
+            if brick_shatter_draw_count == 0 {
             gpu_bricks.reserve(snapshot.brick_instances.len());
             for inst in &snapshot.brick_instances {
                 let world_center = inst.world_from_local.w_axis.truncate();
@@ -897,6 +947,7 @@ impl VoxletGpuRenderer {
             if !gpu_bricks.is_empty() {
                 self.queue
                     .write_buffer(&self.brick_inst_buf, 0, bytemuck::cast_slice(&gpu_bricks));
+            }
             }
 
             let allow_multi_morph = snapshot.shatter_amount <= 0.001 && morph_draw_count == 0;
@@ -1175,7 +1226,11 @@ impl VoxletGpuRenderer {
                 rpass.set_vertex_buffer(0, self.particle_morph_buf.slice(..));
                 rpass.draw(0..6, 0..cross_form_draw_count);
             } else {
-                if !gpu_bricks.is_empty() {
+                if brick_shatter_draw_count > 0 {
+                    rpass.set_pipeline(&self.particle_morph_pipeline);
+                    rpass.set_vertex_buffer(0, self.particle_morph_buf.slice(..));
+                    rpass.draw(0..6, 0..brick_shatter_draw_count);
+                } else if !gpu_bricks.is_empty() {
                     rpass.set_pipeline(&self.brick_pipeline);
                     rpass.set_vertex_buffer(0, self.cube_vbuf.slice(..));
                     rpass.set_vertex_buffer(1, self.brick_inst_buf.slice(..));
@@ -1742,6 +1797,30 @@ mod tests {
         assert_ne!(
             persp_rgba, water_rgba,
             "water plane intersection under parallax_strength=0.5 must render visibly"
+        );
+
+        // Verify universal 3D brick Shatter (mode=0) & Singularity/Implode (mode=1) dissolve dense + sparse 3D bricks
+        bundle.environment.water = None;
+        let mut shatter_snap = ortho_snap.clone();
+        shatter_snap.shatter_mode = 0;
+        shatter_snap.shatter_amount = 0.55;
+        let (shatter_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &shatter_snap, 320, 240)
+            .expect("3D brick shatter render should succeed");
+        assert_ne!(
+            ortho_rgba, shatter_rgba,
+            "3D brick shatter must visibly explode dense and sparse 3D voxels"
+        );
+
+        let mut implode_snap = ortho_snap;
+        implode_snap.shatter_mode = 1;
+        implode_snap.shatter_amount = 0.65;
+        let (implode_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &implode_snap, 320, 240)
+            .expect("3D brick implode/singularity render should succeed");
+        assert_ne!(
+            shatter_rgba, implode_rgba,
+            "3D brick singularity implode must visibly differ from outward shatter"
         );
     }
 }
