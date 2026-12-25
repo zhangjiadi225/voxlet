@@ -73,3 +73,93 @@ pub enum EngineEvent {
         id: String,
     },
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_packet_and_event_tags_match_typescript_protocol() {
+        let samples = vec![
+            (HostPacket::SetNightBlend { value: 0.5 }, "setNightBlend"),
+            (HostPacket::PanCamera { dx: 1.0, dy: 2.0 }, "panCamera"),
+            (HostPacket::ZoomCamera { factor: 1.0 }, "zoomCamera"),
+            (
+                HostPacket::OrbitCamera {
+                    dyaw: 0.1,
+                    dpitch: 0.0,
+                },
+                "orbitCamera",
+            ),
+            (
+                HostPacket::SelectPreset { id: "hero".into() },
+                "selectPreset",
+            ),
+            (HostPacket::SetTourPlaying { playing: true }, "setTourPlaying"),
+            (HostPacket::SetPaused { paused: false }, "setPaused"),
+            (HostPacket::SetTimeScale { scale: 1.0 }, "setTimeScale"),
+            (HostPacket::SeekTimeMs { time_ms: 500 }, "seekTimeMs"),
+            (
+                HostPacket::PlayActorClip {
+                    actor_id: "a".into(),
+                    clip_id: "idle".into(),
+                },
+                "playActorClip",
+            ),
+            (
+                HostPacket::SeekActorClip {
+                    actor_id: "a".into(),
+                    clip_id: "idle".into(),
+                    progress: 0.5,
+                    frame_index: Some(2),
+                },
+                "seekActorClip",
+            ),
+            (HostPacket::SetShatter { amount: 0.2 }, "setShatter"),
+            (HostPacket::TriggerShatter, "triggerShatter"),
+            (HostPacket::SetImplode { amount: 0.2 }, "setImplode"),
+            (HostPacket::TriggerImplode, "triggerImplode"),
+            (
+                HostPacket::SetTransitionConfig {
+                    p1x: 0.22,
+                    p1y: 1.0,
+                    p2x: 0.36,
+                    p2y: 1.0,
+                    duration_ms: 480.0,
+                    subframe_smooth: true,
+                    clip_morph: true,
+                    arc_strength: 0.42,
+                },
+                "setTransitionConfig",
+            ),
+        ];
+        for (pkt, expected_cmd) in samples {
+            let v: serde_json::Value = serde_json::to_value(&pkt).unwrap();
+            assert_eq!(v["cmd"].as_str(), Some(expected_cmd));
+        }
+
+        let events = vec![
+            (
+                EngineEvent::Ready {
+                    bundle_id: "b".into(),
+                    chunks: 1,
+                    bricks: 2,
+                    actors: 3,
+                },
+                "ready",
+            ),
+            (
+                EngineEvent::DirectorCueChanged {
+                    cue_id: "c".into(),
+                    active: true,
+                },
+                "directorCueChanged",
+            ),
+            (EngineEvent::PresetReached { id: "p".into() }, "presetReached"),
+        ];
+        for (ev, expected) in events {
+            let v: serde_json::Value = serde_json::to_value(&ev).unwrap();
+            assert_eq!(v["event"].as_str(), Some(expected));
+        }
+    }
+}

@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_Native_Surface-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0EA5E9?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
-[![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
+[![License](https://img.shields.io/badge/License-AGPL--3.0_%2F_Commercial-E11D48)](./COMMERCIAL_LICENSE.md)
 
 **English** · **[简体中文](./README.zh-CN.md)** · **[🚀 Live WebGPU Studio](https://zhangjiadi225.github.io/voxlet/)** · **[📊 Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
 
@@ -33,7 +33,7 @@ Built directly from the real community DeepSeek whale-maid spritesheets (`hunmer
 
 </div>
 
-> **Asset License Notice:** Voxlet's engine code is MIT / Apache-2.0 licensed, whereas the bundled DeepSeek "大肥鱼" artwork and previews (`examples/packs/deepseek-whale/` & `docs/media/deepseek-whale-*`) are **third-party community assets under CC BY-NC-SA 4.0 / non-commercial + attribution terms** (credits: 上善无形, ZipZipPipe, `lokicorvus/crosspet`, `hunmer/aboutme-pets`, `PC2005-cloud/dsh-pet`). See [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md). Refresh or switch to `crosspet` 10-state mode via `./examples/packs/deepseek-whale/fetch-and-build.sh --source crosspet`.
+> **Asset License Notice:** Voxlet's **engine code** is dual-licensed under **GNU AGPL-3.0 OR Commercial License** (see [`LICENSE`](./LICENSE) & [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md)). **All bundled/example visual assets** (`examples/packs/*`, `examples/scenes/*`, `examples/factory/*`, `docs/media/*`) are **STRICTLY NON-COMMERCIAL** (CC BY-NC-SA 4.0 / third-party attribution required; credits: 上善无形, ZipZipPipe, `lokicorvus/crosspet`, `hunmer/aboutme-pets`, `PC2005-cloud/dsh-pet`). See [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md) and [`examples/factory/NOTICE.md`](./examples/factory/NOTICE.md).
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // or <VoxletStage /> from '@voxlet/web'
@@ -219,4 +219,8 @@ pnpm run build:ts
 
 ## 📄 License
 
-Licensed under either of [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) or [MIT License](https://opensource.org/licenses/MIT) at your option.
+**Engine Code** (`crates/*`, `packages/*`, `native/*`, `apps/studio/*`, `xtask/*`) is dual-licensed:
+1. **[GNU AGPL-3.0](./LICENSE)** — Free for open-source projects, including web/SaaS/network services, provided you disclose the complete corresponding source code under AGPL-3.0.
+2. **[Commercial License](./COMMERCIAL_LICENSE.md)** — Required for proprietary, closed-source, or commercial products without AGPL-3.0 source-disclosure obligations. Contact **`@zhangjiadi225`** privately on GitHub to obtain authorization.
+
+**Visual Assets & Demo Resources** (`examples/packs/*`, `examples/scenes/*`, `examples/factory/*`, `docs/media/*`, and the GitHub Pages demo site) are **strictly non-commercial** and are NOT covered by an engine commercial license. See per-directory `NOTICE.md` files for upstream attributions.

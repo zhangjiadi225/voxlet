@@ -2,14 +2,16 @@
   "name": "voxlet-workspace",
   "private": true,
   "version": "0.2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build:wasm": "cargo xtask package-web",
     "build:ios": "cargo xtask package-ios",
     "build:ts": "pnpm -r --filter '@voxlet/*' --filter '@voxlet/studio' build",
     "test:rust": "cargo test --workspace",
+    "check": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm run build:ts",
     "dev": "pnpm --filter @voxlet/studio dev",
-    "playground": "bash apps/studio/prepare-playground.sh",
-    "deploy:pages": "bash apps/studio/deploy-pages.sh"
+    "playground": "bash apps/studio/scripts/prepare-playground.sh",
+    "deploy:pages": "bash apps/studio/scripts/deploy-pages.sh"
   }
 }

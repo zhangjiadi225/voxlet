@@ -1,6 +1,7 @@
 {
   "name": "@voxlet/web",
   "version": "0.2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine",
   "main": "./dist/index.js",

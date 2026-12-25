@@ -1,6 +1,7 @@
 {
   "name": "@voxlet/react-native",
   "version": "0.2.0",
+  "license": "AGPL-3.0-only",
   "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and lightweight packet channel)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

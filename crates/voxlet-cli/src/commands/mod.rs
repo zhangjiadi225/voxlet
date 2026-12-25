@@ -1,0 +1,142 @@
+//! Unified CLI Command Registry (`voxlet_cli::commands`).
+//!
+//! Single source of truth for command dispatch, `--help` usage generation, and shared bundle loaders.
+
+mod bake_mesh;
+mod batch;
+mod bench;
+mod build;
+mod check;
+mod dissect_layers;
+mod dissect_sprite;
+mod pack_build;
+mod render_qa;
+
+use std::fs;
+use std::path::Path;
+
+use voxlet_compiler::compile_scene_file;
+use voxlet_format::{VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC};
+
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub usage: &'static str,
+    pub summary: &'static str,
+    pub run: fn(&[String]) -> Result<(), String>,
+}
+
+/// Authoritative registry of all `voxlet` CLI subcommands.
+pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "dissect-sprite",
+        usage: "dissect-sprite <image | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --target-height 160 --world-height 28 --fps 6 --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38]",
+        summary: "Dissect 2D spritesheets or multi-state folders into lossless RGBA8 Asset Packs",
+        run: dissect_sprite::run,
+    },
+    CommandSpec {
+        name: "dissect-layers",
+        usage: "dissect-layers --layer <name:path:y:z:h[:sway]> ... --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38]",
+        summary: "Dissect layered cutouts into depth-ordered 2.5D animated scenes",
+        run: dissect_layers::run,
+    },
+    CommandSpec {
+        name: "bake-mesh",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320]",
+        summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel surface shells (up to 384³)",
+        run: bake_mesh::run,
+    },
+    CommandSpec {
+        name: "pack-build",
+        usage: "pack-build <pack.json | pack_dir> --out <pack.vxpack>",
+        summary: "Validate and pack a reusable Asset Pack into LZ4 .vxpack",
+        run: pack_build::run,
+    },
+    CommandSpec {
+        name: "build",
+        usage: "build <scene.json> --out <bundle.vxc>",
+        summary: "Compile and validate a scene recipe into a compressed .vxc v2 bundle",
+        run: build::run,
+    },
+    CommandSpec {
+        name: "check",
+        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc>",
+        summary: "Validate pack/scene schema integrity, references, and VoxletLimits",
+        run: check::run,
+    },
+    CommandSpec {
+        name: "render-qa",
+        usage: "render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour]",
+        summary: "Render headless GPU QA stills, 4-panel choreography sheet & living GIF",
+        run: render_qa::run,
+    },
+    CommandSpec {
+        name: "bench",
+        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2]",
+        summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait)",
+        run: bench::run,
+    },
+    CommandSpec {
+        name: "batch",
+        usage: "batch <manifest.json> --out <dir> [--jobs <N>] [--render-qa] [--qa-size 360] [--bench-frames 60] [--upscale 1]",
+        summary: "Run multi-core heterogeneous asset factory via PipelineRegistry",
+        run: batch::run,
+    },
+];
+
+pub fn print_usage() {
+    eprintln!(
+        "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\nCommands:",
+        env!("CARGO_PKG_VERSION")
+    );
+    for cmd in COMMANDS {
+        eprintln!("  voxlet {}\n      {}", cmd.usage, cmd.summary);
+    }
+}
+
+pub fn dispatch(name: &str, args: &[String]) -> Result<(), String> {
+    let spec = COMMANDS
+        .iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| format!("unknown command '{name}' (run 'voxlet --help' for usage)"))?;
+    (spec.run)(args)
+}
+
+pub(crate) fn load_or_compile_world(path_str: &str) -> Result<VoxletWorldBundle, String> {
+    let path = Path::new(path_str);
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+    if bytes.starts_with(b"VXC1") {
+        VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default())
+            .map_err(|e| format!("failed to decode .vxc: {e}"))
+    } else {
+        compile_scene_file(path, &VoxletLimits::default()).map_err(|e| e.to_string())
+    }
+}
+
+pub(crate) fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
+    if path.is_dir() {
+        return Ok(path.join("pack.json").exists());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+    if bytes.starts_with(&VXPACK_MAGIC) {
+        return Ok(true);
+    }
+    if bytes.starts_with(b"VXC1") {
+        return Ok(false);
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if file_name == "pack.json" || file_name.ends_with(".pack.json") {
+        return Ok(true);
+    }
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if val.get("world_ops").is_some() || val.get("environment").is_some() {
+            return Ok(false);
+        }
+        if val.get("rigs").is_some() || val.get("bricks").is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}

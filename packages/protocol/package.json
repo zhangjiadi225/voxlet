@@ -1,6 +1,7 @@
 {
   "name": "@voxlet/protocol",
   "version": "0.2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Zero-dependency shared Host <-> Rust Engine packet & event protocol across Web WASM and React Native",
   "main": "./dist/index.js",

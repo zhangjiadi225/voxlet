@@ -1,14 +1,15 @@
 # Voxlet Host Integration & Cross-Platform Packaging
 
 Single source of truth for TS message types: [`packages/protocol/src/index.ts`](../../../packages/protocol/src/index.ts).
+Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crates/voxlet-sim/src/packet.rs).
 
-## 1. `VoxletHostPacket` Commands
+## 1. `VoxletHostPacket` Commands (All 16)
 
 Send lightweight JSON packets from JS/Swift/Kotlin to the dedicated Rust `wgpu` thread:
 
 ```ts
 export type VoxletHostPacket =
-  | { cmd: 'setNightBlend'; value: number }       // 0.0 (day) .. 1.0 (night)
+  | { cmd: 'setNightBlend'; value: number }
   | { cmd: 'panCamera'; dx: number; dy: number }
   | { cmd: 'zoomCamera'; factor: number }
   | { cmd: 'orbitCamera'; dyaw: number; dpitch: number }
@@ -17,7 +18,29 @@ export type VoxletHostPacket =
   | { cmd: 'setPaused'; paused: boolean }
   | { cmd: 'setTimeScale'; scale: number }
   | { cmd: 'seekTimeMs'; time_ms: number }
-  | { cmd: 'playActorClip'; actor_id: string; clip_id: string }; // actor_id: "*" targets all actors
+  | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
+  | {
+      cmd: 'seekActorClip';
+      actor_id: string;
+      clip_id: string;
+      progress: number;
+      frame_index?: number | null;
+    }
+  | { cmd: 'setShatter'; amount: number }
+  | { cmd: 'triggerShatter' }
+  | { cmd: 'setImplode'; amount: number }
+  | { cmd: 'triggerImplode' }
+  | {
+      cmd: 'setTransitionConfig';
+      p1x: number;
+      p1y: number;
+      p2x: number;
+      p2y: number;
+      duration_ms: number;
+      subframe_smooth: boolean;
+      clip_morph: boolean;
+      arc_strength: number;
+    };
 ```
 
 ## 2. `VoxletEngineEvent` Callbacks
@@ -62,9 +85,11 @@ export function WebStage() {
   return (
     <VoxletStage
       ref={ref}
-      wasmModuleLoader={() => import(/* @vite-ignore */ '/wasm/voxlet_ffi.js') as Promise<WasmVoxletModule>}
+      wasmModuleLoader={() => import(/* @vite-ignore */ '/voxlet-wasm/voxlet_ffi.js') as Promise<WasmVoxletModule>}
+      wasmBinaryUrl="/voxlet-wasm/voxlet_ffi_bg.wasm"
       bundleUrl="/deepseek-whale-stage.vxc"
-      pixelUpscale={1}
+      pixelUpscale={2}
+      defaultDragMode="pan"
       interactive
       onEvents={(evs) => console.log(evs)}
     />
@@ -72,12 +97,12 @@ export function WebStage() {
 }
 ```
 
-> `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes.
+> `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes. On subpaths such as GitHub Pages (`/voxlet/`), resolve URLs via `assetUrl(...)` (`apps/studio/src/shared/assetUrl.ts`).
 
 ## 5. Sandbox Guardrails (`VoxletLimits`)
 
 Defaults in `crates/voxlet-format/src/lib.rs`:
-- `max_uncompressed_bytes`: `256 MB`
+- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`)
 - `max_chunks`: `4096`
 - `max_bricks`: `2048`
 - `max_actors`: `8192`
@@ -86,15 +111,7 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 ## 6. Cross-Platform Packaging (`xtask`)
 
 ```bash
-# iOS dynamic xcframework (isolates Rust DWARF unwind tables from Hermes)
-cargo xtask package-ios
-# -> packages/react-native/.cache/ios/VoxletKit.xcframework
-
-# Android ABI slices (requires Android NDK/SDK)
-cargo xtask package-android
-# -> native/android/src/main/jniLibs/{arm64-v8a,x86_64}/libvoxlet_ffi.so
-
-# WebAssembly + WebGPU glue (install `wasm-bindgen-cli` for JS glue)
-cargo xtask package-web
-# -> packages/web/wasm/{voxlet_ffi.js,voxlet_ffi_bg.wasm,...}
+cargo xtask package-ios      # -> packages/react-native/.cache/ios/VoxletKit.xcframework
+cargo xtask package-android  # -> native/android/src/main/jniLibs/{arm64-v8a,x86_64}/libvoxlet_ffi.so
+cargo xtask package-web      # -> packages/web/wasm/{voxlet_ffi.js,voxlet_ffi_bg.wasm,...}
 ```

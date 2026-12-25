@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_原生直连-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![Live Demo](https://img.shields.io/badge/在线体验-GitHub_Pages-0EA5E9?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
-[![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
+[![License](https://img.shields.io/badge/协议-AGPL--3.0_%2F_商业授权-E11D48)](./COMMERCIAL_LICENSE.md)
 
 **[English](./README.md)** · **简体中文** · **[🚀 在线 WebGPU 工作台](https://zhangjiadi225.github.io/voxlet/)** · **[📊 官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
 
@@ -33,7 +33,7 @@
 
 </div>
 
-> **素材许可说明**：Voxlet 引擎代码采用 MIT / Apache-2.0 协议；`examples/packs/deepseek-whale/` 与 `docs/media/deepseek-whale-*` 中的大肥鱼立绘与渲染预览属于**第三方社区非商用素材（CC BY-NC-SA 4.0 / 须署名上游）**，署名包括：上善无形、ZipZipPipe、`lokicorvus/crosspet`、`hunmer/aboutme-pets`、`PC2005-cloud/dsh-pet`。完整声明见 [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md)。如需重新拉取或切换为 `crosspet` 10 状态立绘模式，可运行 `./examples/packs/deepseek-whale/fetch-and-build.sh --source crosspet`。
+> **协议与素材声明**：Voxlet **引擎源码**采用 **GNU AGPL-3.0 + 商业授权双协议**（未获商业授权使用必须按 AGPL-3.0 开源，含 Web/网络服务；闭源商用请私聊 **`@zhangjiadi225`** 获取授权，详见 [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md)）。**仓库内全部示例资源与渲染素材**（`examples/packs/*`、`examples/scenes/*`、`examples/factory/*`、`docs/media/*`）均**严格仅限非商用**，详见 [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md) 与 [`examples/factory/NOTICE.md`](./examples/factory/NOTICE.md)。
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // Web 端替换为 '@voxlet/web' 的 <VoxletStage />
@@ -221,4 +221,8 @@ pnpm run build:ts
 
 ## 📄 开源协议
 
-本项目采用 [MIT](https://opensource.org/licenses/MIT) 或 [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) 双重许可协议，任选其一即可。
+**引擎源码**（`crates/*`、`packages/*`、`native/*`、`apps/studio/*`、`xtask/*`）采用双协议授权：
+1. **[GNU AGPL-3.0](./LICENSE)** — 免费用于开源项目（含 Web/SaaS/网络服务），但必须按 AGPL-3.0 协议完整开源衍生源码。
+2. **[商业授权](./COMMERCIAL_LICENSE.md)** — 如需闭源商用、豁免 AGPL-3.0 开源义务，请私聊作者 GitHub **`@zhangjiadi225`** 获取书面授权。
+
+**所有视觉资源与示例素材**（`examples/packs/*`、`examples/scenes/*`、`examples/factory/*`、`docs/media/*` 及 GitHub Pages 在线演示站）**全部严格仅限非商用**，不包含在引擎商业授权范围内。第三方素材来源与署名详见各目录 `NOTICE.md`。

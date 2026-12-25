@@ -1,33 +1,40 @@
 pub mod csg;
 pub mod importers;
-pub mod mesh_baker;
 pub mod pack;
+pub mod pipelines;
 pub mod recipe;
-pub mod sprite_dissector;
 pub mod validator;
+
+// Stable facade aliases preserving direct module paths.
+pub use pipelines::mesh as mesh_baker;
+pub use pipelines::sprite as sprite_dissector;
 
 pub use csg::{BrickBuilder, RiverEmbankmentSpec, WorldVoxelCanvas};
 pub use importers::{
     encode_magicavoxel_vox, encode_pixel_card_png, import_png_as_pixel_card,
     import_png_as_rgba_card, parse_magicavoxel_vox, slice_rgba_spritesheet, ImportError,
 };
-pub use mesh_baker::{
-    bake_mesh_file_to_outputs, bake_mesh_to_sparse_brick, load_glb_bytes, load_mesh_file,
-    load_obj_mesh, BakeMeshReport, BakedTriangle, LoadedMesh,
-};
 pub use pack::{
     compile_asset_pack_from_dir, load_asset_pack, AssetPackManifest, BrickManifestEntry,
     CardManifestEntry, CompileError, PaletteManifestSpec, PaletteSlotEntry,
 };
-pub use recipe::{
-    compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
+pub use pipelines::mesh::{
+    bake_mesh_file_to_outputs, bake_mesh_to_sparse_brick, load_glb_bytes, load_mesh_file,
+    load_obj_mesh, AlphaMode, BakeMeshReport, BakedTriangle, LoadedMesh,
 };
-pub use sprite_dissector::{
+pub use pipelines::sprite::{
     dissect_actions_to_pack, dissect_dir_to_pack, dissect_layers_to_pack,
     dissect_spritesheet_to_pack, parse_clip_specs, parse_sprite_manifest,
     remove_background_floodfill, subsample_frames, tight_alpha_bbox, DissectActionsOptions,
     DissectClipSpec, DissectSpriteOptions, DissectSpriteReport, FrameRect, LayerSpec,
     ParsedSpriteManifest, SpriteActionInput, SpriteAlignMode, SpriteManifestLayout,
+};
+pub use pipelines::{
+    parse_align_mode, run_registered_pipeline, PipelineJobContext, PipelineJobOutput,
+    PipelineSpec, PIPELINE_REGISTRY,
+};
+pub use recipe::{
+    compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,
 };
 pub use validator::{validate_asset_pack, validate_world_bundle, ValidationReport};
 

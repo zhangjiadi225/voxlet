@@ -32,10 +32,42 @@
 
 ---
 
-## 3. 一键复现命令
+## 3. 批量资产工厂流水线基准（`voxlet batch`，9 个全明星 AAA 资产）
+
+通过 `./examples/factory/run-factory-bench.sh` 在 **Apple M4**（`macOS 26.6.2`，`rustc 1.100.1 --release`，原生 Metal 后端）上实测，混合 **6 个 128 帧 2D 动画精灵表**（`hunmer/aboutme-pets`，`output_fps: 10`）与 **3 个 `320³` AAA PBR 3D 主角模型**（超跑 / 3D 奶龙 / 3D 大肥鱼 VRM，Cook-Torrance GGX + 清漆 + 三点影棚布光 + 程序化软箱 IBL + 平滑半球缝隙 AO + ACES Filmic 色调映射）：
+
+- **多核 CPU 加速比**：**`11,629.4 ms`（单核，`0.77 assets/s`）→ `2,424.6 ms`（9 线程，`3.71 assets/s`）= `4.80×`**。
+- **GPU QA `3×3` 质检拼图**（9 张 `480×480` + 拼接）：**`1,249.4 ms`**。
+- **GPU 同步基准**（540 帧 `1280×720`，`upscale=1`）：**`2,228.7 ms`**，8/9 资产稳定 **`613–621 FPS`**（31.8 万体素 `deepseek_whale_3d` **`311 FPS`**），**Chrome WebGPU 实机 `90–120 FPS`**。
+- **总体积压缩**：**`106,211.2 KB` 原始 → `38,887.5 KB` `.vxc`（`0.37×`）**，共 **`768` 帧 RGBA8 + `971,432` 个稀疏 3D 微体素**。
+
+| 资产 | 类型 | 分辨率 | 内容 | 拆解/烘焙 (9t) | 编译 | 原始 KB | `.vxc` KB | 压缩比 | GPU `p50 / p95` | FPS `p50` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `deepseek_whale` | `sprite_actions` | `140×160` | `128f` | `1,852.0 ms` | `23.9 ms` | `3,893.2` | `5,227.2` | `1.34×` | `1.63 / 1.76 ms` | **614** |
+| `claude_pet` | `sprite_actions` | `180×160` | `128f` | `2,377.0 ms` | `18.7 ms` | `7,688.5` | `6,001.6` | `0.78×` | `1.62 / 3.15 ms` | **619** |
+| `gemini_pet` | `sprite_actions` | `129×160` | `128f` | `2,358.1 ms` | `18.3 ms` | `7,751.8` | `4,967.1` | `0.64×` | `1.62 / 1.66 ms` | **618** |
+| `qwen_pet` | `sprite_actions` | `129×160` | `128f` | `2,343.2 ms` | `16.1 ms` | `8,065.8` | `5,108.1` | `0.63×` | `1.61 / 1.66 ms` | **619** |
+| `gpt_pet` | `sprite_actions` | `177×160` | `128f` | `2,220.9 ms` | `28.5 ms` | `5,796.8` | `5,491.9` | `0.95×` | `1.61 / 1.67 ms` | **621** |
+| `kimi_pet` | `sprite_actions` | `159×160` | `128f` | `2,372.3 ms` | `16.6 ms` | `8,159.5` | `5,018.5` | `0.62×` | `1.62 / 1.65 ms` | **618** |
+| `car_concept_3d` | `mesh` | `188×320×86` | `480,313` vox (`48.7%`) | `1,203.5 ms` | `42.1 ms` | `11,502.6` | **`2,822.6`** | **`0.245×` (4.1×↓)** | `1.63 / 1.68 ms` | **613** |
+| `nailong_3d` | `mesh` | `281×139×320` | `173,039` vox (`10.8%`) | `703.4 ms` | `25.4 ms` | `20,524.2` | **`1,478.7`** | **`0.072×` (13.9×↓)** | `1.63 / 3.25 ms` | **615** |
+| `deepseek_whale_3d` | `mesh` | `280×219×320` | `318,080` vox (`11.3%`) | `1,277.1 ms` | `37.7 ms` | `32,828.7` | **`2,771.7`** | **`0.084×` (11.8×↓)** | `3.22 / 3.44 ms` | **311** |
+
+### 双帧平滑着色器尾延迟优化（`deepseek-whale-stage.vxc`, `1280×720`, 120f）
+
+| 配置 | 模拟 + IK (`p50 / p95`) | 帧耗时 `p50` | 帧耗时 `p95` | `p95` 加速 |
+| :--- | :---: | :---: | :---: | :---: |
+| 优化前（`upscale=1`，离散变形） | `0.004 / 0.017 ms` | `1.480 ms` (676 FPS) | `10.601 ms` (94 FPS) | baseline |
+| 优化后（`upscale=1`，双帧 `fs_card`） | `0.007 / 0.010 ms` | `1.946 ms` (514 FPS) | **`3.419 ms` (292 FPS)** | **3.1×** |
+| 优化后（`upscale=2`，双帧 `fs_card`） | `0.008 / 0.010 ms` | `1.933 ms` (517 FPS) | **`2.048 ms` (488 FPS)** | **5.2×** |
+
+---
+
+## 4. 一键复现命令
 
 ```bash
 cargo build --release -p voxlet-cli
+./examples/factory/run-factory-bench.sh
 ./target/release/voxlet build examples/scenes/deepseek-whale-stage/scene.json --out target/deepseek-whale-stage.vxc
 ./target/release/voxlet bench target/deepseek-whale-stage.vxc --actors 1 --frames 200 --width 520 --height 520 --upscale 1
 ./target/release/voxlet bench target/qa-sphere/test_planet.vxc --actors 1 --frames 150 --width 520 --height 520 --upscale 1

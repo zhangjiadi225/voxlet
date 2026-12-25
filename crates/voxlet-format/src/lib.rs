@@ -72,6 +72,8 @@ pub enum MaterialKind {
     SilkGround = 6,
     /// Lossless RGBA8 illustration/anime sprite card preserving exact original RGB colors in daylight.
     TrueColorSprite = 7,
+    /// Modeling-grade sparse micro-voxel outer surface shaded with studio PBR + GGX + clearcoat + ACES.
+    SparsePbrSurface = 8,
 }
 
 /// Single slot in the 256-entry shared pixel material palette (index 0 is always transparent air).

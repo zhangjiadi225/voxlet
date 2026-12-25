@@ -1,0 +1,175 @@
+use std::time::Instant;
+
+use voxlet_format::{ActorBehavior, SceneActorSpec, SurfaceMode};
+use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_sim::VoxletSimulation;
+
+use super::load_or_compile_world;
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let mut input: Option<String> = None;
+    let mut target_actors: usize = 820;
+    let mut frames: usize = 180;
+    let mut width: u32 = 1920;
+    let mut height: u32 = 1080;
+    let mut upscale: u32 = 2;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--upscale" => {
+                i += 1;
+                upscale = args
+                    .get(i)
+                    .ok_or("missing --upscale")?
+                    .parse()
+                    .map_err(|_| "invalid --upscale")?;
+            }
+            "--actors" => {
+                i += 1;
+                target_actors = args
+                    .get(i)
+                    .ok_or("missing --actors")?
+                    .parse()
+                    .map_err(|_| "invalid --actors")?;
+            }
+            "--frames" => {
+                i += 1;
+                frames = args
+                    .get(i)
+                    .ok_or("missing --frames")?
+                    .parse()
+                    .map_err(|_| "invalid --frames")?;
+            }
+            "--width" => {
+                i += 1;
+                width = args
+                    .get(i)
+                    .ok_or("missing --width")?
+                    .parse()
+                    .map_err(|_| "invalid --width")?;
+            }
+            "--height" => {
+                i += 1;
+                height = args
+                    .get(i)
+                    .ok_or("missing --height")?
+                    .parse()
+                    .map_err(|_| "invalid --height")?;
+            }
+            other if !other.starts_with('-') => {
+                input = Some(other.to_string());
+            }
+            other => return Err(format!("unknown option '{other}'")),
+        }
+        i += 1;
+    }
+
+    let src = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
+    let mut bundle = load_or_compile_world(&src)?;
+
+    // Generically clone land/elevated spline-patrolling actors from the scene up to `target_actors`
+    let templates: Vec<SceneActorSpec> = bundle
+        .actors
+        .iter()
+        .filter(|a| {
+            matches!(a.behavior, ActorBehavior::SplinePatrol { .. })
+                && a.surface_mode != SurfaceMode::WaterBuoyant
+        })
+        .cloned()
+        .collect();
+
+    if !templates.is_empty() {
+        while bundle.actors.len() < target_actors {
+            let idx = bundle.actors.len();
+            let mut cloned = templates[idx % templates.len()].clone();
+            cloned.id = format!("bench_actor_{idx}");
+            cloned.outline_group = (200 + (idx % 60000)) as u16;
+            if let ActorBehavior::SplinePatrol {
+                ref mut speed_vps,
+                ref mut initial_progress_u,
+                ref mut lateral_offset,
+                ref mut stops,
+                ..
+            } = cloned.behavior
+            {
+                *speed_vps = 5.0 + (idx % 5) as f32 * 0.6;
+                *initial_progress_u = ((idx * 37) % 1000) as f32 / 1000.0;
+                *lateral_offset = ((idx % 5) as f32 - 2.0) * 0.9;
+                stops.clear();
+            }
+            bundle.actors.push(cloned);
+        }
+    }
+
+    let mut renderer = VoxletGpuRenderer::new_headless(upscale).map_err(|e| e.to_string())?;
+    renderer.upload_bundle(&bundle);
+    let out_tex = renderer.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bench-target"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    for _ in 0..8 {
+        let snap = sim.step(16.667);
+        let _ = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
+    }
+    renderer.device.poll(wgpu::Maintain::Wait);
+
+    let mut sim_times_ms = Vec::with_capacity(frames);
+    let mut total_frame_times_ms = Vec::with_capacity(frames);
+    let mut last_stats = None;
+
+    for _ in 0..frames {
+        let t0 = Instant::now();
+        let snap = sim.step(16.667);
+        let sim_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let stats = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
+        renderer.device.poll(wgpu::Maintain::Wait);
+        let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        sim_times_ms.push(sim_ms);
+        total_frame_times_ms.push(total_ms);
+        last_stats = Some(stats);
+    }
+
+    sim_times_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    total_frame_times_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+    let p50_sim = sim_times_ms[frames / 2];
+    let p95_sim = sim_times_ms[(frames * 95) / 100];
+    let p50_tot = total_frame_times_ms[frames / 2];
+    let p95_tot = total_frame_times_ms[(frames * 95) / 100];
+    let st = last_stats.unwrap();
+
+    println!(
+        "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame) ===\n  \
+         Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
+         Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
+         GPU Draw Batching          : {} visible chunks + 1 instanced OBB draw ({} bricks) + 1 instanced card draw ({} cards)",
+        bundle.actors.len(),
+        st.brick_instances,
+        p50_sim,
+        p95_sim,
+        p50_tot,
+        1000.0 / p50_tot.max(0.01),
+        p95_tot,
+        1000.0 / p95_tot.max(0.01),
+        st.visible_chunks,
+        st.brick_instances,
+        st.card_instances,
+    );
+    Ok(())
+}
