@@ -1,0 +1,68 @@
+{
+  "rules": {
+    "oar_row_motion": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "row_cruise",
+        "moving": {
+          "part": "oar",
+          "anchor": "blade"
+        },
+        "reference": {
+          "part": "oarsman",
+          "anchor": "pivot"
+        },
+        "window_ms": [
+          0,
+          3000
+        ],
+        "axis": [
+          -0.55,
+          0,
+          0.835
+        ],
+        "min_excursion": 2.2,
+        "cycles": 2,
+        "return_tolerance": 0.4
+      }
+    },
+    "hull_coverage": {
+      "rep": "solid",
+      "kind": "coverage",
+      "target": {
+        "part": "hull",
+        "patch": "deck"
+      },
+      "minimum": 0.98,
+      "detail": "full"
+    },
+    "crates_ray": {
+      "rep": "solid",
+      "kind": "ray",
+      "origin": [
+        3.5,
+        -20.0,
+        4.6
+      ],
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "expect": {
+        "kind": "hit",
+        "target": {
+          "part": "hull",
+          "patch": "crates"
+        },
+        "rgb": [
+          126,
+          84,
+          52
+        ]
+      }
+    }
+  },
+  "visual_review": true
+}

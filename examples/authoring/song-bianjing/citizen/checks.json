@@ -1,0 +1,102 @@
+{
+  "rules": {
+    "front_walk_leg_motion": {
+      "rep": "front",
+      "kind": "motion",
+      "goal": {
+        "action": "walk",
+        "moving": {
+          "part": "leg.r",
+          "anchor": "foot"
+        },
+        "reference": {
+          "part": "hips",
+          "anchor": "center"
+        },
+        "window_ms": [
+          0,
+          1600
+        ],
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "min_excursion": 2.5,
+        "cycles": 2,
+        "return_tolerance": 0.5
+      }
+    },
+    "solid_walk_leg_motion": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "walk",
+        "moving": {
+          "part": "leg.r",
+          "anchor": "foot"
+        },
+        "reference": {
+          "part": "hips",
+          "anchor": "center"
+        },
+        "window_ms": [
+          0,
+          1600
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "min_excursion": 2.2,
+        "cycles": 2,
+        "return_tolerance": 0.4
+      }
+    },
+    "front_head_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "head",
+      "action": "walk",
+      "min_pixels": 16
+    },
+    "solid_torso_coverage": {
+      "rep": "solid",
+      "kind": "coverage",
+      "target": {
+        "part": "hips",
+        "patch": "torso"
+      },
+      "minimum": 0.98,
+      "detail": "full"
+    },
+    "solid_cap_ray": {
+      "rep": "solid",
+      "kind": "ray",
+      "origin": [
+        0,
+        -18,
+        15.9
+      ],
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "expect": {
+        "kind": "hit",
+        "target": {
+          "part": "head",
+          "patch": "cap_base"
+        },
+        "rgb": [
+          36,
+          38,
+          44
+        ]
+      }
+    }
+  },
+  "visual_review": true
+}

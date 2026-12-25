@@ -1,0 +1,152 @@
+{
+  "actions": {
+    "breeze": {
+      "beats_ms": [
+        0,
+        350,
+        700,
+        1050,
+        1400,
+        1750,
+        2100,
+        2450,
+        2800
+      ],
+      "looped": true,
+      "angles_deg": {
+        "cloth": [
+          0,
+          12,
+          0,
+          -12,
+          0,
+          12,
+          0,
+          -12,
+          0
+        ]
+      }
+    }
+  },
+  "display_name": "Song Tavern Banner \u00b7 \u5b59\u7f8a\u6b63\u5e97\u9152\u5e4c",
+  "entity_id": "song_tavern_banner",
+  "license": "CC-BY-NC-SA-4.0",
+  "parts": {
+    "mount": {
+      "role": "support"
+    },
+    "cloth": {
+      "role": "banner",
+      "parent": "mount",
+      "limits_deg": [
+        -22,
+        22
+      ]
+    }
+  },
+  "representations": {
+    "front": {
+      "canvas": [
+        18,
+        21
+      ],
+      "kind": "pixels",
+      "layers": [
+        {
+          "part": "mount",
+          "offset": [
+            9.0,
+            2.0
+          ],
+          "pivot": [
+            3,
+            0
+          ],
+          "anchors": {
+            "mount": [
+              3,
+              0
+            ]
+          },
+          "frames": [
+            [
+              "zzzzzz"
+            ]
+          ]
+        },
+        {
+          "anchors": {
+            "mount": [
+              4.0,
+              0.0
+            ],
+            "tip": [
+              4.0,
+              15
+            ]
+          },
+          "frames": [
+            [
+              "11111111",
+              "12222221",
+              "12222221",
+              "12000021",
+              "12022021",
+              "12000021",
+              "12222221",
+              "12000021",
+              "12222221",
+              "12000021",
+              "12000021",
+              "12222221",
+              "11111111",
+              "122..221",
+              "122..221",
+              "122..221"
+            ]
+          ],
+          "keys": {},
+          "offset": [
+            0,
+            0
+          ],
+          "part": "cloth",
+          "pivot": [
+            4.0,
+            0.0
+          ],
+          "reverse_angle": false
+        }
+      ],
+      "observed": {
+        "grid": [
+          1,
+          1
+        ],
+        "group": "alpha",
+        "regions": {
+          "cloth": [
+            [
+              1
+            ]
+          ]
+        },
+        "source_id": "c5a1b6ea78349e8c"
+      },
+      "palette": {
+        "0": "#a23e30ff",
+        "1": "#b2382eff",
+        "2": "#eee2c6ff",
+        "z": "#4e3222"
+      },
+      "world_height": 12.0
+    }
+  },
+  "schema_version": 2,
+  "tags": [
+    "song-dynasty",
+    "qingming",
+    "banner",
+    "regions-confirmed"
+  ]
+}

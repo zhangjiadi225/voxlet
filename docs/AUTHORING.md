@@ -140,6 +140,21 @@ A cast pins source revisions and keeps each actor's pose, phase and equipment in
 - [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `regions`, `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
 - [Web](../packages/web/src/authoring.ts) uses `authorEntity(initializedModule, request)` with `web-compiler`. Returned files are byte arrays. [React Native](../packages/react-native/src/compiler.ts) uses `await authorEntity(request, outputDir)` with `native-compiler`. Give exports a fresh directory. The embedded tool `voxlet_author_entity` uses an `output_id` under the host's own root. Both use [the same typed request](../packages/protocol/src/authoring.ts). Playback-only builds can omit the compiler.
 
+## Upgraded asset catalog
+
+All existing repository asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
+
+- `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
+- `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.
+- `examples/authoring/song-bianjing/{citizen,cargo-ship,river-punt,tavern-banner,willow-curtain}/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): dual-rep articulated Song scholar, Rainbow-Bridge lowering-mast cargo ship, flexible-joint rowing punt, and lossless `regions`-confirmed swaying banners.
+- `examples/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
+
+Verify all 17 upgraded entities, portable library discovery, and cross-entity scene composition in one command:
+
+```sh
+node examples/authoring/verify-catalog.mjs target/debug/voxlet target/qa --render
+```
+
 ## Design references and scope
 
 Sculta v0.5.1 informed stable selection and provenance ([selectors](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/selector.rs)), spatial queries and measured clearance ([spatial](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/spatial.rs)), and observing edits before committing ([scene](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/scene.rs)). Voxlet implements these ideas against its own pixel layers, oriented particles, simulation and storage. No external modeling runtime is required.

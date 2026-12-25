@@ -1,0 +1,354 @@
+{
+  "schema_version": 2,
+  "entity_id": "river_punt",
+  "display_name": "Bian River Punt \u00b7 \u6c74\u6cb3\u8f7b\u821f\u6447\u6a79",
+  "license": "CC-BY-NC-SA-4.0",
+  "tags": [
+    "song-dynasty",
+    "qingming",
+    "vessel",
+    "punt",
+    "flexible-joint"
+  ],
+  "parts": {
+    "hull": {
+      "role": "hull",
+      "tags": [
+        "timber"
+      ]
+    },
+    "oarsman": {
+      "role": "crew",
+      "parent": "hull",
+      "limits_deg": [
+        -25,
+        25
+      ]
+    },
+    "oar": {
+      "role": "oar",
+      "parent": "oarsman",
+      "limits_deg": [
+        -45,
+        45
+      ]
+    }
+  },
+  "actions": {
+    "row_cruise": {
+      "beats_ms": [
+        0,
+        375,
+        750,
+        1125,
+        1500,
+        1875,
+        2250,
+        2625,
+        3000
+      ],
+      "looped": true,
+      "angles_deg": {
+        "oarsman": [
+          0,
+          14,
+          0,
+          -10,
+          0,
+          14,
+          0,
+          -10,
+          0
+        ],
+        "oar": [
+          0,
+          28,
+          0,
+          -28,
+          0,
+          28,
+          0,
+          -28,
+          0
+        ]
+      }
+    }
+  },
+  "representations": {
+    "solid": {
+      "kind": "surface",
+      "spacing": 0.35,
+      "nodes": {
+        "hull": {
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "anchors": {
+            "stern": [
+              -6.5,
+              0,
+              2.2
+            ]
+          },
+          "patches": {
+            "body": {
+              "center": [
+                0,
+                0,
+                1.5
+              ],
+              "material": {
+                "rgb": [
+                  78,
+                  50,
+                  34
+                ],
+                "metallic": 0.05,
+                "roughness": 0.78
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  19.5,
+                  6.4,
+                  3.0
+                ]
+              }
+            },
+            "deck": {
+              "center": [
+                0,
+                0,
+                3.1
+              ],
+              "material": {
+                "rgb": [
+                  152,
+                  110,
+                  72
+                ],
+                "metallic": 0.04,
+                "roughness": 0.72
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  18.0,
+                  5.4,
+                  0.8
+                ]
+              }
+            },
+            "crates": {
+              "center": [
+                3.5,
+                0,
+                4.6
+              ],
+              "material": {
+                "rgb": [
+                  126,
+                  84,
+                  52
+                ],
+                "metallic": 0.05,
+                "roughness": 0.74
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.5,
+                  3.4,
+                  2.4
+                ]
+              }
+            }
+          }
+        },
+        "oarsman": {
+          "offset": [
+            -6.0,
+            0,
+            3.5
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "binding": {
+            "kind": "blend",
+            "start": [
+              0,
+              0,
+              0.2
+            ],
+            "end": [
+              0,
+              0,
+              2.2
+            ]
+          },
+          "anchors": {
+            "pivot": [
+              0,
+              0,
+              0
+            ],
+            "hat": [
+              0,
+              0,
+              5.6
+            ]
+          },
+          "patches": {
+            "torso": {
+              "center": [
+                0,
+                0,
+                2.2
+              ],
+              "material": {
+                "rgb": [
+                  92,
+                  132,
+                  112
+                ],
+                "metallic": 0.04,
+                "roughness": 0.78
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.6,
+                  2.4,
+                  4.4
+                ]
+              }
+            },
+            "hat": {
+              "center": [
+                0,
+                0,
+                5.2
+              ],
+              "material": {
+                "rgb": [
+                  210,
+                  182,
+                  126
+                ],
+                "metallic": 0.02,
+                "roughness": 0.86
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [
+                    0.2,
+                    1.4
+                  ],
+                  [
+                    2.4,
+                    0.0
+                  ],
+                  [
+                    2.4,
+                    -0.3
+                  ],
+                  [
+                    0.2,
+                    -0.3
+                  ]
+                ]
+              }
+            }
+          }
+        },
+        "oar": {
+          "offset": [
+            -1.2,
+            -1.8,
+            2.4
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "anchors": {
+            "handle": [
+              0,
+              0,
+              0
+            ],
+            "blade": [
+              -5.2,
+              -0.6,
+              -4.4
+            ]
+          },
+          "patches": {
+            "shaft": {
+              "center": [
+                -2.6,
+                -0.3,
+                -2.2
+              ],
+              "rotation_deg": [
+                0,
+                48,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  126,
+                  84,
+                  52
+                ],
+                "metallic": 0.05,
+                "roughness": 0.74
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 0.35,
+                "height": 7.6
+              }
+            },
+            "blade": {
+              "center": [
+                -5.0,
+                -0.5,
+                -4.2
+              ],
+              "rotation_deg": [
+                0,
+                48,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  152,
+                  110,
+                  72
+                ],
+                "metallic": 0.04,
+                "roughness": 0.72
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  0.4,
+                  1.3,
+                  2.4
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

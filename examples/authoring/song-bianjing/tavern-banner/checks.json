@@ -1,0 +1,39 @@
+{
+  "rules": {
+    "breeze_sway": {
+      "rep": "front",
+      "kind": "motion",
+      "goal": {
+        "action": "breeze",
+        "moving": {
+          "part": "cloth",
+          "anchor": "tip"
+        },
+        "reference": {
+          "part": "mount",
+          "anchor": "mount"
+        },
+        "window_ms": [
+          0,
+          2800
+        ],
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "min_excursion": 2.0,
+        "cycles": 2,
+        "return_tolerance": 0.4
+      }
+    },
+    "cloth_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "cloth",
+      "action": "breeze",
+      "min_pixels": 30
+    }
+  },
+  "visual_review": true
+}

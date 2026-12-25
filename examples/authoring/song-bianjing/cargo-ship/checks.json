@@ -1,0 +1,83 @@
+{
+  "rules": {
+    "lookout_scan_motion": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "sail_cruise",
+        "moving": {
+          "part": "bow.lookout",
+          "anchor": "visor"
+        },
+        "reference": {
+          "part": "hull",
+          "anchor": "deck"
+        },
+        "window_ms": [
+          0,
+          4000
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "min_excursion": 0.7,
+        "cycles": 2,
+        "return_tolerance": 0.2
+      }
+    },
+    "mast_lowered_bridge_clearance": {
+      "rep": "solid",
+      "kind": "separation",
+      "action": "lower_mast",
+      "beat": 2,
+      "a": {
+        "part": "mast",
+        "anchor": "tip"
+      },
+      "b": {
+        "part": "hull",
+        "anchor": "bridge_deck_ref"
+      },
+      "minimum": 20.0
+    },
+    "hull_coverage": {
+      "rep": "solid",
+      "kind": "coverage",
+      "target": {
+        "part": "hull",
+        "patch": "deck"
+      },
+      "minimum": 0.98,
+      "detail": "full"
+    },
+    "lantern_ray": {
+      "rep": "solid",
+      "kind": "ray",
+      "origin": [
+        16.8,
+        -25.0,
+        7.2
+      ],
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "expect": {
+        "kind": "hit",
+        "target": {
+          "part": "hull",
+          "patch": "lantern"
+        },
+        "rgb": [
+          248,
+          206,
+          112
+        ]
+      }
+    }
+  },
+  "visual_review": true
+}
