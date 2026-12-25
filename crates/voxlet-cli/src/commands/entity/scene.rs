@@ -1,15 +1,8 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
-use voxlet_authoring::scene::{Cast, Inspection, Scene, Selection};
+use voxlet_authoring::scene::{Cast, Inspection, Perform, Scene};
 use voxlet_compiler::media::storage;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Perform {
-    selection: Selection,
-    action: String,
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

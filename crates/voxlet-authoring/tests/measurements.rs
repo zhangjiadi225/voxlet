@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use voxlet_authoring::scene::{Cast, Provenance, Scene};
+use voxlet_authoring::scene::{Cast, Scene};
 use voxlet_compiler::entity::Document;
 
 fn assemble(doc: Document, rep: &str, actors: Value) -> Scene {
@@ -8,22 +8,8 @@ fn assemble(doc: Document, rep: &str, actors: Value) -> Scene {
         "cameras":[{"id":"front","name":"South","target":[0,0,4],"yaw_rad":0,"pitch_rad":0,"ortho_height_voxels":50},
                    {"id":"back","name":"North","target":[0,0,4],"yaw_rad":std::f32::consts::PI,"pitch_rad":0,"ortho_height_voxels":50}]
     })).unwrap();
-    cast.compile(|r| {
-        let encoded = doc.encode(&r.rep)?;
-        let product = encoded.decode()?;
-        let a = encoded.report.asset.unwrap();
-        Ok((
-            Provenance {
-                entity_id: doc.entity_id.clone(),
-                license: doc.license.clone(),
-                artifact: a.artifact,
-                revision: a.revision,
-                parts: a.parts,
-            },
-            product,
-        ))
-    })
-    .unwrap()
+    cast.compile_sources(&[("fixture".into(), doc)].into())
+        .unwrap()
 }
 
 #[test]

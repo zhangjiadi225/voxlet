@@ -1,0 +1,125 @@
+//! Stateless authoring for app sandboxes and workers. A host owns durable
+//! versions and review. The protocol never accepts a host filesystem path.
+use crate::{
+    guard::{Mutation, Policy, Trial},
+    query::Query,
+    scene::{Cast, Inspection, Perform},
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use voxlet_compiler::entity::Document;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    Build {
+        source: Document,
+        #[serde(default)]
+        rep: Option<String>,
+    },
+    Query {
+        source: Document,
+        #[serde(default)]
+        policy: Policy,
+        request: Query,
+    },
+    Trial {
+        source: Document,
+        policy: Policy,
+        changes: Vec<Mutation>,
+    },
+    Repair {
+        source: Document,
+        policy: Policy,
+        budget: u16,
+    },
+    Scene {
+        cast: Cast,
+        /// Keys match the logical `directory` in each cast reference.
+        sources: BTreeMap<String, Document>,
+        #[serde(default)]
+        perform: Option<Perform>,
+        #[serde(default)]
+        inspection: Inspection,
+    },
+}
+
+pub struct Output {
+    pub result: Value,
+    /// UTF-8 relative paths to binary or JSON files. Never copy binary data
+    /// through the host's JSON control channel.
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Output {
+    fn report(result: Value) -> Self {
+        Self {
+            result,
+            files: BTreeMap::new(),
+        }
+    }
+    fn draft(trial: Trial, review: bool) -> Self {
+        Self::report(
+            json!({"trial":trial,"candidate":trial.candidate,"requires_visual_review":review}),
+        )
+    }
+}
+
+impl Request {
+    pub fn run(self) -> Result<Output, String> {
+        match self {
+            Self::Build { source, rep } => {
+                let archive = source.archive(rep.as_deref())?;
+                Ok(Output {
+                    result: serde_json::to_value(archive.report).map_err(|e| e.to_string())?,
+                    files: archive.files,
+                })
+            }
+            Self::Query {
+                source,
+                policy,
+                request,
+            } => Ok(Output::report(request.run(&source, &policy)?)),
+            Self::Trial {
+                source,
+                policy,
+                changes,
+            } => Ok(Output::draft(
+                policy.trial(&source, &changes)?,
+                policy.visual_review,
+            )),
+            Self::Repair {
+                source,
+                policy,
+                budget,
+            } => Ok(Output::draft(
+                policy.repair(&source, budget)?,
+                policy.visual_review,
+            )),
+            Self::Scene {
+                cast,
+                sources,
+                perform,
+                inspection,
+            } => {
+                let mut scene = cast.compile_sources(&sources)?;
+                let selected = perform
+                    .map(|p| scene.perform(&p.selection, &p.action))
+                    .transpose()?;
+                let archive = scene.encode()?;
+                let observed = archive.decode()?.inspect(&inspection)?;
+                let result = json!({"scene_id":archive.manifest.id, "selected":selected, "inspection":observed});
+                let files = BTreeMap::from([
+                    ("scene.vxc".into(), archive.bytes),
+                    ("locations.json".into(), archive.maps),
+                    (
+                        "cast.json".into(),
+                        serde_json::to_vec_pretty(&archive.manifest).map_err(|e| e.to_string())?,
+                    ),
+                ]);
+                Ok(Output { result, files })
+            }
+        }
+    }
+}

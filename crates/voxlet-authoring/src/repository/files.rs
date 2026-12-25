@@ -8,10 +8,6 @@ use std::{
 use voxlet_compiler::media::storage;
 use voxlet_format::fnv1a_64;
 
-pub(super) fn digest(data: &impl Serialize) -> Result<String, String> {
-    let bytes = serde_json::to_vec(data).map_err(|e| e.to_string())?;
-    Ok(format!("{:016x}", fnv1a_64(&bytes)))
-}
 pub(super) fn path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     storage::local_path(root, relative).map_err(|e| e.to_string())
 }

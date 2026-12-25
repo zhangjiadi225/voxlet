@@ -1,18 +1,28 @@
 //! Reusable, revision-pinned casts. The document owns placement and the initial
 //! action. One compiled asset and one address map serve every actor of a type.
+mod archive;
 mod measure;
 mod observation;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use archive::Archive;
 use glam::Vec3;
 pub use measure::{Probe, Subject};
 pub use observation::{Inspection, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use voxlet_compiler::{
-    entity::{Part, Product, SourceMap, REST},
+    entity::{Document, Part, Product, SourceMap, REST},
     recipe::{bind_equipment, Assets, Equipment},
     validate_world_bundle,
 };
 use voxlet_format::{ActorBehavior, CameraPreset, SceneActorSpec, VoxletLimits, VoxletWorldBundle};
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Perform {
+    pub selection: Selection,
+    pub action: String,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -58,7 +68,7 @@ fn one() -> f32 {
     1.
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provenance {
     pub entity_id: String,
     pub license: String,
@@ -67,7 +77,7 @@ pub struct Provenance {
     pub parts: BTreeMap<String, Part>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Stage {
     pub cast: Cast,
     pub sources: BTreeMap<String, Provenance>,
@@ -80,6 +90,29 @@ pub struct Scene {
 }
 
 impl Cast {
+    /// Compose from editable sources without a filesystem. Reference keys
+    /// address a host-owned library. The normal revision checks still apply.
+    pub fn compile_sources(self, sources: &BTreeMap<String, Document>) -> Result<Scene, String> {
+        self.compile(|reference| {
+            let source = sources
+                .get(&reference.directory)
+                .ok_or_else(|| format!("missing source {}", reference.directory))?;
+            let encoded = source.encode(&reference.rep)?;
+            let product = encoded.decode()?;
+            let asset = encoded.report.asset.ok_or("missing asset identity")?;
+            Ok((
+                Provenance {
+                    entity_id: source.entity_id.clone(),
+                    license: source.license.clone(),
+                    revision: asset.revision,
+                    artifact: asset.artifact,
+                    parts: asset.parts,
+                },
+                product,
+            ))
+        })
+    }
+
     pub fn compile(
         mut self,
         mut resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,

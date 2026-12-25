@@ -112,7 +112,7 @@ impl Index {
             .last()
             .ok_or("missing active revision")?;
         let active: Snapshot = files::record(root, id)?;
-        if files::digest(&active.build)? != files::digest(&self.build)?
+        if crate::digest(&active.build)? != crate::digest(&self.build)?
             || active.report.policy_id != self.repository.policy.id()?
         {
             return Err("index or policy differs from the active snapshot".into());
