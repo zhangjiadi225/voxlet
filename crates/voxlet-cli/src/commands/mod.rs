@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Value};
 use voxlet_compiler::{compile_scene_file, validate_world_bundle};
-use voxlet_format::{ActorBehavior, VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC};
+use voxlet_format::{VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC};
 
 pub struct CommandSpec {
     pub name: &'static str,
@@ -343,14 +343,6 @@ pub(crate) fn compile_scene_dir_to_vxc(
     Ok((bundle, encoded.len()))
 }
 
-fn actor_default_clip(actor: &voxlet_format::SceneActorSpec) -> &str {
-    match &actor.behavior {
-        ActorBehavior::Stationary { clip_id, .. } => clip_id.as_str(),
-        ActorBehavior::SplinePatrol { walk_clip_id, .. } => walk_clip_id.as_str(),
-        ActorBehavior::FormationFollow { active_clip_id, .. } => active_clip_id.as_str(),
-    }
-}
-
 /// Compact host-integration summary shared by `voxlet inspect --summary` and MCP `voxlet://scene/summary`.
 pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Option<&str>) -> Value {
     let (schema_version, file_bytes) = source_path
@@ -365,53 +357,18 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
         })
         .unwrap_or((None, None));
 
+    let inventory = bundle.rig_inventory();
     let actors: Vec<Value> = bundle
         .actors
         .iter()
         .map(|a| {
-            let rig = bundle.rigs.iter().find(|r| r.id == a.rig_id);
-            let clips: Vec<Value> = rig
-                .map(|r| {
-                    r.clips
-                        .iter()
-                        .map(|c| {
-                            let kf_count = c
-                                .tracks
-                                .iter()
-                                .map(|t| t.keyframes.len())
-                                .max()
-                                .unwrap_or(0);
-                            json!({
-                                "id": c.id,
-                                "duration_ms": c.duration_ms,
-                                "keyframes": kf_count,
-                                "mode": format!("{:?}", c.mode),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let sockets: Vec<Value> = rig
-                .map(|r| {
-                    r.sockets
-                        .iter()
-                        .map(|s| {
-                            json!({
-                                "id": s.id,
-                                "label": s.label,
-                                "bone_id": s.bone_id,
-                                "category": s.category,
-                                "default_part_id": s.default_part_id,
-                                "options": s.allowed_parts.iter().map(|o| &o.id).collect::<Vec<_>>(),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let rig = inventory.get(a.rig_id.as_str());
+            let clips = rig.map(|r| r.clips.as_slice()).unwrap_or_default();
+            let sockets = rig.map(|r| r.sockets.as_slice()).unwrap_or_default();
             json!({
                 "id": a.id,
                 "rig_id": a.rig_id,
-                "active_clip": actor_default_clip(a),
+                "active_clip": a.initial_clip_id(),
                 "position": a.initial_position,
                 "scale": a.scale,
                 "clips": clips,
@@ -433,20 +390,14 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
         })
         .collect();
 
-    let first_actor = bundle.actors.first();
-    let first_actor_id = first_actor.map(|a| a.id.as_str()).unwrap_or("*");
-    let first_clip_id = first_actor
-        .map(actor_default_clip)
-        .filter(|c| !c.is_empty())
-        .or_else(|| {
-            bundle
-                .rigs
-                .first()
-                .and_then(|r| r.clips.first())
-                .map(|c| c.id.as_str())
-        })
-        .unwrap_or("idle");
-    let bundle_ref = source_path.unwrap_or("/scene.vxc");
+    let packet = bundle.actors.iter().find_map(|actor| {
+        let rig = inventory.get(actor.rig_id.as_str())?;
+        let clip = rig.clips.iter().find(|c| c.id == actor.initial_clip_id())
+            .or_else(|| rig.clips.first())?;
+        Some(json!({"cmd": "playActorClip", "actor_id": actor.id, "clip_id": clip.id}))
+    });
+    let prop = packet.as_ref().map(|p| format!(" packet={{{p}}}")).unwrap_or_default();
+    let bundle_ref = json!(source_path.unwrap_or("/scene.vxc"));
 
     json!({
         "bundle_id": bundle.meta.id,
@@ -469,14 +420,8 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
         "rigs": rigs,
         "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>(),
         "quick_embed": {
-            "web_tsx": format!(
-                "<VoxletStage bundleUrl=\"{bundle_ref}\" packet={{{{ cmd: 'playActorClip', actor_id: '{first_actor_id}', clip_id: '{first_clip_id}' }}}} />"
-            ),
-            "host_packet_example": {
-                "cmd": "playActorClip",
-                "actor_id": first_actor_id,
-                "clip_id": first_clip_id,
-            }
+            "web_tsx": format!("<VoxletStage bundleUrl={{{bundle_ref}}}{prop} />"),
+            "host_packet_example": packet
         }
     })
 }
@@ -524,6 +469,22 @@ pub(crate) fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_never_offers_a_nonexistent_clip() {
+        let recipe = serde_json::from_value(serde_json::json!({
+            "id": "unit", "palette": {"x":"#112233"}, "frames": [["xx","xx"]]
+        })).unwrap();
+        let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&recipe).unwrap();
+        let mut bundle = VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap();
+        let mut unrelated = bundle.rigs[0].clone();
+        unrelated.id = "other".into();
+        bundle.rigs[0].clips.clear();
+        bundle.rigs.insert(0, unrelated);
+        let report = bundle_summary_json(&bundle, None);
+        assert!(report["actors"][0]["clips"].as_array().unwrap().is_empty());
+        assert!(report["quick_embed"]["host_packet_example"].is_null());
+    }
 
     #[test]
     fn every_registered_command_handles_help_flag_cleanly() {

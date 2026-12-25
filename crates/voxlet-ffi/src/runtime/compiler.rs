@@ -23,8 +23,7 @@ mod impl_enabled {
         PixelizeConfig,
     };
     use voxlet_format::{
-        ActorBehavior, IndexedDeltaAccessor, PixelCardAsset, SceneActorSpec, VoxletLimits,
-        VoxletWorldBundle,
+        IndexedDeltaAccessor, PixelCardAsset, VoxletLimits, VoxletWorldBundle,
     };
 
     static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -224,43 +223,21 @@ mod impl_enabled {
         Ok(Some((out_w, out_h)))
     }
 
-    fn actor_default_clip(actor: &SceneActorSpec) -> &str {
-        match &actor.behavior {
-            ActorBehavior::Stationary { clip_id, .. } => clip_id.as_str(),
-            ActorBehavior::SplinePatrol { walk_clip_id, .. } => walk_clip_id.as_str(),
-            ActorBehavior::FormationFollow { active_clip_id, .. } => active_clip_id.as_str(),
-        }
-    }
-
     fn summarize_bundle(bundle: &VoxletWorldBundle, file_bytes: usize) -> Value {
+        let inventory = bundle.rig_inventory();
         let actors: Vec<Value> = bundle
             .actors
             .iter()
             .map(|a| {
-                let rig = bundle.rigs.iter().find(|r| r.id == a.rig_id);
+                let rig = inventory.get(a.rig_id.as_str());
                 let clips: Vec<&str> = rig
-                    .map(|r| r.clips.iter().map(|c| c.id.as_str()).collect())
+                    .map(|r| r.clips.iter().map(|c| c.id).collect())
                     .unwrap_or_default();
-                let sockets: Vec<Value> = rig
-                    .map(|r| {
-                        r.sockets
-                            .iter()
-                            .map(|s| {
-                                json!({
-                                    "id": s.id,
-                                    "label": s.label,
-                                    "category": s.category,
-                                    "default_part_id": s.default_part_id,
-                                    "options": s.allowed_parts.iter().map(|p| &p.id).collect::<Vec<_>>(),
-                                })
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let sockets = rig.map(|r| r.sockets.as_slice()).unwrap_or_default();
                 json!({
                     "id": a.id,
                     "rig_id": a.rig_id,
-                    "active_clip": actor_default_clip(a),
+                    "active_clip": a.initial_clip_id(),
                     "clips": clips,
                     "sockets": sockets,
                 })
