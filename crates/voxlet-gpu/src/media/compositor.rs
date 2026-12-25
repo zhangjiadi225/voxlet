@@ -56,6 +56,15 @@ impl Params {
         };
         self.flags[1] = u32::from(layer.sample.emission.is_some());
     }
+
+    pub fn pixel_aligned([xx, xy, yx, yy, tx, ty]: [f32; 6]) -> bool {
+        (xx - 1.).abs() < 1e-5
+            && xy.abs() < 1e-5
+            && yx.abs() < 1e-5
+            && (yy - 1.).abs() < 1e-5
+            && (tx - tx.round()).abs() < 1e-4
+            && (ty - ty.round()).abs() < 1e-4
+    }
 }
 
 pub(super) struct Targets {

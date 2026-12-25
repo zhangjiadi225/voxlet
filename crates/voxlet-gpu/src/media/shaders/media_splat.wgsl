@@ -42,6 +42,15 @@ fn displaced(center: vec2f, key: u32) -> vec2f {
     }
 }
 
+fn splat_rgb(color: vec4f, xy: vec2i) -> vec3f {
+    var rgb = decode(color.rgb);
+    if p.flags.y != 0u {
+        let glow = textureLoad(emission_tex, xy, 0);
+        rgb += decode(glow.rgb) * glow.a;
+    }
+    return rgb;
+}
+
 @vertex fn splat_vertex(@builtin(vertex_index) vid: u32) -> Splat {
     let stride = p.flags.w;
     let rect_w = (u32(p.rect.z) - 1u) / stride + 1u;
@@ -65,11 +74,7 @@ fn displaced(center: vec2f, key: u32) -> vec2f {
     let key = (xy.y * u32(p.rect.z) + xy.x) ^ p.random.x;
     let pixel = displaced(center, key) + local * p.splat.x;
     let clip = pixel / p.canvas.xy * vec2f(2.0,-2.0) + vec2f(-1.0,1.0);
-    var rgb = decode(color.rgb);
-    if p.flags.y != 0u {
-        let glow = textureLoad(emission_tex, vec2i(xy), 0);
-        rgb += decode(glow.rgb) * glow.a;
-    }
+    let rgb = splat_rgb(color, vec2i(xy));
     let a = alpha * p.placement.z * p.splat.y;
     return Splat(vec4f(clip, 0.0, 1.0), local, vec4f(rgb * a, a));
 }
@@ -77,6 +82,24 @@ fn displaced(center: vec2f, key: u32) -> vec2f {
 @fragment fn splat_fragment(in: Splat) -> @location(0) vec4f {
     let k = 12.0;
     return in.color * exp(-0.5 * dot(in.local, in.local) * k);
+}
+
+fn dense_sample(color: vec4f, xy: vec2i) -> vec4f {
+    let rgb = splat_rgb(color, xy);
+    let a = color.a * p.placement.z;
+    return vec4f(rgb * a, a);
+}
+
+// With aligned centers and radius < 1 each pixel has just one possible
+// contributor at weight exp(0). Composite it directly over the lower stack.
+@fragment fn splat_dense_aligned_fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let dst = textureLoad(previous, vec2i(pos.xy), 0);
+    let src_xy = vec2i(pos.xy) - vec2i(round(p.rect.xy + p.placement.xy));
+    if any(src_xy < vec2i(0)) || any(src_xy >= vec2i(p.rect.zw)) { return dst; }
+    let color = textureLoad(layer_tex, src_xy, 0);
+    if color.a == 0.0 { return dst; }
+    let src = dense_sample(color, src_xy);
+    return blend_particles(src, dst);
 }
 
 // Faithful dense 2D Gaussian particle reconstruction: every active texel emits a
@@ -99,13 +122,7 @@ fn displaced(center: vec2f, key: u32) -> vec2f {
     let center = mat2x2f(p.affine.xy, p.affine.zw) * (p.rect.xy + vec2f(xy) + 0.5) + p.placement.xy;
     let pixel = center + local * p.splat.x;
     let clip = pixel / p.canvas.xy * vec2f(2.0,-2.0) + vec2f(-1.0,1.0);
-    var rgb = decode(color.rgb);
-    if p.flags.y != 0u {
-        let glow = textureLoad(emission_tex, vec2i(xy), 0);
-        rgb += decode(glow.rgb) * glow.a;
-    }
-    let a = color.a * p.placement.z;
-    return Splat(vec4f(clip, 0.0, 1.0), local, vec4f(rgb * a, a));
+    return Splat(vec4f(clip, 0.0, 1.0), local, dense_sample(color, vec2i(xy)));
 }
 
 @fragment fn splat_dense_fragment(in: Splat) -> @location(0) vec4f {
