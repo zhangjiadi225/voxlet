@@ -1,7 +1,7 @@
 {
   "name": "@voxlet/native-android",
   "version": "0.2.0",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "description": "Prebuilt Android JNI libraries (arm64-v8a + x86_64) and Kotlin bridge for @voxlet/react-native offline npm installs",
   "repository": {
     "type": "git",
@@ -20,7 +20,6 @@
   "files": [
     "prebuilt",
     "index.cjs",
-    "LICENSE",
-    "COMMERCIAL_LICENSE.md"
+    "LICENSE"
   ]
 }

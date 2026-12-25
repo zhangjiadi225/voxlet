@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_Native_Surface-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
 [![Live Demo](https://img.shields.io/badge/Live_WebGPU_Studio-zhangjiadi225.github.io%2Fvoxlet-0A84FF?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
-[![License](https://img.shields.io/badge/License-AGPL--3.0_%2F_Commercial-E11D48)](./COMMERCIAL_LICENSE.md)
+[![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
 
 **English** · **[简体中文](./README.zh-CN.md)** · **[Project Vision](./docs/VISION.md)** · **[Live WebGPU Studio (EN / 中文)](https://zhangjiadi225.github.io/voxlet/)** · **[Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
 
@@ -105,7 +105,7 @@ Compiled from real community DeepSeek whale-maid spritesheets (`hunmer/aboutme-p
 
 </div>
 
-> **Asset License Notice:** Voxlet's **engine code** is dual-licensed under **GNU AGPL-3.0 OR Commercial License** (see [`LICENSE`](./LICENSE) & [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md)). **Official MIT Packs** (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are MIT-licensed; **community/third-party visual assets** (`examples/packs/deepseek-whale`, `examples/factory/*`, `docs/media/deepseek-whale-*`) are **STRICTLY NON-COMMERCIAL** (CC BY-NC-SA 4.0 / upstream attribution required). See [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md) and [`examples/factory/NOTICE.md`](./examples/factory/NOTICE.md).
+> **Asset License Notice:** Voxlet's **engine code** and **official MIT packs** (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are licensed under **[MIT](./LICENSE)**. **Community/third-party visual assets** (`examples/packs/deepseek-whale`, `examples/factory/*`, `docs/media/deepseek-whale-*`) are **STRICTLY NON-COMMERCIAL** (CC BY-NC-SA 4.0 / upstream attribution required) and are NOT covered by the MIT license. See [`examples/packs/deepseek-whale/NOTICE.md`](./examples/packs/deepseek-whale/NOTICE.md) and [`examples/factory/NOTICE.md`](./examples/factory/NOTICE.md).
 
 ```tsx
 import { VoxletView } from '@voxlet/react-native'; // or <VoxletStage /> from '@voxlet/web'
@@ -238,8 +238,6 @@ pnpm run check   # cargo clippy -D warnings + cargo test --workspace + pnpm run 
 
 ## License
 
-**Engine Code** (`crates/*`, `packages/*`, `native/*`, `apps/studio/*`, `xtask/*`) is dual-licensed:
-1. **[GNU AGPL-3.0](./LICENSE)** — Free for open-source projects, including web/SaaS/network services, provided you disclose the complete corresponding source code under AGPL-3.0.
-2. **[Commercial License](./COMMERCIAL_LICENSE.md)** — Required for proprietary, closed-source, or commercial products without AGPL-3.0 source-disclosure obligations. Contact **`@zhangjiadi225`** privately on GitHub to obtain authorization.
+**Engine Code** (`crates/*`, `packages/*`, `native/*`, `apps/*`, `xtask/*`) is licensed under the **[MIT License](./LICENSE)** — free for personal, open-source, and commercial use.
 
-**Visual Assets & Demo Resources**: Official MIT assets (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are MIT-licensed; third-party/community packs (`examples/packs/deepseek-whale`, `examples/factory/*`, `docs/media/deepseek-whale-*`, and community items in the GitHub Pages demo) are **strictly non-commercial** and NOT covered by an engine commercial license. See per-directory `NOTICE.md` files for upstream attributions.
+**Visual Assets & Demo Resources**: Official assets (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are licensed under **MIT**; third-party/community packs (`examples/packs/deepseek-whale`, `examples/factory/*`, `docs/media/deepseek-whale-*`, and community items in the GitHub Pages demo) are **strictly non-commercial** and are NOT covered by the engine's MIT license. See per-directory `NOTICE.md` files for upstream attributions.

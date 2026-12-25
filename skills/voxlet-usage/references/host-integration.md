@@ -114,7 +114,7 @@ cargo xtask package-web      # -> packages/web/wasm/{voxlet_ffi.js,voxlet_ffi_bg
 cargo xtask package-ios      # -> packages/native/ios/prebuilt/VoxletKit.xcframework (+ RN .cache/ios)
 cargo xtask package-android  # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (+ voxlet.aar if Gradle present)
 cargo xtask package-cli      # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
-cargo xtask sync-licenses    # -> copies LICENSE + COMMERCIAL_LICENSE.md into all 10 publishable packages
+cargo xtask sync-licenses    # -> copies LICENSE into all 10 publishable packages
 pnpm run package:npm         # -> runs host-buildable artifacts + license sync + TypeScript build
 pnpm run pack:npm            # -> dry-run packs and verifies every .tgz tarball
 pnpm run publish:npm         # -> publishes ready packages with --access public

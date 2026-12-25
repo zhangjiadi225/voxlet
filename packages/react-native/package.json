@@ -1,7 +1,7 @@
 {
   "name": "@voxlet/react-native",
   "version": "0.2.0",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and offline npm native binaries)",
   "repository": {
     "type": "git",
@@ -30,8 +30,7 @@
     "VoxletReactNative.podspec",
     "app.plugin.js",
     "upstream.json",
-    "LICENSE",
-    "COMMERCIAL_LICENSE.md"
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json"

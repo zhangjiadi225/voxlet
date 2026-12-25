@@ -13,7 +13,7 @@ Use this skill whenever **creating, importing, dissecting, baking, batch-manufac
 
 1. **Match tool to complexity (L0 vs L1–L3)**: Never invent complex organic characters or detailed illustrations with procedural voxel ellipsoid loops — feed real artwork or 3D meshes (`.glb`/`.vrm`/`.obj`) through `dissect-sprite`, `dissect-layers`, or `bake-mesh`. For simple 8×8–48×48 retro pixel sprites, Socket accessories, icons, and VFX frames, use zero-image **L0 `voxlet craft-pixel`** (or MCP `voxlet_craft_pixel`).
 2. **Engine stays domain-agnostic**: Put palettes, cards, rigs, and scenes in `examples/packs/<name>/` and `examples/scenes/<name>/` — never hardcode theme logic in `crates/*`.
-3. **Preserve upstream licenses & non-commercial boundary**: All example/demo assets in this repository are **strictly non-commercial**. Always include `NOTICE.md` when importing third-party artwork.
+3. **Preserve upstream licenses & non-commercial boundary**: Official packs (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are MIT-licensed; third-party/community demo assets in this repository remain **strictly non-commercial**. Always include `NOTICE.md` when importing third-party artwork.
 4. **Mandatory Visual QA Gate**: No asset or scene is done until `voxlet check` passes with 0 errors AND you have visually inspected every output image from `voxlet render-qa` (or `voxlet batch --render-qa`).
 
 ## Asset Pipeline Decision Matrix (`PIPELINE_REGISTRY`)

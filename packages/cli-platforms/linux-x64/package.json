@@ -1,7 +1,7 @@
 {
   "name": "@voxlet/cli-linux-x64",
   "version": "0.2.0",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "description": "Prebuilt Voxlet CLI binary for Linux x64 (linux-x64)",
   "os": [
     "linux"
@@ -24,7 +24,6 @@
   },
   "files": [
     "bin",
-    "LICENSE",
-    "COMMERCIAL_LICENSE.md"
+    "LICENSE"
   ]
 }

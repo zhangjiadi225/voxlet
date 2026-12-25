@@ -81,4 +81,4 @@ curl -s http://127.0.0.1:4729/event \
 
 ## License
 
-Code is dual-licensed under **GNU AGPL-3.0 + Commercial License** (see repo root `LICENSE` and `COMMERCIAL_LICENSE.md`).
+Code is licensed under the **MIT License** (see repo root `LICENSE`).

@@ -2,7 +2,7 @@
 name = "voxlet-desktop-pet"
 version = "0.2.0"
 edition = "2021"
-license = "AGPL-3.0-only"
+license = "MIT"
 description = "Standalone transparent always-on-top Tauri v2 desktop companion host for Voxlet"
 
 [build-dependencies]
