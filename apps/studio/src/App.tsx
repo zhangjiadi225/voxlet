@@ -166,7 +166,7 @@ export const App: React.FC = () => {
   const [nightBlend, setNightBlend] = useState(0);
   const [timeScale, setTimeScale] = useState(1);
   const [activeClipId, setActiveClipId] = useState<string>('idle');
-  const [prevClipId, setPrevClipId] = useState<string>('coding');
+  const [prevClipId, setPrevClipId] = useState<string>('');
   const [statusText, setStatusText] = useState<string>('initializing wgpu...');
   const [inspectionMeta, setInspectionMeta] = useState<VoxletInspectionMeta | null>(null);
   const [telemetry, setTelemetry] = useState<VoxletPlaybackTelemetry | null>(null);
@@ -748,8 +748,10 @@ export const App: React.FC = () => {
 
   const replayMorph = () => {
     const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
-    const fallbackA = inspectionMeta?.clips[0]?.id ?? 'idle';
-    const a = prevClipId === activeClipId ? fallbackA : prevClipId;
+    const clips = inspectionMeta?.clips ?? [];
+    const prevValid = prevClipId !== '' && prevClipId !== activeClipId && clips.some((c) => c.id === prevClipId);
+    const altClip = clips.find((c) => c.id !== activeClipId)?.id ?? clips[0]?.id ?? 'idle';
+    const a = prevValid ? prevClipId : altClip;
     const b = activeClipId;
     setPaused(false);
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
@@ -781,6 +783,8 @@ export const App: React.FC = () => {
     setTelemetry(null);
     setFrameParticles(null);
     setDeformAmount(0);
+    setActiveClipId(asset.clips[0]?.id ?? 'idle');
+    setPrevClipId('');
     setPaused(false);
     setTourPlaying(false);
     setClipPickerOpen(false);

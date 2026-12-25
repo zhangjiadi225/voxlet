@@ -5,6 +5,10 @@ export interface StudioCameraPreset {
 
 export const CLIP_FRIENDLY_LABELS: Record<string, string> = {
   idle: '待机呼吸',
+  thinking: '推演思考',
+  working: '敲键盘干活',
+  celebrate: '大吉欢呼',
+  sleep: '蜷尾打盹',
   coding: '敲代码',
   eat_rice: '炫白米饭',
   pout: '傲娇转身',

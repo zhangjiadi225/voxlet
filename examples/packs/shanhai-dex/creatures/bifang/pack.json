@@ -1,0 +1,203 @@
+{
+  "meta": {
+    "id": "shanhai_bifang",
+    "name": "#02 毕方幼鸟 (Bifang Flame Crane)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "ShanHai VoxDex #02 (《西山经》章莪之山): 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D emissive fire auras.",
+    "tags": [
+      "official",
+      "shanhai-dex",
+      "fire",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_bifang_fire_emissive",
+    "slots": [
+      {
+        "index": 10,
+        "name": "fire_jade_core",
+        "albedo_rgba": [
+          184,
+          255,
+          244,
+          255
+        ],
+        "night_rgba": [
+          210,
+          255,
+          248,
+          255
+        ],
+        "emissive": 245,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "fire_jade_mid",
+        "albedo_rgba": [
+          77,
+          224,
+          206,
+          255
+        ],
+        "night_rgba": [
+          102,
+          242,
+          226,
+          255
+        ],
+        "emissive": 225,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "fire_jade_edge",
+        "albedo_rgba": [
+          35,
+          158,
+          150,
+          255
+        ],
+        "night_rgba": [
+          54,
+          198,
+          188,
+          255
+        ],
+        "emissive": 180,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "fire_gold_core",
+        "albedo_rgba": [
+          255,
+          247,
+          194,
+          255
+        ],
+        "night_rgba": [
+          255,
+          250,
+          212,
+          255
+        ],
+        "emissive": 248,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "fire_gold_mid",
+        "albedo_rgba": [
+          255,
+          210,
+          90,
+          255
+        ],
+        "night_rgba": [
+          255,
+          224,
+          118,
+          255
+        ],
+        "emissive": 230,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "fire_gold_edge",
+        "albedo_rgba": [
+          229,
+          154,
+          40,
+          255
+        ],
+        "night_rgba": [
+          245,
+          178,
+          68,
+          255
+        ],
+        "emissive": 185,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "bifang_card",
+      "file": "cards/bifang_f00.png",
+      "frames": [
+        "cards/bifang_f00.png",
+        "cards/bifang_f01.png",
+        "cards/bifang_f02.png",
+        "cards/bifang_f03.png",
+        "cards/bifang_f04.png",
+        "cards/bifang_f05.png",
+        "cards/bifang_f06.png",
+        "cards/bifang_f07.png",
+        "cards/bifang_f08.png",
+        "cards/bifang_f09.png",
+        "cards/bifang_f10.png",
+        "cards/bifang_f11.png",
+        "cards/bifang_f12.png",
+        "cards/bifang_f13.png",
+        "cards/bifang_f14.png",
+        "cards/bifang_f15.png",
+        "cards/bifang_f16.png",
+        "cards/bifang_f17.png",
+        "cards/bifang_f18.png",
+        "cards/bifang_f19.png"
+      ],
+      "pivot_uv": [
+        0.5,
+        0.0
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "bifang_aura_a_card",
+      "file": "cards/aura_a.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "bifang_aura_b_card",
+      "file": "cards/aura_b.png",
+      "frames": [],
+      "pivot_uv": [
+        0.5,
+        0.5
+      ],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/bifang_rig.rig.json"
+  ]
+}

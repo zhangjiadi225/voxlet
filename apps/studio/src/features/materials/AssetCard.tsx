@@ -56,7 +56,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'contain',
-              imageRendering: asset.category === '2d-sprite' ? 'pixelated' : 'auto',
+              imageRendering: asset.category !== '3d-voxel' ? 'pixelated' : 'auto',
             }}
           />
         </div>
@@ -134,7 +134,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             width: '100%',
             height: '100%',
             objectFit: 'contain',
-            imageRendering: asset.category === '2d-sprite' ? 'pixelated' : 'auto',
+            imageRendering: asset.category !== '3d-voxel' ? 'pixelated' : 'auto',
           }}
         />
         {!dense && (

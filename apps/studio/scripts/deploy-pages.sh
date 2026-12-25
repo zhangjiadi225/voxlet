@@ -19,9 +19,16 @@ for required in \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/factory/factory-report.json" \
-  "$DIST_DIR/deepseek-whale-stage.vxc"; do
+  "$DIST_DIR/deepseek-whale-stage.vxc" \
+  "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
   if [[ ! -s "$required" ]]; then
     echo "error: missing required build output: $required" >&2
+    exit 1
+  fi
+done
+for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
+  if [[ ! -s "$DIST_DIR/shanhai-${creature}.vxc" ]]; then
+    echo "error: missing required build output: $DIST_DIR/shanhai-${creature}.vxc" >&2
     exit 1
   fi
 done

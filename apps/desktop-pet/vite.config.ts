@@ -62,6 +62,8 @@ function voxletWasmAssetsPlugin(): Plugin {
   };
 }
 
+const hasBundledWasm = fs.existsSync(path.join(wasmDir, 'voxlet_ffi.js'));
+
 export default defineConfig({
   plugins: [react(), voxletWasmAssetsPlugin()],
   clearScreen: false,
@@ -72,5 +74,9 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
+    rollupOptions: {
+      // Allow CI builds without prebuilt WASM binaries; runtime falls back cleanly.
+      external: hasBundledWasm ? [] : ['@voxlet/web/wasm'],
+    },
   },
 });

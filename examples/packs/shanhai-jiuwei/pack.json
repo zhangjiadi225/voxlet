@@ -1,0 +1,134 @@
+{
+  "meta": {
+    "id": "shanhai_jiuwei",
+    "name": "青丘小九尾 — 山海经官方像素灵兽资产包 (Shan Hai Jing Spirit Fox)",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "Original MIT-licensed Shan Hai Jing nine-tailed spirit fox official mascot pack: 20 lossless RGBA8 frames across 5 clips (idle, thinking, working, celebrate, sleep) + 2.5D depth-layered emissive jade & gold foxfire cards with nighttime glow.",
+    "tags": [
+      "official",
+      "shanhaijing",
+      "mascot",
+      "2d-sprite",
+      "2.5d-emissive",
+      "true-color"
+    ]
+  },
+  "palette": {
+    "name": "shanhai_jiuwei_song_mineral",
+    "slots": [
+      {
+        "index": 10,
+        "name": "foxfire_jade_core",
+        "albedo_rgba": [184, 255, 244, 255],
+        "night_rgba": [210, 255, 248, 255],
+        "emissive": 245,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "foxfire_jade_mid",
+        "albedo_rgba": [77, 224, 206, 255],
+        "night_rgba": [102, 242, 226, 255],
+        "emissive": 225,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "foxfire_jade_edge",
+        "albedo_rgba": [35, 158, 150, 255],
+        "night_rgba": [54, 198, 188, 255],
+        "emissive": 180,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "foxfire_gold_core",
+        "albedo_rgba": [255, 247, 194, 255],
+        "night_rgba": [255, 250, 212, 255],
+        "emissive": 248,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "foxfire_gold_mid",
+        "albedo_rgba": [255, 210, 90, 255],
+        "night_rgba": [255, 224, 118, 255],
+        "emissive": 230,
+        "roughness": 80,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "foxfire_gold_edge",
+        "albedo_rgba": [229, 154, 40, 255],
+        "night_rgba": [245, 178, 68, 255],
+        "emissive": 185,
+        "roughness": 110,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [],
+  "cards": [
+    {
+      "id": "shanhai_jiuwei_card",
+      "file": "cards/shanhai_jiuwei_f00.png",
+      "frames": [
+        "cards/shanhai_jiuwei_f00.png",
+        "cards/shanhai_jiuwei_f01.png",
+        "cards/shanhai_jiuwei_f02.png",
+        "cards/shanhai_jiuwei_f03.png",
+        "cards/shanhai_jiuwei_f04.png",
+        "cards/shanhai_jiuwei_f05.png",
+        "cards/shanhai_jiuwei_f06.png",
+        "cards/shanhai_jiuwei_f07.png",
+        "cards/shanhai_jiuwei_f08.png",
+        "cards/shanhai_jiuwei_f09.png",
+        "cards/shanhai_jiuwei_f10.png",
+        "cards/shanhai_jiuwei_f11.png",
+        "cards/shanhai_jiuwei_f12.png",
+        "cards/shanhai_jiuwei_f13.png",
+        "cards/shanhai_jiuwei_f14.png",
+        "cards/shanhai_jiuwei_f15.png",
+        "cards/shanhai_jiuwei_f16.png",
+        "cards/shanhai_jiuwei_f17.png",
+        "cards/shanhai_jiuwei_f18.png",
+        "cards/shanhai_jiuwei_f19.png"
+      ],
+      "pivot_uv": [0.5, 0.0],
+      "facing": "CameraBillboardYaw",
+      "true_color": true
+    },
+    {
+      "id": "foxfire_jade_card",
+      "file": "cards/foxfire_jade.png",
+      "frames": [],
+      "pivot_uv": [0.5, 0.5],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    },
+    {
+      "id": "foxfire_gold_card",
+      "file": "cards/foxfire_gold.png",
+      "frames": [],
+      "pivot_uv": [0.5, 0.5],
+      "facing": "CameraBillboardYaw",
+      "true_color": false
+    }
+  ],
+  "rigs": [
+    "rigs/shanhai_jiuwei_rig.rig.json"
+  ]
+}
