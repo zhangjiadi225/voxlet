@@ -1044,6 +1044,11 @@ mod tests {
             total_blocks: 135,
             active_voxels: 500,
             occupancy_ratio: 0.08,
+            surfel_count: 0,
+            surfel_skinned_joints: 0,
+            surfel_vram_bytes: 0,
+            surfel_lod_tiers: 0,
+            surfel_coverage_ratio: 0.0,
         };
         let (pack, bundle) = build_showroom_from_parts(bricks, rig, &report, "hero");
         let limits = VoxletLimits::default();

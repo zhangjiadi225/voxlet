@@ -4,8 +4,18 @@ use std::process::Command;
 use std::time::Instant;
 
 use voxlet_compiler::pipelines::mesh::{
-    bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions,
+    bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
 };
+
+fn parse_representation(s: &str) -> Result<MeshRepresentation, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "sparse-voxel" | "sparse_voxel" | "voxel" | "dda" => Ok(MeshRepresentation::SparseVoxel),
+        "surfel" | "surfels" | "particle" | "particles" => Ok(MeshRepresentation::Surfel),
+        other => Err(format!(
+            "invalid --representation '{other}', expected sparse-voxel or surfel"
+        )),
+    }
+}
 
 fn parse_anim_mode(s: &str) -> Result<BakeAnimMode, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -85,6 +95,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .parse()
                     .map_err(|_| "invalid --resolution")?;
             }
+            "--representation" | "--rep" => {
+                i += 1;
+                let s = args
+                    .get(i)
+                    .ok_or("missing --representation <sparse-voxel|surfel>")?;
+                anim_opts.representation = parse_representation(s)?;
+            }
+            "--surfel-outline" => {
+                anim_opts.surfel_outline = true;
+            }
+            "--max-surfels" => {
+                i += 1;
+                anim_opts.max_surfels = Some(
+                    args.get(i)
+                        .ok_or("missing --max-surfels <N>")?
+                        .parse()
+                        .map_err(|_| "invalid --max-surfels")?,
+                );
+            }
             "--anim-mode" => {
                 i += 1;
                 let s = args
@@ -156,18 +185,33 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let rep = res?;
-    println!(
-        "Baked sparse surface '{}' -> {} in {:.1} ms\n  dims: {:?}, macro grid: {:?}, occupied 8^3 blocks: {}/{} ({:.1}%), active surface voxels: {}",
-        id,
-        op.display(),
-        t0.elapsed().as_secs_f64() * 1000.0,
-        rep.brick_dims,
-        rep.macro_grid_dims,
-        rep.occupied_blocks,
-        rep.total_blocks,
-        rep.occupancy_ratio * 100.0,
-        rep.active_voxels
-    );
+    if rep.surfel_count > 0 {
+        println!(
+            "Baked hollow surfel shell '{}' -> {} in {:.1} ms\n  surfels: {}, skinned joints: {}, VRAM: {:.1} KB, LOD tiers: {}, coverage: {:.1}%, outline: {}",
+            id,
+            op.display(),
+            t0.elapsed().as_secs_f64() * 1000.0,
+            rep.surfel_count,
+            rep.surfel_skinned_joints,
+            rep.surfel_vram_bytes as f64 / 1024.0,
+            rep.surfel_lod_tiers,
+            rep.surfel_coverage_ratio * 100.0,
+            anim_opts.surfel_outline
+        );
+    } else {
+        println!(
+            "Baked sparse surface '{}' -> {} in {:.1} ms\n  dims: {:?}, macro grid: {:?}, occupied 8^3 blocks: {}/{} ({:.1}%), active surface voxels: {}",
+            id,
+            op.display(),
+            t0.elapsed().as_secs_f64() * 1000.0,
+            rep.brick_dims,
+            rep.macro_grid_dims,
+            rep.occupied_blocks,
+            rep.total_blocks,
+            rep.occupancy_ratio * 100.0,
+            rep.active_voxels
+        );
+    }
     Ok(())
 }
 

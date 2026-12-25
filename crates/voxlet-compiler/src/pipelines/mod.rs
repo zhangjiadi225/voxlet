@@ -14,7 +14,7 @@ use std::time::Instant;
 use serde_json::Value;
 use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 
-use self::mesh::bake_mesh_file_to_outputs;
+use self::mesh::{bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation};
 use self::sprite::{
     dissect_actions_to_pack, dissect_dir_to_pack, dissect_layers_to_pack,
     dissect_spritesheet_to_pack, parse_clip_specs, DissectActionsOptions, DissectSpriteOptions,
@@ -376,9 +376,27 @@ fn run_mesh_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Strin
     let src = resolve_job_path(ctx.base_dir, src_str);
     let raw_bytes = dir_or_file_size(&src);
     let resolution = ctx.job["resolution"].as_u64().unwrap_or(128) as u16;
+    let representation = match ctx.job["representation"].as_str().unwrap_or("sparse_voxel") {
+        "surfel" | "surfels" | "particles" => MeshRepresentation::Surfel,
+        _ => MeshRepresentation::SparseVoxel,
+    };
+    let surfel_outline = ctx.job["surfel_outline"].as_bool().unwrap_or(false);
+    let max_surfels = ctx.job["max_surfels"].as_u64().map(|v| v as usize);
     let pack_out = ctx.out_dir.join("packs").join(format!("{}.vxpack", ctx.id));
     let vxc_path = ctx.out_dir.join("bundles").join(format!("{}.vxc", ctx.id));
-    let rep = bake_mesh_file_to_outputs(&src, &pack_out, Some(&vxc_path), ctx.id, resolution)
+    let opts = BakeAnimOptions {
+        representation,
+        mode: match ctx.job["anim_mode"].as_str().unwrap_or("static") {
+            "auto" => BakeAnimMode::Auto,
+            "parts" => BakeAnimMode::Parts,
+            "frames" => BakeAnimMode::Frames,
+            _ => BakeAnimMode::Static,
+        },
+        surfel_outline,
+        max_surfels,
+        ..BakeAnimOptions::default()
+    };
+    let rep = bake_mesh_file_with_anim_options(&src, &pack_out, Some(&vxc_path), ctx.id, resolution, &opts)
         .map_err(|e| e.to_string())?;
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
 

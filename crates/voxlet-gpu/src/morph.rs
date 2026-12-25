@@ -13,8 +13,10 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use voxlet_format::{CardFacing, VoxletWorldBundle, SURFACE_EMPTY_CELL};
-use voxlet_sim::{CameraState, EvaluatedCardInstance, SimFrameSnapshot};
+use voxlet_format::{CardFacing, SurfelAsset, VoxletWorldBundle, SURFACE_EMPTY_CELL};
+use voxlet_sim::{CameraState, EvaluatedCardInstance, EvaluatedSurfelInstance, SimFrameSnapshot};
+
+use crate::types::SurfelMorphPairGpu;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -817,6 +819,13 @@ pub fn extract_snapshot_morph_points(
         cap,
     ));
 
+    points.extend(extract_surfel_morph_points(
+        bundle,
+        &snapshot.surfel_instances,
+        &snapshot.surfel_skin_matrices,
+        cap,
+    ));
+
     if points.len() > cap {
         let len = points.len();
         let mut sampled = Vec::with_capacity(cap);
@@ -828,6 +837,143 @@ pub fn extract_snapshot_morph_points(
     }
 
     points
+}
+
+#[inline]
+fn eval_affine3x4_pos(m: &[[f32; 4]; 3], p: [f32; 3]) -> [f32; 3] {
+    [
+        m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
+        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
+        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
+    ]
+}
+
+/// Extracts bounded world-space morph points from `SurfelAsset` instances (rigid or 4-bone skinned)
+/// for mixed cross-form morphs (e.g. 2D PixelCard ↔ 3D SurfelAsset).
+pub fn extract_surfel_morph_points(
+    bundle: &VoxletWorldBundle,
+    surfel_instances: &[EvaluatedSurfelInstance],
+    skin_matrices: &[[[f32; 4]; 3]],
+    max_points: usize,
+) -> Vec<WorldMorphPoint> {
+    let cap = max_points.max(1);
+    let mut out = Vec::new();
+    for inst in surfel_instances {
+        let Some(surfel) = bundle.surfels.get(inst.surfel_index as usize) else {
+            continue;
+        };
+        let n = surfel.points.len();
+        if n == 0 {
+            continue;
+        }
+        // Take progressive prefix `0..take_k` directly — already uniformly covers the entire shell!
+        let (take_k, r_mul) = surfel.select_lod(cap.min(n) as u32);
+        let take_k = (take_k as usize).min(n);
+        let mat_off = inst.matrix_offset as usize;
+        let mat_cnt = inst.matrix_count as usize;
+        out.reserve(take_k);
+
+        for i in 0..take_k {
+            let up = surfel.unpack_point(surfel.points[i]);
+            let world_pos = if inst.is_skinned && mat_cnt > 0 {
+                if let Some(sk) = surfel.unpack_skin_influence(i) {
+                    let mut p = [0.0f32; 3];
+                    for k in 0..4 {
+                        let w = sk.weights[k];
+                        if w <= 1e-6 {
+                            continue;
+                        }
+                        let m_idx = mat_off + (sk.joints[k] as usize).min(mat_cnt - 1);
+                        if let Some(m) = skin_matrices.get(m_idx) {
+                            let tp = eval_affine3x4_pos(m, up.pos);
+                            p[0] += tp[0] * w;
+                            p[1] += tp[1] * w;
+                            p[2] += tp[2] * w;
+                        }
+                    }
+                    p
+                } else {
+                    up.pos
+                }
+            } else if let Some(m) = skin_matrices.get(mat_off) {
+                eval_affine3x4_pos(m, up.pos)
+            } else {
+                up.pos
+            };
+            out.push(WorldMorphPoint {
+                pos: world_pos,
+                size: (up.radius * r_mul * inst.uniform_scale * 1.45).max(0.25),
+                rgba: [up.rgb[0], up.rgb[1], up.rgb[2], 255],
+                outline_group: inst.outline_group,
+            });
+        }
+    }
+    if out.len() > cap {
+        out.truncate(cap);
+    }
+    out
+}
+
+/// Builds compact **8 B/pair** `(src_idx, dst_idx)` correspondence pairs between two `SurfelAsset`
+/// shells using Oklab perceptual buckets + normalized spatial sorting with ZERO 24k downsampling.
+/// High bit (`0x8000_0000`) marks missing endpoints for smooth fade-out / fade-in when counts differ.
+pub fn build_surfel_morph_pairs(
+    src: &SurfelAsset,
+    src_count: usize,
+    dst: &SurfelAsset,
+    dst_count: usize,
+) -> Vec<SurfelMorphPairGpu> {
+    const MISSING_BIT: u32 = 0x8000_0000;
+    let n_src = src_count.min(src.points.len());
+    let n_dst = dst_count.min(dst.points.len());
+    if n_src == 0 || n_dst == 0 {
+        return Vec::new();
+    }
+
+    let make_keys = |asset: &SurfelAsset, n: usize| -> Vec<(u64, u32)> {
+        let mut keys = Vec::with_capacity(n);
+        for (i, &w) in asset.points[..n].iter().enumerate() {
+            let qx = (w[0] & 0xFFFF) as u64;
+            let qy = ((w[0] >> 16) & 0xFFFF) as u64;
+            let qz = (w[1] & 0xFFFF) as u64;
+            let rgb = w[2].to_le_bytes();
+            let bucket = oklab_bucket(rgba_to_oklab([rgb[0], rgb[1], rgb[2], 255])) as u64;
+            // Pack (bucket: 5b, z_band: 4b, y_band: 5b, x_band: 10b) into a single fast u64 sort key.
+            let key = (bucket << 24)
+                | ((qz >> 12) << 20)
+                | ((qy >> 11) << 15)
+                | ((qx >> 6) << 5);
+            keys.push((key, i as u32));
+        }
+        keys.sort_unstable_by_key(|&(k, _)| k);
+        keys
+    };
+
+    let src_sorted = make_keys(src, n_src);
+    let dst_sorted = make_keys(dst, n_dst);
+    let paired = n_src.min(n_dst);
+    let total = n_src.max(n_dst);
+    let mut out = Vec::with_capacity(total);
+
+    for i in 0..paired {
+        out.push(SurfelMorphPairGpu {
+            src_idx: src_sorted[i].1,
+            dst_idx: dst_sorted[i].1,
+        });
+    }
+    for &(_, s_idx) in &src_sorted[paired..] {
+        out.push(SurfelMorphPairGpu {
+            src_idx: s_idx,
+            dst_idx: MISSING_BIT,
+        });
+    }
+    for &(_, d_idx) in &dst_sorted[paired..] {
+        out.push(SurfelMorphPairGpu {
+            src_idx: MISSING_BIT,
+            dst_idx: d_idx,
+        });
+    }
+    out
 }
 
 /// Builds 3D world-space shatter (`mode == 0`: outward explosion) or singularity (`mode == 1`:

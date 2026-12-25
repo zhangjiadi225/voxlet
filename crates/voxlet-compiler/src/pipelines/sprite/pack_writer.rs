@@ -262,6 +262,8 @@ pub(crate) fn write_dissected_pack_and_scene(
             extra_cards: vec![],
             placed_cards: vec![],
             extra_rigs: vec![],
+            extra_surfels: vec![],
+            extra_surfel_bindings: vec![],
             splines: vec![],
             actors: vec![SceneActorSpec {
                 id: "hero_sprite".into(),

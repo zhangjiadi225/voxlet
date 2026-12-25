@@ -248,6 +248,11 @@ pub fn bake_mesh_to_sparse_brick(
         total_blocks,
         active_voxels,
         occupancy_ratio: sparse.occupancy_ratio(),
+        surfel_count: 0,
+        surfel_skinned_joints: 0,
+        surfel_vram_bytes: 0,
+        surfel_lod_tiers: 0,
+        surfel_coverage_ratio: 0.0,
     };
 
     let brick = VoxelBrickAsset {

@@ -20,6 +20,12 @@ export interface VoxletStageHandle {
   setPixelUpscale: (upscale: number) => void;
   convertImageToVxc: (imageBytes: Uint8Array, configJson: string) => Uint8Array | null;
   convertMeshToVxc: (glbBytes: Uint8Array, id: string, resolution: number) => Uint8Array | null;
+  convertMeshToSurfelVxc: (
+    glbBytes: Uint8Array,
+    id: string,
+    resolution: number,
+    outlineEnabled?: boolean
+  ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
   getFrameRgba: (frameIndex: number) => Uint8Array | null;
@@ -170,6 +176,21 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         if (typeof fn !== 'function') return null;
         try {
           return fn(glbBytes, id, resolution);
+        } catch (err) {
+          onError?.((err as Error).message);
+          return null;
+        }
+      },
+      convertMeshToSurfelVxc: (
+        glbBytes: Uint8Array,
+        id: string,
+        resolution: number,
+        outlineEnabled = false
+      ) => {
+        const fn = moduleRef.current?.convertMeshToSurfelVxc;
+        if (typeof fn !== 'function') return null;
+        try {
+          return fn(glbBytes, id, resolution, outlineEnabled);
         } catch (err) {
           onError?.((err as Error).message);
           return null;

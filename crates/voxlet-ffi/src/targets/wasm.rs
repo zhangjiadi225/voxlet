@@ -1,6 +1,9 @@
 //! WebAssembly `wasm-bindgen` Exports (`@voxlet/web` + `apps/studio`).
 
-use voxlet_compiler::{convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, ImageConvertOptions};
+use voxlet_compiler::{
+    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc,
+    ImageConvertOptions,
+};
 use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -195,5 +198,18 @@ pub fn convert_mesh_to_vxc(
 ) -> Result<Vec<u8>, JsValue> {
     let (bytes, _report) = convert_glb_bytes_to_vxc(glb_bytes, id, resolution)
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(bytes)
+}
+
+#[wasm_bindgen(js_name = convertMeshToSurfelVxc)]
+pub fn convert_mesh_to_surfel_vxc(
+    glb_bytes: &[u8],
+    id: &str,
+    resolution: u16,
+    outline_enabled: bool,
+) -> Result<Vec<u8>, JsValue> {
+    let (bytes, _report) =
+        convert_glb_bytes_to_surfel_vxc(glb_bytes, id, resolution, outline_enabled)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(bytes)
 }

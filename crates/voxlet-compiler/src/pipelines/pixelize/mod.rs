@@ -13,8 +13,9 @@ pub use contrast::{
     expand_outlines_contrast_aware, pixelize_rgba_image, PixelDownscaleMode, PixelizeConfig,
 };
 pub use convert::{
-    convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, ImageConvertOptions, ImageConvertReport,
-    MeshConvertReport,
+    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc,
+    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc, ImageConvertOptions,
+    ImageConvertReport, MeshConvertReport,
 };
 pub use quantize::{oklab_to_srgb, quantize_rgba_oklab, srgb_to_oklab};
 

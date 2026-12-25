@@ -1,0 +1,487 @@
+// Hollow Surface Particle Shell (`SurfelAsset`) Main Draw, PointList & Compute Pre-Transform Shader
+//
+// Entry points:
+// - `vs_surfel` / `fs_surfel`       : P0 vertex-pulled 4-bone LBS skinning + Early-Z oriented tangent-plane hexagon
+// - `vs_surfel_point` / `fs_surfel` : P1 far-field / collapsed-singularity native PointList (1 vertex/surfel)
+// - `cs_surfel_pretransform`        : P1 compute pre-transform (evaluates skinning + shatter once per surfel)
+
+struct SurfelDrawUniform {
+    bounds_min_rscale: vec4<f32>,   // xyz = bounds_min, w = radius_scale
+    bounds_max_lodmul: vec4<f32>,   // xyz = bounds_max, w = lod_radius_multiplier
+    centroid_extent: vec4<f32>,     // xyz = live world centroid, w = bounds_radius
+    meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline)
+    active_params: vec4<f32>,       // x = active_count, y = min_px_radius, z = world_per_pixel, w = uniform_scale
+};
+
+struct PretransformedSurfel {
+    pos_radius: vec4<f32>,          // xyz = world_pos, w = radius_u
+    packed_meta: vec4<u32>,         // x = rgba(rgb, metallic), y = oct_norm + rough + emissive, z = tan_angle_u16 | ratio_u16, w = outline_group | (mat_kind << 16) | (use_quad << 24)
+};
+
+struct DrawIndirectArgs {
+    vertex_count: u32,
+    instance_count: atomic<u32>,
+    first_vertex: u32,
+    first_instance: u32,
+};
+
+@group(1) @binding(0) var<uniform> u_surfel: SurfelDrawUniform;
+@group(1) @binding(1) var<storage, read> s_surfel_points: array<vec4<u32>>;
+@group(1) @binding(2) var<storage, read> s_surfel_skin: array<vec2<u32>>;
+@group(1) @binding(3) var<storage, read> s_surfel_skin_ext: array<vec2<u32>>;
+@group(1) @binding(4) var<storage, read> s_surfel_mats: array<vec4<f32>>;
+@group(1) @binding(5) var<storage, read_write> s_pretransformed_out: array<PretransformedSurfel>;
+@group(1) @binding(6) var<storage, read_write> s_indirect: DrawIndirectArgs;
+
+var<workgroup> wg_visible_count: atomic<u32>;
+var<workgroup> wg_global_base: u32;
+
+struct SurfelVsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) @interpolate(flat) world_normal: vec3<f32>,
+    @location(1) @interpolate(flat) albedo_emissive: vec4<f32>,
+    @location(2) @interpolate(flat) pbr_meta: vec4<f32>, // x = metallic, y = roughness, z = mat_kind/16, w = outline_group
+};
+
+struct EvaluatedSurfel {
+    world_pos: vec3<f32>,
+    world_normal: vec3<f32>,
+    tan_u: vec3<f32>,
+    tan_v: vec3<f32>,
+    radius: f32,
+    albedo: vec3<f32>,
+    metallic: f32,
+    roughness: f32,
+    emissive: f32,
+};
+
+fn surfel_hash(n: u32) -> f32 {
+    var x = n ^ 0x9e3779b9u;
+    x = x * 0x85ebca6bu;
+    x = x ^ (x >> 13u);
+    x = x * 0xc2b2ae35u;
+    x = x ^ (x >> 16u);
+    return f32(x & 0x00ffffffu) / f32(0x01000000u);
+}
+
+fn surfel_oct_encode(n_in: vec3<f32>) -> vec2<u32> {
+    let n = normalize(n_in);
+    let l1 = abs(n.x) + abs(n.y) + abs(n.z);
+    var ox = n.x / max(l1, 1e-6);
+    var oy = n.y / max(l1, 1e-6);
+    if (n.z < 0.0) {
+        let nx = (1.0 - abs(oy)) * select(-1.0, 1.0, ox >= 0.0);
+        let ny = (1.0 - abs(ox)) * select(-1.0, 1.0, oy >= 0.0);
+        ox = nx;
+        oy = ny;
+    }
+    let bx = u32(clamp(round((ox * 0.5 + 0.5) * 255.0), 0.0, 255.0));
+    let by = u32(clamp(round((oy * 0.5 + 0.5) * 255.0), 0.0, 255.0));
+    return vec2<u32>(bx, by);
+}
+
+fn surfel_oct_decode(ox_u8: u32, oy_u8: u32) -> vec3<f32> {
+    let x = (f32(ox_u8) / 255.0) * 2.0 - 1.0;
+    let y = (f32(oy_u8) / 255.0) * 2.0 - 1.0;
+    let z = 1.0 - abs(x) - abs(y);
+    var nx = x;
+    var ny = y;
+    if (z < 0.0) {
+        nx = (1.0 - abs(y)) * select(-1.0, 1.0, x >= 0.0);
+        ny = (1.0 - abs(x)) * select(-1.0, 1.0, y >= 0.0);
+    }
+    return normalize(vec3<f32>(nx, ny, z));
+}
+
+fn build_orthonormal_basis(n: vec3<f32>) -> mat2x3<f32> {
+    let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.z) < 0.92);
+    let t = normalize(cross(up, n));
+    let b = cross(n, t);
+    return mat2x3<f32>(t, b);
+}
+
+fn load_affine_rows(mat_idx: u32, mats_base: u32) -> array<vec4<f32>, 3> {
+    let base = (mats_base + mat_idx) * 3u;
+    return array<vec4<f32>, 3>(
+        s_surfel_mats[base],
+        s_surfel_mats[base + 1u],
+        s_surfel_mats[base + 2u],
+    );
+}
+
+fn apply_affine_pos(rows: array<vec4<f32>, 3>, p: vec3<f32>) -> vec3<f32> {
+    let p4 = vec4<f32>(p, 1.0);
+    return vec3<f32>(dot(rows[0], p4), dot(rows[1], p4), dot(rows[2], p4));
+}
+
+fn apply_affine_vec(rows: array<vec4<f32>, 3>, v: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(rows[0].xyz, v), dot(rows[1].xyz, v), dot(rows[2].xyz, v));
+}
+
+fn rotate_around_axis(v: vec3<f32>, axis: vec3<f32>, ang: f32) -> vec3<f32> {
+    let c = cos(ang);
+    let s = sin(ang);
+    return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
+}
+
+fn eval_surfel_core(pid: u32) -> EvaluatedSurfel {
+    let w = s_surfel_points[pid];
+    let qx = f32(w.x & 65535u) / 65535.0;
+    let qy = f32((w.x >> 16u) & 65535u) / 65535.0;
+    let qz = f32(w.y & 65535u) / 65535.0;
+    let qr = f32((w.y >> 16u) & 65535u) / 65535.0;
+
+    let bmin = u_surfel.bounds_min_rscale.xyz;
+    let bmax = u_surfel.bounds_max_lodmul.xyz;
+    let local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
+    let base_radius = qr * u_surfel.bounds_min_rscale.w * u_surfel.bounds_max_lodmul.w;
+
+    let rgba_m = unpack4x8unorm(w.z);
+    let albedo = rgba_m.rgb;
+    let metallic = rgba_m.a;
+    let local_norm = surfel_oct_decode(w.w & 255u, (w.w >> 8u) & 255u);
+    let roughness = f32((w.w >> 16u) & 255u) / 255.0;
+    let emissive = f32((w.w >> 24u) & 255u) / 255.0;
+
+    let basis = build_orthonormal_basis(local_norm);
+    let local_t = basis[0];
+    let local_b = basis[1];
+
+    let is_skinned = (u_surfel.meta_counts.w & 1u) != 0u && u_surfel.meta_counts.y > 0u;
+    let use_ext = (u_surfel.meta_counts.w & 2u) != 0u;
+    let mat_off = u_surfel.meta_counts.x;
+    let mat_cnt = max(u_surfel.meta_counts.y, 1u);
+
+    var r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    var r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0);
+    var r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+
+    if (is_skinned) {
+        let sk = s_surfel_skin[pid];
+        let w_u = sk.y;
+        let w0 = f32(w_u & 255u) / 255.0;
+        let w1 = f32((w_u >> 8u) & 255u) / 255.0;
+        let w2 = f32((w_u >> 16u) & 255u) / 255.0;
+        let w3 = f32((w_u >> 24u) & 255u) / 255.0;
+
+        var j0 = sk.x & 255u;
+        var j1 = (sk.x >> 8u) & 255u;
+        var j2 = (sk.x >> 16u) & 255u;
+        var j3 = (sk.x >> 24u) & 255u;
+        if (use_ext) {
+            let ej = s_surfel_skin_ext[pid];
+            j0 = ej.x & 65535u;
+            j1 = (ej.x >> 16u) & 65535u;
+            j2 = ej.y & 65535u;
+            j3 = (ej.y >> 16u) & 65535u;
+        }
+
+        let m0 = load_affine_rows(min(j0, mat_cnt - 1u), mat_off);
+        r0 = m0[0] * w0;
+        r1 = m0[1] * w0;
+        r2 = m0[2] * w0;
+        if (w1 > 1e-5) {
+            let m1 = load_affine_rows(min(j1, mat_cnt - 1u), mat_off);
+            r0 += m1[0] * w1;
+            r1 += m1[1] * w1;
+            r2 += m1[2] * w1;
+        }
+        if (w2 > 1e-5) {
+            let m2 = load_affine_rows(min(j2, mat_cnt - 1u), mat_off);
+            r0 += m2[0] * w2;
+            r1 += m2[1] * w2;
+            r2 += m2[2] * w2;
+        }
+        if (w3 > 1e-5) {
+            let m3 = load_affine_rows(min(j3, mat_cnt - 1u), mat_off);
+            r0 += m3[0] * w3;
+            r1 += m3[1] * w3;
+            r2 += m3[2] * w3;
+        }
+    } else {
+        let m0 = load_affine_rows(0u, mat_off);
+        r0 = m0[0];
+        r1 = m0[1];
+        r2 = m0[2];
+    }
+
+    let rows = array<vec4<f32>, 3>(r0, r1, r2);
+    var world_pos = apply_affine_pos(rows, local_pos);
+    var tan_u = apply_affine_vec(rows, local_t) * base_radius;
+    var tan_v = apply_affine_vec(rows, local_b) * base_radius;
+    let raw_n = cross(tan_u, tan_v);
+    var world_normal = select(normalize(apply_affine_vec(rows, local_norm)), normalize(raw_n), length(raw_n) > 1e-6);
+
+    let min_world_r = u_surfel.active_params.y * u_surfel.active_params.z;
+    let len_u = max(length(tan_u), 1e-5);
+    let len_v = max(length(tan_v), 1e-5);
+    if (len_u < min_world_r) {
+        tan_u = tan_u * (min_world_r / len_u);
+    }
+    if (len_v < min_world_r) {
+        tan_v = tan_v * (min_world_r / len_v);
+    }
+    var eff_radius = max(length(tan_u), length(tan_v));
+
+    var out_albedo = albedo;
+    var out_emissive = emissive;
+
+    // Unified zero-resampling GPU Shatter (mode=0) & Singularity/Implode (mode=1) preserving PBR.
+    let shatter_t = clamp(u_cam.effect_params.x, 0.0, 1.25);
+    if (shatter_t > 0.001) {
+        let phase = u_cam.effect_params.y;
+        let is_implode = u_cam.effect_params.w > 0.5;
+        let centroid = u_surfel.centroid_extent.xyz;
+        let extent = max(u_surfel.centroid_extent.w, 8.0);
+        let r1 = surfel_hash(pid * 73856093u + 1u);
+        let r2 = surfel_hash(pid * 19349663u + 2u);
+        let r3 = surfel_hash(pid * 83492791u + 3u);
+        let rel = world_pos - centroid;
+        let r_len = length(rel);
+
+        if (is_implode) {
+            let norm_dist = clamp(r_len / extent, 0.0, 1.5);
+            let outer_delay = clamp(1.0 - norm_dist * 0.72, 0.0, 1.0) * 0.25 + r3 * 0.08;
+            let lt = clamp(shatter_t * 1.18 - outer_delay * 0.25, 0.0, 1.0);
+            let r_scale = pow(max(1.0 - lt, 0.0), 1.45);
+            let cam_f = normalize(u_cam.cam_forward.xyz);
+            let twist = lt * (4.2 + r1 * 2.4) + phase * 1.4 * lt * (1.0 - lt);
+            let spun = rotate_around_axis(rel, cam_f, twist) * r_scale;
+            world_pos = centroid + spun + cam_f * (sin(lt * 3.14159265) * (r2 - 0.5) * extent * 0.18 * (1.0 - lt));
+
+            let spin_sz = 1.0 - 0.55 * pow(lt, 2.0);
+            tan_u = rotate_around_axis(tan_u, cam_f, twist) * spin_sz;
+            tan_v = rotate_around_axis(tan_v, cam_f, twist) * spin_sz;
+            world_normal = normalize(rotate_around_axis(world_normal, cam_f, twist));
+            let t_glow = pow(lt, 2.2);
+            out_albedo = mix(out_albedo, vec3<f32>(0.24, 0.52, 1.0), t_glow * 0.85);
+            out_emissive = clamp(out_emissive + pow(lt, 1.5) * 0.92, 0.0, 1.0);
+            eff_radius = max(length(tan_u), length(tan_v));
+        } else {
+            let norm_dist = clamp(r_len / extent, 0.0, 1.5);
+            let delay = clamp(1.0 - norm_dist * 0.65, 0.0, 1.0) * 0.30 + r3 * 0.14;
+            let lt = clamp(shatter_t * 1.24 - delay * 0.24, 0.0, 1.0);
+            let jitter = normalize(vec3<f32>(r1 - 0.5, r2 - 0.5, r3 - 0.5) + vec3<f32>(1e-4));
+            let rad_dir = select(jitter, rel / max(r_len, 1e-4), r_len > 1e-3);
+            let burst_dir = normalize(rad_dir * 0.72 + jitter * 0.45);
+            let dist = extent * (0.55 + r1 * 0.95);
+            let swirl_ang = phase * (1.5 + r2 * 1.6) * lt;
+            let swirl_off = vec3<f32>(cos(swirl_ang + r3 * 6.28318), sin(swirl_ang + r3 * 6.28318), 0.0)
+                * (extent * 0.08 * lt);
+            let pop_z = extent * (0.34 * lt * (1.0 - lt * 0.82) - 0.20 * lt * lt);
+            world_pos = world_pos + burst_dir * (dist * lt) + swirl_off + vec3<f32>(0.0, 0.0, pop_z);
+
+            let floor_z = u_cam.effect_params.z + 0.35;
+            if (world_pos.z < floor_z) {
+                world_pos.z = floor_z + abs(floor_z - world_pos.z) * 0.45;
+            }
+
+            let tumble = lt * (3.5 + r2 * 4.5);
+            tan_u = rotate_around_axis(tan_u, jitter, tumble);
+            tan_v = rotate_around_axis(tan_v, jitter, tumble);
+            world_normal = normalize(rotate_around_axis(world_normal, jitter, tumble));
+            out_emissive = clamp(out_emissive + 0.18 * sin(lt * 3.14159265), 0.0, 1.0);
+            eff_radius = max(length(tan_u), length(tan_v));
+        }
+    }
+
+    var res: EvaluatedSurfel;
+    res.world_pos = world_pos;
+    res.world_normal = world_normal;
+    res.tan_u = tan_u;
+    res.tan_v = tan_v;
+    res.radius = eff_radius;
+    res.albedo = out_albedo;
+    res.metallic = metallic;
+    res.roughness = roughness;
+    res.emissive = out_emissive;
+    return res;
+}
+
+struct SurfelGbufferOutput {
+    @location(0) albedo_emissive: vec4<f32>,
+    @location(1) normal_ao: vec4<f32>,
+    @location(2) id_mat: vec4<f32>,
+};
+
+fn surfel_quad_uv(corner_id: u32) -> vec2<f32> {
+    let u = select(-1.0, 1.0, (corner_id & 1u) != 0u);
+    let v = select(-1.0, 1.0, (corner_id & 2u) != 0u);
+    return vec2<f32>(u, v);
+}
+
+fn surfel_hex_uv(corner_id: u32) -> vec2<f32> {
+    // Exact 6-vertex TriangleStrip regular hexagon circumscribed around the unit circle
+    // (inradius = 1.00, circumradius = 2/sqrt(3) = 1.1547): guarantees hexagon >= verified disc
+    // with zero fragment `discard` (full Hardware Early-Z).
+    switch (corner_id) {
+        case 0u: { return vec2<f32>(-1.154701,  0.0); }
+        case 1u: { return vec2<f32>(-0.577350,  1.0); }
+        case 2u: { return vec2<f32>(-0.577350, -1.0); }
+        case 3u: { return vec2<f32>( 0.577350,  1.0); }
+        case 4u: { return vec2<f32>( 0.577350, -1.0); }
+        default: { return vec2<f32>( 1.154701,  0.0); }
+    }
+}
+
+@vertex
+fn vs_surfel(
+    @builtin(vertex_index) corner_id: u32,
+    @builtin(instance_index) pid: u32,
+) -> SurfelVsOut {
+    let s = eval_surfel_core(pid);
+    let cam_f = normalize(u_cam.cam_forward.xyz);
+    let ndotv_signed = dot(s.world_normal, -cam_f);
+    let shatter_t = u_cam.effect_params.x;
+
+    // Backface-cull intact closed-shell surfels in vertex stage (saves ~45-50% rasterizer & fill cost).
+    if (shatter_t <= 0.001 && ndotv_signed < -0.22) {
+        var culled: SurfelVsOut;
+        culled.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        culled.world_normal = s.world_normal;
+        culled.albedo_emissive = vec4<f32>(0.0);
+        culled.pbr_meta = vec4<f32>(0.0);
+        return culled;
+    }
+
+    let use_quad = (u_surfel.meta_counts.w & 8u) != 0u;
+    let hv = select(surfel_hex_uv(corner_id), surfel_quad_uv(corner_id), use_quad);
+    let u = hv.x;
+    let v = hv.y;
+
+    let ndotv = abs(ndotv_signed);
+    let cam_r = normalize(u_cam.cam_right.xyz);
+    let cam_u = normalize(u_cam.cam_up.xyz);
+    let graze = smoothstep(0.24, 0.02, ndotv);
+    let off_tan = s.tan_u * u + s.tan_v * v;
+    let off_bill = (cam_r * u + cam_u * v) * s.radius * 0.82;
+    let corner_world = s.world_pos + mix(off_tan, off_bill, graze * 0.26);
+
+    let mat_kind = select(8.0 / 16.0, 9.0 / 16.0, (u_surfel.meta_counts.w & 4u) != 0u);
+
+    var clip = u_cam.view_proj * vec4<f32>(corner_world, 1.0);
+    clip.z = compute_ortho_depth(corner_world) * clip.w;
+
+    var out: SurfelVsOut;
+    out.clip_pos = clip;
+    out.world_normal = s.world_normal;
+    out.albedo_emissive = vec4<f32>(s.albedo, s.emissive);
+    out.pbr_meta = vec4<f32>(s.metallic, s.roughness, mat_kind, f32(u_surfel.meta_counts.z));
+    return out;
+}
+
+@vertex
+fn vs_surfel_point(@builtin(vertex_index) pid: u32) -> SurfelVsOut {
+    let s = eval_surfel_core(pid);
+    let cam_f = normalize(u_cam.cam_forward.xyz);
+    if (u_cam.effect_params.x <= 0.001 && dot(s.world_normal, -cam_f) < -0.22) {
+        var culled: SurfelVsOut;
+        culled.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        culled.world_normal = s.world_normal;
+        culled.albedo_emissive = vec4<f32>(0.0);
+        culled.pbr_meta = vec4<f32>(0.0);
+        return culled;
+    }
+    let mat_kind = select(8.0 / 16.0, 9.0 / 16.0, (u_surfel.meta_counts.w & 4u) != 0u);
+    var clip = u_cam.view_proj * vec4<f32>(s.world_pos, 1.0);
+    clip.z = compute_ortho_depth(s.world_pos) * clip.w;
+    var out: SurfelVsOut;
+    out.clip_pos = clip;
+    out.world_normal = s.world_normal;
+    out.albedo_emissive = vec4<f32>(s.albedo, s.emissive);
+    out.pbr_meta = vec4<f32>(s.metallic, s.roughness, mat_kind, f32(u_surfel.meta_counts.z));
+    return out;
+}
+
+@fragment
+fn fs_surfel(in: SurfelVsOut) -> SurfelGbufferOutput {
+    var n = normalize(in.world_normal);
+    let view_dir = normalize(-u_cam.cam_forward.xyz);
+    if (dot(n, view_dir) < 0.0) {
+        n = -n;
+    }
+    let id_rg = encode_outline_id(u32(round(in.pbr_meta.w)));
+
+    var out: SurfelGbufferOutput;
+    out.albedo_emissive = in.albedo_emissive;
+    out.normal_ao = vec4<f32>(n * 0.5 + 0.5, 0.04 + clamp(in.pbr_meta.x, 0.0, 1.0) * 0.96);
+    out.id_mat = vec4<f32>(id_rg.x, id_rg.y, in.pbr_meta.z, clamp(in.pbr_meta.y, 0.04, 1.0));
+    return out;
+}
+
+@compute @workgroup_size(128)
+fn cs_surfel_pretransform(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    if (lid.x == 0u) {
+        atomicStore(&wg_visible_count, 0u);
+    }
+    workgroupBarrier();
+
+    let pid = gid.x;
+    let active_cnt = u32(round(u_surfel.active_params.x));
+    var visible = false;
+    var rec: PretransformedSurfel;
+
+    if (pid < active_cnt) {
+        let s = eval_surfel_core(pid);
+        let cam_f = normalize(u_cam.cam_forward.xyz);
+        let shatter_t = u_cam.effect_params.x;
+        let front_ok = (shatter_t > 0.001) || (dot(s.world_normal, -cam_f) >= -0.22);
+        if (front_ok) {
+            let clip_c = u_cam.view_proj * vec4<f32>(s.world_pos, 1.0);
+            let inv_w = 1.0 / max(abs(clip_c.w), 1e-5);
+            let ndc_xy = clip_c.xy * inv_w;
+            let lin_d = compute_ortho_depth(s.world_pos);
+            let margin = 1.08 + (s.radius / max(u_cam.cam_up.w, 1.0)) * 2.0;
+            if (abs(ndc_xy.x) <= margin && abs(ndc_xy.y) <= margin && lin_d >= 0.0 && lin_d <= 1.0) {
+                visible = true;
+                let r_u = u32(clamp(round(s.albedo.r * 255.0), 0.0, 255.0));
+                let g_u = u32(clamp(round(s.albedo.g * 255.0), 0.0, 255.0));
+                let b_u = u32(clamp(round(s.albedo.b * 255.0), 0.0, 255.0));
+                let m_u = u32(clamp(round(s.metallic * 255.0), 0.0, 255.0));
+                let oct = surfel_oct_encode(s.world_normal);
+                let ro_u = u32(clamp(round(s.roughness * 255.0), 0.0, 255.0));
+                let em_u = u32(clamp(round(s.emissive * 255.0), 0.0, 255.0));
+
+                let basis = build_orthonormal_basis(s.world_normal);
+                let len_u = max(length(s.tan_u), 1e-5);
+                let len_v = max(length(s.tan_v), 1e-5);
+                let dir_u = s.tan_u / len_u;
+                let ang = atan2(dot(dir_u, basis[1]), dot(dir_u, basis[0]));
+                let ang_u16 = u32(clamp(round(((ang / 6.2831853) + 0.5) * 65535.0), 0.0, 65535.0));
+                let ratio_v = clamp(len_v / max(len_u, 1e-5), 0.25, 4.0);
+                let ratio_u16 = u32(clamp(round(((ratio_v - 0.25) / 3.75) * 65535.0), 0.0, 65535.0));
+                let mat_kind_u = select(8u, 9u, (u_surfel.meta_counts.w & 4u) != 0u);
+                let quad_bit = select(0u, 1u << 24u, (u_surfel.meta_counts.w & 8u) != 0u);
+
+                rec.pos_radius = vec4<f32>(s.world_pos, len_u);
+                rec.packed_meta = vec4<u32>(
+                    r_u | (g_u << 8u) | (b_u << 16u) | (m_u << 24u),
+                    oct.x | (oct.y << 8u) | (ro_u << 16u) | (em_u << 24u),
+                    ang_u16 | (ratio_u16 << 16u),
+                    (u_surfel.meta_counts.z & 65535u) | (mat_kind_u << 16u) | quad_bit,
+                );
+            }
+        }
+    }
+
+    var local_idx = 0u;
+    if (visible) {
+        local_idx = atomicAdd(&wg_visible_count, 1u);
+    }
+    workgroupBarrier();
+
+    if (lid.x == 0u) {
+        let cnt = atomicLoad(&wg_visible_count);
+        if (cnt > 0u) {
+            wg_global_base = atomicAdd(&s_indirect.instance_count, cnt);
+        }
+    }
+    workgroupBarrier();
+
+    if (visible) {
+        s_pretransformed_out[wg_global_base + local_idx] = rec;
+    }
+}

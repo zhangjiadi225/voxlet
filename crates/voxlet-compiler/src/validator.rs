@@ -4,8 +4,9 @@ use std::collections::HashSet;
 
 use glam::Quat;
 use voxlet_format::{
-    BoneVisual, LoopMode, PixelCardAsset, RigTemplate, SpatialIssueSeverity, VoxelBrickAsset,
-    VoxletAssetPack, VoxletLimits, VoxletWorldBundle, SURFACE_BLOCK_WORDS, SURFACE_EMPTY_CELL,
+    BoneVisual, LoopMode, PixelCardAsset, RigTemplate, SpatialIssueSeverity, SurfelAsset,
+    SurfelRigBinding, VoxelBrickAsset, VoxletAssetPack, VoxletLimits, VoxletWorldBundle,
+    SURFACE_BLOCK_WORDS, SURFACE_EMPTY_CELL,
 };
 
 use crate::spatial::inspect_world_bundle;
@@ -312,6 +313,85 @@ fn validate_asset_catalog<'a>(
     (brick_ids, card_ids, rig_ids)
 }
 
+fn validate_surfels_and_bindings(
+    surfels: &[SurfelAsset],
+    bindings: &[SurfelRigBinding],
+    rigs: &[RigTemplate],
+    limits: &VoxletLimits,
+    rep: &mut ValidationReport,
+) {
+    if surfels.len() > limits.max_surfels {
+        rep.errors.push(format!(
+            "surfels count {} exceeds limit {}",
+            surfels.len(),
+            limits.max_surfels
+        ));
+    }
+    let mut surfel_map = std::collections::HashMap::with_capacity(surfels.len());
+    for s in surfels {
+        if surfel_map.insert(s.id.as_str(), s).is_some() {
+            rep.errors.push(format!("Duplicate surfel id '{}'", s.id));
+        }
+        if s.points.is_empty() {
+            rep.warnings
+                .push(format!("Surfel '{}' has zero surface particles", s.id));
+        }
+        if let Err(err) = s.validate(limits) {
+            rep.errors.push(err.to_string());
+        }
+    }
+    let rig_map: std::collections::HashMap<&str, &RigTemplate> =
+        rigs.iter().map(|r| (r.id.as_str(), r)).collect();
+    for b in bindings {
+        let Some(surfel) = surfel_map.get(b.surfel_id.as_str()) else {
+            rep.errors.push(format!(
+                "Surfel binding on rig '{}' references unknown surfel '{}'",
+                b.rig_id, b.surfel_id
+            ));
+            continue;
+        };
+        let Some(rig) = rig_map.get(b.rig_id.as_str()) else {
+            rep.errors.push(format!(
+                "Surfel binding for '{}' references unknown rig '{}'",
+                b.surfel_id, b.rig_id
+            ));
+            continue;
+        };
+        if let Some(skin) = &surfel.skin {
+            if !b.inverse_bind_matrices.is_empty()
+                && b.inverse_bind_matrices.len() != skin.joint_palette.len()
+            {
+                rep.errors.push(format!(
+                    "Surfel binding '{}' -> '{}' IBM count {} != joint_palette len {}",
+                    b.rig_id,
+                    b.surfel_id,
+                    b.inverse_bind_matrices.len(),
+                    skin.joint_palette.len()
+                ));
+            }
+            for &gi in &skin.joint_palette {
+                if (gi as usize) >= rig.bones.len() {
+                    rep.errors.push(format!(
+                        "Surfel '{}' joint palette references bone {} out of rig '{}' bone count {}",
+                        surfel.id,
+                        gi,
+                        rig.id,
+                        rig.bones.len()
+                    ));
+                    break;
+                }
+            }
+        } else if let Some(root_id) = &b.root_bone_id {
+            if !rig.bones.iter().any(|bone| bone.id == *root_id) {
+                rep.errors.push(format!(
+                    "Surfel binding '{}' -> '{}' root_bone_id '{}' not found in rig",
+                    b.rig_id, b.surfel_id, root_id
+                ));
+            }
+        }
+    }
+}
+
 pub fn validate_asset_pack(pack: &VoxletAssetPack, limits: &VoxletLimits) -> ValidationReport {
     let mut rep = ValidationReport::default();
     if let Some(pal) = &pack.palette {
@@ -321,6 +401,7 @@ pub fn validate_asset_pack(pack: &VoxletAssetPack, limits: &VoxletLimits) -> Val
         }
     }
     validate_asset_catalog(&pack.bricks, &pack.cards, &pack.rigs, limits, &mut rep);
+    validate_surfels_and_bindings(&pack.surfels, &pack.surfel_bindings, &pack.rigs, limits, &mut rep);
     rep
 }
 
@@ -342,6 +423,13 @@ pub fn validate_world_bundle(
     let (brick_ids, card_ids, rig_ids) = validate_asset_catalog(
         &bundle.bricks,
         &bundle.cards,
+        &bundle.rigs,
+        limits,
+        &mut rep,
+    );
+    validate_surfels_and_bindings(
+        &bundle.surfels,
+        &bundle.surfel_bindings,
         &bundle.rigs,
         limits,
         &mut rep,
@@ -478,6 +566,8 @@ mod tests {
             bricks: vec![brick],
             cards: vec![valid_card],
             rigs: vec![rig],
+            surfels: vec![],
+            surfel_bindings: vec![],
         };
         let limits = VoxletLimits::default();
         assert!(validate_asset_pack(&pack, &limits).is_valid());

@@ -611,6 +611,8 @@ pub fn dissect_layers_to_pack(
         extra_cards: vec![],
         placed_cards: vec![],
         extra_rigs: vec![],
+        extra_surfels: vec![],
+        extra_surfel_bindings: vec![],
         splines: vec![],
         actors,
         director_cues: vec![],
@@ -916,6 +918,8 @@ pub fn dissect_sprite_stack_to_pack(
         extra_cards: vec![],
         placed_cards: vec![],
         extra_rigs: vec![],
+        extra_surfels: vec![],
+        extra_surfel_bindings: vec![],
         splines: vec![],
         actors: vec![SceneActorSpec {
             id: format!("{id}_stack"),

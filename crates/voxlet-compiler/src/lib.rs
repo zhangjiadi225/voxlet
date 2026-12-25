@@ -20,13 +20,17 @@ pub use pack::{
     CardManifestEntry, CompileError, PaletteManifestSpec, PaletteSlotEntry,
 };
 pub use pipelines::mesh::{
-    bake_mesh_file_to_outputs, bake_mesh_to_sparse_brick, load_glb_bytes, load_mesh_file,
-    load_obj_mesh, AlphaMode, BakeMeshReport, BakedTriangle, LoadedMesh,
+    bake_animated_glb_to_surfel, bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options,
+    bake_mesh_to_sparse_brick, bake_mesh_to_surfel, load_glb_bytes, load_mesh_file,
+    load_obj_mesh, AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle,
+    LoadedMesh, MeshRepresentation,
 };
 pub use pipelines::pixelize::{
-    convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc, expand_outlines_contrast_aware,
-    oklab_to_srgb, pixelize_rgba_image, quantize_rgba_oklab, srgb_to_oklab, ImageConvertOptions,
-    ImageConvertReport, MeshConvertReport, PixelDownscaleMode, PixelizeConfig,
+    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc,
+    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
+    expand_outlines_contrast_aware, oklab_to_srgb, pixelize_rgba_image, quantize_rgba_oklab,
+    srgb_to_oklab, ImageConvertOptions, ImageConvertReport, MeshConvertReport, PixelDownscaleMode,
+    PixelizeConfig,
 };
 pub use pipelines::sprite::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_actions_to_pack,
@@ -123,6 +127,8 @@ mod tests {
             bricks: vec![parsed_brick],
             cards: vec![parsed_card],
             rigs: vec![],
+            surfels: vec![],
+            surfel_bindings: vec![],
         };
         let limits = VoxletLimits::default();
         assert!(validate_asset_pack(&pack, &limits).is_valid());

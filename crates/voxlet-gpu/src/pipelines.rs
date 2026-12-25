@@ -16,16 +16,44 @@ const UNIFIED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/composite.wgsl"),
 );
 
+const SURFEL_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/surfel.wgsl"),
+);
+
+const SURFEL_PRETRANSFORMED_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/surfel_pretransformed.wgsl"),
+);
+
+const SURFEL_MORPH_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/surfel_morph.wgsl"),
+);
+
 pub(crate) struct VoxletPipelines {
     pub scene_bgl: wgpu::BindGroupLayout,
     pub gbuf_read_bgl: wgpu::BindGroupLayout,
     pub blit_bgl: wgpu::BindGroupLayout,
+    pub surfel_cam_bgl: wgpu::BindGroupLayout,
+    pub surfel_draw_bgl: wgpu::BindGroupLayout,
+    pub surfel_compute_bgl: wgpu::BindGroupLayout,
+    pub surfel_pre_bgl: wgpu::BindGroupLayout,
+    pub surfel_morph_bgl: wgpu::BindGroupLayout,
     pub chunk_pipeline: wgpu::RenderPipeline,
     pub brick_pipeline: wgpu::RenderPipeline,
     pub card_pipeline: wgpu::RenderPipeline,
     pub shatter_pipeline: wgpu::RenderPipeline,
     pub morph_pipeline: wgpu::RenderPipeline,
     pub particle_morph_pipeline: wgpu::RenderPipeline,
+    pub surfel_quad_pipeline: wgpu::RenderPipeline,
+    pub surfel_point_pipeline: wgpu::RenderPipeline,
+    pub surfel_compute_pipeline: wgpu::ComputePipeline,
+    pub surfel_pre_pipeline: wgpu::RenderPipeline,
+    pub surfel_morph_pipeline: wgpu::RenderPipeline,
     pub composite_pipeline: wgpu::RenderPipeline,
     pub blit_pipeline: wgpu::RenderPipeline,
 }
@@ -37,6 +65,18 @@ pub(crate) fn create_voxlet_pipelines(
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-modular-wgsl"),
         source: wgpu::ShaderSource::Wgsl(UNIFIED_WGSL_SOURCE.into()),
+    });
+    let surfel_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxlet-surfel-wgsl"),
+        source: wgpu::ShaderSource::Wgsl(SURFEL_WGSL_SOURCE.into()),
+    });
+    let surfel_pre_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxlet-surfel-pretransformed-wgsl"),
+        source: wgpu::ShaderSource::Wgsl(SURFEL_PRETRANSFORMED_WGSL_SOURCE.into()),
+    });
+    let surfel_morph_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxlet-surfel-morph-wgsl"),
+        source: wgpu::ShaderSource::Wgsl(SURFEL_MORPH_WGSL_SOURCE.into()),
     });
 
     let storage_ro = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
@@ -429,16 +469,256 @@ pub(crate) fn create_voxlet_pipelines(
         cache: None,
     });
 
+    // Dedicated zero-storage-buffer Group 0 for Surfel shaders so Vertex/Compute stages stay well
+    // below WebGPU's 8-storage-buffer-per-stage limit.
+    let surfel_cam_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-surfel-cam-bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+
+    let uniform_entry = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vis,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+
+    let surfel_draw_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-surfel-draw-bgl"),
+        entries: &[
+            uniform_entry(0, wgpu::ShaderStages::VERTEX),
+            storage_ro(1, wgpu::ShaderStages::VERTEX),
+            storage_ro(2, wgpu::ShaderStages::VERTEX),
+            storage_ro(3, wgpu::ShaderStages::VERTEX),
+            storage_ro(4, wgpu::ShaderStages::VERTEX),
+        ],
+    });
+
+    let surfel_compute_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-surfel-compute-bgl"),
+        entries: &[
+            uniform_entry(0, wgpu::ShaderStages::COMPUTE),
+            storage_ro(1, wgpu::ShaderStages::COMPUTE),
+            storage_ro(2, wgpu::ShaderStages::COMPUTE),
+            storage_ro(3, wgpu::ShaderStages::COMPUTE),
+            storage_ro(4, wgpu::ShaderStages::COMPUTE),
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+
+    let surfel_pre_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-surfel-pre-bgl"),
+        entries: &[storage_ro(0, wgpu::ShaderStages::VERTEX)],
+    });
+
+    let surfel_morph_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-surfel-morph-bgl"),
+        entries: &[
+            uniform_entry(0, wgpu::ShaderStages::VERTEX),
+            storage_ro(1, wgpu::ShaderStages::VERTEX),
+            storage_ro(2, wgpu::ShaderStages::VERTEX),
+            storage_ro(3, wgpu::ShaderStages::VERTEX),
+            storage_ro(4, wgpu::ShaderStages::VERTEX),
+            storage_ro(5, wgpu::ShaderStages::VERTEX),
+            storage_ro(6, wgpu::ShaderStages::VERTEX),
+        ],
+    });
+
+    let surfel_depth_state = Some(wgpu::DepthStencilState {
+        format: wgpu::TextureFormat::Depth32Float,
+        depth_write_enabled: true,
+        depth_compare: wgpu::CompareFunction::LessEqual,
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    });
+
+    let surfel_draw_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-surfel-draw-pll"),
+        bind_group_layouts: &[&surfel_cam_bgl, &surfel_draw_bgl],
+        push_constant_ranges: &[],
+    });
+
+    let surfel_quad_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-surfel-quad-pipeline"),
+        layout: Some(&surfel_draw_pll),
+        vertex: wgpu::VertexState {
+            module: &surfel_shader,
+            entry_point: Some("vs_surfel"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &surfel_shader,
+            entry_point: Some("fs_surfel"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: surfel_depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let surfel_point_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-surfel-point-pipeline"),
+        layout: Some(&surfel_draw_pll),
+        vertex: wgpu::VertexState {
+            module: &surfel_shader,
+            entry_point: Some("vs_surfel_point"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &surfel_shader,
+            entry_point: Some("fs_surfel"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::PointList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: surfel_depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let surfel_compute_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-surfel-compute-pll"),
+        bind_group_layouts: &[&surfel_cam_bgl, &surfel_compute_bgl],
+        push_constant_ranges: &[],
+    });
+    let surfel_compute_pipeline =
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("voxlet-surfel-compute-pipeline"),
+            layout: Some(&surfel_compute_pll),
+            module: &surfel_shader,
+            entry_point: Some("cs_surfel_pretransform"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+    let surfel_pre_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-surfel-pre-pll"),
+        bind_group_layouts: &[&surfel_cam_bgl, &surfel_pre_bgl],
+        push_constant_ranges: &[],
+    });
+    let surfel_pre_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-surfel-pre-pipeline"),
+        layout: Some(&surfel_pre_pll),
+        vertex: wgpu::VertexState {
+            module: &surfel_pre_shader,
+            entry_point: Some("vs_surfel_pretransformed"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &surfel_pre_shader,
+            entry_point: Some("fs_surfel_pretransformed"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: surfel_depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let surfel_morph_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-surfel-morph-pll"),
+        bind_group_layouts: &[&surfel_cam_bgl, &surfel_morph_bgl],
+        push_constant_ranges: &[],
+    });
+    let surfel_morph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-surfel-morph-pipeline"),
+        layout: Some(&surfel_morph_pll),
+        vertex: wgpu::VertexState {
+            module: &surfel_morph_shader,
+            entry_point: Some("vs_surfel_morph"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &surfel_morph_shader,
+            entry_point: Some("fs_surfel_morph"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: surfel_depth_state,
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
     VoxletPipelines {
         scene_bgl,
         gbuf_read_bgl,
         blit_bgl,
+        surfel_cam_bgl,
+        surfel_draw_bgl,
+        surfel_compute_bgl,
+        surfel_pre_bgl,
+        surfel_morph_bgl,
         chunk_pipeline,
         brick_pipeline,
         card_pipeline,
         shatter_pipeline,
         morph_pipeline,
         particle_morph_pipeline,
+        surfel_quad_pipeline,
+        surfel_point_pipeline,
+        surfel_compute_pipeline,
+        surfel_pre_pipeline,
+        surfel_morph_pipeline,
         composite_pipeline,
         blit_pipeline,
     }

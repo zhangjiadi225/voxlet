@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use voxlet_format::{
     BundleMetadata, CameraKeyframe, CameraPreset, DirectorCueSpec, EnvironmentSpec,
     MaterialPalette, MaterialSlot, NavSpline, PixelCardAsset, PlacedPixelCard, RigTemplate,
-    SceneActorSpec, VoxelBrickAsset, VoxletAssetPack, VoxletLimits, VoxletWorldBundle,
+    SceneActorSpec, SurfelAsset, SurfelRigBinding, VoxelBrickAsset, VoxletAssetPack, VoxletLimits,
+    VoxletWorldBundle,
 };
 
 use crate::csg::{RiverEmbankmentSpec, WorldVoxelCanvas};
@@ -128,6 +129,10 @@ pub struct SceneRecipeSpec {
     #[serde(default)]
     pub extra_rigs: Vec<RigTemplate>,
     #[serde(default)]
+    pub extra_surfels: Vec<SurfelAsset>,
+    #[serde(default)]
+    pub extra_surfel_bindings: Vec<SurfelRigBinding>,
+    #[serde(default)]
     pub splines: Vec<NavSpline>,
     #[serde(default)]
     pub actors: Vec<SceneActorSpec>,
@@ -196,6 +201,8 @@ pub fn compile_recipe_with_packs(
     let mut bricks: Vec<VoxelBrickAsset> = Vec::new();
     let mut cards: Vec<PixelCardAsset> = Vec::new();
     let mut rigs: Vec<RigTemplate> = Vec::new();
+    let mut surfels: Vec<SurfelAsset> = Vec::new();
+    let mut surfel_bindings: Vec<SurfelRigBinding> = Vec::new();
 
     for pack in packs {
         if let Some(pack_pal) = &pack.palette {
@@ -217,6 +224,19 @@ pub fn compile_recipe_with_packs(
         for r in &pack.rigs {
             upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
         }
+        for s in &pack.surfels {
+            upsert_by_id(&mut surfels, s.clone(), |x| x.id.as_str());
+        }
+        for sb in &pack.surfel_bindings {
+            if let Some(existing) = surfel_bindings
+                .iter_mut()
+                .find(|x| x.rig_id == sb.rig_id && x.surfel_id == sb.surfel_id)
+            {
+                *existing = sb.clone();
+            } else {
+                surfel_bindings.push(sb.clone());
+            }
+        }
     }
 
     if let Some(scene_pal) = &recipe.palette {
@@ -231,6 +251,19 @@ pub fn compile_recipe_with_packs(
     }
     for r in &recipe.extra_rigs {
         upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
+    }
+    for s in &recipe.extra_surfels {
+        upsert_by_id(&mut surfels, s.clone(), |x| x.id.as_str());
+    }
+    for sb in &recipe.extra_surfel_bindings {
+        if let Some(existing) = surfel_bindings
+            .iter_mut()
+            .find(|x| x.rig_id == sb.rig_id && x.surfel_id == sb.surfel_id)
+        {
+            *existing = sb.clone();
+        } else {
+            surfel_bindings.push(sb.clone());
+        }
     }
 
     let mut canvas = WorldVoxelCanvas::new();
@@ -412,6 +445,8 @@ pub fn compile_recipe_with_packs(
         director_cues: recipe.director_cues.clone(),
         camera_presets: presets,
         scroll_tour: recipe.scroll_tour.clone(),
+        surfels,
+        surfel_bindings,
     };
 
     resolve_recipe_spatial_rules(

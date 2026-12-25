@@ -36,11 +36,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             return Err(format!("check failed ({} errors)", report.errors.len()));
         }
         println!(
-            "OK: Asset Pack '{}' v{} passed all structural, IK/loop-continuity, and VoxletLimits checks (bricks={}, cards={}, rigs={}).",
+            "OK: Asset Pack '{}' v{} passed all structural, IK/loop-continuity, and VoxletLimits checks (bricks={}, cards={}, surfels={}, rigs={}).",
             pack.meta.id,
             pack.meta.version,
             pack.bricks.len(),
             pack.cards.len(),
+            pack.surfels.len(),
             pack.rigs.len()
         );
         return Ok(());
@@ -61,10 +62,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("check failed ({} errors)", report.errors.len()));
     }
     println!(
-        "OK: Scene '{}' passed all structural, IK/loop-continuity, and VoxletLimits checks (chunks={}, bricks={}, actors={}).",
+        "OK: Scene '{}' passed all structural, IK/loop-continuity, and VoxletLimits checks (chunks={}, bricks={}, surfels={}, actors={}).",
         bundle.meta.id,
         bundle.chunks.len(),
         bundle.bricks.len(),
+        bundle.surfels.len(),
         bundle.actors.len()
     );
     Ok(())

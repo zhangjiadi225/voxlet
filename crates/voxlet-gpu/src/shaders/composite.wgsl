@@ -310,7 +310,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 }
                 final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
             }
-        } else if (center_mat_kind == 8) {
+        } else if (center_mat_kind == 8 || center_mat_kind == 9) {
             let metallic = clamp((nao.a - 0.04) / 0.96, 0.0, 1.0);
             final_rgb = shade_pbr_studio(alb.rgb, alb.a, center_normal, metallic, idm.w, wpos);
         } else {
@@ -459,16 +459,27 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
 
         if (is_silhouette) {
-            let ink_outline = mix(
-                vec3<f32>(0.13, 0.10, 0.09),
-                vec3<f32>(0.04, 0.05, 0.10),
-                night
-            );
-            final_rgb = mix(final_rgb, ink_outline, 0.86);
-        } else if (is_self_occ) {
-            final_rgb = final_rgb * 0.78;
-        } else if (is_crease) {
-            final_rgb = clamp(final_rgb * 1.06, vec3<f32>(0.0), vec3<f32>(1.0));
+            if (center_mat_kind == 9) {
+                let surfel_ink = mix(
+                    vec3<f32>(0.025, 0.028, 0.042),
+                    vec3<f32>(0.015, 0.020, 0.038),
+                    night
+                );
+                final_rgb = mix(final_rgb, surfel_ink, 0.94);
+            } else {
+                let ink_outline = mix(
+                    vec3<f32>(0.13, 0.10, 0.09),
+                    vec3<f32>(0.04, 0.05, 0.10),
+                    night
+                );
+                final_rgb = mix(final_rgb, ink_outline, 0.86);
+            }
+        } else if (center_mat_kind != 9) {
+            if (is_self_occ) {
+                final_rgb = final_rgb * 0.78;
+            } else if (is_crease) {
+                final_rgb = clamp(final_rgb * 1.06, vec3<f32>(0.0), vec3<f32>(1.0));
+            }
         }
     }
 
