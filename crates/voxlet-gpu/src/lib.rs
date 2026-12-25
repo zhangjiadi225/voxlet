@@ -108,6 +108,7 @@ pub struct VoxletGpuRenderer {
 
     scene_bgl: wgpu::BindGroupLayout,
     gbuf_read_bgl: wgpu::BindGroupLayout,
+    ewa_resolve_bgl: wgpu::BindGroupLayout,
     blit_bgl: wgpu::BindGroupLayout,
     surfel_draw_bgl: wgpu::BindGroupLayout,
     surfel_compute_bgl: wgpu::BindGroupLayout,
@@ -122,8 +123,13 @@ pub struct VoxletGpuRenderer {
     particle_morph_pipeline: wgpu::RenderPipeline,
     surfel_quad_pipeline: wgpu::RenderPipeline,
     surfel_point_pipeline: wgpu::RenderPipeline,
+    surfel_ewa_depth_pipeline: wgpu::RenderPipeline,
+    surfel_ewa_accum_pipeline: wgpu::RenderPipeline,
     surfel_compute_pipeline: wgpu::ComputePipeline,
     surfel_pre_pipeline: wgpu::RenderPipeline,
+    surfel_pre_ewa_depth_pipeline: wgpu::RenderPipeline,
+    surfel_pre_ewa_accum_pipeline: wgpu::RenderPipeline,
+    surfel_ewa_resolve_pipeline: wgpu::RenderPipeline,
     surfel_morph_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
@@ -218,6 +224,7 @@ impl VoxletGpuRenderer {
         let VoxletPipelines {
             scene_bgl,
             gbuf_read_bgl,
+            ewa_resolve_bgl,
             blit_bgl,
             surfel_cam_bgl,
             surfel_draw_bgl,
@@ -232,8 +239,13 @@ impl VoxletGpuRenderer {
             particle_morph_pipeline,
             surfel_quad_pipeline,
             surfel_point_pipeline,
+            surfel_ewa_depth_pipeline,
+            surfel_ewa_accum_pipeline,
             surfel_compute_pipeline,
             surfel_pre_pipeline,
+            surfel_pre_ewa_depth_pipeline,
+            surfel_pre_ewa_accum_pipeline,
+            surfel_ewa_resolve_pipeline,
             surfel_morph_pipeline,
             composite_pipeline,
             blit_pipeline,
@@ -393,6 +405,7 @@ impl VoxletGpuRenderer {
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
             gbuf_read_bgl,
+            ewa_resolve_bgl,
             blit_bgl,
             surfel_draw_bgl,
             surfel_compute_bgl,
@@ -406,8 +419,13 @@ impl VoxletGpuRenderer {
             particle_morph_pipeline,
             surfel_quad_pipeline,
             surfel_point_pipeline,
+            surfel_ewa_depth_pipeline,
+            surfel_ewa_accum_pipeline,
             surfel_compute_pipeline,
             surfel_pre_pipeline,
+            surfel_pre_ewa_depth_pipeline,
+            surfel_pre_ewa_accum_pipeline,
+            surfel_ewa_resolve_pipeline,
             surfel_morph_pipeline,
             composite_pipeline,
             blit_pipeline,
@@ -793,6 +811,7 @@ impl VoxletGpuRenderer {
             &self.device,
             &self.queue,
             &self.gbuf_read_bgl,
+            &self.ewa_resolve_bgl,
             &self.blit_bgl,
             &self.nearest_sampler,
             vw,
@@ -1382,15 +1401,18 @@ impl VoxletGpuRenderer {
                 rpass.set_pipeline(&self.surfel_morph_pipeline);
                 rpass.set_bind_group(0, &self.surfel_cam_bg, &[]);
                 rpass.set_bind_group(1, morph_bg, &[]);
-                rpass.draw(0..6, 0..pair_cnt);
+                rpass.draw(0..4, 0..pair_cnt);
             } else if cross_form_draw_count > 0 {
                 rpass.set_pipeline(&self.particle_morph_pipeline);
                 rpass.set_vertex_buffer(0, self.particle_morph_buf.slice(..));
                 rpass.draw(0..6, 0..cross_form_draw_count);
             } else {
-                if !surfel_draws.is_empty() {
+                if surfel_draws.iter().any(|d| !d.use_ewa) {
                     rpass.set_bind_group(0, &self.surfel_cam_bg, &[]);
                     for draw in &surfel_draws {
+                        if draw.use_ewa {
+                            continue;
+                        }
                         if draw.use_compute {
                             if let Some(pbg) = &draw.pre_bg {
                                 rpass.set_pipeline(&self.surfel_pre_pipeline);
@@ -1452,6 +1474,144 @@ impl VoxletGpuRenderer {
                         rpass.draw(0..6, 0..(multi_morph_particles.len() as u32));
                     }
                 }
+            }
+        }
+
+        // 2-Pass EWA 3D Surface Splatting + G-Buffer Resolve (runs only when intact surfels exist).
+        if surfel_draws.iter().any(|d| d.use_ewa) {
+            {
+                let mut ewa_dpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("voxlet-surfel-ewa-depth-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &targets.ewa_id_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &targets.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                ewa_dpass.set_bind_group(0, &self.surfel_cam_bg, &[]);
+                for draw in &surfel_draws {
+                    if !draw.use_ewa {
+                        continue;
+                    }
+                    if draw.use_compute {
+                        if let Some(pbg) = &draw.pre_bg {
+                            ewa_dpass.set_pipeline(&self.surfel_pre_ewa_depth_pipeline);
+                            ewa_dpass.set_bind_group(1, pbg.as_ref(), &[]);
+                            ewa_dpass.draw_indirect(&self.surfel_state.indirect_buf, 0);
+                        }
+                    } else if let Some(dbg) = &draw.draw_bg {
+                        ewa_dpass.set_pipeline(&self.surfel_ewa_depth_pipeline);
+                        ewa_dpass.set_bind_group(1, dbg.as_ref(), &[]);
+                        ewa_dpass.draw(0..draw.vertex_count, 0..draw.active_count);
+                    }
+                }
+            }
+
+            {
+                let mut ewa_apass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("voxlet-surfel-ewa-accum-pass"),
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.ewa_albedo_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.ewa_normal_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.ewa_pbr_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &targets.depth_view,
+                        depth_ops: None,
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                ewa_apass.set_bind_group(0, &self.surfel_cam_bg, &[]);
+                for draw in &surfel_draws {
+                    if !draw.use_ewa {
+                        continue;
+                    }
+                    if draw.use_compute {
+                        if let Some(pbg) = &draw.pre_bg {
+                            ewa_apass.set_pipeline(&self.surfel_pre_ewa_accum_pipeline);
+                            ewa_apass.set_bind_group(1, pbg.as_ref(), &[]);
+                            ewa_apass.draw_indirect(&self.surfel_state.indirect_buf, 0);
+                        }
+                    } else if let Some(dbg) = &draw.draw_bg {
+                        ewa_apass.set_pipeline(&self.surfel_ewa_accum_pipeline);
+                        ewa_apass.set_bind_group(1, dbg.as_ref(), &[]);
+                        ewa_apass.draw(0..draw.vertex_count, 0..draw.active_count);
+                    }
+                }
+            }
+
+            {
+                let mut ewa_rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("voxlet-surfel-ewa-resolve-pass"),
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.albedo_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.normal_ao_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &targets.id_mat_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                ewa_rpass.set_pipeline(&self.surfel_ewa_resolve_pipeline);
+                ewa_rpass.set_bind_group(0, &targets.ewa_resolve_bind_group, &[]);
+                ewa_rpass.draw(0..3, 0..1);
             }
         }
 
@@ -2263,6 +2423,8 @@ mod tests {
                 radius_multiplier: 1.0,
             }],
             outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
         };
 
         let make_surfel_bundle = |asset: SurfelAsset| -> VoxletWorldBundle {
@@ -2403,6 +2565,30 @@ mod tests {
             .render_rgba8_frame(&bundle_a, &outline_snap, 256, 256)
             .expect("outlined surfel render should succeed");
         assert_ne!(rgba_norm, rgba_out, "1px silhouette outline must visibly change silhouette");
+
+        // 3b. Double-sided + unlit anime EWA path (`mat_kind = 10`) renders cleanly and differs from PBR studio shading
+        let mut anime_surfel = surfel.clone();
+        anime_surfel.double_sided = true;
+        anime_surfel.unlit_shading = true;
+        let bundle_anime = make_surfel_bundle(anime_surfel);
+        renderer.upload_bundle(&bundle_anime);
+        let (rgba_anime, _) = renderer
+            .render_rgba8_frame(&bundle_anime, &snap, 256, 256)
+            .expect("double-sided unlit anime EWA surfel render should succeed");
+        let anime_px = rgba_anime
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| {
+                px[0].abs_diff(bg[0]) > 5 || px[1].abs_diff(bg[1]) > 5 || px[2].abs_diff(bg[2]) > 5
+            })
+            .count();
+        assert!(anime_px > 2500, "expected solid anime EWA surfel sphere, got {anime_px} px");
+        assert_ne!(
+            rgba_norm, rgba_anime,
+            "unlit anime shading must visibly differ from PBR studio shading"
+        );
+        renderer.upload_bundle(&bundle_a);
 
         // 4. Unified GPU Shatter & Singularity (zero CPU resampling!)
         let mut shatter_snap = snap.clone();

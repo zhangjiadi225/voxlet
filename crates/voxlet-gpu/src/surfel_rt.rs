@@ -29,6 +29,8 @@ pub(crate) struct GpuSurfelAsset {
     pub bounds_max: [f32; 3],
     pub radius_scale: f32,
     pub surface_area: f32,
+    pub double_sided: bool,
+    pub unlit_shading: bool,
     pub lod_levels: Vec<SurfelLodLevel>,
 }
 
@@ -81,6 +83,7 @@ pub(crate) struct PreparedSurfelDraw {
     pub vertex_count: u32,
     pub use_point_list: bool,
     pub use_compute: bool,
+    pub use_ewa: bool,
 }
 
 pub(crate) struct SurfelRendererState {
@@ -110,7 +113,7 @@ impl SurfelRendererState {
         });
         let indirect_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("voxlet-surfel-indirect"),
-            contents: bytemuck::cast_slice(&[6u32, 0u32, 0u32, 0u32]),
+            contents: bytemuck::cast_slice(&[4u32, 0u32, 0u32, 0u32]),
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST,
@@ -204,6 +207,8 @@ impl SurfelRendererState {
                 bounds_max: s.bounds_max,
                 radius_scale: s.radius_scale,
                 surface_area: s.surface_area,
+                double_sided: s.double_sided,
+                unlit_shading: s.unlit_shading,
                 lod_levels: s.lod_levels.clone(),
             });
         }
@@ -497,10 +502,10 @@ impl SurfelRendererState {
         lod_bias: f32,
         shatter_amount: f32,
         shatter_mode: u8,
-    ) -> (u32, f32, bool, bool) {
+    ) -> (u32, f32, bool) {
         let total = asset.point_count;
         if total == 0 {
-            return (0, 1.0, false, false);
+            return (0, 1.0, false);
         }
         // Compute projected surface-area budget (target ~1.38 virtual pixel spacing, biased by lod_bias).
         let world_area = asset.surface_area * inst.uniform_scale * inst.uniform_scale;
@@ -533,9 +538,7 @@ impl SurfelRendererState {
         let avg_px_r = (avg_local_r * r_mul * inst.uniform_scale) / world_per_pixel.max(1e-4);
         let deep_singularity = shatter_mode == 1 && shatter_amount > 0.88;
         let use_point_list = deep_singularity || (avg_px_r < 0.52 && k >= 4096);
-        // Sub-pixel / ~1px surfels rasterize identically as 4-vertex tangent quads (33% fewer vertices).
-        let use_quad = !use_point_list && shatter_amount <= 0.001 && avg_px_r <= 1.25;
-        (k, r_mul, use_point_list, use_quad)
+        (k, r_mul, use_point_list)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -610,7 +613,7 @@ impl SurfelRendererState {
             let Some(asset) = self.assets.get(asset_idx) else {
                 continue;
             };
-            let (active_count, lod_mul, use_point_list, use_quad) = Self::select_instance_lod(
+            let (active_count, lod_mul, use_point_list) = Self::select_instance_lod(
                 &mut self.prev_lod_counts,
                 asset,
                 inst,
@@ -624,11 +627,14 @@ impl SurfelRendererState {
             }
             total_active_surfels += active_count as usize;
 
+            let use_ewa = snapshot.shatter_amount <= 0.001 && !use_point_list;
             let flags = (if inst.is_skinned && asset.is_skinned { 1u32 } else { 0 })
                 | (if asset.has_ext_joints { 2u32 } else { 0 })
                 | (if inst.outline_enabled { 4u32 } else { 0 })
-                | (if use_quad { 8u32 } else { 0 });
-            let vertex_count = if use_quad { 4u32 } else { 6u32 };
+                | 8u32 // 4-vertex tangent quad for both EWA and circular disc shatter
+                | (if asset.double_sided { 16u32 } else { 0 })
+                | (if asset.unlit_shading { 32u32 } else { 0 });
+            let vertex_count = 4u32;
 
             let uniform = SurfelDrawUniformGpu {
                 bounds_min_rscale: [
@@ -657,14 +663,14 @@ impl SurfelRendererState {
                 ],
                 active_params: [
                     active_count as f32,
-                    0.72, // minimum projected radius in virtual pixels to prevent cracks
+                    if use_ewa { 0.58 } else { 0.72 },
                     world_per_pixel,
                     inst.uniform_scale,
                 ],
             };
             queue.write_buffer(&self.draw_ubufs[i], 0, bytemuck::bytes_of(&uniform));
 
-            let use_compute = snapshot.surfel_use_compute
+            let use_compute = (snapshot.surfel_use_compute || (use_ewa && active_count >= 16_384))
                 && snapshot.surfel_instances.len() == 1
                 && !use_point_list;
 
@@ -805,6 +811,7 @@ impl SurfelRendererState {
                 vertex_count,
                 use_point_list,
                 use_compute,
+                use_ewa,
             });
         }
 

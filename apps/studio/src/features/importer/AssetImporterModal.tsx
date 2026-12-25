@@ -48,7 +48,8 @@ export interface AssetImporterModalProps {
     bytes: Uint8Array,
     id: string,
     resolution: number,
-    outlineEnabled: boolean
+    outlineEnabled: boolean,
+    retargetPresets?: boolean
   ) => Uint8Array | null;
   autoLoadSample?: 'image' | 'glb' | null;
   onAutoLoadConsumed?: () => void;
@@ -110,6 +111,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   const [meshResolution, setMeshResolution] = useState<number>(128);
   const [meshRepresentation, setMeshRepresentation] = useState<MeshRepresentationMode>('surfel');
   const [surfelOutline, setSurfelOutline] = useState<boolean>(false);
+  const [autoRetargetHumanoid, setAutoRetargetHumanoid] = useState<boolean>(true);
 
   // Conversion fallback & sample loading state
   const [cliFallback, setCliFallback] = useState<string | null>(null);
@@ -322,8 +324,9 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
       `--resolution ${meshResolution}`,
     ];
     if (meshRepresentation === 'surfel') {
-      parts.push('--representation surfel');
+      parts.push('--representation surfel', '--anim-mode auto');
       if (surfelOutline) parts.push('--surfel-outline');
+      if (autoRetargetHumanoid) parts.push('--retarget-presets');
     }
     return parts.join(' ');
   };
@@ -388,7 +391,13 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     try {
       const vxcBytes =
         meshRepresentation === 'surfel'
-          ? (convertMeshToSurfelVxc?.(fileBytes, assetId, meshResolution, surfelOutline) ?? null)
+          ? (convertMeshToSurfelVxc?.(
+              fileBytes,
+              assetId,
+              meshResolution,
+              surfelOutline,
+              autoRetargetHumanoid
+            ) ?? null)
           : convertMeshToVxc(fileBytes, assetId, meshResolution);
       if (vxcBytes && vxcBytes.byteLength > 0) {
         onConvertMesh(assetId, vxcBytes, specBadge, cliCmd);
@@ -1027,21 +1036,38 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 </div>
 
                 {meshRepresentation === 'surfel' && (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <div>
-                      <div style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
-                        {tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
+                          {tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                        </div>
+                        <div style={{ fontSize: 10, color: COLORS.textTertiary }}>
+                          {tr('Off = pure studio PBR; On = cel-inked outer silhouette', '默认关闭（纯棚拍 PBR）；开启后为外轮廓添加 1px 墨线')}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 10, color: COLORS.textTertiary }}>
-                        {tr('Off = pure studio PBR; On = cel-inked outer silhouette', '默认关闭（纯棚拍 PBR）；开启后为外轮廓添加 1px 墨线')}
-                      </div>
+                      <Switch
+                        checked={surfelOutline}
+                        onChange={setSurfelOutline}
+                        ariaLabel={tr('1px Silhouette Outline', '1px 外轮廓描边')}
+                      />
                     </div>
-                    <Switch
-                      checked={surfelOutline}
-                      onChange={setSurfelOutline}
-                      ariaLabel={tr('1px Silhouette Outline', '1px 外轮廓描边')}
-                    />
-                  </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
+                          {tr('Auto-Animate Humanoid Rig', '人形骨骼自动补齐动画')}
+                        </div>
+                        <div style={{ fontSize: 10, color: COLORS.textTertiary }}>
+                          {tr('Keep built-in clips; auto-retarget 6 presets if a rigged VRM/GLB has none', '保留原生动画；无内置动画的人形 VRM/GLB 自动补齐 6 套动作')}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={autoRetargetHumanoid}
+                        onChange={setAutoRetargetHumanoid}
+                        ariaLabel={tr('Auto-Animate Humanoid Rig', '人形骨骼自动补齐动画')}
+                      />
+                    </div>
+                  </>
                 )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

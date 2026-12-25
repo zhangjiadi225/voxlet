@@ -1405,6 +1405,8 @@ mod tests {
                 radius_multiplier: 1.0,
             }],
             outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
         });
         v4_bundle.surfel_bindings.push(SurfelRigBinding {
             rig_id: "r0".into(),

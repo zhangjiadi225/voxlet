@@ -2,8 +2,8 @@
 
 #[cfg(feature = "web-compiler")]
 use voxlet_compiler::{
-    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc, convert_image_bytes_to_vxc,
-    ImageConvertOptions,
+    convert_glb_bytes_to_surfel_vxc_with_options, convert_glb_bytes_to_vxc,
+    convert_image_bytes_to_vxc, ImageConvertOptions,
 };
 use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
@@ -211,9 +211,15 @@ pub fn convert_mesh_to_surfel_vxc(
     id: &str,
     resolution: u16,
     outline_enabled: bool,
+    retarget_presets: Option<bool>,
 ) -> Result<Vec<u8>, JsValue> {
-    let (bytes, _report) =
-        convert_glb_bytes_to_surfel_vxc(glb_bytes, id, resolution, outline_enabled)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let (bytes, _report) = convert_glb_bytes_to_surfel_vxc_with_options(
+        glb_bytes,
+        id,
+        resolution,
+        outline_enabled,
+        retarget_presets.unwrap_or(false),
+    )
+    .map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(bytes)
 }

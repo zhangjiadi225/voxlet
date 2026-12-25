@@ -164,6 +164,7 @@ pub fn load_obj_mesh(path: &Path) -> Result<LoadedMesh, CompileError> {
                             pos: [p0, p1, p2],
                             norm: [n0, n1, n2],
                             uv: [u0, u1, u2],
+                            color: [[1.0; 4]; 3],
                             base_color: active_color,
                             texture_idx: active_tex,
                             metallic_factor: 0.0,
@@ -176,6 +177,8 @@ pub fn load_obj_mesh(path: &Path) -> Result<LoadedMesh, CompileError> {
                             alpha_mode: AlphaMode::Opaque,
                             alpha_cutoff: 0.5,
                             is_glass: false,
+                            double_sided: false,
+                            is_unlit: false,
                         });
                     }
                 }

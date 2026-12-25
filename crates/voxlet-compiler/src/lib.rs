@@ -27,11 +27,11 @@ pub use pipelines::mesh::{
     LoadedMesh, MeshRepresentation,
 };
 pub use pipelines::pixelize::{
-    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_vxc,
-    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
-    expand_outlines_contrast_aware, oklab_to_srgb, pixelize_rgba_image, quantize_rgba_oklab,
-    srgb_to_oklab, ImageConvertOptions, ImageConvertReport, MeshConvertReport, PixelDownscaleMode,
-    PixelizeConfig,
+    convert_glb_bytes_to_surfel_vxc, convert_glb_bytes_to_surfel_vxc_with_options,
+    convert_glb_bytes_to_vxc, convert_glb_bytes_to_vxc_with_representation,
+    convert_image_bytes_to_vxc, expand_outlines_contrast_aware, oklab_to_srgb, pixelize_rgba_image,
+    quantize_rgba_oklab, srgb_to_oklab, ImageConvertOptions, ImageConvertReport, MeshConvertReport,
+    PixelDownscaleMode, PixelizeConfig,
 };
 pub use pipelines::sprite::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_actions_to_pack,

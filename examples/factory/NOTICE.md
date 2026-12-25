@@ -13,7 +13,6 @@
 | `glm_pet` | [`hunmer/aboutme-pets`](https://github.com/hunmer/aboutme-pets) (`glm`) | **CC BY-NC-SA 4.0** | Non-commercial + attribution required. |
 | `grok_pet` | [`hunmer/aboutme-pets`](https://github.com/hunmer/aboutme-pets) (`grok`) | **CC BY-NC-SA 4.0** | Non-commercial + attribution required. |
 | `car_concept_3d` | [`KhronosGroup/glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets) (`CarConcept.glb`) | **CC-BY 4.0** | Official Khronos sample asset; attribution preserved; bundled here strictly for non-commercial demo. |
-| `deepseek_whale_3d` | [`tegnike/deepseek-chan-vrm`](https://github.com/tegnike/deepseek-chan-vrm) (`DeepSeek-chan.vrm`) | **CC BY-NC-SA 4.0** | Unofficial fan-made VRM 1.0 model built with Charakuru; strictly non-commercial + attribution required. |
 | `nailong_3d` | [`Lipeilin0307/Slacker-A-little-interesting-game`](https://github.com/Lipeilin0307/Slacker-A-little-interesting-game) (`nailong.fbx`) | **Non-Commercial Fan-Art Demo** | Unofficial community fan-art mesh referenced solely for non-commercial technical demo; rights remain with the original IP holder and creator. **Do not use commercially.** |
 
 If you are a rights holder and want any demo asset removed or attribution adjusted, please open an issue on GitHub.

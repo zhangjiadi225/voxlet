@@ -19,6 +19,7 @@ native/android/src/main/jniLibs/
 apps/studio/public/*.vxc
 apps/studio/public/wasm/
 apps/studio/public/video-showcase/
+apps/studio/public/factory/
 apps/desktop-pet/src-tauri/gen/
 examples/packs/deepseek-whale/.fetched/
 examples/factory/.cache/

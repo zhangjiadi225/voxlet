@@ -15,8 +15,9 @@ use crate::pack::{CompileError};
 use crate::pipelines::mesh::{
     bake_animated_glb_parts, bake_animated_glb_to_surfel, bake_mesh_to_sparse_brick,
     bake_mesh_to_surfel, build_showroom_from_parts, build_showroom_from_surfel,
-    build_showroom_stage_bundle, build_showroom_stage_bundle_surfel, load_animated_glb_bytes,
-    BakeMeshReport, MeshRepresentation,
+    build_showroom_stage_bundle, build_showroom_stage_bundle_surfel, classify_humanoid_bone,
+    generate_retargeted_humanoid_clips, load_animated_glb_bytes, BakeMeshReport,
+    MeshRepresentation,
 };
 use crate::pipelines::sprite::{remove_background_floodfill, tight_alpha_bbox};
 use crate::recipe::{compile_recipe, SceneRecipeSpec};
@@ -381,16 +382,30 @@ pub fn convert_glb_bytes_to_vxc(
         resolution,
         MeshRepresentation::SparseVoxel,
         false,
+        false,
     )
 }
 
 /// Converts raw `.glb`/`.vrm` bytes in memory into a hollow 3D surface particle (`SurfelAsset`) `.vxc` bundle.
-/// Automatically preserves smooth 4-bone GPU skinning when the `.glb`/`.vrm` is rigged and animated.
+/// Automatically preserves smooth 4-bone GPU skinning when the `.glb`/`.vrm` is rigged and animated,
+/// and optionally retargets canonical humanoid animation clips when rigged without built-in animations.
 pub fn convert_glb_bytes_to_surfel_vxc(
     glb_bytes: &[u8],
     id: &str,
     resolution: u16,
     outline_enabled: bool,
+) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
+    convert_glb_bytes_to_surfel_vxc_with_options(glb_bytes, id, resolution, outline_enabled, false)
+}
+
+/// Converts raw `.glb`/`.vrm` bytes into a hollow `SurfelAsset` `.vxc` bundle with optional
+/// automatic humanoid animation retargeting for rigged-but-unanimated `.vrm`/`.glb` avatars.
+pub fn convert_glb_bytes_to_surfel_vxc_with_options(
+    glb_bytes: &[u8],
+    id: &str,
+    resolution: u16,
+    outline_enabled: bool,
+    retarget_presets: bool,
 ) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
     convert_glb_bytes_to_vxc_with_representation(
         glb_bytes,
@@ -398,6 +413,7 @@ pub fn convert_glb_bytes_to_surfel_vxc(
         resolution,
         MeshRepresentation::Surfel,
         outline_enabled,
+        retarget_presets,
     )
 }
 
@@ -408,6 +424,7 @@ pub fn convert_glb_bytes_to_vxc_with_representation(
     resolution: u16,
     representation: MeshRepresentation,
     surfel_outline: bool,
+    retarget_presets: bool,
 ) -> Result<(Vec<u8>, MeshConvertReport), CompileError> {
     let loaded = load_animated_glb_bytes(glb_bytes, id)?;
     let has_skin = !loaded.joints.is_empty() && !loaded.skinned_tris.is_empty();
@@ -416,9 +433,18 @@ pub fn convert_glb_bytes_to_vxc_with_representation(
     let (bundle, report): (voxlet_format::VoxletWorldBundle, BakeMeshReport) = match representation
     {
         MeshRepresentation::Surfel => {
-            if has_anim {
-                let (surfel, binding, rig, rep) =
+            let can_retarget_humanoid = has_skin
+                && retarget_presets
+                && loaded
+                    .joints
+                    .iter()
+                    .any(|j| classify_humanoid_bone(&j.name).is_some());
+            if has_anim || can_retarget_humanoid {
+                let (surfel, binding, mut rig, rep) =
                     bake_animated_glb_to_surfel(&loaded, id, resolution, None, surfel_outline);
+                if can_retarget_humanoid && rig.clips.is_empty() {
+                    rig.clips = generate_retargeted_humanoid_clips(&rig.bones);
+                }
                 let (_pack, bundle) =
                     build_showroom_from_surfel(surfel, binding, rig, Vec::new(), &rep, id);
                 (bundle, rep)

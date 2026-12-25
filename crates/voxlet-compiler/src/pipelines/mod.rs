@@ -43,6 +43,10 @@ pub struct PipelineJobOutput {
     pub vxc_bytes: u64,
     pub frames: usize,
     pub active_voxels: usize,
+    pub surfel_count: usize,
+    pub surfel_vram_bytes: usize,
+    pub clip_count: usize,
+    pub representation: String,
     pub occupancy_pct: f32,
     pub resolution: String,
     pub pre_encoded_vxc: bool,
@@ -213,6 +217,7 @@ fn run_sprite_actions_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOut
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
     let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;
 
+    let clip_count = bundle.rigs.first().map(|r| r.clips.len()).unwrap_or(0);
     Ok(PipelineJobOutput {
         bundle,
         dissect_ms,
@@ -221,6 +226,10 @@ fn run_sprite_actions_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOut
         vxc_bytes: 0,
         frames: rep.frame_count,
         active_voxels: 0,
+        surfel_count: 0,
+        surfel_vram_bytes: 0,
+        clip_count,
+        representation: "2d_sprite".into(),
         occupancy_pct: 0.0,
         resolution: format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
         pre_encoded_vxc: false,
@@ -262,6 +271,7 @@ fn run_sprite_dir_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput,
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
     let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;
 
+    let clip_count = bundle.rigs.first().map(|r| r.clips.len()).unwrap_or(0);
     Ok(PipelineJobOutput {
         bundle,
         dissect_ms,
@@ -270,6 +280,10 @@ fn run_sprite_dir_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput,
         vxc_bytes: 0,
         frames: rep.frame_count,
         active_voxels: 0,
+        surfel_count: 0,
+        surfel_vram_bytes: 0,
+        clip_count,
+        representation: "2d_sprite".into(),
         occupancy_pct: 0.0,
         resolution: format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
         pre_encoded_vxc: false,
@@ -322,6 +336,7 @@ fn run_sprite_sheet_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutpu
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
     let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;
 
+    let clip_count = bundle.rigs.first().map(|r| r.clips.len()).unwrap_or(0);
     Ok(PipelineJobOutput {
         bundle,
         dissect_ms,
@@ -330,6 +345,10 @@ fn run_sprite_sheet_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutpu
         vxc_bytes: 0,
         frames: rep.frame_count,
         active_voxels: 0,
+        surfel_count: 0,
+        surfel_vram_bytes: 0,
+        clip_count,
+        representation: "2d_sprite".into(),
         occupancy_pct: 0.0,
         resolution: format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
         pre_encoded_vxc: false,
@@ -366,6 +385,7 @@ fn run_layers_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Str
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
     let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;
 
+    let clip_count = bundle.rigs.first().map(|r| r.clips.len()).unwrap_or(0);
     Ok(PipelineJobOutput {
         bundle,
         dissect_ms,
@@ -374,6 +394,10 @@ fn run_layers_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Str
         vxc_bytes: 0,
         frames: specs.len(),
         active_voxels: 0,
+        surfel_count: 0,
+        surfel_vram_bytes: 0,
+        clip_count,
+        representation: "2.5d_layers".into(),
         occupancy_pct: 0.0,
         resolution: format!("{} layers", specs.len()),
         pre_encoded_vxc: false,
@@ -384,7 +408,7 @@ fn run_mesh_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Strin
     let t_dissect = Instant::now();
     let src_str = ctx.job["src"].as_str().ok_or("mesh missing 'src'")?;
     let src = resolve_job_path(ctx.base_dir, src_str);
-    let raw_bytes = dir_or_file_size(&src);
+    let mut raw_bytes = dir_or_file_size(&src);
     let resolution = ctx.job["resolution"].as_u64().unwrap_or(128) as u16;
     let representation = match ctx.job["representation"].as_str().unwrap_or("sparse_voxel") {
         "surfel" | "surfels" | "particles" => MeshRepresentation::Surfel,
@@ -392,19 +416,48 @@ fn run_mesh_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Strin
     };
     let surfel_outline = ctx.job["surfel_outline"].as_bool().unwrap_or(false);
     let max_surfels = ctx.job["max_surfels"].as_u64().map(|v| v as usize);
+    let retarget_presets = ctx.job["retarget_presets"].as_bool().unwrap_or(false);
+    let attach_modular_sockets = ctx.job["attach_modular_sockets"].as_bool().unwrap_or(false);
+    let bake_fps = ctx.job["bake_fps"].as_f64().unwrap_or(12.0) as f32;
+    let mut retarget_clip_paths: Vec<PathBuf> = Vec::new();
+    if let Some(arr) = ctx.job["retarget_clips"].as_array() {
+        for v in arr {
+            if let Some(s) = v.as_str() {
+                let p = resolve_job_path(ctx.base_dir, s);
+                raw_bytes += dir_or_file_size(&p);
+                retarget_clip_paths.push(p);
+            }
+        }
+    } else if let Some(s) = ctx.job["retarget_clip"].as_str() {
+        let p = resolve_job_path(ctx.base_dir, s);
+        raw_bytes += dir_or_file_size(&p);
+        retarget_clip_paths.push(p);
+    }
+    let default_anim_mode = if representation == MeshRepresentation::Surfel
+        || retarget_presets
+        || !retarget_clip_paths.is_empty()
+        || attach_modular_sockets
+    {
+        "auto"
+    } else {
+        "static"
+    };
     let pack_out = ctx.out_dir.join("packs").join(format!("{}.vxpack", ctx.id));
     let vxc_path = ctx.out_dir.join("bundles").join(format!("{}.vxc", ctx.id));
     let opts = BakeAnimOptions {
         representation,
-        mode: match ctx.job["anim_mode"].as_str().unwrap_or("static") {
+        mode: match ctx.job["anim_mode"].as_str().unwrap_or(default_anim_mode) {
             "auto" => BakeAnimMode::Auto,
             "parts" => BakeAnimMode::Parts,
             "frames" => BakeAnimMode::Frames,
             _ => BakeAnimMode::Static,
         },
+        bake_fps,
+        retarget_presets,
+        retarget_clip_paths,
+        attach_modular_sockets,
         surfel_outline,
         max_surfels,
-        ..BakeAnimOptions::default()
     };
     let rep = bake_mesh_file_with_anim_options(&src, &pack_out, Some(&vxc_path), ctx.id, resolution, &opts)
         .map_err(|e| e.to_string())?;
@@ -415,6 +468,8 @@ fn run_mesh_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Strin
     let vxc_bytes = bytes.len() as u64;
     let bundle = VoxletWorldBundle::decode_vxc(&bytes, ctx.limits).map_err(|e| e.to_string())?;
     let compile_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
+    let clip_count = bundle.rigs.first().map(|r| r.clips.len()).unwrap_or(0);
+    let is_surfel = rep.surfel_count > 0;
 
     Ok(PipelineJobOutput {
         bundle,
@@ -423,8 +478,20 @@ fn run_mesh_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, Strin
         raw_input_bytes: raw_bytes,
         vxc_bytes,
         frames: 0,
-        active_voxels: rep.active_voxels,
-        occupancy_pct: rep.occupancy_ratio * 100.0,
+        active_voxels: if is_surfel { 0 } else { rep.active_voxels },
+        surfel_count: rep.surfel_count,
+        surfel_vram_bytes: rep.surfel_vram_bytes,
+        clip_count,
+        representation: if is_surfel {
+            "surfel".into()
+        } else {
+            "sparse_voxel".into()
+        },
+        occupancy_pct: if is_surfel {
+            rep.surfel_coverage_ratio * 100.0
+        } else {
+            rep.occupancy_ratio * 100.0
+        },
         resolution: format!(
             "{}x{}x{}",
             rep.brick_dims[0], rep.brick_dims[1], rep.brick_dims[2]

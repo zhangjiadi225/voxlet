@@ -1151,12 +1151,17 @@ fn call_convert_asset(args: &Value) -> Value {
             .get("surfel_outline")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let retarget_presets = args
+            .get("retarget_presets")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let (vxc_bytes, report) = match convert_glb_bytes_to_vxc_with_representation(
             &bytes,
             &id,
             resolution,
             rep,
             surfel_outline,
+            retarget_presets,
         ) {
             Ok(res) => res,
             Err(e) => return tool_error(format!("GLB/VRM conversion failed: {e}")),

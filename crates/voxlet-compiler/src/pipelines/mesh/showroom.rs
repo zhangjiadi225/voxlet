@@ -87,7 +87,14 @@ pub(crate) fn build_showroom_from_parts(
 
     let initial_clip_id = rig
         .clips
-        .first()
+        .iter()
+        .find(|c| c.id.eq_ignore_ascii_case("idle"))
+        .or_else(|| {
+            rig.clips
+                .iter()
+                .find(|c| c.id.to_ascii_lowercase().contains("idle"))
+        })
+        .or_else(|| rig.clips.first())
         .map(|c| c.id.clone())
         .unwrap_or_else(|| "hero_idle".into());
 

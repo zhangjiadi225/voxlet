@@ -258,6 +258,10 @@ interface FactoryReportJob {
   vxc_bytes?: number;
   frames?: number;
   active_voxels?: number;
+  surfel_count?: number;
+  surfel_vram_bytes?: number;
+  clip_count?: number;
+  representation?: string;
   occupancy_pct?: number;
   resolution?: string;
   fps_p50?: number;
@@ -274,6 +278,7 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
     const excludedFactoryIds = new Set([
       'deepseek_whale',
       'deepseek_whale_3d',
+      'deepseek_chibi_3d',
       'fox_3d',
       'robot_expressive_3d',
     ]);
@@ -281,15 +286,21 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
       .filter((j) => j.check_ok && !excludedFactoryIds.has(j.id))
       .map((j) => {
         const isMesh = j.kind === 'mesh';
+        const isSurfel = (j.surfel_count ?? 0) > 0 || j.representation === 'surfel';
         const vxcKb = (j.vxc_bytes ?? 0) / 1024;
         const res = j.resolution ?? '';
-        const cleanLabel = j.label ? j.label.replace(/\s*\((320³|128f|480f)\)/g, '').trim() : j.id;
+        const cleanLabel = j.label
+          ? j.label.replace(/\s*\((320³|256³|224³|128f|480f)\)/g, '').trim()
+          : j.id;
+        const clipTag = j.clip_count && j.clip_count > 2 ? ` · ${j.clip_count} clips` : '';
         return {
           id: `factory-${j.id}`,
           label: cleanLabel,
           category: isMesh ? '3d-voxel' : '2d-sprite',
           specBadge: isMesh
-            ? `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
+            ? isSurfel
+              ? `${(j.surfel_count ?? 0).toLocaleString()} surfels${clipTag}`
+              : `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
             : `${j.frames ?? 0}f · Indexed-Delta`,
           bundleUrl: assetUrl(`factory/bundles/${j.id}.vxc`),
           upscale: isMesh ? 1 : 2,
@@ -300,7 +311,7 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
           nightImage: assetUrl(`factory/qa/${j.id}.png`),
           clips: [],
           notice: `${j.license ?? 'Non-Commercial'} · ${j.label ?? j.id} · ${vxcKb.toFixed(1)} KB .vxc`,
-          voxels: j.active_voxels,
+          voxels: isSurfel ? j.surfel_count : j.active_voxels,
           occupancyPct: j.occupancy_pct,
           resolution: res,
           vxcKb,
@@ -440,7 +451,8 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
 
 export function compactAssetSpec(asset: StudioAsset): string {
   if (asset.category === '3d-voxel' && typeof asset.voxels === 'number' && asset.voxels > 0) {
-    return `${Math.round(asset.voxels / 1000)}k vox`;
+    const unit = asset.specBadge.includes('surfel') ? 'pts' : 'vox';
+    return `${Math.round(asset.voxels / 1000)}k ${unit}`;
   }
   return asset.specBadge.split('·')[0].trim();
 }

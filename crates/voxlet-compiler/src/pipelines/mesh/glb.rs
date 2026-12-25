@@ -326,11 +326,52 @@ impl<'a> GlbBufferReader<'a> {
         }
         out
     }
+
+    fn read_color_vec4(&self, acc_idx: usize) -> Vec<[f32; 4]> {
+        let Some(acc) = self.accessors.and_then(|a| a.get(acc_idx)) else {
+            return Vec::new();
+        };
+        let is_vec3 = acc["type"].as_str() == Some("VEC3");
+        let ncomp = if is_vec3 { 3 } else { 4 };
+        let comp = acc["componentType"].as_u64().unwrap_or(5126);
+        let elem_sz = match comp {
+            5121 => 1,
+            5123 => 2,
+            _ => 4,
+        };
+        let default_stride = ncomp * elem_sz;
+        let Some((raw, base_off, count, stride, comp)) =
+            self.accessor_meta(acc_idx, default_stride)
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let o = base_off + i * stride;
+            if o + default_stride > raw.len() {
+                break;
+            }
+            let read_c = |ci: usize| -> f32 {
+                if ci >= ncomp {
+                    return 1.0;
+                }
+                let co = o + ci * elem_sz;
+                match comp {
+                    5121 => raw[co] as f32 / 255.0,
+                    5123 => u16::from_le_bytes([raw[co], raw[co + 1]]) as f32 / 65535.0,
+                    _ => f32::from_le_bytes(raw[co..co + 4].try_into().unwrap()),
+                }
+            };
+            out.push([read_c(0), read_c(1), read_c(2), read_c(3)]);
+        }
+        out
+    }
 }
 
 fn push_transformed(out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedBakedTriangle], wm: Mat4) {
     let upper = Mat3::from_mat4(wm);
     let det = upper.determinant();
+    let mirrored = det < 0.0;
     let nmat = if det.abs() > 1e-6 {
         upper.inverse().transpose()
     } else {
@@ -339,15 +380,29 @@ fn push_transformed(out: &mut Vec<BakedTriangle>, local_tris: &[SkinnedBakedTria
     for st in local_tris {
         let tri = &st.tri;
         let p0 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[0]));
-        let p1 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[1]));
-        let p2 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[2]));
+        let mut p1 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[1]));
+        let mut p2 = gltf_to_voxlet_vec(wm.transform_point3(tri.pos[2]));
+        let mut uv1 = tri.uv[1];
+        let mut uv2 = tri.uv[2];
+        let mut col1 = tri.color[1];
+        let mut col2 = tri.color[2];
+        let mut raw_n1 = tri.norm[1];
+        let mut raw_n2 = tri.norm[2];
+        if mirrored {
+            std::mem::swap(&mut p1, &mut p2);
+            std::mem::swap(&mut uv1, &mut uv2);
+            std::mem::swap(&mut col1, &mut col2);
+            std::mem::swap(&mut raw_n1, &mut raw_n2);
+        }
         let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
         let n0 = gltf_to_voxlet_vec(nmat * tri.norm[0]).normalize_or(face_n);
-        let n1 = gltf_to_voxlet_vec(nmat * tri.norm[1]).normalize_or(face_n);
-        let n2 = gltf_to_voxlet_vec(nmat * tri.norm[2]).normalize_or(face_n);
+        let n1 = gltf_to_voxlet_vec(nmat * raw_n1).normalize_or(face_n);
+        let n2 = gltf_to_voxlet_vec(nmat * raw_n2).normalize_or(face_n);
         out.push(BakedTriangle {
             pos: [p0, p1, p2],
             norm: [n0, n1, n2],
+            uv: [tri.uv[0], uv1, uv2],
+            color: [tri.color[0], col1, col2],
             ..tri.clone()
         });
     }
@@ -873,13 +928,23 @@ pub fn load_animated_glb_bytes(
         }
     }
 
-    let mut mesh_prims: Vec<Vec<SkinnedBakedTriangle>> = Vec::new();
+    struct PrimCandidate {
+        mesh_idx: usize,
+        v_cnt: usize,
+        i_cnt: usize,
+        bmin: Vec3,
+        bmax: Vec3,
+        signed_vol6: f64,
+        out_dot: f64,
+        is_outline_candidate: bool,
+        tris: Vec<SkinnedBakedTriangle>,
+    }
+    let mesh_count = doc["meshes"].as_array().map(|a| a.len()).unwrap_or(0);
+    let mut all_prim_candidates: Vec<PrimCandidate> = Vec::new();
+    let mut mesh_prims: Vec<Vec<SkinnedBakedTriangle>> = vec![Vec::new(); mesh_count];
     if let Some(meshes) = doc["meshes"].as_array() {
-        mesh_prims.reserve(meshes.len());
-        for mesh in meshes {
-            let mut local_tris = Vec::new();
+        for (mesh_idx, mesh) in meshes.iter().enumerate() {
             let Some(prims) = mesh["primitives"].as_array() else {
-                mesh_prims.push(local_tris);
                 continue;
             };
             for prim in prims {
@@ -895,6 +960,10 @@ pub fn load_animated_glb_bytes(
                 let uv = prim["attributes"]["TEXCOORD_0"]
                     .as_u64()
                     .map(|v| reader.read_f32_vec2(v as usize))
+                    .unwrap_or_default();
+                let color_attr = prim["attributes"]["COLOR_0"]
+                    .as_u64()
+                    .map(|v| reader.read_color_vec4(v as usize))
                     .unwrap_or_default();
                 let joints_attr = prim["attributes"]["JOINTS_0"]
                     .as_u64()
@@ -921,6 +990,8 @@ pub fn load_animated_glb_bytes(
                 let mut alpha_mode = AlphaMode::Opaque;
                 let mut alpha_cutoff = 0.5f32;
                 let mut is_glass = false;
+                let mut double_sided = false;
+                let mut is_unlit = false;
 
                 let resolve_tex_idx = |tex_obj: &Value| -> Option<usize> {
                     let ti = tex_obj["index"].as_u64().map(|v| v as usize)?;
@@ -934,9 +1005,13 @@ pub fn load_animated_glb_bytes(
 
                 if let Some(mi) = prim["material"].as_u64().map(|v| v as usize) {
                     if let Some(mat) = doc["materials"].as_array().and_then(|m| m.get(mi)) {
+                        // glTF 2.0 default baseColorFactor is [1, 1, 1, 1] when a material is bound.
+                        base_color = [1.0, 1.0, 1.0, 1.0];
                         let exts = &mat["extensions"];
                         let is_unlit_or_mtoon = exts["KHR_materials_unlit"].is_object()
                             || exts["VRMC_materials_mtoon"].is_object();
+                        is_unlit = is_unlit_or_mtoon;
+                        double_sided = mat["doubleSided"].as_bool().unwrap_or(false);
                         metallic_factor = if is_unlit_or_mtoon { 0.0 } else { 1.0 };
                         roughness_factor = if is_unlit_or_mtoon { 0.52 } else { 1.0 };
 
@@ -1014,6 +1089,46 @@ pub fn load_animated_glb_bytes(
                     }
                 }
 
+                let mut bmin = Vec3::splat(f32::INFINITY);
+                let mut bmax = Vec3::splat(f32::NEG_INFINITY);
+                let mut centroid = Vec3::ZERO;
+                let mut v_cnt_used = 0u32;
+                for &vi in &indices {
+                    if let Some(&vp) = pos.get(vi) {
+                        bmin = bmin.min(vp);
+                        bmax = bmax.max(vp);
+                        centroid += vp;
+                        v_cnt_used += 1;
+                    }
+                }
+                let mut signed_vol6 = 0.0f64;
+                let mut out_dot = 0.0f64;
+                if v_cnt_used > 0 {
+                    centroid /= v_cnt_used as f32;
+                    for tri in indices.as_chunks::<3>().0 {
+                        let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
+                        if i0 >= pos.len() || i1 >= pos.len() || i2 >= pos.len() {
+                            continue;
+                        }
+                        let a = pos[i0] - centroid;
+                        let b = pos[i1] - centroid;
+                        let c = pos[i2] - centroid;
+                        signed_vol6 += a.dot(b.cross(c)) as f64;
+                        let fnrm = (b - a).cross(c - a);
+                        let mid = (a + b + c) * (1.0 / 3.0);
+                        out_dot += fnrm.dot(mid) as f64;
+                    }
+                }
+                let base_luma =
+                    0.2126 * base_color[0] + 0.7152 * base_color[1] + 0.0722 * base_color[2];
+                let is_outline_candidate = !double_sided
+                    && tex_idx.is_none()
+                    && base_luma < 0.22
+                    && indices.len() >= 12
+                    && signed_vol6 < -1e-4
+                    && out_dot < -1e-4;
+
+                let mut local_tris = Vec::with_capacity(indices.len() / 3);
                 for tri in indices.as_chunks::<3>().0 {
                     let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
                     if i0 >= pos.len() || i1 >= pos.len() || i2 >= pos.len() {
@@ -1034,6 +1149,11 @@ pub fn load_animated_glb_bytes(
                                 uv.get(i1).copied().unwrap_or(Vec2::ZERO),
                                 uv.get(i2).copied().unwrap_or(Vec2::ZERO),
                             ],
+                            color: [
+                                color_attr.get(i0).copied().unwrap_or([1.0; 4]),
+                                color_attr.get(i1).copied().unwrap_or([1.0; 4]),
+                                color_attr.get(i2).copied().unwrap_or([1.0; 4]),
+                            ],
                             base_color,
                             texture_idx: tex_idx,
                             metallic_factor,
@@ -1046,6 +1166,8 @@ pub fn load_animated_glb_bytes(
                             alpha_mode,
                             alpha_cutoff,
                             is_glass,
+                            double_sided,
+                            is_unlit,
                         },
                         joints: [
                             joints_attr.get(i0).copied().unwrap_or([0; 4]),
@@ -1059,8 +1181,40 @@ pub fn load_animated_glb_bytes(
                         ],
                     });
                 }
+                all_prim_candidates.push(PrimCandidate {
+                    mesh_idx,
+                    v_cnt: pos.len(),
+                    i_cnt: indices.len(),
+                    bmin,
+                    bmax,
+                    signed_vol6,
+                    out_dot,
+                    is_outline_candidate,
+                    tris: local_tris,
+                });
             }
-            mesh_prims.push(local_tris);
+        }
+    }
+
+    // Only strip inverted-hull outline shells that are dark, untextured, single-sided, negative-volume
+    // copies of a co-located positive-volume twin primitive in the same GLB.
+    let positive_sigs: Vec<(usize, usize, Vec3, Vec3)> = all_prim_candidates
+        .iter()
+        .filter(|c| c.signed_vol6 > 1e-4 && c.out_dot > 1e-4)
+        .map(|c| (c.v_cnt, c.i_cnt, c.bmin, c.bmax))
+        .collect();
+    for cand in all_prim_candidates {
+        let is_inverted_hull_copy = cand.is_outline_candidate
+            && positive_sigs.iter().any(|&(pv, pi, pbmin, pbmax)| {
+                if pv != cand.v_cnt || pi != cand.i_cnt {
+                    return false;
+                }
+                let diag = (pbmax - pbmin).length().max(1e-4);
+                (pbmin - cand.bmin).length() <= diag * 0.05
+                    && (pbmax - cand.bmax).length() <= diag * 0.05
+            });
+        if !is_inverted_hull_copy {
+            mesh_prims[cand.mesh_idx].extend(cand.tris);
         }
     }
 
@@ -1202,9 +1356,11 @@ pub fn load_animated_glb_bytes(
             });
         }
 
-        // Collect all visited nodes driven by TRS animation channels.
+        // Collect all visited nodes driven by TRS animation channels (plus which nodes animate scale
+        // so scale-zero visibility-toggled expression swaps & held props are preserved).
         let mut animated_trs_nodes: Vec<usize> = Vec::new();
         let mut animated_trs_seen: HashSet<usize> = HashSet::new();
+        let mut animated_scale_nodes: HashSet<usize> = HashSet::new();
         if let Some(anims) = doc["animations"].as_array() {
             for anim in anims {
                 if let Some(chs) = anim["channels"].as_array() {
@@ -1212,8 +1368,13 @@ pub fn load_animated_glb_bytes(
                         let path = ch["target"]["path"].as_str().unwrap_or("");
                         if matches!(path, "translation" | "rotation" | "scale") {
                             if let Some(tn) = ch["target"]["node"].as_u64().map(|v| v as usize) {
-                                if tn < nodes.len() && visited[tn] && animated_trs_seen.insert(tn) {
-                                    animated_trs_nodes.push(tn);
+                                if tn < nodes.len() && visited[tn] {
+                                    if animated_trs_seen.insert(tn) {
+                                        animated_trs_nodes.push(tn);
+                                    }
+                                    if path == "scale" {
+                                        animated_scale_nodes.insert(tn);
+                                    }
                                 }
                             }
                         }
@@ -1221,6 +1382,20 @@ pub fn load_animated_glb_bytes(
                 }
             }
         }
+        let has_animated_scale_in_chain = |mut ni: usize| -> bool {
+            let mut guard = 0usize;
+            while guard <= nodes.len() {
+                if animated_scale_nodes.contains(&ni) {
+                    return true;
+                }
+                let Some(p) = node_parents.get(ni).copied().flatten() else {
+                    break;
+                };
+                ni = p;
+                guard += 1;
+            }
+            false
+        };
 
         if has_skinned_mesh || !animated_trs_nodes.is_empty() {
             let mut unified_joint_nodes: Vec<usize> = Vec::new();
@@ -1275,13 +1450,14 @@ pub fn load_animated_glb_bytes(
                 });
             }
 
-            // 3. Include all visited non-skinned rigid mesh nodes (skipping degenerate zero-scale
-            //    nodes) so bone-attached rigid meshes animate along with their parent joints.
+            // 3. Include all visited non-skinned rigid mesh nodes (keeping scale-zero nodes that
+            //    are scale-animated in clips, e.g. expression swaps & held props).
             for binding in &mesh_bindings {
                 let MeshBinding::Rigid { node_idx: ni, .. } = *binding else {
                     continue;
                 };
-                if node_worlds[ni].determinant().abs() <= 1e-10 {
+                if node_worlds[ni].determinant().abs() <= 1e-10 && !has_animated_scale_in_chain(ni)
+                {
                     continue;
                 }
                 node_to_unified.entry(ni).or_insert_with(|| {
@@ -1338,7 +1514,9 @@ pub fn load_animated_glb_bytes(
                         );
                     }
                     MeshBinding::Rigid { node_idx, mesh_idx } => {
-                        if node_worlds[node_idx].determinant().abs() <= 1e-10 {
+                        if node_worlds[node_idx].determinant().abs() <= 1e-10
+                            && !has_animated_scale_in_chain(node_idx)
+                        {
                             continue;
                         }
                         let Some(&u_idx) = node_to_unified.get(&node_idx) else {
