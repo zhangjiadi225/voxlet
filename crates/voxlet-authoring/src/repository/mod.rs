@@ -2,6 +2,7 @@
 //! entity-build.json. All paths inside records are relative to the directory.
 pub mod catalog;
 mod files;
+mod scene;
 mod transaction;
 
 use crate::guard::{Mutation, Policy, Report};

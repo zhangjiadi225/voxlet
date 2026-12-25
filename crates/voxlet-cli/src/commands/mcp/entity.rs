@@ -7,14 +7,14 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Find a reusable entity or inspect decoded pixels, particle surfaces, actual motion, checks, trials or isolated renderings. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Find a reusable entity or inspect decoded pixels, particle surfaces, actual motion, checks, saved scenes, trials or isolated renderings. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, or source JSON."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create a local entity project or stage, repair, accept, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Compose a pinned scene, create a local entity project or stage, repair, accept, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Versioned entity directory."},
+            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose."},
                 "request":crate::commands::schema::edit_schema()}}}),
     ]
 }

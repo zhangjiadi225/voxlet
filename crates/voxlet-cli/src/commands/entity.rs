@@ -6,6 +6,7 @@
 
 pub(super) mod operations;
 mod review;
+mod scene;
 
 use std::fs;
 use std::path::{Path, PathBuf};

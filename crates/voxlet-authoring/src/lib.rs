@@ -5,3 +5,4 @@ pub mod playback;
 pub mod query;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod repository;
+pub mod scene;

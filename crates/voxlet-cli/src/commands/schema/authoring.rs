@@ -56,7 +56,8 @@ pub(crate) fn source_schema() -> Value {
 }
 pub(crate) fn query_schema() -> Value {
     json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","find","checks","history","trial","pixel","pick","section","coverage","fit","motion","trace","render"]},
+        "op":{"enum":["describe","find","checks","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene"]},
+        "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views and times_ms for a saved scene."},
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
         "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
@@ -69,7 +70,10 @@ pub(crate) fn query_schema() -> Value {
 }
 pub(crate) fn edit_schema() -> Value {
     json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","trial","repair","accept","discard","restore"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
+        "mode":{"enum":["create","trial","repair","accept","discard","restore","compose"]},
+        "output":{"type":"string","description":"New scene directory under the library."},
+        "cast":{"type":"object","required":["id","assets","actors"],"description":"Named assets with directory, rep, optional revision. Actors reference an asset. Optional cameras are orthographic presets."},
+        "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
         "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":{"type":"object"},
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{

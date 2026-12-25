@@ -56,6 +56,9 @@ pub fn dispatch(
         if draft.is_some() {
             return Err("edit takes operation_id in its request".into());
         }
+        if request["mode"] == "compose" {
+            return super::scene::compose(path, request);
+        }
         if request["mode"] == "create" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -84,6 +87,12 @@ pub fn dispatch(
             "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":index.repository.policy.visual_review}));
     }
     let op = request["op"].as_str().ok_or("missing query op")?;
+    if op == "scene" {
+        if draft.is_some() {
+            return Err("a saved scene is already pinned".into());
+        }
+        return super::scene::inspect(path, request);
+    }
     if op == "find" {
         let filter: Search =
             serde_json::from_value(request.get("filter").cloned().unwrap_or_else(|| json!({})))
