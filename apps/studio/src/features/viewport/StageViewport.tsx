@@ -27,6 +27,7 @@ import {
   useI18n,
 } from '../../shared';
 import type { ShowcaseId, ViewMode } from '../header';
+import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
 
 const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
@@ -126,6 +127,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onLookAt,
 }) => {
   const { lang, tr } = useI18n();
+  if (selectedAsset.category === 'video-particle') {
+    return <VideoCompareStage asset={selectedAsset} />;
+  }
   const showDragToggle =
     selectedAsset.category === '3d-voxel' ||
     selectedAsset.category === '2.5d-layer' ||

@@ -11,6 +11,7 @@ use thiserror::Error;
 
 pub mod agent;
 pub mod card_codec;
+pub mod media;
 pub mod pack;
 pub mod scene_graph;
 pub mod storyboard;
@@ -957,7 +958,7 @@ pub struct VoxletWorldBundle {
     pub surfel_bindings: Vec<SurfelRigBinding>,
 }
 
-pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &b in bytes {
         hash ^= b as u64;

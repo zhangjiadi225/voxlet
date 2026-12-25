@@ -14,6 +14,7 @@ pub mod camera;
 pub mod director;
 pub mod ik;
 pub mod math;
+pub mod media;
 pub mod packet;
 pub mod skeleton;
 pub mod spline;

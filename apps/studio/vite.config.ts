@@ -9,6 +9,9 @@ const docsMediaDir = path.resolve(__dirname, '../../docs/media');
 const shanhaiMediaDir = path.resolve(__dirname, '../../examples/packs/shanhai-dex/media');
 const wasmDir = path.resolve(__dirname, '../../packages/web/wasm');
 const factoryOutDir = path.resolve(__dirname, '../../examples/factory/out');
+const videoShowcaseDir = process.env.VOXLET_VIDEO_SHOWCASE_DIR
+  ? path.resolve(process.env.VOXLET_VIDEO_SHOWCASE_DIR)
+  : path.resolve(__dirname, 'public/video-showcase');
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
@@ -16,6 +19,9 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
   '.json': 'application/json; charset=utf-8',
   '.vxc': 'application/octet-stream',
   '.js': 'application/javascript; charset=utf-8',
@@ -37,7 +43,29 @@ function mountStaticDir(server: import('vite').ViteDevServer, route: string, roo
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.setHeader('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
+    const contentType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+      const start = startStr ? Number(startStr) : 0;
+      const end = endStr ? Math.min(Number(endStr), stat.size - 1) : stat.size - 1;
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= stat.size) {
+        res.statusCode = 416;
+        res.setHeader('Content-Range', `bytes */${stat.size}`);
+        res.end();
+        return;
+      }
+      res.statusCode = 206;
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(stat.size));
     fs.createReadStream(filePath).pipe(res);
   });
 }
@@ -66,6 +94,7 @@ function voxletAssetsPlugin(): Plugin {
       mountStaticDir(server, '/shanhai-media', shanhaiMediaDir);
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/factory', factoryOutDir);
+      mountStaticDir(server, '/video-showcase', videoShowcaseDir);
     },
     closeBundle() {
       copyDirFlat(docsMediaDir, path.resolve(__dirname, 'dist/media'));
@@ -87,7 +116,10 @@ const hasBundledWasm = fs.existsSync(path.join(wasmDir, 'voxlet_ffi.js'));
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
-  plugins: [react(), voxletAssetsPlugin()],
+  plugins: [voxletAssetsPlugin(), react()],
+  optimizeDeps: {
+    exclude: hasBundledWasm ? [] : ['@voxlet/web', '@voxlet/web/wasm'],
+  },
   build: {
     rollupOptions: {
       // Studio provides its own `/voxlet-wasm` loader; allow CI builds without prebuilt WASM.

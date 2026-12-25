@@ -62,8 +62,11 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             style={{
               width: '100%',
               height: '100%',
-              objectFit: 'contain',
-              imageRendering: asset.category !== '3d-voxel' ? 'pixelated' : 'auto',
+              objectFit: asset.category === 'video-particle' ? 'cover' : 'contain',
+              imageRendering:
+                asset.category === '3d-voxel' || asset.category === 'video-particle'
+                  ? 'auto'
+                  : 'pixelated',
             }}
           />
         </div>
@@ -99,7 +102,12 @@ export const AssetCard: React.FC<AssetCardProps> = ({
           style={{
             fontSize: 9,
             fontWeight: 600,
-            color: asset.category === '3d-voxel' ? COLORS.ice : COLORS.textSecondary,
+            color:
+              asset.category === 'video-particle'
+                ? '#c084fc'
+                : asset.category === '3d-voxel'
+                  ? COLORS.ice
+                  : COLORS.textSecondary,
             background: 'rgba(255, 255, 255, 0.06)',
             borderRadius: 5,
             padding: '2px 5px',
@@ -167,7 +175,12 @@ export const AssetCard: React.FC<AssetCardProps> = ({
               backdropFilter: 'blur(8px)',
               WebkitBackdropFilter: 'blur(8px)',
               border: '1px solid rgba(255, 255, 255, 0.1)',
-              color: asset.category === '3d-voxel' ? COLORS.ice : 'rgba(245, 245, 247, 0.86)',
+              color:
+                asset.category === 'video-particle'
+                  ? '#c084fc'
+                  : asset.category === '3d-voxel'
+                    ? COLORS.ice
+                    : 'rgba(245, 245, 247, 0.86)',
               lineHeight: 1.25,
             }}
           >

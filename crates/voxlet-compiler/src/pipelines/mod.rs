@@ -3,9 +3,14 @@
 //! Centralizes dispatch for all heterogeneous asset factory job kinds so `voxlet-cli`
 //! never duplicates per-kind dissection/baking glue.
 
+pub mod image;
+mod media;
 pub mod mesh;
 pub mod pixelize;
 pub mod sprite;
+pub mod video;
+
+pub use media::{run_registered_media_pipeline, MediaPipelineContext, PipelineArtifact};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,13 +81,19 @@ pub const PIPELINE_REGISTRY: &[PipelineSpec] = &[
         summary: "3D .glb / .vrm / .obj -> sparse micro-voxel PBR surface shell",
         run: run_mesh_job,
     },
+    media::IMAGE_HD,
+    media::VIDEO_HD,
 ];
 
 pub fn run_registered_pipeline(
     kind: &str,
     ctx: &PipelineJobContext<'_>,
 ) -> Result<PipelineJobOutput, String> {
-    let spec = PIPELINE_REGISTRY
+    (registered_spec(kind)?.run)(ctx)
+}
+
+fn registered_spec(kind: &str) -> Result<&'static PipelineSpec, String> {
+    PIPELINE_REGISTRY
         .iter()
         .find(|p| p.kind == kind)
         .ok_or_else(|| {
@@ -91,8 +102,7 @@ pub fn run_registered_pipeline(
                 "unknown job kind '{kind}' (registered: {})",
                 valid.join(", ")
             )
-        })?;
-    (spec.run)(ctx)
+        })
 }
 
 pub fn parse_align_mode(s: &str) -> Result<SpriteAlignMode, String> {

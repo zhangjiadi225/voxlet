@@ -6,11 +6,14 @@ use std::time::Instant;
 
 use image::{Rgba, RgbaImage};
 use voxlet_compiler::{
-    run_registered_pipeline, validate_world_bundle, PipelineJobContext,
+    run_registered_media_pipeline, validate_world_bundle, MediaPipelineContext, PipelineArtifact,
+    PipelineJobContext,
 };
 use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::VoxletSimulation;
+
+use super::video::{self, Manifest, Session};
 
 #[derive(Clone)]
 struct BatchJobResult {
@@ -28,6 +31,7 @@ struct BatchJobResult {
     occupancy_pct: f32,
     resolution: String,
     vxc_path: PathBuf,
+    media_dir: Option<PathBuf>,
     gpu_p50_ms: f64,
     gpu_p95_ms: f64,
     fps_p50: f64,
@@ -35,6 +39,15 @@ struct BatchJobResult {
     error: Option<String>,
 }
 
+impl BatchJobResult {
+    fn record_timings(&mut self, times: &mut [f64]) {
+        times.sort_by(f64::total_cmp);
+        self.gpu_p50_ms = times[times.len() / 2];
+        self.gpu_p95_ms = times[times.len() * 95 / 100];
+        self.fps_p50 = 1000.0 / self.gpu_p50_ms.max(0.01);
+        self.fps_p95 = 1000.0 / self.gpu_p95_ms.max(0.01);
+    }
+}
 
 fn run_single_batch_job(
     job: &serde_json::Value,
@@ -63,6 +76,7 @@ fn run_single_batch_job(
         occupancy_pct: 0.0,
         resolution: String::new(),
         vxc_path: vxc_path.clone(),
+        media_dir: None,
         gpu_p50_ms: 0.0,
         gpu_p95_ms: 0.0,
         fps_p50: 0.0,
@@ -70,6 +84,17 @@ fn run_single_batch_job(
         error: None,
     };
 
+    // The compiler registry uses canonical ids. Accept the same CLI spellings
+    // in media job manifests without changing any world pipeline parameters.
+    let mut normalized;
+    let job = match (kind.as_str(), job["adapter_id"].as_str()) {
+        ("image_hd" | "video_hd", Some(id @ ("builtin-luma" | "builtin-box"))) => {
+            normalized = job.clone();
+            normalized["adapter_id"] = id.replace('-', "_").into();
+            &normalized
+        }
+        _ => job,
+    };
     let ctx = PipelineJobContext {
         id: &id,
         job,
@@ -77,8 +102,27 @@ fn run_single_batch_job(
         out_dir,
         limits,
     };
-    let out = match run_registered_pipeline(&kind, &ctx) {
-        Ok(o) => o,
+    let started = Instant::now();
+    // Video promotion rebuilds a shared library catalog. Serialize only those jobs.
+    static CATALOG: Mutex<()> = Mutex::new(());
+    let _catalog =
+        (kind == "video_hd" && !job["promote"].is_null()).then(|| CATALOG.lock().unwrap());
+    let ctx = MediaPipelineContext {
+        job: ctx,
+        adapters: &[],
+    };
+    let out = match run_registered_media_pipeline(&kind, &ctx) {
+        Ok(PipelineArtifact::World(o)) => o,
+        Ok(media) => {
+            res.dissect_ms = started.elapsed().as_secs_f64() * 1000.0;
+            res.raw_input_bytes = job["src"]
+                .as_str()
+                .and_then(|p| fs::metadata(base_dir.join(p)).ok())
+                .map_or(0, |metadata| metadata.len());
+            res.error = record_media(media, out_dir, &mut res).err();
+            res.check_ok = res.error.is_none();
+            return res;
+        }
         Err(e) => {
             res.error = Some(e);
             return res;
@@ -117,6 +161,36 @@ fn run_single_batch_job(
     }
     res.check_ok = true;
     res
+}
+
+fn record_media(
+    artifact: PipelineArtifact,
+    out_dir: &Path,
+    res: &mut BatchJobResult,
+) -> Result<(), String> {
+    let dir = match artifact {
+        PipelineArtifact::Image { asset_dir } => {
+            Manifest::Asset.validate(&asset_dir)?;
+            asset_dir
+        }
+        PipelineArtifact::Video {
+            project_dir,
+            asset_dirs,
+        } => {
+            Manifest::Video.validate(&project_dir)?;
+            if !asset_dirs.is_empty() {
+                Manifest::Library.validate(&out_dir.join("library.vxlib"))?;
+            }
+            project_dir
+        }
+        PipelineArtifact::World(_) => unreachable!(),
+    };
+    let session = Session::open(&dir).map_err(|e| e.to_string())?;
+    let [w, h] = session.sim.evaluate().canvas;
+    res.resolution = format!("{w}x{h}");
+    res.frames = session.frames.len();
+    res.media_dir = Some(dir);
+    Ok(())
 }
 
 fn build_contact_sheet(tiles: &[(String, RgbaImage)], tile_size: u32, cols: usize) -> RgbaImage {
@@ -248,15 +322,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     break;
                 }
                 let r = run_single_batch_job(&jobs[idx], base_dir, &out_dir, &limits);
+                let output = match &r.media_dir {
+                    Some(path) => path.display().to_string(),
+                    None => format!("vxc={:6.1}KB", r.vxc_bytes as f64 / 1024.0),
+                };
                 println!(
-                    "  [{}/{}] {:<20} ({:<14}) dissect={:7.1}ms compile={:5.1}ms vxc={:6.1}KB {}",
+                    "  [{}/{}] {:<20} ({:<14}) dissect={:7.1}ms compile={:5.1}ms {} {}",
                     idx + 1,
                     jobs.len(),
                     r.id,
                     r.kind,
                     r.dissect_ms,
                     r.compile_ms,
-                    r.vxc_bytes as f64 / 1024.0,
+                    output,
                     if r.check_ok {
                         "OK"
                     } else {
@@ -277,24 +355,34 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut gpu_bench_wall_ms = 0.0f64;
 
     if render_qa || bench_frames > 0 {
-        let mut renderer_qa = if render_qa {
+        let has_world = results.iter().any(|r| r.check_ok && r.media_dir.is_none());
+        let mut renderer_qa = if render_qa && has_world {
             Some(VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?)
         } else {
             None
         };
-        let mut renderer_bench = if bench_frames > 0 {
+        let mut renderer_bench = if bench_frames > 0 && has_world {
             Some(VoxletGpuRenderer::new_headless(upscale).map_err(|e| e.to_string())?)
         } else {
             None
         };
 
         let mut qa_tiles: Vec<(String, RgbaImage)> = Vec::new();
-        if let Some(rend) = renderer_qa.as_mut() {
+        if render_qa {
             let t_qa = Instant::now();
             for r in &results {
                 if !r.check_ok {
                     continue;
                 }
+                if let Some(dir) = &r.media_dir {
+                    let out = out_dir.join("qa").join(&r.id);
+                    video::qa::run(dir, &out, None).map_err(|e| e.to_string())?;
+                    let image = image::open(out.join("layers-only-composite.png"))
+                        .map_err(|e| e.to_string())?;
+                    qa_tiles.push((r.id.clone(), image.thumbnail(qa_size, qa_size).into_rgba8()));
+                    continue;
+                }
+                let rend = renderer_qa.as_mut().unwrap();
                 let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
                 let bundle =
                     VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
@@ -330,6 +418,29 @@ pub fn run(args: &[String]) -> Result<(), String> {
             gpu_qa_wall_ms = t_qa.elapsed().as_secs_f64() * 1000.0;
         }
 
+        if bench_frames > 0 {
+            let start = Instant::now();
+            for result in &mut results {
+                let Some(dir) = &result.media_dir else {
+                    continue;
+                };
+                let mut session = Session::open(dir).map_err(|e| e.to_string())?;
+                let mut gpu = session.renderer().map_err(|e| e.to_string())?;
+                let mut times = Vec::with_capacity(bench_frames);
+                for i in 0..bench_frames {
+                    let start = Instant::now();
+                    let plan = session
+                        .seek((i % session.frames.len()) as u32)
+                        .map_err(|e| e.to_string())?;
+                    session
+                        .draw(&mut gpu, &plan, Default::default())
+                        .map_err(|e| e.to_string())?;
+                    times.push(start.elapsed().as_secs_f64() * 1000.0);
+                }
+                result.record_timings(&mut times);
+            }
+            gpu_bench_wall_ms = start.elapsed().as_secs_f64() * 1000.0;
+        }
         if let Some(rend) = renderer_bench.as_mut() {
             let t_bench = Instant::now();
             let bw = 1280u32;
@@ -351,7 +462,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
             for r in &mut results {
-                if !r.check_ok {
+                if !r.check_ok || r.media_dir.is_some() {
                     continue;
                 }
                 let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
@@ -372,13 +483,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     rend.device.poll(wgpu::Maintain::Wait);
                     times.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
-                times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                r.gpu_p50_ms = times[bench_frames / 2];
-                r.gpu_p95_ms = times[(bench_frames * 95) / 100];
-                r.fps_p50 = 1000.0 / r.gpu_p50_ms.max(0.01);
-                r.fps_p95 = 1000.0 / r.gpu_p95_ms.max(0.01);
+                r.record_timings(&mut times);
             }
-            gpu_bench_wall_ms = t_bench.elapsed().as_secs_f64() * 1000.0;
+            gpu_bench_wall_ms += t_bench.elapsed().as_secs_f64() * 1000.0;
         }
     }
 
@@ -390,8 +497,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let total_vxc_bytes: u64 = results.iter().map(|r| r.vxc_bytes).sum();
     let total_raw_kb = total_raw_bytes as f64 / 1024.0;
     let total_vxc_kb = total_vxc_bytes as f64 / 1024.0;
-    let compression_ratio = if total_raw_bytes > 0 {
-        total_vxc_bytes as f64 / total_raw_bytes as f64
+    let media_count = results.iter().filter(|r| r.media_dir.is_some()).count();
+    let world_inputs: u64 = results
+        .iter()
+        .filter(|r| r.media_dir.is_none())
+        .map(|r| r.raw_input_bytes)
+        .sum();
+    let compression_ratio = if world_inputs > 0 {
+        total_vxc_bytes as f64 / world_inputs as f64
     } else {
         0.0
     };
@@ -404,7 +517,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let jobs_json: Vec<serde_json::Value> = results
         .iter()
         .map(|r| {
-            serde_json::json!({
+            let mut job = serde_json::json!({
                 "id": r.id,
                 "kind": r.kind,
                 "label": r.label,
@@ -423,7 +536,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "fps_p50": r.fps_p50,
                 "fps_p95": r.fps_p95,
                 "error": r.error,
-            })
+            });
+            if let Some(path) = &r.media_dir {
+                job["media_dir"] = serde_json::json!(path);
+            }
+            job
         })
         .collect();
 
@@ -448,15 +565,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
 
+    let payload = if media_count == 0 {
+        format!("{total_raw_kb:.1} KB raw -> {total_vxc_kb:.1} KB .vxc")
+    } else {
+        format!("{total_raw_kb:.1} KB input, {media_count} native media directories, {total_vxc_kb:.1} KB .vxc")
+    };
+    let totals = if media_count == 0 {
+        format!("`{total_raw_kb:.1} KB` raw → `{total_vxc_kb:.1} KB` `.vxc` (`{compression_ratio:.2}×`)")
+    } else {
+        payload.clone()
+    };
     let mut md = format!(
         "# Voxlet Asset Factory Report\n\n\
          - **Jobs**: {jobs_passed} / {jobs_total} passed\n\
          - **CPU Stage**: `{cpu_stage_wall_ms:.1} ms` across **{workers}** thread(s) (**{assets_per_sec:.2} assets/s**)\n\
          - **GPU QA Wall**: `{gpu_qa_wall_ms:.1} ms` | **GPU Bench Wall**: `{gpu_bench_wall_ms:.1} ms`\n\
-         - **Totals**: `{total_frames}` RGBA8 frames · `{total_voxels}` sparse 3D voxels · `{total_raw_kb:.1} KB` raw → `{total_vxc_kb:.1} KB` `.vxc` (`{:.2}×`)\n\n\
+         - **Totals**: `{total_frames}` RGBA8 frames · `{total_voxels}` sparse 3D voxels · {totals}\n\n\
          | Asset | Kind | Resolution | Content | Dissect | Compile | Raw KB | `.vxc` KB | GPU p50 / p95 | FPS p50 | Status |\n\
          | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n",
-        compression_ratio
     );
     for r in &results {
         let content = if r.active_voxels > 0 {
@@ -493,7 +619,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     fs::write(out_dir.join("factory-report.md"), &md).map_err(|e| e.to_string())?;
 
     println!(
-        "\n=== Factory Summary ===\n  Passed          : {jobs_passed}/{jobs_total}\n  CPU Wall ({workers}t)  : {cpu_stage_wall_ms:.1} ms ({assets_per_sec:.2} assets/s)\n  GPU QA Wall     : {gpu_qa_wall_ms:.1} ms\n  GPU Bench Wall  : {gpu_bench_wall_ms:.1} ms\n  Payload         : {total_raw_kb:.1} KB raw -> {total_vxc_kb:.1} KB .vxc\n  Report          : {}",
+        "\n=== Factory Summary ===\n  Passed          : {jobs_passed}/{jobs_total}\n  CPU Wall ({workers}t)  : {cpu_stage_wall_ms:.1} ms ({assets_per_sec:.2} assets/s)\n  GPU QA Wall     : {gpu_qa_wall_ms:.1} ms\n  GPU Bench Wall  : {gpu_bench_wall_ms:.1} ms\n  Payload         : {payload}\n  Report          : {}",
         out_dir.join("factory-report.md").display()
     );
     if jobs_passed != jobs_total {
@@ -505,4 +631,3 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
-

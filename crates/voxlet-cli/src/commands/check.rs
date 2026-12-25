@@ -21,6 +21,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let target = target.ok_or("missing <pack.json | pack.vxpack | scene.json | bundle.vxc>")?;
     let path = Path::new(target);
+    if let Some((kind, root)) = super::video::manifest(path) {
+        kind.validate(root)?;
+        println!("OK: {} passed media validation.", path.display());
+        return Ok(());
+    }
     let limits = VoxletLimits::default();
 
     if is_asset_pack_target(path)? {

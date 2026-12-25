@@ -199,6 +199,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
             { value: '2d-sprite', label: '2D', count: assetCounts['2d-sprite'] },
             { value: '2.5d-layer', label: '2.5D', count: assetCounts['2.5d-layer'] },
             { value: '3d-voxel', label: '3D', count: assetCounts['3d-voxel'] },
+            { value: 'video-particle', label: tr('Video', '视频'), count: assetCounts['video-particle'] },
           ]}
         />
       </div>

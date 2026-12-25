@@ -1,0 +1,125 @@
+use super::*;
+use crate::media::storage::*;
+use crate::media::{composite_linear, validate_media_asset};
+use crate::pipelines::{
+    run_registered_media_pipeline, MediaPipelineContext, PipelineArtifact, PipelineJobContext,
+    PIPELINE_REGISTRY,
+};
+use ::image::{Rgba, RgbaImage};
+use voxlet_format::media::*;
+
+#[test]
+fn nonzero_alpha_is_lossless_even_at_one_and_padding_clamps() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let src = tmp.0.join("sample.png");
+    let out = tmp.0.join("layer.vxasset");
+    let mut img = RgbaImage::new(8, 4);
+    assert_eq!(tight_alpha_bbox_nonzero(&img, 0), None);
+    img.put_pixel(2, 1, Rgba([216, 3, 29, 1]));
+    img.put_pixel(3, 1, Rgba([9, 87, 22, 127]));
+    img.put_pixel(5, 2, Rgba([1, 2, 3, 255]));
+    save_rgba8(&src, &img).unwrap();
+    let rect = tight_alpha_bbox_nonzero(&img, u32::MAX).unwrap();
+    assert_eq!([rect.width, rect.height], [8, 4]);
+    let a = dissect_hd_image(&src, &out, &HdImageOptions::default()).unwrap();
+    assert!(validate_media_asset(&out).is_valid());
+    assert_eq!(a.dominant_colors[0], [1, 2, 3]);
+    let MediaPayload::Image(s) = a.payload else {
+        panic!()
+    };
+    assert_eq!(
+        s.rect,
+        PixelRect {
+            x: 2,
+            y: 1,
+            width: 4,
+            height: 2
+        }
+    );
+    let color = load_rgb8(&out.join(&s.color.unwrap().rel_path)).unwrap();
+    let alpha = load_alpha8(&out.join(&s.alpha.unwrap().rel_path)).unwrap();
+    assert_eq!(color.get_pixel(0, 0).0, [216, 3, 29]);
+    assert_eq!(alpha.get_pixel(0, 0)[0], 1);
+    assert_eq!(alpha.get_pixel(1, 0)[0], 127);
+    assert_eq!(
+        load_rgba8(&out.join("preview.png")).unwrap(),
+        ::image::imageops::crop_imm(&img, 2, 1, 4, 2).to_image()
+    );
+    assert!(dissect_hd_image(&src, &out, &HdImageOptions::default()).is_err());
+}
+
+#[test]
+fn native_registry_resolves_only_known_adapters_and_decodes_webp_and_jpeg() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let img = RgbaImage::from_pixel(19, 13, Rgba([200, 50, 40, 255]));
+    img.save(tmp.0.join("img.webp")).unwrap();
+    ::image::DynamicImage::ImageRgba8(img)
+        .into_rgb8()
+        .save(tmp.0.join("img.jpg"))
+        .unwrap();
+    for kind in ["image_hd", "video_hd", "sprite_dir", "mesh", "layers"] {
+        assert_eq!(
+            PIPELINE_REGISTRY.iter().filter(|s| s.kind == kind).count(),
+            1
+        );
+    }
+    let run = |id: &str, job: &serde_json::Value| {
+        run_registered_media_pipeline(
+            "image_hd",
+            &MediaPipelineContext {
+                job: PipelineJobContext {
+                    id,
+                    job,
+                    base_dir: &tmp.0,
+                    out_dir: &tmp.0,
+                    limits: &Default::default(),
+                },
+                adapters: &[],
+            },
+        )
+    };
+    assert!(run(
+        "bad",
+        &serde_json::json!({"src":"img.webp","adapter_id":"not-registered","program":"unknown"})
+    )
+    .is_err());
+    for (id, job, expected) in [
+        (
+            "webp",
+            serde_json::json!({"src":"img.webp","adapter_id":"builtin_box","prompts":[{"frame":0,"bbox_xywh":[1,2,10,5]}]}),
+            (10, 5),
+        ),
+        ("jpeg", serde_json::json!({"src":"img.jpg"}), (19, 13)),
+    ] {
+        let PipelineArtifact::Image { asset_dir } = run(id, &job).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            load_rgba8(&asset_dir.join("preview.png"))
+                .unwrap()
+                .dimensions(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn straight_color_is_linearized_then_premultiplied_once() {
+    let src = [128, 0, 0, 128];
+    let p = composite_linear(
+        [0., 0., 1., 1.],
+        src,
+        ColorSpaceTag::Srgb,
+        1.,
+        BlendMode::Over,
+    );
+    assert!((p[0] - 0.10835).abs() < 0.0001);
+    assert!((p[2] - 127. / 255.).abs() < 1e-6);
+    assert_eq!(p[3], 1.);
+    for mode in [BlendMode::Over, BlendMode::Add, BlendMode::Screen] {
+        assert_eq!(
+            composite_linear(p, [255, 255, 255, 0], ColorSpaceTag::Bt709, 1., mode),
+            p
+        );
+    }
+}

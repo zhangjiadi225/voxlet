@@ -3,6 +3,8 @@
 //! Protocol version `"2024-11-05"`. Pure Rust `std` + existing workspace crates
 //! (zero external crates.io dependencies).
 
+mod video;
+
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -35,6 +37,7 @@ pub struct McpSession {
     pub sim: Option<VoxletSimulation>,
     pub renderer: Option<VoxletGpuRenderer>,
     pub source_path: Option<String>,
+    media_jobs: video::Jobs,
 }
 
 pub fn run(_args: &[String]) -> Result<(), String> {
@@ -190,7 +193,7 @@ fn encode_base64(input: &[u8]) -> String {
 }
 
 fn tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": "voxlet_load_scene",
             "description": "Load a compiled .vxc bundle or compile a scene.json recipe into the active MCP session.",
@@ -372,7 +375,9 @@ fn tool_definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
-    ]
+    ];
+    tools.extend(video::definitions());
+    tools
 }
 
 fn handle_resources_read(session: &McpSession, req_id: Value, params: &Value) -> Value {
@@ -427,6 +432,10 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_camera_frame_object" => call_camera_frame_object(session, args),
         "voxlet_render_view" => call_render_view(session, args),
         "voxlet_convert_asset" => call_convert_asset(args),
+        name if video::NAMES.contains(&name) => {
+            video::call(&mut session.media_jobs, name, args)
+                .unwrap_or_else(|e| tool_error(e.to_string()))
+        }
         other => {
             return jsonrpc_error(req_id, -32602, format!("unknown tool: '{other}'"));
         }
@@ -1272,11 +1281,14 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 17);
         let names: Vec<&str> = tools
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
+        for name in video::NAMES {
+            assert!(names.contains(&name), "missing MCP tool '{name}'");
+        }
         for expected in [
             "voxlet_load_scene",
             "voxlet_scene_graph",

@@ -11,6 +11,8 @@
 
 mod camera_uniform;
 mod gbuffer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod media;
 pub mod mesher;
 pub mod morph;
 pub(crate) mod overlay;
@@ -162,38 +164,43 @@ pub struct VoxletGpuRenderer {
     targets: Option<PixelGbufferTargets>,
 }
 
+async fn headless_device() -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..Default::default()
+    });
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        })
+        .await
+        .ok_or(GpuError::NoAdapter)?;
+
+    let (device, queue) = adapter
+        .request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("voxlet-gpu-device"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default(),
+                memory_hints: wgpu::MemoryHints::Performance,
+            },
+            None,
+        )
+        .await
+        .map_err(|e| GpuError::RequestDevice(e.to_string()))?;
+
+    Ok((device, queue))
+}
+
 impl VoxletGpuRenderer {
     pub fn new_headless(pixel_upscale: u32) -> Result<Self, GpuError> {
         pollster::block_on(Self::new_headless_async(pixel_upscale))
     }
 
     pub async fn new_headless_async(pixel_upscale: u32) -> Result<Self, GpuError> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..Default::default()
-        });
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            })
-            .await
-            .ok_or(GpuError::NoAdapter)?;
-
-        let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("voxlet-gpu-device"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default(),
-                    memory_hints: wgpu::MemoryHints::Performance,
-                },
-                None,
-            )
-            .await
-            .map_err(|e| GpuError::RequestDevice(e.to_string()))?;
-
+        let (device, queue) = headless_device().await?;
         Ok(Self::with_device(
             device,
             queue,

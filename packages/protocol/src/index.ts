@@ -97,6 +97,34 @@ export type VoxletHostPacket =
       use_compute_skin: boolean;
     };
 
+export interface VoxletParticleFieldState {
+  layer_id: string;
+  amount: number;
+  origin_px: [number, number];
+  displacement_px: number;
+  radius_px: number;
+  start_pts: number;
+  seed: number;
+  effect: 'burst' | 'disturb' | 'vortex' | 'reform';
+}
+
+export type VoxletMediaPacket =
+  | { cmd: 'seekMediaFrame'; frame_id: number }
+  | {
+      cmd: 'setLayerTransform';
+      layer_id: string;
+      transform_2d: [number, number, number, number, number, number];
+      opacity: number;
+    }
+  | { cmd: 'setLayerVisible'; layer_id: string; visible: boolean }
+  | { cmd: 'setParticleField'; field: VoxletParticleFieldState }
+  | {
+      cmd: 'restoreReconstruction';
+      mode?: 'layers_linear' | 'source_reference' | 'dense_particle_field';
+    };
+
+export type VoxletRuntimePacket = VoxletHostPacket | VoxletMediaPacket;
+
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
   | { event: 'directorCueChanged'; cue_id: string; active: boolean }
@@ -311,7 +339,7 @@ export interface WasmVoxletModule {
   };
 }
 
-export function encodeVoxletPacket(packet: VoxletHostPacket): string {
+export function encodeVoxletPacket(packet: VoxletRuntimePacket): string {
   return JSON.stringify(packet);
 }
 

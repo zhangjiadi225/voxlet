@@ -1087,6 +1087,7 @@ name = "voxlet-cli"
 version = "0.2.0"
 dependencies = [
  "image",
+ "serde",
  "serde_json",
  "voxlet-compiler",
  "voxlet-format",
@@ -1143,6 +1144,7 @@ version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "image",
  "log",
  "pollster",
  "thiserror 2.0.24",
