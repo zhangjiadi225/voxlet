@@ -12,6 +12,8 @@ pub enum GpuError {
     RequestDevice(String),
     #[error("GPU buffer map error: {0}")]
     BufferMap(String),
+    #[error("media render error: {0}")]
+    Media(String),
 }
 
 #[derive(Debug, Clone, Copy)]

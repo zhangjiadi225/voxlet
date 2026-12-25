@@ -1,3 +1,4 @@
+mod media;
 mod particles;
 
 use std::collections::HashMap;
@@ -52,6 +53,7 @@ impl EmbeddedSurfaceState {
 pub struct VoxletEngineRuntime {
     pub limits: VoxletLimits,
     pub sim: Option<VoxletSimulation>,
+    media: Option<voxlet_sim::media::MediaSessionSim>,
     pub gpu: Option<EmbeddedSurfaceState>,
     pub pixel_upscale: u32,
     pub last_error: Option<String>,
@@ -92,6 +94,7 @@ impl VoxletEngineRuntime {
         Self {
             limits,
             sim: None,
+            media: None,
             gpu: None,
             pixel_upscale: pixel_upscale.max(1),
             last_error: None,
@@ -500,6 +503,13 @@ impl VoxletEngineRuntime {
     }
 
     pub fn receive_packet(&mut self, json_packet: &str) -> Result<(), String> {
+        if let Some(media) = &mut self.media {
+            match serde_json::from_str(json_packet) {
+                Ok(packet) => return media.apply_packet(packet).map_err(String::from),
+                Err(e) if self.sim.is_none() => return Err(e.to_string()),
+                Err(_) => {} // A world can coexist with an independent media timeline.
+            }
+        }
         let Some(sim) = &mut self.sim else {
             return Err("no bundle loaded".into());
         };

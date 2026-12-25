@@ -100,6 +100,7 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'shanhai-kun': '#12 北海小灵鲲',
   'shanhai-feifei': '#20 朏朏小狸猫',
   'shanhai-baize': '#29 白泽小玉兽',
+  'video-particle-compare': '高清视频 · 粒子对比舞台',
 };
 
 export function localizeAssetLabel(id: string, fallbackEn: string, lang: StudioLang): string {

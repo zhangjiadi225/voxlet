@@ -4,6 +4,7 @@
 //! dedicated Rust engine thread via compact typed JSON packets rather than per-frame bridge calls.
 
 use serde::{Deserialize, Serialize};
+use voxlet_format::media::{ParticleFieldState, ReconstructionMode};
 use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +113,24 @@ pub enum HostPacket {
         actor_id: String,
         socket_id: String,
         part_id: Option<String>,
+    },
+}
+
+/// Native media has a separate dispatch path from the world simulation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "camelCase")]
+pub enum MediaPacket {
+    SeekMediaFrame { frame_id: u32 },
+    SetLayerTransform {
+        layer_id: String,
+        transform_2d: [f32; 6],
+        opacity: f32,
+    },
+    SetLayerVisible { layer_id: String, visible: bool },
+    SetParticleField { field: ParticleFieldState },
+    RestoreReconstruction {
+        #[serde(default)]
+        mode: ReconstructionMode,
     },
 }
 

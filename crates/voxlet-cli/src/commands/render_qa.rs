@@ -18,6 +18,8 @@ use super::load_or_compile_world;
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut out_dir: Option<PathBuf> = None;
+    let mut subject = None;
+    let mut dense_particles = false;
     let mut width: u32 = 1280;
     let mut height: u32 = 640;
     let mut upscale: u32 = 2;
@@ -52,6 +54,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         .ok_or("missing --clip <clip_id>")?
                         .to_string(),
                 );
+            }
+            "--layer" => {
+                i += 1;
+                subject = Some(args.get(i).ok_or("missing --layer id")?.as_str());
+            }
+            "--dense-particles" => {
+                dense_particles = true;
             }
             "--out" | "-o" => {
                 i += 1;
@@ -154,6 +163,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let source = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
     let out = out_dir.ok_or("--out <dir> is required")?;
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+
+    let path = std::path::Path::new(&source);
+    if super::video::manifest(path).is_some() {
+        let mode = if dense_particles {
+            voxlet_format::media::ReconstructionMode::DenseParticleField
+        } else {
+            voxlet_format::media::ReconstructionMode::LayersLinear
+        };
+        let metrics =
+            super::video::qa::run_with_mode(path, &out, subject, mode).map_err(|e| e.to_string())?;
+        println!("{metrics}");
+        return Ok(());
+    }
+    if subject.is_some() || dense_particles {
+        return Err("--layer / --dense-particles requires a media project or asset".into());
+    }
 
     let t_start = Instant::now();
     let bundle = load_or_compile_world(&source)?;

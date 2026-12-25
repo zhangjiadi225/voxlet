@@ -27,6 +27,7 @@ import {
   defaultInspectorTabForCategory,
   formatClipLabel,
   loadFactoryAssets,
+  loadVideoShowcaseAssets,
   type InspectorTabId,
   type StudioAsset,
 } from './registries';
@@ -237,6 +238,7 @@ export const App: React.FC = () => {
       '2d-sprite': 0,
       '2.5d-layer': 0,
       '3d-voxel': 0,
+      'video-particle': 0,
     };
     for (const a of assets) {
       counts[a.category] = (counts[a.category] ?? 0) + 1;
@@ -709,6 +711,22 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    loadVideoShowcaseAssets().then((videoAssets) => {
+      if (videoAssets.length === 0 || cancelled) return;
+      setAssets((prev) => {
+        const withoutPlaceholder = prev.filter((a) => a.id !== 'video-particle-compare');
+        const existingIds = new Set(withoutPlaceholder.map((a) => a.id));
+        const fresh = videoAssets.filter((a) => !existingIds.has(a.id));
+        return fresh.length === 0 ? withoutPlaceholder : [...withoutPlaceholder, ...fresh];
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     loadFactoryAssets().then((factoryAssets) => {
       if (factoryAssets.length === 0 || cancelled) return;
       const featuredOrder = [
@@ -1049,9 +1067,12 @@ export const App: React.FC = () => {
 
   const selectAsset = useCallback((asset: StudioAsset) => {
     const hasBundle = Boolean(asset.bundleUrl || asset.bundleBytes);
+    const isVideoCompare = asset.category === 'video-particle';
     setSelectedAssetId(asset.id);
     setViewMode(hasBundle ? 'live' : 'preview');
-    setFallbackReason(hasBundle ? null : 'No .vxc bundle attached; showing preview/placeholder.');
+    setFallbackReason(
+      hasBundle || isVideoCompare ? null : 'No .vxc bundle attached; showing preview/placeholder.'
+    );
     setInspectionMeta(null);
     setSocketSelections({});
     setTelemetry(null);

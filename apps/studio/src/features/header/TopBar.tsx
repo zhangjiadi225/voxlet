@@ -250,7 +250,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
           />
           <span className="vx-num" style={{ color: COLORS.textPrimary }}>
-            {viewMode === 'live' ? `WebGPU · ${fps} FPS` : tr('Metal Ref', '离线参考')}
+            {selectedAsset.category === 'video-particle'
+              ? `${tr('Video', '视频')} · ${selectedAsset.videoCompare?.fps ?? 60} FPS`
+              : viewMode === 'live'
+                ? `WebGPU · ${fps} FPS`
+                : tr('Metal Ref', '离线参考')}
           </span>
         </button>
 

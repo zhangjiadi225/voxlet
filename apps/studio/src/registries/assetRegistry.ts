@@ -1,7 +1,27 @@
 import { assetUrl } from '../shared';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
 
-export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel';
+export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel' | 'video-particle';
+
+export interface StudioVideoCompareConfig {
+  /** Direct MP4/WebM URL for synced local original video comparison */
+  sourceUrl?: string;
+  /** External embeddable player link (YouTube, Bilibili, Vimeo, or iframe URL) */
+  embedSourceUrl?: string;
+  /** Optional start offset in seconds for embedded players */
+  sourceStartSec?: number;
+  /** Voxlet native-resolution linear layered reconstruction video URL */
+  reconstructedUrl?: string;
+  /** Voxlet GPU Gaussian particle field output video URL */
+  particleUrl?: string;
+  fps?: number;
+  resolution?: string;
+  psnrDb?: number;
+  ssim?: number;
+  particlesPerFrame?: number;
+  renderTimingSummary?: string;
+  preferEmbedPlayer?: boolean;
+}
 
 export interface StudioClip {
   id: string;
@@ -32,7 +52,29 @@ export interface StudioAsset {
   defaultDragMode?: 'pan' | 'orbit';
   cameraPresets?: StudioCameraPreset[];
   isMacroScene?: boolean;
+  videoCompare?: StudioVideoCompareConfig;
 }
+
+export const VIDEO_PARTICLE_PLACEHOLDER_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="vbg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#111528"/>
+          <stop offset="50%" stop-color="#221336"/>
+          <stop offset="100%" stop-color="#2c1020"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="8" fill="url(#vbg)"/>
+      <rect x="18" y="28" width="92" height="58" rx="7" fill="rgba(10,14,24,0.65)" stroke="#5ac8fa" stroke-width="2"/>
+      <polygon points="56,46 78,57 56,68" fill="#5ac8fa"/>
+      <circle cx="90" cy="40" r="3" fill="#ff6b9d"/>
+      <circle cx="98" cy="48" r="2" fill="#7dd3fc"/>
+      <circle cx="84" cy="49" r="1.8" fill="#c084fc"/>
+      <text x="64" y="106" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">60FPS VIDEO</text>
+    </svg>`
+  );
 
 export const VOXEL_3D_PLACEHOLDER_SVG =
   'data:image/svg+xml;utf8,' +
@@ -161,6 +203,26 @@ const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   notice: 'MIT Official · VoxBot 4-Direction Turntable (_dir4 camera-relative sprite)',
 };
 
+const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
+  id: 'video-particle-compare',
+  label: 'HD Video · Particle Compare',
+  category: 'video-particle',
+  specBadge: '60fps · Source ↔ Particle',
+  upscale: 1,
+  actorId: 'video_stage',
+  dayImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
+  nightImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
+  clips: [],
+  notice:
+    'Native-Resolution Video Pipeline · Embed YouTube / Bilibili / MP4 source links to compare against Voxlet 60fps GPU particle reconstruction',
+  resolution: '1920×1080',
+  videoCompare: {
+    fps: 60,
+    resolution: '1920×1080',
+    preferEmbedPlayer: true,
+  },
+};
+
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
     id: 'deepseek-whale-stage',
@@ -184,6 +246,7 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
   VOXBOT_STACK_ASSET,
   VOXBOT_TURNTABLE_ASSET,
+  VIDEO_PARTICLE_COMPARE_ASSET,
 ];
 
 interface FactoryReportJob {
@@ -301,6 +364,80 @@ export function createConvertedAsset(opts: {
   };
 }
 
+interface VideoShowcaseEntry {
+  id: string;
+  label: string;
+  specBadge?: string;
+  thumbnail?: string;
+  notice?: string;
+  sourceUrl?: string;
+  embedSourceUrl?: string;
+  sourceStartSec?: number;
+  reconstructedUrl?: string;
+  particleUrl?: string;
+  fps?: number;
+  resolution?: string;
+  psnrDb?: number;
+  ssim?: number;
+  particlesPerFrame?: number;
+  renderTimingSummary?: string;
+  preferEmbedPlayer?: boolean;
+}
+
+function resolveShowcasePath(relOrUrl: string | undefined): string | undefined {
+  if (!relOrUrl) return undefined;
+  if (/^(https?:|blob:|data:|\/)/i.test(relOrUrl)) return relOrUrl;
+  return assetUrl(`video-showcase/${relOrUrl}`);
+}
+
+export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
+  try {
+    const resp = await fetch(assetUrl('video-showcase/manifest.json'));
+    if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) {
+      return [];
+    }
+    const data = (await resp.json()) as { items?: VideoShowcaseEntry[] };
+    if (!Array.isArray(data.items)) return [];
+    return data.items.map((item) => {
+      const thumb = resolveShowcasePath(item.thumbnail) ?? VIDEO_PARTICLE_PLACEHOLDER_SVG;
+      const fps = item.fps ?? 60;
+      const res = item.resolution ?? '1920×1080';
+      return {
+        id: `video-showcase-${item.id}`,
+        label: item.label,
+        category: 'video-particle',
+        specBadge: item.specBadge ?? `${fps}fps · ${res}`,
+        upscale: 1,
+        actorId: 'video_stage',
+        dayImage: thumb,
+        nightImage: thumb,
+        clips: [],
+        notice:
+          item.notice ??
+          `Local 60fps Video Showcase · ${res} @ ${fps} FPS · Non-Commercial Local Preview`,
+        resolution: res,
+        benchFps: fps,
+        videoCompare: {
+          sourceUrl: resolveShowcasePath(item.sourceUrl),
+          embedSourceUrl: item.embedSourceUrl,
+          sourceStartSec: item.sourceStartSec,
+          reconstructedUrl: resolveShowcasePath(item.reconstructedUrl),
+          particleUrl: resolveShowcasePath(item.particleUrl),
+          fps,
+          resolution: res,
+          psnrDb: item.psnrDb,
+          ssim: item.ssim,
+          particlesPerFrame: item.particlesPerFrame,
+          renderTimingSummary: item.renderTimingSummary,
+          preferEmbedPlayer: item.preferEmbedPlayer,
+        },
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function compactAssetSpec(asset: StudioAsset): string {
   if (asset.category === '3d-voxel' && typeof asset.voxels === 'number' && asset.voxels > 0) {
     return `${Math.round(asset.voxels / 1000)}k vox`;
@@ -309,5 +446,6 @@ export function compactAssetSpec(asset: StudioAsset): string {
 }
 
 export function categoryShort(cat: StudioAssetCategory): string {
+  if (cat === 'video-particle') return 'Video';
   return cat === '3d-voxel' ? '3D' : cat === '2.5d-layer' ? '2.5D' : '2D';
 }

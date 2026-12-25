@@ -1,5 +1,6 @@
 pub mod csg;
 pub mod importers;
+pub mod media;
 pub mod pack;
 pub mod pipelines;
 pub mod recipe;
@@ -40,8 +41,8 @@ pub use pipelines::sprite::{
     SpriteAlignMode, SpriteManifestLayout, VideoActionInput,
 };
 pub use pipelines::{
-    parse_align_mode, run_registered_pipeline, PipelineJobContext, PipelineJobOutput,
-    PipelineSpec, PIPELINE_REGISTRY,
+    parse_align_mode, run_registered_media_pipeline, run_registered_pipeline, MediaPipelineContext,
+    PipelineArtifact, PipelineJobContext, PipelineJobOutput, PipelineSpec, PIPELINE_REGISTRY,
 };
 pub use recipe::{
     compile_recipe, compile_recipe_with_packs, compile_scene_file, CsgRecipeOp, SceneRecipeSpec,

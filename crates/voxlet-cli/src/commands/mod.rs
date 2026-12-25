@@ -10,11 +10,13 @@ mod check;
 mod dissect_layers;
 mod dissect_sprite;
 mod dissect_video;
+mod image;
 mod inspect;
 mod mcp;
 mod pack_build;
 mod render_qa;
 mod render_video;
+mod video;
 
 use std::fs;
 use std::path::Path;
@@ -68,8 +70,20 @@ pub const COMMANDS: &[CommandSpec] = &[
         run: build::run,
     },
     CommandSpec {
+        name: "video",
+        usage: video::USAGE,
+        summary: "Review, extract, render and publish native-resolution video layers. Frame ranges are half-open.",
+        run: video::run,
+    },
+    CommandSpec {
+        name: "image",
+        usage: "image dissect <image.png|jpg|webp> --out <dir.vxasset> [--id <name> --entity <id> --tag <tag> --adapter-bin <prog> --adapter-arg <arg> --pad <px>]",
+        summary: "Dissect an image into a native-resolution standalone asset",
+        run: image::run,
+    },
+    CommandSpec {
         name: "check",
-        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc> [--strict-spatial]",
+        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]",
         summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         run: check::run,
     },
@@ -87,7 +101,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "render-qa",
-        usage: "render-qa <bundle.vxc | scene.json> --out <dir> [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views]",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views]",
         summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics & living GIF",
         run: render_qa::run,
     },
