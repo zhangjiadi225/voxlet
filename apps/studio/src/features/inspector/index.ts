@@ -1,4 +1,5 @@
 export { InspectorPanel, type InspectorPanelProps } from './InspectorPanel';
+export { McpSpatialModal, type McpSpatialModalProps } from './McpSpatialModal';
 export {
   CurveEditor,
   CURVE_PRESETS,

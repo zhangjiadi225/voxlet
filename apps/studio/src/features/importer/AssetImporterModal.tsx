@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BORDER, MONO } from '../../shared';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { assetUrl, BORDER, MONO } from '../../shared';
 import {
   estimateMeshBudget,
   pixelizeImagePreview,
@@ -26,6 +26,8 @@ export interface AssetImporterModalProps {
   ) => void;
   convertImageToVxc: (bytes: Uint8Array, configJson: string) => Uint8Array | null;
   convertMeshToVxc: (bytes: Uint8Array, id: string, resolution: number) => Uint8Array | null;
+  autoLoadSample?: 'image' | 'glb' | null;
+  onAutoLoadConsumed?: () => void;
 }
 
 type ImporterMode = 'empty' | 'image' | 'mesh';
@@ -55,6 +57,8 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   onConvertMesh,
   convertImageToVxc,
   convertMeshToVxc,
+  autoLoadSample = null,
+  onAutoLoadConsumed,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -79,24 +83,25 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   // Mesh mode state
   const [meshResolution, setMeshResolution] = useState<number>(128);
 
-  // Conversion fallback banner
+  // Conversion fallback & sample loading state
   const [cliFallback, setCliFallback] = useState<string | null>(null);
   const [copiedCli, setCopiedCli] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [loadingSample, setLoadingSample] = useState<'image' | 'glb' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const revokeSourceUrl = () => {
+  const revokeSourceUrl = useCallback(() => {
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
     }
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
       revokeSourceUrl();
     };
-  }, []);
+  }, [revokeSourceUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -145,6 +150,102 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
 
   const meshBudget = useMemo(() => estimateMeshBudget(meshResolution), [meshResolution]);
 
+  const handleFile = useCallback(
+    async (file: File) => {
+      setErrorMsg(null);
+      setCliFallback(null);
+      setCopiedCli(false);
+
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.vxc')) {
+        await onImportVxc(file);
+        onClose();
+        return;
+      }
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const nextId = sanitizeAssetId(file.name);
+      setFileName(file.name);
+      setAssetId(nextId);
+      setFileBytes(bytes);
+
+      if (lower.endsWith('.glb') || lower.endsWith('.vrm')) {
+        revokeSourceUrl();
+        setSourceImg(null);
+        setSourceUrl('');
+        setMode('mesh');
+        return;
+      }
+
+      if (
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg')
+      ) {
+        revokeSourceUrl();
+        const url = URL.createObjectURL(file);
+        objectUrlRef.current = url;
+        const img = new Image();
+        img.onload = () => {
+          const natH = img.naturalHeight || img.height || 96;
+          setSourceUrl(url);
+          setSourceImg(img);
+          setTargetHeight(Math.max(16, Math.min(96, natH)));
+          setMode('image');
+        };
+        img.onerror = () => {
+          revokeSourceUrl();
+          setErrorMsg(`无法读取图片文件: ${file.name}`);
+        };
+        img.src = url;
+        return;
+      }
+
+      setErrorMsg('支持格式：.png / .webp / .jpg / .glb / .vrm / .vxc');
+    },
+    [onClose, onImportVxc, revokeSourceUrl]
+  );
+
+  const loadBuiltInSample = useCallback(
+    async (kind: 'image' | 'glb') => {
+      setErrorMsg(null);
+      setLoadingSample(kind);
+      const sample =
+        kind === 'image'
+          ? {
+              url: assetUrl('samples/shanhai-jiuwei-sample.png'),
+              name: 'shanhai-jiuwei-sample.png',
+              mime: 'image/png',
+            }
+          : {
+              url: assetUrl('samples/voxbot-sample.glb'),
+              name: 'voxbot-sample.glb',
+              mime: 'model/gltf-binary',
+            };
+      try {
+        const resp = await fetch(sample.url);
+        if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) {
+          throw new Error(`示例文件尚未就绪 (${sample.url})`);
+        }
+        const blob = await resp.blob();
+        const file = new File([blob], sample.name, { type: sample.mime });
+        await handleFile(file);
+      } catch (err) {
+        setErrorMsg(`加载示例失败: ${(err as Error).message}`);
+      } finally {
+        setLoadingSample(null);
+      }
+    },
+    [handleFile]
+  );
+
+  useEffect(() => {
+    if (!open || !autoLoadSample) return;
+    onAutoLoadConsumed?.();
+    void loadBuiltInSample(autoLoadSample);
+  }, [open, autoLoadSample, loadBuiltInSample, onAutoLoadConsumed]);
+
   if (!open) return null;
 
   const resetToDropzone = () => {
@@ -159,60 +260,6 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     setCliFallback(null);
     setCopiedCli(false);
     setErrorMsg(null);
-  };
-
-  const handleFile = async (file: File) => {
-    setErrorMsg(null);
-    setCliFallback(null);
-    setCopiedCli(false);
-
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.vxc')) {
-      await onImportVxc(file);
-      onClose();
-      return;
-    }
-
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const nextId = sanitizeAssetId(file.name);
-    setFileName(file.name);
-    setAssetId(nextId);
-    setFileBytes(bytes);
-
-    if (lower.endsWith('.glb') || lower.endsWith('.vrm')) {
-      revokeSourceUrl();
-      setSourceImg(null);
-      setSourceUrl('');
-      setMode('mesh');
-      return;
-    }
-
-    if (
-      lower.endsWith('.png') ||
-      lower.endsWith('.webp') ||
-      lower.endsWith('.jpg') ||
-      lower.endsWith('.jpeg')
-    ) {
-      revokeSourceUrl();
-      const url = URL.createObjectURL(file);
-      objectUrlRef.current = url;
-      const img = new Image();
-      img.onload = () => {
-        const natH = img.naturalHeight || img.height || 96;
-        setSourceUrl(url);
-        setSourceImg(img);
-        setTargetHeight(Math.max(16, Math.min(96, natH)));
-        setMode('image');
-      };
-      img.onerror = () => {
-        revokeSourceUrl();
-        setErrorMsg(`无法读取图片文件: ${file.name}`);
-      };
-      img.src = url;
-      return;
-    }
-
-    setErrorMsg('支持格式：.png / .webp / .jpg / .glb / .vrm / .vxc');
   };
 
   const buildImageCliCmd = (clampedH: number): string => {
@@ -400,21 +447,59 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {mode !== 'empty' && (
-              <button
-                onClick={resetToDropzone}
-                style={{
-                  background: '#141a26',
-                  color: '#94a3b8',
-                  border: BORDER,
-                  borderRadius: 3,
-                  padding: '3px 8px',
-                  fontSize: 10,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                Choose File
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={loadingSample !== null}
+                  onClick={() => void loadBuiltInSample('image')}
+                  title="加载示例图 (青丘九尾 PNG)"
+                  style={{
+                    background: '#132133',
+                    color: '#7dd3fc',
+                    border: '1px solid #2e4b6e',
+                    borderRadius: 3,
+                    padding: '3px 7px',
+                    fontSize: 9.5,
+                    fontFamily: MONO,
+                    cursor: loadingSample ? 'wait' : 'pointer',
+                  }}
+                >
+                  {loadingSample === 'image' ? 'Loading...' : '🦊 示例 PNG'}
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingSample !== null}
+                  onClick={() => void loadBuiltInSample('glb')}
+                  title="加载示例 3D (VoxBot GLB)"
+                  style={{
+                    background: '#132133',
+                    color: '#7dd3fc',
+                    border: '1px solid #2e4b6e',
+                    borderRadius: 3,
+                    padding: '3px 7px',
+                    fontSize: 9.5,
+                    fontFamily: MONO,
+                    cursor: loadingSample ? 'wait' : 'pointer',
+                  }}
+                >
+                  {loadingSample === 'glb' ? 'Loading...' : '🤖 示例 GLB'}
+                </button>
+                <button
+                  onClick={resetToDropzone}
+                  style={{
+                    background: '#141a26',
+                    color: '#94a3b8',
+                    border: BORDER,
+                    borderRadius: 3,
+                    padding: '3px 8px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Choose File
+                </button>
+              </>
             )}
             <button
               aria-label="Close importer"
@@ -450,40 +535,101 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
         {/* Body */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 14 }}>
           {mode === 'empty' && (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                const f = e.dataTransfer.files?.[0];
-                if (f) void handleFile(f);
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              style={{
-                border: `1.5px dashed ${dragging ? '#38bdf8' : '#2a364d'}`,
-                borderRadius: 6,
-                padding: '44px 20px',
-                background: dragging ? '#132133' : '#0b0e14',
-                textAlign: 'center',
-                cursor: 'pointer',
-                display: 'grid',
-                gap: 10,
-                justifyItems: 'center',
-              }}
-            >
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>
-                拖入或点击选择素材文件
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) void handleFile(f);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                style={{
+                  border: `1.5px dashed ${dragging ? '#38bdf8' : '#2a364d'}`,
+                  borderRadius: 6,
+                  padding: '38px 20px',
+                  background: dragging ? '#132133' : '#0b0e14',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  display: 'grid',
+                  gap: 10,
+                  justifyItems: 'center',
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>
+                  拖入或点击选择素材文件
+                </div>
+                <div style={{ fontFamily: MONO, fontSize: 10.5, color: '#94a3b8', lineHeight: 1.6 }}>
+                  Images: <span style={{ color: '#7dd3fc' }}>.png · .webp · .jpg</span> (PixelOE 像素化工作台)
+                  <br />
+                  3D Models: <span style={{ color: '#7dd3fc' }}>.glb · .vrm</span> (Sparse PBR 体素烘焙)
+                  <br />
+                  Bundles: <span style={{ color: '#7dd3fc' }}>.vxc</span> (直接加载到舞台)
+                </div>
               </div>
-              <div style={{ fontFamily: MONO, fontSize: 10.5, color: '#94a3b8', lineHeight: 1.6 }}>
-                Images: <span style={{ color: '#7dd3fc' }}>.png · .webp · .jpg</span> (PixelOE 像素化工作台)
-                <br />
-                3D Models: <span style={{ color: '#7dd3fc' }}>.glb · .vrm</span> (Sparse PBR 体素烘焙)
-                <br />
-                Bundles: <span style={{ color: '#7dd3fc' }}>.vxc</span> (直接加载到舞台)
+
+              <div
+                style={{
+                  background: '#0e131d',
+                  border: BORDER,
+                  borderRadius: 6,
+                  padding: '10px 12px',
+                  display: 'grid',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontFamily: MONO, fontSize: 9.5, color: '#64748b', letterSpacing: '0.06em' }}>
+                  ZERO-FILE QUICK TRY · 零文件一键试玩
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    disabled={loadingSample !== null}
+                    onClick={() => void loadBuiltInSample('image')}
+                    style={{
+                      background: '#132133',
+                      color: '#e0f2fe',
+                      border: '1px solid #2e4b6e',
+                      borderRadius: 4,
+                      padding: '8px 10px',
+                      fontSize: 10.5,
+                      fontFamily: MONO,
+                      fontWeight: 600,
+                      cursor: loadingSample ? 'wait' : 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {loadingSample === 'image'
+                      ? '⏳ 正在加载示例图...'
+                      : '🦊 试玩示例图 (青丘九尾 PNG)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingSample !== null}
+                    onClick={() => void loadBuiltInSample('glb')}
+                    style={{
+                      background: '#132133',
+                      color: '#e0f2fe',
+                      border: '1px solid #2e4b6e',
+                      borderRadius: 4,
+                      padding: '8px 10px',
+                      fontSize: 10.5,
+                      fontFamily: MONO,
+                      fontWeight: 600,
+                      cursor: loadingSample ? 'wait' : 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {loadingSample === 'glb'
+                      ? '⏳ 正在加载示例 3D...'
+                      : '🤖 试玩示例 3D (VoxBot GLB)'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

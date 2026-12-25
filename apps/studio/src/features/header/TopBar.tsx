@@ -12,6 +12,7 @@ export interface TopBarProps {
   fps: number;
   onChangeViewMode: (mode: ViewMode) => void;
   onOpenExporter: () => void;
+  onOpenMcpModal: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -21,6 +22,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   fps,
   onChangeViewMode,
   onOpenExporter,
+  onOpenMcpModal,
 }) => {
   const frameMs = fps > 0 ? (1000 / fps).toFixed(1) : '0.0';
   const specText =
@@ -71,18 +73,23 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span
+        <button
+          type="button"
+          onClick={onOpenMcpModal}
+          title="Open MCP & Spatial Inspector (Live Scene Graph, MCP Config, React Embed)"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 5,
+            gap: 6,
             fontFamily: MONO,
-            fontSize: 10,
-            color: '#94a3b8',
-            background: '#141a26',
-            border: BORDER,
+            fontSize: 10.5,
+            color: '#a7f3d0',
+            background: '#112220',
+            border: '1px solid #1f4d43',
             borderRadius: 3,
-            padding: '2px 7px',
+            padding: '3px 9px',
+            cursor: 'pointer',
+            fontWeight: 600,
           }}
         >
           <span
@@ -91,11 +98,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               height: 6,
               borderRadius: '50%',
               background: '#34d399',
-              boxShadow: '0 0 6px rgba(52, 211, 153, 0.7)',
+              boxShadow: '0 0 6px rgba(52, 211, 153, 0.75)',
             }}
           />
-          Agent Ready
-        </span>
+          Agent · MCP
+        </button>
 
         <button
           onClick={onOpenExporter}

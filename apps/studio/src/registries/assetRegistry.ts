@@ -29,9 +29,41 @@ export interface StudioAsset {
   vxcKb?: number;
   benchFps?: number;
   defaultPreset?: string;
+  defaultDragMode?: 'pan' | 'orbit';
   cameraPresets?: StudioCameraPreset[];
   isMacroScene?: boolean;
 }
+
+export const VOXEL_3D_PLACEHOLDER_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#0c1729"/>
+          <stop offset="100%" stop-color="#132540"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="8" fill="url(#bg)"/>
+      <g stroke="#38bdf8" stroke-width="2" stroke-linejoin="round">
+        <polygon points="64,22 100,42 64,62 28,42" fill="#1d4d78"/>
+        <polygon points="28,42 64,62 64,102 28,82" fill="#0f2c4a"/>
+        <polygon points="100,42 64,62 64,102 100,82" fill="#153c63"/>
+      </g>
+      <text x="64" y="118" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" letter-spacing="1.5">3D VOXEL</text>
+    </svg>`
+  );
+
+export const VXC_BUNDLE_PLACEHOLDER_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+      <rect width="128" height="128" rx="8" fill="#0d1624"/>
+      <rect x="20" y="20" width="88" height="88" rx="6" fill="#132238" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="64" y="68" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="18" font-weight="700">.VXC</text>
+      <text x="64" y="88" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace,Menlo,monospace" font-size="10">BUNDLE</text>
+    </svg>`
+  );
 
 interface ShanhaiSpec {
   dexNo: string;
@@ -62,7 +94,7 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
     id: `shanhai-${spec.id}`,
     label: `${spec.dexNo} ${spec.zhName}`,
     category: '2.5d-layer',
-    specBadge: `20f (4×5) · ${spec.element} 2.5D`,
+    specBadge: `20f · 7 clips · ${spec.element} 2.5D`,
     bundleUrl: assetUrl(`shanhai-${spec.id}.vxc`),
     upscale: 1,
     actorId: 'hero_sprite',
@@ -72,7 +104,9 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
       { id: 'idle', label: 'idle · 待机呼吸', frames: 4, previewGif: dayImg },
       { id: 'thinking', label: 'thinking · 推演思考', frames: 4, previewGif: dayImg },
       { id: 'working', label: 'working · 敲键盘干活', frames: 4, previewGif: dayImg },
+      { id: 'talking', label: 'talking · 灵动说话', frames: 4, previewGif: dayImg },
       { id: 'celebrate', label: 'celebrate · 大吉欢呼', frames: 4, previewGif: dayImg },
+      { id: 'error', label: 'error · 故障受惊', frames: 4, previewGif: dayImg },
       { id: 'sleep', label: 'sleep · 蜷尾打盹', frames: 4, previewGif: nightImg },
     ],
     notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · ${spec.vxcKb.toFixed(1)} KB .vxc`,
@@ -81,8 +115,114 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   };
 }
 
+const VOXBOT_3D_DAY = assetUrl('media/voxbot-3d-day.png');
+const VOXBOT_3D_NIGHT = assetUrl('media/voxbot-3d-night.png');
+
+const VOXBOT_3D_ASSET: StudioAsset = {
+  id: 'voxbot-3d-stage',
+  label: 'VoxBot 3D · 复古CRT机甲',
+  category: '3d-voxel',
+  specBadge: '7-bone · 7 clips · 3D Voxel',
+  bundleUrl: assetUrl('voxbot-3d-stage.vxc'),
+  upscale: 1,
+  actorId: 'voxbot_hero',
+  defaultPreset: 'hero_three_quarter',
+  defaultDragMode: 'orbit',
+  dayImage: VOXBOT_3D_DAY,
+  nightImage: VOXBOT_3D_NIGHT,
+  clips: [
+    { id: 'idle', label: 'idle · 待机呼吸', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'thinking', label: 'thinking · 推演思考', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'working', label: 'working · 敲键盘干活', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'talking', label: 'talking · 灵动说话', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'celebrate', label: 'celebrate · 大吉欢呼', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'error', label: 'error · 故障受惊', frames: 8, previewGif: VOXBOT_3D_DAY },
+    { id: 'sleep', label: 'sleep · 蜷尾打盹', frames: 8, previewGif: VOXBOT_3D_NIGHT },
+  ],
+  cameraPresets: [
+    { id: 'hero_three_quarter', label: '3/4 Hero' },
+    { id: 'front_portrait', label: 'Front CRT' },
+    { id: 'side_profile', label: 'Side' },
+    { id: 'rear_battery', label: 'Rear Pack' },
+  ],
+  notice: 'MIT Official · VoxBot Retro CRT Hover-Bot · 7-Bone Animated 3D Voxel Companion',
+};
+
+const VOXBOT_STACK_ASSET: StudioAsset = {
+  id: 'voxbot-stack-stage',
+  label: 'VoxBot Stack · 2.5D体素堆叠',
+  category: '2.5d-layer',
+  specBadge: '35-slice · 2.5D Sprite Stack',
+  bundleUrl: assetUrl('voxbot-stack-stage.vxc'),
+  upscale: 1,
+  actorId: 'voxbot_stack',
+  defaultPreset: 'stack_overview',
+  defaultDragMode: 'orbit',
+  dayImage: assetUrl('media/voxbot-stack-day.png'),
+  nightImage: assetUrl('media/voxbot-stack-night.png'),
+  clips: [
+    {
+      id: 'idle_turntable',
+      label: 'idle_turntable · 360° 切片旋转',
+      frames: 1,
+      previewGif: assetUrl('media/voxbot-stack-day.png'),
+    },
+  ],
+  notice: 'MIT Official · VoxBot 35-Slice 2.5D Sprite Stacking (dissect-layers --stack-slices)',
+};
+
+const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
+  id: 'voxbot-turntable-stage',
+  label: 'VoxBot 4-Dir · 四向环绕精灵',
+  category: '2d-sprite',
+  specBadge: '4-Dir (_dir4) · Auto-Turn',
+  bundleUrl: assetUrl('voxbot-turntable-stage.vxc'),
+  upscale: 2,
+  actorId: 'hero_sprite',
+  defaultPreset: 'sprite_overview',
+  defaultDragMode: 'orbit',
+  dayImage: assetUrl('media/voxbot-turntable-day.png'),
+  nightImage: assetUrl('media/voxbot-turntable-night.png'),
+  clips: [
+    {
+      id: 'idle',
+      label: 'idle · 拖动环绕自动切向',
+      frames: 4,
+      previewGif: assetUrl('media/voxbot-turntable-day.png'),
+    },
+  ],
+  notice: 'MIT Official · VoxBot 4-Direction Turntable (_dir4 camera-relative sprite)',
+};
+
+const QINGMING_BRIDGE_ASSET: StudioAsset = {
+  id: 'qingming-rainbow-bridge',
+  label: '清明上河图 · 68角色宏观世界',
+  category: '3d-voxel',
+  isMacroScene: true,
+  specBadge: '68 actors · 76 chunks · Macro 3D',
+  bundleUrl: assetUrl('qingming-rainbow-bridge.vxc'),
+  upscale: 1,
+  actorId: 'bridge_spectator_0',
+  defaultPreset: 'rainbow_bridge_climax',
+  defaultDragMode: 'orbit',
+  dayImage: assetUrl('media/qingming-scroll-day.png'),
+  nightImage: assetUrl('media/qingming-scroll-night.png'),
+  clips: [],
+  cameraPresets: [
+    { id: 'rainbow_bridge_climax', label: '虹桥过船' },
+    { id: 'full_scroll_overview', label: '全卷鸟瞰' },
+    { id: 'sunyang_wine_tavern', label: '孙羊正店' },
+    { id: 'east_willow_towpath', label: '汴河纤夫' },
+  ],
+  notice: 'Non-Commercial Showcase · Song Bianjing 68-Actor Macro World (PlaceOnDeck Verified)',
+};
+
 export const BUILTIN_ASSETS: StudioAsset[] = [
-  ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
+  createShanhaiAsset(SHANHAI_DEX_SPECS[0]),
+  VOXBOT_3D_ASSET,
+  ...SHANHAI_DEX_SPECS.slice(1).map(createShanhaiAsset),
+  VOXBOT_STACK_ASSET,
+  VOXBOT_TURNTABLE_ASSET,
   {
     id: 'deepseek-whale-stage',
     label: 'deepseek_whale',
@@ -102,6 +242,7 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     notice: 'CC BY-NC-SA 4.0 · 上善无形 / ZipZipPipe / dsh-pet / aboutme-pets (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
+  QINGMING_BRIDGE_ASSET,
 ];
 
 interface FactoryReportJob {
@@ -163,7 +304,7 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
 export function createImportedVxcAsset(
   fileName: string,
   bytes: Uint8Array,
-  fallbackAsset: StudioAsset
+  _fallbackAsset?: StudioAsset
 ): StudioAsset {
   return {
     id: `import-${Date.now()}`,
@@ -173,8 +314,8 @@ export function createImportedVxcAsset(
     bundleBytes: bytes,
     upscale: 1,
     actorId: '*',
-    dayImage: fallbackAsset.dayImage,
-    nightImage: fallbackAsset.nightImage,
+    dayImage: VXC_BUNDLE_PLACEHOLDER_SVG,
+    nightImage: VXC_BUNDLE_PLACEHOLDER_SVG,
     clips: [],
     notice: `Imported local bundle: ${fileName}`,
   };
@@ -185,12 +326,13 @@ export function createConvertedAsset(opts: {
   category: StudioAssetCategory;
   specBadge: string;
   bundleBytes?: Uint8Array;
-  previewUrl: string;
+  previewUrl?: string;
   notice: string;
   upscale?: number;
   resolution?: string;
 }): StudioAsset {
   const isMesh = opts.category === '3d-voxel';
+  const thumb = opts.previewUrl || (isMesh ? VOXEL_3D_PLACEHOLDER_SVG : VXC_BUNDLE_PLACEHOLDER_SVG);
   return {
     id: `converted-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     label: opts.label,
@@ -199,8 +341,8 @@ export function createConvertedAsset(opts: {
     bundleBytes: opts.bundleBytes,
     upscale: opts.upscale ?? (isMesh ? 1 : 2),
     actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
-    dayImage: opts.previewUrl,
-    nightImage: opts.previewUrl,
+    dayImage: thumb,
+    nightImage: thumb,
     clips: [],
     notice: opts.notice,
     resolution: opts.resolution,

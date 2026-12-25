@@ -12,15 +12,16 @@ import type {
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import { VideoExportModal } from './features/exporter';
-import { TopBar, type ViewMode } from './features/header';
+import { TopBar, type ShowcaseId, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
-import { InspectorPanel, type CubicBezierCurve } from './features/inspector';
+import { InspectorPanel, McpSpatialModal, type CubicBezierCurve } from './features/inspector';
 import type { AgentStateMachinePresetId } from './features/inspector/InspectorPanel';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
 import { TimelineDock, type DockMode } from './features/timeline/TimelineDock';
 import { StageViewport } from './features/viewport';
 import {
   BUILTIN_ASSETS,
+  VOXEL_3D_PLACEHOLDER_SVG,
   createConvertedAsset,
   createImportedVxcAsset,
   defaultInspectorTabForCategory,
@@ -31,13 +32,82 @@ import {
 } from './registries';
 import { assetUrl, BORDER } from './shared';
 
-function pickClipMatching(clips: string[], keywords: string[], fallbackIdx: number): string {
-  if (clips.length === 0) return 'idle';
+function pickClipMatching(clips: string[], keywords: string[], fallback: string): string {
+  if (clips.length === 0) return fallback;
   for (const kw of keywords) {
     const found = clips.find((c) => c.toLowerCase().includes(kw));
     if (found) return found;
   }
-  return clips[fallbackIdx % clips.length] ?? clips[0];
+  return fallback;
+}
+
+const PREFERRED_ACTION_ORDER = [
+  'idle',
+  'thinking',
+  'working',
+  'coding',
+  'talking',
+  'eat_rice',
+  'celebrate',
+  'pout',
+  'sleep',
+  'error',
+] as const;
+
+function pickActionsSequence(clipIds: string[], maxCount = 6): string[] {
+  const unique = Array.from(new Set(clipIds.filter(Boolean)));
+  const ordered: string[] = [];
+  for (const pref of PREFERRED_ACTION_ORDER) {
+    if (unique.includes(pref) && !ordered.includes(pref)) {
+      ordered.push(pref);
+    }
+  }
+  for (const id of unique) {
+    if (!ordered.includes(id)) ordered.push(id);
+  }
+  return ordered.slice(0, maxCount);
+}
+
+function captureStageThumbnail(canvas: HTMLCanvasElement | null): string | null {
+  if (!canvas || canvas.width < 4 || canvas.height < 4) return null;
+  try {
+    const side = Math.min(canvas.width, canvas.height);
+    const sx = Math.floor((canvas.width - side) / 2);
+    const sy = Math.floor((canvas.height - side) / 2);
+    const size = Math.max(16, Math.min(192, side));
+    const scratch = document.createElement('canvas');
+    scratch.width = size;
+    scratch.height = size;
+    const ctx = scratch.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(canvas, sx, sy, side, side, 0, 0, size, size);
+    const data = ctx.getImageData(0, 0, size, size).data;
+    let firstR = -1;
+    let firstG = -1;
+    let firstB = -1;
+    let opaqueCount = 0;
+    let variedCount = 0;
+    for (let i = 0; i < data.length; i += 12) {
+      const a = data[i + 3];
+      if (a <= 16) continue;
+      opaqueCount += 1;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (firstR === -1) {
+        firstR = r;
+        firstG = g;
+        firstB = b;
+      } else if (Math.abs(r - firstR) + Math.abs(g - firstG) + Math.abs(b - firstB) > 24) {
+        variedCount += 1;
+        if (variedCount >= 20) break;
+      }
+    }
+    if (opaqueCount === 0 || variedCount < 20) return null;
+    return scratch.toDataURL('image/png');
+  } catch {
+    return null;
+  }
 }
 
 function buildAgentStateMachineSpec(
@@ -49,10 +119,22 @@ function buildAgentStateMachineSpec(
   const transitionScale = preset === 'expressive' ? 0.72 : preset === 'calm' ? 1.45 : 1.0;
   const boostScale = preset === 'expressive' ? 1.35 : preset === 'calm' ? 0.72 : 1.0;
 
-  const idleClip = pickClipMatching(clips, ['idle', 'stand', 'rest'], 0);
-  const codingClip = pickClipMatching(clips, ['cod', 'work', 'type', 'walk'], 1);
-  const eatOrTalkClip = pickClipMatching(clips, ['talk', 'eat', 'happy', 'cheer'], 2);
-  const poutOrErrClip = pickClipMatching(clips, ['pout', 'err', 'angry', 'turn'], 3);
+  const firstClip = clips[0] ?? 'idle';
+  const idleClip = pickClipMatching(clips, ['idle', 'stand', 'rest'], firstClip);
+  const thinkingClip = pickClipMatching(clips, ['think', 'ponder', 'idle'], idleClip);
+  const codingClip = pickClipMatching(clips, ['cod', 'work', 'type', 'walk'], idleClip);
+  const talkingClip = pickClipMatching(
+    clips,
+    ['talk', 'speak', 'eat', 'happy', 'celebrat', 'idle'],
+    idleClip
+  );
+  const celebrateClip = pickClipMatching(
+    clips,
+    ['celebrat', 'happy', 'cheer', 'eat', 'jump'],
+    idleClip
+  );
+  const errorClip = pickClipMatching(clips, ['err', 'pout', 'angry', 'shock', 'sad'], idleClip);
+  const sleepingClip = pickClipMatching(clips, ['sleep', 'nap', 'rest', 'idle'], idleClip);
 
   const rule = (state: VoxletAgentState, clip_id: string, baseMs: number, baseBoost: number) => ({
     state,
@@ -93,12 +175,12 @@ function buildAgentStateMachineSpec(
     default_state: defaultState,
     rules: [
       rule('idle', idleClip, 280, 1.0),
-      rule('thinking', idleClip, 260, 0.85),
+      rule('thinking', thinkingClip, 260, 0.85),
       rule('coding', codingClip, 220, 1.25),
-      rule('talking', eatOrTalkClip, 200, 1.2),
-      rule('celebrate', eatOrTalkClip, 180, 1.45),
-      rule('error', poutOrErrClip, 180, 1.15),
-      rule('sleeping', idleClip, 420, 0.55),
+      rule('talking', talkingClip, 200, 1.2),
+      rule('celebrate', celebrateClip, 180, 1.45),
+      rule('error', errorClip, 180, 1.15),
+      rule('sleeping', sleepingClip, 420, 0.55),
     ],
     secondary_motion: secondaryMotionEnabled
       ? baseSecondary
@@ -122,8 +204,14 @@ export const App: React.FC = () => {
   const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>('grid2');
   const [clipPickerOpen, setClipPickerOpen] = useState<boolean>(false);
   const [importerOpen, setImporterOpen] = useState<boolean>(false);
+  const [importerAutoSample, setImporterAutoSample] = useState<'image' | 'glb' | null>(null);
   const [exporterOpen, setExporterOpen] = useState<boolean>(false);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('motion');
+  const [mcpModalOpen, setMcpModalOpen] = useState<boolean>(false);
+  const [activeShowcase, setActiveShowcase] = useState<Exclude<ShowcaseId, 'density'> | null>(null);
+  const [showcaseCaption, setShowcaseCaption] = useState<string>('');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>(() =>
+    defaultInspectorTabForCategory(BUILTIN_ASSETS[0].category)
+  );
   const [cacheEpoch, setCacheEpoch] = useState(1);
   const [dockMode, setDockMode] = useState<DockMode>('frames');
 
@@ -167,8 +255,12 @@ export const App: React.FC = () => {
   const [timeScale, setTimeScale] = useState(1);
   const [activeClipId, setActiveClipId] = useState<string>('idle');
   const [prevClipId, setPrevClipId] = useState<string>('');
+  const activeClipIdRef = useRef<string>(activeClipId);
+  activeClipIdRef.current = activeClipId;
   const [statusText, setStatusText] = useState<string>('initializing wgpu...');
   const [inspectionMeta, setInspectionMeta] = useState<VoxletInspectionMeta | null>(null);
+  const inspectionMetaRef = useRef<VoxletInspectionMeta | null>(inspectionMeta);
+  inspectionMetaRef.current = inspectionMeta;
   const [telemetry, setTelemetry] = useState<VoxletPlaybackTelemetry | null>(null);
   const [frameParticles, setFrameParticles] = useState<VoxletFrameParticles | null>(null);
   const particlesCacheRef = useRef<Map<number, VoxletFrameParticles>>(new Map());
@@ -177,8 +269,12 @@ export const App: React.FC = () => {
 
   // Transition / Morph / Curve / Deformer / Camera state
   const [curve, setCurve] = useState<CubicBezierCurve>({ p1x: 0.22, p1y: 1.0, p2x: 0.36, p2y: 1.0 });
+  const curveRef = useRef<CubicBezierCurve>(curve);
+  curveRef.current = curve;
   const [durationMs, setDurationMs] = useState<number>(480);
   const [arcStrength, setArcStrength] = useState<number>(0.42);
+  const arcStrengthRef = useRef<number>(arcStrength);
+  arcStrengthRef.current = arcStrength;
   const [subframeSmooth, setSubframeSmooth] = useState<boolean>(true);
   const [clipMorph, setClipMorph] = useState<boolean>(true);
   const [morphOnSwitch, setMorphOnSwitch] = useState<boolean>(true);
@@ -243,6 +339,19 @@ export const App: React.FC = () => {
   const storyboardRafRef = useRef<number | null>(null);
   const lastLookAtAtRef = useRef<number>(0);
   const morphBytesCacheRef = useRef<Map<string, Uint8Array>>(new Map());
+  const showcaseTimersRef = useRef<number[]>([]);
+  const showcaseRafRef = useRef<number | null>(null);
+  const showcaseRunIdRef = useRef<number>(0);
+  const activeShowcaseRef = useRef<Exclude<ShowcaseId, 'density'> | null>(null);
+  activeShowcaseRef.current = activeShowcase;
+  const capturedThumbIdsRef = useRef<Set<string>>(new Set());
+  const thumbCaptureTimersRef = useRef<number[]>([]);
+  const assetsRef = useRef<StudioAsset[]>(assets);
+  assetsRef.current = assets;
+  const selectedAssetRef = useRef<StudioAsset>(selectedAsset);
+  selectedAssetRef.current = selectedAsset;
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  viewModeRef.current = viewMode;
   const pausedRef = useRef<boolean>(paused);
   pausedRef.current = paused;
   const storyboardRef = useRef<VoxletStoryboardSequence>(storyboard);
@@ -336,6 +445,63 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [localBubble]);
 
+  const stopShowcase = useCallback(() => {
+    showcaseRunIdRef.current += 1;
+    for (const id of showcaseTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    showcaseTimersRef.current = [];
+    if (showcaseRafRef.current !== null) {
+      cancelAnimationFrame(showcaseRafRef.current);
+      showcaseRafRef.current = null;
+    }
+    if (activeShowcaseRef.current === 'hd2d') {
+      setTourPlaying(false);
+      stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: false });
+    }
+    setActiveShowcase(null);
+    setShowcaseCaption('');
+  }, []);
+
+  const clearThumbCaptureTimers = useCallback(() => {
+    for (const id of thumbCaptureTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    thumbCaptureTimersRef.current = [];
+  }, []);
+
+  const scheduleThumbnailCapture = useCallback(
+    (assetId: string) => {
+      if (!assetId.startsWith('converted-') && !assetId.startsWith('import-')) return;
+      if (capturedThumbIdsRef.current.has(assetId)) return;
+      clearThumbCaptureTimers();
+      for (const delayMs of [250, 600, 1100]) {
+        const timerId = window.setTimeout(() => {
+          requestAnimationFrame(() => {
+            if (
+              selectedAssetRef.current.id !== assetId ||
+              viewModeRef.current !== 'live' ||
+              capturedThumbIdsRef.current.has(assetId)
+            ) {
+              return;
+            }
+            const dataUrl = captureStageThumbnail(stageRef.current?.getCanvasElement() ?? null);
+            if (!dataUrl) return;
+            capturedThumbIdsRef.current.add(assetId);
+            clearThumbCaptureTimers();
+            setAssets((prev) =>
+              prev.map((a) =>
+                a.id === assetId ? { ...a, dayImage: dataUrl, nightImage: dataUrl } : a
+              )
+            );
+          });
+        }, delayMs);
+        thumbCaptureTimersRef.current.push(timerId);
+      }
+    },
+    [clearThumbCaptureTimers]
+  );
+
   const stopStoryboard = useCallback(() => {
     if (storyboardRafRef.current !== null) {
       cancelAnimationFrame(storyboardRafRef.current);
@@ -375,6 +541,10 @@ export const App: React.FC = () => {
       switch (ev.kind) {
         case 'play_clip': {
           const actorId = ev.actor_id || defaultActor;
+          const prev = activeClipIdRef.current;
+          if (prev && ev.clip_id !== prev) {
+            setPrevClipId(prev);
+          }
           setActiveClipId(ev.clip_id);
           stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: ev.clip_id });
           break;
@@ -564,16 +734,37 @@ export const App: React.FC = () => {
       cancelled = true;
       if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
       if (storyboardRafRef.current !== null) cancelAnimationFrame(storyboardRafRef.current);
+      stopShowcase();
+      clearThumbCaptureTimers();
     };
-  }, []);
+  }, [clearThumbCaptureTimers, stopShowcase]);
+
+  useEffect(() => {
+    if (viewMode !== 'live') return;
+    if (selectedAssetId.startsWith('converted-') || selectedAssetId.startsWith('import-')) {
+      scheduleThumbnailCapture(selectedAssetId);
+    }
+  }, [selectedAssetId, viewMode, scheduleThumbnailCapture]);
 
   const syncTelemetry = useCallback((force = false) => {
     const t = stageRef.current?.getPlaybackTelemetry();
     if (t) {
-      const key = `${t.clipId}:${t.localFrameIdx}:${t.globalFrameIdx}:${t.morphActive ? 1 : 0}:${Math.round(t.progress * 400)}`;
+      const key = `${t.clipId}:${t.localFrameIdx}:${t.globalFrameIdx}:${t.morphActive ? 1 : 0}:${Math.round(t.frameBlend * 100)}:${Math.round(t.progress * 400)}`;
       if (force || key !== lastTelemetryKeyRef.current) {
         lastTelemetryKeyRef.current = key;
         setTelemetry(t);
+      }
+      const metaClips = inspectionMetaRef.current?.clips;
+      if (
+        t.clipId &&
+        t.clipId !== activeClipIdRef.current &&
+        metaClips &&
+        metaClips.some((c) => c.id === t.clipId)
+      ) {
+        if (activeClipIdRef.current) {
+          setPrevClipId(activeClipIdRef.current);
+        }
+        setActiveClipId(t.clipId);
       }
     }
     const bubbles = stageRef.current?.getSpeechBubbles() ?? [];
@@ -637,7 +828,11 @@ export const App: React.FC = () => {
 
   const triggerClip = useCallback(
     (clipId: string) => {
-      if (clipId !== activeClipId) setPrevClipId(activeClipId);
+      if (activeShowcaseRef.current === 'actions') {
+        stopShowcase();
+      }
+      const prev = activeClipIdRef.current;
+      if (prev && clipId !== prev) setPrevClipId(prev);
       setActiveClipId(clipId);
       setDeformAmount(0);
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
@@ -647,8 +842,26 @@ export const App: React.FC = () => {
       setClipPickerOpen(false);
       syncTelemetry(true);
     },
-    [activeClipId, animatePlayhead, clipMorph, durationMs, inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
+    [animatePlayhead, clipMorph, durationMs, inspectionMeta?.actorId, selectedAsset.actorId, stopShowcase, syncTelemetry]
   );
+
+  const handleTriggerShatter = useCallback(() => {
+    setPaused(false);
+    stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
+    setEffectMode('shatter');
+    setDeformAmount(0);
+    stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
+    animatePlayhead(2800);
+  }, [animatePlayhead]);
+
+  const handleTriggerImplode = useCallback(() => {
+    setPaused(false);
+    stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
+    setEffectMode('implode');
+    setDeformAmount(0);
+    stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
+    animatePlayhead(2800);
+  }, [animatePlayhead]);
 
   const seekFrame = useCallback(
     (localIdx: number, autoPause = false) => {
@@ -705,7 +918,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (importerOpen || exporterOpen) return;
+      if (importerOpen || exporterOpen || mcpModalOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.code === 'Space') {
@@ -744,7 +957,15 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeInspectionClip?.frameCount, exporterOpen, importerOpen, resetCamera, seekFrame, telemetry?.localFrameIdx]);
+  }, [
+    activeInspectionClip?.frameCount,
+    exporterOpen,
+    importerOpen,
+    mcpModalOpen,
+    resetCamera,
+    seekFrame,
+    telemetry?.localFrameIdx,
+  ]);
 
   const replayMorph = () => {
     const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
@@ -758,20 +979,12 @@ export const App: React.FC = () => {
     stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
     stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: a });
     setTimeout(() => {
+      if (a !== b) setPrevClipId(a);
+      setActiveClipId(b);
       stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: b });
       animatePlayhead(durationMs);
+      syncTelemetry(true);
     }, 60);
-  };
-
-  const handleImportVxc = async (file: File) => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const imported = createImportedVxcAsset(file.name, bytes, selectedAsset);
-    setAssets((prev) => [...prev, imported]);
-    setSelectedAssetId(imported.id);
-    setParallaxStrength(0.0);
-    setViewMode('live');
-    setFallbackReason(null);
-    setTimeout(refreshInspection, 120);
   };
 
   const selectAsset = useCallback((asset: StudioAsset) => {
@@ -788,9 +1001,8 @@ export const App: React.FC = () => {
     setPaused(false);
     setTourPlaying(false);
     setClipPickerOpen(false);
-    setDragMode(asset.category === '3d-voxel' ? 'orbit' : 'pan');
+    setDragMode(asset.defaultDragMode ?? (asset.category === '3d-voxel' ? 'orbit' : 'pan'));
     setParallaxStrength(asset.category === '2.5d-layer' ? 0.35 : 0.0);
-    setInspectorTab(defaultInspectorTabForCategory(asset.category));
     setActivePresetId(
       asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
     );
@@ -798,6 +1010,397 @@ export const App: React.FC = () => {
     lastTelemetryKeyRef.current = '';
     setCacheEpoch((e) => e + 1);
   }, []);
+
+  const handleUserSelectAsset = useCallback(
+    (asset: StudioAsset) => {
+      stopShowcase();
+      selectAsset(asset);
+    },
+    [selectAsset, stopShowcase]
+  );
+
+  const handleImportVxc = async (file: File) => {
+    stopShowcase();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const imported = createImportedVxcAsset(file.name, bytes);
+    setAssets((prev) => [...prev, imported]);
+    selectAsset(imported);
+    setTimeout(refreshInspection, 120);
+  };
+
+  const handleMorphNext = useCallback(() => {
+    stopShowcase();
+    const list = assetsRef.current.filter((a) => Boolean(a.bundleUrl || a.bundleBytes));
+    if (list.length < 2) return;
+    const idx = list.findIndex((a) => a.id === selectedAssetRef.current.id);
+    const next = list[(idx + 1) % list.length];
+    if (!next) return;
+    setMorphOnSwitch(true);
+    selectAsset(next);
+  }, [selectAsset, stopShowcase]);
+
+  const runShowcase = useCallback(
+    (id: ShowcaseId) => {
+      stopShowcase();
+      stopStoryboard();
+
+      if (id === 'density') {
+        setImporterAutoSample('image');
+        setImporterOpen(true);
+        return;
+      }
+
+      const runId = showcaseRunIdRef.current;
+      const schedule = (delayMs: number, fn: () => void) => {
+        const timerId = window.setTimeout(() => {
+          if (showcaseRunIdRef.current !== runId) return;
+          fn();
+        }, delayMs);
+        showcaseTimersRef.current.push(timerId);
+      };
+
+      setActiveShowcase(id);
+      setPaused(false);
+      stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
+
+      if (id === 'actions') {
+        const current = selectedAssetRef.current;
+        const currentLiveClipIds =
+          stageRef.current?.getInspectionMeta()?.clips?.map((c) => c.id) ?? [];
+        const currentClipIds =
+          currentLiveClipIds.length > 0 ? currentLiveClipIds : current.clips.map((c) => c.id);
+        const target =
+          currentClipIds.length >= 2
+            ? current
+            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
+        const switched = target.id !== current.id;
+        if (switched) {
+          selectAsset(target);
+        }
+
+        const actionDurMs = 680;
+        const beatMs = 1400;
+        const targetClipIds = switched
+          ? target.clips.map((c) => c.id)
+          : currentClipIds;
+        const sequence = pickActionsSequence(targetClipIds, 6);
+        const totalBeats = sequence.length;
+
+        setInspectorTab('motion');
+        setClipMorph(true);
+        setSubframeSmooth(true);
+        setDurationMs(actionDurMs);
+        setDeformAmount(0);
+        stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+        pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+
+        const resolveActor = () =>
+          stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
+        const t0 = switched ? 700 : 40;
+
+        if (totalBeats > 0) {
+          schedule(t0, () => {
+            const actorId = resolveActor();
+            const firstClip = sequence[0];
+            const priorClip = activeClipIdRef.current;
+            pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+            stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+            if (priorClip && priorClip !== firstClip) {
+              setPrevClipId(priorClip);
+              setShowcaseCaption(
+                `衔接 1/${totalBeats}: ${priorClip} ──▶ ${firstClip} (${actionDurMs}ms 平滑过渡)`
+              );
+            } else {
+              setPrevClipId('');
+              setShowcaseCaption(
+                `衔接 1/${totalBeats}: ${firstClip} 起势 (${actionDurMs}ms 贝塞尔平滑准备)`
+              );
+            }
+            setActiveClipId(firstClip);
+            activeClipIdRef.current = firstClip;
+            stageRef.current?.sendPacket({
+              cmd: 'playActorClip',
+              actor_id: actorId,
+              clip_id: firstClip,
+            });
+            animatePlayhead(actionDurMs);
+            syncTelemetry(true);
+          });
+
+          for (let i = 1; i < totalBeats; i++) {
+            const prev = sequence[i - 1];
+            const next = sequence[i];
+            const stepNo = i + 1;
+            schedule(t0 + i * beatMs, () => {
+              const actorId = resolveActor();
+              pushTransitionConfig(curveRef.current, actionDurMs, true, true, arcStrengthRef.current);
+              setDeformAmount(0);
+              stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+              setPrevClipId(prev);
+              setActiveClipId(next);
+              activeClipIdRef.current = next;
+              stageRef.current?.sendPacket({
+                cmd: 'playActorClip',
+                actor_id: actorId,
+                clip_id: next,
+              });
+              animatePlayhead(actionDurMs);
+              syncTelemetry(true);
+              setShowcaseCaption(
+                `衔接 ${stepNo}/${totalBeats}: ${prev} ──▶ ${next} (${actionDurMs}ms 平滑过渡)`
+              );
+            });
+          }
+        }
+
+        const fxStart = t0 + Math.max(1, totalBeats) * beatMs;
+        schedule(fxStart, () => {
+          setEffectMode('shatter');
+          setDeformAmount(0);
+          stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
+          animatePlayhead(2800);
+          setShowcaseCaption('💥 粒子炸开 · 通用基础粒子炸开动画 (全素材可用)');
+        });
+
+        schedule(fxStart + 3000, () => {
+          setEffectMode('implode');
+          setDeformAmount(0);
+          stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
+          animatePlayhead(2800);
+          setShowcaseCaption('🌀 归于一点 · 奇点坍缩与粒子聚合 (全素材可用)');
+        });
+
+        schedule(fxStart + 6000, () => {
+          setActiveShowcase(null);
+          setShowcaseCaption('');
+          setStatusText('Showcase done · 多动作平滑衔接 + 粒子炸开/归于一点完成');
+        });
+        return;
+      }
+
+      if (id === 'morph') {
+        setMorphOnSwitch(true);
+        setDurationMs(720);
+        setNightBlend(0);
+        stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
+        const findById = (targetId: string) =>
+          assetsRef.current.find((a) => a.id === targetId);
+
+        const stepTo = (targetId: string, style: number, caption: string) => {
+          const target = findById(targetId);
+          setMorphStyle(style);
+          setShowcaseCaption(caption);
+          if (target) {
+            if (selectedAssetRef.current.id !== target.id) {
+              selectAsset(target);
+            } else {
+              setNightBlend(0);
+              stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
+            }
+          }
+        };
+
+        stepTo('shanhai-jiuwei', 0, '1/4 · 青丘小九尾 (2.5D) — Flow 粒子流');
+        schedule(1800, () =>
+          stepTo('shanhai-yinglong', 1, '2/4 · 云翼小应龙 (2.5D) — Vortex 旋涡变身')
+        );
+        schedule(4400, () =>
+          stepTo('voxbot-3d-stage', 2, '3/4 · VoxBot 3D (3D Voxel) — Reform 2.5D→3D 重构')
+        );
+        schedule(7000, () =>
+          stepTo('shanhai-baize', 0, '4/4 · 白泽小玉兽 (2.5D) — Flow 3D→2.5D 无缝回归')
+        );
+        schedule(9300, () => {
+          setActiveShowcase(null);
+          setShowcaseCaption('');
+          setStatusText('Showcase done · 跨形态变身秀完成');
+        });
+        return;
+      }
+
+      if (id === 'agent') {
+        const current = selectedAssetRef.current;
+        const hasAgentClips =
+          current.id.startsWith('shanhai-') || current.id === 'voxbot-3d-stage';
+        const target =
+          hasAgentClips
+            ? current
+            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
+        const switched = target.id !== current.id;
+        if (switched) {
+          selectAsset(target);
+        }
+        setInspectorTab('motion');
+        requestAnimationFrame(() => {
+          document
+            .getElementById('voxlet-pixel-agent-section')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+
+        const resolveActor = () =>
+          stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
+        const t0 = switched ? 700 : 40;
+
+        schedule(t0, () => {
+          const meta = stageRef.current?.getInspectionMeta();
+          const clipIds = meta?.clips?.map((c) => c.id) ?? target.clips.map((c) => c.id);
+          const spec = buildAgentStateMachineSpec('expressive', clipIds, 'thinking', true);
+          setStateMachinePreset('expressive');
+          setStateMachineActive(true);
+          setSecondaryMotionEnabled(true);
+          stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
+          setNightBlend(0);
+          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
+          setAudioLevel(0);
+          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: resolveActor(), level: 0 });
+
+          const actorId = resolveActor();
+          setAgentState('thinking');
+          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'thinking' });
+          setLastEmotion('idea');
+          stageRef.current?.sendPacket({
+            cmd: 'setEmotion',
+            actor_id: actorId,
+            emotion: 'idea',
+            intensity: 1.0,
+          });
+          showSpeechBubble('Analyzing voxel scene...', '💡', 2100, actorId);
+          setShowcaseCaption('1/5 · Thinking — 推演思考 + 💡 Idea 气泡');
+        });
+
+        schedule(t0 + 2300, () => {
+          const actorId = resolveActor();
+          setAgentState('coding');
+          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'coding' });
+          showSpeechBubble('Compiling .vxc...', '⚡', 2100, actorId);
+          setShowcaseCaption('2/5 · Coding — 敲键盘编译 .vxc');
+        });
+
+        schedule(t0 + 4600, () => {
+          const actorId = resolveActor();
+          setAgentState('talking');
+          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'talking' });
+          setAudioLevel(0.75);
+          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: actorId, level: 0.75 });
+          showSpeechBubble('Hello from Voxlet!', '💬', 2100, actorId);
+          setShowcaseCaption('3/5 · Talking — Audio 75% 唇动 + 像素气泡');
+        });
+
+        schedule(t0 + 6900, () => {
+          const actorId = resolveActor();
+          setAudioLevel(0);
+          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: actorId, level: 0 });
+          setAgentState('celebrate');
+          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'celebrate' });
+          setLastEmotion('sparkle');
+          stageRef.current?.sendPacket({
+            cmd: 'setEmotion',
+            actor_id: actorId,
+            emotion: 'sparkle',
+            intensity: 1.0,
+          });
+          showSpeechBubble('Ship it! ✨', '🎉', 1900, actorId);
+          setShowcaseCaption('4/5 · Celebrate — 欢呼 + ✨/❤️ 情绪粒子');
+        });
+
+        schedule(t0 + 7550, () => {
+          const actorId = resolveActor();
+          setLastEmotion('love');
+          stageRef.current?.sendPacket({
+            cmd: 'setEmotion',
+            actor_id: actorId,
+            emotion: 'love',
+            intensity: 1.0,
+          });
+        });
+
+        schedule(t0 + 9100, () => {
+          const actorId = resolveActor();
+          setAgentState('sleeping');
+          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'sleeping' });
+          setLastEmotion('sleepy');
+          stageRef.current?.sendPacket({
+            cmd: 'setEmotion',
+            actor_id: actorId,
+            emotion: 'sleepy',
+            intensity: 1.0,
+          });
+          setNightBlend(1.0);
+          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 1.0 });
+          showSpeechBubble('Zzz... night aura on', '💤', 2200, actorId);
+          setShowcaseCaption('5/5 · Sleeping — 夜间自发光光晕 + 蜷尾打盹');
+        });
+
+        schedule(t0 + 11500, () => {
+          setActiveShowcase(null);
+          setShowcaseCaption('');
+          setStatusText('Showcase done · Agent 互动秀完成');
+        });
+        return;
+      }
+
+      if (id === 'hd2d') {
+        const current = selectedAssetRef.current;
+        const target =
+          current.category === '2.5d-layer'
+            ? current
+            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
+        const switched = target.id !== current.id;
+        if (switched) {
+          selectAsset(target);
+        }
+        setInspectorTab('scene');
+        setTransparentBg(false);
+        setSpriteLighting(0.85);
+        setParallaxStrength(0.45);
+        setDofStrength(0.42);
+        setNightBlend(0);
+        stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
+        setShowcaseCaption('HD-2D · Lighting 85% · Parallax 45% · DoF 42% · 渐入夜景');
+
+        const startDelay = switched ? 450 : 60;
+        schedule(startDelay, () => {
+          setParallaxStrength(0.45);
+          setTourPlaying(true);
+          stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: true });
+
+          const rampStart = performance.now();
+          const rampMs = 3200;
+          const stepNight = (now: number) => {
+            if (showcaseRunIdRef.current !== runId) return;
+            const u = Math.min(1, (now - rampStart) / rampMs);
+            const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+            setNightBlend(eased);
+            stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: eased });
+            if (u < 1) {
+              showcaseRafRef.current = requestAnimationFrame(stepNight);
+            } else {
+              showcaseRafRef.current = null;
+              setShowcaseCaption('HD-2D 夜景环绕巡游中 · 2.5D 景深与夜间自发光光晕');
+            }
+          };
+          showcaseRafRef.current = requestAnimationFrame(stepNight);
+        });
+
+        schedule(startDelay + 9200, () => {
+          setTourPlaying(false);
+          stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: false });
+          setActiveShowcase(null);
+          setShowcaseCaption('');
+          setStatusText('Showcase done · HD-2D 景深夜景秀完成');
+        });
+      }
+    },
+    [
+      animatePlayhead,
+      pushTransitionConfig,
+      selectAsset,
+      showSpeechBubble,
+      stopShowcase,
+      stopStoryboard,
+      syncTelemetry,
+    ]
+  );
 
   const convertImageToVxc = useCallback(
     (bytes: Uint8Array, configJson: string) =>
@@ -819,6 +1422,7 @@ export const App: React.FC = () => {
       specBadge: string,
       cliCmd: string
     ) => {
+      stopShowcase();
       const converted = createConvertedAsset({
         label: name,
         category: '2d-sprite',
@@ -840,17 +1444,18 @@ export const App: React.FC = () => {
         setStatusText(`${name} | preview only`);
       }
     },
-    [refreshInspection, selectAsset]
+    [refreshInspection, selectAsset, stopShowcase]
   );
 
   const handleConvertMesh = useCallback(
     (name: string, vxcBytes: Uint8Array | null, specBadge: string, cliCmd: string) => {
+      stopShowcase();
       const converted = createConvertedAsset({
         label: name,
         category: '3d-voxel',
         specBadge: vxcBytes ? specBadge : `${specBadge} (placeholder)`,
         bundleBytes: vxcBytes ?? undefined,
-        previewUrl: selectedAsset.dayImage,
+        previewUrl: VOXEL_3D_PLACEHOLDER_SVG,
         notice: vxcBytes
           ? `Baked 3D mesh in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`
           : `CLI required · Run: ${cliCmd}`,
@@ -866,7 +1471,7 @@ export const App: React.FC = () => {
         setStatusText(`${name} | CLI required`);
       }
     },
-    [refreshInspection, selectAsset, selectedAsset.dayImage]
+    [refreshInspection, selectAsset, stopShowcase]
   );
 
   const handleEvents = (events: VoxletEngineEvent[]) => {
@@ -899,6 +1504,7 @@ export const App: React.FC = () => {
           stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
         }
         refreshInspection();
+        scheduleThumbnailCapture(selectedAssetRef.current.id);
       }
     }
   };
@@ -1030,6 +1636,7 @@ export const App: React.FC = () => {
           if (m === 'live') setFallbackReason(null);
         }}
         onOpenExporter={() => setExporterOpen(true)}
+        onOpenMcpModal={() => setMcpModalOpen(true)}
       />
 
       <div
@@ -1052,8 +1659,11 @@ export const App: React.FC = () => {
           onFilterChange={setAssetFilter}
           onSearchChange={setAssetSearch}
           onViewModeChange={setAssetViewMode}
-          onSelectAsset={selectAsset}
-          onOpenImporter={() => setImporterOpen(true)}
+          onSelectAsset={handleUserSelectAsset}
+          onOpenImporter={() => {
+            setImporterAutoSample(null);
+            setImporterOpen(true);
+          }}
         />
 
         <StageViewport
@@ -1078,12 +1688,21 @@ export const App: React.FC = () => {
           frameParticles={frameParticles}
           clips={clipList}
           clipPickerOpen={clipPickerOpen}
+          activeShowcase={activeShowcase}
+          showcaseCaption={showcaseCaption}
+          onRunShowcase={runShowcase}
+          onStopShowcase={stopShowcase}
           onEvents={handleEvents}
           onFpsSample={setFps}
           onError={(msg) => {
             setFallbackReason(msg);
             setViewMode('preview');
           }}
+          onToggleMorphOnSwitch={() => setMorphOnSwitch((v) => !v)}
+          onCycleMorphStyle={() => setMorphStyle((s) => (s + 1) % 3)}
+          onMorphNext={handleMorphNext}
+          onTriggerShatter={handleTriggerShatter}
+          onTriggerImplode={handleTriggerImplode}
           onToggleDragMode={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
           onToggleTour={() => {
             setTourPlaying((t) => {
@@ -1137,7 +1756,11 @@ export const App: React.FC = () => {
           curve={curve}
           playheadT={playheadT}
           activeClipId={activeClipId}
-          clipCount={clipList.length}
+          prevClipId={prevClipId}
+          clips={clipList}
+          telemetry={telemetry}
+          actionsShowcaseActive={activeShowcase === 'actions'}
+          agentShowcaseActive={activeShowcase === 'agent'}
           onSetNightBlend={(v) => {
             setNightBlend(v);
             stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: v });
@@ -1163,18 +1786,8 @@ export const App: React.FC = () => {
           onSetMorphStyle={setMorphStyle}
           onSetDurationMs={setDurationMs}
           onSetArcStrength={setArcStrength}
-          onTriggerShatter={() => {
-            setEffectMode('shatter');
-            setDeformAmount(0);
-            stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
-            animatePlayhead(2800);
-          }}
-          onTriggerImplode={() => {
-            setEffectMode('implode');
-            setDeformAmount(0);
-            stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
-            animatePlayhead(2800);
-          }}
+          onTriggerShatter={handleTriggerShatter}
+          onTriggerImplode={handleTriggerImplode}
           onSetDeformAmount={(v) => {
             setDeformAmount(v);
             stageRef.current?.sendPacket(
@@ -1185,7 +1798,14 @@ export const App: React.FC = () => {
           }}
           onCurveChange={setCurve}
           onReplayMorph={replayMorph}
-          onOpenClipPicker={() => setClipPickerOpen(true)}
+          onSelectClip={triggerClip}
+          onToggleActionsShowcase={() => {
+            if (activeShowcase === 'actions') {
+              stopShowcase();
+            } else {
+              runShowcase('actions');
+            }
+          }}
           transparentBg={transparentBg}
           spriteLighting={spriteLighting}
           parallaxStrength={parallaxStrength}
@@ -1273,12 +1893,26 @@ export const App: React.FC = () => {
 
       <AssetImporterModal
         open={importerOpen}
-        onClose={() => setImporterOpen(false)}
+        onClose={() => {
+          setImporterOpen(false);
+          setImporterAutoSample(null);
+        }}
         onImportVxc={handleImportVxc}
         onConvertImage={handleConvertImage}
         onConvertMesh={handleConvertMesh}
         convertImageToVxc={convertImageToVxc}
         convertMeshToVxc={convertMeshToVxc}
+        autoLoadSample={importerAutoSample}
+        onAutoLoadConsumed={() => setImporterAutoSample(null)}
+      />
+
+      <McpSpatialModal
+        open={mcpModalOpen}
+        onClose={() => setMcpModalOpen(false)}
+        selectedAsset={selectedAsset}
+        inspectionMeta={inspectionMeta}
+        activePresetId={activePresetId}
+        viewMode={viewMode}
       />
 
       <VideoExportModal

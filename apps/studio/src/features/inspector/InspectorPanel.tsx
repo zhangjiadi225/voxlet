@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import type { VoxletAgentState } from '@voxlet/web';
+import React, { useEffect, useState } from 'react';
+import type { VoxletAgentState, VoxletPlaybackTelemetry } from '@voxlet/web';
 import {
   INSPECTOR_TABS,
   type InspectorTabId,
   type StudioAsset,
 } from '../../registries';
 import { BORDER, MONO, panelSectionStyle, sectionTitleStyle } from '../../shared';
+import type { ClipPickerItem } from '../viewport';
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 
 export type AgentStateMachinePresetId = 'standard' | 'expressive' | 'calm';
@@ -55,7 +56,11 @@ export interface InspectorPanelProps {
   curve: CubicBezierCurve;
   playheadT: number;
   activeClipId: string;
-  clipCount: number;
+  prevClipId: string;
+  clips: ClipPickerItem[];
+  telemetry: VoxletPlaybackTelemetry | null;
+  actionsShowcaseActive: boolean;
+  agentShowcaseActive?: boolean;
   onSetNightBlend: (v: number) => void;
   onSelectPreset: (presetId: string) => void;
   onSetPixelUpscale: (upscale: number | null) => void;
@@ -73,7 +78,8 @@ export interface InspectorPanelProps {
   onSetDeformAmount: (v: number) => void;
   onCurveChange: (c: CubicBezierCurve) => void;
   onReplayMorph: () => void;
-  onOpenClipPicker: () => void;
+  onSelectClip: (clipId: string) => void;
+  onToggleActionsShowcase: () => void;
   transparentBg: boolean;
   spriteLighting: number;
   parallaxStrength: number;
@@ -118,7 +124,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   curve,
   playheadT,
   activeClipId,
-  clipCount,
+  prevClipId,
+  clips,
+  telemetry,
+  actionsShowcaseActive,
+  agentShowcaseActive = false,
   onSetNightBlend,
   onSelectPreset,
   onSetPixelUpscale,
@@ -136,7 +146,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetDeformAmount,
   onCurveChange,
   onReplayMorph,
-  onOpenClipPicker,
+  onSelectClip,
+  onToggleActionsShowcase,
   transparentBg,
   spriteLighting,
   parallaxStrength,
@@ -160,6 +171,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onApplyStateMachine,
 }) => {
   const [bubbleDraft, setBubbleDraft] = useState('');
+  const [agentOpen, setAgentOpen] = useState(true);
+
+  useEffect(() => {
+    if (agentShowcaseActive) setAgentOpen(true);
+  }, [agentShowcaseActive]);
+
+  const isMorphBlending = Boolean(telemetry?.morphActive);
+  const blendPct = Math.round(Math.max(0, Math.min(1, telemetry?.frameBlend ?? 0)) * 100);
+  const hasTransitioned = Boolean(prevClipId && prevClipId !== activeClipId);
+  const blendToClip = isMorphBlending && telemetry?.clipId ? telemetry.clipId : activeClipId;
+  const blendFromClip = hasTransitioned
+    ? prevClipId
+    : clips.find((c) => c.id !== blendToClip)?.id ?? 'prev';
 
   return (
   <aside
@@ -474,18 +498,193 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
       {activeTab === 'motion' && (
         <>
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Pixel Flow &amp; Morph</div>
-            <div style={{ display: 'grid', gap: 7, fontSize: 11, fontFamily: MONO }}>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Sub-frame Pixel Flow</span>
-                <input
-                  type="checkbox"
-                  checked={subframeSmooth}
-                  onChange={(e) => onSetSubframeSmooth(e.target.checked)}
+          {/* Section 1 — Multi-Action Transition · 多动作与衔接 */}
+          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                marginBottom: 6,
+              }}
+            >
+              <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>
+                Multi-Action Transition · 多动作与衔接
+              </div>
+              <button
+                type="button"
+                onClick={onToggleActionsShowcase}
+                title={
+                  actionsShowcaseActive
+                    ? '停止多动作连播衔接秀'
+                    : clips.length >= 2
+                      ? '在当前素材上演示多动作平滑衔接 + 粒子炸开/归于一点'
+                      : '切换至多动作角色并演示平滑衔接 + 粒子炸开/归于一点'
+                }
+                style={{
+                  background: actionsShowcaseActive ? '#2a161c' : '#142b44',
+                  color: actionsShowcaseActive ? '#fca5a5' : '#7dd3fc',
+                  border: `1px solid ${actionsShowcaseActive ? '#be123c' : '#38bdf8'}`,
+                  borderRadius: 3,
+                  padding: '2px 6px',
+                  fontSize: 9.5,
+                  fontFamily: MONO,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                {actionsShowcaseActive ? '■ 停止' : '▶ 连播衔接'}
+              </button>
+            </div>
+
+            {clips.length > 0 ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+                {clips.map((clip) => {
+                  const active = activeClipId === clip.id;
+                  const outgoing = isMorphBlending && prevClipId === clip.id && !active;
+                  return (
+                    <button
+                      key={clip.id}
+                      type="button"
+                      onClick={() => onSelectClip(clip.id)}
+                      title={`${clip.label} (${clip.frames}f)`}
+                      style={{
+                        background: active ? '#17304d' : outgoing ? '#1b2638' : '#141a26',
+                        color: active ? '#e0f2fe' : outgoing ? '#bae6fd' : '#94a3b8',
+                        border: `1px ${outgoing ? 'dashed' : 'solid'} ${
+                          active ? '#38bdf8' : outgoing ? '#38bdf8' : '#232d3f'
+                        }`,
+                        borderRadius: 3,
+                        padding: '3px 6px',
+                        fontSize: 9.5,
+                        fontFamily: MONO,
+                        fontWeight: active ? 600 : 500,
+                        cursor: 'pointer',
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {clip.id}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: 9.5,
+                  fontFamily: MONO,
+                  color: '#64748b',
+                  marginBottom: 6,
+                  lineHeight: 1.4,
+                }}
+              >
+                当前为静态/宏观场景（无动作切片）· 点击右上 ▶ 连播衔接 可体验多动作平滑过渡
+              </div>
+            )}
+
+            {/* Live Cross-Clip Blending status indicator */}
+            <div
+              style={{
+                background: isMorphBlending ? '#0d2238' : '#0d121b',
+                border: `1px solid ${
+                  isMorphBlending ? '#38bdf8' : hasTransitioned && clipMorph ? '#26425f' : '#232d3f'
+                }`,
+                borderRadius: 4,
+                padding: '5px 7px',
+                marginBottom: 7,
+                fontFamily: MONO,
+                fontSize: 9.5,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  marginBottom: 4,
+                }}
+              >
+                {isMorphBlending ? (
+                  <>
+                    <span
+                      style={{
+                        color: '#e0f2fe',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      <span style={{ color: '#38bdf8', marginRight: 4 }}>●</span>
+                      {blendFromClip} ──▶ {blendToClip}
+                    </span>
+                    <span style={{ color: '#7dd3fc', fontWeight: 700, flexShrink: 0 }}>
+                      {blendPct}%
+                    </span>
+                  </>
+                ) : hasTransitioned && clipMorph ? (
+                  <>
+                    <span
+                      style={{
+                        color: '#bae6fd',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {prevClipId} ──▶ {activeClipId}
+                    </span>
+                    <span style={{ color: '#64748b', flexShrink: 0 }}>
+                      100% · {durationMs}ms
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ color: '#94a3b8' }}>
+                      Cross-Clip Morph: {clipMorph ? 'Ready' : 'Off'}
+                    </span>
+                    <span style={{ color: '#64748b', flexShrink: 0 }}>{durationMs}ms</span>
+                  </>
+                )}
+              </div>
+              <div
+                style={{
+                  height: 3,
+                  borderRadius: 2,
+                  background: '#172030',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: isMorphBlending
+                      ? `${blendPct}%`
+                      : hasTransitioned && clipMorph
+                        ? '100%'
+                        : '0%',
+                    background: isMorphBlending
+                      ? 'linear-gradient(90deg, #38bdf8 0%, #22d3ee 100%)'
+                      : '#2b557a',
+                    transition: isMorphBlending ? 'width 45ms linear' : 'width 180ms ease',
+                  }}
                 />
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: 5, fontSize: 10.5, fontFamily: MONO }}>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  cursor: 'pointer',
+                }}
+              >
                 <span style={{ color: '#cbd5e1' }}>Cross-Clip Pixel Morph</span>
                 <input
                   type="checkbox"
@@ -493,49 +692,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onChange={(e) => onSetClipMorph(e.target.checked)}
                 />
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Cross-Form Morph on Switch</span>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ color: '#cbd5e1' }}>Sub-frame Pixel Flow</span>
                 <input
                   type="checkbox"
-                  checked={morphOnSwitch}
-                  onChange={(e) => onSetMorphOnSwitch(e.target.checked)}
+                  checked={subframeSmooth}
+                  onChange={(e) => onSetSubframeSmooth(e.target.checked)}
                 />
               </label>
-              <div style={{ opacity: morphOnSwitch ? 1 : 0.45 }}>
-                <div style={{ color: '#94a3b8', marginBottom: 3, fontSize: 10 }}>Morph Style</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                  {([
-                    [0, 'Flow'],
-                    [1, 'Vortex'],
-                    [2, 'Reform'],
-                  ] as const).map(([styleVal, label]) => {
-                    const active = morphStyle === styleVal;
-                    return (
-                      <button
-                        key={styleVal}
-                        disabled={!morphOnSwitch}
-                        onClick={() => onSetMorphStyle(styleVal)}
-                        style={{
-                          background: active ? '#172740' : '#141a26',
-                          color: active ? '#7dd3fc' : '#94a3b8',
-                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-                          borderRadius: 3,
-                          padding: '4px 4px',
-                          fontSize: 10,
-                          fontFamily: MONO,
-                          cursor: morphOnSwitch ? 'pointer' : 'not-allowed',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Duration</span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    color: '#94a3b8',
+                    marginBottom: 1,
+                    fontSize: 10,
+                  }}
+                >
+                  <span>Transition Duration</span>
                   <span style={{ color: '#e2e8f0' }}>{durationMs} ms</span>
                 </div>
                 <input
@@ -548,254 +730,91 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   style={{ width: '100%' }}
                 />
               </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>3D Arc Depth</span>
-                  <span style={{ color: '#e2e8f0' }}>{arcStrength.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={arcStrength}
-                  onChange={(e) => onSetArcStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
             </div>
           </div>
 
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Pixel Agent</div>
-            <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 10.5 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {AGENT_STATE_OPTIONS.map((opt) => {
-                  const active = agentState === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      onClick={() => onSetAgentState(opt.id)}
-                      style={{
-                        background: active ? '#172740' : '#141a26',
-                        color: active ? '#7dd3fc' : '#94a3b8',
-                        border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
-                        borderRadius: 3,
-                        padding: '3px 7px',
-                        fontSize: 9.5,
-                        fontFamily: MONO,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div>
-                <div style={{ color: '#94a3b8', fontSize: 9.5, marginBottom: 4 }}>Emotion Burst</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {EMOTION_BURST_OPTIONS.map((opt) => {
-                    const active = lastEmotion === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onTriggerEmotion(opt.id)}
-                        style={{
-                          background: active ? '#2b1b38' : '#141a26',
-                          color: active ? '#f5d0fe' : '#cbd5e1',
-                          border: `1px solid ${active ? '#e879f9' : '#232d3f'}`,
-                          borderRadius: 3,
-                          padding: '3px 6px',
-                          fontSize: 9.5,
-                          fontFamily: MONO,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const trimmed = bubbleDraft.trim();
-                  if (!trimmed) return;
-                  onSendSpeechBubble(trimmed);
-                  setBubbleDraft('');
-                }}
-                style={{ display: 'flex', gap: 4 }}
-              >
-                <input
-                  type="text"
-                  placeholder="Speech bubble text..."
-                  value={bubbleDraft}
-                  onChange={(e) => setBubbleDraft(e.target.value)}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    background: '#0b0e14',
-                    color: '#e2e8f0',
-                    border: BORDER,
-                    borderRadius: 3,
-                    padding: '4px 6px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                  }}
-                />
-                <button
-                  type="submit"
-                  style={{
-                    background: '#16304c',
-                    color: '#7dd3fc',
-                    border: '1px solid #38bdf8',
-                    borderRadius: 3,
-                    padding: '4px 8px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Send
-                </button>
-              </form>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Audio Lip-Sync</span>
-                  <span style={{ color: '#e2e8f0' }}>{Math.round(audioLevel * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={audioLevel}
-                  onChange={(e) => onSetAudioLevel(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Secondary Motion</span>
-                <input
-                  type="checkbox"
-                  checked={secondaryMotionEnabled}
-                  onChange={(e) => onSetSecondaryMotionEnabled(e.target.checked)}
-                />
-              </label>
-
-              <div
+          {/* Section 2 — Particle FX · 粒子炸开 / 归于一点 */}
+          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
+            <div style={{ ...sectionTitleStyle, marginBottom: 4 }}>
+              Particle FX · 粒子炸开 / 归于一点
+            </div>
+            <div style={{ marginBottom: 7 }}>
+              <span
                 style={{
-                  borderTop: BORDER,
-                  paddingTop: 7,
-                  display: 'grid',
-                  gap: 5,
+                  display: 'inline-block',
+                  fontSize: 9,
+                  fontFamily: MONO,
+                  color: '#7dd3fc',
+                  background: '#102033',
+                  border: '1px solid #234569',
+                  borderRadius: 3,
+                  padding: '1px 6px',
+                  letterSpacing: '0.03em',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ color: '#94a3b8', fontSize: 9.5 }}>State Machine Rules</span>
-                  <span
-                    style={{
-                      fontSize: 9,
-                      color: stateMachineActive ? '#4ade80' : '#64748b',
-                    }}
-                  >
-                    {stateMachineActive ? `Active · ${stateMachinePreset}` : 'Default'}
-                  </span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                  {STATE_MACHINE_PRESETS.map((preset) => {
-                    const selected = stateMachinePreset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => onSelectStateMachinePreset(preset.id)}
-                        style={{
-                          background: selected ? '#172740' : '#141a26',
-                          color: selected ? '#7dd3fc' : '#94a3b8',
-                          border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-                          borderRadius: 3,
-                          padding: '3px 4px',
-                          fontSize: 9.5,
-                          fontFamily: MONO,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onApplyStateMachine(stateMachinePreset, !stateMachineActive)}
-                  style={{
-                    background: stateMachineActive ? '#122620' : '#16304c',
-                    color: stateMachineActive ? '#86efac' : '#7dd3fc',
-                    border: `1px solid ${stateMachineActive ? '#22c55e' : '#38bdf8'}`,
-                    borderRadius: 3,
-                    padding: '4px 8px',
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {stateMachineActive ? '✓ State Machine Active (Toggle Off)' : 'Apply State Machine'}
-                </button>
-              </div>
+                All 2D / 2.5D / 3D Assets
+              </span>
             </div>
-          </div>
-
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>GPU Pixel Deformers</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 7 }}>
               <button
+                type="button"
                 onClick={onTriggerShatter}
                 style={{
-                  background: '#171e2b',
+                  background: 'linear-gradient(180deg, #331e12 0%, #22140c 100%)',
                   color: '#fdba74',
-                  border: '1px solid #5c3720',
-                  borderRadius: 3,
-                  padding: '5px 8px',
+                  border: '1px solid #ea580c',
+                  borderRadius: 4,
+                  padding: '6px 8px',
                   fontSize: 10.5,
                   fontFamily: MONO,
+                  fontWeight: 600,
                   cursor: 'pointer',
+                  boxShadow:
+                    effectMode === 'shatter' && deformAmount > 0
+                      ? '0 0 8px rgba(251, 146, 60, 0.35)'
+                      : 'none',
                 }}
               >
-                Pixel Shatter
+                💥 粒子炸开
               </button>
               <button
+                type="button"
                 onClick={onTriggerImplode}
                 style={{
-                  background: '#171e2b',
+                  background: 'linear-gradient(180deg, #112842 0%, #0d1d30 100%)',
                   color: '#93c5fd',
-                  border: '1px solid #28456e',
-                  borderRadius: 3,
-                  padding: '5px 8px',
+                  border: '1px solid #38bdf8',
+                  borderRadius: 4,
+                  padding: '6px 8px',
                   fontSize: 10.5,
                   fontFamily: MONO,
+                  fontWeight: 600,
                   cursor: 'pointer',
+                  boxShadow:
+                    effectMode === 'implode' && deformAmount > 0
+                      ? '0 0 8px rgba(56, 189, 248, 0.35)'
+                      : 'none',
                 }}
               >
-                Singularity
+                🌀 归于一点
               </button>
             </div>
-            <div style={{ fontFamily: MONO, fontSize: 11 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', marginBottom: 2 }}>
-                <span>Manual ({effectMode})</span>
+            <div style={{ fontFamily: MONO, fontSize: 10.5 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  color: '#94a3b8',
+                  marginBottom: 1,
+                }}
+              >
+                <span>Manual ({effectMode === 'implode' ? '归于一点' : '粒子炸开'})</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ color: '#e2e8f0' }}>{Math.round(deformAmount * 100)}%</span>
                   {deformAmount > 0 && (
                     <button
+                      type="button"
                       onClick={() => onSetDeformAmount(0)}
                       style={{
                         background: '#171e2b',
@@ -824,33 +843,327 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
 
-          {clipCount > 0 && (
-            <div style={{ ...panelSectionStyle, borderBottom: 'none' }}>
-              <div style={sectionTitleStyle}>Action Clip · 动作切换</div>
-              <button
-                onClick={onOpenClipPicker}
+          {/* Section 3 — Cross-Form Morph · 跨形态变身 */}
+          <div style={{ ...panelSectionStyle, padding: '8px 11px' }}>
+            <div style={{ ...sectionTitleStyle, marginBottom: 6 }}>
+              Cross-Form Morph · 跨形态变身
+            </div>
+            <div style={{ display: 'grid', gap: 6, fontSize: 10.5, fontFamily: MONO }}>
+              <label
                 style={{
-                  width: '100%',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  background: '#141a26',
-                  color: '#e0f2fe',
-                  border: '1px solid #2e4b6e',
-                  borderRadius: 4,
-                  padding: '6px 9px',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
                   cursor: 'pointer',
                 }}
               >
-                <span>Clip: {activeClipId}</span>
-                <span style={{ color: '#7dd3fc', fontSize: 9.5 }}>
-                  Switch ({clipCount}) ▾
-                </span>
-              </button>
+                <span style={{ color: '#cbd5e1' }}>Cross-Form Morph on Switch</span>
+                <input
+                  type="checkbox"
+                  checked={morphOnSwitch}
+                  onChange={(e) => onSetMorphOnSwitch(e.target.checked)}
+                />
+              </label>
+              <div style={{ opacity: morphOnSwitch ? 1 : 0.45 }}>
+                <div style={{ color: '#94a3b8', marginBottom: 3, fontSize: 9.5 }}>Morph Style</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                  {(
+                    [
+                      [0, 'Flow'],
+                      [1, 'Vortex'],
+                      [2, 'Reform'],
+                    ] as const
+                  ).map(([styleVal, label]) => {
+                    const active = morphStyle === styleVal;
+                    return (
+                      <button
+                        key={styleVal}
+                        type="button"
+                        disabled={!morphOnSwitch}
+                        onClick={() => onSetMorphStyle(styleVal)}
+                        style={{
+                          background: active ? '#172740' : '#141a26',
+                          color: active ? '#7dd3fc' : '#94a3b8',
+                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '4px 4px',
+                          fontSize: 10,
+                          fontFamily: MONO,
+                          cursor: morphOnSwitch ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    color: '#94a3b8',
+                    marginBottom: 1,
+                    fontSize: 10,
+                  }}
+                >
+                  <span>3D Arc Depth</span>
+                  <span style={{ color: '#e2e8f0' }}>{arcStrength.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={arcStrength}
+                  onChange={(e) => onSetArcStrength(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </div>
             </div>
-          )}
+          </div>
+
+          {/* Section 4 — Pixel Agent · 智能体行为 */}
+          <div
+            id="voxlet-pixel-agent-section"
+            style={{ ...panelSectionStyle, borderBottom: 'none', padding: '8px 11px' }}
+          >
+            <button
+              type="button"
+              onClick={() => setAgentOpen((open) => !open)}
+              aria-expanded={agentOpen}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                marginBottom: agentOpen ? 7 : 0,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>
+                Pixel Agent · 智能体行为
+              </span>
+              <span style={{ fontSize: 10, fontFamily: MONO, color: '#64748b' }}>
+                {agentOpen ? '▾' : '▸'}
+              </span>
+            </button>
+            {agentOpen && (
+              <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 10.5 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {AGENT_STATE_OPTIONS.map((opt) => {
+                    const active = agentState === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSetAgentState(opt.id)}
+                        style={{
+                          background: active ? '#172740' : '#141a26',
+                          color: active ? '#7dd3fc' : '#94a3b8',
+                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '3px 7px',
+                          fontSize: 9.5,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <div style={{ color: '#94a3b8', fontSize: 9.5, marginBottom: 4 }}>
+                    Emotion Burst
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {EMOTION_BURST_OPTIONS.map((opt) => {
+                      const active = lastEmotion === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onTriggerEmotion(opt.id)}
+                          style={{
+                            background: active ? '#2b1b38' : '#141a26',
+                            color: active ? '#f5d0fe' : '#cbd5e1',
+                            border: `1px solid ${active ? '#e879f9' : '#232d3f'}`,
+                            borderRadius: 3,
+                            padding: '3px 6px',
+                            fontSize: 9.5,
+                            fontFamily: MONO,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = bubbleDraft.trim();
+                    if (!trimmed) return;
+                    onSendSpeechBubble(trimmed);
+                    setBubbleDraft('');
+                  }}
+                  style={{ display: 'flex', gap: 4 }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Speech bubble text..."
+                    value={bubbleDraft}
+                    onChange={(e) => setBubbleDraft(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      background: '#0b0e14',
+                      color: '#e2e8f0',
+                      border: BORDER,
+                      borderRadius: 3,
+                      padding: '4px 6px',
+                      fontSize: 10,
+                      fontFamily: MONO,
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    style={{
+                      background: '#16304c',
+                      color: '#7dd3fc',
+                      border: '1px solid #38bdf8',
+                      borderRadius: 3,
+                      padding: '4px 8px',
+                      fontSize: 10,
+                      fontFamily: MONO,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Send
+                  </button>
+                </form>
+
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      color: '#94a3b8',
+                      marginBottom: 2,
+                    }}
+                  >
+                    <span>Audio Lip-Sync</span>
+                    <span style={{ color: '#e2e8f0' }}>{Math.round(audioLevel * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={audioLevel}
+                    onChange={(e) => onSetAudioLevel(Number(e.target.value))}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ color: '#cbd5e1' }}>Secondary Motion</span>
+                  <input
+                    type="checkbox"
+                    checked={secondaryMotionEnabled}
+                    onChange={(e) => onSetSecondaryMotionEnabled(e.target.checked)}
+                  />
+                </label>
+
+                <div
+                  style={{
+                    borderTop: BORDER,
+                    paddingTop: 7,
+                    display: 'grid',
+                    gap: 5,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ color: '#94a3b8', fontSize: 9.5 }}>State Machine Rules</span>
+                    <span
+                      style={{
+                        fontSize: 9,
+                        color: stateMachineActive ? '#4ade80' : '#64748b',
+                      }}
+                    >
+                      {stateMachineActive ? `Active · ${stateMachinePreset}` : 'Default'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                    {STATE_MACHINE_PRESETS.map((preset) => {
+                      const selected = stateMachinePreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => onSelectStateMachinePreset(preset.id)}
+                          style={{
+                            background: selected ? '#172740' : '#141a26',
+                            color: selected ? '#7dd3fc' : '#94a3b8',
+                            border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
+                            borderRadius: 3,
+                            padding: '3px 4px',
+                            fontSize: 9.5,
+                            fontFamily: MONO,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onApplyStateMachine(stateMachinePreset, !stateMachineActive)}
+                    style={{
+                      background: stateMachineActive ? '#122620' : '#16304c',
+                      color: stateMachineActive ? '#86efac' : '#7dd3fc',
+                      border: `1px solid ${stateMachineActive ? '#22c55e' : '#38bdf8'}`,
+                      borderRadius: 3,
+                      padding: '4px 8px',
+                      fontSize: 10,
+                      fontFamily: MONO,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {stateMachineActive
+                      ? '✓ State Machine Active (Toggle Off)'
+                      : 'Apply State Machine'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </>
       )}
 
