@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
+use serde_json::json;
 use voxlet_format::{
     AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence, VoxletWorldBundle,
 };
@@ -47,6 +48,37 @@ struct VideoRenderArgs {
     tour: bool,
     transparent: bool,
     format: Option<OutputFormat>,
+    as_json: bool,
+}
+
+pub(crate) struct RenderVideoRequest {
+    pub out: PathBuf,
+    pub storyboard: Option<StoryboardSequence>,
+    pub storyboard_dir: Option<PathBuf>,
+    pub fps: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub width: u32,
+    pub height: u32,
+    pub aspect: Option<AspectPreset>,
+    pub upscale: u32,
+    pub clip: Option<String>,
+    pub preset: Option<String>,
+    pub tour: bool,
+    pub transparent: bool,
+    pub format: Option<String>,
+}
+
+pub(crate) struct RenderVideoSummary {
+    pub out_path: String,
+    pub format: String,
+    pub frames: u32,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub duration_ms: u64,
+    pub transparent: bool,
+    pub bytes: Option<u64>,
+    pub elapsed_ms: f64,
 }
 
 struct VideoEncoderCtx {
@@ -245,62 +277,50 @@ impl FrameSink {
     }
 }
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    let parsed = parse_args(args)?;
-    let storyboard = match &parsed.storyboard {
-        Some(path) => {
-            let text = fs::read_to_string(path)
-                .map_err(|e| format!("failed reading storyboard '{}': {e}", path.display()))?;
-            let mut seq: StoryboardSequence = serde_json::from_str(&text)
-                .map_err(|e| format!("invalid storyboard JSON '{}': {e}", path.display()))?;
-            sort_storyboard_events(&mut seq.events);
-            Some(seq)
-        }
-        None => None,
-    };
-    let storyboard_dir = parsed
-        .storyboard
-        .as_deref()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf);
-
-    let fps = parsed
+pub(crate) fn render_bundle_video(
+    mut bundle: VoxletWorldBundle,
+    mut req: RenderVideoRequest,
+) -> Result<RenderVideoSummary, String> {
+    if let Some(seq) = req.storyboard.as_mut() {
+        sort_storyboard_events(&mut seq.events);
+    }
+    let fps = req
         .fps
-        .or_else(|| storyboard.as_ref().map(|s| s.fps))
+        .or_else(|| req.storyboard.as_ref().map(|s| s.fps))
         .unwrap_or(30)
         .clamp(1, 120);
-    let duration_ms = parsed
+    let duration_ms = req
         .duration_ms
-        .or_else(|| storyboard.as_ref().map(|s| s.duration_ms))
+        .or_else(|| req.storyboard.as_ref().map(|s| s.duration_ms))
         .unwrap_or(4000)
         .max(16);
-    let transparent = parsed.transparent
-        || storyboard
+    let transparent = req.transparent
+        || req
+            .storyboard
             .as_ref()
             .is_some_and(|s| s.transparent_bg);
-    let format = match parsed.format {
-        Some(f) => f,
-        None => infer_output_format(&parsed.out)?,
+    let format = match req.format.as_deref() {
+        Some(f) => parse_format(f)?,
+        None => infer_output_format(&req.out)?,
     };
 
-    let (width, height) = match parsed.aspect.or_else(|| storyboard.as_ref().map(|s| s.aspect)) {
-        Some(aspect) => aspect.resolve_dimensions(parsed.width, parsed.height),
+    let (width, height) = match req.aspect.or_else(|| req.storyboard.as_ref().map(|s| s.aspect)) {
+        Some(aspect) => aspect.resolve_dimensions(req.width, req.height),
         None => match format {
             OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mov | OutputFormat::Webp => {
-                AspectPreset::Custom.resolve_dimensions(parsed.width, parsed.height)
+                AspectPreset::Custom.resolve_dimensions(req.width, req.height)
             }
-            OutputFormat::Gif | OutputFormat::PngSeq => (parsed.width.max(16), parsed.height.max(16)),
+            OutputFormat::Gif | OutputFormat::PngSeq => (req.width.max(16), req.height.max(16)),
         },
     };
 
     let t_start = Instant::now();
-    let mut bundle = load_or_compile_world(&parsed.input)?;
-    let mut renderer = VoxletGpuRenderer::new_headless(parsed.upscale.clamp(1, 8))
+    let mut renderer = VoxletGpuRenderer::new_headless(req.upscale.clamp(1, 8))
         .map_err(|e| format!("wgpu init error: {e}"))?;
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
-    if let Some(pid) = &parsed.preset {
+    if let Some(pid) = &req.preset {
         let preset = bundle
             .camera_presets
             .iter()
@@ -308,13 +328,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .ok_or_else(|| format!("camera preset '{pid}' not found in scene"))?;
         sim.camera = preset.into();
     }
-    if let Some(cid) = &parsed.clip {
+    if let Some(cid) = &req.clip {
         sim.apply_packet(HostPacket::PlayActorClip {
             actor_id: "*".into(),
             clip_id: cid.clone(),
         });
     }
-    if parsed.tour {
+    if req.tour {
         sim.apply_packet(HostPacket::SetTourPlaying { playing: true });
     }
     if transparent {
@@ -328,7 +348,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let enc_ctx = VideoEncoderCtx {
         format,
-        out_path: parsed.out.clone(),
+        out_path: req.out.clone(),
         width,
         height,
         fps,
@@ -340,14 +360,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let total_frames = ((duration_ms as f64 * fps as f64) / 1000.0)
         .ceil()
         .max(1.0) as u32;
-    let events = storyboard
+    let events = req
+        .storyboard
         .as_ref()
         .map(|s| s.events.as_slice())
         .unwrap_or(&[]);
     let mut dispatch_ctx = DispatchCtx {
         events,
         cursor: 0,
-        storyboard_dir: storyboard_dir.as_deref(),
+        storyboard_dir: req.storyboard_dir.as_deref(),
         bundle: &mut bundle,
         sim: &mut sim,
         renderer: &mut renderer,
@@ -379,19 +400,99 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     sink.finish()?;
-
-    println!(
-        "Video render complete in {:.1} ms: {} frames ({}x{} @ {} fps, {} ms, {:?}{}) -> {}",
-        t_start.elapsed().as_secs_f64() * 1000.0,
-        total_frames,
+    let bytes = fs::metadata(&req.out).ok().filter(|m| m.is_file()).map(|m| m.len());
+    Ok(RenderVideoSummary {
+        out_path: req.out.display().to_string(),
+        format: format!("{format:?}"),
+        frames: total_frames,
         width,
         height,
         fps,
         duration_ms,
-        format,
-        if transparent { ", transparent" } else { "" },
-        parsed.out.display(),
-    );
+        transparent,
+        bytes,
+        elapsed_ms: t_start.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let parsed = parse_args(args)?;
+    let storyboard = match &parsed.storyboard {
+        Some(path) => {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("failed reading storyboard '{}': {e}", path.display()))?;
+            let seq: StoryboardSequence = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid storyboard JSON '{}': {e}", path.display()))?;
+            Some(seq)
+        }
+        None => None,
+    };
+    let storyboard_dir = parsed
+        .storyboard
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+
+    let bundle = load_or_compile_world(&parsed.input)?;
+    let summary = render_bundle_video(
+        bundle,
+        RenderVideoRequest {
+            out: parsed.out,
+            storyboard,
+            storyboard_dir,
+            fps: parsed.fps,
+            duration_ms: parsed.duration_ms,
+            width: parsed.width,
+            height: parsed.height,
+            aspect: parsed.aspect,
+            upscale: parsed.upscale,
+            clip: parsed.clip,
+            preset: parsed.preset,
+            tour: parsed.tour,
+            transparent: parsed.transparent,
+            format: parsed.format.map(|f| match f {
+                OutputFormat::Mp4 => "mp4".into(),
+                OutputFormat::Webm => "webm".into(),
+                OutputFormat::Mov => "mov".into(),
+                OutputFormat::Gif => "gif".into(),
+                OutputFormat::Webp => "webp".into(),
+                OutputFormat::PngSeq => "png-seq".into(),
+            }),
+        },
+    )?;
+
+    if parsed.as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "out_path": summary.out_path,
+                "format": summary.format,
+                "frames": summary.frames,
+                "width": summary.width,
+                "height": summary.height,
+                "fps": summary.fps,
+                "duration_ms": summary.duration_ms,
+                "transparent": summary.transparent,
+                "bytes": summary.bytes,
+                "elapsed_ms": summary.elapsed_ms,
+            }))
+            .map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "Video render complete in {:.1} ms: {} frames ({}x{} @ {} fps, {} ms, {}{}) -> {}",
+            summary.elapsed_ms,
+            summary.frames,
+            summary.width,
+            summary.height,
+            summary.fps,
+            summary.duration_ms,
+            summary.format,
+            if summary.transparent { ", transparent" } else { "" },
+            summary.out_path,
+        );
+    }
     Ok(())
 }
 
@@ -410,6 +511,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
     let mut tour = false;
     let mut transparent = false;
     let mut format: Option<OutputFormat> = None;
+    let mut as_json = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -493,6 +595,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
             }
             "--tour" => tour = true,
             "--transparent" => transparent = true,
+            "--json" => as_json = true,
             "--format" => {
                 i += 1;
                 format = Some(parse_format(
@@ -523,6 +626,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
         tour,
         transparent,
         format,
+        as_json,
     })
 }
 

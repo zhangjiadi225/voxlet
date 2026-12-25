@@ -3,6 +3,7 @@
 //! Protocol version `"2024-11-05"`. Pure Rust `std` + existing workspace crates
 //! (zero external crates.io dependencies).
 
+mod loop_tools;
 mod video;
 
 use std::fs;
@@ -90,7 +91,8 @@ pub fn handle_mcp_request(session: &mut McpSession, req: &Value) -> Option<Value
                     "protocolVersion": MCP_PROTOCOL_VERSION,
                     "capabilities": {
                         "tools": {},
-                        "resources": {}
+                        "resources": {},
+                        "prompts": {}
                     },
                     "serverInfo": {
                         "name": "voxlet-mcp",
@@ -105,19 +107,39 @@ pub fn handle_mcp_request(session: &mut McpSession, req: &Value) -> Option<Value
         "tools/list" => id.map(|req_id| jsonrpc_ok(req_id, json!({ "tools": tool_definitions() }))),
         "tools/call" => id.map(|req_id| handle_tools_call(session, req_id, params)),
         "resources/list" => id.map(|req_id| {
-            let resources = if session.bundle.is_some() {
-                vec![json!({
+            let mut resources = vec![
+                json!({
                     "uri": SCENE_GRAPH_URI,
                     "name": "Active Voxlet Scene Graph",
-                    "description": "Semantic 3D scene graph, spatial relations, issues, and camera framing report.",
+                    "description": "Semantic 3D scene graph, spatial relations, issues, and camera framing report (available once a scene is loaded).",
                     "mimeType": "application/json"
-                })]
-            } else {
-                Vec::new()
-            };
+                }),
+            ];
+            resources.extend(loop_tools::extra_resources());
             jsonrpc_ok(req_id, json!({ "resources": resources }))
         }),
+        "resources/templates/list" => id.map(|req_id| {
+            jsonrpc_ok(req_id, json!({ "resourceTemplates": [] }))
+        }),
         "resources/read" => id.map(|req_id| handle_resources_read(session, req_id, params)),
+        "prompts/list" => id.map(|req_id| {
+            jsonrpc_ok(
+                req_id,
+                json!({ "prompts": loop_tools::prompt_definitions() }),
+            )
+        }),
+        "prompts/get" => id.map(|req_id| {
+            let name = match params.get("name").and_then(Value::as_str) {
+                Some(n) => n,
+                None => return jsonrpc_error(req_id, -32602, "missing prompt 'name'"),
+            };
+            let empty = json!({});
+            let p_args = params.get("arguments").unwrap_or(&empty);
+            match loop_tools::get_prompt(name, p_args) {
+                Ok(res) => jsonrpc_ok(req_id, res),
+                Err(msg) => jsonrpc_error(req_id, -32602, msg),
+            }
+        }),
         other => id.map(|req_id| {
             jsonrpc_error(req_id, -32601, format!("method not found: '{other}'"))
         }),
@@ -342,20 +364,27 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "width": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output width in pixels." },
-                    "height": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output height in pixels." },
+                    "width": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output width in pixels (or per-tile width when timestamps_ms is set, clamped to 512)." },
+                    "height": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output height in pixels (or per-tile height when timestamps_ms is set, clamped to 512)." },
                     "upscale": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Pixel-art integer upscale factor." },
                     "night_blend": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Day/night blend override." },
                     "time_ms": { "type": "integer", "minimum": 0, "description": "Deterministic simulation timestamp in ms." },
                     "diag_views": { "type": "boolean", "description": "When true, render the 6-view diagnostic sheet with 3D world grid, Z ticks, and AABB wireframes." },
-                    "overlay_grid": { "type": "boolean", "description": "When true, overlay the 3D world coordinate grid, Z ticks, and color-coded actor AABB wireframes on the single rendered view." }
+                    "overlay_grid": { "type": "boolean", "description": "When true, overlay the 3D world coordinate grid, Z ticks, and color-coded actor AABB wireframes on the single rendered view." },
+                    "timestamps_ms": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0 },
+                        "minItems": 2,
+                        "maxItems": 8,
+                        "description": "Optional list of timestamps in ms to stitch a horizontal multi-moment contact strip PNG in one call."
+                    }
                 },
                 "additionalProperties": false
             }
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert a PNG/WebP/JPEG image or .glb/.vrm 3D mesh into a compressed .vxc bundle.",
+            "description": "Convert a PNG/WebP/JPEG image or .glb/.vrm 3D mesh into a compressed .vxc v5 bundle, optionally loading it straight into the active MCP session.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -369,8 +398,10 @@ fn tool_definitions() -> Vec<Value> {
                     "dither_strength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Bayer 4x4 dithering strength." },
                     "bg_tolerance": { "type": "number", "minimum": 0.0, "description": "Flood-fill background removal tolerance." },
                     "resolution": { "type": "integer", "minimum": 16, "maximum": 384, "description": "Voxel shell or surfel density resolution for .glb/.vrm meshes." },
-                    "representation": { "type": "string", "enum": ["sparse_voxel", "surfel"], "description": "3D mesh representation: legacy 8x8x8 sparse voxel shell or hollow PBR surfel shell (default sparse_voxel)." },
-                    "surfel_outline": { "type": "boolean", "description": "Enable optional 1px silhouette outline on 3D surfel shells (default false)." }
+                    "representation": { "type": "string", "enum": ["sparse_voxel", "surfel"], "description": "3D mesh representation: 8x8x8 sparse voxel shell or hollow 4-bone skinned PBR surfel shell (default sparse_voxel)." },
+                    "surfel_outline": { "type": "boolean", "description": "Enable optional 1px silhouette outline on 3D surfel shells (default false)." },
+                    "retarget_presets": { "type": "boolean", "description": "Auto-retarget humanoid idle/walk/wave presets when converting rigged .glb/.vrm meshes (default false)." },
+                    "load_into_session": { "type": "boolean", "description": "When true, immediately load the converted .vxc into the active MCP session for voxlet_render_view (default false)." }
                 },
                 "required": ["input_path", "out_vxc_path"],
                 "additionalProperties": false
@@ -424,6 +455,7 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
     ];
+    tools.extend(loop_tools::definitions());
     tools.extend(video::definitions());
     tools
 }
@@ -434,7 +466,24 @@ fn handle_resources_read(session: &McpSession, req_id: Value, params: &Value) ->
         None => return jsonrpc_error(req_id, -32602, "missing 'uri' parameter"),
     };
     if uri != SCENE_GRAPH_URI {
-        return jsonrpc_error(req_id, -32002, format!("unknown resource URI: '{uri}'"));
+        match loop_tools::read_extra_resource(session, uri) {
+            Ok(Some(text)) => {
+                return jsonrpc_ok(
+                    req_id,
+                    json!({
+                        "contents": [
+                            {
+                                "uri": uri,
+                                "mimeType": "application/json",
+                                "text": text
+                            }
+                        ]
+                    }),
+                );
+            }
+            Ok(None) => return jsonrpc_error(req_id, -32002, format!("unknown resource URI: '{uri}'")),
+            Err(msg) => return jsonrpc_error(req_id, -32002, msg),
+        }
     }
     let Some(bundle) = session.bundle.as_ref() else {
         return jsonrpc_error(
@@ -479,8 +528,9 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_camera_frame" => call_camera_frame(session, args),
         "voxlet_camera_frame_object" => call_camera_frame_object(session, args),
         "voxlet_render_view" => call_render_view(session, args),
-        "voxlet_convert_asset" => call_convert_asset(args),
+        "voxlet_convert_asset" => call_convert_asset(session, args),
         "voxlet_craft_pixel" => call_craft_pixel(session, args),
+        name if loop_tools::NAMES.contains(&name) => loop_tools::call(session, name, args),
         name if video::NAMES.contains(&name) => {
             video::call(&mut session.media_jobs, name, args)
                 .unwrap_or_else(|e| tool_error(e.to_string()))
@@ -516,7 +566,8 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         "surfels": bundle.surfels.len(),
         "surfel_points": bundle.surfels.iter().map(|s| s.point_count()).sum::<usize>(),
         "actors": bundle.actors.len(),
-        "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>()
+        "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>(),
+        "summary_resource": "voxlet://scene/summary"
     });
 
     session.sim = Some(VoxletSimulation::new(bundle.clone()));
@@ -1063,6 +1114,70 @@ fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
         });
     }
 
+    let timestamps_ms: Option<Vec<u64>> = args.get("timestamps_ms").and_then(|v| {
+        v.as_array().map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_u64)
+                .take(8)
+                .collect::<Vec<_>>()
+        })
+    });
+
+    if let Some(ts) = timestamps_ms.filter(|t| t.len() >= 2) {
+        let panel_w = width.min(512);
+        let panel_h = height.min(512);
+        let total_w = panel_w * ts.len() as u32;
+        let mut strip = RgbaImage::new(total_w, panel_h);
+        for (idx, &t_ms) in ts.iter().enumerate() {
+            sim.reset_and_seek(t_ms);
+            let snap = sim.evaluate_snapshot();
+            let (rgba, _) = match renderer.render_rgba8_frame(bundle, &snap, panel_w, panel_h) {
+                Ok(res) => res,
+                Err(e) => return tool_error(format!("GPU render failed at {t_ms}ms: {e}")),
+            };
+            let Some(tile) = RgbaImage::from_raw(panel_w, panel_h, rgba) else {
+                return tool_error("failed wrapping filmstrip tile");
+            };
+            let x_off = idx as u32 * panel_w;
+            for y in 0..panel_h {
+                for x in 0..panel_w {
+                    strip.put_pixel(x_off + x, y, *tile.get_pixel(x, y));
+                }
+            }
+        }
+        let mut png_bytes = Vec::new();
+        if let Err(e) = PngEncoder::new(&mut png_bytes).write_image(
+            strip.as_raw(),
+            strip.width(),
+            strip.height(),
+            ExtendedColorType::Rgba8,
+        ) {
+            return tool_error(format!("PNG encode failed: {e}"));
+        }
+        let b64 = encode_base64(&png_bytes);
+        let stats_json = json!({
+            "diag_views": false,
+            "contact_strip": true,
+            "timestamps_ms": ts,
+            "tile_width": panel_w,
+            "tile_height": panel_h,
+            "width": strip.width(),
+            "height": strip.height(),
+            "upscale": upscale,
+            "png_bytes": png_bytes.len(),
+            "night_blend": sim.night_blend
+        });
+        let stats_text =
+            serde_json::to_string_pretty(&stats_json).unwrap_or_else(|_| stats_json.to_string());
+        return json!({
+            "content": [
+                { "type": "text", "text": stats_text },
+                { "type": "image", "data": b64, "mimeType": "image/png" }
+            ],
+            "isError": false
+        });
+    }
+
     let snapshot = sim.evaluate_snapshot();
     let (mut rgba, stats) = match renderer.render_rgba8_frame(bundle, &snapshot, width, height) {
         Ok(res) => res,
@@ -1134,7 +1249,7 @@ fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
     })
 }
 
-fn call_convert_asset(args: &Value) -> Value {
+fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
     let input_path = match args.get("input_path").and_then(Value::as_str) {
         Some(p) if !p.trim().is_empty() => Path::new(p),
         _ => return tool_error("missing required string argument 'input_path'"),
@@ -1143,6 +1258,10 @@ fn call_convert_asset(args: &Value) -> Value {
         Some(p) if !p.trim().is_empty() => Path::new(p),
         _ => return tool_error("missing required string argument 'out_vxc_path'"),
     };
+    let load_into_session = args
+        .get("load_into_session")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let bytes = match fs::read(input_path) {
         Ok(b) => b,
@@ -1221,10 +1340,22 @@ fn call_convert_asset(args: &Value) -> Value {
                 out_vxc_path.display()
             ));
         }
+        if load_into_session {
+            if let Ok(bundle) = VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
+                if let Some(renderer) = session.renderer.as_mut() {
+                    renderer.upload_bundle(&bundle);
+                }
+                session.sim = Some(VoxletSimulation::new(bundle.clone()));
+                session.bundle = Some(bundle);
+                session.source_path = Some(out_vxc_path.display().to_string());
+            }
+        }
         tool_text_ok(json!({
             "kind": if rep == MeshRepresentation::Surfel { "surfel" } else { "mesh" },
             "representation": if rep == MeshRepresentation::Surfel { "surfel" } else { "sparse_voxel" },
             "surfel_outline": surfel_outline,
+            "retarget_presets": retarget_presets,
+            "loaded": load_into_session,
             "id": id,
             "out_vxc_path": out_vxc_path.display().to_string(),
             "dims": report.dims,
@@ -1278,8 +1409,19 @@ fn call_convert_asset(args: &Value) -> Value {
                 out_vxc_path.display()
             ));
         }
+        if load_into_session {
+            if let Ok(bundle) = VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
+                if let Some(renderer) = session.renderer.as_mut() {
+                    renderer.upload_bundle(&bundle);
+                }
+                session.sim = Some(VoxletSimulation::new(bundle.clone()));
+                session.bundle = Some(bundle);
+                session.source_path = Some(out_vxc_path.display().to_string());
+            }
+        }
         tool_text_ok(json!({
             "kind": "sprite",
+            "loaded": load_into_session,
             "id": id,
             "out_vxc_path": out_vxc_path.display().to_string(),
             "width": report.width,
@@ -1393,11 +1535,14 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 24);
         let names: Vec<&str> = tools
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
+        for name in loop_tools::NAMES {
+            assert!(names.contains(&name), "missing MCP loop tool '{name}'");
+        }
         for name in video::NAMES {
             assert!(names.contains(&name), "missing MCP tool '{name}'");
         }

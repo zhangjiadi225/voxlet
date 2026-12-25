@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use voxlet_compiler::inspect_world_bundle;
 use voxlet_format::SpatialInspectReport;
 
-use super::load_or_compile_world;
+use super::{bundle_summary_json, load_or_compile_world};
 
 fn write_report<W: Write>(
     out: &mut W,
@@ -98,10 +98,12 @@ fn write_report<W: Write>(
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut as_json = false;
+    let mut summary = false;
 
     for arg in args {
         match arg.as_str() {
             "--json" => as_json = true,
+            "--summary" => summary = true,
             other if !other.starts_with('-') => input = Some(other.to_string()),
             other => return Err(format!("unknown option '{other}'")),
         }
@@ -109,11 +111,80 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let target = input.ok_or("missing <scene.json | bundle.vxc>")?;
     let bundle = load_or_compile_world(&target)?;
-    let report = inspect_world_bundle(&bundle);
 
     let stdout = io::stdout();
     let mut out = stdout.lock();
+    if summary {
+        let val = bundle_summary_json(&bundle, Some(&target));
+        let res = if as_json {
+            serde_json::to_string_pretty(&val)
+                .map_err(|e| io::Error::other(format!("failed to serialize summary: {e}")))
+                .and_then(|s| writeln!(out, "{s}"))
+        } else {
+            write_summary(&mut out, &val)
+        };
+        return match res {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            Err(e) => Err(format!("failed writing inspect summary: {e}")),
+        };
+    }
+
+    let report = inspect_world_bundle(&bundle);
     emit_report(&mut out, &report, as_json)
+}
+
+fn write_summary<W: Write>(out: &mut W, val: &serde_json::Value) -> io::Result<()> {
+    writeln!(
+        out,
+        "Voxlet Summary: '{}' (schema v{}, {} bytes)",
+        val["bundle_id"].as_str().unwrap_or(""),
+        val["schema_version"]
+            .as_u64()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "recipe".into()),
+        val["file_bytes"].as_u64().unwrap_or(0)
+    )?;
+    let c = &val["counts"];
+    writeln!(
+        out,
+        "  Counts: chunks={}, bricks={}, cards={} ({} frames), surfels={} ({} pts), actors={}",
+        c["chunks"], c["bricks"], c["cards"], c["card_frames"], c["surfels"], c["surfel_points"], c["actors"]
+    )?;
+    if let Some(actors) = val["actors"].as_array() {
+        writeln!(out, "  Actors ({}):", actors.len())?;
+        for a in actors {
+            let clips: Vec<&str> = a["clips"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|cl| cl["id"].as_str())
+                .collect();
+            let sockets: Vec<&str> = a["sockets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|sk| sk["id"].as_str())
+                .collect();
+            writeln!(
+                out,
+                "    - {} (rig={}, active_clip='{}', clips=[{}], sockets=[{}])",
+                a["id"].as_str().unwrap_or(""),
+                a["rig_id"].as_str().unwrap_or(""),
+                a["active_clip"].as_str().unwrap_or(""),
+                clips.join(", "),
+                sockets.join(", ")
+            )?;
+        }
+    }
+    if let Some(presets) = val["camera_presets"].as_array() {
+        let ids: Vec<&str> = presets.iter().filter_map(|p| p.as_str()).collect();
+        writeln!(out, "  Camera Presets: [{}]", ids.join(", "))?;
+    }
+    if let Some(snippet) = val["quick_embed"]["web_tsx"].as_str() {
+        writeln!(out, "  Quick Embed: {snippet}")?;
+    }
+    Ok(())
 }
 
 fn emit_report<W: Write>(

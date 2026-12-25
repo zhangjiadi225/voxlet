@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use serde_json::json;
 use voxlet_format::{ActorBehavior, SceneActorSpec, SurfaceMode};
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
@@ -17,6 +18,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut surfel_compute: bool = false;
     let mut surfel_lod_bias: f32 = 1.0;
     let mut surfel_outline: Option<bool> = None;
+    let mut as_json = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -77,6 +79,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--no-surfel-outline" => {
                 surfel_outline = Some(false);
+            }
+            "--json" => {
+                as_json = true;
             }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
@@ -182,32 +187,64 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let p95_tot = total_frame_times_ms[(frames * 95) / 100];
     let st = last_stats.unwrap();
 
-    println!(
-        "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
-         Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
-         Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
-         GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
-         Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
-        bundle.actors.len(),
-        st.brick_instances,
-        st.surfel_instances,
-        st.active_surfels,
-        p50_sim,
-        p95_sim,
-        p50_tot,
-        1000.0 / p50_tot.max(0.01),
-        p95_tot,
-        1000.0 / p95_tot.max(0.01),
-        st.visible_chunks,
-        st.brick_instances,
-        st.card_instances,
-        st.surfel_instances,
-        st.active_surfels,
-        surfel_compute,
-        st.surfel_compute_draws,
-        st.surfel_ewa_draws,
-        st.surfel_point_draws,
-        st.voxel_pool_bytes as f64 / (1024.0 * 1024.0),
-    );
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "width": width,
+                "height": height,
+                "upscale": upscale,
+                "frames": frames,
+                "actors": bundle.actors.len(),
+                "sim_p50_ms": p50_sim,
+                "sim_p95_ms": p95_sim,
+                "total_p50_ms": p50_tot,
+                "total_p95_ms": p95_tot,
+                "fps_p50": 1000.0 / p50_tot.max(0.01),
+                "fps_p95": 1000.0 / p95_tot.max(0.01),
+                "visible_chunks": st.visible_chunks,
+                "bricks": st.brick_instances,
+                "cards": st.card_instances,
+                "surfel_instances": st.surfel_instances,
+                "active_surfels": st.active_surfels,
+                "surfel_compute": surfel_compute,
+                "compute_dispatches": st.surfel_compute_draws,
+                "ewa_draws": st.surfel_ewa_draws,
+                "point_draws": st.surfel_point_draws,
+                "voxel_pool_bytes": st.voxel_pool_bytes,
+                "voxel_pool_mib": st.voxel_pool_bytes as f64 / (1024.0 * 1024.0),
+            }))
+            .map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
+             Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
+             Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
+             GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
+             Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
+            bundle.actors.len(),
+            st.brick_instances,
+            st.surfel_instances,
+            st.active_surfels,
+            p50_sim,
+            p95_sim,
+            p50_tot,
+            1000.0 / p50_tot.max(0.01),
+            p95_tot,
+            1000.0 / p95_tot.max(0.01),
+            st.visible_chunks,
+            st.brick_instances,
+            st.card_instances,
+            st.surfel_instances,
+            st.active_surfels,
+            surfel_compute,
+            st.surfel_compute_draws,
+            st.surfel_ewa_draws,
+            st.surfel_point_draws,
+            st.voxel_pool_bytes as f64 / (1024.0 * 1024.0),
+        );
+    }
     Ok(())
 }

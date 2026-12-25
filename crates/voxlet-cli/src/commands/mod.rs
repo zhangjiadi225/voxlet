@@ -1,6 +1,7 @@
 //! Unified CLI Command Registry (`voxlet_cli::commands`).
 //!
-//! Single source of truth for command dispatch, `--help` usage generation, and shared bundle loaders.
+//! Single source of truth for command dispatch, grouped `--help` / `<cmd> --help` generation,
+//! shared bundle loaders, one-step `.vxc` compilation, and compact host-integration summaries.
 
 mod bake_mesh;
 mod batch;
@@ -18,135 +19,265 @@ mod mcp;
 mod pack_build;
 mod render_qa;
 mod render_video;
+pub(crate) mod schema;
 mod video;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use voxlet_compiler::compile_scene_file;
-use voxlet_format::{VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC};
+use serde_json::{json, Value};
+use voxlet_compiler::{compile_scene_file, validate_world_bundle};
+use voxlet_format::{ActorBehavior, VoxletLimits, VoxletWorldBundle, VXPACK_MAGIC};
 
 pub struct CommandSpec {
     pub name: &'static str,
+    pub category: &'static str,
     pub usage: &'static str,
     pub summary: &'static str,
+    pub examples: &'static [&'static str],
     pub run: fn(&[String]) -> Result<(), String>,
 }
+
+const CATEGORIES: &[(&str, &str)] = &[
+    ("craft", "1. Craft & Import Assets (one-step --out-vxc supported across all builders)"),
+    ("compose", "2. Compose Scenes, Packs & Native Media"),
+    ("inspect", "3. Schemas, Inspection & Quality Gates"),
+    ("export", "4. Video Export & AI Agent Runtime"),
+];
 
 /// Authoritative registry of all `voxlet` CLI subcommands.
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "craft-pixel",
-        usage: "craft-pixel <recipe.json> [--out-pack <dir> --out-scene <dir> --out-vxc <bundle.vxc> --id <name>]",
+        category: "craft",
+        usage: "craft-pixel <recipe.json> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name>] [--json]",
         summary: "Zero-image L0 compiler: craft animated sprites/props from declarative ASCII pixel grids",
+        examples: &[
+            "voxlet schema pixel-grid --example > pet.json",
+            "voxlet craft-pixel pet.json --out-vxc target/pet.vxc --json",
+        ],
         run: craft_pixel::run,
     },
     CommandSpec {
         name: "dissect-sprite",
-        usage: "dissect-sprite <image|dir.vxasset | --action ... | --from-dir <dir>> --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR|--auto-slice --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --indexed-delta --matting-cmd <cmd> --export-normal-map]",
-        summary: "Dissect 2D spritesheets, .vxasset folders, or multi-state directories into RGBA8 / indexed-delta Asset Packs",
+        category: "craft",
+        usage: "dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --from-dir <dir>> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --grid CxR|--auto-slice --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor> --indexed-delta --matting-cmd <cmd> --export-normal-map --json]",
+        summary: "Dissect 2D spritesheets, .vxasset folders, or multi-state directories into RGBA8 / indexed-delta sprites",
+        examples: &[
+            "voxlet dissect-sprite sheet.png --grid 4x2 --clips idle:0-3,walk:4-7 --out-vxc target/hero.vxc --json",
+            "voxlet dissect-sprite --action idle:idle.webp:idle.json --output-fps 12 --out-vxc target/pet.vxc",
+        ],
         run: dissect_sprite::run,
     },
     CommandSpec {
         name: "dissect-video",
-        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame]",
-        summary: "Extract high-FPS video/GIF frames via ffmpeg into 256-color indexed-delta StepHold Asset Packs (with optional --auto-loop)",
+        category: "craft",
+        usage: "dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --fps 24 --max-frames 240 --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 --world-height 28 --pixelize-mode contrast --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor> --bg-tolerance 38 --matting-cmd <cmd> --align auto|union|per-frame --json]",
+        summary: "Turn video/GIF clips into 256-color indexed-delta pixel sprites (for native-res video layers use `voxlet video`)",
+        examples: &[
+            "voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc target/walker.vxc --json",
+            "voxlet dissect-video --action idle:idle.mp4 --action wave:wave.mp4 --out-vxc target/pet.vxc",
+        ],
         run: dissect_video::run,
     },
     CommandSpec {
-        name: "entity",
-        usage: entity::USAGE,
-        summary: "Manage & build canonical entity.json manifests unifying L0–L4 representations and @rep_key storyboards",
-        run: entity::run,
-    },
-    CommandSpec {
         name: "dissect-layers",
-        usage: "dissect-layers <--layer <name:path:y:z:h[:sway]> ... | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]",
+        category: "craft",
+        usage: "dissect-layers <--layer <name:path:y:z:h[:sway]> ... | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map --json]",
         summary: "Dissect layered cutouts, depth maps, or sprite stacks into 2.5D animated scenes",
+        examples: &[
+            "voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc target/diorama.vxc --json",
+            "voxlet dissect-layers --layer bg:bg.png:12:0:36:0.01 --layer fg:fg.png:0:0:22:0.03 --out-vxc target/scene.vxc",
+        ],
         run: dissect_layers::run,
     },
     CommandSpec {
         name: "bake-mesh",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> [--out-scene <scene.vxc> --id <name> --resolution 320 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd>]",
-        summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 3D Surfel particle shells",
+        category: "craft",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 192 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --json]",
+        summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 4-bone skinned Surfel shells",
+        examples: &[
+            "voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc target/hero.vxc --json",
+            "voxlet bake-mesh prop.obj --resolution 128 --out-pack target/prop.vxpack --out-scene target/prop.vxc",
+        ],
         run: bake_mesh::run,
     },
     CommandSpec {
-        name: "pack-build",
-        usage: "pack-build <pack.json | pack_dir> --out <pack.vxpack>",
-        summary: "Validate and pack a reusable Asset Pack into LZ4 .vxpack",
-        run: pack_build::run,
+        name: "entity",
+        category: "craft",
+        usage: entity::USAGE,
+        summary: "Manage & build canonical entity.json manifests unifying L0-L4 representations and @rep_key storyboards",
+        examples: &[
+            "voxlet entity init hero --out hero/entity.json --anchor hero.png",
+            "voxlet entity build hero/entity.json --out target/hero --qa",
+        ],
+        run: entity::run,
     },
     CommandSpec {
         name: "build",
-        usage: "build <scene.json> --out <bundle.vxc>",
+        category: "compose",
+        usage: "build <scene.json> --out <bundle.vxc> [--json]",
         summary: "Compile and validate a scene recipe into a compressed .vxc v5 bundle",
+        examples: &[
+            "voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc --json",
+        ],
         run: build::run,
     },
     CommandSpec {
-        name: "video",
-        usage: video::USAGE,
-        summary: "Review, extract, render and publish native-resolution video layers. Frame ranges are half-open.",
-        run: video::run,
-    },
-    CommandSpec {
-        name: "image",
-        usage: "image dissect <image.png|jpg|webp> --out <dir.vxasset> [--id <name> --entity <id> --tag <tag> --key-bg --bg-tolerance <N> --anchor centroid|bottom-center|top-left --adapter-bin <prog> --adapter-arg <arg> --pad <px>]",
-        summary: "Dissect an image into a native-resolution standalone asset",
-        run: image::run,
-    },
-    CommandSpec {
-        name: "check",
-        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]",
-        summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
-        run: check::run,
-    },
-    CommandSpec {
-        name: "inspect",
-        usage: "inspect <scene.json | bundle.vxc> [--json]",
-        summary: "Export semantic 3D scene graph, spatial relations, issues, and camera framing report",
-        run: inspect::run,
-    },
-    CommandSpec {
-        name: "mcp",
-        usage: "mcp",
-        summary: "Run native stdio JSON-RPC 2.0 MCP server for AI Agent scene perception & rendering",
-        run: mcp::run,
-    },
-    CommandSpec {
-        name: "render-qa",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]",
-        summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
-        run: render_qa::run,
-    },
-    CommandSpec {
-        name: "render-video",
-        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq]",
-        summary: "Deterministically render HD animated videos or storyboards via headless GPU",
-        run: render_video::run,
-    },
-    CommandSpec {
-        name: "bench",
-        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline]",
-        summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait)",
-        run: bench::run,
+        name: "pack-build",
+        category: "compose",
+        usage: "pack-build <pack.json | pack_dir> --out <pack.vxpack>",
+        summary: "Validate and pack a reusable Asset Pack into LZ4 .vxpack",
+        examples: &[
+            "voxlet pack-build examples/packs/voxbot-3d/pack.json --out target/voxbot.vxpack",
+        ],
+        run: pack_build::run,
     },
     CommandSpec {
         name: "batch",
+        category: "compose",
         usage: "batch <manifest.json> --out <dir> [--jobs <N>] [--render-qa] [--qa-size 360] [--bench-frames 60] [--upscale 1]",
         summary: "Run multi-core heterogeneous asset factory via PipelineRegistry",
+        examples: &[
+            "voxlet schema batch-manifest --example > manifest.json",
+            "voxlet batch manifest.json --out target/factory --render-qa",
+        ],
         run: batch::run,
+    },
+    CommandSpec {
+        name: "image",
+        category: "compose",
+        usage: "image dissect <image.png|jpg|webp> --out <dir.vxasset> [--id <name> --entity <id> --tag <tag> --key-bg --bg-tolerance <N> --anchor centroid|bottom-center|top-left --adapter-bin <prog> --adapter-arg <arg> --pad <px>]",
+        summary: "Dissect an image into a native-resolution standalone .vxasset",
+        examples: &[
+            "voxlet image dissect art.png --out target/art.vxasset --key-bg",
+        ],
+        run: image::run,
+    },
+    CommandSpec {
+        name: "video",
+        category: "compose",
+        usage: video::USAGE,
+        summary: "Review, extract, render and publish native-resolution video layers (.vxvideo, NOT pixel sprites)",
+        examples: &[
+            "voxlet video open input.mp4 --out target/proj.vxvideo",
+            "voxlet video render target/proj.vxvideo --out target/out.mp4",
+        ],
+        run: video::run,
+    },
+    CommandSpec {
+        name: "schema",
+        category: "inspect",
+        usage: "schema [<pixel-grid|scene|pack|entity|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
+        examples: &[
+            "voxlet schema --list",
+            "voxlet schema pixel-grid --example > sprite.json",
+            "voxlet schema storyboard --example > reel.json",
+        ],
+        run: schema::run,
+    },
+    CommandSpec {
+        name: "inspect",
+        category: "inspect",
+        usage: "inspect <scene.json | bundle.vxc> [--summary] [--json]",
+        summary: "Export semantic 3D scene graph, spatial diagnostics, or compact --summary host-integration IDs (actors/clips/sockets/presets)",
+        examples: &[
+            "voxlet inspect bundle.vxc --summary --json",
+            "voxlet inspect bundle.vxc --json",
+        ],
+        run: inspect::run,
+    },
+    CommandSpec {
+        name: "check",
+        category: "inspect",
+        usage: "check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial] [--json]",
+        summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
+        examples: &[
+            "voxlet check target/pet.vxc --json",
+            "voxlet check examples/scenes/qingming-rainbow-bridge/scene.json --strict-spatial",
+        ],
+        run: check::run,
+    },
+    CommandSpec {
+        name: "render-qa",
+        category: "inspect",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]",
+        summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
+        examples: &[
+            "voxlet render-qa target/pet.vxc --out target/qa --sprite-qa --width 640 --height 480",
+            "voxlet render-qa target/stage.vxc --out target/qa --diag-views",
+        ],
+        run: render_qa::run,
+    },
+    CommandSpec {
+        name: "bench",
+        category: "inspect",
+        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline --json]",
+        summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait) with draw-path & VRAM telemetry",
+        examples: &[
+            "voxlet bench target/pet.vxc --frames 60 --json",
+            "voxlet bench examples/scenes/qingming-rainbow-bridge/scene.json --actors 820 --frames 60",
+        ],
+        run: bench::run,
+    },
+    CommandSpec {
+        name: "render-video",
+        category: "export",
+        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
+        summary: "Deterministically render HD animated videos or storyboards via headless GPU",
+        examples: &[
+            "voxlet render-video target/pet.vxc --out target/pet.gif --fps 12 --duration-ms 2000 --json",
+            "voxlet render-video target/stage.vxc --storyboard reel.json --out target/demo.mp4",
+        ],
+        run: render_video::run,
+    },
+    CommandSpec {
+        name: "mcp",
+        category: "export",
+        usage: "mcp",
+        summary: "Run native stdio JSON-RPC 2.0 MCP server (24 tools + scene/schema resources + workflow prompts)",
+        examples: &[
+            "voxlet mcp",
+            "npx -y @voxlet/cli mcp",
+        ],
+        run: mcp::run,
     },
 ];
 
 pub fn print_usage() {
     eprintln!(
-        "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\nCommands:",
+        "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\
+         Tip: Run `voxlet <command> --help` for examples, or `voxlet schema <kind> --example` for JSON templates.",
         env!("CARGO_PKG_VERSION")
     );
-    for cmd in COMMANDS {
-        eprintln!("  voxlet {}\n      {}", cmd.usage, cmd.summary);
+    for (cat_id, title) in CATEGORIES {
+        eprintln!("\n{title}:");
+        for cmd in COMMANDS.iter().filter(|c| c.category == *cat_id) {
+            eprintln!("  {:15} {}", cmd.name, cmd.summary);
+        }
     }
+    eprintln!("\nQuick Decision Tree:");
+    eprintln!("  Zero-image pixel sprite -> voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc");
+    eprintln!("  2D spritesheet / video  -> voxlet dissect-sprite ... --out-vxc pet.vxc  |  voxlet dissect-video ... --auto-loop --out-vxc pet.vxc");
+    eprintln!("  3D .glb / .vrm / .obj   -> voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc");
+    eprintln!("  Inspect IDs for Web/RN  -> voxlet inspect hero.vxc --summary --json");
+}
+
+pub fn print_command_help(name: &str) -> Result<(), String> {
+    let spec = COMMANDS
+        .iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| format!("unknown command '{name}' (run 'voxlet --help' for usage)"))?;
+    println!("voxlet {}\n\n  {}\n\nUsage:\n  voxlet {}", spec.name, spec.summary, spec.usage);
+    if !spec.examples.is_empty() {
+        println!("\nExamples:");
+        for ex in spec.examples {
+            println!("  {ex}");
+        }
+    }
+    Ok(())
 }
 
 pub fn dispatch(name: &str, args: &[String]) -> Result<(), String> {
@@ -154,7 +285,200 @@ pub fn dispatch(name: &str, args: &[String]) -> Result<(), String> {
         .iter()
         .find(|c| c.name == name)
         .ok_or_else(|| format!("unknown command '{name}' (run 'voxlet --help' for usage)"))?;
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        return print_command_help(name);
+    }
     (spec.run)(args)
+}
+
+static TEMP_WORK_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// RAII temporary workspace used by one-step `--out-vxc` CLI builds when `--out-pack`/`--out-scene` are omitted.
+pub(crate) struct TempWorkDir(pub PathBuf);
+
+impl TempWorkDir {
+    pub fn new(prefix: &str) -> Result<Self, String> {
+        let seq = TEMP_WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "voxlet-{prefix}-{}-{seq}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("failed creating temp workspace '{}': {e}", dir.display()))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for TempWorkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Compiles `<scene_dir>/scene.json`, validates limits, and writes a `.vxc` v5 bundle to `out_vxc`.
+pub(crate) fn compile_scene_dir_to_vxc(
+    scene_dir: &Path,
+    out_vxc: &Path,
+) -> Result<(VoxletWorldBundle, usize), String> {
+    let limits = VoxletLimits::default();
+    let scene_json = scene_dir.join("scene.json");
+    let bundle = compile_scene_file(&scene_json, &limits).map_err(|e| e.to_string())?;
+    let report = validate_world_bundle(&bundle, &limits);
+    if !report.is_valid() {
+        return Err(format!(
+            "scene validation failed with {} error(s):\n  {}",
+            report.errors.len(),
+            report.errors.join("\n  ")
+        ));
+    }
+    let encoded = bundle.encode_vxc().map_err(|e| e.to_string())?;
+    if let Some(parent) = out_vxc.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed creating '{}': {e}", parent.display()))?;
+        }
+    }
+    fs::write(out_vxc, &encoded)
+        .map_err(|e| format!("failed writing '{}': {e}", out_vxc.display()))?;
+    Ok((bundle, encoded.len()))
+}
+
+fn actor_default_clip(actor: &voxlet_format::SceneActorSpec) -> &str {
+    match &actor.behavior {
+        ActorBehavior::Stationary { clip_id, .. } => clip_id.as_str(),
+        ActorBehavior::SplinePatrol { walk_clip_id, .. } => walk_clip_id.as_str(),
+        ActorBehavior::FormationFollow { active_clip_id, .. } => active_clip_id.as_str(),
+    }
+}
+
+/// Compact host-integration summary shared by `voxlet inspect --summary` and MCP `voxlet://scene/summary`.
+pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Option<&str>) -> Value {
+    let (schema_version, file_bytes) = source_path
+        .and_then(|p| fs::read(p).ok())
+        .map(|bytes| {
+            let ver = if bytes.len() >= 6 && bytes[0..4] == *b"VXC1" {
+                Some(u16::from_le_bytes([bytes[4], bytes[5]]))
+            } else {
+                None
+            };
+            (ver, Some(bytes.len()))
+        })
+        .unwrap_or((None, None));
+
+    let actors: Vec<Value> = bundle
+        .actors
+        .iter()
+        .map(|a| {
+            let rig = bundle.rigs.iter().find(|r| r.id == a.rig_id);
+            let clips: Vec<Value> = rig
+                .map(|r| {
+                    r.clips
+                        .iter()
+                        .map(|c| {
+                            let kf_count = c
+                                .tracks
+                                .iter()
+                                .map(|t| t.keyframes.len())
+                                .max()
+                                .unwrap_or(0);
+                            json!({
+                                "id": c.id,
+                                "duration_ms": c.duration_ms,
+                                "keyframes": kf_count,
+                                "mode": format!("{:?}", c.mode),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let sockets: Vec<Value> = rig
+                .map(|r| {
+                    r.sockets
+                        .iter()
+                        .map(|s| {
+                            json!({
+                                "id": s.id,
+                                "label": s.label,
+                                "bone_id": s.bone_id,
+                                "category": s.category,
+                                "default_part_id": s.default_part_id,
+                                "options": s.allowed_parts.iter().map(|o| &o.id).collect::<Vec<_>>(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({
+                "id": a.id,
+                "rig_id": a.rig_id,
+                "active_clip": actor_default_clip(a),
+                "position": a.initial_position,
+                "scale": a.scale,
+                "clips": clips,
+                "sockets": sockets,
+            })
+        })
+        .collect();
+
+    let rigs: Vec<Value> = bundle
+        .rigs
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "bones": r.bones.len(),
+                "clips": r.clips.iter().map(|c| &c.id).collect::<Vec<_>>(),
+                "sockets": r.sockets.iter().map(|s| &s.id).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+
+    let first_actor = bundle.actors.first();
+    let first_actor_id = first_actor.map(|a| a.id.as_str()).unwrap_or("*");
+    let first_clip_id = first_actor
+        .map(actor_default_clip)
+        .filter(|c| !c.is_empty())
+        .or_else(|| {
+            bundle
+                .rigs
+                .first()
+                .and_then(|r| r.clips.first())
+                .map(|c| c.id.as_str())
+        })
+        .unwrap_or("idle");
+    let bundle_ref = source_path.unwrap_or("/scene.vxc");
+
+    json!({
+        "bundle_id": bundle.meta.id,
+        "title": bundle.meta.title,
+        "source_path": source_path,
+        "schema_version": schema_version,
+        "file_bytes": file_bytes,
+        "counts": {
+            "chunks": bundle.chunks.len(),
+            "bricks": bundle.bricks.len(),
+            "cards": bundle.cards.len(),
+            "card_frames": bundle.cards.iter().map(|c| c.frame_count()).sum::<usize>(),
+            "surfels": bundle.surfels.len(),
+            "surfel_points": bundle.surfels.iter().map(|s| s.point_count()).sum::<usize>(),
+            "rigs": bundle.rigs.len(),
+            "actors": bundle.actors.len(),
+            "camera_presets": bundle.camera_presets.len(),
+        },
+        "actors": actors,
+        "rigs": rigs,
+        "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>(),
+        "quick_embed": {
+            "web_tsx": format!(
+                "<VoxletStage bundleUrl=\"{bundle_ref}\" packet={{{{ cmd: 'playActorClip', actor_id: '{first_actor_id}', clip_id: '{first_clip_id}' }}}} />"
+            ),
+            "host_packet_example": {
+                "cmd": "playActorClip",
+                "actor_id": first_actor_id,
+                "clip_id": first_clip_id,
+            }
+        }
+    })
 }
 
 pub(crate) fn load_or_compile_world(path_str: &str) -> Result<VoxletWorldBundle, String> {
@@ -195,4 +519,26 @@ pub(crate) fn is_asset_pack_target(path: &Path) -> Result<bool, String> {
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_command_handles_help_flag_cleanly() {
+        let help_args = vec!["--help".to_string()];
+        for spec in COMMANDS {
+            assert!(
+                !spec.examples.is_empty(),
+                "command '{}' should include at least one example",
+                spec.name
+            );
+            assert!(
+                dispatch(spec.name, &help_args).is_ok(),
+                "command '{}' failed --help",
+                spec.name
+            );
+        }
+    }
 }

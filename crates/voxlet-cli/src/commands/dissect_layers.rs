@@ -2,11 +2,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde_json::json;
 use voxlet_compiler::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_layers_to_pack,
     dissect_sprite_stack_to_pack, export_layer_normal_maps, run_depth_sidecar,
     run_matting_sidecar, LayerSpec,
 };
+
+use super::{compile_scene_dir_to_vxc, TempWorkDir};
 
 static MATTING_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -41,6 +44,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut id = "layered".to_string();
     let mut out_pack: Option<PathBuf> = None;
     let mut out_scene: Option<PathBuf> = None;
+    let mut out_vxc: Option<PathBuf> = None;
+    let mut as_json = false;
     let mut from_image: Option<PathBuf> = None;
     let mut auto_layers: usize = 3;
     let mut bg_tolerance: f32 = 38.0;
@@ -66,6 +71,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--out-scene" => {
                 i += 1;
                 out_scene = Some(PathBuf::from(args.get(i).ok_or("missing --out-scene")?));
+            }
+            "--out-vxc" | "-o" => {
+                i += 1;
+                out_vxc = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out-vxc <bundle.vxc>")?,
+                ));
+            }
+            "--json" => {
+                as_json = true;
             }
             "--from-image" => {
                 i += 1;
@@ -170,8 +184,64 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
-    let scene_dir = out_scene.ok_or("--out-scene <dir> is required")?;
+    if out_vxc.is_none() && (out_pack.is_none() || out_scene.is_none()) {
+        return Err("pass --out-vxc <bundle.vxc> (one-step) or both --out-pack <dir> and --out-scene <dir>".into());
+    }
+    let _temp_work = if out_pack.is_none() || out_scene.is_none() {
+        Some(TempWorkDir::new("dissect-layers")?)
+    } else {
+        None
+    };
+    let pack_dir = out_pack
+        .clone()
+        .unwrap_or_else(|| _temp_work.as_ref().unwrap().0.join("pack"));
+    let scene_dir = out_scene
+        .clone()
+        .unwrap_or_else(|| _temp_work.as_ref().unwrap().0.join("scene"));
+
+    let emit_result = |mode: &str, count: usize, normal_note: &str| -> Result<(), String> {
+        let vxc_bytes = if let Some(vxc_path) = out_vxc.as_deref() {
+            let (_, len) = compile_scene_dir_to_vxc(&scene_dir, vxc_path)?;
+            Some(len)
+        } else {
+            None
+        };
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "ok": true,
+                    "id": id,
+                    "mode": mode,
+                    "layer_count": count,
+                    "out_pack": out_pack.as_ref().map(|p| p.display().to_string()),
+                    "out_scene": out_scene.as_ref().map(|p| p.display().to_string()),
+                    "out_vxc": out_vxc.as_ref().map(|p| p.display().to_string()),
+                    "vxc_bytes": vxc_bytes,
+                }))
+                .map_err(|e| e.to_string())?
+            );
+        } else if let Some(vxc_path) = out_vxc.as_deref() {
+            println!(
+                "Dissected {} 2.5D {} layers -> {} ({:.1} KB .vxc){}",
+                count,
+                mode,
+                vxc_path.display(),
+                vxc_bytes.unwrap_or(0) as f64 / 1024.0,
+                normal_note
+            );
+        } else {
+            println!(
+                "Dissected {} 2.5D {} layers -> {} & {}{}",
+                count,
+                mode,
+                pack_dir.display(),
+                scene_dir.display(),
+                normal_note
+            );
+        }
+        Ok(())
+    };
 
     if !stack_slices.is_empty() {
         let mut guards: Vec<TempPngGuard> = Vec::new();
@@ -213,16 +283,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             String::new()
         };
-        println!(
-            "Dissected {} 2.5D sprite-stack slices (spacing={:.2}, width={:.1}) -> {} & {}{}",
-            eff_slices.len(),
-            slice_spacing,
-            world_width,
-            pack_dir.display(),
-            scene_dir.display(),
-            normal_note
-        );
-        return Ok(());
+        return emit_result("sprite-stack", eff_slices.len(), &normal_note);
     }
 
     if let Some(img_path) = from_image {
@@ -286,20 +347,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             String::new()
         };
-        println!(
-            "Auto-dissected {} 2.5D {} layers from '{}' -> {} & {}{}",
-            generated.len(),
-            if depth_cmd.is_some() {
-                "depth-map"
-            } else {
-                "depth"
-            },
-            img_path.display(),
-            pack_dir.display(),
-            scene_dir.display(),
-            normal_note
-        );
-        return Ok(());
+        let mode = if depth_cmd.is_some() {
+            "depth-map"
+        } else {
+            "auto-depth"
+        };
+        return emit_result(mode, generated.len(), &normal_note);
     }
 
     if depth_cmd.is_some() {
@@ -338,13 +391,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     } else {
         String::new()
     };
-    println!(
-        "Dissected {} 2.5D true-color layers -> {} & {}{}",
-        layers.len(),
-        pack_dir.display(),
-        scene_dir.display(),
-        normal_note
-    );
-    Ok(())
+    emit_result("true-color", layers.len(), &normal_note)
 }
 

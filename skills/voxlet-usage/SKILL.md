@@ -1,6 +1,6 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 17 CLI subcommands, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, MCP server, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 18 CLI subcommands, native MCP server (24 tools + schema resources + prompts), interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
@@ -18,13 +18,33 @@ Voxlet combines **5 rendering primitives** inside an independently addressable *
 4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated v5 GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
 5. **Choreography, Persistent Particles & Native Media**: Spline patrol actors, 7-state Pixel Agent runtime, opt-in GPU Compute Ping-Pong persistent particle emitter (`setParticleEmitter` / `spawnParticleBurst`), native-resolution `.vxasset`/`.vxvideo` Gaussian/aligned particle renderer, water reflection, and camera tours.
 
-## 1. Build & Run the CLI (17 Registered Commands)
+## 1. Build & Run the CLI (18 Registered Commands, Universal `--help` & `--json`)
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo build --release -p voxlet-cli
-./target/release/voxlet --help
+./target/release/voxlet --help            # grouped 4-category router
+./target/release/voxlet <cmd> --help      # usage + real copy-paste examples for any command
+./target/release/voxlet schema --list     # JSON Schema + minimal valid --example templates
+./target/release/voxlet inspect scene.vxc --summary --json  # exact actor_id / clip_id / socket_id
 ```
+
+### Plug-and-Play MCP Server Configuration (`.mcp.json`)
+
+Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigravity) with zero Rust install:
+
+```json
+{
+  "mcpServers": {
+    "voxlet": {
+      "command": "npx",
+      "args": ["-y", "@voxlet/cli", "mcp"]
+    }
+  }
+}
+```
+
+Native MCP exposes **24 tools** (load/save scene, place/update/remove actor, import pack, frame camera, send any of 31 `HostPacket`s, craft L0 pixel sprites, convert image/GLB/VRM, render view/6-view/contact strip, Sprite QA + filmstrip PNG, deterministic video render, plus 8 native video curation tools), **resources** (`voxlet://scene/graph`, `voxlet://scene/summary`, `voxlet://schemas/*`), and **3 workflow prompts** (`craft-pixel-sprite`, `compose-3d-stage`, `integrate-into-app`).
 
 Check and benchmark existing official examples:
 ```bash
@@ -73,5 +93,5 @@ pnpm run check   # clippy -D warnings + cargo test --workspace + pnpm run build:
 
 ## Reference Files
 
-- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 17 `voxlet` CLI subcommands
+- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 18 `voxlet` CLI subcommands (`schema`, `--out-vxc`, `--json`, `inspect --summary`)
 - [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, all 36 `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide

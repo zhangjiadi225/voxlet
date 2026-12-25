@@ -1,11 +1,14 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use serde_json::json;
 use voxlet_compiler::{
     dissect_single_video_to_pack, dissect_video_to_pack, parse_align_mode,
     parse_video_action_spec, DissectVideoOptions, PixelDownscaleMode, PixelizeConfig,
     SpriteAlignMode, VideoActionInput,
 };
+
+use super::{compile_scene_dir_to_vxc, TempWorkDir};
 
 fn parse_downscale_mode(s: &str) -> Result<Option<PixelDownscaleMode>, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -25,6 +28,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut actions: Vec<VideoActionInput> = Vec::new();
     let mut out_pack: Option<PathBuf> = None;
     let mut out_scene: Option<PathBuf> = None;
+    let mut out_vxc: Option<PathBuf> = None;
+    let mut as_json = false;
     let mut id: String = "video_sprite".into();
     let mut fps: f32 = 24.0;
     let mut max_frames: Option<usize> = Some(240);
@@ -53,6 +58,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--out-scene" => {
                 i += 1;
                 out_scene = Some(PathBuf::from(args.get(i).ok_or("missing --out-scene dir")?));
+            }
+            "--out-vxc" | "-o" => {
+                i += 1;
+                out_vxc = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --out-vxc <bundle.vxc>")?,
+                ));
+            }
+            "--json" => {
+                as_json = true;
             }
             "--id" => {
                 i += 1;
@@ -201,7 +215,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let pack_dir = out_pack.ok_or("--out-pack <dir> is required")?;
+    if out_pack.is_none() && out_vxc.is_none() {
+        return Err("at least one of --out-vxc <bundle.vxc> or --out-pack <dir> is required".into());
+    }
+    let _temp_work = if out_pack.is_none() || (out_vxc.is_some() && out_scene.is_none()) {
+        Some(TempWorkDir::new("dissect-video")?)
+    } else {
+        None
+    };
+    let pack_dir = out_pack
+        .clone()
+        .unwrap_or_else(|| _temp_work.as_ref().unwrap().0.join("pack"));
+    let effective_scene = out_scene.clone().or_else(|| {
+        out_vxc
+            .as_ref()
+            .map(|_| _temp_work.as_ref().unwrap().0.join("scene"))
+    });
+    let out_scene = effective_scene;
     let pixelize = pixelize_mode.map(|mode| {
         let defaults = PixelizeConfig::default();
         PixelizeConfig {
@@ -249,15 +279,58 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
     };
 
-    println!(
-        "Dissected '{id}' video -> {} in {:.1} ms\n  frames: {} ({}x{}, indexed-delta-256 enabled), bg_key: {:?}, clips: [{}]",
-        pack_dir.display(),
-        t0.elapsed().as_secs_f64() * 1000.0,
-        rep.frame_count,
-        rep.frame_size[0],
-        rep.frame_size[1],
-        rep.detected_bg_rgb,
-        rep.clip_ids.join(", ")
-    );
+    let vxc_bytes = if let Some(vxc_path) = out_vxc.as_deref() {
+        let scene_dir = out_scene
+            .as_deref()
+            .ok_or("internal error: missing scene dir for --out-vxc")?;
+        let (_, len) = compile_scene_dir_to_vxc(scene_dir, vxc_path)?;
+        Some(len)
+    } else {
+        None
+    };
+
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "id": id,
+                "out_pack": out_pack.as_ref().map(|p| p.display().to_string()),
+                "out_scene": out_scene.as_ref().filter(|_| out_pack.is_some()).map(|p| p.display().to_string()),
+                "out_vxc": out_vxc.as_ref().map(|p| p.display().to_string()),
+                "vxc_bytes": vxc_bytes,
+                "frame_count": rep.frame_count,
+                "frame_size": rep.frame_size,
+                "detected_bg_rgb": rep.detected_bg_rgb,
+                "clip_ids": rep.clip_ids,
+                "elapsed_ms": elapsed_ms,
+            }))
+            .map_err(|e| e.to_string())?
+        );
+    } else if let Some(vxc_path) = out_vxc.as_deref() {
+        println!(
+            "Dissected '{id}' video -> {} ({:.1} KB .vxc) in {:.1} ms\n  frames: {} ({}x{}, indexed-delta-256 enabled), bg_key: {:?}, clips: [{}]",
+            vxc_path.display(),
+            vxc_bytes.unwrap_or(0) as f64 / 1024.0,
+            elapsed_ms,
+            rep.frame_count,
+            rep.frame_size[0],
+            rep.frame_size[1],
+            rep.detected_bg_rgb,
+            rep.clip_ids.join(", ")
+        );
+    } else {
+        println!(
+            "Dissected '{id}' video -> {} in {:.1} ms\n  frames: {} ({}x{}, indexed-delta-256 enabled), bg_key: {:?}, clips: [{}]",
+            pack_dir.display(),
+            elapsed_ms,
+            rep.frame_count,
+            rep.frame_size[0],
+            rep.frame_size[1],
+            rep.detected_bg_rgb,
+            rep.clip_ids.join(", ")
+        );
+    }
     Ok(())
 }

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use serde_json::json;
 use voxlet_compiler::{
     load_asset_pack, validate_asset_pack, validate_world_bundle, validate_world_spatial,
 };
@@ -10,10 +11,12 @@ use super::{is_asset_pack_target, load_or_compile_world};
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut target: Option<&str> = None;
     let mut strict_spatial = false;
+    let mut as_json = false;
 
     for arg in args {
         match arg.as_str() {
             "--strict-spatial" => strict_spatial = true,
+            "--json" => as_json = true,
             other if !other.starts_with('-') => target = Some(other),
             other => return Err(format!("unknown option '{other}'")),
         }
@@ -23,7 +26,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let path = Path::new(target);
     if let Some((kind, root)) = super::video::manifest(path) {
         kind.validate(root)?;
-        println!("OK: {} passed media validation.", path.display());
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "ok": true,
+                    "kind": "media",
+                    "target": path.display().to_string(),
+                    "errors": [],
+                    "warnings": [],
+                }))
+                .map_err(|e| e.to_string())?
+            );
+        } else {
+            println!("OK: {} passed media validation.", path.display());
+        }
         return Ok(());
     }
     let limits = VoxletLimits::default();
@@ -31,6 +48,31 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if is_asset_pack_target(path)? {
         let pack = load_asset_pack(path, &limits).map_err(|e| e.to_string())?;
         let report = validate_asset_pack(&pack, &limits);
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "ok": report.is_valid(),
+                    "kind": "asset_pack",
+                    "target": path.display().to_string(),
+                    "id": pack.meta.id,
+                    "version": pack.meta.version,
+                    "errors": report.errors,
+                    "warnings": report.warnings,
+                    "stats": {
+                        "bricks": pack.bricks.len(),
+                        "cards": pack.cards.len(),
+                        "surfels": pack.surfels.len(),
+                        "rigs": pack.rigs.len(),
+                    }
+                }))
+                .map_err(|e| e.to_string())?
+            );
+            if !report.is_valid() {
+                return Err(format!("check failed ({} errors)", report.errors.len()));
+            }
+            return Ok(());
+        }
         for w in &report.warnings {
             println!("WARN: {w}");
         }
@@ -57,6 +99,32 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let spatial_report = validate_world_spatial(&bundle, strict_spatial);
     report.warnings.extend(spatial_report.warnings);
     report.errors.extend(spatial_report.errors);
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": report.is_valid(),
+                "kind": "scene",
+                "target": path.display().to_string(),
+                "id": bundle.meta.id,
+                "strict_spatial": strict_spatial,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "stats": {
+                    "chunks": bundle.chunks.len(),
+                    "bricks": bundle.bricks.len(),
+                    "cards": bundle.cards.len(),
+                    "surfels": bundle.surfels.len(),
+                    "actors": bundle.actors.len(),
+                }
+            }))
+            .map_err(|e| e.to_string())?
+        );
+        if !report.is_valid() {
+            return Err(format!("check failed ({} errors)", report.errors.len()));
+        }
+        return Ok(());
+    }
     for w in &report.warnings {
         println!("WARN: {w}");
     }
@@ -76,4 +144,3 @@ pub fn run(args: &[String]) -> Result<(), String> {
     );
     Ok(())
 }
-
