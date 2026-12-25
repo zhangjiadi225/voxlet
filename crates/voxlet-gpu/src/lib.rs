@@ -1397,10 +1397,24 @@ mod tests {
         }
     }
 
+    fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRenderer> {
+        match VoxletGpuRenderer::new_headless(pixel_upscale) {
+            Ok(renderer) => Some(renderer),
+            Err(GpuError::NoAdapter) => {
+                eprintln!("skipping headless GPU test: no compatible wgpu adapter available");
+                None
+            }
+            Err(err) => panic!(
+                "headless wgpu renderer and WGSL shader compilation should succeed: {err:?}"
+            ),
+        }
+    }
+
     #[test]
     fn headless_gpu_shaders_ffd_card_and_overlay_render_cleanly() {
-        let mut renderer = VoxletGpuRenderer::new_headless(2)
-            .expect("headless wgpu renderer and WGSL shader compilation should succeed");
+        let Some(mut renderer) = new_headless_or_skip(2) else {
+            return;
+        };
         let bundle = make_card_test_bundle();
         renderer.upload_bundle(&bundle);
 
@@ -1669,8 +1683,9 @@ mod tests {
             scroll_tour: Vec::new(),
         };
 
-        let mut renderer = VoxletGpuRenderer::new_headless(2)
-            .expect("headless wgpu renderer and WGSL shader compilation should succeed");
+        let Some(mut renderer) = new_headless_or_skip(2) else {
+            return;
+        };
         renderer.upload_bundle(&bundle);
 
         let mut sim = VoxletSimulation::new(bundle.clone());
