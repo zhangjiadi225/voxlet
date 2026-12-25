@@ -5,22 +5,29 @@ description: Produce, dissect, bake, batch-manufacture, choreograph, and GPU-QA 
 
 # Voxlet Craft — Asset & World Production Guide (生产指南)
 
-Use this skill whenever **creating, importing, dissecting, baking, batch-manufacturing, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse PBR / Surfel shells, Asset Packs, or living voxel scrolls.
+Use this skill for editable pixel and particle entities and whenever **creating, importing, dissecting, baking, batch-manufacturing, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse PBR / Surfel shells, Asset Packs, or living voxel scrolls.
 
 > To **use** the CLI, embed Voxlet in apps, configure MCP, or launch/deploy **VOXLET STUDIO**, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
 
 ## 1-Page Quick Router (For First-Time Agents)
 
-Every CLI subcommand supports `--help` with examples, every asset builder supports **one-step `--out-vxc out.vxc` + `--json`**, and `voxlet schema <kind> --example` prints valid copy-pasteable JSON templates.
+Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --example` for JSON templates.
 
 | User Input / Goal | Single Command (or MCP Tool) | Verify |
 | :--- | :--- | :--- |
+| **Reusable, editable parts and motion** | `voxlet entity build entity.json --out library/asset --checks checks.json` | `voxlet entity query library/asset --request '{"op":"checks"}'` and inspect the actual frames |
 | **No image** (8–48px retro pet, icon, Socket prop) | `voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc --json` *(MCP: `voxlet_craft_pixel`)* | `voxlet render-qa pet.vxc --out qa --sprite-qa` *(MCP: `voxlet_sprite_qa`)* |
 | **2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
 | **Short video / GIF → pixel sprite** | `voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc walker.vxc --json` *(NOT `voxlet video`)* | `voxlet check walker.vxc --json` + `--sprite-qa` |
 | **2.5D cutout layers / sprite stack** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |
 | **3D `.glb` / `.vrm` / `.obj` model** | `voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc --json` *(MCP: `voxlet_convert_asset`)* | `voxlet inspect hero.vxc --summary --json` + `render-qa` |
 | **Need exact `actor_id` / `clip_id` for React/RN** | `voxlet inspect hero.vxc --summary --json` *(MCP resource: `voxlet://scene/summary`)* | Paste `quick_embed.web_tsx` |
+
+## Editable entities
+
+Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
+
+Use `describe`, `action` and `trace` before editing. Check the actual pose at several beats and camera angles. Apply a local `trial` or a bounded `repair` with a fixed policy. Inspect `--draft <id>` using `render` and read `trial` before accepting. Preserve `unknown` when the evidence cannot settle a question. Verify both packs and scenes with `check` and visually review `render-qa` images. A passing script alone does not perform that review.
 
 ## Golden Rules
 

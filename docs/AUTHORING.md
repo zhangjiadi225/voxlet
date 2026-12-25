@@ -1,0 +1,87 @@
+# Editable pixel and particle entities
+
+A v2 entity describes what an object is, which parts belong to it, what can move, and how each part is drawn. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
+
+## First run
+
+Use a development build from this branch. The examples assume a POSIX shell at the repository root and a recent Node.js with `structuredClone`. No external service or model key is needed.
+
+```sh
+cargo build -p voxlet-cli
+V=target/debug/voxlet
+D=examples/authoring/inspector
+node "$D/exercise.mjs" "$V" target/qa --render
+```
+
+The script prints a new `inspection-*` directory on each run. It uses fresh processes for command line and MCP requests. It builds both representations, rediscovers the asset in a library, puts two instances into each scene, checks motion and support from two cameras, and tries repairing a damaged copy. Read `result.json` for operation times, attempts and instance selection, `scene-*.json` for each observation, and `trial.json` for before/after checks. Inspect the images under `qa/` and the draft images referenced by `review.json` (relative to `repair/`). Omitting `--render` runs the non-GPU checks only. The script leaves acceptance to the reviewer.
+
+For a smaller source, use `voxlet schema entity-v2 --example`. The existing `entity init` command creates the earlier manifest format. To work on the complete [example](../examples/authoring/inspector/entity.json) step by step, use a fresh output directory.
+
+```sh
+V=target/debug/voxlet
+D=examples/authoring/inspector
+LIB=target/library
+P="$LIB/robot"
+"$V" entity build "$D/entity.json" --out "$P" --checks "$D/checks.json"
+"$V" entity query "$P" --request '{"op":"describe","selector":{"role":"gripper","side":"right"}}'
+"$V" entity query "$P" --request '{"op":"action","action":"wave.r"}'
+"$V" entity query "$P" --request '{"op":"checks"}'
+"$V" entity query "$LIB" --request '{"op":"find","filter":{"tags":["blue-light"],"part":{"role":"gripper","side":"right"},"actions":["wave.r"],"editable":true,"representations":["front","solid"]}}'
+for rep in front solid; do
+  "$V" entity edit "$LIB" --request "$D/duet-$rep.json"
+  "$V" entity query "$LIB/scenes/duet-$rep" --request "$D/inspect-$rep.json"
+done
+```
+
+`--checks` creates a versioned project with a fixed [check policy](../examples/authoring/inspector/checks.json). A plain build exports artifacts and can select a single representation with `--only`. Read `entity-build.json` to locate actual files. Verify each exported pack and scene with `voxlet check` and visually inspect `voxlet render-qa <scene.vxc> --out <qa>` before delivery. Include multiple angles and times for moving parts.
+
+## What the agent can know
+
+1. **Identity and intent.** The source owns stable part IDs, actor-relative side, parent links, roles, tags, local pivots and anchors. Locks cover color, shape and motion. Named actions supply beats in milliseconds, joint angles and loop behavior. `describe` explains what drives a selected part. The hand can inherit its motion from the forearm.
+2. **Pixels.** Layers draw back to front. Each has its own pivot, offset from its parent, frames and per-beat overrides. Pixel coordinates start at the top left. The compiler records final ownership runs, source frame and transform, clipping and occlusion. `pixel` looks up a canvas position at a zero-based beat even when two layers have the same color. `paint_pixel` copies the addressed layer frame before editing it. `shift_layer` corrects one beat.
+3. **Particles.** A node carries a local origin and optional joint axis in a Z-up world. Patches generate oriented discs directly from named points, planes, boxes, cylinders or a revolved profile. Only the discs enter this rendering path. It uses the engine's progressive surfel codec and renderer. The mapping from decoded sample to part, patch, section and local coordinates accompanies the artifact. `pick`, `section`, `coverage` and `fit` inspect a representation. Use `draw`, `move_patch`, `add_patch`, `remove_patch` or `resample` for changes within a patch or node.
+4. **Playback.** The decoded rig owns the available clips. `action` reports actual playback packets per representation and can export joint tracks as a pattern. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
+5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
+
+## Repair, acceptance and recovery
+
+Start with `history` and `checks`. Copy the active revision into `base_revision`, choose a fresh `operation_id` and send `entity edit <project> --request <file>`. The examples below show the request body. Use one operation per ID.
+
+```json
+{
+  "mode": "trial", "operation_id": "adjust-wrist", "base_revision": "<active revision>",
+  "changes": [{"rep": "front", "ops": [
+    {"op": "shift_layer", "action": "wave.r", "part": "hand.r", "beat": 3, "delta_px": [-2, 0]}
+  ]}]
+}
+```
+
+That change is appropriate for the damaged example, where the wrist is two pixels to the right. For automatic proposals use `{"mode":"repair","operation_id":"fix-1","base_revision":"<active revision>","budget":8}`. The repairer tries permitted corrections, records rejected attempts, preserves passing checks and stops on success, lack of improvement or budget exhaustion. Read `{"op":"trial","operation_id":"fix-1"}` to see failures and measurements. A structurally valid source may still fail its policy.
+
+```sh
+"$V" entity query "$P" --draft fix-1 --request '{"op":"render","action":"wave.r","times_ms":[0,300,600,900,1200],"size":[640,520],"detail":"full"}'
+```
+
+Use the returned paths and artifact IDs to review the exact draft. For the script's damaged project, `pending.json` contains the accept request with the reviewer field left blank. After examining the images, supply the reviewer identity and run `entity edit <inspection-dir>/repair --request <inspection-dir>/pending.json`. A policy requiring visual review keeps the draft pending until the evidence is present. A reviewer remains responsible for judging the images.
+
+`accept` and `discard` use the original operation ID and base. Accept also pins the candidate revision. Replaying the same request is idempotent. A changed base or changed evidence invalidates acceptance. A successful transaction switches the project index after writing its source, artifacts and record. `restore` uses a fresh operation ID, the current base and an earlier `revision`. It restores the recorded checks too, so a restored work-in-progress can still be ineligible.
+
+## Scene measurements and their limits
+
+A cast pins source revisions and keeps each actor's pose, phase and equipment independent. A camera-relative selection such as `leftmost` resolves once to an actor ID. Reopening the saved scene uses its recorded sources of geometry and location maps. Changing cameras can change projected order while the actor ID and world distances stay fixed.
+
+- [Pixel probes](../examples/authoring/inspector/inspect-front.json) report projected layer ownership and other-actor occlusion at sampled centers. A flat image cannot establish which hidden part owns a pixel without source evidence.
+- [Particle probes](../examples/authoring/inspector/inspect-solid.json) use posed discs. A ray returns what it hit. Span and passage project extents onto an axis. Support measures a marker against the specified plane or platform. Separation gives a conservative lower bound from disc bounds. Intersecting bounds return `unknown`. The cylindrical fit test has its own assumptions and distinguishes designed clearance from sampled blockage.
+- `scene_render` can omit an actor or a single particle part and compare both GPU frames. Differences include shading. Inspect changed pixels, differences above one channel level and the peak channel delta. Tiny variations can occur between identical renders. Sampling poses or forcing coarse/full detail does not establish continuous collision freedom or visibility on every device.
+
+## Interfaces
+
+- CLI and MCP share the same requests. Use `voxlet schema entity-query` and `voxlet schema entity-edit`, or MCP tools `voxlet_entity_query` and `voxlet_entity_edit` with `{path, request}`. Queries can also specify `draft`. The `author-entity` prompt describes the workflow. Project paths are local to the server.
+- [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
+- [Web](../packages/web/src/authoring.ts) uses `authorEntity(initializedModule, request)` with `web-compiler`. Returned files are byte arrays. [React Native](../packages/react-native/src/compiler.ts) uses `await authorEntity(request, outputDir)` with `native-compiler`. Give exports a fresh directory. The embedded tool `voxlet_author_entity` uses an `output_id` under the host's own root. Both use [the same typed request](../packages/protocol/src/authoring.ts). Playback-only builds can omit the compiler.
+
+## Design references and scope
+
+Sculta v0.5.1 informed stable selection and provenance ([selectors](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/selector.rs)), spatial queries and measured clearance ([spatial](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/spatial.rs)), and observing edits before committing ([scene](https://github.com/wrong-nebula/sculta/blob/v0.5.1/crates/sculta-core/src/scene.rs)). Voxlet implements these ideas against its own pixel layers, oriented particles, simulation and storage. No external modeling runtime is required.
+
+Legacy assets, 2.5D import routes, historical format migration and Studio restructuring are deferred. Keep existing importers for those projects. For new editable entities, begin with explicit pixel layers and particle nodes.

@@ -812,6 +812,11 @@ pub(super) fn read_extra_resource(session: &McpSession, uri: &str) -> Result<Opt
 pub(super) fn prompt_definitions() -> Vec<Value> {
     vec![
         json!({
+            "name": "author-entity",
+            "description": "Create or reuse named 2D layers and pure 3D particles, check actual playback and review a reversible draft.",
+            "arguments": [{"name":"goal","description":"Desired subject, constraints, views and action","required":true}]
+        }),
+        json!({
             "name": "craft-pixel-sprite",
             "description": "Zero-image L0 workflow: craft a symmetric animated pixel sprite, verify Sprite QA + filmstrip, render a view, and save .vxc.",
             "arguments": [
@@ -838,6 +843,20 @@ pub(super) fn prompt_definitions() -> Vec<Value> {
 
 pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
     let text = match name {
+        "author-entity" => {
+            let goal = args
+                .get("goal")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .ok_or("missing authoring goal")?;
+            format!(
+                "Work toward {goal}. Read voxlet://schemas/entity-v2, voxlet://schemas/entity-query and voxlet://schemas/entity-edit.\n\
+                 1. Use voxlet_entity_query with find and describe in the library or create a project with voxlet_entity_edit, a v2 source and fixed policy. Keep actor-relative side, named parts, locks, local pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
+                 2. Check action for actual play packets or a reusable joint pattern. Trial changes against the current base_revision using a new operation_id. Inspect the draft using that ID. Run checks, trace and render at multiple beats and views. Unknown results need more evidence.\n\
+                 3. Try bounded repair when allowed. A successful tool call can still return a failed candidate. Review the images and compare the original goals before an explicit accept. Never invent a reviewer.\n\
+                 4. Compose pinned instances. Select leftmost once and keep that actor ID. Inspect scene probes and scene_render from each camera. Confirm the selected motion and the other actors. Report sample times and limits."
+            )
+        }
         "craft-pixel-sprite" => {
             let subject = args
                 .get("subject")
@@ -935,7 +954,12 @@ mod tests {
             &json!({"jsonrpc":"2.0","id":1,"method":"prompts/list"}),
         )
         .unwrap();
-        assert_eq!(plist["result"]["prompts"].as_array().unwrap().len(), 3);
+        assert_eq!(plist["result"]["prompts"].as_array().unwrap().len(), 4);
+        assert!(uris.contains(&"voxlet://schemas/entity-v2"));
+        let author = super::get_prompt("author-entity", &json!({"goal":"test motion"})).unwrap();
+        let text = author["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.contains("voxlet_entity_query") && text.contains("voxlet_entity_edit"));
+        assert!(super::get_prompt("author-entity", &json!({})).is_err());
 
         let pget = handle_mcp_request(
             &mut session,

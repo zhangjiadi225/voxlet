@@ -1,0 +1,131 @@
+{
+  "op": "scene",
+  "inspection": {
+    "selection": {
+      "by": "leftmost",
+      "camera": "south"
+    },
+    "viewport": [
+      768,
+      440
+    ],
+    "markers": [
+      {
+        "part": "hand.r",
+        "anchor": "tip"
+      }
+    ],
+    "times_ms": [
+      0,
+      50,
+      100,
+      150,
+      200,
+      250,
+      300,
+      350,
+      400,
+      450,
+      500,
+      550,
+      600,
+      650,
+      700,
+      750,
+      800,
+      850,
+      900,
+      950,
+      1000,
+      1050,
+      1100,
+      1150,
+      1200
+    ],
+    "probes": {
+      "feet": {
+        "kind": "support",
+        "actor": "mira",
+        "feet": [
+          {
+            "part": "wheel.r",
+            "anchor": "foot"
+          },
+          {
+            "part": "wheel.l",
+            "anchor": "foot"
+          }
+        ],
+        "floor_z": 0,
+        "tolerance": 0.2
+      },
+      "right": {
+        "kind": "span",
+        "subject": {
+          "actor": "mira",
+          "part": "hand.r"
+        },
+        "axis": [
+          1,
+          0,
+          0
+        ]
+      },
+      "sensor": {
+        "kind": "ray",
+        "origin": [
+          -68,
+          -100,
+          63
+        ],
+        "direction": [
+          0,
+          1,
+          0
+        ]
+      },
+      "hand_frame": {
+        "kind": "separation",
+        "first": {
+          "actor": "mira",
+          "part": "hand.r"
+        },
+        "second": {
+          "actor": "mira",
+          "part": "body",
+          "patch": "frame"
+        },
+        "margin": 1
+      },
+      "arm_frame": {
+        "kind": "separation",
+        "first": {
+          "actor": "mira",
+          "part": "forearm.r"
+        },
+        "second": {
+          "actor": "mira",
+          "part": "body",
+          "patch": "frame"
+        },
+        "margin": 1
+      },
+      "hand_head": {
+        "kind": "separation",
+        "first": {
+          "actor": "mira",
+          "part": "hand.r"
+        },
+        "second": {
+          "actor": "mira",
+          "part": "head"
+        },
+        "margin": 1
+      }
+    },
+    "views": [
+      "south",
+      "north"
+    ]
+  }
+}

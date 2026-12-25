@@ -20,6 +20,17 @@
 
 ---
 
+## 智能体原生创作二维像素与三维粒子
+
+[同一份资产源文件](./examples/authoring/inspector/entity.json)记录部件归属、关节、锚点和动作。二维按图层绘制像素，三维直接生成带位置、法线、半径和材质的粒子。智能体可以追查某一帧是谁在动、哪里被遮挡、间隙是否足够，再试改局部并重放检查。保留项目目录，下次会话就能查找、编辑和复用资产。
+
+```sh
+cargo build -p voxlet-cli
+node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --render
+```
+
+打开输出目录的 `qa/` 查看画面，`trial.json` 记录每次修复尝试和前后测量。示例保留草稿，确认候选画面后再接受。[完整操作和证据边界](./docs/AUTHORING.md)
+
 ## 在线预览（GitHub Pages）
 
 > **无需安装，直接在浏览器体验完整 WebGPU 工作台（右上角支持一键切换 `中文 / EN`）：**

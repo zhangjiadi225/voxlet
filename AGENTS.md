@@ -7,6 +7,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | Path | Responsibility |
 | :--- | :--- |
 | `crates/voxlet-format/` | Schema v2–v5 `.vxc` / `.vxpack` binary codec (addressable chunked v5 container with 24-frame motion-compensated card GOPs, progressive Surfel LOD tiers, adaptive skinning, 48-bit Smallest-Three rig tracks, LZ4 + FNV64 + 256c Indexed-Delta), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
+| `crates/voxlet-authoring/` | Portable v2 entity queries, isolated playback, guarded edits, scene composition and probes, plus a native versioned project repository. See [the workflow](./docs/AUTHORING.md). |
 | `crates/voxlet-sim/` | Pure-CPU simulation, skeletal IK, `yaw/pitch/roll` card orientation, spline patrol, `director_cues`, `HostPacket` (with TS protocol contract test) |
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `surfel*.wgsl`, `particle_emitter.wgsl`, `composite.wgsl`), 2-Pass EWA surfel splatting, Compute pre-transform + `draw_indirect`, 8-slot LRU paged card window, opt-in GPU Compute Ping-Pong persistent particle emitter, native-resolution media splat fast path, 3-slot `AsyncReadbackRing`, planar water reflection, AAA PBR studio shader |
 | `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`**: `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `showroom`), CSG builder, `.vox`/PNG codec, validator |
@@ -43,7 +44,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | Task | Load Skill |
 | :--- | :--- |
 | Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all 18 CLI commands, connect MCP, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
-| Create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
+| Author editable 2D pixel parts and 3D particle surfaces, create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
 
 ## Verification Baseline
 

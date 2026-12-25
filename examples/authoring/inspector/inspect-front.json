@@ -1,0 +1,61 @@
+{
+  "op": "scene",
+  "inspection": {
+    "selection": {
+      "by": "leftmost",
+      "camera": "south"
+    },
+    "viewport": [
+      768,
+      440
+    ],
+    "markers": [
+      {
+        "part": "hand.r",
+        "anchor": "tip"
+      }
+    ],
+    "times_ms": [
+      0,
+      100,
+      200,
+      300,
+      400,
+      500,
+      600,
+      700,
+      800,
+      900,
+      1000,
+      1100,
+      1200
+    ],
+    "probes": {
+      "feet": {
+        "kind": "support",
+        "actor": "mira",
+        "feet": [
+          {
+            "part": "wheel.r",
+            "anchor": "foot"
+          },
+          {
+            "part": "wheel.l",
+            "anchor": "foot"
+          }
+        ],
+        "floor_z": 0,
+        "tolerance": 0.2
+      },
+      "light": {
+        "kind": "visibility",
+        "actor": "mira",
+        "part": "lamp"
+      }
+    },
+    "views": [
+      "south",
+      "north"
+    ]
+  }
+}

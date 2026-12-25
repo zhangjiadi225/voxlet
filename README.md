@@ -20,6 +20,15 @@
 
 ---
 
+## Agent authoring from source
+
+Build editable 2D pixel layers and 3D particle surfaces from [one entity](./examples/authoring/inspector/entity.json). Named parts, pivots and anchors carry intent across representations. An agent can inspect decoded motion, measure a particular pose, try a bounded repair and reuse the result in another scene. [Run the workflow and inspect the evidence](./docs/AUTHORING.md).
+
+```sh
+cargo build -p voxlet-cli
+node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --render
+```
+
 ## Live Preview
 
 > **Try Voxlet Studio in your browser (WebGPU · EN / 中文 switch in the top-right corner):**
