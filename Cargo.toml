@@ -5,6 +5,7 @@ members = [
     "crates/voxlet-sim",
     "crates/voxlet-gpu",
     "crates/voxlet-compiler",
+    "crates/voxlet-authoring",
     "crates/voxlet-ffi",
     "crates/voxlet-cli",
     "xtask",
