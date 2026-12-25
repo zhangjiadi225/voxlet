@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use voxlet_format::{
-    BoneKeyframe, BoneVisual, CardFacing, LoopMode, MotionClip3D, PixelCardAsset, RigTemplate,
-    SceneActorSpec, SurfelAsset, SurfelRigBinding, VoxelBrickAsset,
+    BoneKeyframe, BoneVisual, CardFacing, EasingKind, LoopMode, MotionClip3D, PixelCardAsset,
+    RigTemplate, SceneActorSpec, SurfelAsset, SurfelRigBinding, VoxelBrickAsset,
 };
 
 use crate::ik::solve_two_bone_ik;
@@ -354,9 +354,17 @@ pub fn sample_bone_frame_blend(clip: &MotionClip3D, bone_id: &str, clock_ms: f64
     }
     for i in 0..kfs.len() - 1 {
         if norm_t >= kfs[i].t && norm_t <= kfs[i + 1].t {
+            if kfs[i].easing == EasingKind::StepHold {
+                let f = kfs[i].frame_index as u32;
+                return (f, f, 0.0);
+            }
             let span = (kfs[i + 1].t - kfs[i].t).max(1e-6);
             let local_u = ((norm_t - kfs[i].t) / span).clamp(0.0, 1.0);
-            return (kfs[i].frame_index as u32, kfs[i + 1].frame_index as u32, local_u);
+            return (
+                kfs[i].frame_index as u32,
+                kfs[i + 1].frame_index as u32,
+                local_u,
+            );
         }
     }
     let f = last.frame_index as u32;
@@ -1407,5 +1415,57 @@ mod tests {
         let snap_detached = sim.evaluate_snapshot();
         assert_eq!(snap_detached.brick_instances.len(), 1);
         assert_eq!(snap_detached.card_instances.len(), 0);
+    }
+
+    #[test]
+    fn sample_bone_frame_blend_respects_step_hold_without_ghosting() {
+        use voxlet_format::BoneTrack;
+
+        let mk_clip = |easing: EasingKind| MotionClip3D {
+            id: "wave".into(),
+            duration_ms: 1000,
+            mode: LoopMode::Loop,
+            art_tick_hz: 0,
+            tracks: vec![BoneTrack {
+                bone_id: "sprite_body".into(),
+                keyframes: vec![
+                    BoneKeyframe {
+                        t: 0.0,
+                        frame_index: 4,
+                        easing,
+                        ..BoneKeyframe::default()
+                    },
+                    BoneKeyframe {
+                        t: 0.5,
+                        frame_index: 5,
+                        easing,
+                        ..BoneKeyframe::default()
+                    },
+                    BoneKeyframe {
+                        t: 1.0,
+                        frame_index: 4,
+                        easing,
+                        ..BoneKeyframe::default()
+                    },
+                ],
+            }],
+        };
+
+        let step_clip = mk_clip(EasingKind::StepHold);
+        assert_eq!(
+            sample_bone_frame_blend(&step_clip, "sprite_body", 250.0),
+            (4, 4, 0.0),
+            "StepHold must hold frame 4 sharply with zero cross-fade weight mid-span"
+        );
+        assert_eq!(
+            sample_bone_frame_blend(&step_clip, "sprite_body", 750.0),
+            (5, 5, 0.0),
+            "StepHold must hold frame 5 sharply with zero cross-fade weight mid-span"
+        );
+
+        let linear_clip = mk_clip(EasingKind::Linear);
+        let (prev_f, next_f, blend) = sample_bone_frame_blend(&linear_clip, "sprite_body", 250.0);
+        assert_eq!((prev_f, next_f), (4, 5));
+        assert!((blend - 0.5).abs() < 1e-4, "Linear easing should preserve sub-frame blend");
     }
 }

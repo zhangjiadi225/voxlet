@@ -21,9 +21,10 @@ use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 
 use self::mesh::{bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation};
 use self::sprite::{
-    dissect_actions_to_pack, dissect_dir_to_pack, dissect_layers_to_pack,
-    dissect_spritesheet_to_pack, parse_clip_specs, DissectActionsOptions, DissectSpriteOptions,
-    LayerSpec, SpriteActionInput, SpriteAlignMode,
+    craft_pixel_grid_to_pack, dissect_actions_to_pack, dissect_dir_to_pack,
+    dissect_layers_to_pack, dissect_spritesheet_to_pack, load_pixel_grid_recipe, parse_clip_specs,
+    DissectActionsOptions, DissectSpriteOptions, LayerSpec, PixelGridRecipe, SpriteActionInput,
+    SpriteAlignMode,
 };
 use crate::recipe::compile_scene_file;
 
@@ -70,6 +71,11 @@ pub const PIPELINE_REGISTRY: &[PipelineSpec] = &[
         kind: "sprite_sheet",
         summary: "Single chroma-key/grid/manifest spritesheet",
         run: run_sprite_sheet_job,
+    },
+    PipelineSpec {
+        kind: "pixel_grid",
+        summary: "Zero-image L0 declarative ASCII pixel-grid sprite recipe",
+        run: run_pixel_grid_job,
     },
     PipelineSpec {
         kind: "layers",
@@ -205,6 +211,7 @@ fn run_sprite_actions_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOut
         align: parse_align_mode(ctx.job["align"].as_str().unwrap_or("auto"))?,
         pixelize: None,
         matting_cmd: ctx.job["matting_cmd"].as_str().map(str::to_string),
+        ..DissectActionsOptions::default()
     };
     let _ = fs::remove_dir_all(&pack_dir);
     let _ = fs::remove_dir_all(&scene_dir);
@@ -314,10 +321,48 @@ fn run_sprite_sheet_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutpu
         pixelize: None,
         matting_cmd: ctx.job["matting_cmd"].as_str().map(str::to_string),
         export_normal_map: ctx.job["export_normal_map"].as_bool().unwrap_or(false),
+        ..DissectSpriteOptions::default()
     };
     let _ = fs::remove_dir_all(&pack_dir);
     let _ = fs::remove_dir_all(&scene_dir);
     let rep = dissect_spritesheet_to_pack(&src, &pack_dir, Some(scene_dir.as_path()), &opts)
+        .map_err(|e| e.to_string())?;
+    let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
+    let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;
+
+    Ok(PipelineJobOutput {
+        bundle,
+        dissect_ms,
+        compile_ms,
+        raw_input_bytes: raw_bytes,
+        vxc_bytes: 0,
+        frames: rep.frame_count,
+        active_voxels: 0,
+        occupancy_pct: 0.0,
+        resolution: format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
+        pre_encoded_vxc: false,
+    })
+}
+
+fn run_pixel_grid_job(ctx: &PipelineJobContext<'_>) -> Result<PipelineJobOutput, String> {
+    let t_dissect = Instant::now();
+    let pack_dir = ctx.out_dir.join("work").join(ctx.id).join("pack");
+    let scene_dir = ctx.out_dir.join("work").join(ctx.id).join("scene");
+    let (mut recipe, raw_bytes) = if let Some(src_str) = ctx.job["src"].as_str() {
+        let src = resolve_job_path(ctx.base_dir, src_str);
+        let bytes = dir_or_file_size(&src);
+        let r = load_pixel_grid_recipe(&src).map_err(|e| e.to_string())?;
+        (r, bytes)
+    } else {
+        let r: PixelGridRecipe =
+            serde_json::from_value(ctx.job.clone()).map_err(|e| format!("invalid pixel_grid job: {e}"))?;
+        let bytes = ctx.job.to_string().len() as u64;
+        (r, bytes)
+    };
+    recipe.id = ctx.id.to_string();
+    let _ = fs::remove_dir_all(&pack_dir);
+    let _ = fs::remove_dir_all(&scene_dir);
+    let rep = craft_pixel_grid_to_pack(&recipe, &pack_dir, Some(scene_dir.as_path()))
         .map_err(|e| e.to_string())?;
     let dissect_ms = t_dissect.elapsed().as_secs_f64() * 1000.0;
     let (bundle, compile_ms) = compile_dissected_scene(&scene_dir, ctx.limits)?;

@@ -6,12 +6,12 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 | Path | Responsibility |
 | :--- | :--- |
-| `crates/voxlet-format/` | Schema v2 `.vxc` / `.vxpack` binary codec (LZ4 + FNV64), `VoxletLimits`, `MaterialKind` (incl. `SparsePbrSurface = 8`), `SparseSurfaceVolume`, `PixelCardAsset`, `RigTemplate` |
+| `crates/voxlet-format/` | Schema v2/v3 `.vxc` / `.vxpack` binary codec (LZ4 + FNV64 + 256c Indexed-Delta), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
 | `crates/voxlet-sim/` | Pure-CPU simulation, skeletal IK, `yaw/pitch/roll` card orientation, spline patrol, `director_cues`, `HostPacket` (with TS protocol contract test) |
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `composite.wgsl`), instanced batching, planar water reflection, dual-frame smooth card shader, AAA PBR studio shader |
 | `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`**: `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `showroom`), CSG builder, `.vox`/PNG codec, validator |
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `particles`) and `targets/` (`c_abi`, `android_jni`, `wasm`) |
-| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `dissect-sprite`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `check`, `render-qa`, `bench`, `batch` |
+| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` |
 | `packages/web/` | `<VoxletStage />` React + bundled WASM + WebGPU component (zero-config, no secondary download) |
 | `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) with optional offline npm native packages |
@@ -23,7 +23,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `examples/scenes/` | Runnable non-commercial scenes (`qingming-rainbow-bridge`, `deepseek-whale-stage`, `waterside-tavern`) |
 | `examples/factory/` | Multi-core 9-asset factory benchmark (`run-factory-bench.sh` + `NOTICE.md`) |
 | `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide) |
-| `docs/` | Benchmarks (`BENCHMARK_REPORT*.md`) and verified Metal GPU renders (`docs/media/`) |
+| `docs/` | Project vision (`VISION*.md`), benchmarks (`BENCHMARK_REPORT*.md`), and verified Metal GPU renders (`docs/media/`) |
 | `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
 | `scripts/npm-publish.mjs` | Ordered npm tarball pack verifier (`--dry-run`) and publisher (`pnpm run pack:npm` / `publish:npm`) |
 | `.github/workflows/` | Automated CI (`ci.yml`) and multi-OS npm release matrix (`npm-release.yml`) |
@@ -33,9 +33,10 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 1. **Engine stays domain-agnostic**: Never hardcode character palettes, scenes, or theme rigs into `crates/*`.
 2. **Directory-first & local closure**: Avoid dumping unrelated logic into flat god files. Keep code serving a feature or pipeline closed inside its own directory and export through a single `mod.rs` / `index.ts` facade.
 3. **Unified registries**: Register CLI subcommands in `crates/voxlet-cli/src/commands/mod.rs` (`COMMANDS`), factory pipelines in `crates/voxlet-compiler/src/pipelines/mod.rs` (`PIPELINE_REGISTRY`), and Studio assets/tabs/presets in `apps/studio/src/registries/`.
-4. **Never fabricate organic art with math loops**: Use `voxlet dissect-sprite`, `voxlet dissect-layers`, or `voxlet bake-mesh` on real source artwork or 3D meshes (`.glb`/`.vrm`/`.obj`).
+4. **Right tool for the art complexity (L0 vs L1–L3)**: Never fabricate complex organic portraits/illustrations with procedural math ellipsoid loops — feed real artwork or 3D meshes through `voxlet dissect-sprite`, `voxlet dissect-layers`, or `voxlet bake-mesh`. For simple 8×8–48×48 retro sprites, Socket accessories, icons, VFX sparks, and simple voxel props, use zero-image L0 `voxlet craft-pixel` (`voxlet_craft_pixel` MCP) or CSG ops.
 5. **Mandatory QA gate**: Never ship an Asset Pack or scene until `voxlet check` exits 0 AND you have visually inspected GPU-rendered outputs from `voxlet render-qa`.
 6. **Dual License & Non-Commercial Assets**: Engine code is **GNU AGPL-3.0 + Commercial License** (see [`LICENSE`](./LICENSE) and [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md); closed-source commercial use requires private authorization from `@zhangjiadi225`). **All visual assets, packs, scenes, and demo renders are strictly NON-COMMERCIAL** (see per-directory `NOTICE.md`).
+7. **AI-native progressive complexity & runtime focus**: Follow [`docs/VISION.md`](./docs/VISION.md) — keep L0 zero-image pixel grids and L1 simple 2D pixel animation frictionless, never embed heavy diffusion models or Python/CUDA dependencies into core Rust crates, and prioritize cross-platform deterministic rendering, asset reuse, and AI QA feedback.
 
 ## Which Skill to Load
 

@@ -322,7 +322,7 @@ pub fn tight_alpha_bbox(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
 /// Resizes an RGBA image in premultiplied-alpha space with Lanczos3 filtering,
 /// then binarizes alpha at 128 and un-premultiplies surviving RGB pixels so downsampled
 /// outlines remain sharp with zero dark halos.
-fn premultiplied_lanczos_resize(src: &RgbaImage, out_w: u32, out_h: u32) -> RgbaImage {
+pub(crate) fn premultiplied_lanczos_resize(src: &RgbaImage, out_w: u32, out_h: u32) -> RgbaImage {
     let (sw, sh) = src.dimensions();
     let mut premul = RgbaImage::new(sw, sh);
     for (dst, p) in premul.pixels_mut().zip(src.pixels()) {

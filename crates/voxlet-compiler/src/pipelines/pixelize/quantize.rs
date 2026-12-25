@@ -216,12 +216,11 @@ fn build_oklab_palette(samples: &[ColorSample], max_colors: usize) -> Vec<[u8; 3
     centroids.into_iter().map(oklab_to_srgb).collect()
 }
 
-/// Quantizes opaque pixels (`alpha >= 128`) in-place onto at most `max_colors` colors using
-/// perceptual Oklab median-cut followed by 3 iterations of weighted k-means refinement and
-/// optional Bayer 4×4 ordered dithering. Transparent pixels are left untouched.
-pub fn quantize_rgba_oklab(img: &mut RgbaImage, max_colors: usize, dither_strength: f32) {
+/// Extracts up to `max_colors` representative sRGB colors from opaque pixels (`alpha >= 128`)
+/// using perceptual Oklab median-cut + 3 weighted k-means refinement iterations.
+pub fn extract_oklab_palette(img: &RgbaImage, max_colors: usize) -> Vec<[u8; 3]> {
     if max_colors < 2 || img.width() == 0 || img.height() == 0 {
-        return;
+        return Vec::new();
     }
 
     let mut counts: HashMap<[u8; 3], usize> = HashMap::new();
@@ -232,9 +231,13 @@ pub fn quantize_rgba_oklab(img: &mut RgbaImage, max_colors: usize, dither_streng
             *counts.entry([p[0], p[1], p[2]]).or_insert(0) += 1;
         }
     }
-
-    if opaque_total == 0 || counts.len() <= max_colors {
-        return;
+    if opaque_total == 0 {
+        return Vec::new();
+    }
+    if counts.len() <= max_colors {
+        let mut colors: Vec<[u8; 3]> = counts.into_keys().collect();
+        colors.sort_unstable();
+        return colors;
     }
 
     let samples: Vec<ColorSample> = counts
@@ -244,9 +247,17 @@ pub fn quantize_rgba_oklab(img: &mut RgbaImage, max_colors: usize, dither_streng
             count,
         })
         .collect();
+    build_oklab_palette(&samples, max_colors)
+}
 
-    let palette_rgb = build_oklab_palette(&samples, max_colors);
-    if palette_rgb.is_empty() {
+/// Quantizes opaque pixels (`alpha >= 128`) in-place onto a caller-supplied `palette_rgb`
+/// using nearest perceptual Oklab distance and optional Bayer 4×4 ordered dithering.
+pub fn quantize_rgba_to_palette(
+    img: &mut RgbaImage,
+    palette_rgb: &[[u8; 3]],
+    dither_strength: f32,
+) {
+    if palette_rgb.is_empty() || img.width() == 0 || img.height() == 0 {
         return;
     }
     let palette_lab: Vec<[f32; 3]> = palette_rgb.iter().copied().map(srgb_to_oklab).collect();
@@ -279,4 +290,18 @@ pub fn quantize_rgba_oklab(img: &mut RgbaImage, max_colors: usize, dither_streng
         p[1] = q[1];
         p[2] = q[2];
     }
+}
+
+/// Quantizes opaque pixels (`alpha >= 128`) in-place onto at most `max_colors` colors using
+/// perceptual Oklab median-cut followed by 3 iterations of weighted k-means refinement and
+/// optional Bayer 4×4 ordered dithering. Transparent pixels are left untouched.
+pub fn quantize_rgba_oklab(img: &mut RgbaImage, max_colors: usize, dither_strength: f32) {
+    if max_colors < 2 || img.width() == 0 || img.height() == 0 {
+        return;
+    }
+    let palette_rgb = extract_oklab_palette(img, max_colors);
+    if palette_rgb.is_empty() {
+        return;
+    }
+    quantize_rgba_to_palette(img, &palette_rgb, dither_strength);
 }

@@ -3,7 +3,7 @@
 use image::{imageops::FilterType, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use super::quantize::quantize_rgba_oklab;
+use super::quantize::{quantize_rgba_oklab, quantize_rgba_to_palette};
 
 /// Downscaling filter strategy for converting illustrations or high-res sprites into pixel art.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,10 @@ pub struct PixelizeConfig {
     pub palette_colors: Option<u16>,
     pub dither_strength: f32,
     pub bg_tolerance: f32,
+    /// Optional fixed sRGB palette (e.g. extracted from a canonical anchor image via `--palette-ref`)
+    /// so every frame and action snaps to the exact same perceptual color set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_palette: Option<Vec<[u8; 3]>>,
 }
 
 impl Default for PixelizeConfig {
@@ -37,6 +41,7 @@ impl Default for PixelizeConfig {
             palette_colors: None,
             dither_strength: 0.25,
             bg_tolerance: 38.0,
+            fixed_palette: None,
         }
     }
 }
@@ -341,7 +346,9 @@ pub fn pixelize_rgba_image(img: &RgbaImage, config: &PixelizeConfig) -> RgbaImag
         img.clone()
     };
 
-    if let Some(k) = config.palette_colors {
+    if let Some(palette) = config.fixed_palette.as_deref().filter(|p| !p.is_empty()) {
+        quantize_rgba_to_palette(&mut out, palette, config.dither_strength);
+    } else if let Some(k) = config.palette_colors {
         if k >= 2 {
             quantize_rgba_oklab(&mut out, k as usize, config.dither_strength);
         }

@@ -13,10 +13,11 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use serde_json::{json, Value};
 use voxlet_compiler::{
-    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc, estimate_actor_aabb,
-    inspect_world_bundle, resolve_recipe_spatial_rules, validate_world_bundle,
-    validate_world_spatial, ActorPlacementSpec, ImageConvertOptions, MeshRepresentation,
-    PixelDownscaleMode, PixelizeConfig, SpatialPlacementRule,
+    convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
+    craft_pixel_grid_to_vxc, estimate_actor_aabb, inspect_world_bundle,
+    resolve_recipe_spatial_rules, validate_world_bundle, validate_world_spatial,
+    ActorPlacementSpec, ImageConvertOptions, MeshRepresentation, PixelDownscaleMode,
+    PixelGridRecipe, PixelizeConfig, SpatialPlacementRule,
 };
 use voxlet_format::{
     ActorBehavior, SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle, WorldAabb,
@@ -26,7 +27,7 @@ use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
 use super::load_or_compile_world;
-use super::render_qa::{draw_world_overlay_on_view, render_diag_6views_image};
+use super::render_qa::{draw_world_overlay_on_view, evaluate_sprite_qa, render_diag_6views_image};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const SCENE_GRAPH_URI: &str = "voxlet://scene/graph";
@@ -375,6 +376,53 @@ fn tool_definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": "voxlet_craft_pixel",
+            "description": "Zero-image L0 pixel sprite compiler: craft an animated 2D pixel sprite, Socket accessory, icon, or VFX prop directly from a declarative palette + ASCII pixel-grid recipe, return Sprite QA metrics, optionally save .vxc, and load into the active MCP session for immediate voxlet_render_view inspection.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Asset identifier (default 'pixel_sprite')." },
+                    "world_height_voxels": { "type": "number", "minimum": 4.0, "description": "World height in voxels (default 20.0)." },
+                    "fps": { "type": "number", "minimum": 0.5, "description": "Default clip FPS (default 6.0)." },
+                    "mirror_x": { "type": "boolean", "description": "Mirror each half-width row horizontally for crisp symmetric sprites." },
+                    "mirror_center_overlap": { "type": "boolean", "description": "With mirror_x, do not duplicate the center column (odd-width symmetry)." },
+                    "auto_outline": { "type": "string", "description": "Optional hex color (e.g. '#18202c') to wrap 4-connected opaque pixels in a 1px outline." },
+                    "padding": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Transparent border padding in pixels (default 1)." },
+                    "indexed_delta": { "type": "boolean", "description": "Use v3 256-color Indexed-Delta encoding (default true)." },
+                    "palette": {
+                        "type": "object",
+                        "additionalProperties": { "type": "string" },
+                        "description": "Single-character key -> #RGB/#RRGGBB/#RRGGBBAA hex color map ('.' and space are transparent)."
+                    },
+                    "frames": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": { "type": "string" }
+                        },
+                        "description": "Animation frames as arrays of ASCII palette-key rows."
+                    },
+                    "clips": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string" },
+                                "start_frame": { "type": "integer", "minimum": 0 },
+                                "end_frame_incl": { "type": "integer", "minimum": 0 },
+                                "fps": { "type": "number", "minimum": 0.5 }
+                            },
+                            "required": ["id", "start_frame", "end_frame_incl"]
+                        }
+                    },
+                    "out_vxc_path": { "type": "string", "description": "Optional destination path to save the compiled .vxc bundle." },
+                    "load_into_session": { "type": "boolean", "description": "Load the compiled scene into the active MCP session for voxlet_render_view (default true)." }
+                },
+                "required": ["palette", "frames"],
+                "additionalProperties": false
+            }
+        }),
     ];
     tools.extend(video::definitions());
     tools
@@ -432,6 +480,7 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_camera_frame_object" => call_camera_frame_object(session, args),
         "voxlet_render_view" => call_render_view(session, args),
         "voxlet_convert_asset" => call_convert_asset(args),
+        "voxlet_craft_pixel" => call_craft_pixel(session, args),
         name if video::NAMES.contains(&name) => {
             video::call(&mut session.media_jobs, name, args)
                 .unwrap_or_else(|e| tool_error(e.to_string()))
@@ -1236,6 +1285,64 @@ fn call_convert_asset(args: &Value) -> Value {
     }
 }
 
+fn call_craft_pixel(session: &mut McpSession, args: &Value) -> Value {
+    let recipe: PixelGridRecipe = match serde_json::from_value(args.clone()) {
+        Ok(r) => r,
+        Err(e) => return tool_error(format!("invalid pixel-grid recipe: {e}")),
+    };
+    let out_vxc_path = args.get("out_vxc_path").and_then(Value::as_str);
+    let load_into_session = args
+        .get("load_into_session")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    let (vxc_bytes, rep) = match craft_pixel_grid_to_vxc(&recipe) {
+        Ok(res) => res,
+        Err(e) => return tool_error(format!("craft_pixel failed: {e}")),
+    };
+    if let Some(path_str) = out_vxc_path {
+        let p = Path::new(path_str);
+        if let Some(parent) = p.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    return tool_error(format!("failed creating '{}': {e}", parent.display()));
+                }
+            }
+        }
+        if let Err(e) = fs::write(p, &vxc_bytes) {
+            return tool_error(format!("failed writing '{}': {e}", p.display()));
+        }
+    }
+
+    let bundle = match VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
+        Ok(b) => b,
+        Err(e) => return tool_error(format!("failed decoding compiled .vxc: {e}")),
+    };
+    let sprite_qa = evaluate_sprite_qa(&bundle);
+    if load_into_session {
+        if let Some(renderer) = session.renderer.as_mut() {
+            renderer.upload_bundle(&bundle);
+        }
+        session.sim = Some(VoxletSimulation::new(bundle.clone()));
+        session.bundle = Some(bundle);
+        session.source_path = out_vxc_path
+            .map(str::to_string)
+            .or_else(|| Some(format!("memory://craft-pixel/{}", recipe.id)));
+    }
+
+    tool_text_ok(json!({
+        "kind": "pixel_grid",
+        "id": recipe.id,
+        "out_vxc_path": out_vxc_path,
+        "loaded": load_into_session,
+        "frame_count": rep.frame_count,
+        "frame_size": rep.frame_size,
+        "clip_ids": rep.clip_ids,
+        "vxc_bytes": vxc_bytes.len(),
+        "sprite_qa": sprite_qa
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1281,7 +1388,7 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 18);
         let names: Vec<&str> = tools
             .iter()
             .filter_map(|t| t["name"].as_str())
@@ -1299,9 +1406,44 @@ mod tests {
             "voxlet_camera_frame_object",
             "voxlet_render_view",
             "voxlet_convert_asset",
+            "voxlet_craft_pixel",
         ] {
             assert!(names.contains(&expected), "missing MCP tool '{expected}'");
         }
+    }
+
+    #[test]
+    fn mcp_craft_pixel_compiles_loads_and_passes_sprite_qa() {
+        let mut session = McpSession::default();
+        let resp = handle_mcp_request(
+            &mut session,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": {
+                    "name": "voxlet_craft_pixel",
+                    "arguments": {
+                        "id": "spark_crown",
+                        "mirror_x": true,
+                        "auto_outline": "#18202c",
+                        "palette": { "G": "#fbbf24", "C": "#5eead4" },
+                        "frames": [
+                            [".G..", "GGGG", "GGCG", "GGGG"],
+                            ["G...", "GGGG", "GGCG", "GGGG"]
+                        ]
+                    }
+                }
+            }),
+        )
+        .expect("craft_pixel response");
+        assert_eq!(resp["result"]["isError"], false);
+        let payload: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["frame_count"], 2);
+        assert_eq!(payload["loaded"], true);
+        assert_eq!(payload["sprite_qa"]["passed"], true);
+        assert!(session.bundle.is_some());
     }
 
     #[test]

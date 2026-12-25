@@ -251,9 +251,37 @@ pub fn auto_depth_layers_from_image(
     bg_tolerance: f32,
 ) -> Result<Vec<(String, RgbaImage, f32, f32)>, CompileError> {
     let mut img = load_rgba_file(image_path)?;
-    if bg_tolerance > 0.0 {
-        let _ = remove_background_floodfill(&mut img, bg_tolerance);
+    let (orig_w, orig_h) = img.dimensions();
+    let keyed_bg = if bg_tolerance > 0.0 {
+        remove_background_floodfill(&mut img, bg_tolerance)
+    } else {
+        None
+    };
+    let mut border_total = 0usize;
+    let mut border_transparent = 0usize;
+    if orig_w > 0 && orig_h > 0 {
+        for x in 0..orig_w {
+            border_total += 2;
+            if img.get_pixel(x, 0)[3] < 16 {
+                border_transparent += 1;
+            }
+            if img.get_pixel(x, orig_h - 1)[3] < 16 {
+                border_transparent += 1;
+            }
+        }
+        for y in 0..orig_h {
+            border_total += 2;
+            if img.get_pixel(0, y)[3] < 16 {
+                border_transparent += 1;
+            }
+            if img.get_pixel(orig_w - 1, y)[3] < 16 {
+                border_transparent += 1;
+            }
+        }
     }
+    let isolated_subject =
+        keyed_bg.is_some() || (border_total > 0 && border_transparent * 2 >= border_total);
+
     let cropped = if let Some((x0, y0, x1, y1)) = tight_alpha_bbox(&img) {
         image::imageops::crop_imm(&img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image()
     } else {
@@ -270,9 +298,12 @@ pub fn auto_depth_layers_from_image(
     }
 
     let base_world_h = 24.0f32;
-    let depth_span = 12.0f32;
+    // Isolated character cutouts tear horizontally under angled cameras if bands are separated
+    // by 12 world units; keep a gentle cohesive relief while full-bleed landscapes keep wide parallax.
+    let depth_span = if isolated_subject { 1.8f32 } else { 12.0f32 };
     let core_step = (h as f32 / n as f32).max(1.0);
-    let overlap = ((core_step * 0.18).round() as u32).max(u32::from(h >= 4));
+    let overlap = ((core_step * if isolated_subject { 0.24 } else { 0.18 }).round() as u32)
+        .max(u32::from(h >= 4));
 
     // Compute per-band mean luminance salience to gently modulate depth separation
     // while strictly preserving back-to-front order.
@@ -325,9 +356,9 @@ pub fn auto_depth_layers_from_image(
         let bh = (band_y1 - band_y0).max(1);
         let mut band_img = image::imageops::crop_imm(&cropped, 0, band_y0, w, bh).to_image();
 
-        // Feather only the top overlap strip on closer bands (i > 0), since the band behind
-        // provides solid backing pixels; keeps seams soft without creating transparent holes.
-        if i > 0 && core_y0 > band_y0 {
+        // Feather top overlap only on full-bleed multi-plane scenes; on isolated cutouts, alpha-tested
+        // card shaders turn soft feathering into a visible binary horizontal cut across the torso.
+        if !isolated_subject && i > 0 && core_y0 > band_y0 {
             let feather_h = (core_y0 - band_y0) as f32;
             for local_y in 0..(core_y0 - band_y0) {
                 let ramp = (local_y as f32 + 0.5) / feather_h;
@@ -399,12 +430,24 @@ pub fn dissect_layers_to_pack(
         visual: BoneVisual::Empty,
     });
 
-    for (idx, layer) in layers.iter().enumerate() {
+    let mut loaded_imgs = Vec::with_capacity(layers.len());
+    for layer in layers {
         let mut img = load_rgba_file(Path::new(&layer.image_path))?;
         if bg_tolerance > 0.0 {
             let _ = remove_background_floodfill(&mut img, bg_tolerance);
         }
-        let cropped = if let Some((x0, y0, x1, y1)) = tight_alpha_bbox(&img) {
+        loaded_imgs.push(img);
+    }
+    let pre_aligned_canvas = bg_tolerance <= 0.0
+        && loaded_imgs.len() > 1
+        && loaded_imgs
+            .iter()
+            .all(|im| im.width() == loaded_imgs[0].width());
+
+    for (idx, (layer, img)) in layers.iter().zip(loaded_imgs).enumerate() {
+        let cropped = if pre_aligned_canvas {
+            img
+        } else if let Some((x0, y0, x1, y1)) = tight_alpha_bbox(&img) {
             image::imageops::crop_imm(&img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image()
         } else {
             img

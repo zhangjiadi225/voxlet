@@ -17,7 +17,10 @@ pub use convert::{
     convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc, ImageConvertOptions,
     ImageConvertReport, MeshConvertReport,
 };
-pub use quantize::{oklab_to_srgb, quantize_rgba_oklab, srgb_to_oklab};
+pub use quantize::{
+    extract_oklab_palette, oklab_to_srgb, quantize_rgba_oklab, quantize_rgba_to_palette,
+    srgb_to_oklab,
+};
 
 #[cfg(test)]
 mod tests {
@@ -84,6 +87,7 @@ mod tests {
                 palette_colors: None,
                 dither_strength: 0.0,
                 bg_tolerance: 0.0,
+                ..PixelizeConfig::default()
             },
         );
         assert_eq!(down.dimensions(), (12, 12));
@@ -150,6 +154,7 @@ mod tests {
                 palette_colors: Some(4),
                 dither_strength: 0.1,
                 bg_tolerance: 40.0,
+                ..PixelizeConfig::default()
             },
         };
         let (vxc_bytes, report) = convert_image_bytes_to_vxc(png_bytes.get_ref(), &opts).unwrap();
@@ -165,5 +170,49 @@ mod tests {
         assert_eq!(decoded.rigs[0].clips[0].id, "idle");
         assert_eq!(decoded.actors.len(), 1);
         assert_eq!(decoded.actors[0].id, "hero_sprite");
+    }
+
+    #[test]
+    fn fixed_palette_locks_second_image_to_reference_colors() {
+        let mut anchor = RgbaImage::from_pixel(12, 12, Rgba([0, 0, 0, 0]));
+        for y in 2..10 {
+            for x in 2..6 {
+                anchor.put_pixel(x, y, Rgba([230, 95, 65, 255]));
+            }
+            for x in 6..10 {
+                anchor.put_pixel(x, y, Rgba([40, 80, 92, 255]));
+            }
+        }
+        let palette = extract_oklab_palette(&anchor, 4);
+        assert_eq!(palette.len(), 2);
+
+        // Drifted action frame with slightly shifted orange & teal hues.
+        let mut drifted = RgbaImage::from_pixel(12, 12, Rgba([0, 0, 0, 0]));
+        for y in 2..10 {
+            for x in 2..6 {
+                drifted.put_pixel(x, y, Rgba([244, 108, 72, 255]));
+            }
+            for x in 6..10 {
+                drifted.put_pixel(x, y, Rgba([52, 94, 106, 255]));
+            }
+        }
+
+        let locked = pixelize_rgba_image(
+            &drifted,
+            &PixelizeConfig {
+                fixed_palette: Some(palette.clone()),
+                dither_strength: 0.0,
+                ..PixelizeConfig::default()
+            },
+        );
+        let allowed: HashSet<[u8; 3]> = palette.into_iter().collect();
+        for p in locked.pixels().filter(|p| p[3] >= 128) {
+            assert!(
+                allowed.contains(&[p[0], p[1], p[2]]),
+                "quantized pixel {:?} drifted outside reference palette {:?}",
+                p,
+                allowed
+            );
+        }
     }
 }

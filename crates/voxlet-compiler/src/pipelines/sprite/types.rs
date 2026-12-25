@@ -36,6 +36,10 @@ pub struct DissectSpriteOptions {
     pub align: SpriteAlignMode,
     pub manifest_path: Option<PathBuf>,
     pub pixelize: Option<PixelizeConfig>,
+    /// Optional canonical anchor image (or `.vxasset`) from which to extract a locked Oklab palette.
+    pub palette_ref: Option<PathBuf>,
+    /// Optional explicit toggle for v3 256-color Indexed-Delta encoding.
+    pub indexed_delta: Option<bool>,
     pub matting_cmd: Option<String>,
     pub export_normal_map: bool,
 }
@@ -57,6 +61,8 @@ impl Default for DissectSpriteOptions {
             align: SpriteAlignMode::Auto,
             manifest_path: None,
             pixelize: None,
+            palette_ref: None,
+            indexed_delta: None,
             matting_cmd: None,
             export_normal_map: false,
         }
@@ -87,6 +93,10 @@ pub struct DissectActionsOptions {
     pub bg_tolerance: f32,
     pub align: SpriteAlignMode,
     pub pixelize: Option<PixelizeConfig>,
+    /// Optional canonical anchor image (or `.vxasset`) from which to extract a locked Oklab palette.
+    pub palette_ref: Option<PathBuf>,
+    /// Optional explicit toggle for v3 256-color Indexed-Delta encoding.
+    pub indexed_delta: Option<bool>,
     pub matting_cmd: Option<String>,
 }
 
@@ -104,6 +114,8 @@ impl Default for DissectActionsOptions {
             bg_tolerance: 38.0,
             align: SpriteAlignMode::Auto,
             pixelize: None,
+            palette_ref: None,
+            indexed_delta: None,
             matting_cmd: None,
         }
     }

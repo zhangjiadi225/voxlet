@@ -123,3 +123,39 @@ fn straight_color_is_linearized_then_premultiplied_once() {
         );
     }
 }
+
+#[test]
+fn bg_tolerance_keys_solid_white_background_and_bridges_to_rgba_frames() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let src = tmp.0.join("mascot.png");
+    let out = tmp.0.join("mascot.vxasset");
+    let mut img = RgbaImage::from_pixel(24, 24, Rgba([255, 255, 255, 255]));
+    for y in 6..18 {
+        for x in 8..16 {
+            img.put_pixel(x, y, Rgba([230, 95, 65, 255]));
+        }
+    }
+    save_rgba8(&src, &img).unwrap();
+
+    let asset = dissect_hd_image(
+        &src,
+        &out,
+        &HdImageOptions {
+            id: "mascot".into(),
+            entity_id: Some("voxkit".into()),
+            bg_tolerance: Some(38.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(validate_media_asset(&out).is_valid());
+    assert_eq!(asset.dominant_colors[0], [230, 95, 65]);
+    assert_eq!(asset.provenance.adapter_id.as_deref(), Some("builtin_floodfill"));
+
+    let (loaded, frames, fps) = load_vxasset_rgba_frames(&out).unwrap();
+    assert_eq!(loaded.entity_id, "voxkit");
+    assert_eq!(fps, None);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].dimensions(), (8, 12));
+    assert_eq!(frames[0].get_pixel(4, 6).0, [230, 95, 65, 255]);
+}

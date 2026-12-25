@@ -1,3 +1,7 @@
+mod sprite_qa;
+
+pub(crate) use sprite_qa::evaluate_sprite_qa;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -33,6 +37,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut shatter_gif: bool = false;
     let mut implode_gif: bool = false;
     let mut diag_views: bool = false;
+    let mut sprite_qa: bool = false;
     let mut override_clip: Option<String> = None;
     let mut override_preset: Option<String> = None;
 
@@ -151,6 +156,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--diag-views" => {
                 diag_views = true;
+            }
+            "--sprite-qa" => {
+                sprite_qa = true;
             }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
@@ -296,12 +304,29 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let mut diag_path_msg = String::new();
+    let mut extra_paths_msg = String::new();
     if diag_views {
         let diag_img = render_diag_6views_image(&bundle, &mut renderer, &mut sim, seek_ms)?;
         let diag_path = out.join("diag-6views.png");
         diag_img.save(&diag_path).map_err(|e| e.to_string())?;
-        diag_path_msg = format!("\n  - {}", diag_path.display());
+        extra_paths_msg.push_str(&format!("\n  - {}", diag_path.display()));
+    }
+
+    let has_multi_frame_card = bundle
+        .cards
+        .iter()
+        .any(|c| c.is_true_color() && c.frame_count() > 1);
+    if sprite_qa || has_multi_frame_card {
+        let report = sprite_qa::evaluate_sprite_qa(&bundle);
+        let json_path = out.join("sprite-qa.json");
+        let json_text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        fs::write(&json_path, json_text).map_err(|e| e.to_string())?;
+        extra_paths_msg.push_str(&format!("\n  - {}", json_path.display()));
+        if let Some(strip_img) = sprite_qa::render_sprite_filmstrip(&bundle, &report) {
+            let film_path = out.join("sprite-filmstrip.png");
+            strip_img.save(&film_path).map_err(|e| e.to_string())?;
+            extra_paths_msg.push_str(&format!("\n  - {}", film_path.display()));
+        }
     }
 
     println!(
@@ -317,7 +342,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         night_path.display(),
         strip_path.display(),
         gif_path.display(),
-        diag_path_msg,
+        extra_paths_msg,
     );
     Ok(())
 }
@@ -381,7 +406,7 @@ fn blend_pixel(img: &mut RgbaImage, x: u32, y: u32, color: [u8; 3], alpha: f32) 
     img.put_pixel(x, y, Rgba([r, g, b, 255]));
 }
 
-fn draw_compact_label(
+pub(super) fn draw_compact_label(
     img: &mut RgbaImage,
     clip: (u32, u32, u32, u32),
     x: i32,
