@@ -5,6 +5,7 @@
 //! and renders L4 storyboards referencing representations as `@<rep_key>`.
 
 pub(super) mod operations;
+mod regions;
 mod review;
 mod scene;
 
@@ -23,7 +24,7 @@ use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
   voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--qa] [--render-video <out.mp4>]
   voxlet entity inspect <entity.json | entity-build.json> [--json]
-  voxlet entity query <directory | source.json> [--request <JSON | file>] [--draft <operation_id>]
+  voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
   voxlet entity edit <directory> --request <JSON | file>";
 
 pub fn run(args: &[String]) -> Result<(), String> {

@@ -9,7 +9,7 @@ pub(super) fn definitions() -> [Value; 2] {
     [
         json!({"name":NAMES[0],"description":"Find a reusable entity or read source layers, points and neighborhoods, inspect decoded pixels, particle surfaces, actual motion, checks, saved scenes, trials or isolated renderings. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Entity directory, library for find, or source JSON."},
+            "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
         json!({"name":NAMES[1],"description":"Compose a pinned scene, create a local entity project or stage, repair, accept, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
@@ -32,22 +32,25 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
     let draft = args.get("draft").and_then(Value::as_str);
     match dispatch(edit, Path::new(path), request.clone(), draft) {
         Ok(payload) => {
-            let preview =
-                if !edit && matches!(request["op"].as_str(), Some("render" | "scene_render")) {
-                    let root = if Path::new(path).is_dir() {
-                        Path::new(path)
-                    } else {
-                        Path::new(path).parent().unwrap_or(Path::new("."))
-                    };
-                    payload
-                        .pointer("/frames/0/image/path")
-                        .or_else(|| payload.pointer("/image/path"))
-                        .and_then(Value::as_str)
-                        .and_then(|p| voxlet_compiler::media::storage::local_path(root, p).ok())
-                        .and_then(|p| std::fs::read(p).ok())
+            let preview = if !edit
+                && matches!(
+                    request["op"].as_str(),
+                    Some("render" | "scene_render" | "regions")
+                ) {
+                let root = if Path::new(path).is_dir() {
+                    Path::new(path)
                 } else {
-                    None
+                    Path::new(path).parent().unwrap_or(Path::new("."))
                 };
+                payload
+                    .pointer("/frames/0/image/path")
+                    .or_else(|| payload.pointer("/image/path"))
+                    .and_then(Value::as_str)
+                    .and_then(|p| voxlet_compiler::media::storage::local_path(root, p).ok())
+                    .and_then(|p| std::fs::read(p).ok())
+            } else {
+                None
+            };
             let mut result = tool_text_ok(payload);
             if let (Some(bytes), Some(items)) = (preview, result["content"].as_array_mut()) {
                 items.push(
@@ -95,5 +98,71 @@ fn fresh_process_reads_the_same_archived_motion_and_rejects_stale_edits() {
             .as_object()
             .unwrap()
             .is_empty()
+    );
+}
+
+#[test]
+fn numbered_raster_map_and_portable_regions_share_the_same_source_and_confirmation() {
+    use image::{Rgba, RgbaImage};
+    use voxlet_authoring::portable::Request;
+    use voxlet_compiler::media::storage::ScratchDir;
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("markers.png");
+    let mut image = RgbaImage::new(8, 4);
+    image.put_pixel(1, 1, Rgba([30, 44, 253, 255]));
+    image.put_pixel(5, 1, Rgba([30, 44, 253, 255]));
+    image.save(&path).unwrap();
+    let query = json!({"op":"regions","options":{"grid":[2,1]},"map":{"frame":1}});
+    let response = call(NAMES[0], &json!({"path":path,"request":query}));
+    assert_eq!(response["isError"], false);
+    assert_eq!(response["content"][1]["mimeType"], "image/png");
+    let native: Value =
+        serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+    let hex: String = image.as_raw().iter().map(|b| format!("{b:02x}")).collect();
+    let portable = |settings: Value| {
+        serde_json::from_value::<Request>(json!({
+            "op":"regions","size":[8,4],"rgba_hex":hex,"options":settings
+        }))
+        .unwrap()
+        .run()
+        .unwrap()
+        .result
+    };
+    let observed = portable(query["options"].clone());
+    assert_eq!(observed["source_id"], native["source_id"]);
+    assert_eq!(observed["frames"], native["frames"]);
+    let confirm = json!({"grid":[2,1],"confirm":{"source_id":native["source_id"],
+        "entity_id":"sample","rep":"side","parts":[{"part":"led","role":"indicator","regions":[[1],[1]]}],
+        "clip":{"action":"hold","edges_ms":[0,140,350]}
+    }});
+    let from_png = dispatch(
+        false,
+        &path,
+        json!({"op":"regions","options":confirm}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(from_png, portable(confirm));
+    let project = scratch.path().join("sample");
+    let policy = json!({"rules":{"light":{"kind":"visible","rep":"side","action":"__rest","part":"led","min_pixels":1}}});
+    dispatch(
+        true,
+        &project,
+        json!({"mode":"create","source":from_png["candidate"],"policy":policy}),
+        None,
+    )
+    .unwrap();
+    let checks = dispatch(false, &project, json!({"op":"checks"}), None).unwrap();
+    assert_eq!(checks["evidence"]["checks"]["light"]["status"], "pass");
+    let read = dispatch(
+        false,
+        &project,
+        json!({"op":"source","rep":"side","part":"led"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        read["evidence"]["source"]["observed"]["hidden_pixels"],
+        "unknown"
     );
 }

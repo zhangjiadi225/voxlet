@@ -45,7 +45,7 @@ impl Default for Render {
     }
 }
 
-fn save(
+pub(super) fn save(
     root: &Path,
     artifact: &str,
     width: u32,

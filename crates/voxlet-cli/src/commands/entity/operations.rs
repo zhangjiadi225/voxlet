@@ -97,6 +97,12 @@ pub fn dispatch(
             super::scene::inspect(path, request)
         };
     }
+    if op == "regions" {
+        if draft.is_some() {
+            return Err("region inputs must be raster files".into());
+        }
+        return super::regions::inspect(path, request);
+    }
     if op == "find" {
         let filter: Search =
             serde_json::from_value(request.get("filter").cloned().unwrap_or_else(|| json!({})))

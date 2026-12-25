@@ -48,6 +48,12 @@ export interface VoxletParticleSurface {
 
 export interface VoxletPixelLayers {
   kind: 'pixels';
+  observed?: {
+    source_id: string;
+    grid: XY;
+    group: 'alpha' | 'rgba';
+    regions: Record<string, number[][]>;
+  };
   canvas: XY;
   world_height?: number | null;
   palette: Record<string, string>;
@@ -95,7 +101,41 @@ type EntityQuery = Fields & {
 type Mutation = { rep: string; ops: Array<Fields & { part: string; op: string }> };
 type Guarded = { source: VoxletEntitySource; policy: VoxletAuthorPolicy };
 
+export interface VoxletRegionOptions {
+  /** Number of columns and rows, read in row-major order. */
+  grid?: XY;
+  group?: 'alpha' | 'rgba';
+  confirm?: {
+    source_id: string;
+    entity_id: string;
+    rep: string;
+    license?: string;
+    clip?: { action: string; edges_ms: number[]; looped?: boolean };
+    parts: Array<{
+      part: string;
+      role: string;
+      side?: string;
+      parent?: string;
+      regions: number[][];
+      pivots?: XY[];
+    }>;
+  };
+}
+
+export interface VoxletRegionCandidate {
+  id: number;
+  bounds: [number, number, number, number];
+  pixels: number;
+  first_rgba: [number, number, number, number];
+  runs: Array<[number, number, number]>;
+  previous:
+    | { kind: 'unknown' }
+    | { kind: 'ambiguous'; prior_count: number; current_count: number }
+    | { kind: 'unique_translation'; region: number; delta_px: XY };
+}
+
 export type VoxletAuthorRequest =
+  | { op: 'regions'; size: XY; rgba_hex: string; options?: VoxletRegionOptions }
   | { op: 'build'; source: VoxletEntitySource; rep?: string }
   | { op: 'query'; source: VoxletEntitySource; request: EntityQuery; policy?: VoxletAuthorPolicy }
   | (Guarded & { op: 'trial'; changes: Mutation[] })
@@ -114,6 +154,9 @@ export type VoxletAuthorRequest =
     };
 
 export interface VoxletAuthorResult extends Fields {
+  source_id?: string;
+  canvas?: XY;
+  frames?: Array<{ regions: VoxletRegionCandidate[] }>;
   primary_vxc_path?: string;
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;

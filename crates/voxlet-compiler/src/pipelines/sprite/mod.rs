@@ -18,6 +18,7 @@ mod manifest;
 mod normal_map;
 mod pack_writer;
 pub mod parts;
+pub mod regions;
 mod pixel_grid;
 mod types;
 mod video;

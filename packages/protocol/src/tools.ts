@@ -270,7 +270,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
   {
     name: 'voxlet_author_entity',
     description:
-      'Build a v2 editable pixel or particle asset, measure a decoded pose, try changes, repair under fixed rules, or stage a reusable cast. Trials return a separate candidate. Check trial.eligible and review required images before publishing.',
+      'Inspect an unlabeled sheet with regions, build a v2 editable pixel or particle asset, measure a decoded pose, try changes, repair under fixed rules, or stage a reusable cast. Trials return a separate candidate. Check trial.eligible and review required images before publishing.',
     parameters: {
       type: 'object',
       required: ['request'],
@@ -284,7 +284,13 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
           type: 'object',
           required: ['op'],
           properties: {
-            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene'] },
+            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions'] },
+            size: { type: 'array', items: { type: 'integer' }, description: 'Sheet width and height for regions.' },
+            rgba_hex: { type: 'string', description: 'Row-major RRGGBBAA pixels for regions.' },
+            options: {
+              type: 'object',
+              description: 'For regions use grid [columns,rows], group alpha or rgba. Supply confirm with source_id, entity_id, rep, ordered parts with role and region numbers per frame, and clip action and edges_ms for animation.',
+            },
             source: {
               type: 'object',
               required: ['schema_version', 'entity_id', 'parts', 'representations'],

@@ -34,7 +34,9 @@ pub(super) fn inspect(
             json!({"kind":"pixels","canvas":art.canvas,"palette":art.palette,"layer_index":index,
                 "offset":layer.offset,"pivot":layer.pivot,"anchors":layer.anchors,"keys":layer.keys,
                 "reverse_angle":layer.reverse_angle,"frame_count":layer.frames.len(),
-                "first_frame":frame.unwrap_or(0),"frames":frames,"glyph_width":art.glyph_width()})
+                "first_frame":frame.unwrap_or(0),"frames":frames,"glyph_width":art.glyph_width(),
+                "observed":art.observed.as_ref().map(|o|json!({"source_id":o.source_id,"grid":o.grid,"group":o.group,
+                    "regions":o.regions.get(part),"hidden_pixels":"unknown"}))})
         }
         Representation::Surface(model) => {
             if frame.is_some() {

@@ -181,3 +181,26 @@ fn static_paint_uses_palette_width_and_preserves_existing_held_frames() {
         .unwrap();
     assert_eq!(&pixels[24..28], &[0; 4]);
 }
+
+#[test]
+fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
+    let doc:Document=serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"lights","parts":{"panel":{"role":"panel"},"cap":{"role":"cover"}},
+        "actions":{"on":{"beats_ms":[0,400]}},
+        "representations":{"front":{"kind":"pixels","canvas":[4,4],"palette":{"x":"#123456"},"layers":[
+            {"part":"panel","offset":[0,1],"frames":[["xxxx"]]},
+            {"part":"cap","offset":[1,1],"frames":[["xx"]]}
+        ]}}
+    })).unwrap();
+    let edit=serde_json::from_value(json!({"op":"recolor_visible","action":"on","beat":0,"part":"panel","from":"x","glyph":"y","color":"#ffb034"})).unwrap();
+    let painted = doc.edited("front", &[edit]).unwrap();
+    let voxlet_compiler::entity::Representation::Pixels(art) = &painted.representations["front"]
+    else {
+        panic!()
+    };
+    let layer = &art.layers[0];
+    let frames = &layer.keys["on"];
+    assert_eq!(layer.frames[frames[0].frame], ["yxxy"]);
+    assert_eq!(layer.frames[frames[1].frame], ["xxxx"]);
+    assert_eq!(art.layers[1].frames[0], ["xx"]);
+}

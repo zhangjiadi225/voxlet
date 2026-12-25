@@ -25,6 +25,15 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<String>,
     },
+    /// Replace one swatch only on the visible samples of a particular layer.
+    RecolorVisible {
+        action: String,
+        beat: usize,
+        from: String,
+        glyph: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
     /// Parent-local translation at a single action beat.
     ShiftLayer {
         action: String,
@@ -85,6 +94,7 @@ impl Change {
     pub fn field(&self) -> Lock {
         match self {
             Self::PaintPixel { .. }
+            | Self::RecolorVisible { .. }
             | Self::Draw {
                 stroke:
                     Stroke {
@@ -200,9 +210,16 @@ impl Document {
             Change::PaintPixel {
                 action,
                 beat,
-                canvas: [x, y],
                 glyph,
                 color,
+                ..
+            }
+            | Change::RecolorVisible {
+                action,
+                beat,
+                glyph,
+                color,
+                ..
             } => {
                 let Representation::Pixels(art) = rep else {
                     return Err("expected pixel art".into());
@@ -230,9 +247,6 @@ impl Document {
                     .find(|f| f.action == *action && f.beat == *beat)
                     .and_then(|f| f.parts.get(part))
                     .ok_or("missing part or beat")?;
-                let [col, row] = region
-                    .source_pixel(*x, *y)
-                    .ok_or("pixel is not visible for the requested part and beat")?;
                 let mut rows = art
                     .layers
                     .iter()
@@ -240,22 +254,41 @@ impl Document {
                     .and_then(|l| l.frames.get(region.source_frame))
                     .ok_or("missing source frame")?
                     .clone();
-                let row = rows.get_mut(row as usize).ok_or("bad source row")?;
-                let start = col as usize * width;
-                let range = start..start + width;
-                let old = row.get(range.clone()).ok_or("missing source pixel")?;
-                if old == glyph {
+                let old = match &edit.change {
+                    Change::PaintPixel { canvas: [x, y], .. } => {
+                        let [col, row] = region
+                            .source_pixel(*x, *y)
+                            .ok_or("pixel is not visible for the requested part and beat")?;
+                        let row = rows.get_mut(row as usize).ok_or("bad source row")?;
+                        let start = col as usize * width;
+                        let range = start..start + width;
+                        let prior = row
+                            .get(range.clone())
+                            .ok_or("missing source pixel")?
+                            .to_owned();
+                        row.replace_range(range, glyph);
+                        prior
+                    }
+                    Change::RecolorVisible { from, .. } => {
+                        if from.len() != width || !art.palette.contains_key(from) {
+                            return Err("unknown source glyph".into());
+                        }
+                        region.recolor(&mut rows, from, glyph)?;
+                        from.clone()
+                    }
+                    _ => unreachable!(),
+                };
+                if old == *glyph {
                     return Err("unchanged pixel".into());
                 }
                 if locks.contains(&Lock::Shape) {
                     let alpha = |swatch: Option<&String>| {
                         swatch.map_or(Ok(0), |hex| parse_hex_rgba(hex).map(|c| c[3]))
                     };
-                    if alpha(art.palette.get(old))? != alpha(existing.or(color.as_ref()))? {
+                    if alpha(art.palette.get(&old))? != alpha(existing.or(color.as_ref()))? {
                         return Err("shape lock forbids an opacity change".into());
                     }
                 }
-                row.replace_range(range, glyph);
                 let Some(Representation::Pixels(art)) = self.representations.get_mut(key) else {
                     unreachable!()
                 };

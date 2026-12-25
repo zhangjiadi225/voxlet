@@ -19,6 +19,8 @@ pub struct PixelArt {
     pub layers: Vec<Layer>,
     #[serde(default)]
     pub world_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<super::regions::Origin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +87,29 @@ impl Region {
         })
     }
 
+    pub(crate) fn recolor(&self, rows: &mut [String], from: &str, to: &str) -> Result<(), String> {
+        let inverse = Affine2::from_cols_array(&self.transform).inverse();
+        let mut found = false;
+        for &[y, left, right] in &self.runs {
+            for x in left..right {
+                let local = inverse
+                    .transform_point2(Vec2::new(x as f32 + 0.5, y as f32 + 0.5))
+                    .floor();
+                let start = local.x as usize * from.len();
+                let row = rows.get_mut(local.y as usize).ok_or("bad source row")?;
+                let range = start..start + from.len();
+                if row.get(range.clone()) == Some(from) {
+                    row.replace_range(range, to);
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return Err("source glyph is not visible on this part".into());
+        }
+        Ok(())
+    }
+
     fn cover(&mut self, x: u16, y: u16) {
         self.visible += 1;
         if let Some(last) = self.runs.last_mut() {
@@ -137,6 +162,22 @@ impl PixelArt {
         self.palette.keys().next().map_or(1, String::len)
     }
 
+    pub(super) fn check_budget(
+        [w, h]: [u16; 2],
+        poses: usize,
+        layers: usize,
+    ) -> Result<(), String> {
+        let pixels = usize::from(w) * usize::from(h);
+        let cost = pixels
+            .saturating_mul(poses)
+            .saturating_mul(layers)
+            .saturating_mul(16);
+        if cost > VoxletLimits::default().max_uncompressed_bytes {
+            return Err("pixel frames and ownership maps exceed the workspace budget".into());
+        }
+        Ok(())
+    }
+
     fn prepare(&self, doc: &Document) -> Result<(Colors, Vec<usize>), String> {
         let [w, h] = self.canvas;
         let height = self.world_height.unwrap_or(h as f32);
@@ -148,14 +189,7 @@ impl PixelArt {
             .values()
             .map(|a| a.beats_ms.len())
             .sum::<usize>();
-        let pixels = usize::from(w) * usize::from(h);
-        let cost = pixels
-            .saturating_mul(poses)
-            .saturating_mul(self.layers.len())
-            .saturating_mul(16);
-        if cost > VoxletLimits::default().max_uncompressed_bytes {
-            return Err("pixel frames and ownership maps exceed the workspace budget".into());
-        }
+        Self::check_budget(self.canvas, poses, self.layers.len())?;
         let width = self.glyph_width();
         if width == 0 {
             return Err("empty palette glyph".into());
