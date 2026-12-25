@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+use crate::PixelCardAsset;
+
 /// Median-cut RGB bucket weighted by pixel frequency.
 struct ColorBox {
     entries: Vec<([u8; 3], u64)>,
@@ -222,6 +224,125 @@ pub fn encode_rgba_frames_indexed_delta(
     (palette, delta_frames)
 }
 
+fn apply_delta(indices: &mut [u8], delta: &[u8]) {
+    for (index, &change) in indices.iter_mut().zip(delta) {
+        *index ^= change;
+    }
+}
+
+/// Per-card seek state. The bundle retains the original palette and XOR planes, so neither
+/// the renderer nor the inspector needs to keep another copy of the encoded animation.
+pub struct IndexedDeltaAccessor {
+    checkpoints: Vec<Vec<u8>>,
+    cur_frame: usize,
+    cur_indices: Vec<u8>,
+    // Most recently used frame last. Two slots also serve as rolling delta/morph buffers.
+    rgba: Vec<(usize, Vec<u8>)>,
+}
+
+/// A short-lived view binding the seek state to its original, immutable card.
+pub struct IndexedDeltaFrames<'a> {
+    state: &'a mut IndexedDeltaAccessor,
+    card: &'a PixelCardAsset,
+}
+
+impl IndexedDeltaAccessor {
+    pub const CHECKPOINT_INTERVAL: usize = 24;
+
+    pub fn new(card: &PixelCardAsset) -> Option<Self> {
+        Self::with_frame_sink(card, |_| {})
+    }
+
+    /// Stream each reconstructed index plane while building checkpoints in the same pass.
+    pub fn with_frame_sink(card: &PixelCardAsset, mut emit: impl FnMut(&[u8])) -> Option<Self> {
+        let pixels = card.width as usize * card.height as usize;
+        if !card.is_indexed_palette() || pixels == 0 {
+            return None;
+        }
+        let count = card.indexed_delta_frames.len();
+        let mut checkpoints = Vec::with_capacity(count.div_ceil(Self::CHECKPOINT_INTERVAL));
+        let mut indices = vec![0; pixels];
+        for (i, delta) in card.indexed_delta_frames.iter().enumerate() {
+            apply_delta(&mut indices, delta);
+            if i % Self::CHECKPOINT_INTERVAL == 0 {
+                checkpoints.push(indices.clone());
+            }
+            emit(&indices);
+        }
+        Some(Self {
+            checkpoints,
+            cur_frame: count - 1,
+            cur_indices: indices,
+            rgba: Vec::with_capacity(2),
+        })
+    }
+
+    /// Always pass the card used at construction. Rebuild the accessor on card replacement.
+    pub fn frames<'a>(&'a mut self, card: &'a PixelCardAsset) -> IndexedDeltaFrames<'a> {
+        IndexedDeltaFrames { state: self, card }
+    }
+}
+
+impl IndexedDeltaFrames<'_> {
+    /// Adjacent reads require at most one XOR. Seeks start at the nearest preceding
+    /// checkpoint unless the cursor is already closer.
+    pub fn decode_indices(&mut self, frame_idx: usize) -> Option<&[u8]> {
+        let deltas = &self.card.indexed_delta_frames;
+        if frame_idx >= deltas.len() {
+            return None;
+        }
+        let state = &mut self.state;
+        let checkpoint = frame_idx / IndexedDeltaAccessor::CHECKPOINT_INTERVAL;
+        let start = checkpoint * IndexedDeltaAccessor::CHECKPOINT_INTERVAL;
+        if state.cur_frame > frame_idx || state.cur_frame < start {
+            state
+                .cur_indices
+                .copy_from_slice(state.checkpoints.get(checkpoint)?);
+            state.cur_frame = start;
+        }
+        for delta in &deltas[state.cur_frame + 1..frame_idx + 1] {
+            apply_delta(&mut state.cur_indices, delta);
+        }
+        state.cur_frame = frame_idx;
+        Some(&state.cur_indices)
+    }
+
+    pub fn decode_rgba(&mut self, frame_idx: usize) -> Option<&[u8]> {
+        if frame_idx >= self.card.indexed_delta_frames.len() {
+            return None;
+        }
+        let cache = &mut self.state.rgba;
+        if let Some(hit) = cache.iter().position(|(idx, _)| *idx == frame_idx) {
+            let last = cache.len() - 1;
+            cache.swap(hit, last);
+        } else {
+            let mut rgba = if cache.len() == 2 {
+                cache.remove(0).1
+            } else {
+                Vec::new()
+            };
+            let palette = &self.card.card_palette;
+            let indices = self.decode_indices(frame_idx)?;
+            rgba.clear();
+            rgba.reserve(indices.len() * 4);
+            for &index in indices {
+                rgba.extend_from_slice(palette.get(index as usize).unwrap_or(&[0; 4]));
+            }
+            self.state.rgba.push((frame_idx, rgba));
+        }
+        Some(&self.state.rgba.last()?.1)
+    }
+
+    /// Borrow both endpoints without cloning either plane, including repeated keyframes.
+    pub fn decode_rgba_pair(&mut self, a: usize, b: usize) -> Option<(&[u8], &[u8])> {
+        self.decode_rgba(a)?;
+        self.decode_rgba(b)?;
+        let last = &self.state.rgba.last()?.1;
+        let first = if a == b { last } else { &self.state.rgba[0].1 };
+        Some((first, last))
+    }
+}
+
 /// Decodes all XOR inter-frame delta planes into raw `u8` palette-index planes (`pixel_count` bytes each).
 pub fn decode_indexed_delta_frames(
     indexed_delta_frames: &[Vec<u8>],
@@ -232,16 +353,8 @@ pub fn decode_indexed_delta_frames(
     }
     let mut out = Vec::with_capacity(indexed_delta_frames.len());
     let mut running = vec![0u8; pixel_count];
-    for (fi, delta) in indexed_delta_frames.iter().enumerate() {
-        let len = delta.len().min(pixel_count);
-        if fi == 0 {
-            running.fill(0);
-            running[..len].copy_from_slice(&delta[..len]);
-        } else {
-            for i in 0..len {
-                running[i] ^= delta[i];
-            }
-        }
+    for delta in indexed_delta_frames {
+        apply_delta(&mut running, delta);
         out.push(running.clone());
     }
     out
@@ -259,15 +372,8 @@ pub fn decode_indexed_frame_rgba(
     }
     let target = frame_idx.min(indexed_delta_frames.len() - 1);
     let mut running = vec![0u8; pixel_count];
-    for (fi, delta) in indexed_delta_frames.iter().take(target + 1).enumerate() {
-        let len = delta.len().min(pixel_count);
-        if fi == 0 {
-            running[..len].copy_from_slice(&delta[..len]);
-        } else {
-            for i in 0..len {
-                running[i] ^= delta[i];
-            }
-        }
+    for delta in &indexed_delta_frames[..=target] {
+        apply_delta(&mut running, delta);
     }
     let mut rgba = Vec::with_capacity(pixel_count * 4);
     for idx in running {
@@ -295,4 +401,62 @@ pub fn decode_all_indexed_frames_rgba(
             rgba
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CardFacing;
+
+    #[test]
+    fn indexed_delta_sequential_random_and_paired_decodes_match_full_decode() {
+        let card = PixelCardAsset {
+            id: "seek".into(),
+            width: 7,
+            height: 3,
+            facing: CardFacing::FixedPlane,
+            pivot_uv: [0.5; 2],
+            frames: vec![],
+            rgba_frames: vec![],
+            card_palette: vec![[0; 4], [1, 2, 3, 127], [5, 6, 7, 255]],
+            // Include short/long planes and out-of-palette indices.
+            indexed_delta_frames: (0..480)
+                .map(|i| (0..(19 + i % 5)).map(|j| ((i * 7 + j) % 4) as u8).collect())
+                .collect(),
+        };
+        let indices = decode_indexed_delta_frames(&card.indexed_delta_frames, 21);
+        let rgba =
+            decode_all_indexed_frames_rgba(&card.card_palette, &card.indexed_delta_frames, 21);
+        let mut emitted = 0;
+        let mut state = IndexedDeltaAccessor::with_frame_sink(&card, |plane| {
+            assert_eq!(plane, indices[emitted]);
+            emitted += 1;
+        })
+        .unwrap();
+        assert_eq!(emitted, 480);
+        assert_eq!(state.checkpoints.len(), 20);
+        assert_eq!(
+            state.checkpoints.iter().map(Vec::len).sum::<usize>(),
+            20 * 21
+        );
+        assert!(state.rgba.is_empty());
+        let mut frames = state.frames(&card);
+        for i in 0..480 {
+            assert_eq!(frames.decode_rgba(i).unwrap(), rgba[i]);
+            assert_eq!(frames.decode_indices(i).unwrap(), indices[i]);
+        }
+        for i in (0..480).map(|i| (i * 193 + 47) % 480) {
+            assert_eq!(frames.decode_indices(i).unwrap(), indices[i]);
+            assert_eq!(frames.decode_rgba(i).unwrap(), rgba[i]);
+        }
+        for (a, b) in [(23, 24), (24, 23), (47, 47), (479, 0), (0, 1)] {
+            assert_eq!(
+                frames.decode_rgba_pair(a, b).unwrap(),
+                (&rgba[a][..], &rgba[b][..])
+            );
+        }
+        assert!(frames.decode_indices(480).is_none());
+        assert!(frames.decode_rgba(usize::MAX).is_none());
+        assert_eq!(state.rgba.len(), 2);
+    }
 }

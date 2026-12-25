@@ -22,7 +22,7 @@ pub use agent::{
 };
 pub use card_codec::{
     decode_all_indexed_frames_rgba, decode_indexed_delta_frames, decode_indexed_frame_rgba,
-    encode_rgba_frames_indexed_delta,
+    encode_rgba_frames_indexed_delta, IndexedDeltaAccessor,
 };
 pub use pack::{
     AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION, VXPACK_SCHEMA_VERSION_V2,
@@ -1335,6 +1335,60 @@ impl From<LegacyWorldBundleV2> for VoxletWorldBundle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v2_world_and_pack_keep_raw_card_alpha_without_an_indexed_accessor() {
+        // Serialize the original field order independently of the current card schema.
+        fn v2_bytes(magic: [u8; 4], raw: Vec<u8>) -> Vec<u8> {
+            let mut bytes = magic.to_vec();
+            bytes.extend_from_slice(&2u16.to_le_bytes());
+            bytes.extend_from_slice(&fnv1a_64(&raw).to_le_bytes());
+            bytes.extend_from_slice(&lz4_flex::compress_prepend_size(&raw));
+            bytes
+        }
+        let rgba = vec![12u8, 34, 56, 1, 78, 90, 123, 127];
+        let cards = vec![(
+            "v2-card",
+            2u16,
+            1u16,
+            [0.5f32, 0.0],
+            CardFacing::FixedPlane,
+            Vec::<Vec<u8>>::new(),
+            vec![rgba.clone()],
+        )];
+        let limits = VoxletLimits::default();
+        let empty: &[u8] = &[];
+        let world = bincode::serialize(&(
+            ("v2", "World", "Test", ""),
+            MaterialPalette::default(),
+            EnvironmentSpec::default(),
+            empty, // chunks
+            empty, // bricks
+            &cards,
+            empty, // placed cards
+            empty, // rigs
+            empty, // splines
+            empty, // actors
+            empty, // director cues
+            empty, // camera presets
+            empty, // scroll tour
+        ))
+        .unwrap();
+        let pack = bincode::serialize(&(
+            ("v2", "Pack", "1", "Test", "", "", empty),
+            None::<MaterialPalette>,
+            empty,
+            &cards,
+            empty,
+        ))
+        .unwrap();
+        let world = VoxletWorldBundle::decode_vxc(&v2_bytes(VXC_MAGIC, world), &limits).unwrap();
+        let pack = VoxletAssetPack::decode_vxpack(&v2_bytes(VXPACK_MAGIC, pack), &limits).unwrap();
+        for card in [&world.cards[0], &pack.cards[0]] {
+            assert!(IndexedDeltaAccessor::new(card).is_none());
+            assert_eq!(card.decode_true_color_frame_rgba(0).unwrap(), rgba);
+        }
+    }
 
     #[test]
     fn sparse_chunk_roundtrip_and_vxc_compression() {

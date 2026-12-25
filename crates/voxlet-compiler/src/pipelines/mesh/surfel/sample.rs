@@ -20,7 +20,8 @@ use super::super::anim::{
 };
 use super::super::types::{
     linear_to_srgb, sample_triangle_material, BakeMeshReport, BakedTriangle, GlbAnimInterpolation,
-    GlbAnimProperty, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
+    GlbAnimProperty, GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh,
+    SkinnedBakedTriangle,
 };
 
 const MAX_SURFEL_HARD_CAP: usize = 650_000;
@@ -1678,83 +1679,16 @@ pub fn bake_animated_glb_to_surfel(
     let mut clips = Vec::with_capacity(glb.animations.len());
     for (ci, anim) in glb.animations.iter().enumerate() {
         let dur = anim.duration_sec.max(1.0 / 60.0);
-        let mut animated_joints: Vec<usize> = anim
-            .channels
-            .iter()
-            .filter_map(|ch| node_to_joint.get(&ch.joint_node_idx).copied())
-            .collect();
-        animated_joints.sort_unstable();
-        animated_joints.dedup();
-        let animated_set: HashSet<usize> = animated_joints.iter().copied().collect();
-        let sample_times = collect_clip_sample_times(anim, dur);
-        let mut tracks = Vec::with_capacity(animated_joints.len());
-        for ji in animated_joints {
-            let j = &glb.joints[ji];
-            let rest_t = Vec3::from_array(j.rest_translation);
-            let rest_r_inv = Quat::from_array(j.rest_rotation).normalize().inverse();
-            let ref_s = active_sample_scale[ji];
-            let mut keyframes = Vec::with_capacity(sample_times.len());
-            let mut prev_q: Option<Quat> = None;
-            let is_step = anim
-                .channels
-                .iter()
-                .filter(|ch| node_to_joint.get(&ch.joint_node_idx) == Some(&ji))
-                .all(|ch| ch.interpolation == GlbAnimInterpolation::Step);
-            for &t_sec in &sample_times {
-                let locals = sample_joint_locals(&glb.joints, anim, t_sec);
-                let (at, ar, a_s) = locals[ji];
-                let mut dq = (rest_r_inv * ar).normalize();
-                if let Some(pq) = prev_q {
-                    if pq.dot(dq) < 0.0 {
-                        dq = -dq;
-                    }
-                }
-                prev_q = Some(dq);
-                keyframes.push(BoneKeyframe {
-                    t: (t_sec / dur).clamp(0.0, 1.0),
-                    translation: ((at - rest_t) * scale).to_array(),
-                    rotation_quat: dq.to_array(),
-                    scale: [
-                        safe_scale_ratio(a_s.x, ref_s.x),
-                        safe_scale_ratio(a_s.y, ref_s.y),
-                        safe_scale_ratio(a_s.z, ref_s.z),
-                    ],
-                    easing: if is_step {
-                        EasingKind::StepHold
-                    } else {
-                        EasingKind::Linear
-                    },
-                    ..Default::default()
-                });
-            }
-            tracks.push(BoneTrack {
-                bone_id: bone_ids[ji].clone(),
-                keyframes,
-            });
-        }
-        // Keep rest-hidden toggle bones (rest_scale == 0 in glTF) hidden in clips that omit them.
-        for (ji, &hidden) in is_rest_hidden.iter().enumerate() {
-            if hidden && !animated_set.contains(&ji) && !is_near_zero_scale(active_sample_scale[ji])
-            {
-                tracks.push(BoneTrack {
-                    bone_id: bone_ids[ji].clone(),
-                    keyframes: vec![
-                        BoneKeyframe {
-                            t: 0.0,
-                            scale: [0.0, 0.0, 0.0],
-                            easing: EasingKind::StepHold,
-                            ..Default::default()
-                        },
-                        BoneKeyframe {
-                            t: 1.0,
-                            scale: [0.0, 0.0, 0.0],
-                            easing: EasingKind::StepHold,
-                            ..Default::default()
-                        },
-                    ],
-                });
-            }
-        }
+        let tracks = sample_surfel_tracks(
+            &glb.joints,
+            &bone_ids,
+            &node_to_joint,
+            &active_sample_scale,
+            &is_rest_hidden,
+            anim,
+            dur,
+            scale,
+        );
         let mode = if is_clip_loop_seamless(&tracks) {
             LoopMode::Loop
         } else {
@@ -1798,4 +1732,209 @@ pub fn bake_animated_glb_to_surfel(
         surfel_coverage_ratio: coverage_ratio,
     };
     (asset, binding, rig, report)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_surfel_tracks(
+    joints: &[GlbJointSpec],
+    bone_ids: &[String],
+    node_to_joint: &HashMap<usize, usize>,
+    active_sample_scale: &[Vec3],
+    is_rest_hidden: &[bool],
+    anim: &GlbAnimationClip,
+    dur: f32,
+    scale: f32,
+) -> Vec<BoneTrack> {
+    // A joint holds only if every channel is stepped. Enumerating the table keeps the
+    // original sorted, deduplicated joint order even for interleaved input channels.
+    let mut easing = vec![None; joints.len()];
+    for channel in &anim.channels {
+        if let Some(&ji) = node_to_joint.get(&channel.joint_node_idx) {
+            let kind = easing[ji].get_or_insert(EasingKind::StepHold);
+            if channel.interpolation != GlbAnimInterpolation::Step {
+                *kind = EasingKind::Linear;
+            }
+        }
+    }
+    let sample_times = collect_clip_sample_times(anim, dur);
+    let mut params = Vec::new();
+    let mut tracks = Vec::new();
+    for (ji, kind) in easing.iter().copied().enumerate() {
+        let Some(kind) = kind else { continue };
+        let joint = &joints[ji];
+        params.push((
+            ji,
+            Vec3::from_array(joint.rest_translation),
+            Quat::from_array(joint.rest_rotation).normalize().inverse(),
+            active_sample_scale[ji],
+            kind,
+        ));
+        tracks.push(BoneTrack {
+            bone_id: bone_ids[ji].clone(),
+            keyframes: Vec::with_capacity(sample_times.len()),
+        });
+    }
+    if !tracks.is_empty() {
+        for &t_sec in &sample_times {
+            let locals = sample_joint_locals(joints, anim, t_sec);
+            for (&(ji, rest_t, rest_r_inv, ref_s, easing), track) in
+                params.iter().zip(&mut tracks)
+            {
+                let (at, ar, a_s) = locals[ji];
+                let mut dq = (rest_r_inv * ar).normalize();
+                if let Some(prev) = track.keyframes.last() {
+                    if Quat::from_array(prev.rotation_quat).dot(dq) < 0.0 {
+                        dq = -dq;
+                    }
+                }
+                track.keyframes.push(BoneKeyframe {
+                    t: (t_sec / dur).clamp(0.0, 1.0),
+                    translation: ((at - rest_t) * scale).to_array(),
+                    rotation_quat: dq.to_array(),
+                    scale: [
+                        safe_scale_ratio(a_s.x, ref_s.x),
+                        safe_scale_ratio(a_s.y, ref_s.y),
+                        safe_scale_ratio(a_s.z, ref_s.z),
+                    ],
+                    easing,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    // Keep rest-hidden toggle bones (rest_scale == 0 in glTF) hidden in clips that omit them.
+    for (ji, &hidden) in is_rest_hidden.iter().enumerate() {
+        if hidden && easing[ji].is_none() && !is_near_zero_scale(active_sample_scale[ji]) {
+            tracks.push(BoneTrack {
+                bone_id: bone_ids[ji].clone(),
+                keyframes: vec![
+                    BoneKeyframe {
+                        t: 0.0,
+                        scale: [0.0, 0.0, 0.0],
+                        easing: EasingKind::StepHold,
+                        ..Default::default()
+                    },
+                    BoneKeyframe {
+                        t: 1.0,
+                        scale: [0.0, 0.0, 0.0],
+                        easing: EasingKind::StepHold,
+                        ..Default::default()
+                    },
+                ],
+            });
+        }
+    }
+    tracks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::types::{GlbAnimChannel, GlbAnimProperty};
+    use super::*;
+
+    #[test]
+    fn timestamp_first_surfel_tracks_match_per_joint_sampling() {
+        let joints: Vec<_> = (0..3)
+            .map(|i| GlbJointSpec {
+                node_idx: 20 - i,
+                name: format!("bone_{i}"),
+                parent_joint_idx: None,
+                rest_translation: [1.0, 2.0, 3.0],
+                rest_rotation: Quat::from_rotation_x(0.35).to_array(),
+                rest_scale: [0.0, 2.0, 0.5],
+                inverse_bind_matrix: Mat4::IDENTITY,
+            })
+            .collect();
+        let ids = unique_bone_ids_for_surfel(&joints);
+        let lookup = joints
+            .iter()
+            .enumerate()
+            .map(|(i, j)| (j.node_idx, i))
+            .collect();
+        let anim = GlbAnimationClip {
+            name: "mixed".into(),
+            duration_sec: 2.0,
+            channels: vec![
+                GlbAnimChannel {
+                    joint_node_idx: 18,
+                    property: GlbAnimProperty::Rotation,
+                    interpolation: GlbAnimInterpolation::Step,
+                    times: vec![0.0, 0.5, 2.0],
+                    values: vec![
+                        Quat::IDENTITY.to_array(),
+                        (-Quat::from_rotation_y(0.4)).to_array(),
+                        Quat::from_rotation_z(0.6).to_array(),
+                    ],
+                },
+                GlbAnimChannel {
+                    joint_node_idx: 20,
+                    property: GlbAnimProperty::Translation,
+                    interpolation: GlbAnimInterpolation::Linear,
+                    times: vec![0.0, 1.0, 2.0],
+                    values: vec![[1.0; 4], [4.0; 4], [2.0; 4]],
+                },
+                GlbAnimChannel {
+                    joint_node_idx: 20,
+                    property: GlbAnimProperty::Scale,
+                    interpolation: GlbAnimInterpolation::Step,
+                    times: vec![0.0, 2.0],
+                    values: vec![[1.0; 4], [3.0; 4]],
+                },
+            ],
+        };
+        let active_scales: Vec<Vec3> = joints
+            .iter()
+            .map(|j| Vec3::from_array(j.rest_scale))
+            .collect();
+        let is_rest_hidden = [false, true, false];
+        let mut active_scales_with_toggle = active_scales.clone();
+        active_scales_with_toggle[1] = Vec3::ONE;
+        let tracks = sample_surfel_tracks(
+            &joints,
+            &ids,
+            &lookup,
+            &active_scales_with_toggle,
+            &is_rest_hidden,
+            &anim,
+            2.0,
+            1.75,
+        );
+        assert_eq!(tracks.len(), 3);
+        assert_eq!(tracks[2].bone_id, ids[1]);
+        assert_eq!(tracks[2].keyframes.len(), 2);
+        assert_eq!(tracks[2].keyframes[0].scale, [0.0; 3]);
+        let times = collect_clip_sample_times(&anim, 2.0);
+        // Independent joint-major reference, including per-track quaternion continuity.
+        for (track, ji) in tracks[..2].iter().zip([0, 2]) {
+            assert_eq!(track.bone_id, ids[ji]);
+            assert_eq!(track.keyframes.len(), times.len());
+            let j = &joints[ji];
+            let rest_inv = Quat::from_array(j.rest_rotation).normalize().inverse();
+            let mut prev: Option<Quat> = None;
+            for (&time, actual) in times.iter().zip(&track.keyframes) {
+                let (at, ar, a_s) = sample_joint_locals(&joints, &anim, time)[ji];
+                let mut dq = (rest_inv * ar).normalize();
+                if prev.is_some_and(|q| q.dot(dq) < 0.0) {
+                    dq = -dq;
+                }
+                prev = Some(dq);
+                let expected = BoneKeyframe {
+                    t: time / 2.0,
+                    translation: ((at - Vec3::from_array(j.rest_translation)) * 1.75).to_array(),
+                    rotation_quat: dq.to_array(),
+                    scale: [1.0, a_s.y / 2.0, a_s.z / 0.5],
+                    easing: if ji == 2 {
+                        EasingKind::StepHold
+                    } else {
+                        EasingKind::Linear
+                    },
+                    ..Default::default()
+                };
+                assert_eq!(
+                    serde_json::to_vec(actual).unwrap(),
+                    serde_json::to_vec(&expected).unwrap()
+                );
+            }
+        }
+    }
 }

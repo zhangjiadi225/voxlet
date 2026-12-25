@@ -26,7 +26,10 @@ use std::collections::HashMap;
 
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use voxlet_format::{CardFacing, PixelCardAsset, VoxletWorldBundle, CHUNK_SIDE};
+use voxlet_format::card_codec::IndexedDeltaFrames;
+use voxlet_format::{
+    CardFacing, IndexedDeltaAccessor, PixelCardAsset, VoxletWorldBundle, CHUNK_SIDE,
+};
 use voxlet_sim::SimFrameSnapshot;
 use wgpu::util::DeviceExt;
 
@@ -44,7 +47,7 @@ pub use crate::surfel_rt::CapturedSurfelEndpoint;
 use crate::surfel_rt::SurfelRendererState;
 pub use crate::types::{GpuError, RenderStats};
 use crate::types::{
-    pack_snorm_i16, pack_u8_slice_to_u32_words, pack_unorm_u16, rgba8_to_f32, BrickFramePoolMeta,
+    pack_snorm_i16, pack_unorm_u16, rgba8_to_f32, BrickFramePoolMeta,
     BrickInstanceGpu, CameraUniformGpu, CardInstanceGpu, CardPoolMeta, GpuChunkMesh,
     GpuMaterialSlot, GpuPointLight,
 };
@@ -64,40 +67,76 @@ struct CrossFormMorphRuntime {
 fn resolve_card_frame_rgba8<'a>(
     bundle: &VoxletWorldBundle,
     card: &'a PixelCardAsset,
-    frame_idx: usize,
-) -> Option<Cow<'a, [u8]>> {
+    indexed: Option<&'a mut IndexedDeltaFrames<'_>>,
+    [fa, fb]: [usize; 2],
+) -> Option<[Cow<'a, [u8]>; 2]> {
     let total = (card.width as usize).saturating_mul(card.height as usize);
     if total == 0 {
         return None;
     }
     if card.is_indexed_palette() {
-        card.decode_true_color_frame_rgba(frame_idx).map(Cow::Owned)
-    } else if !card.rgba_frames.is_empty() {
-        let fi = frame_idx.min(card.rgba_frames.len() - 1);
-        let f = &card.rgba_frames[fi];
-        if f.len() < total * 4 {
-            return None;
-        }
-        Some(Cow::Borrowed(&f[..total * 4]))
-    } else {
-        if card.frames.is_empty() {
-            return None;
-        }
-        let fi = frame_idx.min(card.frames.len() - 1);
-        let f = &card.frames[fi];
-        if f.len() < total {
-            return None;
-        }
-        let mut out = Vec::with_capacity(total * 4);
-        for &mat in &f[..total] {
-            if mat == 0 {
-                out.extend_from_slice(&[0, 0, 0, 0]);
-            } else {
-                out.extend_from_slice(&bundle.palette.slot(mat).albedo_rgba);
-            }
-        }
-        Some(Cow::Owned(out))
+        let (a, b) = indexed?.decode_rgba_pair(fa, fb)?;
+        return Some([Cow::Borrowed(a), Cow::Borrowed(b)]);
     }
+    let resolve = |frame_idx: usize| {
+        if !card.rgba_frames.is_empty() {
+            let fi = frame_idx.min(card.rgba_frames.len() - 1);
+            let f = &card.rgba_frames[fi];
+            if f.len() < total * 4 {
+                return None;
+            }
+            Some(Cow::Borrowed(&f[..total * 4]))
+        } else {
+            if card.frames.is_empty() {
+                return None;
+            }
+            let fi = frame_idx.min(card.frames.len() - 1);
+            let f = &card.frames[fi];
+            if f.len() < total {
+                return None;
+            }
+            let mut out = Vec::with_capacity(total * 4);
+            for &mat in &f[..total] {
+                if mat == 0 {
+                    out.extend_from_slice(&[0, 0, 0, 0]);
+                } else {
+                    out.extend_from_slice(&bundle.palette.slot(mat).albedo_rgba);
+                }
+            }
+            Some(Cow::Owned(out))
+        }
+    };
+    Some([resolve(fa)?, resolve(fb)?])
+}
+
+// Single-card and multi-card draws must use the same checkpoint and morph cache policy.
+fn cached_card_morph<'a>(
+    bundle: &VoxletWorldBundle,
+    meta: &mut CardPoolMeta,
+    key: (usize, usize, usize),
+    cache: &'a mut HashMap<(usize, usize, usize), Vec<MorphPixelGpu>>,
+    uploaded_key: &mut Option<(usize, usize, usize)>,
+) -> Option<&'a [MorphPixelGpu]> {
+    if !cache.contains_key(&key) {
+        let (card_idx, fa, fb) = key;
+        let card = bundle.cards.get(card_idx)?;
+        let mut indexed = meta.accessor.as_mut().map(|state| state.frames(card));
+        let [a, b] = resolve_card_frame_rgba8(bundle, card, indexed.as_mut(), [fa, fb])?;
+        if cache.len() >= 32 {
+            cache.clear();
+            *uploaded_key = None;
+        }
+        let table = build_pixel_morph_table(card.width as usize, card.height as usize, &a, &b);
+        cache.insert(key, table);
+    }
+    cache.get(&key).map(Vec::as_slice)
+}
+
+/// CPU staging data. A failed preparation leaves all live offsets, caches and GPU bindings intact.
+struct VoxelPoolUpload {
+    pool_bytes: Vec<u8>,
+    brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
+    card_frame_offsets: Vec<CardPoolMeta>,
 }
 
 pub struct VoxletGpuRenderer {
@@ -165,7 +204,8 @@ pub struct VoxletGpuRenderer {
     brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
     card_frame_offsets: Vec<CardPoolMeta>,
     light_count: u32,
-    overlay_dirty: bool,
+    overlay_rgba_buf: Vec<u8>,
+    overlay_dirty_rect: Option<[u32; 4]>,
 
     targets: Option<PixelGbufferTargets>,
 }
@@ -457,7 +497,8 @@ impl VoxletGpuRenderer {
             brick_frame_offsets: Vec::new(),
             card_frame_offsets: Vec::new(),
             light_count: 0,
-            overlay_dirty: false,
+            overlay_rgba_buf: Vec::new(),
+            overlay_dirty_rect: None,
             targets: None,
         }
     }
@@ -467,7 +508,6 @@ impl VoxletGpuRenderer {
         if next != self.pixel_upscale {
             self.pixel_upscale = next;
             self.targets = None;
-            self.overlay_dirty = false;
         }
     }
 
@@ -574,36 +614,58 @@ impl VoxletGpuRenderer {
         self.surfel_state.surfel_morph = None;
     }
 
-    pub fn upload_bundle(&mut self, bundle: &VoxletWorldBundle) {
-        let mut gpu_pal = vec![GpuMaterialSlot::zeroed(); 256];
-        for (i, slot) in bundle.palette.slots.iter().take(256).enumerate() {
-            gpu_pal[i] = GpuMaterialSlot {
-                day_rgba: rgba8_to_f32(slot.albedo_rgba),
-                night_rgba: rgba8_to_f32(slot.night_rgba),
-                params: [
-                    slot.emissive as f32 / 255.0,
-                    slot.roughness as f32 / 255.0,
-                    slot.wind_weight as f32 / 255.0,
-                    slot.kind as u8 as f32,
-                ],
-            };
-        }
-        self.queue
-            .write_buffer(&self.palette_sbuf, 0, bytemuck::cast_slice(&gpu_pal));
+    fn prepare_voxel_pool(
+        bundle: &VoxletWorldBundle,
+        limits: &wgpu::Limits,
+    ) -> Result<VoxelPoolUpload, GpuError> {
+        let limit = limits
+            .max_buffer_size
+            .min(u64::from(limits.max_storage_buffer_binding_size));
+        let check_size = |bytes: u64| {
+            if bytes > limit {
+                Err(GpuError::PoolTooLarge { bytes, limit })
+            } else {
+                Ok(())
+            }
+        };
 
-        let mut gpu_lights = vec![GpuPointLight::zeroed(); 256];
-        let l_cnt = bundle.environment.lights.len().min(256);
-        for (i, l) in bundle.environment.lights.iter().take(256).enumerate() {
-            gpu_lights[i] = GpuPointLight {
-                pos_radius: [l.position[0], l.position[1], l.position[2], l.radius.max(1.0)],
-                color_intensity: [l.color_rgb[0], l.color_rgb[1], l.color_rgb[2], l.intensity],
-            };
+        // Size the padded pool in u64 before allocating, including on 32-bit WebAssembly.
+        // This also avoids reallocating an entire animation to append alignment bytes.
+        let mut bytes = 0u64;
+        for brick in &bundle.bricks {
+            let dense_bytes = brick.dims.map(u64::from).into_iter().product::<u64>();
+            for frame in &brick.frames {
+                if let Some(sparse) = &frame.sparse_surface {
+                    let words = sparse.macro_cells.len()
+                        + sparse.blocks.iter().map(Vec::len).sum::<usize>();
+                    bytes = bytes.next_multiple_of(4) + words as u64 * 4;
+                } else {
+                    bytes += dense_bytes;
+                }
+                check_size(bytes)?;
+            }
         }
-        self.light_count = l_cnt as u32;
-        self.queue
-            .write_buffer(&self.lights_sbuf, 0, bytemuck::cast_slice(&gpu_lights));
-
-        let mut pool_bytes: Vec<u8> = Vec::new();
+        for card in &bundle.cards {
+            let mut stride = u64::from(card.width) * u64::from(card.height);
+            if card.is_true_color() {
+                bytes = bytes.next_multiple_of(4);
+                if card.is_indexed_palette() {
+                    bytes += 256 * 4;
+                } else {
+                    stride *= 4;
+                }
+            }
+            bytes = bytes.saturating_add(stride.saturating_mul(card.frame_count() as u64));
+            check_size(bytes)?;
+        }
+        let padded = if bytes == 0 {
+            16
+        } else {
+            bytes.next_multiple_of(4)
+        };
+        check_size(padded)?;
+        let pool_size = padded as usize;
+        let mut pool_bytes = Vec::with_capacity(pool_size);
         let align_pool_u32 = |buf: &mut Vec<u8>| -> u32 {
             let rem = buf.len() & 3;
             if rem != 0 {
@@ -612,16 +674,12 @@ impl VoxletGpuRenderer {
             (buf.len() >> 2) as u32
         };
 
-        self.brick_frame_offsets.clear();
+        let mut brick_frame_offsets = Vec::with_capacity(bundle.bricks.len());
         for brick in &bundle.bricks {
-            let expected = brick.voxel_len();
             let mut metas = Vec::with_capacity(brick.frames.len());
             for frame in &brick.frames {
                 if let Some(sparse) = &frame.sparse_surface {
                     let word_off = align_pool_u32(&mut pool_bytes);
-                    let total_words =
-                        sparse.macro_cells.len() + sparse.blocks.iter().map(|b| b.len()).sum::<usize>();
-                    pool_bytes.reserve(total_words * 4);
                     for &w in &sparse.macro_cells {
                         pool_bytes.extend_from_slice(&w.to_le_bytes());
                     }
@@ -636,6 +694,7 @@ impl VoxletGpuRenderer {
                         grid_dims: sparse.grid_dims,
                     });
                 } else {
+                    let expected = brick.voxel_len();
                     let off = pool_bytes.len() as u32;
                     if frame.voxels.len() >= expected {
                         pool_bytes.extend_from_slice(&frame.voxels[..expected]);
@@ -650,13 +709,12 @@ impl VoxletGpuRenderer {
                     });
                 }
             }
-            self.brick_frame_offsets.push(metas);
+            brick_frame_offsets.push(metas);
         }
 
-        self.card_frame_offsets.clear();
-        self.morph_cache.clear();
-        self.morph_uploaded_key = None;
+        let mut card_frame_offsets = Vec::with_capacity(bundle.cards.len());
         for card in &bundle.cards {
+            let mut accessor = None;
             let facing_base = match card.facing {
                 CardFacing::CameraBillboardYaw => 0u32,
                 CardFacing::FixedPlane => 1u32,
@@ -664,24 +722,15 @@ impl VoxletGpuRenderer {
             };
             let (facing_code, palette_word_offset, offsets) = if card.is_indexed_palette() {
                 let palette_word_off = align_pool_u32(&mut pool_bytes);
-                let expected = (card.width as usize) * (card.height as usize);
-                let decoded = card.decode_indexed_frames();
-                pool_bytes.reserve(256 * 4 + decoded.len().saturating_mul(expected));
                 for i in 0..256usize {
                     let rgba = card.card_palette.get(i).copied().unwrap_or([0, 0, 0, 0]);
                     pool_bytes.extend_from_slice(&rgba);
                 }
-                let mut offsets = Vec::with_capacity(decoded.len());
-                for plane in &decoded {
-                    let off = pool_bytes.len() as u32;
-                    offsets.push(off);
-                    if plane.len() >= expected {
-                        pool_bytes.extend_from_slice(&plane[..expected]);
-                    } else {
-                        pool_bytes.extend_from_slice(plane);
-                        pool_bytes.resize(off as usize + expected, 0);
-                    }
-                }
+                let mut offsets = Vec::with_capacity(card.frame_count());
+                accessor = IndexedDeltaAccessor::with_frame_sink(card, |plane| {
+                    offsets.push(pool_bytes.len() as u32);
+                    pool_bytes.extend_from_slice(plane);
+                });
                 (facing_base | 64u32, palette_word_off, offsets)
             } else if !card.rgba_frames.is_empty() {
                 let expected_bytes = (card.width as usize) * (card.height as usize) * 4;
@@ -712,7 +761,8 @@ impl VoxletGpuRenderer {
                 }
                 (facing_base, 0u32, offsets)
             };
-            self.card_frame_offsets.push(CardPoolMeta {
+            card_frame_offsets.push(CardPoolMeta {
+                accessor,
                 width: card.width as u32,
                 height: card.height as u32,
                 pivot_uv: card.pivot_uv,
@@ -722,13 +772,77 @@ impl VoxletGpuRenderer {
             });
         }
 
-        let packed_words = pack_u8_slice_to_u32_words(&pool_bytes);
+        if pool_bytes.is_empty() {
+            pool_bytes.resize(16, 0);
+        } else {
+            align_pool_u32(&mut pool_bytes);
+        }
+        check_size(pool_bytes.len() as u64)?;
+        debug_assert_eq!(pool_bytes.len(), pool_size);
+
+        Ok(VoxelPoolUpload {
+            pool_bytes,
+            brick_frame_offsets,
+            card_frame_offsets,
+        })
+    }
+
+    pub fn upload_bundle(&mut self, bundle: &VoxletWorldBundle) {
+        if let Err(err) = self.try_upload_bundle(bundle) {
+            log::error!("failed to upload Voxlet bundle: {err}");
+        }
+    }
+
+    /// Validate the padded storage binding before publishing offsets or touching GPU state.
+    pub fn try_upload_bundle(&mut self, bundle: &VoxletWorldBundle) -> Result<(), GpuError> {
+        let VoxelPoolUpload {
+            pool_bytes,
+            brick_frame_offsets,
+            card_frame_offsets,
+        } = Self::prepare_voxel_pool(bundle, &self.device.limits())?;
+        self.brick_frame_offsets = brick_frame_offsets;
+        self.card_frame_offsets = card_frame_offsets;
+        self.morph_cache.clear();
+        self.morph_uploaded_key = None;
+        let mut gpu_pal = vec![GpuMaterialSlot::zeroed(); 256];
+        for (i, slot) in bundle.palette.slots.iter().take(256).enumerate() {
+            gpu_pal[i] = GpuMaterialSlot {
+                day_rgba: rgba8_to_f32(slot.albedo_rgba),
+                night_rgba: rgba8_to_f32(slot.night_rgba),
+                params: [
+                    slot.emissive as f32 / 255.0,
+                    slot.roughness as f32 / 255.0,
+                    slot.wind_weight as f32 / 255.0,
+                    slot.kind as u8 as f32,
+                ],
+            };
+        }
+        self.queue
+            .write_buffer(&self.palette_sbuf, 0, bytemuck::cast_slice(&gpu_pal));
+
+        let mut gpu_lights = vec![GpuPointLight::zeroed(); 256];
+        let l_cnt = bundle.environment.lights.len().min(256);
+        for (i, l) in bundle.environment.lights.iter().take(256).enumerate() {
+            gpu_lights[i] = GpuPointLight {
+                pos_radius: [
+                    l.position[0],
+                    l.position[1],
+                    l.position[2],
+                    l.radius.max(1.0),
+                ],
+                color_intensity: [l.color_rgb[0], l.color_rgb[1], l.color_rgb[2], l.intensity],
+            };
+        }
+        self.light_count = l_cnt as u32;
+        self.queue
+            .write_buffer(&self.lights_sbuf, 0, bytemuck::cast_slice(&gpu_lights));
         self.voxel_pool_sbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("voxlet-voxel-pool-sbuf"),
-            contents: bytemuck::cast_slice(&packed_words),
+            contents: &pool_bytes,
             usage: wgpu::BufferUsages::STORAGE,
         });
 
+        drop(pool_bytes);
         self.scene_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("voxlet-scene-bg"),
             layout: &self.scene_bgl,
@@ -797,6 +911,7 @@ impl VoxletGpuRenderer {
         }
         self.brick_shatter_cache = None;
         self.surfel_state.upload_surfels(&self.device, bundle);
+        Ok(())
     }
 
     fn ensure_gbuffer(&mut self, virtual_w: u32, virtual_h: u32) {
@@ -817,7 +932,8 @@ impl VoxletGpuRenderer {
             vw,
             vh,
         ));
-        self.overlay_dirty = false;
+        self.overlay_rgba_buf.clear();
+        self.overlay_dirty_rect = None;
     }
 
     pub fn render_to_view(
@@ -926,7 +1042,7 @@ impl VoxletGpuRenderer {
                 {
                     let c_idx = ci.card_index as usize;
                     if let (Some(meta), Some(card)) = (
-                        self.card_frame_offsets.get(c_idx),
+                        self.card_frame_offsets.get_mut(c_idx),
                         bundle.cards.get(c_idx),
                     ) {
                         let cw = card.width as usize;
@@ -936,21 +1052,13 @@ impl VoxletGpuRenderer {
                             let fa = (ci.prev_frame_index as usize).min(fc - 1);
                             let fb = (ci.frame_index as usize).min(fc - 1);
                             let key = (c_idx, fa, fb);
-                            if !self.morph_cache.contains_key(&key) {
-                                if let (Some(buf_a), Some(buf_b)) = (
-                                    resolve_card_frame_rgba8(bundle, card, fa),
-                                    resolve_card_frame_rgba8(bundle, card, fb),
-                                ) {
-                                    if self.morph_cache.len() >= 32 {
-                                        self.morph_cache.clear();
-                                        self.morph_uploaded_key = None;
-                                    }
-                                    let tbl =
-                                        build_pixel_morph_table(cw, ch, &buf_a, &buf_b);
-                                    self.morph_cache.insert(key, tbl);
-                                }
-                            }
-                            if let Some(pairs) = self.morph_cache.get(&key) {
+                            if let Some(pairs) = cached_card_morph(
+                                bundle,
+                                meta,
+                                key,
+                                &mut self.morph_cache,
+                                &mut self.morph_uploaded_key,
+                            ) {
                                 if !pairs.is_empty() {
                                     if pairs.len() > self.morph_inst_cap {
                                         self.morph_inst_cap = pairs.len().next_power_of_two();
@@ -1104,7 +1212,7 @@ impl VoxletGpuRenderer {
                     continue;
                 }
                 let c_idx = ci.card_index as usize;
-                let Some(meta) = self.card_frame_offsets.get(c_idx) else {
+                let Some(meta) = self.card_frame_offsets.get_mut(c_idx) else {
                     continue;
                 };
                 if meta.frame_offsets.is_empty() {
@@ -1125,21 +1233,13 @@ impl VoxletGpuRenderer {
                             let fa = (ci.prev_frame_index as usize).min(fc - 1);
                             let fb = (ci.frame_index as usize).min(fc - 1);
                             let key = (c_idx, fa, fb);
-                            if !self.morph_cache.contains_key(&key) {
-                                if let (Some(buf_a), Some(buf_b)) = (
-                                    resolve_card_frame_rgba8(bundle, card, fa),
-                                    resolve_card_frame_rgba8(bundle, card, fb),
-                                ) {
-                                    if self.morph_cache.len() >= 32 {
-                                        self.morph_cache.clear();
-                                        self.morph_uploaded_key = None;
-                                    }
-                                    let tbl =
-                                        build_pixel_morph_table(cw, ch, &buf_a, &buf_b);
-                                    self.morph_cache.insert(key, tbl);
-                                }
-                            }
-                            if let Some(pairs) = self.morph_cache.get(&key) {
+                            if let Some(pairs) = cached_card_morph(
+                                bundle,
+                                meta,
+                                key,
+                                &mut self.morph_cache,
+                                &mut self.morph_uploaded_key,
+                            ) {
                                 if !pairs.is_empty() {
                                     let px_sz = (ci.size_voxels.x / (cw as f32))
                                         .max(ci.size_voxels.y / (ch as f32));
@@ -1252,65 +1352,40 @@ impl VoxletGpuRenderer {
         self.queue
             .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&frustum.uniform));
 
-        // Update virtual-grid pixel overlay (speech bubbles & emotion bursts) only when needed.
-        let has_overlay =
-            !snapshot.speech_bubbles.is_empty() || !snapshot.emotion_bursts.is_empty();
-        if has_overlay {
-            let view_proj = Mat4::from_cols_array_2d(&frustum.uniform.view_proj);
-            let overlay_rgba = overlay::rasterize_pixel_overlay(
-                vw,
-                vh,
-                view_proj,
-                &snapshot.speech_bubbles,
-                &snapshot.emotion_bursts,
-            );
-            let targets = self.targets.as_ref().unwrap();
+        let targets = self.targets.as_ref().unwrap();
+        if let Some([x0, y0, x1, y1]) = overlay::update_pixel_overlay(
+            &mut self.overlay_rgba_buf,
+            &mut self.overlay_dirty_rect,
+            vw,
+            vh,
+            Mat4::from_cols_array_2d(&frustum.uniform.view_proj),
+            &snapshot.speech_bubbles,
+            &snapshot.emotion_bursts,
+        ) {
+            // Keep the full canvas row stride to avoid repacking the dirty rectangle.
+            let start = ((y0 * vw + x0) * 4) as usize;
+            let end = (((y1 - 1) * vw + x1) * 4) as usize;
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &targets.overlay_tex,
                     mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
+                    origin: wgpu::Origin3d { x: x0, y: y0, z: 0 },
                     aspect: wgpu::TextureAspect::All,
                 },
-                &overlay_rgba,
+                &self.overlay_rgba_buf[start..end],
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(vw * 4),
-                    rows_per_image: Some(vh),
+                    rows_per_image: Some(y1 - y0),
                 },
                 wgpu::Extent3d {
-                    width: vw,
-                    height: vh,
+                    width: x1 - x0,
+                    height: y1 - y0,
                     depth_or_array_layers: 1,
                 },
             );
-            self.overlay_dirty = true;
-        } else if self.overlay_dirty {
-            let zeros = vec![0u8; (vw as usize) * (vh as usize) * 4];
-            let targets = self.targets.as_ref().unwrap();
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &targets.overlay_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &zeros,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(vw * 4),
-                    rows_per_image: Some(vh),
-                },
-                wgpu::Extent3d {
-                    width: vw,
-                    height: vh,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.overlay_dirty = false;
         }
 
-        let targets = self.targets.as_ref().unwrap();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1817,6 +1892,88 @@ mod tests {
     }
 
     #[test]
+    fn surfel_shaders_validate_without_adapter() {
+        use wgpu::naga::{front::wgsl, valid::*};
+
+        for shader in [
+            include_str!("shaders/surfel.wgsl"),
+            include_str!("shaders/surfel_morph.wgsl"),
+        ] {
+            let source = format!("{}\n{shader}", include_str!("shaders/common.wgsl"));
+            let module = wgsl::parse_str(&source)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            #[cfg(target_os = "macos")]
+            {
+                use wgpu::naga::back::msl;
+                // Naga's default MSL 1.0 cannot express the vertex instance index.
+                let options = msl::Options {
+                    lang_version: (2, 0),
+                    ..Default::default()
+                };
+                let (_, translated) =
+                    msl::write_string(&module, &info, &options, &Default::default()).unwrap();
+                for entry in translated.entry_point_names {
+                    entry.unwrap();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = info;
+        }
+    }
+
+    #[test]
+    fn voxel_pool_streams_indexed_frames_and_checks_both_padded_limits() {
+        let mut bundle = make_card_test_bundle();
+        let card = &mut bundle.cards[0];
+        card.width = 3;
+        card.height = 1;
+        card.rgba_frames.clear();
+        card.card_palette = vec![[0; 4], [42, 22, 11, 128]];
+        card.indexed_delta_frames = vec![vec![0, 1, 0], vec![1, 0, 1]];
+        let mut limits = wgpu::Limits {
+            max_buffer_size: 1032,
+            max_storage_buffer_binding_size: 1032,
+            ..Default::default()
+        };
+        let mut upload = VoxletGpuRenderer::prepare_voxel_pool(&bundle, &limits).unwrap();
+        assert_eq!(upload.pool_bytes.len(), 1032);
+        assert_eq!(&upload.pool_bytes[4..8], &[42, 22, 11, 128]);
+        assert_eq!(&upload.pool_bytes[1024..], &[0, 1, 0, 1, 1, 1, 0, 0]);
+        let meta = &mut upload.card_frame_offsets[0];
+        assert_eq!(meta.frame_offsets, [1024, 1027]);
+        let card = &bundle.cards[0];
+        let mut frames = meta.accessor.as_mut().unwrap().frames(card);
+        let [a, b] = resolve_card_frame_rgba8(&bundle, card, Some(&mut frames), [1, 0]).unwrap();
+        let expected = card.decode_all_true_color_frames_rgba();
+        assert_eq!(a.as_ref(), expected[1]);
+        assert_eq!(b.as_ref(), expected[0]);
+
+        for (storage, buffer) in [(1031, 1032), (1032, 1031)] {
+            limits.max_storage_buffer_binding_size = storage;
+            limits.max_buffer_size = buffer;
+            assert!(matches!(
+                VoxletGpuRenderer::prepare_voxel_pool(&bundle, &limits),
+                Err(GpuError::PoolTooLarge {
+                    bytes: 1032,
+                    limit: 1031
+                })
+            ));
+        }
+        bundle.cards[0].width = u16::MAX;
+        bundle.cards[0].height = u16::MAX;
+        assert!(matches!(
+            VoxletGpuRenderer::prepare_voxel_pool(&bundle, &wgpu::Limits::default()),
+            Err(GpuError::PoolTooLarge { .. })
+        ));
+        bundle.cards.clear();
+        let empty = VoxletGpuRenderer::prepare_voxel_pool(&bundle, &limits).unwrap();
+        assert_eq!(empty.pool_bytes, [0; 16]);
+    }
+
+    #[test]
     fn headless_gpu_shaders_ffd_card_and_overlay_render_cleanly() {
         let Some(mut renderer) = new_headless_or_skip(2) else {
             return;
@@ -1841,7 +1998,7 @@ mod tests {
         assert_eq!(stats.card_instances, 1);
         assert_eq!(stats.virtual_width, 160);
         assert_eq!(stats.virtual_height, 120);
-        assert!(!renderer.overlay_dirty);
+        assert!(renderer.overlay_dirty_rect.is_none());
 
         // Activate speech bubble + emotion burst and render with overlay
         sim.apply_packet(HostPacket::SetSpeechBubble {
@@ -1861,7 +2018,8 @@ mod tests {
         let (ov_rgba, _) = renderer
             .render_rgba8_frame(&bundle, &ov_snap, 320, 240)
             .expect("overlay render should succeed");
-        assert!(renderer.overlay_dirty);
+        let [x0, y0, x1, y1] = renderer.overlay_dirty_rect.unwrap();
+        assert!(x1 - x0 < 160 && y1 - y0 < 120);
         assert_ne!(
             base_rgba, ov_rgba,
             "overlay bubble/burst must visibly change the blitted output frame"
@@ -1882,10 +2040,20 @@ mod tests {
         let cleared_snap = sim.step(16.0);
         assert!(cleared_snap.speech_bubbles.is_empty());
         assert!(cleared_snap.emotion_bursts.is_empty());
-        let (_cleared_rgba, _) = renderer
+        let (cleared_rgba, _) = renderer
             .render_rgba8_frame(&bundle, &cleared_snap, 320, 240)
             .expect("post-clear render should succeed");
-        assert!(!renderer.overlay_dirty);
+        assert!(renderer.overlay_dirty_rect.is_none());
+
+        assert!(renderer.overlay_rgba_buf.iter().all(|&byte| byte == 0));
+        let (clean_rgba, _) = renderer
+            .render_rgba8_frame(&bundle, &base_snap, 320, 240)
+            .unwrap();
+        assert_eq!(
+            clean_rgba, base_rgba,
+            "clearing must leave no overlay pixels"
+        );
+        assert_ne!(cleared_rgba, ov_rgba);
 
         // Verify blink shader changes rendered output inside the eye band when ffd_blink > 0.15
         let mut open_snap = cleared_snap.clone();
@@ -2362,21 +2530,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
-        use voxlet_format::{
-            SurfelAsset, SurfelLodLevel, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel,
-        };
+    fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
+        use voxlet_format::{SurfelAsset, SurfelLodLevel, SurfelSkinStream, UnpackedSurfel};
 
-        let Some(mut renderer) = new_headless_or_skip(1) else {
-            return;
-        };
-
-        // Build a synthetic hollow PBR sphere of 1,024 oriented surfels with 2-bone skinning.
         let bmin = [-10.0, -10.0, 0.0];
         let bmax = [10.0, 10.0, 20.0];
         let r_scale = 2.0;
-        let count = 1024usize;
         let mut points = Vec::with_capacity(count);
         let mut influences = Vec::with_capacity(count);
         for i in 0..count {
@@ -2404,7 +2563,7 @@ mod tests {
             ));
         }
 
-        let surfel = SurfelAsset {
+        SurfelAsset {
             id: "sphere_shell".into(),
             bounds_min: bmin,
             bounds_max: bmax,
@@ -2415,7 +2574,10 @@ mod tests {
                 joint_palette: vec![0, 1],
                 influences,
                 extended_joints: Vec::new(),
-                bone_weighted_centroids: vec![[0.0, 0.0, 6.0, 512.0], [0.0, 0.0, 14.0, 512.0]],
+                bone_weighted_centroids: vec![
+                    [0.0, 0.0, 6.0, count as f32 * 0.5],
+                    [0.0, 0.0, 14.0, count as f32 * 0.5],
+                ],
                 bone_local_bounds: vec![([-8.0, -8.0, 2.0], [8.0, 8.0, 18.0]); 2],
             }),
             lod_levels: vec![SurfelLodLevel {
@@ -2425,97 +2587,181 @@ mod tests {
             outline_enabled: false,
             double_sided: false,
             unlit_shading: false,
-        };
+        }
+    }
 
-        let make_surfel_bundle = |asset: SurfelAsset| -> VoxletWorldBundle {
-            let mut env = EnvironmentSpec {
-                silk_bg_day_rgba: [22, 26, 36, 255],
-                silk_bg_night_rgba: [10, 12, 18, 255],
-                ..EnvironmentSpec::default()
-            };
-            env.water = None;
-            VoxletWorldBundle {
-                meta: BundleMetadata {
-                    id: "surfel_gpu_test".into(),
-                    title: "Surfel GPU Test".into(),
-                    author: "test".into(),
-                    description: String::new(),
-                },
-                palette: MaterialPalette::default(),
-                environment: env,
-                chunks: Vec::new(),
-                bricks: Vec::new(),
-                cards: Vec::new(),
-                placed_cards: Vec::new(),
-                rigs: vec![RigTemplate {
-                    id: "srig".into(),
-                    walk_reference_speed: 1.0,
-                    bones: vec![
-                        RigBoneSpec {
-                            id: "root".into(),
-                            parent_index: None,
-                            rest_offset: [0.0; 3],
-                            rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
-                            rest_scale: [1.0; 3],
-                            visual: BoneVisual::Empty,
-                        },
-                        RigBoneSpec {
-                            id: "upper".into(),
-                            parent_index: Some(0),
-                            rest_offset: [0.0, 0.0, 10.0],
-                            rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
-                            rest_scale: [1.0; 3],
-                            visual: BoneVisual::Empty,
-                        },
-                    ],
-                    clips: vec![MotionClip3D {
-                        id: "idle".into(),
-                        duration_ms: 1000,
-                        mode: LoopMode::Loop,
-                        art_tick_hz: 0,
-                        tracks: Vec::new(),
-                    }],
-                    sockets: Vec::new(),
-                }],
-                splines: Vec::new(),
-                actors: vec![SceneActorSpec {
-                    id: "hero".into(),
-                    role_tag: "sculpture".into(),
-                    rig_id: "srig".into(),
-                    initial_position: [0.0; 3],
-                    initial_yaw: 0.0,
-                    scale: 1.0,
-                    surface_mode: SurfaceMode::Free3D,
-                    outline_group: 100,
-                    palette_remap: Vec::new(),
-                    visual_overrides: Vec::new(),
-                    behavior: ActorBehavior::Stationary {
-                        clip_id: "idle".into(),
-                        phase_offset_ms: 0,
-                    },
-                }],
-                director_cues: Vec::new(),
-                camera_presets: vec![CameraPreset {
-                    id: "hero".into(),
-                    name: "Hero".into(),
-                    target: [0.0, 0.0, 10.0],
-                    yaw_rad: 0.4,
-                    pitch_rad: 0.25,
-                    ortho_height_voxels: 32.0,
-                }],
-                scroll_tour: Vec::new(),
-                surfel_bindings: vec![SurfelRigBinding {
-                    rig_id: "srig".into(),
-                    surfel_id: asset.id.clone(),
-                    root_bone_id: None,
-                    inverse_bind_matrices: vec![
-                        Mat4::IDENTITY.to_cols_array(),
-                        Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)).to_cols_array(),
-                    ],
-                }],
-                surfels: vec![asset],
-            }
+    fn make_surfel_bundle(asset: voxlet_format::SurfelAsset) -> VoxletWorldBundle {
+        use voxlet_format::SurfelRigBinding;
+        let mut env = EnvironmentSpec {
+            silk_bg_day_rgba: [22, 26, 36, 255],
+            silk_bg_night_rgba: [10, 12, 18, 255],
+            ..EnvironmentSpec::default()
         };
+        env.water = None;
+        VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "surfel_gpu_test".into(),
+                title: "Surfel GPU Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: env,
+            chunks: Vec::new(),
+            bricks: Vec::new(),
+            cards: Vec::new(),
+            placed_cards: Vec::new(),
+            rigs: vec![RigTemplate {
+                id: "srig".into(),
+                walk_reference_speed: 1.0,
+                bones: vec![
+                    RigBoneSpec {
+                        id: "root".into(),
+                        parent_index: None,
+                        rest_offset: [0.0; 3],
+                        rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                        rest_scale: [1.0; 3],
+                        visual: BoneVisual::Empty,
+                    },
+                    RigBoneSpec {
+                        id: "upper".into(),
+                        parent_index: Some(0),
+                        rest_offset: [0.0, 0.0, 10.0],
+                        rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                        rest_scale: [1.0; 3],
+                        visual: BoneVisual::Empty,
+                    },
+                ],
+                clips: vec![MotionClip3D {
+                    id: "idle".into(),
+                    duration_ms: 1000,
+                    mode: LoopMode::Loop,
+                    art_tick_hz: 0,
+                    tracks: Vec::new(),
+                }],
+                sockets: Vec::new(),
+            }],
+            splines: Vec::new(),
+            actors: vec![SceneActorSpec {
+                id: "hero".into(),
+                role_tag: "sculpture".into(),
+                rig_id: "srig".into(),
+                initial_position: [0.0; 3],
+                initial_yaw: 0.0,
+                scale: 1.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 100,
+                palette_remap: Vec::new(),
+                visual_overrides: Vec::new(),
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "idle".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: Vec::new(),
+            camera_presets: vec![CameraPreset {
+                id: "hero".into(),
+                name: "Hero".into(),
+                target: [0.0, 0.0, 10.0],
+                yaw_rad: 0.4,
+                pitch_rad: 0.25,
+                ortho_height_voxels: 32.0,
+            }],
+            scroll_tour: Vec::new(),
+            surfel_bindings: vec![SurfelRigBinding {
+                rig_id: "srig".into(),
+                surfel_id: asset.id.clone(),
+                root_bone_id: None,
+                inverse_bind_matrices: vec![
+                    Mat4::IDENTITY.to_cols_array(),
+                    Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)).to_cols_array(),
+                ],
+            }],
+            surfels: vec![asset],
+        }
+    }
+
+    #[test]
+    fn unequal_surfel_pairs_only_address_live_endpoints() {
+        for (src_count, dst_count) in [(16, 96), (96, 16)] {
+            let src = skinned_sphere(src_count);
+            let dst = skinned_sphere(dst_count);
+            let pairs = morph::build_surfel_morph_pairs(&src, src_count, &dst, dst_count);
+            assert_eq!(pairs.len(), 96);
+            let mut live = [0, 0];
+            for pair in pairs {
+                let has_src = pair.src_idx & 0x8000_0000 == 0;
+                let has_dst = pair.dst_idx & 0x8000_0000 == 0;
+                assert!(has_src || has_dst);
+                if has_src {
+                    assert!((pair.src_idx as usize) < src_count);
+                    live[0] += 1;
+                }
+                if has_dst {
+                    assert!((pair.dst_idx as usize) < dst_count);
+                    live[1] += 1;
+                }
+            }
+            assert_eq!(live, [src_count, dst_count]);
+        }
+    }
+
+    #[test]
+    fn headless_gpu_surfel_morph_handles_unequal_skinned_endpoints_in_both_directions() {
+        let Some(mut renderer) = new_headless_or_skip(1) else {
+            return;
+        };
+        for (src_count, dst_count) in [(16, 96), (96, 16)] {
+            renderer
+                .device
+                .push_error_scope(wgpu::ErrorFilter::Validation);
+            let mut src = VoxletSimulation::new(make_surfel_bundle(skinned_sphere(src_count)));
+            let mut dst = VoxletSimulation::new(make_surfel_bundle(skinned_sphere(dst_count)));
+            renderer.try_upload_bundle(&src.bundle).unwrap();
+            let src_snap = src.evaluate_snapshot();
+            let endpoint = renderer
+                .capture_primary_surfel_endpoint(&src.bundle, &src_snap)
+                .unwrap();
+            renderer.try_upload_bundle(&dst.bundle).unwrap();
+            let mut dst_snap = dst.evaluate_snapshot();
+            dst_snap.transparent_bg = true;
+            assert!(renderer.begin_surfel_cross_form_morph(
+                endpoint,
+                &dst.bundle,
+                &dst_snap,
+                500.0,
+                0
+            ));
+            // At 50% both the matched and unmatched surfels contribute to the image.
+            assert!(renderer.advance_cross_form_morph(250.0, [0.0; 2], [1.0; 2], 0.0));
+            let (rgba, stats) = renderer
+                .render_rgba8_frame(&dst.bundle, &dst_snap, 192, 192)
+                .unwrap();
+            let error = pollster::block_on(renderer.device.pop_error_scope());
+            assert!(error.is_none(), "{src_count} -> {dst_count}: {error:?}");
+            assert_eq!(stats.surfel_instances, 1);
+            assert_eq!(stats.active_surfels, 96);
+            let visible = rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|px| px[3] > 0 && px[0] > px[2])
+                .count();
+            assert!(
+                visible > 100,
+                "expected visible surfels for {src_count} -> {dst_count}"
+            );
+            renderer.cancel_cross_form_morph();
+        }
+    }
+
+    #[test]
+    fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
+        let Some(mut renderer) = new_headless_or_skip(1) else {
+            return;
+        };
+        let count = 1024usize;
+        let surfel = skinned_sphere(count);
 
         let bundle_a = make_surfel_bundle(surfel.clone());
         renderer.upload_bundle(&bundle_a);
@@ -2557,6 +2803,19 @@ mod tests {
             })
             .count();
         assert!(comp_px > 2500, "expected compute surfel sphere, got {comp_px} px");
+
+        // Keep the projected XY position fixed but move the sphere past the near/far planes.
+        let (.., forward) = crate::morph::camera_basis_from_state(snap.camera);
+        for offset in [-3000.0, 3000.0] {
+            let mut outside = compute_snap.clone();
+            outside.transparent_bg = true;
+            outside.camera.target += forward * offset;
+            let (rgba, stats) = renderer
+                .render_rgba8_frame(&bundle_a, &outside, 128, 128)
+                .unwrap();
+            assert_eq!(stats.surfel_instances, 1);
+            assert!(rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0));
+        }
 
         // 3. Optional 1px silhouette outline (`mat_kind = 9`) visibly changes edge pixels
         let mut outline_snap = snap.clone();
