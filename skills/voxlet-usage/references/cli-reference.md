@@ -1,98 +1,134 @@
-# Voxlet CLI Complete Reference
+# Voxlet CLI Complete Reference (All 17 Commands)
 
 Binary: `target/release/voxlet` (built via `cargo build --release -p voxlet-cli`).
 Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../../crates/voxlet-cli/src/commands/mod.rs) (`COMMANDS`).
 
-## 1. `voxlet dissect-sprite`
-
-Converts 2D spritesheets, community manifest-driven sheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`, `aldegad/sprite-gen`), or multi-state transparent folders (`lokicorvus/crosspet`) into lossless RGBA8 `PixelCardAsset` packs + optional stage scenes.
-
-### Mode A: Single Spritesheet
+## 1. `voxlet craft-pixel`
+Zero-image L0 compiler: builds animated sprites, Socket accessories, icons, or props from declarative ASCII pixel-grid recipes.
 ```bash
-voxlet dissect-sprite <image> --out-pack <dir> [--out-scene <dir>] \
-  [--id <name>] [--grid CxR | --auto-slice | --manifest <meta.json>] \
-  [--target-height 128] [--world-height 24] \
-  [--clips "idle:0-3,think:4-7"] [--fps 6] \
-  [--stride 1] [--max-frames <N>] \
-  [--align auto|union|per-frame] [--bg-tolerance 38]
+voxlet craft-pixel <recipe.json> [--out-pack <dir> --out-scene <dir> --out-vxc <bundle.vxc> --id <name>]
 ```
 
-### Mode B: Multi-Action Sheets / Frame Lists (`--action`, repeatable)
+## 2. `voxlet dissect-sprite`
+Converts 2D spritesheets, `.vxasset` folders, community manifest-driven sheets (`hunmer/aboutme-pets`, `aldegad/sprite-gen`), or multi-state transparent folders into RGBA8 or 256-color Indexed-Delta `PixelCardAsset` packs + optional stage scenes.
 ```bash
-voxlet dissect-sprite \
-  --action idle:idle.webp:idle.json \
-  --action coding:coding.webp:coding.json \
-  --id deepseek_whale --max-frames 32 --target-height 160 --world-height 28 \
-  --align auto --out-pack <dir> --out-scene <dir>
+voxlet dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --from-dir <dir>> \
+  --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR|--auto-slice \
+  --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> \
+  --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 \
+  --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 \
+  --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --indexed-delta \
+  --matting-cmd <cmd> --export-normal-map]
 ```
 
-### Mode C: Multi-State Transparent Directory (`--from-dir`)
+## 3. `voxlet dissect-video`
+Extracts high-FPS video/GIF frames via external `ffmpeg` subprocess into 256-color Indexed-Delta `StepHold` Asset Packs (with optional `--auto-loop` seamless cycle detection).
 ```bash
-voxlet dissect-sprite --from-dir <dir> [--states idle,thinking,writing] \
-  --id hero --target-height 160 --world-height 28 --fps 2 \
-  --align auto --out-pack <dir> --out-scene <dir>
+voxlet dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> \
+  --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 \
+  --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 \
+  --world-height 28 --pixelize-mode contrast --outline-expand 0.55 \
+  --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --bg-tolerance 38 \
+  --matting-cmd <cmd> --align auto|union|per-frame]
 ```
 
-| Flag | Default | Description |
-| :--- | :--- | :--- |
-| `--target-height` | `128` | Output frame height in pixels (premultiplied-alpha Lanczos3 resize) |
-| `--world-height` | `24.0` | Height of the card in world voxels |
-| `--fps` | `6.0` | Base clip playback FPS (`f32`; auto-scaled under `--stride`/`--max-frames`) |
-| `--stride` | `1` | Keep every K-th frame per action |
-| `--max-frames` | none | Cap frames per action with uniform subsampling |
-| `--align` | `auto` | `auto`, `union` (preserves jumps), or `per-frame` (head-band COM + bottom baseline) |
-| `--bg-tolerance` | `38.0` | RGB distance tolerance for border-seeded BFS flood-fill keying |
-
-## 2. `voxlet dissect-layers`
+## 4. `voxlet entity`
+Manages and builds canonical `entity.json` manifests unifying L0–L4 representations (`anchor.vxasset`, shared palette/height/origin, per-rep `.vxc` outputs, and `@rep_key` storyboard resolution).
 ```bash
-voxlet dissect-layers --id diorama \
-  --layer bg:back.png:12:0:36:0.01 \
-  --layer fg:char.png:0:0:22:0.03 \
-  --out-pack <dir> --out-scene <dir> [--bg-tolerance 38]
+voxlet entity <init | build | inspect> ...
 ```
 
-## 3. `voxlet bake-mesh`
-
-Voxelizes real `.glb`, `.vrm` (glTF 2.0 binary), or `.obj` (+ `.mtl`/textures) meshes into a 2-level `8×8×8` `SparseSurfaceVolume` outer shell (**up to `384³`**) with true-color RGB8, 2-byte octahedral smooth normals, glTF 2.0 PBR (`metallic`/`roughness`/`emissive`/glass/`alphaMode: MASK`), rest-pose LBS skinning, smooth hemisphere crevice AO, and a dark-studio showroom stage with 3 skeletal clips (`hero_idle`, `turntable`, `inspect_tilt`).
+## 5. `voxlet dissect-layers`
+Dissects layered cutouts, depth maps, or horizontal sprite stacks into 2.5D animated scenes.
 ```bash
-voxlet bake-mesh model.glb --out-pack target/model.vxpack \
-  [--out-scene target/model.vxc] [--id baked_mesh] [--resolution 320]
+voxlet dissect-layers <--layer <name:path:y:z:h[:sway]> ... \
+  | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] \
+  | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> \
+  --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]
 ```
 
-## 4. `voxlet pack-build`
+## 6. `voxlet bake-mesh`
+Bakes textured `.glb`, `.vrm`, or `.obj` meshes into either a 2-level `8×8×8` `SparseSurfaceVolume` PBR shell (up to `384³`) or a hollow 4-bone skinned 3D `SurfelAsset` shell, with optional preset/clip retargeting and modular sockets.
+```bash
+voxlet bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> \
+  [--out-scene <scene.vxc> --id <name> --resolution 320 \
+  --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> \
+  --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> \
+  --attach-modular-sockets --auto-rig-cmd <cmd>]
+```
+
+## 7. `voxlet pack-build`
+Validates and packs a reusable Asset Pack into an LZ4 `.vxpack`.
 ```bash
 voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ```
 
-## 5. `voxlet build`
+## 8. `voxlet build`
+Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5** bundle.
 ```bash
 voxlet build <scene.json> --out <bundle.vxc>
 ```
 
-## 6. `voxlet check`
+## 9. `voxlet video`
+Reviews, annotates, extracts, renders (with bounded 3-stage Decode → GPU → Encode pipeline), and publishes native-resolution video layers (`.vxvideo` / `.vxlib`). Frame ranges are half-open.
 ```bash
-voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc>
+voxlet video <open | review | annotate | extract | render | publish | ...>
 ```
 
-## 7. `voxlet render-qa`
+## 10. `voxlet image`
+Dissects an image into a native-resolution standalone `.vxasset`.
 ```bash
-voxlet render-qa <bundle.vxc | scene.json> --out <dir> \
-  [--width 1280] [--height 640] [--upscale 2] \
-  [--preset <id>] [--clip <clip_id>] [--seek-ms 2200] [--tour] \
-  [--gif-frames 16] [--gif-width 720] [--gif-height 400] \
-  [--gif-step-ms 650] [--gif-delay-ms 120]
+voxlet image dissect <image.png|jpg|webp> --out <dir.vxasset> \
+  [--id <name> --entity <id> --tag <tag> --key-bg --bg-tolerance <N> \
+  --anchor centroid|bottom-center|top-left --adapter-bin <prog> --adapter-arg <arg> --pad <px>]
 ```
 
-## 8. `voxlet bench`
+## 11. `voxlet check`
+Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v2–v5), and native media artifacts.
+```bash
+voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]
+```
+
+## 12. `voxlet inspect`
+Exports semantic 3D scene graph, spatial relations, issues, and camera framing report.
+```bash
+voxlet inspect <scene.json | bundle.vxc> [--json]
+```
+
+## 13. `voxlet mcp`
+Runs the native stdio JSON-RPC 2.0 MCP server for AI Agent scene perception, crafting (`voxlet_craft_pixel`), spatial diagnostics, video curation, and rendering.
+```bash
+voxlet mcp
+```
+
+## 14. `voxlet render-qa`
+Renders headless GPU QA stills, 4-panel choreography sheets, 6-view spatial diagnostics (`--diag-views`), machine-readable 2D sprite QA (`--sprite-qa` JSON + filmstrip), and living GIFs.
+```bash
+voxlet render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> \
+  [--layer <subject> --width 1280 --height 640 --upscale 2 --preset <id> \
+  --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]
+```
+
+## 15. `voxlet render-video`
+Deterministically renders HD animated videos or storyboards via headless GPU (`mp4`, `webm`, `mov`, `gif`, `webp`, `png-seq`, with optional alpha channel).
+```bash
+voxlet render-video <bundle.vxc | scene.json> --out <path> \
+  [--storyboard <sb.json> --fps 30 --duration-ms 4000 \
+  --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq]
+```
+
+## 16. `voxlet bench`
+Runs strict synchronous GPU frame-time benchmarking (`Maintain::Wait`) with ground-truth draw-path and VRAM pool telemetry (`compute_dispatches`, `ewa_draws`, `point_draws`, `voxel_pool_mib`).
 ```bash
 voxlet bench <bundle.vxc | scene.json> \
-  [--actors 820] [--frames 180] [--width 1920] [--height 1080] [--upscale 2]
+  [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 \
+  --surfel-compute --surfel-lod-bias 1.0 --surfel-outline]
 ```
 
-## 9. `voxlet batch`
-Runs a heterogeneous multi-core asset factory manifest through `voxlet_compiler::pipelines::PIPELINE_REGISTRY` (`sprite_actions`, `sprite_dir`, `sprite_sheet`, `layers`, `mesh`), validates every bundle, optionally renders a Metal/Vulkan QA contact sheet (`3×3` for 9 assets), and runs `1280×720` synchronous GPU benchmarks.
+## 17. `voxlet batch`
+Runs a heterogeneous multi-core asset factory manifest through `voxlet_compiler::pipelines::PIPELINE_REGISTRY` (`sprite_actions`, `sprite_dir`, `sprite_sheet`, `pixel_grid`, `layers`, `mesh`, `image_hd`, `video_hd`), validates every bundle, optionally renders a QA contact sheet, and runs synchronous GPU benchmarks.
 ```bash
 voxlet batch <manifest.json> --out <dir> \
-  [--jobs <N>] [--render-qa] [--qa-size 480] [--bench-frames 60] [--upscale 1]
+  [--jobs <N> --render-qa --qa-size 360 --bench-frames 60 --upscale 1]
 ```
 Outputs `bundles/*.vxc`, `qa/*.png`, `factory-contact-sheet.png`, `factory-report.json`, and `factory-report.md`.

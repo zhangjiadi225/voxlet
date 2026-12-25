@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "license": "MIT",
   "type": "module",
-  "description": "Zero-Rust-install CLI wrapper for Voxlet (dissect-sprite, dissect-layers, bake-mesh, build, check, render-qa, bench, batch)",
+  "description": "Zero-Rust-install CLI wrapper for Voxlet (craft-pixel, dissect-sprite, dissect-video, dissect-layers, bake-mesh, entity, build, image, video, check, inspect, mcp, render-qa, render-video, bench, batch)",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhangjiadi225/voxlet.git",

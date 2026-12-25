@@ -57,8 +57,10 @@ pnpm run playground
 
 ## v0.2 核心能力升级
 
-- **Schema v3 `256` 色索引增量编码（Indexed-Delta Codec）**：自适应中位切分调色板 + 帧间 XOR 增量压缩 + WGSL 原生 1 字节/像素 GPU 查表解码（**显存缩小 4×**，100% 向后兼容 v2 `.vxc`/`.vxpack`），轻松承载 **完整不抽帧的 `480` 帧（`120f × 4 @ 12 FPS`）** 逐帧丝滑精灵动画。
-- **原生 24 FPS 视频转像素管线（`voxlet dissect-video`）**：通过 `ffmpeg` 直接抽帧 → PixelOE 对比度感知像素化 → 生成 256 色索引增量 `StepHold` 清晰逐帧资产包。
+- **可随机寻址的分块 `.vxc` v5 容器与 256 色索引增量编码**（`voxlet-format` + `voxlet-gpu`）：纯 LZ4 零额外依赖的独立分块容器（`VxcV5Archive`，100% 向后兼容 v2/v3/v4），内置 24 帧 8×8 运动补偿卡片 GOP、Surfel 渐进 LOD 分层与自适应 1/2/4 骨蒙皮 + 64 点局部位打包、512-bit 稀疏体素占用掩码（叶块显存省约 82%）、48-bit Smallest-Three 骨骼轨道，以及 8 槽 LRU GPU 卡片分页窗口（320–480 帧长精灵显存池仅约 **0.23 MiB**）。
+- **空心 3D 表面粒子壳（`SurfelAsset`）与 2-Pass EWA 椭球光栅化**：支持 4 骨骼 GPU 蒙皮、多实例 Compute 预变换合批 + `draw_indirect`、glTF/VRM 烘焙与 EWA G-Buffer 合成。
+- **L0 零生图 `craft-pixel`、统一实体 `entity.json` 与 24 FPS `dissect-video --auto-loop`**：可直接用声明式 ASCII 点阵零 API 成本制作复古精灵/挂件（`voxlet craft-pixel` / MCP `voxlet_craft_pixel`），围绕同一 `entity.json` 复用 L0–L4 资产，或通过 `ffmpeg` → PixelOE 自动生成无缝循环 `StepHold` 精灵包与机器可读 `--sprite-qa` 报告。
+- **原生分辨率图文/视频粒子管线与按需 GPU Compute 持久粒子发射器**：支持 `.vxasset`/`.vxvideo` 对齐快路径 + 高斯粒子渲染、3 槽 `AsyncReadbackRing` 与 3 阶段并行 `voxlet video render`；通过 `setParticleEmitter` / `spawnParticleBurst` 按需驱动最多 `16,384` 个 GPU 物理粒子（重力/阻力/地面反弹/多批喷发），未启用时零着色器编译与显存开销。
 - **零形变刚性动画与模块化骨骼挂点（Modular Sockets）**：杜绝模糊形变与果冻扭曲，2D 采用清晰离散逐帧（`StepHold`），3D 支持多蒙皮 `.glb/.vrm` 烘焙与骨骼刚性挂点实时换装（`RigSocketSpec` / `HostPacket::SetSocketPart`）。
 - **像素工坊（Pixel Lab 动态像素密度条）**：图片转换前实时拖动像素密度滑块（`16 px` → 最高原分辨率），支持 `PixelOE / 最近邻 / Lanczos`、描边增强、8/16/32/64 色调色板量化、有序抖动及浏览器内 `24³–384³` 3D 体素烘焙。
 - **全素材通用粒子特效与平滑过渡**：三次贝塞尔跨动作融合、Oklab 跨形象粒子变形（`2D ↔ 2.5D ↔ 3D`），以及面向任意 2D/2.5D/3D 素材的一键**粒子炸开**与**归于一点**。
@@ -72,7 +74,7 @@ pnpm run playground
 所有 JS/TS 端均可通过 npm 直接安装即用，**无需安装 Rust，无需额外从 GitHub 下载二进制**：
 
 ```bash
-# Web / Electron / Tauri（内置 WebGPU WASM，零配置开箱即用）
+# Web / Electron / Tauri（内置精简纯渲染 WebGPU WASM 约 435 KiB gzip，零配置开箱即用）
 pnpm add @voxlet/web
 
 # React Native / Expo（通过 optionalDependencies 自动安装离线预编译 @voxlet/native-ios / @voxlet/native-android）
@@ -162,6 +164,9 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 ## 零浪费 Token 的 CLI 与原生 MCP 服务
 
 ```bash
+# 0. L0 零生图 ASCII 点阵 -> StepHold 索引增量精灵与自动质检
+./target/release/voxlet craft-pixel recipe.json --out-vxc target/pet.vxc
+
 # 1. 多动作精灵表拆解 -> 256 色索引增量资产包
 ./target/release/voxlet dissect-sprite \
   --action idle:idle.webp:idle.json \

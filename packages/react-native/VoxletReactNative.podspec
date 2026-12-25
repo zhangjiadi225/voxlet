@@ -41,6 +41,7 @@ Pod::Spec.new do |s|
   s.version        = '0.2.0'
   s.summary        = 'Embedded Rust + wgpu GPU pixel world renderer for React Native / Expo'
   s.description    = 'NSH-style embedded CAMetalLayer wgpu view driving .vxc pixel worlds with zero JS bridge overhead'
+  s.license        = { :type => 'MIT', :file => 'LICENSE' }
   s.author         = 'Voxlet'
   s.homepage       = 'https://github.com/zhangjiadi225/voxlet'
   s.platforms      = { :ios => '17.0' }
