@@ -97,9 +97,14 @@ impl Drop for ScratchDir {
 }
 
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> io::Result<()> {
+    write_bytes(path, &serde_json::to_vec_pretty(value)?)
+}
+
+/// Write beside the destination and replace it only after a complete write.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = ScratchDir::new(path.parent().unwrap_or(Path::new(".")))?;
-    let staged = tmp.0.join("manifest.json");
-    fs::write(&staged, serde_json::to_vec_pretty(value)?)?;
+    let staged = tmp.0.join("payload");
+    fs::write(&staged, bytes)?;
     fs::rename(staged, path)
 }
 

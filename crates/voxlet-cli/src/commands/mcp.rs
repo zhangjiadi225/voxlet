@@ -650,47 +650,14 @@ fn parse_vec3(val: &Value, field: &str) -> Result<[f32; 3], String> {
 
 fn rebuild_sim_preserving_state(
     bundle: &VoxletWorldBundle,
-    prev_sim: Option<&VoxletSimulation>,
+    previous: Option<VoxletSimulation>,
 ) -> VoxletSimulation {
-    let mut next_sim = VoxletSimulation::new(bundle.clone());
-    if let Some(prev) = prev_sim {
-        next_sim.camera = prev.camera;
-        next_sim.night_blend = prev.night_blend;
-        next_sim.paused = prev.paused;
-        next_sim.time_scale = prev.time_scale;
-        next_sim.tour_playing = prev.tour_playing;
-        next_sim.pixel_upscale_override = prev.pixel_upscale_override;
-        next_sim.transparent_bg = prev.transparent_bg;
-        next_sim.parallax_strength = prev.parallax_strength;
-        next_sim.dof_strength = prev.dof_strength;
-        next_sim.sprite_lighting = prev.sprite_lighting;
-        if prev.time_ms > 0 {
-            next_sim.reset_and_seek(prev.time_ms);
-        }
-        // Preserve equipped sockets & active speech bubbles for surviving actors.
-        for actor in &bundle.actors {
-            for sock in prev.actor_sockets(&actor.id) {
-                if sock.active_part_id.is_some() {
-                    next_sim.apply_packet(HostPacket::SetSocketPart {
-                        actor_id: actor.id.clone(),
-                        socket_id: sock.id,
-                        part_id: sock.active_part_id,
-                    });
-                }
-            }
-        }
-        for b in prev.active_speech_bubbles() {
-            if bundle.actors.iter().any(|a| a.id == b.actor_id) {
-                next_sim.apply_packet(HostPacket::SetSpeechBubble {
-                    actor_id: b.actor_id.clone(),
-                    text: b.text.clone(),
-                    emoji: b.emoji.clone(),
-                    duration_ms: b.remaining_ms,
-                });
-            }
-        }
+    if let Some(mut sim) = previous {
+        sim.reconcile_members(bundle.clone());
+        sim
+    } else {
+        VoxletSimulation::new(bundle.clone())
     }
-    next_sim
 }
 
 fn call_actor_place(session: &mut McpSession, args: &Value) -> Value {
@@ -841,7 +808,7 @@ fn call_actor_place(session: &mut McpSession, args: &Value) -> Value {
     let final_scale = placed.scale;
     let aabb = estimate_actor_aabb(bundle, placed);
 
-    let next_sim = rebuild_sim_preserving_state(bundle, session.sim.as_ref());
+    let next_sim = rebuild_sim_preserving_state(bundle, session.sim.take());
     session.sim = Some(next_sim);
 
     tool_text_ok(json!({
@@ -915,7 +882,7 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         "warnings": warnings
     });
 
-    let mut next_sim = rebuild_sim_preserving_state(bundle, session.sim.as_ref());
+    let mut next_sim = rebuild_sim_preserving_state(bundle, session.sim.take());
     if let Some(cid) = new_clip {
         next_sim.apply_packet(HostPacket::PlayActorClip {
             actor_id,

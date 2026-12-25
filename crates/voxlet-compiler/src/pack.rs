@@ -23,6 +23,8 @@ use crate::mesh_baker::{bake_mesh_to_sparse_brick, load_mesh_file};
 
 #[derive(Debug, Error)]
 pub enum CompileError {
+    #[error("asset merge failed: {0}")]
+    Merge(String),
     #[error("I/O error reading '{path}': {message}")]
     Io { path: String, message: String },
     #[error("JSON parse error in '{path}': {message}")]
