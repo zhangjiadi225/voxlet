@@ -1,18 +1,74 @@
 /* global __dirname */
-// NSH-inspired Expo prebuild plugin for @voxlet/react-native:
-// 1. Reuses SHA-256 verified prebuilt archives cached under `$XDG_CACHE_HOME/voxlet/<tag>`
-//    (or `~/.cache/voxlet/<tag>`) when `upstream.json` specifies release digests.
-// 2. During local monorepo engine development, falls back cleanly to pre-staged `.cache/<platform>`
-//    produced by `cargo xtask package-ios` / `cargo xtask package-android`.
+// Offline-first Expo prebuild plugin for @voxlet/react-native:
+// 1. Resolves prebuilt native binaries directly from optional npm packages:
+//    - `@voxlet/native-ios`     -> syncs `prebuilt/VoxletKit.xcframework` into `.cache/ios/`
+//    - `@voxlet/native-android` -> used directly by `android/build.gradle` (no download needed)
+// 2. Reuses local monorepo `.cache/<platform>` staged by `cargo xtask package-{ios,android}`.
+// 3. Falls back to SHA-256 verified GitHub Release archives only if neither npm binaries
+//    nor local `.cache` artifacts exist.
 
 const { withDangerousMod } = require('expo/config-plugins');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require('node:fs');
+const {
+  cpSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { homedir } = require('node:os');
-const { join } = require('node:path');
+const { dirname, join } = require('node:path');
 
 const { tag, repository, sha256 } = require('./upstream.json');
+
+function resolveNpmPackageDir(pkgName) {
+  try {
+    return dirname(require.resolve(`${pkgName}/package.json`, { paths: [__dirname, process.cwd()] }));
+  } catch {
+    return null;
+  }
+}
+
+function hydrateFromNpmPackages(platform) {
+  const cacheRoot = join(__dirname, '.cache', platform);
+  if (platform === 'ios') {
+    const pkgDir = resolveNpmPackageDir('@voxlet/native-ios');
+    if (!pkgDir) return false;
+    const srcXcf = join(pkgDir, 'prebuilt', 'VoxletKit.xcframework');
+    if (!existsSync(srcXcf)) return false;
+
+    const pkgVersion = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).version;
+    const dstXcf = join(cacheRoot, 'VoxletKit.xcframework');
+    const stampFile = join(cacheRoot, '.source');
+    const expectedStamp = `${pkgVersion}:${srcXcf}`;
+
+    if (existsSync(dstXcf) && existsSync(stampFile) && readFileSync(stampFile, 'utf8').trim() === expectedStamp) {
+      return true;
+    }
+
+    mkdirSync(cacheRoot, { recursive: true });
+    rmSync(dstXcf, { recursive: true, force: true });
+    cpSync(srcXcf, dstXcf, { recursive: true });
+    writeFileSync(stampFile, expectedStamp, 'utf8');
+    return true;
+  }
+
+  if (platform === 'android') {
+    const pkgDir = resolveNpmPackageDir('@voxlet/native-android');
+    if (!pkgDir) return false;
+    const aar = join(pkgDir, 'prebuilt', 'voxlet.aar');
+    const jniLibs = join(pkgDir, 'prebuilt', 'jniLibs');
+    // android/build.gradle reads directly from @voxlet/native-android/prebuilt.
+    return existsSync(aar) || existsSync(jniLibs);
+  }
+
+  return false;
+}
 
 async function verifySha256(file, expectedHex) {
   const hash = createHash('sha256');
@@ -27,11 +83,7 @@ async function resolveVerifiedArchive(archiveName) {
   if (!digest || digest === 'LOCAL_XTASK_OR_RELEASE_SHA256') {
     return null;
   }
-  const cacheDir = join(
-    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
-    'voxlet',
-    tag
-  );
+  const cacheDir = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'voxlet', tag);
   mkdirSync(cacheDir, { recursive: true });
   const targetFile = join(cacheDir, archiveName);
   if (existsSync(targetFile) && (await verifySha256(targetFile, digest))) {
@@ -69,6 +121,9 @@ async function resolveVerifiedArchive(archiveName) {
 }
 
 async function preparePlatform(platform) {
+  if (hydrateFromNpmPackages(platform)) {
+    return;
+  }
   const cacheRoot = join(__dirname, '.cache', platform);
   if (existsSync(cacheRoot)) {
     return;

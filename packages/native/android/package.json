@@ -1,0 +1,26 @@
+{
+  "name": "@voxlet/native-android",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-only",
+  "description": "Prebuilt Android JNI libraries (arm64-v8a + x86_64) and Kotlin bridge for @voxlet/react-native offline npm installs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/native/android"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "prebuilt",
+    "index.cjs",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ]
+}

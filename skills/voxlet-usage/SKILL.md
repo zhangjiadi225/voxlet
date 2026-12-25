@@ -51,12 +51,13 @@ pnpm run deploy:pages
 
 If `/voxlet-wasm/voxlet_ffi.js` is not built or the browser lacks WebGPU, the Studio automatically falls back to **Metal Ref** mode using rendered reference images while still letting you browse materials, clips, and day/night lighting. To enable live in-browser WebGPU rendering, install `wasm-bindgen-cli` and run `pnpm run build:wasm`.
 
-## 3. Embed in React Native / Web / Native Apps
+## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 
-- **React Native / Expo**: `<VoxletView bundleUri="..." packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} />` from `@voxlet/react-native`.
-- **Web (WASM + WebGPU)**: `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} defaultDragMode="pan" />` from `@voxlet/web`.
+- **React Native / Expo**: `pnpm add @voxlet/react-native` (bundles offline `@voxlet/native-ios` and `@voxlet/native-android` via `optionalDependencies`) → `<VoxletView bundleUri="..." packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} />`.
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} defaultDragMode="pan" />`.
+- **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-x64,win32-x64}`).
 
-See [`references/host-integration.md`](./references/host-integration.md) for all 16 `VoxletHostPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web}` commands.
+See [`references/host-integration.md`](./references/host-integration.md) for all 16 `VoxletHostPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 
 ## 4. Verification Commands
 

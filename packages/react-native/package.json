@@ -2,9 +2,26 @@
   "name": "@voxlet/react-native",
   "version": "0.2.0",
   "license": "AGPL-3.0-only",
-  "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and lightweight packet channel)",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and offline npm native binaries)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/react-native"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./app.plugin.js": "./app.plugin.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
     "ios",
@@ -12,13 +29,19 @@
     "expo-module.config.json",
     "VoxletReactNative.podspec",
     "app.plugin.js",
-    "upstream.json"
+    "upstream.json",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@voxlet/protocol": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@voxlet/native-ios": "workspace:*",
+    "@voxlet/native-android": "workspace:*"
   },
   "peerDependencies": {
     "expo": ">=51.0.0",

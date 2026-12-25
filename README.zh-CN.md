@@ -20,6 +20,29 @@
 
 ---
 
+## 📦 纯 npm 零二次下载接入
+
+所有 JS/TS 端均可通过 npm 直接安装即用，**无需安装 Rust，无需额外从 GitHub 下载二进制**：
+
+```bash
+# Web / Electron / Tauri（内置约 794 KB WebGPU WASM，零配置开箱即用）
+pnpm add @voxlet/web
+
+# React Native / Expo（通过 optionalDependencies 自动安装离线预编译 @voxlet/native-ios / @voxlet/native-android）
+pnpm add @voxlet/react-native
+
+# 资产编译 CLI（按系统架构自动分发预编译 Rust 二进制）
+npx @voxlet/cli --help
+```
+
+```tsx
+import { VoxletStage } from '@voxlet/web';
+
+export function WebPreview() {
+  return <VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} />;
+}
+```
+
 ## 🐋 DeepSeek 大肥鱼二次元真彩精灵资产包（`examples/packs/deepseek-whale`）
 
 直接基于社区真实 DeepSeek 女仆鲸鱼娘精灵图（`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`），经 **`voxlet dissect-sprite`** 拆解为 **128 帧 `140×160` 无损 RGBA8 资产包**（`32f × 4`：`idle` / `coding` / `eat_rice` / `pout`，默认 `3.2s` 自然节奏 + GPU 双帧线性插值），在 Apple M4 Metal 原生 `upscale = 1` 下实测 **`634 FPS` / CPU 仅 `0.002 ms`**：

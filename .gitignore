@@ -3,6 +3,16 @@ dist/
 target/
 packages/react-native/.cache/
 packages/web/wasm/
+packages/native/ios/prebuilt/
+packages/native/android/prebuilt/
+packages/cli-platforms/*/bin/voxlet
+packages/cli-platforms/*/bin/voxlet.exe
+packages/*/LICENSE
+packages/*/COMMERCIAL_LICENSE.md
+packages/native/*/LICENSE
+packages/native/*/COMMERCIAL_LICENSE.md
+packages/cli-platforms/*/LICENSE
+packages/cli-platforms/*/COMMERCIAL_LICENSE.md
 native/android/build/
 native/android/.gradle/
 native/android/src/main/jniLibs/

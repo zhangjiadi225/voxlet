@@ -1,0 +1,31 @@
+{
+  "name": "@voxlet/cli",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Zero-Rust-install CLI wrapper for Voxlet (dissect-sprite, dissect-layers, bake-mesh, build, check, render-qa, bench, batch)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "voxlet": "./bin/voxlet.mjs"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ],
+  "optionalDependencies": {
+    "@voxlet/cli-darwin-arm64": "workspace:*",
+    "@voxlet/cli-darwin-x64": "workspace:*",
+    "@voxlet/cli-linux-x64": "workspace:*",
+    "@voxlet/cli-win32-x64": "workspace:*"
+  }
+}

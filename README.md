@@ -20,6 +20,29 @@
 
 ---
 
+## 📦 Zero-Download npm Packages
+
+All JS/TS targets can consume Voxlet straight from npm with **no Rust toolchain and no secondary GitHub download**:
+
+```bash
+# Web / Electron / Tauri (bundled ~794 KB WebGPU WASM, zero config)
+pnpm add @voxlet/web
+
+# React Native / Expo (auto-installs offline @voxlet/native-ios & @voxlet/native-android via optionalDependencies)
+pnpm add @voxlet/react-native
+
+# Asset Compiler CLI (dispatches to platform-matched prebuilt Rust binary)
+npx @voxlet/cli --help
+```
+
+```tsx
+import { VoxletStage } from '@voxlet/web';
+
+export function WebPreview() {
+  return <VoxletStage bundleUrl="/deepseek-whale-stage.vxc" pixelUpscale={2} />;
+}
+```
+
 ## 🐋 DeepSeek Whale-Girl ("大肥鱼") True-Color Sprite Pack (`examples/packs/deepseek-whale`)
 
 Built directly from the real community DeepSeek whale-maid spritesheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`) via **`voxlet dissect-sprite`**: **128 lossless `140×160` RGBA8 frames** (`32f × 4` clips: `idle`, `coding`, `eat_rice`, `pout`, `3.2s` natural cadence with GPU dual-frame smooth interpolation), rendered on Apple M4 Metal at native `upscale = 1` (**`634 FPS` / `0.002 ms` CPU**):

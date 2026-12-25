@@ -4,9 +4,28 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Zero-dependency shared Host <-> Rust Engine packet & event protocol across Web WASM and React Native",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/protocol"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },

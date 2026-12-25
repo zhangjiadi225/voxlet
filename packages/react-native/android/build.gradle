@@ -6,26 +6,79 @@ plugins {
 group = 'expo.modules.voxlet'
 version = '0.2.0'
 
-def prebuiltVoxletAar = file('../.cache/android/voxlet.aar')
+def resolveNativeAndroidPkgDir = {
+  try {
+    def proc = ['node', '-e', "console.log(require('path').dirname(require.resolve('@voxlet/native-android/package.json',{paths:[process.cwd()]})))"]
+      .execute(null, projectDir)
+    def out = new StringBuilder()
+    def err = new StringBuilder()
+    proc.waitForProcessOutput(out, err)
+    if (proc.exitValue() == 0) {
+      def p = out.toString().trim()
+      if (p) {
+        def dir = file(p)
+        if (dir.exists()) return dir
+      }
+    }
+  } catch (Throwable ignored) {
+  }
+  return null
+}
+
+def npmNativeAndroidDir = resolveNativeAndroidPkgDir()
+def npmAar = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/voxlet.aar') : null
+def npmJniLibs = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/jniLibs') : null
+def npmJavaDir = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/java') : null
+def npmConsumerRules = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/consumer-rules.pro') : null
+
+def localCacheAar = file('../.cache/android/voxlet.aar')
+def localCacheJniLibs = file('../.cache/android/jniLibs')
+def monorepoAndroidDir = file('../../../native/android')
+
+def hasNpmAar = npmAar != null && npmAar.exists()
+def hasNpmJniLibs = npmJniLibs != null && npmJniLibs.exists()
+def hasLocalCacheAar = localCacheAar.exists()
 
 android {
   namespace 'expo.modules.voxlet'
   defaultConfig {
     minSdkVersion 26
+    if (!hasNpmAar && npmConsumerRules != null && npmConsumerRules.exists()) {
+      consumerProguardFiles npmConsumerRules
+    }
   }
-  if (!prebuiltVoxletAar.exists()) {
+
+  if (hasNpmAar) {
+    // Resolved offline from @voxlet/native-android prebuilt AAR.
+  } else if (hasNpmJniLibs) {
     sourceSets {
       main {
-        java.srcDirs += ['../../../native/android/src/main/java']
-        jniLibs.srcDirs += ['../../../native/android/src/main/jniLibs', '../.cache/android/jniLibs']
+        if (npmJavaDir != null && npmJavaDir.exists()) {
+          java.srcDirs += [npmJavaDir]
+        }
+        jniLibs.srcDirs += [npmJniLibs]
+      }
+    }
+  } else if (!hasLocalCacheAar) {
+    sourceSets {
+      main {
+        if (monorepoAndroidDir.exists()) {
+          java.srcDirs += ['../../../native/android/src/main/java']
+          jniLibs.srcDirs += ['../../../native/android/src/main/jniLibs']
+        }
+        if (localCacheJniLibs.exists()) {
+          jniLibs.srcDirs += [localCacheJniLibs]
+        }
       }
     }
   }
 }
 
 dependencies {
-  if (prebuiltVoxletAar.exists()) {
-    api files(prebuiltVoxletAar)
+  if (hasNpmAar) {
+    api files(npmAar)
+  } else if (!hasNpmJniLibs && hasLocalCacheAar) {
+    api files(localCacheAar)
   }
   implementation 'com.facebook.react:react-android'
 }

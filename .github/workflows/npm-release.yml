@@ -1,0 +1,155 @@
+name: npm Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Pack and verify tarballs without publishing to npm'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-web-and-android:
+    name: Build Web WASM & Android JNI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.100
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+      - name: Build Web WASM
+        run: cargo xtask package-web
+      - name: Build Android JNI libs
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: cargo xtask package-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-wasm
+          path: packages/web/wasm/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-android
+          path: packages/native/android/prebuilt/
+
+  build-ios:
+    name: Build iOS VoxletKit.xcframework
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: Build iOS XCFramework
+        run: cargo xtask package-ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-ios
+          path: packages/native/ios/prebuilt/
+
+  build-cli:
+    name: Build CLI (${{ matrix.pkg_dir }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            pkg_dir: darwin-arm64
+          - os: macos-13
+            target: x86_64-apple-darwin
+            pkg_dir: darwin-x64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            pkg_dir: linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            pkg_dir: win32-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux audio/window deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
+      - name: Build CLI binary
+        run: cargo xtask package-cli --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.pkg_dir }}
+          path: packages/cli-platforms/${{ matrix.pkg_dir }}/bin/
+
+  publish:
+    name: Pack & Publish npm Packages
+    needs: [build-web-and-android, build-ios, build-cli]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-wasm
+          path: packages/web/wasm/
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-android
+          path: packages/native/android/prebuilt/
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-ios
+          path: packages/native/ios/prebuilt/
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-darwin-arm64
+          path: packages/cli-platforms/darwin-arm64/bin/
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-darwin-x64
+          path: packages/cli-platforms/darwin-x64/bin/
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-linux-x64
+          path: packages/cli-platforms/linux-x64/bin/
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-win32-x64
+          path: packages/cli-platforms/win32-x64/bin/
+      - name: Restore Unix executable permissions on CLI binaries
+        run: chmod +x packages/cli-platforms/darwin-*/bin/voxlet packages/cli-platforms/linux-*/bin/voxlet
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:ts
+      - name: Verify npm tarballs (dry-run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: pnpm run pack:npm
+      - name: Publish packages to npm
+        if: ${{ github.event_name == 'push' || !inputs.dry_run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm run publish:npm --provenance

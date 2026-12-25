@@ -3,10 +3,35 @@
   "version": "0.2.0",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine",
+  "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine (zero-config bundled WASM)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/web"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "wasm"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./wasm": {
+      "types": "./wasm/voxlet_ffi.d.ts",
+      "import": "./wasm/voxlet_ffi.js"
+    },
+    "./wasm/voxlet_ffi_bg.wasm": "./wasm/voxlet_ffi_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "wasm",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },

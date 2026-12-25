@@ -13,8 +13,10 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `particles`) and `targets/` (`c_abi`, `android_jni`, `wasm`) |
 | `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated `--help`): `dissect-sprite`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `check`, `render-qa`, `bench`, `batch` |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` |
-| `packages/web/` | `<VoxletStage />` React + WASM + WebGPU component |
-| `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) |
+| `packages/web/` | `<VoxletStage />` React + bundled WASM + WebGPU component (zero-config, no secondary download) |
+| `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) with optional offline npm native packages |
+| `packages/native/{ios,android}/` | Prebuilt npm binary packages (`@voxlet/native-ios`, `@voxlet/native-android`) consumed offline by `@voxlet/react-native` |
+| `packages/cli/`, `packages/cli-platforms/*` | `@voxlet/cli` JS launcher + per-OS/arch prebuilt binary packages (`darwin-arm64`, `darwin-x64`, `linux-x64`, `win32-x64`) |
 | `native/ios/`, `native/android/` | Native Swift (`VoxletKit.xcframework`) and Kotlin/JNI (`voxlet.aar`) wrappers |
 | `apps/studio/` | **VOXLET STUDIO** NLE WebGPU workstation (`src/{shared,registries,features/{header,materials,viewport,inspector,timeline}}/`, `scripts/{prepare-playground,deploy-pages}.sh`) |
 | `examples/packs/` | Reusable non-commercial Asset Packs (`song-bianjing`, `deepseek-whale`) |
@@ -22,8 +24,9 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `examples/factory/` | Multi-core 9-asset factory benchmark (`run-factory-bench.sh` + `NOTICE.md`) |
 | `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide) |
 | `docs/` | Benchmarks (`BENCHMARK_REPORT*.md`) and verified Metal GPU renders (`docs/media/`) |
-| `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web}`) |
-| `.github/workflows/ci.yml` | Automated CI running `clippy`, `cargo test`, and `pnpm run build:ts` |
+| `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
+| `scripts/npm-publish.mjs` | Ordered npm tarball pack verifier (`--dry-run`) and publisher (`pnpm run pack:npm` / `publish:npm`) |
+| `.github/workflows/` | Automated CI (`ci.yml`) and multi-OS npm release matrix (`npm-release.yml`) |
 
 ## Core Invariants
 
@@ -45,5 +48,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-pnpm run check   # runs clippy -D warnings, cargo test --workspace, and pnpm run build:ts
+pnpm run check        # runs clippy -D warnings, cargo test --workspace, and pnpm run build:ts
+pnpm run package:npm  # builds host-available WASM, CLI, iOS, Android npm artifacts + syncs licenses
+pnpm run pack:npm     # dry-run packs and verifies every .tgz contains LICENSE, COMMERCIAL_LICENSE.md, and binaries
 ```

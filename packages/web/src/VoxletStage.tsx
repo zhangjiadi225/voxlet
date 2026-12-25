@@ -10,6 +10,7 @@ import {
   type WasmVoxletEngineInstance,
   type WasmVoxletModule,
 } from '@voxlet/protocol';
+import { loadBundledVoxletWasm } from './wasmLoader.js';
 
 export interface VoxletStageHandle {
   sendPacket: (packet: VoxletHostPacket) => void;
@@ -21,7 +22,9 @@ export interface VoxletStageHandle {
 }
 
 export interface VoxletStageProps {
-  wasmModuleLoader: () => Promise<WasmVoxletModule>;
+  /** Optional custom WASM glue loader. Omit to use the bundled `@voxlet/web/wasm` module automatically. */
+  wasmModuleLoader?: () => Promise<WasmVoxletModule>;
+  /** Optional custom URL/source for `voxlet_ffi_bg.wasm`. Omit to auto-resolve the bundled binary. */
   wasmBinaryUrl?: string;
   bundleUrl?: string;
   bundleBytes?: Uint8Array | null;
@@ -124,9 +127,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         const canvas = canvasRef.current;
         if (!canvas) return;
         try {
-          const mod = await wasmModuleLoader();
+          const loader = wasmModuleLoader ?? loadBundledVoxletWasm;
+          const mod = await loader();
           if (mod.default) {
-            await mod.default(wasmBinaryUrl);
+            await (wasmBinaryUrl !== undefined ? mod.default(wasmBinaryUrl) : mod.default());
           }
           if (cancelled) return;
 

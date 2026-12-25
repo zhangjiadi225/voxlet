@@ -1,0 +1,30 @@
+{
+  "name": "@voxlet/cli-linux-x64",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-only",
+  "description": "Prebuilt Voxlet CLI binary for Linux x64 (linux-x64)",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/cli-platforms/linux-x64"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./bin/voxlet": "./bin/voxlet",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ]
+}

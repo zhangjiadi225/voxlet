@@ -1,0 +1,29 @@
+{
+  "name": "@voxlet/native-ios",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-only",
+  "description": "Prebuilt VoxletKit.xcframework (ios-arm64 + ios-arm64-simulator) for @voxlet/react-native offline npm installs",
+  "os": [
+    "darwin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/native/ios"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "prebuilt",
+    "index.cjs",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ]
+}

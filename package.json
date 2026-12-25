@@ -7,7 +7,12 @@
   "scripts": {
     "build:wasm": "cargo xtask package-web",
     "build:ios": "cargo xtask package-ios",
+    "build:android": "cargo xtask package-android",
+    "build:cli": "cargo xtask package-cli",
     "build:ts": "pnpm -r --filter '@voxlet/*' --filter '@voxlet/studio' build",
+    "package:npm": "cargo xtask package-npm && pnpm run build:ts",
+    "pack:npm": "node scripts/npm-publish.mjs --dry-run",
+    "publish:npm": "node scripts/npm-publish.mjs",
     "test:rust": "cargo test --workspace",
     "check": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm run build:ts",
     "dev": "pnpm --filter @voxlet/studio dev",

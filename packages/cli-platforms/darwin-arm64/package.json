@@ -1,0 +1,30 @@
+{
+  "name": "@voxlet/cli-darwin-arm64",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-only",
+  "description": "Prebuilt Voxlet CLI binary for macOS Apple Silicon (darwin-arm64)",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangjiadi225/voxlet.git",
+    "directory": "packages/cli-platforms/darwin-arm64"
+  },
+  "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./bin/voxlet": "./bin/voxlet",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "LICENSE",
+    "COMMERCIAL_LICENSE.md"
+  ]
+}

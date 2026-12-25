@@ -74,19 +74,17 @@ export function DeepSeekWidget({ state }: { state: 'idle' | 'coding' | 'eat_rice
 }
 ```
 
-## 4. Web (`@voxlet/web` — WASM + WebGPU)
+## 4. Web (`@voxlet/web` — Zero-Config Bundled WASM + WebGPU)
 
 ```tsx
 import { useRef } from 'react';
-import { VoxletStage, type VoxletStageHandle, type WasmVoxletModule } from '@voxlet/web';
+import { VoxletStage, type VoxletStageHandle } from '@voxlet/web';
 
 export function WebStage() {
   const ref = useRef<VoxletStageHandle | null>(null);
   return (
     <VoxletStage
       ref={ref}
-      wasmModuleLoader={() => import(/* @vite-ignore */ '/voxlet-wasm/voxlet_ffi.js') as Promise<WasmVoxletModule>}
-      wasmBinaryUrl="/voxlet-wasm/voxlet_ffi_bg.wasm"
       bundleUrl="/deepseek-whale-stage.vxc"
       pixelUpscale={2}
       defaultDragMode="pan"
@@ -97,7 +95,8 @@ export function WebStage() {
 }
 ```
 
-> `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes. On subpaths such as GitHub Pages (`/voxlet/`), resolve URLs via `assetUrl(...)` (`apps/studio/src/shared/assetUrl.ts`).
+> `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled `@voxlet/web/wasm` module automatically. Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)`).
+> `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes.
 
 ## 5. Sandbox Guardrails (`VoxletLimits`)
 
@@ -108,10 +107,17 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 - `max_actors`: `8192`
 - `max_instances_per_frame`: `65,536`
 
-## 6. Cross-Platform Packaging (`xtask`)
+## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
 ```bash
-cargo xtask package-ios      # -> packages/react-native/.cache/ios/VoxletKit.xcframework
-cargo xtask package-android  # -> native/android/src/main/jniLibs/{arm64-v8a,x86_64}/libvoxlet_ffi.so
 cargo xtask package-web      # -> packages/web/wasm/{voxlet_ffi.js,voxlet_ffi_bg.wasm,...}
+cargo xtask package-ios      # -> packages/native/ios/prebuilt/VoxletKit.xcframework (+ RN .cache/ios)
+cargo xtask package-android  # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (+ voxlet.aar if Gradle present)
+cargo xtask package-cli      # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
+cargo xtask sync-licenses    # -> copies LICENSE + COMMERCIAL_LICENSE.md into all 10 publishable packages
+pnpm run package:npm         # -> runs host-buildable artifacts + license sync + TypeScript build
+pnpm run pack:npm            # -> dry-run packs and verifies every .tgz tarball
+pnpm run publish:npm         # -> publishes ready packages with --access public
 ```
+
+`@voxlet/react-native` resolves `@voxlet/native-ios` (`VoxletReactNative.podspec` + `app.plugin.js`) and `@voxlet/native-android` (`android/build.gradle` + `app.plugin.js`) offline first, falling back to `upstream.json` GitHub Release archives only if neither npm binary package nor local `.cache` exists.
