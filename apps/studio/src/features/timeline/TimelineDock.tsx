@@ -554,7 +554,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               <span style={{ fontSize: 10.5, color: '#64748b' }}>
                 {selectedAsset?.isMacroScene
                   ? `32³ greedy chunks · ${meta?.sceneStats?.actors ?? 0} articulated actors · water reflection · choreography`
-                  : '2-level 8×8×8 sparse shell · 4 studio lights · 3D skeletal animations'}
+                  : meta?.sceneStats
+                    ? `${meta.sceneStats.actors} actors · ${meta.sceneStats.bricks} bricks · ${meta.sceneStats.chunks} chunks · 3D PBR & skeletal`
+                    : '2-level 8×8×8 sparse shell · 4 studio lights · 3D skeletal animations'}
               </span>
             </div>
 
@@ -628,12 +630,14 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
+              minHeight: 0,
+              overflowY: 'auto',
             }}
           >
             <div style={{ fontSize: 10, color: '#94a3b8', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
-              {selectedAsset?.isMacroScene ? '3D World Telemetry' : 'Sparse Micro-Voxel Stats'}
+              {selectedAsset?.isMacroScene ? '3D World Telemetry' : 'Live 3D Scene Telemetry'}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
               {selectedAsset?.isMacroScene ? (
                 <>
                   <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
@@ -667,28 +671,58 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 </>
               ) : (
                 <>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>ACTIVE VOXELS</div>
-                    <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>
-                      {(selectedAsset?.voxels ?? 0).toLocaleString()}
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>ACTORS</div>
+                    <div style={{ fontSize: 12.5, color: '#34d399', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'}
                     </div>
                   </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BLOCK OCCUPANCY</div>
-                    <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>
-                      {(selectedAsset?.occupancyPct ?? 0).toFixed(1)}%
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>BRICKS</div>
+                    <div style={{ fontSize: 12.5, color: '#38bdf8', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'}
                     </div>
                   </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
-                    <div style={{ fontSize: 8.5, color: '#64748b' }}>GRID DIMS</div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>CHUNKS</div>
+                    <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 600 }}>
+                      {meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'}
+                    </div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>
+                      {selectedAsset?.voxels ? 'VOXELS / RES' : 'CLIPS / RES'}
+                    </div>
                     <div style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 600 }}>
-                      {selectedAsset?.resolution ?? '—'}
+                      {selectedAsset?.voxels
+                        ? `${selectedAsset.voxels.toLocaleString()}${selectedAsset.resolution ? ` · ${selectedAsset.resolution}` : ''}`
+                        : selectedAsset?.resolution
+                          ? selectedAsset.resolution
+                          : meta
+                            ? `${meta.clips.length} clips · ${meta.totalFrames}f`
+                            : '—'}
                     </div>
                   </div>
-                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '6px 8px' }}>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
+                    <div style={{ fontSize: 8.5, color: '#64748b' }}>
+                      {typeof selectedAsset?.occupancyPct === 'number' ? 'OCCUPANCY' : 'CARDS'}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#a78bfa', fontWeight: 600 }}>
+                      {typeof selectedAsset?.occupancyPct === 'number'
+                        ? `${selectedAsset.occupancyPct.toFixed(1)}%`
+                        : meta?.sceneStats
+                          ? meta.sceneStats.cards.toLocaleString()
+                          : '—'}
+                    </div>
+                  </div>
+                  <div style={{ background: '#0c1018', border: BORDER, borderRadius: 3, padding: '5px 8px' }}>
                     <div style={{ fontSize: 8.5, color: '#64748b' }}>BUNDLE SIZE</div>
                     <div style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>
-                      {(selectedAsset?.vxcKb ?? 0).toFixed(1)} KB
+                      {meta?.sceneStats && meta.sceneStats.bundleBytes > 0
+                        ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
+                        : selectedAsset?.vxcKb
+                          ? `${selectedAsset.vxcKb.toFixed(1)} KB`
+                          : '—'}
                     </div>
                   </div>
                 </>

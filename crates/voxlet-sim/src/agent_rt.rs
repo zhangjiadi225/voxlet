@@ -199,6 +199,7 @@ pub fn compute_card_deform_context(
     spec: &SecondaryMotionSpec,
     wind_strength: f32,
     enabled: bool,
+    clip_is_sleep_art: bool,
 ) -> CardDeformContext {
     let time_sec = time_ms as f32 * 0.001;
     let phase = actor_idx as f32 * 1.37;
@@ -240,11 +241,16 @@ pub fn compute_card_deform_context(
         0.0
     };
 
-    // 4. ffd_blink (0..=1): periodic 140ms close-open blink pulse, sustained 0.85 when Sleeping, 0.0 when disabled
+    // 4. ffd_blink (0..=1): periodic 140ms close-open blink pulse; sustained 0.85 when Sleeping
+    //    unless the active clip already provides dedicated sleep/nap frames with drawn closed eyes.
     let blink = if !enabled {
         0.0
     } else if agent.state == AgentBehaviorState::Sleeping {
-        0.85
+        if clip_is_sleep_art {
+            0.0
+        } else {
+            0.85
+        }
     } else if spec.blink_interval_ms == 0 {
         0.0
     } else {
@@ -727,13 +733,44 @@ mod tests {
         let snap_reopen = sim.step(100.0);
         assert_eq!(snap_reopen.card_instances[1].ffd_blink, 0.0);
 
-        // Sleeping state sustains ffd_blink == 0.85
+        // Sleeping state sustains ffd_blink == 0.85 when rig has no dedicated sleep clip
         sim.apply_packet(HostPacket::SetAgentState {
             actor_id: "pet_0".into(),
             state: AgentBehaviorState::Sleeping,
         });
         let snap_sleep = sim.step(50.0);
         assert!((snap_sleep.card_instances[1].ffd_blink - 0.85).abs() < 1e-4);
+
+        // When a dedicated sleep clip is active, procedural ffd_blink stays 0.0
+        // so hand-drawn closed-eye sleep frames are not double-compressed.
+        let mut sleep_bundle = make_test_bundle();
+        sleep_bundle.cards.push(PixelCardAsset {
+            id: "pet_card".into(),
+            width: 8,
+            height: 8,
+            pivot_uv: [0.5, 0.0],
+            facing: CardFacing::CameraBillboardYaw,
+            frames: vec![vec![1u8; 64]],
+            rgba_frames: Vec::new(),
+        });
+        sleep_bundle.rigs[0].bones[0].visual = BoneVisual::PixelCard {
+            card_id: "pet_card".into(),
+            size_voxels: [10.0, 12.0],
+        };
+        sleep_bundle.rigs[0].clips.push(MotionClip3D {
+            id: "sleep".into(),
+            duration_ms: 1400,
+            mode: LoopMode::Loop,
+            art_tick_hz: 0,
+            tracks: Vec::new(),
+        });
+        let mut sleep_sim = VoxletSimulation::new(sleep_bundle);
+        sleep_sim.apply_packet(HostPacket::SetAgentState {
+            actor_id: "pet_0".into(),
+            state: AgentBehaviorState::Sleeping,
+        });
+        let snap_dedicated_sleep = sleep_sim.step(50.0);
+        assert_eq!(snap_dedicated_sleep.card_instances[0].ffd_blink, 0.0);
 
         // Disabling secondary motion forces ffd_blink and ffd_hair_wave to 0.0
         sim.apply_packet(HostPacket::SetSecondaryMotion {

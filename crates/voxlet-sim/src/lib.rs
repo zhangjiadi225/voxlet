@@ -1385,6 +1385,10 @@ impl VoxletSimulation {
                             &self.secondary_motion,
                             self.bundle.environment.wind_strength,
                             apply_idle_motion,
+                            {
+                                let lower = effective_clip_id.to_ascii_lowercase();
+                                lower.contains("sleep") || lower.contains("nap")
+                            },
                         ),
                     )
                 } else {

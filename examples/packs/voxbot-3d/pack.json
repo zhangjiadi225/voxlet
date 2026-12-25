@@ -1,0 +1,452 @@
+{
+  "meta": {
+    "id": "voxbot-3d",
+    "name": "VoxBot 3D — 复古 CRT 悬停像素机甲官方资产包",
+    "version": "1.0.0",
+    "author": "Voxlet Official",
+    "license": "MIT",
+    "description": "Original MIT-licensed 7-bone articulated 3D voxel companion with 8 glowing CRT face expressions, spinning radar mast, floating articulated hands, pulsing plasma thruster, and 7 full Agent behavior clips.",
+    "tags": [
+      "official",
+      "3d-voxel",
+      "robot",
+      "mascot",
+      "animated",
+      "emissive"
+    ]
+  },
+  "palette": {
+    "name": "voxbot_retro_crt",
+    "slots": [
+      {
+        "index": 1,
+        "name": "shell_top",
+        "albedo_rgba": [
+          248,
+          245,
+          236,
+          255
+        ],
+        "night_rgba": [
+          178,
+          186,
+          202,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 155,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 2,
+        "name": "shell_main",
+        "albedo_rgba": [
+          233,
+          227,
+          211,
+          255
+        ],
+        "night_rgba": [
+          167,
+          172,
+          181,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 175,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 3,
+        "name": "shell_mid",
+        "albedo_rgba": [
+          208,
+          200,
+          178,
+          255
+        ],
+        "night_rgba": [
+          149,
+          152,
+          153,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 190,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 4,
+        "name": "shell_dark",
+        "albedo_rgba": [
+          164,
+          155,
+          133,
+          255
+        ],
+        "night_rgba": [
+          118,
+          117,
+          114,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 205,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 5,
+        "name": "shell_shadow",
+        "albedo_rgba": [
+          112,
+          106,
+          92,
+          255
+        ],
+        "night_rgba": [
+          80,
+          80,
+          79,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 220,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 6,
+        "name": "accent_hi",
+        "albedo_rgba": [
+          255,
+          136,
+          77,
+          255
+        ],
+        "night_rgba": [
+          183,
+          103,
+          66,
+          255
+        ],
+        "emissive": 10,
+        "roughness": 140,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 7,
+        "name": "accent_main",
+        "albedo_rgba": [
+          242,
+          92,
+          36,
+          255
+        ],
+        "night_rgba": [
+          174,
+          69,
+          30,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 160,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 8,
+        "name": "accent_dark",
+        "albedo_rgba": [
+          184,
+          59,
+          14,
+          255
+        ],
+        "night_rgba": [
+          132,
+          44,
+          12,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 185,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 9,
+        "name": "bezel_main",
+        "albedo_rgba": [
+          37,
+          44,
+          61,
+          255
+        ],
+        "night_rgba": [
+          26,
+          33,
+          52,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 135,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 10,
+        "name": "bezel_deep",
+        "albedo_rgba": [
+          18,
+          23,
+          34,
+          255
+        ],
+        "night_rgba": [
+          12,
+          17,
+          29,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 95,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 11,
+        "name": "metal_hi",
+        "albedo_rgba": [
+          148,
+          163,
+          184,
+          255
+        ],
+        "night_rgba": [
+          106,
+          123,
+          158,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 100,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 12,
+        "name": "metal_mid",
+        "albedo_rgba": [
+          92,
+          107,
+          127,
+          255
+        ],
+        "night_rgba": [
+          66,
+          81,
+          109,
+          255
+        ],
+        "emissive": 0,
+        "roughness": 125,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 13,
+        "name": "cyan_bright",
+        "albedo_rgba": [
+          94,
+          242,
+          255,
+          255
+        ],
+        "night_rgba": [
+          101,
+          255,
+          255,
+          255
+        ],
+        "emissive": 245,
+        "roughness": 50,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 14,
+        "name": "cyan_core",
+        "albedo_rgba": [
+          14,
+          165,
+          233,
+          255
+        ],
+        "night_rgba": [
+          15,
+          178,
+          251,
+          255
+        ],
+        "emissive": 220,
+        "roughness": 65,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 15,
+        "name": "amber_glow",
+        "albedo_rgba": [
+          251,
+          191,
+          36,
+          255
+        ],
+        "night_rgba": [
+          255,
+          206,
+          38,
+          255
+        ],
+        "emissive": 240,
+        "roughness": 55,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 16,
+        "name": "pink_blush",
+        "albedo_rgba": [
+          251,
+          113,
+          133,
+          255
+        ],
+        "night_rgba": [
+          255,
+          122,
+          143,
+          255
+        ],
+        "emissive": 185,
+        "roughness": 85,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 17,
+        "name": "mint_ok",
+        "albedo_rgba": [
+          52,
+          211,
+          153,
+          255
+        ],
+        "night_rgba": [
+          56,
+          227,
+          165,
+          255
+        ],
+        "emissive": 230,
+        "roughness": 60,
+        "wind_weight": 0,
+        "kind": "Solid"
+      },
+      {
+        "index": 18,
+        "name": "error_red",
+        "albedo_rgba": [
+          255,
+          76,
+          96,
+          255
+        ],
+        "night_rgba": [
+          255,
+          82,
+          103,
+          255
+        ],
+        "emissive": 248,
+        "roughness": 50,
+        "wind_weight": 0,
+        "kind": "Solid"
+      }
+    ]
+  },
+  "bricks": [
+    {
+      "id": "voxbot_thruster_ring",
+      "file": "bricks/thruster_ring.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "voxbot_thruster_flame",
+      "file": "bricks/thruster_flame.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "voxbot_chassis",
+      "file": "bricks/chassis.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "voxbot_head",
+      "file": "bricks/head_crt.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "voxbot_antenna",
+      "file": "bricks/antenna.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "voxbot_hand_l",
+      "file": "bricks/hand_l.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "voxbot_hand_r",
+      "file": "bricks/hand_r.vox",
+      "pivot": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    }
+  ],
+  "cards": [],
+  "rigs": [
+    "rigs/voxbot_rig.rig.json"
+  ]
+}

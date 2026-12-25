@@ -32,16 +32,18 @@ An official 2D + 2.5D hybrid pixel creature collection crafted in a **Nintendo D
 
 ---
 
-## Standard 5-Clip State Machine (Identical Across All Creatures)
+## Standard 7-Clip Agent State Machine (Identical Across All Creatures)
 
-Every rig (`creatures/<id>/rigs/<id>_rig.rig.json`) exposes the same 5 clips so host apps can swap companions without changing any state-machine code:
+Every rig (`creatures/<id>/rigs/<id>_rig.rig.json`) exposes the same 7 semantic clips (covering all 7 `AgentBehaviorState` states) and asymmetric left/right 2.5D emissive aura depth separation (`y = -4.2` foreground / `y = +4.4` background) so host apps can swap companions without changing any state-machine code:
 
 | Clip ID | Duration | Behavior |
 | :--- | :---: | :--- |
-| `idle` | `1000 ms` | Calm breathing, soft blink, subtle sway; counter-phase 2.5D aura bob |
-| `thinking` | `1000 ms` | Curious head tilt, paw/wing/tail to chin, thought dots `1→2→3→2`; primary aura orbits overhead |
-| `working` | `800 ms` | Fast-tapping miniature pixel keyboard with golden sparks; balanced left/right aura framing |
-| `celebrate` | `800 ms` | Ready crouch → joyful hop (`^ ^` eyes, pixel stars & heart) → landing; upward aura surge |
+| `idle` | `1000 ms` | Calm breathing, soft blink, subtle sway; counter-phase 2.5D aura orbit |
+| `thinking` | `1000 ms` | Curious head tilt, paw/wing/tail to chin, thought dots `1→2→3→2`; high aura orbit |
+| `working` | `800 ms` | Fast-tapping miniature pixel keyboard with golden sparks; rhythmic left/right aura pulse |
+| `talking` | `720 ms` | Lively conversational bounce & bend; expressive aura sway synced with Agent dialogue |
+| `celebrate` | `800 ms` | Ready crouch → joyful hop (`^ ^` eyes, pixel stars & heart) → landing; upward aura spiral |
+| `error` | `700 ms` | Startled recoil shake with outward warning aura jitter |
 | `sleep` | `1400 ms` | Cozy curled-up nap with `z Z`; both 2.5D emissive auras lower into serene night-lights |
 
 ---

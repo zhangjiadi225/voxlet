@@ -24,8 +24,9 @@ fi
 
 mkdir -p "$PUB_DIR"
 
-# Remove obsolete scene bundles while keeping the DeepSeek hero sprite + factory assets.
-rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc"
+# Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
+rm -f "$PUB_DIR/waterside-tavern.vxc"
+rm -rf "$PUB_DIR/wasm"
 
 echo "Compiling deepseek-whale-stage.vxc (128f RGBA8) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
@@ -37,12 +38,23 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
     --out "$PUB_DIR/shanhai-${creature}.vxc"
 done
 
-if [[ -d "$REPO_ROOT/packages/web/wasm" ]] && [[ -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
-  rm -rf "$PUB_DIR/wasm"
-  mkdir -p "$PUB_DIR/wasm"
-  cp -R "$REPO_ROOT/packages/web/wasm/." "$PUB_DIR/wasm/"
-  echo "Copied WebGPU WASM glue -> apps/studio/public/wasm/"
-else
+echo "Compiling voxbot-3d-stage.vxc (7-bone animated 3D voxel) -> $PUB_DIR/ ..."
+"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-3d-stage/scene.json" \
+  --out "$PUB_DIR/voxbot-3d-stage.vxc"
+
+echo "Compiling voxbot-stack-stage.vxc (35-slice 2.5D sprite stack) -> $PUB_DIR/ ..."
+"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-stack-stage/scene.json" \
+  --out "$PUB_DIR/voxbot-stack-stage.vxc"
+
+echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ ..."
+"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \
+  --out "$PUB_DIR/voxbot-turntable-stage.vxc"
+
+echo "Compiling qingming-rainbow-bridge.vxc (68-actor macro 3D world) -> $PUB_DIR/ ..."
+"$BIN" build "$REPO_ROOT/examples/scenes/qingming-rainbow-bridge/scene.json" \
+  --out "$PUB_DIR/qingming-rainbow-bridge.vxc"
+
+if [[ ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   echo "Note: packages/web/wasm/voxlet_ffi.js not found. Run 'pnpm run build:wasm' for live browser WebGPU."
 fi
 
