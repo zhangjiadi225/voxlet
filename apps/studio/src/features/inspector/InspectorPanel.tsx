@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import type { VoxletAgentState } from '@voxlet/web';
 import {
   INSPECTOR_TABS,
   type InspectorTabId,
@@ -6,6 +7,32 @@ import {
 } from '../../registries';
 import { BORDER, MONO, panelSectionStyle, sectionTitleStyle } from '../../shared';
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
+
+export type AgentStateMachinePresetId = 'standard' | 'expressive' | 'calm';
+
+const AGENT_STATE_OPTIONS: readonly { id: VoxletAgentState; label: string }[] = [
+  { id: 'idle', label: 'Idle' },
+  { id: 'thinking', label: 'Think' },
+  { id: 'coding', label: 'Code' },
+  { id: 'talking', label: 'Talk' },
+  { id: 'celebrate', label: 'Celebrate' },
+  { id: 'error', label: 'Error' },
+  { id: 'sleeping', label: 'Sleep' },
+];
+
+const EMOTION_BURST_OPTIONS: readonly { id: string; label: string }[] = [
+  { id: 'sparkle', label: '✨ Sparkle' },
+  { id: 'love', label: '❤️ Love' },
+  { id: 'idea', label: '💡 Idea' },
+  { id: 'error', label: '⚡ Error' },
+  { id: 'sleepy', label: '💤 Sleepy' },
+];
+
+const STATE_MACHINE_PRESETS: readonly { id: AgentStateMachinePresetId; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'expressive', label: 'Expressive' },
+  { id: 'calm', label: 'Calm' },
+];
 
 export interface InspectorPanelProps {
   activeTab: InspectorTabId;
@@ -15,8 +42,12 @@ export interface InspectorPanelProps {
   dragMode: 'pan' | 'orbit';
   tourPlaying: boolean;
   activePresetId: string;
+  pixelUpscale: number;
+  pixelUpscaleOverridden: boolean;
   subframeSmooth: boolean;
   clipMorph: boolean;
+  morphOnSwitch: boolean;
+  morphStyle: number;
   durationMs: number;
   arcStrength: number;
   effectMode: 'shatter' | 'implode';
@@ -27,11 +58,14 @@ export interface InspectorPanelProps {
   clipCount: number;
   onSetNightBlend: (v: number) => void;
   onSelectPreset: (presetId: string) => void;
+  onSetPixelUpscale: (upscale: number | null) => void;
   onToggleDragMode: () => void;
   onToggleTour: () => void;
   onResetCam: () => void;
   onSetSubframeSmooth: (v: boolean) => void;
   onSetClipMorph: (v: boolean) => void;
+  onSetMorphOnSwitch: (v: boolean) => void;
+  onSetMorphStyle: (style: number) => void;
   onSetDurationMs: (ms: number) => void;
   onSetArcStrength: (v: number) => void;
   onTriggerShatter: () => void;
@@ -40,6 +74,27 @@ export interface InspectorPanelProps {
   onCurveChange: (c: CubicBezierCurve) => void;
   onReplayMorph: () => void;
   onOpenClipPicker: () => void;
+  transparentBg: boolean;
+  spriteLighting: number;
+  parallaxStrength: number;
+  dofStrength: number;
+  onSetTransparentBg: (v: boolean) => void;
+  onSetSpriteLighting: (v: number) => void;
+  onSetParallaxStrength: (v: number) => void;
+  onSetDofStrength: (v: number) => void;
+  agentState: VoxletAgentState;
+  audioLevel: number;
+  secondaryMotionEnabled: boolean;
+  lastEmotion: string | null;
+  stateMachinePreset: AgentStateMachinePresetId;
+  stateMachineActive: boolean;
+  onSetAgentState: (state: VoxletAgentState) => void;
+  onTriggerEmotion: (emotion: string) => void;
+  onSendSpeechBubble: (text: string) => void;
+  onSetAudioLevel: (level: number) => void;
+  onSetSecondaryMotionEnabled: (enabled: boolean) => void;
+  onSelectStateMachinePreset: (preset: AgentStateMachinePresetId) => void;
+  onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -50,8 +105,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   dragMode,
   tourPlaying,
   activePresetId,
+  pixelUpscale,
+  pixelUpscaleOverridden,
   subframeSmooth,
   clipMorph,
+  morphOnSwitch,
+  morphStyle,
   durationMs,
   arcStrength,
   effectMode,
@@ -62,11 +121,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   clipCount,
   onSetNightBlend,
   onSelectPreset,
+  onSetPixelUpscale,
   onToggleDragMode,
   onToggleTour,
   onResetCam,
   onSetSubframeSmooth,
   onSetClipMorph,
+  onSetMorphOnSwitch,
+  onSetMorphStyle,
   onSetDurationMs,
   onSetArcStrength,
   onTriggerShatter,
@@ -75,7 +137,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onCurveChange,
   onReplayMorph,
   onOpenClipPicker,
-}) => (
+  transparentBg,
+  spriteLighting,
+  parallaxStrength,
+  dofStrength,
+  onSetTransparentBg,
+  onSetSpriteLighting,
+  onSetParallaxStrength,
+  onSetDofStrength,
+  agentState,
+  audioLevel,
+  secondaryMotionEnabled,
+  lastEmotion,
+  stateMachinePreset,
+  stateMachineActive,
+  onSetAgentState,
+  onTriggerEmotion,
+  onSendSpeechBubble,
+  onSetAudioLevel,
+  onSetSecondaryMotionEnabled,
+  onSelectStateMachinePreset,
+  onApplyStateMachine,
+}) => {
+  const [bubbleDraft, setBubbleDraft] = useState('');
+
+  return (
   <aside
     aria-label="Right inspector"
     style={{
@@ -129,7 +215,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       style={{
         flex: 1,
         minHeight: 0,
-        overflow: 'hidden',
+        overflowY: 'auto',
+        overflowX: 'hidden',
         display: 'flex',
         flexDirection: 'column',
       }}
@@ -186,6 +273,103 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   style={{ width: '100%' }}
                 />
               </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', marginBottom: 2 }}>
+                  <span>Runtime Pixel Grid</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ color: '#7dd3fc' }}>{pixelUpscale}×</span>
+                    {pixelUpscaleOverridden && (
+                      <button
+                        onClick={() => onSetPixelUpscale(null)}
+                        style={{
+                          background: '#171e2b',
+                          color: '#94a3b8',
+                          border: BORDER,
+                          borderRadius: 2,
+                          fontSize: 9,
+                          padding: '1px 4px',
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={6}
+                  step={1}
+                  value={pixelUpscale}
+                  onChange={(e) => onSetPixelUpscale(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: '#64748b' }}>
+                  <span>1× Fine</span>
+                  <span>6× Retro Chunky</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={panelSectionStyle}>
+            <div style={sectionTitleStyle}>HD-2D Look</div>
+            <div style={{ display: 'grid', gap: 7, fontFamily: MONO, fontSize: 11 }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                  <span>Sprite Lighting</span>
+                  <span style={{ color: '#e2e8f0' }}>{Math.round(spriteLighting * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={spriteLighting}
+                  onChange={(e) => onSetSpriteLighting(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                  <span>Parallax Depth</span>
+                  <span style={{ color: '#e2e8f0' }}>{Math.round(parallaxStrength * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={parallaxStrength}
+                  onChange={(e) => onSetParallaxStrength(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                  <span>Tilt-Shift DoF</span>
+                  <span style={{ color: '#e2e8f0' }}>{Math.round(dofStrength * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={dofStrength}
+                  onChange={(e) => onSetDofStrength(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                <span style={{ color: '#cbd5e1' }}>Transparent BG</span>
+                <input
+                  type="checkbox"
+                  checked={transparentBg}
+                  onChange={(e) => onSetTransparentBg(e.target.checked)}
+                />
+              </label>
             </div>
           </div>
 
@@ -309,6 +493,45 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onChange={(e) => onSetClipMorph(e.target.checked)}
                 />
               </label>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                <span style={{ color: '#cbd5e1' }}>Cross-Form Morph on Switch</span>
+                <input
+                  type="checkbox"
+                  checked={morphOnSwitch}
+                  onChange={(e) => onSetMorphOnSwitch(e.target.checked)}
+                />
+              </label>
+              <div style={{ opacity: morphOnSwitch ? 1 : 0.45 }}>
+                <div style={{ color: '#94a3b8', marginBottom: 3, fontSize: 10 }}>Morph Style</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                  {([
+                    [0, 'Flow'],
+                    [1, 'Vortex'],
+                    [2, 'Reform'],
+                  ] as const).map(([styleVal, label]) => {
+                    const active = morphStyle === styleVal;
+                    return (
+                      <button
+                        key={styleVal}
+                        disabled={!morphOnSwitch}
+                        onClick={() => onSetMorphStyle(styleVal)}
+                        style={{
+                          background: active ? '#172740' : '#141a26',
+                          color: active ? '#7dd3fc' : '#94a3b8',
+                          border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '4px 4px',
+                          fontSize: 10,
+                          fontFamily: MONO,
+                          cursor: morphOnSwitch ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
@@ -340,6 +563,194 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onChange={(e) => onSetArcStrength(Number(e.target.value))}
                   style={{ width: '100%' }}
                 />
+              </div>
+            </div>
+          </div>
+
+          <div style={panelSectionStyle}>
+            <div style={sectionTitleStyle}>Pixel Agent</div>
+            <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 10.5 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {AGENT_STATE_OPTIONS.map((opt) => {
+                  const active = agentState === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => onSetAgentState(opt.id)}
+                      style={{
+                        background: active ? '#172740' : '#141a26',
+                        color: active ? '#7dd3fc' : '#94a3b8',
+                        border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                        borderRadius: 3,
+                        padding: '3px 7px',
+                        fontSize: 9.5,
+                        fontFamily: MONO,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <div style={{ color: '#94a3b8', fontSize: 9.5, marginBottom: 4 }}>Emotion Burst</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {EMOTION_BURST_OPTIONS.map((opt) => {
+                    const active = lastEmotion === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onTriggerEmotion(opt.id)}
+                        style={{
+                          background: active ? '#2b1b38' : '#141a26',
+                          color: active ? '#f5d0fe' : '#cbd5e1',
+                          border: `1px solid ${active ? '#e879f9' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '3px 6px',
+                          fontSize: 9.5,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = bubbleDraft.trim();
+                  if (!trimmed) return;
+                  onSendSpeechBubble(trimmed);
+                  setBubbleDraft('');
+                }}
+                style={{ display: 'flex', gap: 4 }}
+              >
+                <input
+                  type="text"
+                  placeholder="Speech bubble text..."
+                  value={bubbleDraft}
+                  onChange={(e) => setBubbleDraft(e.target.value)}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    background: '#0b0e14',
+                    color: '#e2e8f0',
+                    border: BORDER,
+                    borderRadius: 3,
+                    padding: '4px 6px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                  }}
+                />
+                <button
+                  type="submit"
+                  style={{
+                    background: '#16304c',
+                    color: '#7dd3fc',
+                    border: '1px solid #38bdf8',
+                    borderRadius: 3,
+                    padding: '4px 8px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Send
+                </button>
+              </form>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                  <span>Audio Lip-Sync</span>
+                  <span style={{ color: '#e2e8f0' }}>{Math.round(audioLevel * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={audioLevel}
+                  onChange={(e) => onSetAudioLevel(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                <span style={{ color: '#cbd5e1' }}>Secondary Motion</span>
+                <input
+                  type="checkbox"
+                  checked={secondaryMotionEnabled}
+                  onChange={(e) => onSetSecondaryMotionEnabled(e.target.checked)}
+                />
+              </label>
+
+              <div
+                style={{
+                  borderTop: BORDER,
+                  paddingTop: 7,
+                  display: 'grid',
+                  gap: 5,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#94a3b8', fontSize: 9.5 }}>State Machine Rules</span>
+                  <span
+                    style={{
+                      fontSize: 9,
+                      color: stateMachineActive ? '#4ade80' : '#64748b',
+                    }}
+                  >
+                    {stateMachineActive ? `Active · ${stateMachinePreset}` : 'Default'}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                  {STATE_MACHINE_PRESETS.map((preset) => {
+                    const selected = stateMachinePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onSelectStateMachinePreset(preset.id)}
+                        style={{
+                          background: selected ? '#172740' : '#141a26',
+                          color: selected ? '#7dd3fc' : '#94a3b8',
+                          border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '3px 4px',
+                          fontSize: 9.5,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onApplyStateMachine(stateMachinePreset, !stateMachineActive)}
+                  style={{
+                    background: stateMachineActive ? '#122620' : '#16304c',
+                    color: stateMachineActive ? '#86efac' : '#7dd3fc',
+                    border: `1px solid ${stateMachineActive ? '#22c55e' : '#38bdf8'}`,
+                    borderRadius: 3,
+                    padding: '4px 8px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {stateMachineActive ? '✓ State Machine Active (Toggle Off)' : 'Apply State Machine'}
+                </button>
               </div>
             </div>
           </div>
@@ -457,4 +868,5 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       )}
     </div>
   </aside>
-);
+  );
+};

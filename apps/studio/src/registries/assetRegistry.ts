@@ -131,6 +131,36 @@ export function createImportedVxcAsset(
   };
 }
 
+export function createConvertedAsset(opts: {
+  label: string;
+  category: StudioAssetCategory;
+  specBadge: string;
+  bundleBytes?: Uint8Array;
+  previewUrl: string;
+  notice: string;
+  upscale?: number;
+  resolution?: string;
+}): StudioAsset {
+  const isMesh = opts.category === '3d-voxel';
+  return {
+    id: `converted-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    label: opts.label,
+    category: opts.category,
+    specBadge: opts.specBadge,
+    bundleBytes: opts.bundleBytes,
+    upscale: opts.upscale ?? (isMesh ? 1 : 2),
+    actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
+    dayImage: opts.previewUrl,
+    nightImage: opts.previewUrl,
+    clips: [],
+    notice: opts.notice,
+    resolution: opts.resolution,
+    vxcKb: opts.bundleBytes ? opts.bundleBytes.byteLength / 1024 : undefined,
+    defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
+    cameraPresets: isMesh ? SHOWROOM_3D_PRESETS : undefined,
+  };
+}
+
 export function compactAssetSpec(asset: StudioAsset): string {
   if (asset.category === '3d-voxel' && typeof asset.voxels === 'number' && asset.voxels > 0) {
     return `${Math.round(asset.voxels / 1000)}k vox`;

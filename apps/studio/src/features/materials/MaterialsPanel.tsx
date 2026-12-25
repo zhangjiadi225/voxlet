@@ -17,7 +17,7 @@ export interface MaterialsPanelProps {
   onSearchChange: (q: string) => void;
   onViewModeChange: (mode: AssetViewMode) => void;
   onSelectAsset: (asset: StudioAsset) => void;
-  onImportVxc: (file: File) => void | Promise<void>;
+  onOpenImporter: () => void;
 }
 
 export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
@@ -32,7 +32,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   onSearchChange,
   onViewModeChange,
   onSelectAsset,
-  onImportVxc,
+  onOpenImporter,
 }) => (
   <aside
     aria-label="Materials library"
@@ -90,8 +90,9 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
               {icon}
             </button>
           ))}
-          <label
-            title="Import local .vxc bundle"
+          <button
+            title="Import image, 3D model (.glb/.vrm), or .vxc bundle"
+            onClick={onOpenImporter}
             style={{
               padding: '2px 6px',
               borderRadius: 3,
@@ -102,20 +103,11 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
               fontFamily: MONO,
               cursor: 'pointer',
               lineHeight: 1.2,
+              whiteSpace: 'nowrap',
             }}
           >
-            +.vxc
-            <input
-              type="file"
-              accept=".vxc"
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) await onImportVxc(f);
-                e.target.value = '';
-              }}
-            />
-          </label>
+            + Import
+          </button>
         </div>
       </div>
 
@@ -205,7 +197,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
             borderRadius: 4,
           }}
         >
-          {assetSearch ? `未找到匹配 "${assetSearch}" 的物料` : '暂无此分类物料，点击上方 +.vxc 导入'}
+          {assetSearch ? `未找到匹配 "${assetSearch}" 的物料` : '暂无此分类物料，点击上方 + Import 导入'}
         </div>
       ) : (
         <div
