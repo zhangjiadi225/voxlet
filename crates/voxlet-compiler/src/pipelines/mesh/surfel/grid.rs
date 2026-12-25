@@ -94,11 +94,11 @@ impl FlatSpatialGrid {
     #[inline]
     pub(crate) fn for_each_in_27(&self, c: [i32; 3], mut f: impl FnMut(usize)) {
         for dz in -1..=1 {
-            let nz = c[2] + dz;
+            let Some(nz) = c[2].checked_add(dz) else { continue };
             for dy in -1..=1 {
-                let ny = c[1] + dy;
+                let Some(ny) = c[1].checked_add(dy) else { continue };
                 for dx in -1..=1 {
-                    let nx = c[0] + dx;
+                    let Some(nx) = c[0].checked_add(dx) else { continue };
                     let b = hash_cell(nx, ny, nz, self.mask);
                     let start = self.offsets[b] as usize;
                     let end = self.offsets[b + 1] as usize;

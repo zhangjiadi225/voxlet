@@ -207,6 +207,23 @@ impl Document {
 }
 
 impl Encoded {
+    /// Inspect the same quantized data a host will load, paired with its exact source map.
+    pub fn decode(&self) -> Result<Product, String> {
+        let info = self
+            .report
+            .asset
+            .as_ref()
+            .ok_or("missing artifact identity")?;
+        if info.artifact != artifact_id(&self.preview, &self.pack, &self.locations) {
+            return Err("stale artifact or map".into());
+        }
+        Ok(Product {
+            bundle: VoxletWorldBundle::decode_vxc(&self.preview, &VoxletLimits::default())
+                .map_err(|e| e.to_string())?,
+            locations: serde_json::from_slice(&self.locations).map_err(|e| e.to_string())?,
+        })
+    }
+
     fn publish(&self, out: &Path) -> std::io::Result<()> {
         let info = self.report.asset.as_ref().unwrap();
         let target = local_path(out, &format!("reps/{}", info.artifact))?;

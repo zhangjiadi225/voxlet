@@ -27,6 +27,8 @@ use crate::pipelines::sprite::{
 use crate::recipe::compile_scene_file;
 
 mod document;
+mod edit;
+pub use edit::{Change, Edit};
 mod product;
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
 pub use product::{AssetDescriptor, Encoded, Product, SourceMap};

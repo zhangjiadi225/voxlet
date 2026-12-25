@@ -3,6 +3,8 @@
 //! All placement/framing rules live in JSON recipes (`SceneRecipeSpec`) so `.vxc` v2 binary
 //! layout stays completely unchanged and domain-agnostic.
 
+pub mod clearance;
+
 use std::collections::HashMap;
 
 use glam::{Quat, Vec3};

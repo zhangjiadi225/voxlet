@@ -1,0 +1,274 @@
+//! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
+use super::{Document, Lock, Representation, SourceMap};
+use crate::pipelines::sprite::parse_hex_rgba;
+use crate::pipelines::sprite::parts::LayerKey;
+use crate::pipelines::surface::{Effect, Patch, Stroke};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Edit {
+    pub part: String,
+    #[serde(flatten)]
+    pub change: Change,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Change {
+    /// Visible canvas coordinates. Only this action beat receives a new source frame.
+    PaintPixel {
+        action: String,
+        beat: usize,
+        canvas: [u16; 2],
+        glyph: String,
+    },
+    /// Parent-local translation at a single action beat.
+    ShiftLayer {
+        action: String,
+        beat: usize,
+        delta_px: [f32; 2],
+    },
+    /// Changes the shared action, so all representations are rebuilt.
+    Angle {
+        action: String,
+        beat: usize,
+        degrees: f32,
+    },
+    MovePatch {
+        patch: String,
+        delta: [f32; 3],
+    },
+    Draw {
+        patch: String,
+        stroke: Stroke,
+    },
+    AddPatch {
+        patch: String,
+        source: Patch,
+    },
+    RemovePatch {
+        patch: String,
+    },
+    Resample {
+        patch: String,
+        spacing: f32,
+    },
+}
+
+impl Change {
+    pub fn field(&self) -> Lock {
+        match self {
+            Self::PaintPixel { .. }
+            | Self::Draw {
+                stroke:
+                    Stroke {
+                        effect: Effect::Paint { .. },
+                        ..
+                    },
+                ..
+            } => Lock::Color,
+            Self::Angle { .. } | Self::ShiftLayer { .. } => Lock::Motion,
+            _ => Lock::Shape,
+        }
+    }
+}
+
+impl Document {
+    pub fn edited(&self, key: &str, ops: &[Edit]) -> Result<Self, String> {
+        if ops.is_empty() {
+            return Err("empty edit".into());
+        }
+        self.validate()?;
+        let mut next = self.clone();
+        for op in ops {
+            next.apply(key, op)?;
+        }
+        // Validate the complete candidate before it can escape, including all
+        // representations touched by a shared track.
+        if ops
+            .iter()
+            .any(|op| matches!(op.change, Change::Angle { .. }))
+        {
+            for name in next.representations.keys() {
+                next.compile(name)?;
+            }
+        } else {
+            next.compile(key)?;
+        }
+        if next.revision()? == self.revision()? {
+            return Err("edit made no change".into());
+        }
+        Ok(next)
+    }
+
+    fn apply(&mut self, key: &str, edit: &Edit) -> Result<(), String> {
+        let part = &edit.part;
+        let locks = &self
+            .parts
+            .get(part)
+            .ok_or_else(|| format!("unknown part {part}"))?
+            .locked;
+        let field = edit.change.field();
+        if locks.contains(&field) {
+            return Err(format!("{part}: {field:?} is locked"));
+        }
+        if locks.contains(&Lock::Color)
+            && matches!(
+                edit.change,
+                Change::AddPatch { .. } | Change::RemovePatch { .. }
+            )
+        {
+            return Err(format!("{part}: cannot replace a color-locked patch"));
+        }
+        let Some(rep) = self.representations.get(key) else {
+            return Err(format!("unknown representation {key}"));
+        };
+        match &edit.change {
+            Change::Angle {
+                action,
+                beat,
+                degrees,
+            } => {
+                let track = self
+                    .actions
+                    .get_mut(action)
+                    .and_then(|a| a.angles_deg.get_mut(part))
+                    .ok_or_else(|| format!("missing angle track for {action}/{part}"))?;
+                *track.get_mut(*beat).ok_or("unknown beat")? = *degrees;
+            }
+            Change::PaintPixel {
+                action,
+                beat,
+                canvas: [x, y],
+                glyph,
+            } => {
+                let Representation::Pixels(art) = rep else {
+                    return Err("expected pixel art".into());
+                };
+                if glyph.len() != 1
+                    || !(art.palette.contains_key(glyph) || glyph == "." || glyph == " ")
+                {
+                    return Err("unknown palette glyph".into());
+                }
+                let SourceMap::Pixels { frames } = self.compile(key)?.locations else {
+                    unreachable!()
+                };
+                let region = frames
+                    .iter()
+                    .find(|f| f.action == *action && f.beat == *beat)
+                    .and_then(|f| f.parts.get(part))
+                    .ok_or("missing part or beat")?;
+                let [col, row] = region
+                    .source_pixel(*x, *y)
+                    .ok_or("pixel is not visible for the requested part and beat")?;
+                if locks.contains(&Lock::Shape) {
+                    let old = art
+                        .layers
+                        .iter()
+                        .find(|l| l.part == *part)
+                        .and_then(|l| l.frames.get(region.source_frame))
+                        .and_then(|rows| rows.get(row as usize))
+                        .and_then(|r| r.get(col as usize..col as usize + 1))
+                        .ok_or("missing source pixel")?;
+                    let alpha = |g: &str| {
+                        art.palette
+                            .get(g)
+                            .map_or(Ok(0), |hex| parse_hex_rgba(hex).map(|c| c[3]))
+                    };
+                    if alpha(old)? != alpha(glyph)? {
+                        return Err("shape lock forbids an opacity change".into());
+                    }
+                }
+                let (k, frames) = self.layer_key(key, part, action, *beat)?;
+                let mut rows = frames.get(k.frame).ok_or("bad frame")?.clone();
+                let row = rows.get_mut(row as usize).ok_or("bad source row")?;
+                let col = col as usize;
+                let old = row.get(col..col + 1).ok_or("missing source pixel")?;
+                if old == glyph {
+                    return Err("unchanged pixel".into());
+                }
+                row.replace_range(col..col + 1, glyph);
+                k.frame = frames.iter().position(|v| v == &rows).unwrap_or_else(|| {
+                    frames.push(rows);
+                    frames.len() - 1
+                });
+            }
+            Change::ShiftLayer {
+                action,
+                beat,
+                delta_px,
+            } => {
+                let (k, _) = self.layer_key(key, part, action, *beat)?;
+                let shift = &mut k.shift;
+                for (s, delta) in shift.iter_mut().zip(delta_px) {
+                    *s += delta;
+                }
+            }
+            change => {
+                let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
+                    return Err("expected surface".into());
+                };
+                let node = model.nodes.get_mut(part).ok_or("missing surface node")?;
+                let patches = &mut node.patches;
+                match change {
+                    Change::AddPatch { patch, source } => {
+                        if patches.contains_key(patch) {
+                            return Err("patch already exists".into());
+                        }
+                        patches.insert(patch.clone(), source.clone());
+                    }
+                    Change::RemovePatch { patch } => {
+                        patches.remove(patch).ok_or("unknown patch")?;
+                    }
+                    Change::MovePatch { patch, delta } => {
+                        let target = patches.get_mut(patch).ok_or("unknown patch")?;
+                        for (v, d) in target.center.iter_mut().zip(delta) {
+                            *v += d;
+                        }
+                    }
+                    Change::Resample { patch, spacing } => {
+                        patches.get_mut(patch).ok_or("unknown patch")?.spacing = Some(*spacing)
+                    }
+                    Change::Draw { patch, stroke } => patches
+                        .get_mut(patch)
+                        .ok_or("unknown patch")?
+                        .strokes
+                        .push(stroke.clone()),
+                    _ => unreachable!(),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn layer_key(
+        &mut self,
+        key: &str,
+        part: &str,
+        action: &str,
+        beat: usize,
+    ) -> Result<(&mut LayerKey, &mut Vec<Vec<String>>), String> {
+        let count = self
+            .actions
+            .get(action)
+            .ok_or("missing action")?
+            .beats_ms
+            .len();
+        let Some(Representation::Pixels(art)) = self.representations.get_mut(key) else {
+            return Err("expected pixel art".into());
+        };
+        let layer = art
+            .layers
+            .iter_mut()
+            .find(|l| l.part == part)
+            .ok_or("missing layer")?;
+        let keys = layer
+            .keys
+            .entry(action.to_owned())
+            .or_insert_with(|| vec![LayerKey::default(); count]);
+        if beat >= keys.len() || keys.len() != count {
+            return Err("invalid action beat".into());
+        }
+        Ok((&mut keys[beat], &mut layer.frames))
+    }
+}
