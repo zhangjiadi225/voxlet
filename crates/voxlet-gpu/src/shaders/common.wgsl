@@ -19,7 +19,8 @@ struct CameraUniform {
     morph_anchor_yaw: vec4<f32>,
     morph_size_pivot: vec4<f32>,
     morph_wind_pitch: vec4<f32>,
-    morph_params: vec4<f32>,    // x = frame_blend, y = arc_strength, z = pixel_world_sz, w = facing_code
+    morph_params: vec4<f32>,    // card morph: [blend, arc, px_sz, facing]; particle morph: [t_eased, arc, style, per_particle_blend_flag]
+    hd2d_params: vec4<f32>,     // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
 };
 
 struct GpuMaterialSlot {
@@ -58,6 +59,33 @@ fn resolve_material_color(slot_idx: u32) -> GpuMaterialSlot {
 fn compute_ortho_depth(world_pos: vec3<f32>) -> f32 {
     let d = dot(world_pos - u_cam.cam_origin.xyz, u_cam.cam_forward.xyz) / u_cam.cam_origin.w;
     return clamp(d, 0.0001, 0.9999);
+}
+
+struct CameraRay {
+    ro: vec3<f32>,
+    rd: vec3<f32>,
+};
+
+fn compute_camera_ray(ndc_x: f32, ndc_y: f32) -> CameraRay {
+    var ray: CameraRay;
+    let p = u_cam.hd2d_params.y;
+    if (p > 0.005) {
+        let snapped_target = u_cam.cam_origin.xyz + u_cam.cam_forward.xyz * (u_cam.cam_origin.w * 0.5);
+        let fov_y = 0.003 + p * 0.48;
+        let focus_dist = u_cam.cam_up.w / max(tan(fov_y * 0.5), 1e-4);
+        let persp_origin = snapped_target - u_cam.cam_forward.xyz * focus_dist;
+        let focal_pt = snapped_target
+            + u_cam.cam_right.xyz * (ndc_x * u_cam.cam_right.w)
+            + u_cam.cam_up.xyz * (ndc_y * u_cam.cam_up.w);
+        ray.ro = persp_origin;
+        ray.rd = normalize(focal_pt - persp_origin);
+    } else {
+        ray.ro = u_cam.cam_origin.xyz
+            + u_cam.cam_right.xyz * (ndc_x * u_cam.cam_right.w)
+            + u_cam.cam_up.xyz * (ndc_y * u_cam.cam_up.w);
+        ray.rd = u_cam.cam_forward.xyz;
+    }
+    return ray;
 }
 
 fn read_pool_byte(byte_idx: u32) -> u32 {

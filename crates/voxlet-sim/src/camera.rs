@@ -43,6 +43,18 @@ impl CameraState {
         self.yaw_rad = wrap_angle(self.yaw_rad + dyaw);
         self.pitch_rad = (self.pitch_rad + dpitch).clamp(0.20, 1.15);
     }
+
+    /// Returns `(target, right, up, forward, half_w, half_h)` for the oblique orthographic frustum.
+    pub fn ortho_basis(&self, aspect: f32) -> (Vec3, Vec3, Vec3, Vec3, f32, f32) {
+        let (sin_y, cos_y) = self.yaw_rad.sin_cos();
+        let (sin_p, cos_p) = self.pitch_rad.sin_cos();
+        let right = Vec3::new(cos_y, sin_y, 0.0).normalize();
+        let forward = Vec3::new(-sin_y * cos_p, cos_y * cos_p, -sin_p).normalize();
+        let up = right.cross(forward).normalize();
+        let half_h = self.ortho_height_voxels.max(16.0) * 0.5;
+        let half_w = half_h * aspect.max(0.1);
+        (self.target, right, up, forward, half_w, half_h)
+    }
 }
 
 pub fn advance_camera_track(

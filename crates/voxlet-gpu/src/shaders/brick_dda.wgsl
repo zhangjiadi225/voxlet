@@ -121,10 +121,9 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
 
     let ndc_x = (in.clip_pos.x / u_cam.viewport_time.x) * 2.0 - 1.0;
     let ndc_y = 1.0 - (in.clip_pos.y / u_cam.viewport_time.y) * 2.0;
-    let ro_world = u_cam.cam_origin.xyz
-        + u_cam.cam_right.xyz * (ndc_x * u_cam.cam_right.w)
-        + u_cam.cam_up.xyz * (ndc_y * u_cam.cam_up.w);
-    let rd_world = u_cam.cam_forward.xyz;
+    let cam_ray = compute_camera_ray(ndc_x, ndc_y);
+    let ro_world = cam_ray.ro;
+    let rd_world = cam_ray.rd;
 
     let ro_bone = (inv_mat * vec4<f32>(ro_world, 1.0)).xyz;
     let rd_bone = (inv_mat * vec4<f32>(rd_world, 0.0)).xyz;

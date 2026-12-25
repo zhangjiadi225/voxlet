@@ -9,6 +9,7 @@
 //! - [`skeleton`] — Quaternion `TRS` skeletal hierarchy & IK pose evaluator.
 //! - [`spline`]   — Arc-length parameterized 3D navigation splines and multi-layer elevation sampling.
 
+pub mod agent_rt;
 pub mod camera;
 pub mod director;
 pub mod ik;
@@ -20,14 +21,26 @@ pub mod spline;
 use std::collections::HashMap;
 
 use glam::{Vec2, Vec3};
-use voxlet_format::{ActorBehavior, CameraPreset, LoopMode, SurfaceMode, VoxletWorldBundle};
+use voxlet_format::{
+    ActorBehavior, AgentBehaviorState, AgentStateMachineSpec, BoneVisual, CameraPreset, LoopMode,
+    SecondaryMotionSpec, SurfaceMode, VoxletWorldBundle,
+};
 
+pub use crate::agent_rt::{
+    resolve_clip_for_agent_state, ActiveEmotionBurst, ActiveSpeechBubble, ActorAgentState,
+};
+use crate::agent_rt::{
+    compute_card_deform_context, compute_secondary_motion_offset, step_actor_spring,
+};
 pub use crate::camera::CameraState;
 use crate::camera::advance_camera_track;
 use crate::director::evaluate_director_cues;
 use crate::math::eval_cubic_bezier;
 use crate::packet::{EngineEvent, HostPacket};
-pub use crate::skeleton::{EvaluatedBrickInstance, EvaluatedCardInstance};
+pub use crate::skeleton::{
+    quantize_azimuth_sector, select_directional_clip_or_frame, CardDeformContext, ClipCrossFade,
+    EvaluatedBrickInstance, EvaluatedCardInstance,
+};
 use crate::skeleton::{evaluate_actor_skeleton, sample_bone_frame_blend};
 use crate::spline::{sample_environment_z, CompiledSpline};
 
@@ -44,6 +57,13 @@ pub struct SimFrameSnapshot {
     pub shatter_amount: f32,
     pub shatter_phase: f32,
     pub shatter_mode: u8, // 0 = shatter/explode, 1 = implode/singularity
+    pub pixel_upscale_override: Option<u32>,
+    pub transparent_bg: bool,
+    pub parallax_strength: f32,
+    pub dof_strength: f32,
+    pub sprite_lighting: f32,
+    pub speech_bubbles: Vec<ActiveSpeechBubble>,
+    pub emotion_bursts: Vec<ActiveEmotionBurst>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,8 +98,12 @@ struct ActorRuntime {
     clip_clock_ms: f64,
     stop_hold_remaining_ms: f32,
     last_stop_idx: Option<usize>,
+    transition_from_clip_id: Option<String>,
+    transition_from_clock_ms: f64,
+    transition_from_frames: HashMap<String, u32>,
     transition_from_frame: Option<u32>,
     transition_elapsed_ms: f32,
+    transition_duration_ms: f32,
 }
 
 pub struct VoxletSimulation {
@@ -107,6 +131,16 @@ pub struct VoxletSimulation {
     pub subframe_smooth: bool,
     pub clip_morph: bool,
     pub morph_arc_strength: f32,
+    pub pixel_upscale_override: Option<u32>,
+    pub transparent_bg: bool,
+    pub parallax_strength: f32,
+    pub dof_strength: f32,
+    pub sprite_lighting: f32,
+    pub secondary_motion_enabled: bool,
+    pub secondary_motion: SecondaryMotionSpec,
+    pub state_machine: Option<AgentStateMachineSpec>,
+    agent_states: Vec<ActorAgentState>,
+    speech_bubbles: Vec<ActiveSpeechBubble>,
     active_cue_flags: Vec<bool>,
     pending_events: Vec<EngineEvent>,
 }
@@ -205,8 +239,12 @@ impl VoxletSimulation {
                 clip_clock_ms,
                 stop_hold_remaining_ms: 0.0,
                 last_stop_idx: None,
+                transition_from_clip_id: None,
+                transition_from_clock_ms: 0.0,
+                transition_from_frames: HashMap::new(),
                 transition_from_frame: None,
                 transition_elapsed_ms: 0.0,
+                transition_duration_ms: 0.0,
             });
         }
 
@@ -224,6 +262,7 @@ impl VoxletSimulation {
             actors: bundle.actors.len(),
         };
 
+        let actor_count = actors.len();
         Self {
             bundle,
             brick_lookup,
@@ -249,6 +288,16 @@ impl VoxletSimulation {
             subframe_smooth: true,
             clip_morph: true,
             morph_arc_strength: 0.42,
+            pixel_upscale_override: None,
+            transparent_bg: false,
+            parallax_strength: 0.0,
+            dof_strength: 0.0,
+            sprite_lighting: 0.0,
+            secondary_motion_enabled: true,
+            secondary_motion: SecondaryMotionSpec::default(),
+            state_machine: None,
+            agent_states: vec![ActorAgentState::default(); actor_count],
+            speech_bubbles: Vec::new(),
             active_cue_flags: vec![false; cue_count],
             pending_events: vec![ready_ev],
         }
@@ -304,47 +353,18 @@ impl VoxletSimulation {
                 self.reset_and_seek(time_ms);
             }
             HostPacket::PlayActorClip { actor_id, clip_id } => {
-                let capture_frame = |st: &ActorRuntime,
-                                     bundle: &VoxletWorldBundle,
-                                     rig_lookup: &HashMap<String, usize>|
-                 -> u32 {
-                    let spec = &bundle.actors[st.spec_idx];
-                    let Some(&ri) = rig_lookup.get(&spec.rig_id) else {
-                        return 0;
-                    };
-                    let rig = &bundle.rigs[ri];
-                    let clip = rig.clips.iter().find(|c| c.id == st.active_clip_id);
-                    let Some(c) = clip else {
-                        return 0;
-                    };
-                    let Some(bone) = rig.bones.first() else {
-                        return 0;
-                    };
-                    sample_bone_frame_blend(c, &bone.id, st.clip_clock_ms).0
-                };
-
                 if actor_id == "*" {
-                    for st in &mut self.actors {
-                        if self.clip_morph && st.active_clip_id != clip_id {
-                            let from_f = capture_frame(st, &self.bundle, &self.rig_lookup);
-                            st.transition_from_frame = Some(from_f);
-                            st.transition_elapsed_ms = 0.0;
+                    for idx in 0..self.actors.len() {
+                        if self.actors[idx].active_clip_id != clip_id {
+                            self.start_actor_clip_transition(idx, &clip_id);
+                        } else {
+                            self.actors[idx].override_clip_id = Some(clip_id.clone());
+                            self.actors[idx].active_clip_id = clip_id.clone();
+                            self.actors[idx].clip_clock_ms = 0.0;
                         }
-                        st.override_clip_id = Some(clip_id.clone());
-                        st.active_clip_id = clip_id.clone();
-                        st.clip_clock_ms = 0.0;
                     }
                 } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
-                    if let Some(st) = self.actors.get_mut(idx) {
-                        if self.clip_morph {
-                            let from_f = capture_frame(st, &self.bundle, &self.rig_lookup);
-                            st.transition_from_frame = Some(from_f);
-                            st.transition_elapsed_ms = 0.0;
-                        }
-                        st.override_clip_id = Some(clip_id.clone());
-                        st.active_clip_id = clip_id;
-                        st.clip_clock_ms = 0.0;
-                    }
+                    self.start_actor_clip_transition(idx, &clip_id);
                 }
             }
             HostPacket::SeekActorClip {
@@ -357,8 +377,12 @@ impl VoxletSimulation {
                                   bundle: &VoxletWorldBundle,
                                   rig_lookup: &HashMap<String, usize>| {
                     let spec = &bundle.actors[st.spec_idx];
+                    st.transition_from_clip_id = None;
+                    st.transition_from_clock_ms = 0.0;
+                    st.transition_from_frames.clear();
                     st.transition_from_frame = None;
                     st.transition_elapsed_ms = 0.0;
+                    st.transition_duration_ms = 0.0;
                     st.override_clip_id = Some(clip_id.clone());
                     st.active_clip_id = clip_id.clone();
 
@@ -435,7 +459,429 @@ impl VoxletSimulation {
                 self.clip_morph = clip_morph;
                 self.morph_arc_strength = arc_strength.clamp(0.0, 1.2);
             }
+            HostPacket::SetPixelUpscale { upscale } => {
+                self.pixel_upscale_override = Some(upscale.clamp(1, 8));
+            }
+            HostPacket::SetAgentState { actor_id, state } => {
+                let target_indices: Vec<usize> = if actor_id == "*" {
+                    (0..self.actors.len()).collect()
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    vec![idx]
+                } else {
+                    Vec::new()
+                };
+                for idx in target_indices {
+                    self.apply_agent_state_to_actor(idx, state);
+                }
+            }
+            HostPacket::SetLookAt { actor_id, x, y } => {
+                let clamped = [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)];
+                if actor_id == "*" {
+                    for agent in &mut self.agent_states {
+                        agent.look_at = clamped;
+                    }
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    if let Some(agent) = self.agent_states.get_mut(idx) {
+                        agent.look_at = clamped;
+                    }
+                }
+            }
+            HostPacket::SetAudioLevel { actor_id, level } => {
+                let clamped = level.clamp(0.0, 1.0);
+                if actor_id == "*" {
+                    for agent in &mut self.agent_states {
+                        agent.audio_level = clamped;
+                    }
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    if let Some(agent) = self.agent_states.get_mut(idx) {
+                        agent.audio_level = clamped;
+                    }
+                }
+            }
+            HostPacket::SetSpeechBubble {
+                actor_id,
+                text,
+                emoji,
+                duration_ms,
+            } => {
+                if text.is_empty() || duration_ms == 0 {
+                    if actor_id == "*" {
+                        self.speech_bubbles.clear();
+                    } else {
+                        self.speech_bubbles.retain(|b| b.actor_id != actor_id);
+                    }
+                } else if actor_id == "*" {
+                    if let Some(primary) = self.bundle.actors.first() {
+                        let resolved_id = primary.id.clone();
+                        self.speech_bubbles.retain(|b| b.actor_id != resolved_id);
+                        let world_pos = self.actor_head_world_pos(0);
+                        self.speech_bubbles.push(ActiveSpeechBubble {
+                            actor_id: resolved_id,
+                            text,
+                            emoji,
+                            remaining_ms: duration_ms,
+                            world_pos,
+                        });
+                    }
+                } else {
+                    self.speech_bubbles.retain(|b| b.actor_id != actor_id);
+                    if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                        let world_pos = self.actor_head_world_pos(idx);
+                        self.speech_bubbles.push(ActiveSpeechBubble {
+                            actor_id,
+                            text,
+                            emoji,
+                            remaining_ms: duration_ms,
+                            world_pos,
+                        });
+                    }
+                }
+            }
+            HostPacket::SetRenderStyle {
+                transparent_bg,
+                parallax_strength,
+                dof_strength,
+                sprite_lighting,
+            } => {
+                self.transparent_bg = transparent_bg;
+                self.parallax_strength = parallax_strength.clamp(0.0, 1.0);
+                self.dof_strength = dof_strength.clamp(0.0, 1.0);
+                self.sprite_lighting = sprite_lighting.clamp(0.0, 1.0);
+            }
+            HostPacket::SetSecondaryMotion {
+                enabled,
+                breathing_amp,
+                sway_amp,
+            } => {
+                self.secondary_motion_enabled = enabled;
+                self.secondary_motion.breathing_amp = breathing_amp.clamp(0.0, 4.0);
+                self.secondary_motion.sway_amp_rad = sway_amp.clamp(0.0, 0.5);
+            }
+            HostPacket::PointerInteract {
+                actor_id,
+                dx,
+                dy,
+                impulse,
+            } => {
+                let apply_poke = |agent: &mut ActorAgentState| {
+                    if impulse {
+                        agent.spring_vel[0] = (agent.spring_vel[0] + dx * 6.0).clamp(-35.0, 35.0);
+                        agent.spring_vel[1] = (agent.spring_vel[1] + dy * 6.0).clamp(-35.0, 35.0);
+                        agent.spring_vel[2] = (agent.spring_vel[2] + 12.0 + dx.hypot(dy) * 2.0)
+                            .clamp(-20.0, 35.0);
+                    } else {
+                        agent.spring_pos[0] = (agent.spring_pos[0] + dx * 0.5).clamp(-6.0, 6.0);
+                        agent.spring_pos[1] = (agent.spring_pos[1] + dy * 0.5).clamp(-6.0, 6.0);
+                        agent.spring_pos[2] = (agent.spring_pos[2] + dy * 0.15).clamp(-0.5, 6.0);
+                        agent.spring_vel[0] = (agent.spring_vel[0] + dx * 1.5).clamp(-25.0, 25.0);
+                        agent.spring_vel[1] = (agent.spring_vel[1] + dy * 1.5).clamp(-25.0, 25.0);
+                    }
+                };
+                if actor_id == "*" {
+                    for agent in &mut self.agent_states {
+                        apply_poke(agent);
+                    }
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    if let Some(agent) = self.agent_states.get_mut(idx) {
+                        apply_poke(agent);
+                    }
+                }
+            }
+            HostPacket::SetAgentStateMachine { spec } => {
+                self.secondary_motion = spec.secondary_motion;
+                if spec.rules.is_empty() {
+                    self.state_machine = None;
+                } else {
+                    let default_state = spec.default_state;
+                    self.state_machine = Some(spec);
+                    for idx in 0..self.actors.len() {
+                        self.apply_agent_state_to_actor(idx, default_state);
+                    }
+                }
+            }
+            HostPacket::SetEmotion {
+                actor_id,
+                emotion,
+                intensity,
+            } => {
+                let apply_emotion = |agent: &mut ActorAgentState| {
+                    if emotion.is_empty() || !intensity.is_finite() || intensity <= 0.0 {
+                        agent.emotion = None;
+                        agent.emotion_burst_remaining_ms = 0.0;
+                        agent.emotion_burst_duration_ms = 0.0;
+                    } else {
+                        agent.emotion = Some((emotion.clone(), intensity.clamp(0.0, 1.0)));
+                        agent.emotion_burst_duration_ms = 1400.0;
+                        agent.emotion_burst_remaining_ms = 1400.0;
+                    }
+                };
+                if actor_id == "*" {
+                    for agent in &mut self.agent_states {
+                        apply_emotion(agent);
+                    }
+                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    if let Some(agent) = self.agent_states.get_mut(idx) {
+                        apply_emotion(agent);
+                    }
+                }
+            }
+            HostPacket::SetAgentParam {
+                actor_id,
+                name,
+                value,
+            } => {
+                if !name.is_empty() && value.is_finite() {
+                    if actor_id == "*" {
+                        for agent in &mut self.agent_states {
+                            agent.params.insert(name.clone(), value);
+                        }
+                    } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                        if let Some(agent) = self.agent_states.get_mut(idx) {
+                            agent.params.insert(name, value);
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    #[inline]
+    fn effective_transition_duration_ms(&self, st: &ActorRuntime) -> f32 {
+        if st.transition_duration_ms > 0.0 {
+            st.transition_duration_ms
+        } else {
+            self.transition_duration_ms.max(40.0)
+        }
+    }
+
+    fn apply_agent_state_to_actor(&mut self, idx: usize, state: AgentBehaviorState) {
+        if idx >= self.actors.len() {
+            return;
+        }
+        let spec = &self.bundle.actors[self.actors[idx].spec_idx];
+        let (next_clip, rule_transition_ms, motion_boost) =
+            if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
+                let rig = &self.bundle.rigs[ri];
+                let matched_rule = self.state_machine.as_ref().and_then(|sm| {
+                    sm.rules
+                        .iter()
+                        .find(|r| r.state == state && rig.clips.iter().any(|c| c.id == r.clip_id))
+                });
+                if let Some(rule) = matched_rule {
+                    (
+                        Some(rule.clip_id.clone()),
+                        (rule.transition_ms > 0.0).then_some(rule.transition_ms),
+                        rule.motion_boost.clamp(0.25, 3.0),
+                    )
+                } else {
+                    (resolve_clip_for_agent_state(rig, state), None, 1.0)
+                }
+            } else {
+                (None, None, 1.0)
+            };
+
+        if let Some(agent) = self.agent_states.get_mut(idx) {
+            agent.state = state;
+            agent.motion_boost = motion_boost;
+            let auto_emotion = match state {
+                AgentBehaviorState::Celebrate => Some("sparkle"),
+                AgentBehaviorState::Error => Some("error"),
+                AgentBehaviorState::Thinking => Some("idea"),
+                _ => None,
+            };
+            if let Some(emo) = auto_emotion {
+                agent.emotion = Some((emo.to_string(), 1.0));
+                agent.emotion_burst_duration_ms = 1400.0;
+                agent.emotion_burst_remaining_ms = 1400.0;
+            }
+        }
+
+        if let Some(cid) = next_clip {
+            if self.actors[idx].active_clip_id != cid {
+                self.start_actor_clip_transition_with_duration(idx, &cid, rule_transition_ms);
+            }
+        }
+    }
+
+    fn start_actor_clip_transition(&mut self, actor_idx: usize, next_clip_id: &str) {
+        self.start_actor_clip_transition_with_duration(actor_idx, next_clip_id, None);
+    }
+
+    fn start_actor_clip_transition_with_duration(
+        &mut self,
+        actor_idx: usize,
+        next_clip_id: &str,
+        duration_override_ms: Option<f32>,
+    ) {
+        let Some(st) = self.actors.get_mut(actor_idx) else {
+            return;
+        };
+        let effective_dur = duration_override_ms
+            .filter(|&d| d > 0.0)
+            .map(|d| d.clamp(16.0, 5000.0))
+            .unwrap_or_else(|| self.transition_duration_ms.max(40.0));
+        if self.clip_morph {
+            let current_dur = if st.transition_duration_ms > 0.0 {
+                st.transition_duration_ms
+            } else {
+                self.transition_duration_ms.max(40.0)
+            };
+            let mid_early = st.transition_from_clip_id.is_some()
+                && st.transition_elapsed_ms > 0.0
+                && st.transition_elapsed_ms < current_dur * 0.5;
+            if !mid_early {
+                let spec = &self.bundle.actors[st.spec_idx];
+                let mut prev_frames = HashMap::new();
+                let mut primary_frame: Option<u32> = None;
+                if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
+                    let rig = &self.bundle.rigs[ri];
+                    if let Some(clip) = rig.clips.iter().find(|c| c.id == st.active_clip_id) {
+                        if let Some(first_bone) = rig.bones.first() {
+                            primary_frame = Some(
+                                sample_bone_frame_blend(clip, &first_bone.id, st.clip_clock_ms).0,
+                            );
+                        }
+                        for bone in &rig.bones {
+                            if matches!(bone.visual, BoneVisual::PixelCard { .. }) {
+                                let pf =
+                                    sample_bone_frame_blend(clip, &bone.id, st.clip_clock_ms).0;
+                                prev_frames.insert(bone.id.clone(), pf);
+                            }
+                        }
+                    }
+                }
+                st.transition_from_clip_id = Some(st.active_clip_id.clone());
+                st.transition_from_clock_ms = st.clip_clock_ms;
+                st.transition_from_frames = prev_frames;
+                st.transition_from_frame = primary_frame.or(Some(0));
+                st.transition_elapsed_ms = 0.0;
+            }
+            st.transition_duration_ms = effective_dur;
+        } else {
+            st.transition_from_clip_id = None;
+            st.transition_from_clock_ms = 0.0;
+            st.transition_from_frames.clear();
+            st.transition_from_frame = None;
+            st.transition_elapsed_ms = 0.0;
+            st.transition_duration_ms = 0.0;
+        }
+        st.override_clip_id = Some(next_clip_id.to_string());
+        st.active_clip_id = next_clip_id.to_string();
+        st.clip_clock_ms = 0.0;
+    }
+
+    fn actor_visual_bounds(&self, actor_idx: usize) -> (f32, f32) {
+        let Some(st) = self.actors.get(actor_idx) else {
+            return (10.0, 18.0);
+        };
+        let spec = &self.bundle.actors[st.spec_idx];
+        let mut max_half_w = 0.0f32;
+        let mut max_h = 0.0f32;
+        if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
+            let rig = &self.bundle.rigs[ri];
+            for bone in &rig.bones {
+                match &bone.visual {
+                    BoneVisual::PixelCard { size_voxels, .. } => {
+                        max_half_w = max_half_w.max(size_voxels[0] * 0.5 * spec.scale);
+                        max_h = max_h.max((bone.rest_offset[2] + size_voxels[1]) * spec.scale);
+                    }
+                    BoneVisual::Brick { brick_id, .. } => {
+                        if let Some(&bi) = self.brick_lookup.get(brick_id) {
+                            let dims = self.bundle.bricks[bi].dims;
+                            let bw = dims[0].max(dims[1]) as f32 * 0.5 * spec.scale;
+                            let bh = (bone.rest_offset[2] + dims[2] as f32) * spec.scale;
+                            max_half_w = max_half_w.max(bw);
+                            max_h = max_h.max(bh);
+                        }
+                    }
+                    BoneVisual::Empty | BoneVisual::IkLimb(_) => {}
+                }
+            }
+        }
+        if max_half_w <= 0.1 {
+            max_half_w = 10.0 * spec.scale;
+        }
+        if max_h <= 0.1 {
+            max_h = 18.0 * spec.scale;
+        }
+        (max_half_w, max_h)
+    }
+
+    fn actor_head_world_pos(&self, actor_idx: usize) -> [f32; 3] {
+        let Some(st) = self.actors.get(actor_idx) else {
+            return [0.0, 0.0, 0.0];
+        };
+        let (_, height) = self.actor_visual_bounds(actor_idx);
+        let spring_z = self
+            .agent_states
+            .get(actor_idx)
+            .map(|a| a.spring_pos)
+            .unwrap_or([0.0; 3]);
+        [
+            st.position.x + spring_z[0],
+            st.position.y + spring_z[1],
+            st.position.z + height + spring_z[2],
+        ]
+    }
+
+    /// Picks the closest actor hit in normalized device coordinates (`ndc_x, ndc_y` in `[-1, 1]`).
+    pub fn pick_actor_at_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
+        let (target, right, up, forward, half_w, half_h) = self.camera.ortho_basis(aspect);
+        let mut best: Option<(f32, f32, &str)> = None;
+        for (idx, st) in self.actors.iter().enumerate() {
+            let (actor_hw, actor_h) = self.actor_visual_bounds(idx);
+            let spring = self
+                .agent_states
+                .get(idx)
+                .map(|a| Vec3::from_array(a.spring_pos))
+                .unwrap_or(Vec3::ZERO);
+            let center = st.position + spring + Vec3::new(0.0, 0.0, actor_h * 0.5);
+            let rel = center - target;
+            let px = rel.dot(right) / half_w;
+            let py = rel.dot(up) / half_h;
+            let rx = (actor_hw / half_w).max(0.04);
+            let ry = ((actor_h * 0.55) / half_h).max(0.04);
+            let dx = (ndc_x - px).abs();
+            let dy = (ndc_y - py).abs();
+            if dx <= rx && dy <= ry {
+                let depth = rel.dot(forward);
+                let dist2 = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
+                let replace = match best {
+                    None => true,
+                    Some((best_depth, best_dist2, _)) => {
+                        depth < best_depth - 0.5
+                            || ((depth - best_depth).abs() <= 0.5 && dist2 < best_dist2)
+                    }
+                };
+                if replace {
+                    best = Some((depth, dist2, self.bundle.actors[st.spec_idx].id.as_str()));
+                }
+            }
+        }
+        best.map(|(_, _, id)| id.to_string())
+    }
+
+    pub fn active_speech_bubbles(&self) -> &[ActiveSpeechBubble] {
+        &self.speech_bubbles
+    }
+
+    pub fn current_agent_state(&self, actor_id: &str) -> AgentBehaviorState {
+        self.actor_lookup
+            .get(actor_id)
+            .and_then(|&idx| self.agent_states.get(idx))
+            .map(|a| a.state)
+            .unwrap_or_default()
+    }
+
+    pub fn actor_agent_state(&self, actor_id: &str) -> Option<&ActorAgentState> {
+        self.actor_lookup
+            .get(actor_id)
+            .and_then(|&idx| self.agent_states.get(idx))
+    }
+
+    pub fn agent_param(&self, actor_id: &str, name: &str) -> Option<f32> {
+        self.actor_agent_state(actor_id)
+            .and_then(|a| a.params.get(name).copied())
     }
 
     pub fn current_shatter_amount(&self) -> f32 {
@@ -463,6 +909,13 @@ impl VoxletSimulation {
 
     pub fn primary_actor_playback(&self) -> Option<ActorPlaybackState> {
         let st = self.actors.first()?;
+        let spec = self.bundle.actors.get(st.spec_idx)?;
+        self.actor_playback(&spec.id)
+    }
+
+    pub fn actor_playback(&self, actor_id: &str) -> Option<ActorPlaybackState> {
+        let &idx = self.actor_lookup.get(actor_id)?;
+        let st = self.actors.get(idx)?;
         let spec = self.bundle.actors.get(st.spec_idx)?;
         let &ri = self.rig_lookup.get(&spec.rig_id)?;
         let rig = self.bundle.rigs.get(ri)?;
@@ -523,12 +976,19 @@ impl VoxletSimulation {
                 }
             }
         }
-        let morph_active = st.transition_from_frame.is_some();
-        let (final_prev, final_blend) = if let Some(from_f) = st.transition_from_frame {
-            let u = (st.transition_elapsed_ms / self.transition_duration_ms.max(40.0)).clamp(0.0, 1.0);
+        let morph_active = st.transition_from_clip_id.is_some();
+        let (final_prev, final_blend) = if morph_active {
+            let trans_dur = self.effective_transition_duration_ms(st);
+            let u = (st.transition_elapsed_ms / trans_dur).clamp(0.0, 1.0);
             (
-                from_f,
-                eval_cubic_bezier(self.curve_p1[0], self.curve_p1[1], self.curve_p2[0], self.curve_p2[1], u),
+                st.transition_from_frame.unwrap_or(prev_frame_idx),
+                eval_cubic_bezier(
+                    self.curve_p1[0],
+                    self.curve_p1[1],
+                    self.curve_p2[0],
+                    self.curve_p2[1],
+                    u,
+                ),
             )
         } else if self.subframe_smooth {
             (prev_frame_idx, raw_blend.clamp(0.0, 1.0))
@@ -596,14 +1056,48 @@ impl VoxletSimulation {
                 dt_ms.max(16.0),
             );
         }
-        // Always advance shatter swirl, pulse & cross-clip morph transitions smoothly.
+        // Always advance shatter swirl, pulse, cross-clip morph, spring physics, emotion bursts & speech bubbles smoothly.
         if dt_ms > 0.0 {
+            let dt_sec = dt_ms * 0.001;
+            for agent in &mut self.agent_states {
+                step_actor_spring(agent, dt_sec);
+                if agent.emotion_burst_remaining_ms > 0.0 {
+                    agent.emotion_burst_remaining_ms =
+                        (agent.emotion_burst_remaining_ms - dt_ms).max(0.0);
+                }
+            }
+            let decay_ms = dt_ms.round().max(1.0) as u32;
+            let mut bubble_positions = Vec::with_capacity(self.speech_bubbles.len());
+            for b in &self.speech_bubbles {
+                let pos = self
+                    .actor_lookup
+                    .get(&b.actor_id)
+                    .map(|&idx| self.actor_head_world_pos(idx))
+                    .unwrap_or(b.world_pos);
+                bubble_positions.push(pos);
+            }
+            for (b, pos) in self.speech_bubbles.iter_mut().zip(bubble_positions) {
+                b.remaining_ms = b.remaining_ms.saturating_sub(decay_ms);
+                b.world_pos = pos;
+            }
+            self.speech_bubbles.retain(|b| b.remaining_ms > 0);
+
+            let default_trans_dur = self.transition_duration_ms.max(40.0);
             for st in &mut self.actors {
-                if st.transition_from_frame.is_some() {
+                if st.transition_from_clip_id.is_some() {
+                    let trans_dur = if st.transition_duration_ms > 0.0 {
+                        st.transition_duration_ms
+                    } else {
+                        default_trans_dur
+                    };
                     st.transition_elapsed_ms += dt_ms;
-                    if st.transition_elapsed_ms >= self.transition_duration_ms {
+                    if st.transition_elapsed_ms >= trans_dur {
+                        st.transition_from_clip_id = None;
+                        st.transition_from_clock_ms = 0.0;
+                        st.transition_from_frames.clear();
                         st.transition_from_frame = None;
                         st.transition_elapsed_ms = 0.0;
+                        st.transition_duration_ms = 0.0;
                     }
                 }
             }
@@ -828,6 +1322,10 @@ impl VoxletSimulation {
                 wind_phase: pc.wind_phase,
                 wind_amplitude: pc.wind_amplitude,
                 outline_group: pc.outline_group,
+                ffd_bend: 0.0,
+                ffd_squash: 0.0,
+                ffd_hair_wave: 0.0,
+                ffd_blink: 0.0,
             });
         }
 
@@ -853,46 +1351,104 @@ impl VoxletSimulation {
                     (st.active_clip_id.as_str(), st.yaw)
                 };
 
+            let [p1x, p1y] = self.curve_p1;
+            let [p2x, p2y] = self.curve_p2;
+            let trans_dur = self.effective_transition_duration_ms(st);
+            let cross_fade = st.transition_from_clip_id.as_deref().map(|prev_clip_id| {
+                let u = (st.transition_elapsed_ms / trans_dur).clamp(0.0, 1.0);
+                ClipCrossFade {
+                    prev_clip_id,
+                    prev_clock_ms: st.transition_from_clock_ms,
+                    weight: eval_cubic_bezier(p1x, p1y, p2x, p2y, u),
+                    prev_frames: &st.transition_from_frames,
+                    arc_strength: self.morph_arc_strength,
+                }
+            });
+            let has_cross_fade = cross_fade.is_some();
+
+            let apply_idle_motion =
+                self.secondary_motion_enabled && self.bundle.actors.len() <= 8;
+            let ((trans_delta, yaw_delta, roll_delta, scale_mul), deform) =
+                if let Some(agent) = self.agent_states.get(actor_idx) {
+                    (
+                        compute_secondary_motion_offset(
+                            self.time_ms as f32 * 0.001,
+                            actor_idx,
+                            agent,
+                            &self.secondary_motion,
+                            apply_idle_motion,
+                        ),
+                        compute_card_deform_context(
+                            self.time_ms,
+                            actor_idx,
+                            agent,
+                            &self.secondary_motion,
+                            self.bundle.environment.wind_strength,
+                            apply_idle_motion,
+                        ),
+                    )
+                } else {
+                    ((Vec3::ZERO, 0.0, 0.0, Vec3::ONE), CardDeformContext::default())
+                };
+
             let cards_before = card_instances.len();
             evaluate_actor_skeleton(
                 actor_idx,
                 spec,
                 rig,
-                st.position,
-                effective_yaw,
+                st.position + trans_delta,
+                effective_yaw + yaw_delta,
                 st.pitch,
-                st.roll,
+                st.roll + roll_delta,
+                scale_mul,
                 effective_clip_id,
                 st.clip_clock_ms,
+                self.camera.yaw_rad,
+                deform,
                 &self.bundle.bricks,
                 &self.bundle.cards,
                 &self.brick_lookup,
                 &self.card_lookup,
                 &dir_frame.bone_rot_overrides,
+                cross_fade,
                 &mut brick_instances,
                 &mut card_instances,
             );
 
-            // Apply cross-clip Cubic-Bezier pixel morph OR intra-clip linear dual-frame GPU crossfade
-            let [p1x, p1y] = self.curve_p1;
-            let [p2x, p2y] = self.curve_p2;
-            for ci in &mut card_instances[cards_before..] {
-                if let Some(from_f) = st.transition_from_frame {
-                    let u = (st.transition_elapsed_ms / self.transition_duration_ms.max(40.0))
+            // When not in an explicit cross-clip morph, apply intra-clip sub-frame smoothing toggle.
+            if !has_cross_fade {
+                for ci in &mut card_instances[cards_before..] {
+                    if !self.subframe_smooth {
+                        ci.frame_index = ci.prev_frame_index;
+                        ci.frame_blend = 0.0;
+                        ci.morph_arc_strength = 0.0;
+                        ci.is_cross_clip_morph = false;
+                    } else {
+                        ci.frame_blend = ci.frame_blend.clamp(0.0, 1.0);
+                        ci.morph_arc_strength = 0.0;
+                        ci.is_cross_clip_morph = false;
+                    }
+                }
+            }
+        }
+
+        let mut emotion_bursts = Vec::new();
+        for (actor_idx, agent) in self.agent_states.iter().enumerate() {
+            if agent.emotion_burst_remaining_ms > 0.0 && agent.emotion_burst_duration_ms > 0.0 {
+                if let Some((emotion, intensity)) = &agent.emotion {
+                    let progress = (1.0
+                        - agent.emotion_burst_remaining_ms / agent.emotion_burst_duration_ms)
                         .clamp(0.0, 1.0);
-                    ci.prev_frame_index = from_f;
-                    ci.frame_blend = eval_cubic_bezier(p1x, p1y, p2x, p2y, u);
-                    ci.morph_arc_strength = self.morph_arc_strength;
-                    ci.is_cross_clip_morph = true;
-                } else if !self.subframe_smooth {
-                    ci.frame_index = ci.prev_frame_index;
-                    ci.frame_blend = 0.0;
-                    ci.morph_arc_strength = 0.0;
-                    ci.is_cross_clip_morph = false;
-                } else {
-                    ci.frame_blend = ci.frame_blend.clamp(0.0, 1.0);
-                    ci.morph_arc_strength = 0.0;
-                    ci.is_cross_clip_morph = false;
+                    let actor_id = self.bundle.actors[self.actors[actor_idx].spec_idx]
+                        .id
+                        .clone();
+                    emotion_bursts.push(ActiveEmotionBurst {
+                        actor_id,
+                        emotion: emotion.clone(),
+                        progress,
+                        intensity: *intensity,
+                        world_pos: self.actor_head_world_pos(actor_idx),
+                    });
                 }
             }
         }
@@ -909,6 +1465,13 @@ impl VoxletSimulation {
             shatter_amount: self.current_shatter_amount(),
             shatter_phase: self.shatter_phase,
             shatter_mode: self.shatter_mode,
+            pixel_upscale_override: self.pixel_upscale_override,
+            transparent_bg: self.transparent_bg,
+            parallax_strength: self.parallax_strength,
+            dof_strength: self.dof_strength,
+            sprite_lighting: self.sprite_lighting,
+            speech_bubbles: self.speech_bubbles.clone(),
+            emotion_bursts,
         }
     }
 }
@@ -938,5 +1501,132 @@ mod tests {
         }
         assert!(eval_cubic_bezier(0.22, 1.0, 0.36, 1.0, 0.25) > 0.45);
         assert!(eval_cubic_bezier(0.34, 1.45, 0.64, 1.0, 0.55) > 1.0);
+    }
+
+    #[test]
+    fn clearing_state_machine_with_empty_rules_resets_to_none() {
+        use voxlet_format::{
+            AgentStateRule, BundleMetadata, EnvironmentSpec, MaterialPalette, MotionClip3D,
+            RigBoneSpec, RigTemplate, SceneActorSpec,
+        };
+
+        let bundle = VoxletWorldBundle {
+            meta: BundleMetadata {
+                id: "sm_clear_test".into(),
+                title: "SM Clear Test".into(),
+                author: "test".into(),
+                description: String::new(),
+            },
+            palette: MaterialPalette::default(),
+            environment: EnvironmentSpec::default(),
+            chunks: Vec::new(),
+            bricks: Vec::new(),
+            cards: Vec::new(),
+            placed_cards: Vec::new(),
+            rigs: vec![RigTemplate {
+                id: "rig".into(),
+                bones: vec![RigBoneSpec {
+                    id: "root".into(),
+                    parent_index: None,
+                    rest_offset: [0.0, 0.0, 0.0],
+                    rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                    rest_scale: [1.0, 1.0, 1.0],
+                    visual: BoneVisual::Empty,
+                }],
+                clips: vec![
+                    MotionClip3D {
+                        id: "idle".into(),
+                        duration_ms: 1000,
+                        mode: LoopMode::Loop,
+                        art_tick_hz: 0,
+                        tracks: Vec::new(),
+                    },
+                    MotionClip3D {
+                        id: "work_code".into(),
+                        duration_ms: 1000,
+                        mode: LoopMode::Loop,
+                        art_tick_hz: 0,
+                        tracks: Vec::new(),
+                    },
+                    MotionClip3D {
+                        id: "happy_dance".into(),
+                        duration_ms: 1000,
+                        mode: LoopMode::Loop,
+                        art_tick_hz: 0,
+                        tracks: Vec::new(),
+                    },
+                ],
+                walk_reference_speed: 10.0,
+            }],
+            splines: Vec::new(),
+            actors: vec![SceneActorSpec {
+                id: "agent_0".into(),
+                role_tag: "agent".into(),
+                rig_id: "rig".into(),
+                initial_position: [0.0, 0.0, 0.0],
+                initial_yaw: 0.0,
+                scale: 1.0,
+                surface_mode: SurfaceMode::Free3D,
+                outline_group: 1,
+                palette_remap: Vec::new(),
+                visual_overrides: Vec::new(),
+                behavior: ActorBehavior::Stationary {
+                    clip_id: "idle".into(),
+                    phase_offset_ms: 0,
+                },
+            }],
+            director_cues: Vec::new(),
+            camera_presets: vec![CameraPreset::default()],
+            scroll_tour: Vec::new(),
+        };
+
+        let mut sim = VoxletSimulation::new(bundle);
+        sim.apply_packet(HostPacket::SetAgentStateMachine {
+            spec: AgentStateMachineSpec {
+                default_state: AgentBehaviorState::Thinking,
+                rules: vec![AgentStateRule {
+                    state: AgentBehaviorState::Thinking,
+                    clip_id: "happy_dance".into(),
+                    transition_ms: 100.0,
+                    motion_boost: 1.8,
+                }],
+                secondary_motion: SecondaryMotionSpec {
+                    blink_interval_ms: 1500,
+                    ..SecondaryMotionSpec::default()
+                },
+            },
+        });
+        assert!(sim.state_machine.is_some());
+        assert_eq!(sim.current_agent_state("agent_0"), AgentBehaviorState::Thinking);
+        assert_eq!(
+            sim.actor_playback("agent_0").map(|p| p.clip_id),
+            Some("happy_dance".into())
+        );
+
+        // Sending empty rules clears the custom state machine while still applying secondary_motion.
+        sim.apply_packet(HostPacket::SetAgentStateMachine {
+            spec: AgentStateMachineSpec {
+                default_state: AgentBehaviorState::Idle,
+                rules: Vec::new(),
+                secondary_motion: SecondaryMotionSpec {
+                    blink_interval_ms: 2600,
+                    ..SecondaryMotionSpec::default()
+                },
+            },
+        });
+        assert!(sim.state_machine.is_none());
+        assert_eq!(sim.secondary_motion.blink_interval_ms, 2600);
+        // Existing state/clip stays intact until a new state is requested.
+        assert_eq!(sim.current_agent_state("agent_0"), AgentBehaviorState::Thinking);
+
+        // Subsequent SetAgentState falls back to default keyword resolution (`work_code`).
+        sim.apply_packet(HostPacket::SetAgentState {
+            actor_id: "agent_0".into(),
+            state: AgentBehaviorState::Coding,
+        });
+        assert_eq!(
+            sim.actor_playback("agent_0").map(|p| p.clip_id),
+            Some("work_code".into())
+        );
     }
 }

@@ -45,7 +45,8 @@ pub struct CameraUniformGpu {
     pub morph_anchor_yaw: [f32; 4], // xyz = world anchor, w = yaw
     pub morph_size_pivot: [f32; 4], // xy = size_voxels, zw = pivot_uv
     pub morph_wind_pitch: [f32; 4], // x = outline_group, y = wind_amp, z = pitch, w = roll
-    pub morph_params: [f32; 4],     // x = frame_blend, y = arc_strength, z = pixel_world_sz, w = facing_code
+    pub morph_params: [f32; 4],     // card morph: [frame_blend, arc_strength, pixel_world_sz, facing_code]; particle morph: [t_eased, arc_strength, style_code, per_particle_blend_flag]
+    pub hd2d_params: [f32; 4],      // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
 }
 
 #[repr(C)]
@@ -87,7 +88,7 @@ pub struct CardInstanceGpu {
     pub size_pivot: [f32; 4],
     pub tex_meta: [u32; 4],
     pub wind_pitch: [f32; 4],
-    pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), zw = reserved
+    pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), z = pack(ffd_bend_i16, ffd_squash_i16), w = pack(ffd_hair_wave_i16, ffd_blink_u16)
 }
 
 pub(crate) struct GpuChunkMesh {
@@ -113,6 +114,16 @@ pub(crate) struct CardPoolMeta {
     pub facing_code: u32,
     /// Byte offsets for palette-indexed cards, or `u32` word offsets for RGBA8 true-color cards.
     pub frame_offsets: Vec<u32>,
+}
+
+#[inline]
+pub fn pack_snorm_i16(v: f32) -> u16 {
+    (v.clamp(-1.0, 1.0) * 32767.0).round() as i16 as u16
+}
+
+#[inline]
+pub fn pack_unorm_u16(v: f32) -> u16 {
+    (v.clamp(0.0, 1.0) * 65535.0).round() as u16
 }
 
 #[inline]

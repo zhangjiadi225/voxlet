@@ -4,6 +4,7 @@
 //! dedicated Rust engine thread via compact typed JSON packets rather than per-frame bridge calls.
 
 use serde::{Deserialize, Serialize};
+use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
@@ -53,6 +54,58 @@ pub enum HostPacket {
         subframe_smooth: bool,
         clip_morph: bool,
         arc_strength: f32,
+    },
+    /// Set manual pixel-art upscale factor (`1..=8`) overriding the renderer default.
+    SetPixelUpscale { upscale: u32 },
+    /// Transition an agent actor (or `"*"`) into a high-level behavioral state.
+    SetAgentState {
+        actor_id: String,
+        state: AgentBehaviorState,
+    },
+    /// Steer actor gaze/look-at offset in normalized `[-1.0 .. 1.0]` screen space.
+    SetLookAt { actor_id: String, x: f32, y: f32 },
+    /// Drive actor audio/speech lip-sync bounce (`0.0 .. 1.0`).
+    SetAudioLevel { actor_id: String, level: f32 },
+    /// Show or clear a floating world-anchored speech bubble above an actor.
+    SetSpeechBubble {
+        actor_id: String,
+        text: String,
+        emoji: Option<String>,
+        duration_ms: u32,
+    },
+    /// Configure transparent overlay background, shallow parallax, tilt-shift DoF, and sprite normal lighting.
+    SetRenderStyle {
+        transparent_bg: bool,
+        parallax_strength: f32,
+        dof_strength: f32,
+        sprite_lighting: f32,
+    },
+    /// Configure procedural breathing/sway secondary motion parameters.
+    SetSecondaryMotion {
+        enabled: bool,
+        breathing_amp: f32,
+        sway_amp: f32,
+    },
+    /// Apply pointer drag or poke spring impulse to an actor (or `"*"`).
+    PointerInteract {
+        actor_id: String,
+        dx: f32,
+        dy: f32,
+        impulse: bool,
+    },
+    /// Install a declarative behavioral state machine mapping agent states to clips, transition durations, and secondary motion.
+    SetAgentStateMachine { spec: AgentStateMachineSpec },
+    /// Trigger an expressive emotion state and floating burst above an actor (or `"*"`).
+    SetEmotion {
+        actor_id: String,
+        emotion: String,
+        intensity: f32,
+    },
+    /// Set a Rive-style numeric/bool/trigger parameter on an actor (or `"*"`).
+    SetAgentParam {
+        actor_id: String,
+        name: String,
+        value: f32,
     },
 }
 
@@ -132,6 +185,86 @@ mod tests {
                 },
                 "setTransitionConfig",
             ),
+            (HostPacket::SetPixelUpscale { upscale: 2 }, "setPixelUpscale"),
+            (
+                HostPacket::SetAgentState {
+                    actor_id: "a".into(),
+                    state: AgentBehaviorState::Coding,
+                },
+                "setAgentState",
+            ),
+            (
+                HostPacket::SetLookAt {
+                    actor_id: "a".into(),
+                    x: 0.2,
+                    y: -0.1,
+                },
+                "setLookAt",
+            ),
+            (
+                HostPacket::SetAudioLevel {
+                    actor_id: "a".into(),
+                    level: 0.6,
+                },
+                "setAudioLevel",
+            ),
+            (
+                HostPacket::SetSpeechBubble {
+                    actor_id: "a".into(),
+                    text: "hi".into(),
+                    emoji: Some("👋".into()),
+                    duration_ms: 2000,
+                },
+                "setSpeechBubble",
+            ),
+            (
+                HostPacket::SetRenderStyle {
+                    transparent_bg: true,
+                    parallax_strength: 0.35,
+                    dof_strength: 0.25,
+                    sprite_lighting: 0.5,
+                },
+                "setRenderStyle",
+            ),
+            (
+                HostPacket::SetSecondaryMotion {
+                    enabled: true,
+                    breathing_amp: 0.35,
+                    sway_amp: 0.04,
+                },
+                "setSecondaryMotion",
+            ),
+            (
+                HostPacket::PointerInteract {
+                    actor_id: "a".into(),
+                    dx: 1.0,
+                    dy: -0.5,
+                    impulse: true,
+                },
+                "pointerInteract",
+            ),
+            (
+                HostPacket::SetAgentStateMachine {
+                    spec: AgentStateMachineSpec::default(),
+                },
+                "setAgentStateMachine",
+            ),
+            (
+                HostPacket::SetEmotion {
+                    actor_id: "a".into(),
+                    emotion: "sparkle".into(),
+                    intensity: 1.0,
+                },
+                "setEmotion",
+            ),
+            (
+                HostPacket::SetAgentParam {
+                    actor_id: "a".into(),
+                    name: "energy".into(),
+                    value: 0.75,
+                },
+                "setAgentParam",
+            ),
         ];
         for (pkt, expected_cmd) in samples {
             let v: serde_json::Value = serde_json::to_value(&pkt).unwrap();
@@ -161,5 +294,34 @@ mod tests {
             let v: serde_json::Value = serde_json::to_value(&ev).unwrap();
             assert_eq!(v["event"].as_str(), Some(expected));
         }
+
+        // Verify TypeScript-protocol JSON payloads deserialize cleanly into the new HostPacket variants.
+        let sm_json = r#"{
+            "cmd": "setAgentStateMachine",
+            "spec": {
+                "default_state": "idle",
+                "rules": [
+                    { "state": "coding", "clip_id": "work_typing", "transition_ms": 220.0, "motion_boost": 1.4 }
+                ],
+                "secondary_motion": {
+                    "breathing_amp": 0.4,
+                    "breathing_hz": 0.5,
+                    "sway_amp_rad": 0.04,
+                    "sway_hz": 0.35,
+                    "squash_strength": 0.03,
+                    "blink_interval_ms": 2800
+                }
+            }
+        }"#;
+        let parsed_sm: HostPacket = serde_json::from_str(sm_json).unwrap();
+        assert!(matches!(parsed_sm, HostPacket::SetAgentStateMachine { .. }));
+
+        let emo_json = r#"{"cmd":"setEmotion","actor_id":"*","emotion":"love","intensity":0.9}"#;
+        let parsed_emo: HostPacket = serde_json::from_str(emo_json).unwrap();
+        assert!(matches!(parsed_emo, HostPacket::SetEmotion { .. }));
+
+        let param_json = r#"{"cmd":"setAgentParam","actor_id":"pet_0","name":"mood","value":1.0}"#;
+        let parsed_param: HostPacket = serde_json::from_str(param_json).unwrap();
+        assert!(matches!(parsed_param, HostPacket::SetAgentParam { .. }));
     }
 }

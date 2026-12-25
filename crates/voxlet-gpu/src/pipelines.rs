@@ -1,7 +1,7 @@
 //! Declarative `wgpu` BindGroupLayouts and RenderPipelines for all 5 hybrid pixel stages.
 
 use crate::mesher::ChunkVertex;
-use crate::morph::MorphPixelGpu;
+use crate::morph::{MorphParticle3DGpu, MorphPixelGpu};
 use crate::types::{BrickInstanceGpu, CardInstanceGpu};
 
 const UNIFIED_WGSL_SOURCE: &str = concat!(
@@ -25,6 +25,7 @@ pub(crate) struct VoxletPipelines {
     pub card_pipeline: wgpu::RenderPipeline,
     pub shatter_pipeline: wgpu::RenderPipeline,
     pub morph_pipeline: wgpu::RenderPipeline,
+    pub particle_morph_pipeline: wgpu::RenderPipeline,
     pub composite_pipeline: wgpu::RenderPipeline,
     pub blit_pipeline: wgpu::RenderPipeline,
 }
@@ -115,6 +116,16 @@ pub(crate) fn create_voxlet_pipelines(
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
                 count: None,
             },
         ],
@@ -319,6 +330,37 @@ pub(crate) fn create_voxlet_pipelines(
             cull_mode: None,
             ..Default::default()
         },
+        depth_stencil: depth_state.clone(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let particle_morph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxlet-particle-morph-pipeline"),
+        layout: Some(&geom_pll),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_particle_morph"),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<MorphParticle3DGpu>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x4, 1 => Float32x4, 2 => Uint32x2, 3 => Uint32x2
+                ],
+            }],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_card_shatter"),
+            targets: &gbuf_targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
         depth_stencil: depth_state,
         multisample: Default::default(),
         multiview: None,
@@ -396,6 +438,7 @@ pub(crate) fn create_voxlet_pipelines(
         card_pipeline,
         shatter_pipeline,
         morph_pipeline,
+        particle_morph_pipeline,
         composite_pipeline,
         blit_pipeline,
     }

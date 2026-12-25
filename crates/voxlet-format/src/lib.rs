@@ -9,8 +9,20 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod agent;
 pub mod pack;
+pub mod scene_graph;
+pub mod storyboard;
+pub use agent::{
+    AgentBehaviorState, AgentStateMachineSpec, AgentStateRule, SecondaryMotionSpec,
+    SpeechBubbleSpec,
+};
 pub use pack::{AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION};
+pub use scene_graph::{
+    CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
+    SpatialInspectReport, SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, WorldAabb,
+};
+pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
 
 pub const VXC_MAGIC: [u8; 4] = *b"VXC1";
 pub const VXC_SCHEMA_VERSION: u16 = 2;

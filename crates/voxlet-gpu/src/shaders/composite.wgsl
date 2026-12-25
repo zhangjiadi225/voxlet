@@ -45,10 +45,12 @@ fn hash21(p: vec2<f32>) -> f32 {
 fn reconstruct_world_pos(px: vec2<i32>, raw_depth: f32) -> vec3<f32> {
     let ndc_x = ((f32(px.x) + 0.5) / u_cam.viewport_time.x) * 2.0 - 1.0;
     let ndc_y = 1.0 - ((f32(px.y) + 0.5) / u_cam.viewport_time.y) * 2.0;
-    let ro = u_cam.cam_origin.xyz
-        + u_cam.cam_right.xyz * (ndc_x * u_cam.cam_right.w)
-        + u_cam.cam_up.xyz * (ndc_y * u_cam.cam_up.w);
-    return ro + u_cam.cam_forward.xyz * (raw_depth * u_cam.cam_origin.w);
+    let ray = compute_camera_ray(ndc_x, ndc_y);
+    let d_world = raw_depth * u_cam.cam_origin.w;
+    let ro_depth = dot(ray.ro - u_cam.cam_origin.xyz, u_cam.cam_forward.xyz);
+    let rd_dot = max(dot(ray.rd, u_cam.cam_forward.xyz), 1e-4);
+    let t = (d_world - ro_depth) / rd_dot;
+    return ray.ro + ray.rd * t;
 }
 
 fn shade_pixel_lit(albedo: vec3<f32>, emissive: f32, normal: vec3<f32>, ao: f32, world_pos: vec3<f32>, px: vec2<i32>) -> vec3<f32> {
@@ -267,6 +269,10 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     var effective_depth = raw_depth;
     var center_group = select(0, decode_group_id(idm.xy), has_geo);
     var center_normal = normalize(nao.xyz * 2.0 - 1.0);
+    let transparent_bg = u_cam.hd2d_params.x > 0.5;
+    let dof_strength = clamp(u_cam.hd2d_params.z, 0.0, 1.0);
+    let sprite_lit_amt = clamp(u_cam.hd2d_params.w, 0.0, 1.0);
+    var did_hit_water = false;
 
     var center_mat_kind = 0;
     if (has_geo) {
@@ -274,10 +280,21 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         center_mat_kind = i32(round(idm.z * 16.0));
         if (center_mat_kind == 7) {
             // Preserve lossless illustration / anime RGB colors in daylight without muddy cel banding.
-            final_rgb = mix(alb.rgb, alb.rgb * vec3<f32>(0.42, 0.48, 0.72), night);
+            var base_sprite = mix(alb.rgb, alb.rgb * vec3<f32>(0.42, 0.48, 0.72), night);
+            if (sprite_lit_amt > 0.01) {
+                let sun_dir = normalize(mix(vec3<f32>(-0.48, -0.52, 0.71), vec3<f32>(0.35, -0.45, 0.82), night));
+                let wrap = clamp(dot(center_normal, sun_dir) * 0.5 + 0.5, 0.0, 1.0);
+                let ndotv = max(0.0, dot(center_normal, normalize(-u_cam.cam_forward.xyz)));
+                let rim = pow(clamp(1.0 - ndotv, 0.0, 1.0), 2.5);
+                let sun_tint = mix(vec3<f32>(1.04, 1.00, 0.93), vec3<f32>(0.72, 0.80, 1.05), night);
+                let lit_mul = mix(vec3<f32>(0.78, 0.80, 0.88), sun_tint * 1.12, wrap) + vec3<f32>(0.10, 0.12, 0.16) * rim;
+                base_sprite = mix(base_sprite, clamp(base_sprite * lit_mul, vec3<f32>(0.0), vec3<f32>(1.0)), sprite_lit_amt);
+            }
+            final_rgb = base_sprite;
             let light_cnt = i32(u_cam.wind_params.w);
-            if (night > 0.02 && light_cnt > 0) {
+            if ((night > 0.02 || sprite_lit_amt > 0.01) && light_cnt > 0) {
                 var lantern_acc = vec3<f32>(0.0);
+                let l_scale = max(night, sprite_lit_amt * 0.35);
                 for (var li = 0; li < light_cnt; li = li + 1) {
                     let l = s_lights[li];
                     let to_l = l.pos_radius.xyz - wpos;
@@ -287,7 +304,8 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                     let dist = length(to_l);
                     if (dist < l.pos_radius.w) {
                         let att = clamp(1.0 - dist / l.pos_radius.w, 0.0, 1.0);
-                        lantern_acc += l.color_intensity.rgb * (att * att * l.color_intensity.w * night * 0.95);
+                        let n_fac = mix(1.0, 0.45 + 0.55 * max(0.0, dot(center_normal, to_l / max(dist, 0.001))), sprite_lit_amt);
+                        lantern_acc += l.color_intensity.rgb * (att * att * l.color_intensity.w * l_scale * n_fac * 0.95);
                     }
                 }
                 final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -300,83 +318,106 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
-    if (u_cam.water_params.w > 0.5 && abs(u_cam.cam_forward.z) > 1e-4) {
+    if (u_cam.water_params.w > 0.5) {
         let ndc_x = ((f32(px.x) + 0.5) / u_cam.viewport_time.x) * 2.0 - 1.0;
         let ndc_y = 1.0 - ((f32(px.y) + 0.5) / u_cam.viewport_time.y) * 2.0;
-        let ro = u_cam.cam_origin.xyz
-            + u_cam.cam_right.xyz * (ndc_x * u_cam.cam_right.w)
-            + u_cam.cam_up.xyz * (ndc_y * u_cam.cam_up.w);
-        let t_water = (u_cam.water_params.x - ro.z) / u_cam.cam_forward.z;
-        let water_depth_norm = t_water / u_cam.cam_origin.w;
+        let w_ray = compute_camera_ray(ndc_x, ndc_y);
+        if (abs(w_ray.rd.z) > 1e-4) {
+            let t_water = (u_cam.water_params.x - w_ray.ro.z) / w_ray.rd.z;
+            if (t_water > 0.0) {
+                let wp = w_ray.ro + w_ray.rd * t_water;
+                let water_depth_norm = compute_ortho_depth(wp);
 
-        if (water_depth_norm > 0.0001 && water_depth_norm < raw_depth) {
-            let wp = ro + u_cam.cam_forward.xyz * t_water;
-            if (wp.x >= u_cam.water_bounds.x && wp.x <= u_cam.water_bounds.y &&
-                wp.y >= u_cam.water_bounds.z && wp.y <= u_cam.water_bounds.w) {
+                if (water_depth_norm > 0.0001 && water_depth_norm < raw_depth
+                    && wp.x >= u_cam.water_bounds.x && wp.x <= u_cam.water_bounds.y
+                    && wp.y >= u_cam.water_bounds.z && wp.y <= u_cam.water_bounds.w) {
 
-                let submerged_dz = select(
-                    8.0,
-                    (raw_depth - water_depth_norm) * u_cam.cam_origin.w * abs(u_cam.cam_forward.z),
-                    has_geo
-                );
+                    let w_rd_dot = max(dot(w_ray.rd, u_cam.cam_forward.xyz), 1e-4);
+                    let submerged_dz = select(
+                        8.0,
+                        (raw_depth - water_depth_norm) * u_cam.cam_origin.w * abs(w_ray.rd.z) / w_rd_dot,
+                        has_geo
+                    );
 
-                let tick_t = floor(u_cam.viewport_time.z * 10.0) / 10.0;
-                let flow_uv = floor((wp.xy - u_cam.water_params.yz * tick_t * 5.5) * 0.85);
-                let wave1 = sin(flow_uv.x * 0.45 + flow_uv.y * 0.95 + tick_t * 2.6);
-                let wave2 = cos(flow_uv.x * 0.85 - flow_uv.y * 0.55 - tick_t * 1.9);
-                let ripple = wave1 * 0.55 + wave2 * 0.45;
+                    let tick_t = floor(u_cam.viewport_time.z * 10.0) / 10.0;
+                    let flow_uv = floor((wp.xy - u_cam.water_params.yz * tick_t * 5.5) * 0.85);
+                    let wave1 = sin(flow_uv.x * 0.45 + flow_uv.y * 0.95 + tick_t * 2.6);
+                    let wave2 = cos(flow_uv.x * 0.85 - flow_uv.y * 0.55 - tick_t * 1.9);
+                    let ripple = wave1 * 0.55 + wave2 * 0.45;
 
-                let shallow_t = clamp(1.0 - submerged_dz / 5.5, 0.0, 1.0);
-                var water_col = mix(u_cam.water_deep.rgb, u_cam.water_shallow.rgb, shallow_t);
-                water_col *= mix(vec3<f32>(1.0), vec3<f32>(0.24, 0.32, 0.52), night);
+                    let shallow_t = clamp(1.0 - submerged_dz / 5.5, 0.0, 1.0);
+                    var water_col = mix(u_cam.water_deep.rgb, u_cam.water_shallow.rgb, shallow_t);
+                    water_col *= mix(vec3<f32>(1.0), vec3<f32>(0.24, 0.32, 0.52), night);
 
-                if (has_geo && submerged_dz < 4.5) {
-                    water_col = mix(final_rgb * 0.72, water_col, clamp(0.48 + submerged_dz * 0.12, 0.45, 0.92));
-                }
+                    if (has_geo && submerged_dz < 4.5) {
+                        water_col = mix(final_rgb * 0.72, water_col, clamp(0.48 + submerged_dz * 0.12, 0.45, 0.92));
+                    }
 
-                let wpp = u_cam.cam_forward.w;
-                let cos_pitch = max(0.25, u_cam.cam_up.z);
-                var refl_rgb = vec3<f32>(0.0);
-                var refl_hit = 0.0;
-                let ripple_shift = i32(round(ripple * 1.6));
-                for (var step_i = 1; step_i <= 18; step_i = step_i + 1) {
-                    let dy_px = step_i * 3;
-                    let r_px = vec2<i32>(clamp(px.x + ripple_shift, 0, dims.x - 1), px.y - dy_px);
-                    if (r_px.y < 0) { break; }
-                    let r_d = textureLoad(t_depth, r_px, 0);
-                    if (r_d < 0.999) {
-                        let r_wpos = reconstruct_world_pos(r_px, r_d);
-                        let h_above = r_wpos.z - u_cam.water_params.x;
-                        let expected_dy = i32(round((2.0 * h_above * cos_pitch) / max(wpp, 0.01)));
-                        if (h_above > 0.6 && abs(expected_dy - dy_px) <= 6) {
-                            let r_alb = textureLoad(t_albedo, r_px, 0);
-                            let r_nao = textureLoad(t_normal_ao, r_px, 0);
-                            let r_norm = normalize(r_nao.xyz * 2.0 - 1.0);
-                            refl_rgb = shade_pixel_lit(r_alb.rgb, r_alb.a, r_norm, r_nao.a, r_wpos, r_px);
-                            refl_hit = clamp(1.0 - f32(dy_px) / 62.0, 0.18, 0.85);
-                            if (r_alb.a > 0.2) {
-                                refl_hit = min(0.95, refl_hit + night * 0.45);
+                    let wpp = u_cam.cam_forward.w;
+                    let cos_pitch = max(0.25, u_cam.cam_up.z);
+                    var refl_rgb = vec3<f32>(0.0);
+                    var refl_hit = 0.0;
+                    let ripple_shift = i32(round(ripple * 1.6));
+                    for (var step_i = 1; step_i <= 18; step_i = step_i + 1) {
+                        let dy_px = step_i * 3;
+                        let r_px = vec2<i32>(clamp(px.x + ripple_shift, 0, dims.x - 1), px.y - dy_px);
+                        if (r_px.y < 0) { break; }
+                        let r_d = textureLoad(t_depth, r_px, 0);
+                        if (r_d < 0.999) {
+                            let r_wpos = reconstruct_world_pos(r_px, r_d);
+                            let h_above = r_wpos.z - u_cam.water_params.x;
+                            let expected_dy = i32(round((2.0 * h_above * cos_pitch) / max(wpp, 0.01)));
+                            if (h_above > 0.6 && abs(expected_dy - dy_px) <= 6) {
+                                let r_alb = textureLoad(t_albedo, r_px, 0);
+                                let r_nao = textureLoad(t_normal_ao, r_px, 0);
+                                let r_norm = normalize(r_nao.xyz * 2.0 - 1.0);
+                                refl_rgb = shade_pixel_lit(r_alb.rgb, r_alb.a, r_norm, r_nao.a, r_wpos, r_px);
+                                refl_hit = clamp(1.0 - f32(dy_px) / 62.0, 0.18, 0.85);
+                                if (r_alb.a > 0.2) {
+                                    refl_hit = min(0.95, refl_hit + night * 0.45);
+                                }
+                                break;
                             }
-                            break;
                         }
                     }
-                }
-                if (refl_hit > 0.01) {
-                    water_col = mix(water_col, refl_rgb * 0.88, refl_hit * 0.46);
-                }
+                    if (refl_hit > 0.01) {
+                        water_col = mix(water_col, refl_rgb * 0.88, refl_hit * 0.46);
+                    }
 
-                if (submerged_dz < (1.25 + ripple * 0.35)) {
-                    let foam_col = mix(u_cam.water_foam.rgb, u_cam.water_foam.rgb * vec3<f32>(0.45, 0.55, 0.78), night);
-                    water_col = mix(water_col, foam_col, 0.78);
-                } else if (ripple > 0.68) {
-                    water_col += mix(vec3<f32>(0.10, 0.11, 0.09), vec3<f32>(0.05, 0.08, 0.14), night);
-                }
+                    if (submerged_dz < (1.25 + ripple * 0.35)) {
+                        let foam_col = mix(u_cam.water_foam.rgb, u_cam.water_foam.rgb * vec3<f32>(0.45, 0.55, 0.78), night);
+                        water_col = mix(water_col, foam_col, 0.78);
+                    } else if (ripple > 0.68) {
+                        water_col += mix(vec3<f32>(0.10, 0.11, 0.09), vec3<f32>(0.05, 0.08, 0.14), night);
+                    }
 
-                final_rgb = clamp(water_col, vec3<f32>(0.0), vec3<f32>(1.0));
-                effective_depth = water_depth_norm;
-                center_group = 0;
-                center_normal = vec3<f32>(0.0, 0.0, 1.0);
+                    final_rgb = clamp(water_col, vec3<f32>(0.0), vec3<f32>(1.0));
+                    effective_depth = water_depth_norm;
+                    center_group = 0;
+                    center_normal = vec3<f32>(0.0, 0.0, 1.0);
+                    did_hit_water = true;
+                }
             }
+        }
+    }
+
+    // Subtle ground contact shadow beneath true-color sprites when lighting is active on opaque stages.
+    if (sprite_lit_amt > 0.01 && !transparent_bg && !did_hit_water && center_mat_kind != 7) {
+        var shadow_hit = 0.0;
+        for (var sy = 1; sy <= 8; sy = sy + 1) {
+            let s_px = vec2<i32>(px.x, px.y - sy);
+            if (s_px.y < 0) { break; }
+            let s_d = textureLoad(t_depth, s_px, 0);
+            if (s_d < 0.9995 && (!has_geo || s_d < raw_depth)) {
+                let s_idm = textureLoad(t_id_mat, s_px, 0);
+                if (i32(round(s_idm.z * 16.0)) == 7) {
+                    shadow_hit = max(shadow_hit, (1.0 - f32(sy) / 9.0) * 0.24);
+                    break;
+                }
+            }
+        }
+        if (shadow_hit > 0.0) {
+            final_rgb *= 1.0 - shadow_hit * sprite_lit_amt;
         }
     }
 
@@ -431,13 +472,53 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
         }
     }
 
+    if (transparent_bg && !has_geo && !did_hit_water) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+
+    // Lightweight 5-tap vertical tilt-shift DoF outside the focal band (never blurs transparent background or water).
+    if (dof_strength > 0.01 && has_geo && !did_hit_water) {
+        let band = smoothstep(0.16, 0.50, abs(in.uv.y - 0.52));
+        let blur_amt = band * dof_strength;
+        if (blur_amt > 0.01) {
+            let rad = select(1, 2, blur_amt > 0.45);
+            let taps = array<vec2<i32>, 4>(
+                vec2<i32>(-rad, 0),
+                vec2<i32>( rad, 0),
+                vec2<i32>( 0, -rad),
+                vec2<i32>( 0,  rad)
+            );
+            var acc = alb.rgb * 2.0;
+            var w_sum = 2.0;
+            for (var ti = 0; ti < 4; ti = ti + 1) {
+                let tpx = clamp(px + taps[ti], vec2<i32>(0), dims - vec2<i32>(1));
+                let td = textureLoad(t_depth, tpx, 0);
+                let tnao = textureLoad(t_normal_ao, tpx, 0);
+                if (td < 0.9995 && tnao.a > 0.01) {
+                    acc += textureLoad(t_albedo, tpx, 0).rgb;
+                    w_sum += 1.0;
+                }
+            }
+            let blurred_alb = acc / w_sum;
+            let lum_alb = max(dot(alb.rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.02);
+            let lum_fin = dot(final_rgb, vec3<f32>(0.299, 0.587, 0.114));
+            let dof_rgb = clamp(blurred_alb * clamp(lum_fin / lum_alb, 0.25, 1.5), vec3<f32>(0.0), vec3<f32>(1.0));
+            final_rgb = mix(final_rgb, dof_rgb, blur_amt * 0.72);
+        }
+    }
+
     return vec4<f32>(final_rgb, 1.0);
 }
 
 @group(0) @binding(0) var t_lowres: texture_2d<f32>;
 @group(0) @binding(1) var s_nearest: sampler;
+@group(0) @binding(2) var t_overlay: texture_2d<f32>;
 
 @fragment
 fn fs_blit(in: FsQuadOut) -> @location(0) vec4<f32> {
-    return textureSample(t_lowres, s_nearest, in.uv);
+    let base = textureSample(t_lowres, s_nearest, in.uv);
+    let ov = textureSample(t_overlay, s_nearest, in.uv);
+    let out_rgb = mix(base.rgb, ov.rgb, ov.a);
+    let out_a = max(base.a, ov.a);
+    return vec4<f32>(out_rgb, out_a);
 }
