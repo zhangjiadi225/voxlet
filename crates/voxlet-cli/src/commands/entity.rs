@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use voxlet_compiler::entity::{load_document, AUTHORING_VERSION};
 use voxlet_compiler::{
     compile_entity_manifest, load_entity_manifest, scaffold_entity_manifest, EntityBuildReport,
 };
@@ -147,7 +148,8 @@ fn run_build(args: &[String]) -> Result<(), String> {
         fs::create_dir_all(&qa_root).map_err(|e| e.to_string())?;
         let limits = VoxletLimits::default();
         for rep in report.representations.values() {
-            let bytes = fs::read(&rep.vxc_path).map_err(|e| e.to_string())?;
+            let path = if rep.asset.is_some() { out.join(&rep.vxc_path) } else { PathBuf::from(&rep.vxc_path) };
+            let bytes = fs::read(path).map_err(|e| e.to_string())?;
             let bundle = VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
             let has_tc_card = bundle.cards.iter().any(|c| c.is_true_color());
             if !has_tc_card {
@@ -217,6 +219,11 @@ fn run_inspect(args: &[String]) -> Result<(), String> {
     let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
 
     if let Ok(build_rep) = serde_json::from_str::<EntityBuildReport>(&raw) {
+        if build_rep.schema_version == AUTHORING_VERSION {
+            for rep in build_rep.representations.values() {
+                rep.verify(p.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+            }
+        }
         if as_json {
             println!(
                 "{}",
@@ -241,6 +248,18 @@ fn run_inspect(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
+    if let Some(doc) = load_document(&p).map_err(|e|e.to_string())? {
+        doc.validate()?;
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?);
+        } else {
+            println!("Entity '{}' ({})", doc.entity_id, doc.revision()?);
+            for id in doc.part_order()? {
+                println!("  - {id} [{}]", doc.parts[id].role);
+            }
+        }
+        return Ok(());
+    }
     let manifest = load_entity_manifest(Path::new(&p)).map_err(|e| e.to_string())?;
     if as_json {
         println!(

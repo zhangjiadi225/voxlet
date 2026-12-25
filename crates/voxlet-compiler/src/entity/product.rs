@@ -1,0 +1,242 @@
+//! Cross-platform compiler boundary. Source identities stay out of positional runtime codecs.
+use super::{
+    CompiledRepresentation, Document, EntityBuildReport, Part, Representation, AUTHORING_VERSION,
+};
+use crate::media::storage::{self, content_hash, local_path, ScratchDir};
+use crate::pipelines::sprite::parts::FrameMap;
+use crate::validator::{validate_asset_pack, validate_world_bundle};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use voxlet_format::{
+    AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBundle, VxcV5Archive,
+};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SourceMap {
+    Pixels { frames: Vec<FrameMap> },
+}
+
+#[derive(Debug)]
+pub struct Product {
+    pub bundle: VoxletWorldBundle,
+    pub locations: SourceMap,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetDescriptor {
+    pub revision: String,
+    pub artifact: String,
+    pub parts: BTreeMap<String, Part>,
+    pub tags: Vec<String>,
+    pub actor_id: String,
+    pub rig_id: String,
+    pub pack_path: String,
+    pub locations_path: String,
+}
+
+pub struct Encoded {
+    pub preview: Vec<u8>,
+    pub pack: Vec<u8>,
+    pub locations: Vec<u8>,
+    pub report: CompiledRepresentation,
+}
+
+fn artifact_id(preview: &[u8], pack: &[u8], locations: &[u8]) -> String {
+    format!(
+        "{:016x}-{:016x}-{:016x}",
+        content_hash(preview),
+        content_hash(pack),
+        content_hash(locations)
+    )
+}
+
+impl Document {
+    pub fn compile(&self, key: &str) -> Result<Product, String> {
+        self.validate()?;
+        let rep = self
+            .representations
+            .get(key)
+            .ok_or_else(|| format!("unknown representation {key}"))?;
+        let id = format!("{}_{}", self.entity_id, key);
+        let (mut bundle, locations) = match rep {
+            Representation::Pixels(art) => {
+                let (world, frames) = art.compile(self, &id)?;
+                (world, SourceMap::Pixels { frames })
+            }
+        };
+        bundle.meta.title = self.display_name.clone();
+        bundle.meta.author = String::new();
+        let report = validate_world_bundle(&bundle, &VoxletLimits::default());
+        if !report.is_valid() {
+            return Err(report.errors.join(", "));
+        }
+        Ok(Product { bundle, locations })
+    }
+
+    pub fn encode(&self, key: &str) -> Result<Encoded, String> {
+        let Product { bundle, locations } = self.compile(key)?;
+        let limits = VoxletLimits::default();
+        let (kind, frames, resolution) = match &locations {
+            SourceMap::Pixels { frames } => {
+                let card = &bundle.cards[0];
+                (
+                    "pixels",
+                    frames.len(),
+                    format!("{}x{}", card.width, card.height),
+                )
+            }
+        };
+        let actor = &bundle.actors[0];
+        let actor_id = actor.id.clone();
+        let rig_id = actor.rig_id.clone();
+        let preview = bundle.encode_vxc().map_err(|e| e.to_string())?;
+        let clip_ids = VxcV5Archive::open(&preview, &limits)
+            .and_then(|v| v.clip_ids())
+            .map_err(|e| e.to_string())?;
+        let revision = self.revision()?;
+        let assets = VoxletAssetPack {
+            meta: AssetPackMeta {
+                id: format!("{}_{}", self.entity_id, key),
+                name: self.display_name.clone(),
+                version: revision.clone(),
+                author: String::new(),
+                license: self.license.clone(),
+                description: bundle.meta.description,
+                tags: self.tags.clone(),
+            },
+            palette: None,
+            bricks: bundle.bricks,
+            cards: bundle.cards,
+            rigs: bundle.rigs,
+            surfels: bundle.surfels,
+            surfel_bindings: bundle.surfel_bindings,
+        };
+        let checks = validate_asset_pack(&assets, &limits);
+        if !checks.is_valid() {
+            return Err(checks.errors.join(", "));
+        }
+        let pack = assets.encode_vxpack().map_err(|e| e.to_string())?;
+        let locations = serde_json::to_vec(&locations).map_err(|e| e.to_string())?;
+        let artifact = artifact_id(&preview, &pack, &locations);
+        let root = format!("reps/{artifact}");
+        let report = CompiledRepresentation {
+            kind: kind.into(),
+            key: key.into(),
+            frames,
+            resolution,
+            clip_ids,
+            vxc_bytes: preview.len(),
+            vxc_path: format!("{root}/scene.vxc"),
+            asset: Some(AssetDescriptor {
+                revision,
+                artifact,
+                parts: self.parts.clone(),
+                tags: self.tags.clone(),
+                actor_id,
+                rig_id,
+                pack_path: format!("{root}/asset.vxpack"),
+                locations_path: format!("{root}/locations.json"),
+            }),
+        };
+        Ok(Encoded {
+            preview,
+            pack,
+            locations,
+            report,
+        })
+    }
+
+    /// Publish the index last. A partial build can add representations of this same revision.
+    pub fn build(&self, out: &Path, only: Option<&str>) -> Result<EntityBuildReport, String> {
+        self.validate()?;
+        if only.is_some_and(|key| !self.representations.contains_key(key)) {
+            return Err("unknown representation".into());
+        }
+        let index = local_path(out, "entity-build.json").map_err(|e| e.to_string())?;
+        let mut representations = BTreeMap::new();
+        let revision = self.revision()?;
+        if only.is_some() && index.exists() {
+            let prev: EntityBuildReport = storage::read_json(&index).map_err(|e| e.to_string())?;
+            for (key, rep) in prev.representations {
+                if self.representations.contains_key(&key)
+                    && rep.asset.as_ref().is_some_and(|a| a.revision == revision)
+                    && rep.verify(out).is_ok()
+                {
+                    representations.insert(key, rep);
+                }
+            }
+        }
+        for key in self
+            .representations
+            .keys()
+            .filter(|k| only.is_none_or(|v| v == k.as_str()))
+        {
+            let output = self.encode(key)?;
+            output.publish(out).map_err(|e| e.to_string())?;
+            representations.insert(key.clone(), output.report);
+        }
+        let report = EntityBuildReport {
+            schema_version: AUTHORING_VERSION,
+            entity_id: self.entity_id.clone(),
+            display_name: self.display_name.clone(),
+            license: self.license.clone(),
+            anchor_asset_path: None,
+            resolved_storyboard_path: None,
+            primary_vxc_path: representations
+                .values()
+                .next()
+                .map(|rep| rep.vxc_path.clone()),
+            representations,
+        };
+        storage::write_json(&index, &report).map_err(|e| e.to_string())?;
+        Ok(report)
+    }
+}
+
+impl Encoded {
+    fn publish(&self, out: &Path) -> std::io::Result<()> {
+        let info = self.report.asset.as_ref().unwrap();
+        let target = local_path(out, &format!("reps/{}", info.artifact))?;
+        if target.exists() {
+            return self.report.verify(out);
+        }
+        let stage = ScratchDir::new(target.parent().unwrap())?;
+        for (name, bytes) in [
+            ("scene.vxc", &self.preview),
+            ("asset.vxpack", &self.pack),
+            ("locations.json", &self.locations),
+        ] {
+            fs::write(stage.path().join(name), bytes)?;
+        }
+        stage.publish(&target)
+    }
+}
+
+impl CompiledRepresentation {
+    pub fn verify(&self, root: &Path) -> std::io::Result<()> {
+        let asset = self
+            .asset
+            .as_ref()
+            .ok_or_else(|| storage::invalid("no artifact identity"))?;
+        let read = |p: &str| fs::read(local_path(root, p)?);
+        let preview = read(&self.vxc_path)?;
+        let actual = artifact_id(
+            &preview,
+            &read(&asset.pack_path)?,
+            &read(&asset.locations_path)?,
+        );
+        if actual != asset.artifact {
+            return Err(storage::invalid("stale or modified entity output"));
+        }
+        let clips = VxcV5Archive::open(&preview, &VoxletLimits::default())
+            .and_then(|v| v.clip_ids())
+            .map_err(|e| storage::invalid(e.to_string()))?;
+        if clips != self.clip_ids {
+            return Err(storage::invalid("stale clip inventory"));
+        }
+        Ok(())
+    }
+}

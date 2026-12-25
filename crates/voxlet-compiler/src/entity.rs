@@ -26,6 +26,11 @@ use crate::pipelines::sprite::{
 };
 use crate::recipe::compile_scene_file;
 
+mod document;
+mod product;
+pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
+pub use product::{AssetDescriptor, Encoded, Product, SourceMap};
+
 pub const ENTITY_SCHEMA_VERSION: u32 = 1;
 
 fn default_schema_version() -> u32 {
@@ -191,6 +196,8 @@ pub struct CompiledRepresentation {
     pub frames: usize,
     pub resolution: String,
     pub clip_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<AssetDescriptor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +210,25 @@ pub struct EntityBuildReport {
     pub primary_vxc_path: Option<String>,
     pub resolved_storyboard_path: Option<String>,
     pub representations: BTreeMap<String, CompiledRepresentation>,
+}
+
+/// Read a self-contained v2 document, leaving v1 path-based recipes to the original loader.
+pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
+    #[derive(Deserialize)]
+    struct Version {
+        schema_version: Option<u32>,
+    }
+    let raw = fs::read(path).map_err(|e| CompileError::Io {
+        path: path.display().to_string(), message: e.to_string(),
+    })?;
+    let error = |e: serde_json::Error| CompileError::Json {
+        path: path.display().to_string(), message: e.to_string(),
+    };
+    if serde_json::from_slice::<Version>(&raw).map_err(error)?.schema_version == Some(AUTHORING_VERSION) {
+        serde_json::from_slice(&raw).map(Some).map_err(error)
+    } else {
+        Ok(None)
+    }
 }
 
 pub fn load_entity_manifest(path: &Path) -> Result<EntityManifest, CompileError> {
@@ -293,6 +319,11 @@ pub fn compile_entity_manifest(
     out_dir: &Path,
     only_rep: Option<&str>,
 ) -> Result<EntityBuildReport, CompileError> {
+    if let Some(source) = load_document(manifest_path)? {
+        return source.build(out_dir, only_rep).map_err(|message| CompileError::Json {
+            path: manifest_path.display().to_string(), message,
+        });
+    }
     let manifest = load_entity_manifest(manifest_path)?;
     let base_dir = manifest_path.parent().unwrap_or(Path::new("."));
     let reps_dir = out_dir.join("reps");
@@ -604,6 +635,7 @@ pub fn compile_entity_manifest(
                 frames,
                 resolution,
                 clip_ids,
+                asset: None,
             },
         );
     }
