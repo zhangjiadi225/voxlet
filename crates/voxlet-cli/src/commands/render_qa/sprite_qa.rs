@@ -356,7 +356,7 @@ pub(crate) fn evaluate_sprite_qa(bundle: &VoxletWorldBundle) -> SpriteQaReport {
                                 frame_seq.push(f0);
                             }
                             if f0 != f1
-                                && pair[0].easing != EasingKind::StepHold
+                                && pair[1].easing != EasingKind::StepHold
                                 && clip.art_tick_hz == 0
                             {
                                 step_hold_ok = false;

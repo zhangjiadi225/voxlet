@@ -124,6 +124,8 @@ pub struct BakedTriangle {
     pub pos: [Vec3; 3],
     pub norm: [Vec3; 3],
     pub uv: [Vec2; 3],
+    /// Per-vertex linear-space RGBA multiplier (`COLOR_0`, defaults to white `[1.0; 4]`).
+    pub color: [[f32; 4]; 3],
     /// Linear-space base color multiplier + alpha.
     pub base_color: [f32; 4],
     pub texture_idx: Option<usize>,
@@ -138,6 +140,8 @@ pub struct BakedTriangle {
     pub alpha_mode: AlphaMode,
     pub alpha_cutoff: f32,
     pub is_glass: bool,
+    pub double_sided: bool,
+    pub is_unlit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +181,7 @@ pub(crate) fn sample_triangle_material(
     tri: &BakedTriangle,
     textures: &[RgbaImage],
     uv: Vec2,
+    bary: [f32; 3],
 ) -> Option<SampledTriMaterial> {
     let v_gltf = 1.0 - uv.y;
     let uv_t = Vec2::new(
@@ -186,21 +191,31 @@ pub(crate) fn sample_triangle_material(
     let tex = tri.texture_idx.and_then(|ti| textures.get(ti));
     let mr_tex = tri.mr_texture_idx.and_then(|ti| textures.get(ti));
     let em_tex = tri.emissive_texture_idx.and_then(|ti| textures.get(ti));
+    let vcol = [
+        tri.color[0][0] * bary[0] + tri.color[1][0] * bary[1] + tri.color[2][0] * bary[2],
+        tri.color[0][1] * bary[0] + tri.color[1][1] * bary[1] + tri.color[2][1] * bary[2],
+        tri.color[0][2] * bary[0] + tri.color[1][2] * bary[1] + tri.color[2][2] * bary[2],
+        tri.color[0][3] * bary[0] + tri.color[1][3] * bary[1] + tri.color[2][3] * bary[2],
+    ];
 
     let (mut base_lin, eff_alpha) = if let Some(t) = tex {
         let tc = sample_tex_rgba(t, uv_t);
         (
             [
-                srgb_to_linear(tc[0]) * tri.base_color[0],
-                srgb_to_linear(tc[1]) * tri.base_color[1],
-                srgb_to_linear(tc[2]) * tri.base_color[2],
+                srgb_to_linear(tc[0]) * tri.base_color[0] * vcol[0],
+                srgb_to_linear(tc[1]) * tri.base_color[1] * vcol[1],
+                srgb_to_linear(tc[2]) * tri.base_color[2] * vcol[2],
             ],
-            tc[3] * tri.base_color[3],
+            tc[3] * tri.base_color[3] * vcol[3],
         )
     } else {
         (
-            [tri.base_color[0], tri.base_color[1], tri.base_color[2]],
-            tri.base_color[3],
+            [
+                tri.base_color[0] * vcol[0],
+                tri.base_color[1] * vcol[1],
+                tri.base_color[2] * vcol[2],
+            ],
+            tri.base_color[3] * vcol[3],
         )
     };
 

@@ -444,30 +444,47 @@ impl PixelIcon {
     }
 }
 
-fn put_px(buf: &mut [u8], vw: u32, vh: u32, x: i32, y: i32, rgba: [u8; 4]) {
-    if x < 0 || y < 0 || x >= vw as i32 || y >= vh as i32 || rgba[3] == 0 {
-        return;
-    }
-    let idx = ((y as usize) * (vw as usize) + (x as usize)) * 4;
-    if rgba[3] == 255 || buf[idx + 3] == 0 {
-        buf[idx..idx + 4].copy_from_slice(&rgba);
-        return;
-    }
-    let sa = rgba[3] as f32 / 255.0;
-    let da = buf[idx + 3] as f32 / 255.0;
-    let out_a = sa + da * (1.0 - sa);
-    if out_a > 1e-5 {
-        for c in 0..3 {
-            let src = rgba[c] as f32 / 255.0;
-            let dst = buf[idx + c] as f32 / 255.0;
-            let out_c = (src * sa + dst * da * (1.0 - sa)) / out_a;
-            buf[idx + c] = (out_c.clamp(0.0, 1.0) * 255.0).round() as u8;
+struct OverlayCanvas<'a> {
+    rgba: &'a mut [u8],
+    width: u32,
+    height: u32,
+    dirty: Option<[u32; 4]>,
+}
+
+impl OverlayCanvas<'_> {
+    fn put_px(&mut self, x: i32, y: i32, rgba: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 || rgba[3] == 0 {
+            return;
         }
-        buf[idx + 3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let (x, y) = (x as u32, y as u32);
+        let rect = self.dirty.get_or_insert([x, y, x + 1, y + 1]);
+        rect[0] = rect[0].min(x);
+        rect[1] = rect[1].min(y);
+        rect[2] = rect[2].max(x + 1);
+        rect[3] = rect[3].max(y + 1);
+
+        let buf = &mut self.rgba;
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        if rgba[3] == 255 || buf[idx + 3] == 0 {
+            buf[idx..idx + 4].copy_from_slice(&rgba);
+            return;
+        }
+        let sa = rgba[3] as f32 / 255.0;
+        let da = buf[idx + 3] as f32 / 255.0;
+        let out_a = sa + da * (1.0 - sa);
+        if out_a > 1e-5 {
+            for c in 0..3 {
+                let src = rgba[c] as f32 / 255.0;
+                let dst = buf[idx + c] as f32 / 255.0;
+                let out_c = (src * sa + dst * da * (1.0 - sa)) / out_a;
+                buf[idx + c] = (out_c.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+            buf[idx + 3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
     }
 }
 
-fn draw_icon(buf: &mut [u8], vw: u32, vh: u32, ox: i32, oy: i32, icon: PixelIcon, alpha: f32) {
+fn draw_icon(canvas: &mut OverlayCanvas<'_>, ox: i32, oy: i32, icon: PixelIcon, alpha: f32) {
     let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
     if a == 0 {
         return;
@@ -481,10 +498,7 @@ fn draw_icon(buf: &mut [u8], vw: u32, vh: u32, ox: i32, oy: i32, icon: PixelIcon
                 b'h' => spec.highlight,
                 _ => continue,
             };
-            put_px(
-                buf,
-                vw,
-                vh,
+            canvas.put_px(
                 ox + col_idx as i32,
                 oy + row_idx as i32,
                 [rgb[0], rgb[1], rgb[2], a],
@@ -502,14 +516,14 @@ fn glyph_bitmap(ch: char) -> &'static [u8; 7] {
     }
 }
 
-fn draw_text_line(buf: &mut [u8], vw: u32, vh: u32, ox: i32, oy: i32, line: &str, rgba: [u8; 4]) {
+fn draw_text_line(canvas: &mut OverlayCanvas<'_>, ox: i32, oy: i32, line: &str, rgba: [u8; 4]) {
     let mut cx = ox;
     for ch in line.chars() {
         let bmp = glyph_bitmap(ch);
         for (ry, &bits) in bmp.iter().enumerate() {
             for rx in 0..GLYPH_W {
                 if (bits & (1u8 << (4 - rx))) != 0 {
-                    put_px(buf, vw, vh, cx + rx, oy + ry as i32, rgba);
+                    canvas.put_px(cx + rx, oy + ry as i32, rgba);
                 }
             }
         }
@@ -654,12 +668,11 @@ fn project_world_to_virtual(
 }
 
 fn draw_speech_bubble(
-    buf: &mut [u8],
-    vw: u32,
-    vh: u32,
+    canvas: &mut OverlayCanvas<'_>,
     view_proj: Mat4,
     bubble: &ActiveSpeechBubble,
 ) {
+    let (vw, vh) = (canvas.width, canvas.height);
     let Some((sx, sy)) = project_world_to_virtual(view_proj, bubble.world_pos, vw, vh) else {
         return;
     };
@@ -722,7 +735,7 @@ fn draw_speech_bubble(
             } else {
                 FILL_RGBA
             };
-            put_px(buf, vw, vh, bx + dx, by + dy, rgba);
+            canvas.put_px(bx + dx, by + dy, rgba);
         }
     }
 
@@ -736,35 +749,35 @@ fn draw_speech_bubble(
     if bw >= 13 {
         // 5px opening -> 3px -> 1px -> 1px tip (3px tall below bubble border).
         for dx in -2..=2 {
-            put_px(buf, vw, vh, tail_x + dx, bottom_y, SHADE_RGBA);
+            canvas.put_px(tail_x + dx, bottom_y, SHADE_RGBA);
         }
-        put_px(buf, vw, vh, tail_x - 2, bottom_y + 1, OUTLINE_RGBA);
+        canvas.put_px(tail_x - 2, bottom_y + 1, OUTLINE_RGBA);
         for dx in -1..=1 {
-            put_px(buf, vw, vh, tail_x + dx, bottom_y + 1, FILL_RGBA);
+            canvas.put_px(tail_x + dx, bottom_y + 1, FILL_RGBA);
         }
-        put_px(buf, vw, vh, tail_x + 2, bottom_y + 1, OUTLINE_RGBA);
+        canvas.put_px(tail_x + 2, bottom_y + 1, OUTLINE_RGBA);
 
-        put_px(buf, vw, vh, tail_x - 1, bottom_y + 2, OUTLINE_RGBA);
-        put_px(buf, vw, vh, tail_x, bottom_y + 2, FILL_RGBA);
-        put_px(buf, vw, vh, tail_x + 1, bottom_y + 2, OUTLINE_RGBA);
+        canvas.put_px(tail_x - 1, bottom_y + 2, OUTLINE_RGBA);
+        canvas.put_px(tail_x, bottom_y + 2, FILL_RGBA);
+        canvas.put_px(tail_x + 1, bottom_y + 2, OUTLINE_RGBA);
 
-        put_px(buf, vw, vh, tail_x, bottom_y + 3, OUTLINE_RGBA);
+        canvas.put_px(tail_x, bottom_y + 3, OUTLINE_RGBA);
     } else {
         // Compact 3px opening fallback for very narrow bubbles.
         for dx in -1..=1 {
-            put_px(buf, vw, vh, tail_x + dx, bottom_y, SHADE_RGBA);
+            canvas.put_px(tail_x + dx, bottom_y, SHADE_RGBA);
         }
-        put_px(buf, vw, vh, tail_x - 1, bottom_y + 1, OUTLINE_RGBA);
-        put_px(buf, vw, vh, tail_x, bottom_y + 1, FILL_RGBA);
-        put_px(buf, vw, vh, tail_x + 1, bottom_y + 1, OUTLINE_RGBA);
-        put_px(buf, vw, vh, tail_x, bottom_y + 2, OUTLINE_RGBA);
+        canvas.put_px(tail_x - 1, bottom_y + 1, OUTLINE_RGBA);
+        canvas.put_px(tail_x, bottom_y + 1, FILL_RGBA);
+        canvas.put_px(tail_x + 1, bottom_y + 1, OUTLINE_RGBA);
+        canvas.put_px(tail_x, bottom_y + 2, OUTLINE_RGBA);
     }
 
     // Center optional leading 7×7 pixel icon + 1-2 lines of 5×7 pixel text inside the box.
     let inner_x = bx + (bw - content_w) / 2;
     if let Some(ic) = icon {
         let iy = by + (bh - ICON_SIZE) / 2;
-        draw_icon(buf, vw, vh, inner_x, iy, ic, 1.0);
+        draw_icon(canvas, inner_x, iy, ic, 1.0);
     }
     let text_area_x = inner_x + icon_w + icon_gap;
     let text_top_y = by + (bh - text_h) / 2;
@@ -772,14 +785,12 @@ fn draw_speech_bubble(
         let lw = text_pixel_width(line);
         let lx = text_area_x + (max_line_w - lw) / 2;
         let ly = text_top_y + (li as i32) * LINE_STEP;
-        draw_text_line(buf, vw, vh, lx, ly, line, TEXT_RGBA);
+        draw_text_line(canvas, lx, ly, line, TEXT_RGBA);
     }
 }
 
 fn draw_emotion_burst(
-    buf: &mut [u8],
-    vw: u32,
-    vh: u32,
+    canvas: &mut OverlayCanvas<'_>,
     view_proj: Mat4,
     burst: &ActiveEmotionBurst,
 ) {
@@ -787,6 +798,7 @@ fn draw_emotion_burst(
     if p >= 1.0 || burst.intensity <= 0.01 {
         return;
     }
+    let (vw, vh) = (canvas.width, canvas.height);
     let Some((sx, sy)) = project_world_to_virtual(view_proj, burst.world_pos, vw, vh) else {
         return;
     };
@@ -824,38 +836,70 @@ fn draw_emotion_burst(
             highlight_rgb
         };
         let rgba = [rgb[0], rgb[1], rgb[2], p_alpha];
-        put_px(buf, vw, vh, px, py, rgba);
+        canvas.put_px(px, py, rgba);
         if p < 0.55 && i % 2 == 0 {
-            put_px(buf, vw, vh, px + 1, py, rgba);
-            put_px(buf, vw, vh, px, py + 1, rgba);
+            canvas.put_px(px + 1, py, rgba);
+            canvas.put_px(px, py + 1, rgba);
         }
     }
 
     // Central 7×7 pixel icon popping up above the actor.
-    draw_icon(buf, vw, vh, cx - ICON_SIZE / 2, cy - ICON_SIZE / 2, icon, alpha);
+    draw_icon(canvas, cx - ICON_SIZE / 2, cy - ICON_SIZE / 2, icon, alpha);
 }
 
-/// Rasterizes all active pixel-native speech bubbles and emotion bursts onto an `Rgba8` virtual
-/// pixel buffer of size `vw × vh` (straight alpha, row 0 = top).
-pub fn rasterize_pixel_overlay(
+/// Clear the previous drawing and return the exclusive bounds that need uploading.
+/// Only the new drawing remains dirty for the next frame.
+pub fn update_pixel_overlay(
+    rgba: &mut Vec<u8>,
+    dirty: &mut Option<[u32; 4]>,
     vw: u32,
     vh: u32,
     view_proj: Mat4,
     bubbles: &[ActiveSpeechBubble],
     bursts: &[ActiveEmotionBurst],
-) -> Vec<u8> {
-    let mut buf = vec![0u8; (vw as usize).saturating_mul(vh as usize).saturating_mul(4)];
+) -> Option<[u32; 4]> {
+    let expected = (vw as usize).saturating_mul(vh as usize).saturating_mul(4);
+    let old = if rgba.len() == expected {
+        let old = dirty.take();
+        if let Some([x0, y0, x1, y1]) = old {
+            for y in y0..y1 {
+                let row = y as usize * vw as usize;
+                rgba[(row + x0 as usize) * 4..(row + x1 as usize) * 4].fill(0);
+            }
+        }
+        old
+    } else {
+        dirty.take();
+        rgba.clear();
+        None
+    };
     if vw < 16 || vh < 16 || (bubbles.is_empty() && bursts.is_empty()) {
-        return buf;
+        return old;
     }
 
+    rgba.resize(expected, 0);
+    let mut canvas = OverlayCanvas {
+        rgba,
+        width: vw,
+        height: vh,
+        dirty: None,
+    };
     for burst in bursts {
-        draw_emotion_burst(&mut buf, vw, vh, view_proj, burst);
+        draw_emotion_burst(&mut canvas, view_proj, burst);
     }
     for bubble in bubbles {
-        draw_speech_bubble(&mut buf, vw, vh, view_proj, bubble);
+        draw_speech_bubble(&mut canvas, view_proj, bubble);
     }
-    buf
+    *dirty = canvas.dirty;
+    match (old, canvas.dirty) {
+        (Some(a), Some(b)) => Some([
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]),
+        _ => old.or(canvas.dirty),
+    }
 }
 
 #[cfg(test)]
@@ -871,6 +915,45 @@ mod tests {
     }
 
     #[test]
+    fn overlay_upload_bounds_cover_only_previous_and_current_pixels() {
+        let mut rgba = Vec::new();
+        let mut dirty = None;
+        let mut bubble = ActiveSpeechBubble {
+            actor_id: "a".into(),
+            text: "A".into(),
+            emoji: None,
+            remaining_ms: 800,
+            world_pos: [-0.5, 0.0, 0.0],
+        };
+        let update =
+            |buf: &mut Vec<u8>, bounds: &mut Option<[u32; 4]>, bubbles: &[ActiveSpeechBubble]| {
+                update_pixel_overlay(buf, bounds, 160, 120, Mat4::IDENTITY, bubbles, &[])
+            };
+        assert_eq!(update(&mut rgba, &mut dirty, &[]), None);
+        assert!(rgba.is_empty());
+        let first = update(&mut rgba, &mut dirty, std::slice::from_ref(&bubble)).unwrap();
+        assert_eq!(dirty, Some(first));
+        assert!(first[0] > 0 && first[2] < 80 && first[1] > 0 && first[3] < 120);
+        let ptr = rgba.as_ptr();
+        bubble.world_pos[0] = 0.5;
+        let moved = update(&mut rgba, &mut dirty, std::slice::from_ref(&bubble)).unwrap();
+        let second = dirty.unwrap();
+        assert_eq!(second, [first[0] + 80, first[1], first[2] + 80, first[3]]);
+        assert_eq!(moved, [first[0], first[1], second[2], second[3]]);
+        assert!(rgba
+            .as_chunks::<{ 160 * 4 }>()
+            .0
+            .iter()
+            .all(|row| row[..80 * 4].iter().all(|&b| b == 0)));
+        assert!(rgba.iter().any(|&b| b != 0));
+        assert_eq!(update(&mut rgba, &mut dirty, &[]), Some(second));
+        assert!(dirty.is_none());
+        assert!(rgba.iter().all(|&b| b == 0));
+        assert_eq!(update(&mut rgba, &mut dirty, &[]), None);
+        assert_eq!(rgba.as_ptr(), ptr);
+    }
+
+    #[test]
     fn speech_bubble_rasterizes_border_fill_text_and_tail() {
         let vw = 160u32;
         let vh = 120u32;
@@ -883,7 +966,8 @@ mod tests {
             world_pos: [0.0, 0.0, 0.0], // projects to center (80, 60)
         };
 
-        let rgba = rasterize_pixel_overlay(vw, vh, view_proj, &[bubble], &[]);
+        let mut rgba = Vec::new();
+        update_pixel_overlay(&mut rgba, &mut None, vw, vh, view_proj, &[bubble], &[]);
         assert_eq!(rgba.len(), (vw * vh * 4) as usize);
 
         let opaque_count = count_rgba_matches(&rgba, |px| px[3] == 255);
@@ -932,7 +1016,8 @@ mod tests {
             world_pos: [0.0, 0.0, 0.0], // projects to (80, 60)
         };
 
-        let rgba = rasterize_pixel_overlay(vw, vh, view_proj, &[], &[burst]);
+        let mut rgba = Vec::new();
+        update_pixel_overlay(&mut rgba, &mut None, vw, vh, view_proj, &[], &[burst]);
         assert_eq!(rgba.len(), (vw * vh * 4) as usize);
 
         let visible_pixels = count_rgba_matches(&rgba, |px| px[3] > 0);

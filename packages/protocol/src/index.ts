@@ -329,7 +329,8 @@ export interface WasmVoxletModule {
     glbBytes: Uint8Array,
     id: string,
     resolution: number,
-    outlineEnabled: boolean
+    outlineEnabled: boolean,
+    retargetPresets?: boolean
   ): Uint8Array;
   WasmVoxletEngine: {
     createOnCanvas(

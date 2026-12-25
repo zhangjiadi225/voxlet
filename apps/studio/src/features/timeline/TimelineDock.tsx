@@ -174,7 +174,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     const nextUpdates: Record<number, string> = {};
     let changed = false;
 
-    for (const gIdx of activeClip.keyframeIndices) {
+    // Decode in storage order while preserving the clip's playback and display order.
+    for (const gIdx of [...keyframeIndices].sort((a, b) => a - b)) {
       const key = `${cacheEpoch}:${gIdx}`;
       let url = thumbCacheRef.current.get(key);
       if (!url) {

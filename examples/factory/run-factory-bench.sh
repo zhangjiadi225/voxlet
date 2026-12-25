@@ -54,7 +54,7 @@ for spec in "${PET_SPECS[@]}"; do
   done
 done
 
-echo "=== [2/3] Fetching 3 AAA-grade 3D Hero Models (Supercar, 3D Nailong, 3D DeepSeek Whale) ==="
+echo "=== [2/3] Fetching 2 AAA-grade 3D Hero Models ==="
 fetch \
   "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb" \
   "$CACHE/glb/CarConcept.glb"
@@ -107,14 +107,11 @@ bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_materials='E
     exit 1
   fi
 fi
-fetch \
-  "https://github.com/tegnike/deepseek-chan-vrm/raw/main/DeepSeek-chan.vrm" \
-  "$CACHE/glb/DeepSeek-chan.vrm"
 
 echo "=== [3/3] Writing factory manifest -> $CACHE/manifest.json ==="
 cat > "$CACHE/manifest.json" <<'JSON'
 {
-  "name": "voxlet-9-asset-aaa-factory",
+  "name": "voxlet-8-asset-aaa-surfel-factory",
   "jobs": [
     {
       "id": "deepseek_whale",
@@ -227,26 +224,20 @@ cat > "$CACHE/manifest.json" <<'JSON'
     {
       "id": "car_concept_3d",
       "kind": "mesh",
-      "label": "Concept Supercar · PBR (320³)",
+      "label": "Concept Supercar · Surfel PBR",
       "license": "CC-BY-4.0",
       "src": "glb/CarConcept.glb",
-      "resolution": 320
+      "representation": "surfel",
+      "resolution": 256
     },
     {
       "id": "nailong_3d",
       "kind": "mesh",
-      "label": "3D 奶龙 · Nailong PBR (320³)",
+      "label": "3D Nailong · Surfel PBR",
       "license": "Fan-Art / Demo",
       "src": "glb/Nailong.glb",
-      "resolution": 320
-    },
-    {
-      "id": "deepseek_whale_3d",
-      "kind": "mesh",
-      "label": "3D 大肥鱼 · DeepSeek-chan (320³)",
-      "license": "CC-BY-NC-SA-4.0",
-      "src": "glb/DeepSeek-chan.vrm",
-      "resolution": 320
+      "representation": "surfel",
+      "resolution": 256
     }
   ]
 }

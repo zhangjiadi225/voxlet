@@ -2,14 +2,15 @@ mod media;
 mod particles;
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use voxlet_format::{
-    BoneVisual, PixelCardAsset, RigTemplate, SceneActorSpec, SurfelAsset, VoxletLimits,
-    VoxletWorldBundle,
+    BoneVisual, IndexedDeltaAccessor, PixelCardAsset, RigTemplate, SceneActorSpec, SurfelAsset,
+    VoxletLimits, VoxletWorldBundle,
 };
 use voxlet_gpu::morph::extract_snapshot_morph_points;
-use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_gpu::{GpuError, VoxletGpuRenderer};
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
 
@@ -58,7 +59,7 @@ pub struct VoxletEngineRuntime {
     pub gpu: Option<EmbeddedSurfaceState>,
     pub pixel_upscale: u32,
     pub last_error: Option<String>,
-    decoded_card_frames: Vec<Vec<u8>>,
+    card_accessor: Mutex<Option<IndexedDeltaAccessor>>,
     frame_deltas: Vec<u32>,
     particle_cache: HashMap<u32, Value>,
     last_bundle_bytes: usize,
@@ -99,7 +100,7 @@ impl VoxletEngineRuntime {
             gpu: None,
             pixel_upscale: pixel_upscale.max(1),
             last_error: None,
-            decoded_card_frames: Vec::new(),
+            card_accessor: Mutex::new(None),
             frame_deltas: Vec::new(),
             particle_cache: HashMap::new(),
             last_bundle_bytes: 0,
@@ -155,59 +156,87 @@ impl VoxletEngineRuntime {
             .or_else(|| bundle.surfels.first())
     }
 
-    fn decode_inspected_card_frames(&self, bundle: &VoxletWorldBundle) -> Vec<Vec<u8>> {
-        self.resolve_inspected_card(bundle)
-            .filter(|card| card.is_indexed_palette())
-            .map(|card| card.decode_all_true_color_frames_rgba())
-            .unwrap_or_default()
-    }
-
-    fn inspected_rgba_frames<'a>(&'a self, card: &'a PixelCardAsset) -> &'a [Vec<u8>] {
-        if card.is_indexed_palette() {
-            &self.decoded_card_frames
-        } else {
-            &card.rgba_frames
-        }
-    }
-
-    fn compute_frame_deltas_for(
-        &self,
-        bundle: &VoxletWorldBundle,
-        decoded_frames: &[Vec<u8>],
-    ) -> Vec<u32> {
-        let Some(card) = self.resolve_inspected_card(bundle) else {
-            return Vec::new();
+    fn refresh_inspection(&mut self) {
+        self.particle_cache.clear();
+        self.card_accessor = Mutex::new(None);
+        self.frame_deltas.clear();
+        let Some(sim) = &self.sim else { return };
+        let Some(card) = self.resolve_inspected_card(&sim.bundle) else {
+            return;
         };
-        let frames: &[Vec<u8>] = if card.is_indexed_palette() {
-            decoded_frames
+        let mut accessor = IndexedDeltaAccessor::new(card);
+        let mut indexed = accessor.as_mut().map(|state| state.frames(card));
+        let count = if indexed.is_some() {
+            card.frame_count()
         } else {
-            &card.rgba_frames
+            card.rgba_frames.len()
         };
-        let mut deltas = vec![0u32; frames.len()];
-        if let Some(rig) = self.resolve_inspected_rig(bundle) {
-            for clip in &rig.clips {
-                let Some(kfs) = clip.tracks.first().map(|t| &t.keyframes) else {
-                    continue;
+        let mut deltas = vec![0; count];
+        let mut compare = |prev: usize, current: usize| {
+            if prev >= count || current >= count {
+                return;
+            }
+            let (a, b) = if let Some(frames) = &mut indexed {
+                let Some(pair) = frames.decode_rgba_pair(prev, current) else {
+                    return;
                 };
-                for i in 1..kfs.len() {
-                    let pf = kfs[i - 1].frame_index as usize;
-                    let cf = kfs[i].frame_index as usize;
-                    if pf < frames.len() && cf < frames.len() {
-                        deltas[cf] = count_frame_pixel_delta(&frames[pf], &frames[cf]);
-                    }
+                pair
+            } else {
+                (
+                    card.rgba_frames[prev].as_slice(),
+                    card.rgba_frames[current].as_slice(),
+                )
+            };
+            deltas[current] = count_frame_pixel_delta(a, b);
+        };
+        if let Some(rig) = self.resolve_inspected_rig(&sim.bundle) {
+            // Each clip defines its own sequence of predecessors, including repeats and jumps.
+            for track in rig.clips.iter().filter_map(|clip| clip.tracks.first()) {
+                for pair in track.keyframes.windows(2) {
+                    compare(pair[0].frame_index as usize, pair[1].frame_index as usize);
                 }
             }
         } else {
-            for i in 1..frames.len() {
-                deltas[i] = count_frame_pixel_delta(&frames[i - 1], &frames[i]);
+            for i in 1..count {
+                compare(i - 1, i);
             }
         }
-        deltas
+        self.frame_deltas = deltas;
+        self.card_accessor = Mutex::new(accessor);
     }
 
-    pub fn load_vxc_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+    fn with_inspected_frame<T>(
+        &self,
+        card: &PixelCardAsset,
+        index: usize,
+        read: impl FnOnce(&[u8]) -> T,
+    ) -> Option<T> {
+        if !card.is_indexed_palette() {
+            return Some(read(card.rgba_frames.get(index)?));
+        }
+        let mut state = self.card_accessor.lock().ok()?;
+        let mut frames = state.as_mut()?.frames(card);
+        Some(read(frames.decode_rgba(index)?))
+    }
+
+    fn upload_bundle(&mut self, bundle: &VoxletWorldBundle) -> Result<(), GpuError> {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.renderer.try_upload_bundle(bundle)?;
+            gpu.renderer.cancel_cross_form_morph();
+        }
+        Ok(())
+    }
+
+    // The previous simulation remains available for a fallback morph. No inspection state
+    // or scene metadata changes until the renderer accepts the complete replacement.
+    fn replace_bundle(
+        &mut self,
+        bytes: &[u8],
+        upload: impl FnOnce(&mut Self, &VoxletWorldBundle) -> Result<(), GpuError>,
+    ) -> Result<Option<VoxletSimulation>, String> {
         let bundle =
             VoxletWorldBundle::decode_vxc(bytes, &self.limits).map_err(|e| e.to_string())?;
+        upload(self, &bundle).map_err(|e| e.to_string())?;
         self.last_bundle_bytes = bytes.len();
         if self
             .inspect_actor_id
@@ -216,14 +245,13 @@ impl VoxletEngineRuntime {
         {
             self.inspect_actor_id = None;
         }
-        if let Some(gpu) = &mut self.gpu {
-            gpu.renderer.cancel_cross_form_morph();
-            gpu.renderer.upload_bundle(&bundle);
-        }
-        self.particle_cache.clear();
-        self.decoded_card_frames = self.decode_inspected_card_frames(&bundle);
-        self.frame_deltas = self.compute_frame_deltas_for(&bundle, &self.decoded_card_frames);
-        self.sim = Some(VoxletSimulation::new(bundle));
+        let previous = self.sim.replace(VoxletSimulation::new(bundle));
+        self.refresh_inspection();
+        Ok(previous)
+    }
+
+    pub fn load_vxc_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.replace_bundle(bytes, Self::upload_bundle)?;
         Ok(())
     }
 
@@ -246,50 +274,21 @@ impl VoxletEngineRuntime {
         duration_ms: f32,
         style: u8,
     ) -> Result<(), String> {
-        struct PrevMorphState {
-            surfel: Option<voxlet_gpu::CapturedSurfelEndpoint>,
-            points: Vec<voxlet_gpu::morph::WorldMorphPoint>,
-            camera: voxlet_sim::CameraState,
-            curve_p1: [f32; 2],
-            curve_p2: [f32; 2],
-            transition_duration_ms: f32,
-            subframe_smooth: bool,
-            clip_morph: bool,
-            morph_arc_strength: f32,
-            pixel_upscale_override: Option<u32>,
-            secondary_motion_enabled: bool,
-            secondary_motion: voxlet_format::SecondaryMotionSpec,
-        }
-
-        let prev_state = {
-            let gpu_ref = self.gpu.as_ref();
-            self.sim.as_mut().map(|prev_sim| {
-                let prev_snap = prev_sim.evaluate_snapshot();
-                let surfel = gpu_ref
-                    .and_then(|g| g.renderer.capture_primary_surfel_endpoint(&prev_sim.bundle, &prev_snap));
-                let points = extract_snapshot_morph_points(&prev_sim.bundle, &prev_snap, 24_000);
-                PrevMorphState {
-                    surfel,
-                    points,
-                    camera: prev_sim.camera,
-                    curve_p1: prev_sim.curve_p1,
-                    curve_p2: prev_sim.curve_p2,
-                    transition_duration_ms: prev_sim.transition_duration_ms,
-                    subframe_smooth: prev_sim.subframe_smooth,
-                    clip_morph: prev_sim.clip_morph,
-                    morph_arc_strength: prev_sim.morph_arc_strength,
-                    pixel_upscale_override: prev_sim.pixel_upscale_override,
-                    secondary_motion_enabled: prev_sim.secondary_motion_enabled,
-                    secondary_motion: prev_sim.secondary_motion,
-                }
-            })
-        };
-
-        self.load_vxc_bytes(bytes)?;
-
-        let Some(prev) = prev_state else {
-            return Ok(());
-        };
+        let mut source = None;
+        let previous = self.replace_bundle(bytes, |rt, bundle| {
+            if let (Some(gpu), Some(sim)) = (&rt.gpu, &mut rt.sim) {
+                let snap = sim.evaluate_snapshot();
+                let endpoint = if bundle.surfels.is_empty() {
+                    None
+                } else {
+                    gpu.renderer
+                        .capture_primary_surfel_endpoint(&sim.bundle, &snap)
+                };
+                source = Some((snap, endpoint));
+            }
+            rt.upload_bundle(bundle)
+        })?;
+        let Some(prev) = previous else { return Ok(()) };
 
         if let Some(new_sim) = &mut self.sim {
             new_sim.curve_p1 = prev.curve_p1;
@@ -310,28 +309,28 @@ impl VoxletEngineRuntime {
 
             let dur = duration_ms.clamp(80.0, 4000.0);
             let dst_snap = new_sim.evaluate_snapshot();
-            if let Some(gpu) = &mut self.gpu {
-                let started_surfel_morph = prev
-                    .surfel
-                    .filter(|_| !new_sim.bundle.surfels.is_empty())
-                    .map(|src_ep| {
-                        gpu.renderer.begin_surfel_cross_form_morph(
-                            src_ep,
-                            &new_sim.bundle,
-                            &dst_snap,
-                            dur,
-                            style,
-                        )
-                    })
-                    .unwrap_or(false);
-                if !started_surfel_morph && !prev.points.is_empty() {
-                    gpu.renderer.begin_cross_form_morph(
-                        &prev.points,
+            if let (Some(gpu), Some((src_snap, endpoint))) = (&mut self.gpu, source) {
+                let started = endpoint.is_some_and(|src| {
+                    gpu.renderer.begin_surfel_cross_form_morph(
+                        src,
                         &new_sim.bundle,
                         &dst_snap,
                         dur,
                         style,
-                    );
+                    )
+                });
+                // Extended joints or absent bindings can still rule out the dedicated path.
+                if !started {
+                    let points = extract_snapshot_morph_points(&prev.bundle, &src_snap, 24_000);
+                    if !points.is_empty() {
+                        gpu.renderer.begin_cross_form_morph(
+                            &points,
+                            &new_sim.bundle,
+                            &dst_snap,
+                            dur,
+                            style,
+                        );
+                    }
                 }
             }
         }
@@ -447,16 +446,8 @@ impl VoxletEngineRuntime {
         let Some(card) = self.resolve_inspected_card(&sim.bundle) else {
             return Vec::new();
         };
-        let frames = self.inspected_rgba_frames(card);
-        if let Some(frame) = frames.get(frame_index as usize) {
-            return frame.clone();
-        }
-        if card.is_indexed_palette() && self.decoded_card_frames.is_empty() {
-            return card
-                .decode_true_color_frame_rgba(frame_index as usize)
-                .unwrap_or_default();
-        }
-        Vec::new()
+        self.with_inspected_frame(card, frame_index as usize, <[u8]>::to_vec)
+            .unwrap_or_default()
     }
 
     pub fn frame_particles_json(&mut self, frame_index: u32) -> String {
@@ -479,18 +470,11 @@ impl VoxletEngineRuntime {
             .get(frame_index as usize)
             .copied()
             .unwrap_or(0);
-        let frames = self.inspected_rgba_frames(card);
-        let computed = if let Some(f) = frames.get(frame_index as usize) {
-            compute_frame_particles(card.width as usize, card.height as usize, f, delta)
-        } else if card.is_indexed_palette() && self.decoded_card_frames.is_empty() {
-            card.decode_true_color_frame_rgba(frame_index as usize)
-                .map(|f| {
-                    compute_frame_particles(card.width as usize, card.height as usize, &f, delta)
-                })
-                .unwrap_or_else(|| json!(null))
-        } else {
-            json!(null)
-        };
+        let computed = self
+            .with_inspected_frame(card, frame_index as usize, |frame| {
+                compute_frame_particles(card.width as usize, card.height as usize, frame, delta)
+            })
+            .unwrap_or(Value::Null);
         if computed.is_object() {
             self.particle_cache.insert(frame_index, computed.clone());
         }
@@ -504,16 +488,7 @@ impl VoxletEngineRuntime {
         } else {
             Some(trimmed.to_string())
         };
-        self.particle_cache.clear();
-        let (decoded, deltas) = if let Some(sim) = &self.sim {
-            let decoded = self.decode_inspected_card_frames(&sim.bundle);
-            let deltas = self.compute_frame_deltas_for(&sim.bundle, &decoded);
-            (decoded, deltas)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        self.decoded_card_frames = decoded;
-        self.frame_deltas = deltas;
+        self.refresh_inspection();
     }
 
     pub fn pick_actor_at_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
@@ -633,7 +608,9 @@ impl VoxletEngineRuntime {
         let mut renderer =
             VoxletGpuRenderer::with_device(device, queue, format, self.pixel_upscale);
         if let Some(sim) = &self.sim {
-            renderer.upload_bundle(&sim.bundle);
+            renderer
+                .try_upload_bundle(&sim.bundle)
+                .map_err(|e| e.to_string())?;
         }
 
         self.gpu = Some(EmbeddedSurfaceState {
@@ -1070,6 +1047,138 @@ mod tests {
     }
 
     #[test]
+    fn indexed_inspection_preserves_clip_order_alpha_and_rgb_thresholds() {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            fn require_send_sync<T: Send + Sync>() {}
+            require_send_sync::<VoxletEngineRuntime>();
+        }
+        let mut bundle = build_two_actor_bundle();
+        let card = &mut bundle.cards[0];
+        card.rgba_frames.clear();
+        card.card_palette = vec![
+            [0; 4],
+            [100, 10, 10, 128],
+            [136, 10, 10, 255],
+            [137, 10, 10, 255],
+            [100, 10, 10, 127],
+        ];
+        card.indexed_delta_frames = vec![vec![0; 4]; 50];
+        card.indexed_delta_frames[0] = vec![1, 1, 4, 1];
+        card.indexed_delta_frames[24] = vec![1 ^ 2, 1 ^ 3, 4, 1 ^ 4];
+        let expected = card.decode_all_true_color_frames_rgba();
+        // Compare 0 -> 24 -> 1, then overwrite the last delta with a repeated frame.
+        bundle.rigs[0].clips[0].tracks[0].keyframes = [0, 24, 1, 49, 49, 999]
+            .into_iter()
+            .enumerate()
+            .map(|(i, frame_index)| BoneKeyframe {
+                t: i as f32 / 5.0,
+                frame_index,
+                ..Default::default()
+            })
+            .collect();
+        bundle.cards[1].encode_indexed_delta(255);
+        let mut rt = VoxletEngineRuntime::new(64, 1);
+        rt.load_vxc_bytes(&bundle.encode_vxc().unwrap()).unwrap();
+        let mut deltas = vec![0; 50];
+        // RGB changes of 36 and hidden RGB changes are ignored. 37 and crossing alpha 128 count.
+        deltas[24] = 2;
+        deltas[1] = 2;
+        assert_eq!(rt.frame_deltas, deltas);
+        for i in [49, 1, 24, 0, 23, 25] {
+            assert_eq!(rt.frame_rgba_bytes(i), expected[i as usize]);
+        }
+        assert!(rt.frame_rgba_bytes(50).is_empty());
+        assert_eq!(rt.frame_particles_json(50), "null");
+        let particles: Value = serde_json::from_str(&rt.frame_particles_json(24)).unwrap();
+        assert_eq!(particles["deltaFromPrev"], 2);
+        assert_eq!(particles["activeCount"], 2);
+        rt.set_actor_inspection_target("actor_b");
+        assert_eq!(rt.frame_deltas, [0, 4, 12]);
+        assert_eq!(rt.frame_particles_json(24), "null");
+        rt.set_actor_inspection_target("actor_a");
+        assert_eq!(rt.frame_deltas, deltas);
+        assert_eq!(rt.frame_rgba_bytes(24), expected[24]);
+
+        bundle.rigs.clear();
+        bundle.actors.clear();
+        rt.load_vxc_bytes(&bundle.encode_vxc().unwrap()).unwrap();
+        deltas[1] = 0;
+        assert_eq!(rt.frame_deltas, deltas);
+    }
+
+    #[test]
+    fn rejected_upload_keeps_actor_selection_and_cached_frames_without_a_surface() {
+        let mut rt = VoxletEngineRuntime::new(64, 1);
+        let mut bundle = build_two_actor_bundle();
+        bundle.cards[1].encode_indexed_delta(255);
+        rt.load_vxc_bytes(&bundle.encode_vxc().unwrap()).unwrap();
+        rt.set_actor_inspection_target("actor_b");
+        let meta = rt.inspection_meta_json();
+        let rgba = rt.frame_rgba_bytes(1);
+        let particles = rt.frame_particles_json(1);
+        bundle.meta.id = "rejected".into();
+        bundle.actors.truncate(1);
+        let result = rt.replace_bundle(&bundle.encode_vxc().unwrap(), |_, _| {
+            Err(GpuError::PoolTooLarge {
+                bytes: 8192,
+                limit: 4096,
+            })
+        });
+        assert!(result.is_err_and(|err| err.contains("8192")));
+        assert_eq!(rt.inspection_meta_json(), meta);
+        assert_eq!(rt.frame_rgba_bytes(1), rgba);
+        assert_eq!(rt.frame_particles_json(1), particles);
+    }
+
+    #[test]
+    fn oversized_gpu_upload_retains_loaded_scene_and_inspection() {
+        let mut renderer = match VoxletGpuRenderer::new_headless(1) {
+            Ok(renderer) => renderer,
+            Err(GpuError::NoAdapter) => {
+                eprintln!("skipping headless GPU test: no compatible wgpu adapter available");
+                return;
+            }
+            Err(err) => panic!("headless renderer failed: {err}"),
+        };
+        let mut rt = VoxletEngineRuntime::new(64, 1);
+        let mut bundle = build_two_actor_bundle();
+        bundle.cards[1].encode_indexed_delta(255);
+        // Use the same replacement path with a headless renderer in place of a window surface.
+        rt.replace_bundle(&bundle.encode_vxc().unwrap(), |_, b| {
+            renderer.try_upload_bundle(b)
+        })
+        .unwrap();
+        rt.set_actor_inspection_target("actor_b");
+        let meta = rt.inspection_meta_json();
+        let rgba = rt.frame_rgba_bytes(1);
+        let particles = rt.frame_particles_json(1);
+        let sim = rt.sim.as_mut().unwrap();
+        let snapshot = sim.evaluate_snapshot();
+        let (before, _) = renderer
+            .render_rgba8_frame(&sim.bundle, &snapshot, 128, 96)
+            .unwrap();
+
+        bundle.meta.id = "too-large".into();
+        bundle.actors.truncate(1);
+        // Even a short encoded frame must be padded to its declared dimensions.
+        bundle.cards[0].width = u16::MAX;
+        bundle.cards[0].height = u16::MAX;
+        let result = rt.replace_bundle(&bundle.encode_vxc().unwrap(), |_, b| {
+            renderer.try_upload_bundle(b)
+        });
+        assert!(result.is_err_and(|err| err.contains("exceeding the device limit")));
+        assert_eq!(rt.inspection_meta_json(), meta);
+        assert_eq!(rt.frame_rgba_bytes(1), rgba);
+        assert_eq!(rt.frame_particles_json(1), particles);
+        let scene = &rt.sim.as_ref().unwrap().bundle;
+        let (after, _) = renderer
+            .render_rgba8_frame(scene, &snapshot, 128, 96)
+            .unwrap();
+        assert_eq!(after, before);
+    }
+
+    #[test]
     fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
         use voxlet_format::{RigSocketSpec, SocketPartOption, VoxelBrickAsset, VoxelBrickFrame};
 
@@ -1201,8 +1310,7 @@ mod tests {
         let mut rt = VoxletEngineRuntime::new(64, 1);
         rt.load_vxc_bytes(&bytes).expect("load indexed+socket bundle");
 
-        // Decoded RGBA cache must be populated once on load
-        assert_eq!(rt.decoded_card_frames.len(), 2);
+        assert!(rt.card_accessor.lock().unwrap().is_some());
 
         let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
         assert_eq!(meta["cardCodec"], "indexed-delta-256");
@@ -1221,7 +1329,7 @@ mod tests {
             }])
         );
 
-        // O(1) decoded RGBA inspection matches original lossless frames
+        // On-demand RGBA inspection matches original lossless frames
         assert_eq!(rt.frame_rgba_bytes(0), frame0);
         assert_eq!(rt.frame_rgba_bytes(1), frame1);
 
@@ -1292,6 +1400,8 @@ mod tests {
                 radius_multiplier: 1.0,
             }],
             outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
         };
         let rig = RigTemplate {
             id: "hero_rig".into(),

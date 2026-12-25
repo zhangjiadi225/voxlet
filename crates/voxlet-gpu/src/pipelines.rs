@@ -4,7 +4,7 @@ use crate::mesher::ChunkVertex;
 use crate::morph::{MorphParticle3DGpu, MorphPixelGpu};
 use crate::types::{BrickInstanceGpu, CardInstanceGpu};
 
-const UNIFIED_WGSL_SOURCE: &str = concat!(
+pub(super) const UNIFIED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
     include_str!("shaders/chunk.wgsl"),
@@ -16,27 +16,32 @@ const UNIFIED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/composite.wgsl"),
 );
 
-const SURFEL_WGSL_SOURCE: &str = concat!(
+pub(super) const SURFEL_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
     include_str!("shaders/surfel.wgsl"),
 );
 
-const SURFEL_PRETRANSFORMED_WGSL_SOURCE: &str = concat!(
+pub(super) const SURFEL_PRETRANSFORMED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
     include_str!("shaders/surfel_pretransformed.wgsl"),
 );
 
-const SURFEL_MORPH_WGSL_SOURCE: &str = concat!(
+pub(super) const SURFEL_MORPH_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
     include_str!("shaders/surfel_morph.wgsl"),
 );
 
+pub(super) const SURFEL_EWA_RESOLVE_WGSL_SOURCE: &str =
+    include_str!("shaders/surfel_ewa_resolve.wgsl");
+
 pub(crate) struct VoxletPipelines {
     pub scene_bgl: wgpu::BindGroupLayout,
+    pub card_effect_bgl: wgpu::BindGroupLayout,
     pub gbuf_read_bgl: wgpu::BindGroupLayout,
+    pub ewa_resolve_bgl: wgpu::BindGroupLayout,
     pub blit_bgl: wgpu::BindGroupLayout,
     pub surfel_cam_bgl: wgpu::BindGroupLayout,
     pub surfel_draw_bgl: wgpu::BindGroupLayout,
@@ -51,8 +56,13 @@ pub(crate) struct VoxletPipelines {
     pub particle_morph_pipeline: wgpu::RenderPipeline,
     pub surfel_quad_pipeline: wgpu::RenderPipeline,
     pub surfel_point_pipeline: wgpu::RenderPipeline,
+    pub surfel_ewa_depth_pipeline: wgpu::RenderPipeline,
+    pub surfel_ewa_accum_pipeline: wgpu::RenderPipeline,
     pub surfel_compute_pipeline: wgpu::ComputePipeline,
     pub surfel_pre_pipeline: wgpu::RenderPipeline,
+    pub surfel_pre_ewa_depth_pipeline: wgpu::RenderPipeline,
+    pub surfel_pre_ewa_accum_pipeline: wgpu::RenderPipeline,
+    pub surfel_ewa_resolve_pipeline: wgpu::RenderPipeline,
     pub surfel_morph_pipeline: wgpu::RenderPipeline,
     pub composite_pipeline: wgpu::RenderPipeline,
     pub blit_pipeline: wgpu::RenderPipeline,
@@ -77,6 +87,10 @@ pub(crate) fn create_voxlet_pipelines(
     let surfel_morph_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-surfel-morph-wgsl"),
         source: wgpu::ShaderSource::Wgsl(SURFEL_MORPH_WGSL_SOURCE.into()),
+    });
+    let surfel_ewa_resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxlet-surfel-ewa-resolve-wgsl"),
+        source: wgpu::ShaderSource::Wgsl(SURFEL_EWA_RESOLVE_WGSL_SOURCE.into()),
     });
 
     let storage_ro = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
@@ -136,6 +150,16 @@ pub(crate) fn create_voxlet_pipelines(
                 },
                 count: None,
             },
+        ],
+    });
+
+    let ewa_resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-ewa-resolve-bgl"),
+        entries: &[
+            gbuf_tex_entry(0),
+            gbuf_tex_entry(1),
+            gbuf_tex_entry(2),
+            gbuf_tex_entry(3),
         ],
     });
 
@@ -314,18 +338,36 @@ pub(crate) fn create_voxlet_pipelines(
         cache: None,
     });
 
+    // Bindings 0..3 in group 1 are already used by the unified module's composite pass.
+    let card_effect_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("voxlet-card-effect-bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let card_effect_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-card-effect-pll"),
+        bind_group_layouts: &[&scene_bgl, &card_effect_bgl],
+        push_constant_ranges: &[],
+    });
+
     let shatter_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-card-shatter-pipeline"),
-        layout: Some(&geom_pll),
+        layout: Some(&card_effect_pll),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_card_shatter"),
             buffers: &[wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<CardInstanceGpu>() as u64,
+                array_stride: 4,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![
-                    1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4, 5 => Uint32x4
-                ],
+                attributes: &wgpu::vertex_attr_array![0 => Uint32],
             }],
             compilation_options: Default::default(),
         },
@@ -336,6 +378,7 @@ pub(crate) fn create_voxlet_pipelines(
             compilation_options: Default::default(),
         }),
         primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
             cull_mode: None,
             ..Default::default()
         },
@@ -347,7 +390,7 @@ pub(crate) fn create_voxlet_pipelines(
 
     let morph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-card-morph-pipeline"),
-        layout: Some(&geom_pll),
+        layout: Some(&card_effect_pll),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_card_morph"),
@@ -563,6 +606,47 @@ pub(crate) fn create_voxlet_pipelines(
         stencil: wgpu::StencilState::default(),
         bias: wgpu::DepthBiasState::default(),
     });
+    let surfel_depth_readonly_state = Some(wgpu::DepthStencilState {
+        format: wgpu::TextureFormat::Depth32Float,
+        depth_write_enabled: false,
+        depth_compare: wgpu::CompareFunction::LessEqual,
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    });
+    let ewa_depth_targets = [Some(wgpu::ColorTargetState {
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    let ewa_additive_blend = Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    });
+    let ewa_accum_targets = [
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: ewa_additive_blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: ewa_additive_blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: ewa_additive_blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+    ];
 
     let surfel_draw_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-draw-pll"),
@@ -622,6 +706,60 @@ pub(crate) fn create_voxlet_pipelines(
         cache: None,
     });
 
+    let surfel_ewa_depth_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("voxlet-surfel-ewa-depth-pipeline"),
+            layout: Some(&surfel_draw_pll),
+            vertex: wgpu::VertexState {
+                module: &surfel_shader,
+                entry_point: Some("vs_surfel_ewa_depth"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &surfel_shader,
+                entry_point: Some("fs_surfel_ewa_depth"),
+                targets: &ewa_depth_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: surfel_depth_state.clone(),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+
+    let surfel_ewa_accum_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("voxlet-surfel-ewa-accum-pipeline"),
+            layout: Some(&surfel_draw_pll),
+            vertex: wgpu::VertexState {
+                module: &surfel_shader,
+                entry_point: Some("vs_surfel_ewa_accum"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &surfel_shader,
+                entry_point: Some("fs_surfel_ewa_accum"),
+                targets: &ewa_accum_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: surfel_depth_readonly_state.clone(),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+
     let surfel_compute_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-compute-pll"),
         bind_group_layouts: &[&surfel_cam_bgl, &surfel_compute_bgl],
@@ -668,6 +806,88 @@ pub(crate) fn create_voxlet_pipelines(
         cache: None,
     });
 
+    let surfel_pre_ewa_depth_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("voxlet-surfel-pre-ewa-depth-pipeline"),
+            layout: Some(&surfel_pre_pll),
+            vertex: wgpu::VertexState {
+                module: &surfel_pre_shader,
+                entry_point: Some("vs_surfel_pre_ewa_depth"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &surfel_pre_shader,
+                entry_point: Some("fs_surfel_pre_ewa_depth"),
+                targets: &ewa_depth_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: surfel_depth_state.clone(),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+
+    let surfel_pre_ewa_accum_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("voxlet-surfel-pre-ewa-accum-pipeline"),
+            layout: Some(&surfel_pre_pll),
+            vertex: wgpu::VertexState {
+                module: &surfel_pre_shader,
+                entry_point: Some("vs_surfel_pre_ewa_accum"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &surfel_pre_shader,
+                entry_point: Some("fs_surfel_pre_ewa_accum"),
+                targets: &ewa_accum_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: surfel_depth_readonly_state,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+
+    let surfel_ewa_resolve_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("voxlet-surfel-ewa-resolve-pll"),
+        bind_group_layouts: &[&ewa_resolve_bgl],
+        push_constant_ranges: &[],
+    });
+    let surfel_ewa_resolve_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("voxlet-surfel-ewa-resolve-pipeline"),
+            layout: Some(&surfel_ewa_resolve_pll),
+            vertex: wgpu::VertexState {
+                module: &surfel_ewa_resolve_shader,
+                entry_point: Some("vs_ewa_fullscreen"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &surfel_ewa_resolve_shader,
+                entry_point: Some("fs_ewa_resolve"),
+                targets: &gbuf_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+
     let surfel_morph_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-morph-pll"),
         bind_group_layouts: &[&surfel_cam_bgl, &surfel_morph_bgl],
@@ -701,7 +921,9 @@ pub(crate) fn create_voxlet_pipelines(
 
     VoxletPipelines {
         scene_bgl,
+        card_effect_bgl,
         gbuf_read_bgl,
+        ewa_resolve_bgl,
         blit_bgl,
         surfel_cam_bgl,
         surfel_draw_bgl,
@@ -716,8 +938,13 @@ pub(crate) fn create_voxlet_pipelines(
         particle_morph_pipeline,
         surfel_quad_pipeline,
         surfel_point_pipeline,
+        surfel_ewa_depth_pipeline,
+        surfel_ewa_accum_pipeline,
         surfel_compute_pipeline,
         surfel_pre_pipeline,
+        surfel_pre_ewa_depth_pipeline,
+        surfel_pre_ewa_accum_pipeline,
+        surfel_ewa_resolve_pipeline,
         surfel_morph_pipeline,
         composite_pipeline,
         blit_pipeline,

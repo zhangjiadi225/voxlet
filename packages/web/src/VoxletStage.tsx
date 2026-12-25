@@ -24,7 +24,8 @@ export interface VoxletStageHandle {
     glbBytes: Uint8Array,
     id: string,
     resolution: number,
-    outlineEnabled?: boolean
+    outlineEnabled?: boolean,
+    retargetPresets?: boolean
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
@@ -187,12 +188,13 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         glbBytes: Uint8Array,
         id: string,
         resolution: number,
-        outlineEnabled = false
+        outlineEnabled = false,
+        retargetPresets = false
       ) => {
         const fn = moduleRef.current?.convertMeshToSurfelVxc;
         if (typeof fn !== 'function') return null;
         try {
-          return fn(glbBytes, id, resolution, outlineEnabled);
+          return fn(glbBytes, id, resolution, outlineEnabled, retargetPresets);
         } catch (err) {
           onError?.((err as Error).message);
           return null;
@@ -342,10 +344,11 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
               rafId = requestAnimationFrame(tick);
               return;
             }
-            const dtMs = Math.min(50, Math.max(1, nowMs - lastMs));
+            const rawDtMs = nowMs - lastMs;
+            const simDtMs = Math.min(50, Math.max(1, rawDtMs));
             lastMs = nowMs;
             fpsFrames += 1;
-            fpsAccum += dtMs;
+            fpsAccum += Math.max(0.1, rawDtMs);
             if (fpsAccum >= 500) {
               onFpsSample?.(Math.round((fpsFrames * 1000) / fpsAccum));
               fpsFrames = 0;
@@ -353,7 +356,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             }
 
             try {
-              const evJson = engine.stepAndRender(dtMs);
+              const evJson = engine.stepAndRender(simDtMs);
               if (evJson && onEventsRef.current) {
                 const parsed = decodeVoxletEvents(evJson);
                 if (parsed.length > 0) onEventsRef.current(parsed);

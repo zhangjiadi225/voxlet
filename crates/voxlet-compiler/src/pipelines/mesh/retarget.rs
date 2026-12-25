@@ -850,6 +850,46 @@ pub fn retarget_glb_animations_to_rig(
         return Vec::new();
     }
 
+    // Align horizontal facing yaw between source and target rigs (e.g. VRM 0.0 / Mixamo facing
+    // opposite directions in world XY) using canonical shoulder or hip left->right axes.
+    let mut src_canon_pos: HashMap<CanonicalBone, Vec3> = HashMap::new();
+    for (&ji, &(canon, _)) in &src_joint_canon {
+        src_canon_pos
+            .entry(canon)
+            .or_insert_with(|| src_rest_worlds[ji].w_axis.truncate());
+    }
+    let horizontal_lr = |map_get: &dyn Fn(CanonicalBone) -> Option<Vec3>| -> Option<Vec3> {
+        for (l, r) in [
+            (CanonicalBone::LeftUpperArm, CanonicalBone::RightUpperArm),
+            (CanonicalBone::LeftUpperLeg, CanonicalBone::RightUpperLeg),
+        ] {
+            if let (Some(lp), Some(rp)) = (map_get(l), map_get(r)) {
+                let d = Vec3::new(rp.x - lp.x, rp.y - lp.y, 0.0);
+                if d.length_squared() > 1e-6 {
+                    return Some(d.normalize());
+                }
+            }
+        }
+        None
+    };
+    let yaw_align = match (
+        horizontal_lr(&|b| src_canon_pos.get(&b).copied()),
+        horizontal_lr(&|b| target_map.get(&b).map(|t| t.rest_world_pos)),
+    ) {
+        (Some(src_lr), Some(tgt_lr)) => {
+            let cross_z = src_lr.x * tgt_lr.y - src_lr.y * tgt_lr.x;
+            let dot = src_lr.x * tgt_lr.x + src_lr.y * tgt_lr.y;
+            let yaw = cross_z.atan2(dot);
+            if yaw.abs() > 0.05 {
+                Quat::from_rotation_z(yaw)
+            } else {
+                Quat::IDENTITY
+            }
+        }
+        _ => Quat::IDENTITY,
+    };
+    let yaw_align_inv = yaw_align.inverse();
+
     // 3. Compute proportional Hips height ratio (source units -> target rig voxel units).
     let hip_scale = if let (Some(src_hi), Some(tgt_hips)) =
         (src_hips_idx, target_map.get(&CanonicalBone::Hips))
@@ -961,11 +1001,13 @@ pub fn retarget_glb_animations_to_rig(
             for (si, &t_sec) in sample_times.iter().enumerate() {
                 let (at, ar, _) = sampled_poses[si][ji];
 
-                // Character-world delta rotation from source rest pose -> conjugated into target
-                // bone local rest frame so runtime `tgt_rest * dq` reproduces identical motion.
+                // Character-world delta rotation from source rest pose -> yaw-aligned to target
+                // facing direction -> conjugated into target bone local rest frame so runtime
+                // `tgt_rest * dq` reproduces identical motion across Mixamo/VRM/Rigify rigs.
                 let delta_parent = (ar * src_rest_r_inv).normalize();
                 let delta_world = (src_parent_r * delta_parent * src_parent_r_inv).normalize();
-                let mut dq = (tgt_world_r_inv * delta_world * tgt_world_r).normalize();
+                let delta_aligned = (yaw_align * delta_world * yaw_align_inv).normalize();
+                let mut dq = (tgt_world_r_inv * delta_aligned * tgt_world_r).normalize();
 
                 if let Some(pq) = prev_q {
                     if pq.dot(dq) < 0.0 {
@@ -975,7 +1017,7 @@ pub fn retarget_glb_animations_to_rig(
                 prev_q = Some(dq);
 
                 let translation = if canon == CanonicalBone::Hips {
-                    let world_delta = src_parent_r * (at - src_rest_t);
+                    let world_delta = yaw_align * (src_parent_r * (at - src_rest_t));
                     ((tgt_parent_r_inv * world_delta) * hip_scale).to_array()
                 } else {
                     [0.0, 0.0, 0.0]
