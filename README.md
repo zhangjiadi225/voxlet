@@ -9,9 +9,10 @@
 [![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-Sprite_613_FPS_%C2%B7_Sparse_Surface_318_FPS_%C2%B7_820_Actors_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.md)
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_Native_Surface-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0EA5E9?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
 [![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
 
-**English** · **[简体中文](./README.zh-CN.md)** · **[📊 Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
+**English** · **[简体中文](./README.zh-CN.md)** · **[🚀 Live WebGPU Studio](https://zhangjiadi225.github.io/voxlet/)** · **[📊 Official Metal Benchmark Report](./docs/BENCHMARK_REPORT.md)**
 
 [DeepSeek Whale-Girl Sprite](#-deepseek-whale-girl-大肥鱼-true-color-sprite-pack) · [Playground](#-interactive-playground-appsstudio) · [Agent Skills](#-ai-agent-skills--repository-guide) · [3D Sparse Surface Baking](#-modeling-grade-3d-sparse-micro-voxel-surface-baking) · [Qingming Example](#-macro-world-example-qingming-rainbow-bridge) · [Benchmarks](#-verified-performance-summary)
 
@@ -91,6 +92,8 @@ A dark-engineering **4-panel WebGPU workstation** (**VOXLET STUDIO**): Left **Ma
 ```bash
 pnpm run playground
 ```
+
+> **Live WebGPU Demo**: Open **[zhangjiadi225.github.io/voxlet](https://zhangjiadi225.github.io/voxlet/)** directly in a WebGPU-capable browser (Chrome / Edge / Safari 26+), with Metal reference fallback for non-WebGPU browsers.
 
 ---
 

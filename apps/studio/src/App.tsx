@@ -10,6 +10,7 @@ import {
 } from '@voxlet/web';
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 import {
+  assetUrl,
   CLIP_FRIENDLY_LABELS,
   SHOWROOM_3D_PRESETS,
   STUDIO_ASSETS,
@@ -20,6 +21,8 @@ import { TimelineDock } from './TimelineDock';
 
 type ViewMode = 'live' | 'preview';
 type AssetFilter = 'all' | StudioAssetCategory;
+type AssetViewMode = 'grid2' | 'grid3' | 'list';
+type InspectorTab = 'scene' | 'motion' | 'curve';
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 const BORDER = '1px solid #232d3f';
@@ -46,16 +49,41 @@ export const App: React.FC = () => {
   const [assets, setAssets] = useState<StudioAsset[]>(STUDIO_ASSETS);
   const [selectedAssetId, setSelectedAssetId] = useState<string>(STUDIO_ASSETS[0].id);
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
+  const [assetSearch, setAssetSearch] = useState<string>('');
+  const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>('grid2');
+  const [clipPickerOpen, setClipPickerOpen] = useState<boolean>(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('motion');
+  const clipPickerRef = useRef<HTMLDivElement | null>(null);
   const [cacheEpoch, setCacheEpoch] = useState(1);
 
   const selectedAsset = useMemo(
     () => assets.find((a) => a.id === selectedAssetId) ?? assets[0],
     [assets, selectedAssetId]
   );
-  const filteredAssets = useMemo(
-    () => (assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter)),
-    [assets, assetFilter]
-  );
+  const assetCounts = useMemo(() => {
+    const counts: Record<AssetFilter, number> = {
+      all: assets.length,
+      '2d-sprite': 0,
+      '2.5d-layer': 0,
+      '3d-voxel': 0,
+    };
+    for (const a of assets) {
+      counts[a.category] = (counts[a.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [assets]);
+  const filteredAssets = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    return assets.filter((a) => {
+      if (assetFilter !== 'all' && a.category !== assetFilter) return false;
+      if (!q) return true;
+      return (
+        a.label.toLowerCase().includes(q) ||
+        a.specBadge.toLowerCase().includes(q) ||
+        a.notice.toLowerCase().includes(q)
+      );
+    });
+  }, [assets, assetFilter, assetSearch]);
 
   // Engine & viewport state
   const [viewMode, setViewMode] = useState<ViewMode>('live');
@@ -150,7 +178,7 @@ export const App: React.FC = () => {
     let cancelled = false;
     (async () => {
       try {
-        const resp = await fetch('/factory/factory-report.json');
+        const resp = await fetch(assetUrl('factory/factory-report.json'));
         if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) return;
         const report = (await resp.json()) as {
           jobs?: Array<{
@@ -181,12 +209,12 @@ export const App: React.FC = () => {
               specBadge: isMesh
                 ? `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
                 : `${j.frames ?? 0}f · ${res} RGBA8`,
-              bundleUrl: `/factory/bundles/${j.id}.vxc`,
+              bundleUrl: assetUrl(`factory/bundles/${j.id}.vxc`),
               upscale: isMesh ? 1 : 2,
               actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
               defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
-              dayImage: `/factory/qa/${j.id}.png`,
-              nightImage: `/factory/qa/${j.id}.png`,
+              dayImage: assetUrl(`factory/qa/${j.id}.png`),
+              nightImage: assetUrl(`factory/qa/${j.id}.png`),
               clips: [],
               notice: `${j.license ?? 'Open'} · ${j.label ?? j.id} · ${vxcKb.toFixed(1)} KB .vxc`,
               voxels: j.active_voxels,
@@ -226,7 +254,7 @@ export const App: React.FC = () => {
         return;
       }
       try {
-        const res = await fetch('/voxlet-wasm/voxlet_ffi.js', { method: 'HEAD' });
+        const res = await fetch(assetUrl('voxlet-wasm/voxlet_ffi.js'), { method: 'HEAD' });
         if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) {
           if (!cancelled) {
             setViewMode('preview');
@@ -316,6 +344,7 @@ export const App: React.FC = () => {
       if (clipMorph) {
         animatePlayhead(durationMs);
       }
+      setClipPickerOpen(false);
       syncTelemetry(true);
     },
     [activeClipId, animatePlayhead, clipMorph, durationMs, inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
@@ -396,6 +425,10 @@ export const App: React.FC = () => {
         stageRef.current?.sendPacket({ cmd: 'orbitCamera', dyaw: -0.09, dpitch: 0 });
       } else if (e.code === 'KeyE') {
         stageRef.current?.sendPacket({ cmd: 'orbitCamera', dyaw: 0.09, dpitch: 0 });
+      } else if (e.code === 'KeyC') {
+        setClipPickerOpen((open) => !open);
+      } else if (e.code === 'Escape') {
+        setClipPickerOpen(false);
       } else if (e.code === 'KeyR') {
         const p = selectedAsset.defaultPreset ?? (selectedAsset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview');
         setTourPlaying(false);
@@ -406,6 +439,19 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeInspectionClip?.frameCount, seekFrame, selectedAsset.category, selectedAsset.defaultPreset, telemetry?.localFrameIdx]);
+
+  // Dismiss temporary Action Clips popover on outside click
+  useEffect(() => {
+    if (!clipPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (clipPickerRef.current && target && !clipPickerRef.current.contains(target)) {
+        setClipPickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [clipPickerOpen]);
 
   const replayMorph = () => {
     const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
@@ -464,7 +510,9 @@ export const App: React.FC = () => {
     setDeformAmount(0);
     setPaused(false);
     setTourPlaying(false);
+    setClipPickerOpen(false);
     setDragMode(asset.category === '3d-voxel' ? 'orbit' : 'pan');
+    setInspectorTab(asset.category === '3d-voxel' ? 'scene' : 'motion');
     setActivePresetId(
       asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
     );
@@ -506,6 +554,20 @@ export const App: React.FC = () => {
   }, [inspectionMeta?.clips, selectedAsset.clips]);
 
   const frameMs = fps > 0 ? (1000 / fps).toFixed(1) : '0.0';
+  const activeClipShort = useMemo(() => {
+    const found = clipList.find((c) => c.id === activeClipId);
+    return found ? found.id : activeClipId;
+  }, [activeClipId, clipList]);
+
+  const compactAssetSpec = (asset: StudioAsset) => {
+    if (asset.category === '3d-voxel' && typeof asset.voxels === 'number' && asset.voxels > 0) {
+      return `${Math.round(asset.voxels / 1000)}k vox`;
+    }
+    return asset.specBadge.split('·')[0].trim();
+  };
+
+  const categoryShort = (cat: StudioAssetCategory) =>
+    cat === '3d-voxel' ? '3D' : cat === '2.5d-layer' ? '2.5D' : '2D';
 
   return (
     <div
@@ -608,77 +670,182 @@ export const App: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '232px 1fr 276px',
+          gridTemplateColumns: '264px 1fr 284px',
           minHeight: 0,
           overflow: 'hidden',
         }}
       >
-        {/* Left Panel: Materials Library & Action Clips */}
+        {/* Left Panel: Dedicated High-Capacity Materials Library */}
         <aside
+          aria-label="Materials library"
           style={{
             background: '#111620',
             borderRight: BORDER,
             display: 'flex',
             flexDirection: 'column',
             minHeight: 0,
-            overflowY: 'auto',
+            overflow: 'hidden',
           }}
         >
-          {/* Asset Library Section */}
-          <div style={panelSectionStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Materials · 物料区</span>
-              <span style={{ fontSize: 10, fontFamily: MONO, color: '#475569' }}>
-                {filteredAssets.length}
-              </span>
+          {/* Fixed Header: Title + Density Switch + Import */}
+          <div style={{ padding: '9px 10px 8px', borderBottom: BORDER, flexShrink: 0, display: 'grid', gap: 7 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0, flexShrink: 0 }}>
+                <span style={{ ...sectionTitleStyle, marginBottom: 0, whiteSpace: 'nowrap' }}>Materials</span>
+                <span style={{ fontSize: 9.5, fontFamily: MONO, color: '#475569', whiteSpace: 'nowrap' }}>
+                  {filteredAssets.length}/{assets.length}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                {([
+                  ['grid2', '2×', '2-column thumbnail grid'],
+                  ['grid3', '3×', '3-column dense grid'],
+                  ['list', '≡', 'Compact list view'],
+                ] as const).map(([mode, icon, tip]) => (
+                  <button
+                    key={mode}
+                    title={tip}
+                    aria-label={tip}
+                    onClick={() => setAssetViewMode(mode)}
+                    style={{
+                      background: assetViewMode === mode ? '#1e3a5f' : '#141a26',
+                      color: assetViewMode === mode ? '#e0f2fe' : '#64748b',
+                      border: `1px solid ${assetViewMode === mode ? '#38bdf8' : '#232d3f'}`,
+                      borderRadius: 3,
+                      padding: '2px 5px',
+                      fontSize: 9.5,
+                      fontFamily: MONO,
+                      cursor: 'pointer',
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {icon}
+                  </button>
+                ))}
+                <label
+                  title="Import local .vxc bundle"
+                  style={{
+                    padding: '2px 6px',
+                    borderRadius: 3,
+                    border: '1px solid #2e4b6e',
+                    background: '#132133',
+                    color: '#7dd3fc',
+                    fontSize: 9.5,
+                    fontFamily: MONO,
+                    cursor: 'pointer',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  +.vxc
+                  <input
+                    type="file"
+                    accept=".vxc"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) await handleImportVxc(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
-            {/* Category Filters */}
-            <div style={{ display: 'flex', gap: 3, marginBottom: 8 }}>
+            {/* Search Input */}
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="Search assets... 搜索物料"
+                aria-label="Search assets"
+                style={{
+                  width: '100%',
+                  background: '#0c1018',
+                  color: '#e2e8f0',
+                  border: BORDER,
+                  borderRadius: 3,
+                  padding: '4px 22px 4px 7px',
+                  fontSize: 10.5,
+                  fontFamily: MONO,
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {assetSearch && (
+                <button
+                  aria-label="Clear search"
+                  onClick={() => setAssetSearch('')}
+                  style={{
+                    position: 'absolute',
+                    right: 4,
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    fontSize: 12,
+                    lineHeight: 1,
+                    padding: '2px 4px',
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {/* Category Filters with Counts */}
+            <div style={{ display: 'flex', gap: 3 }}>
               {([
                 ['all', 'All'],
                 ['2d-sprite', '2D'],
                 ['2.5d-layer', '2.5D'],
                 ['3d-voxel', '3D'],
-              ] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setAssetFilter(key)}
-                  style={{
-                    flex: 1,
-                    background: assetFilter === key ? '#1e3a5f' : '#141a26',
-                    color: assetFilter === key ? '#e0f2fe' : '#64748b',
-                    border: `1px solid ${assetFilter === key ? '#38bdf8' : '#232d3f'}`,
-                    borderRadius: 3,
-                    padding: '3px 0',
-                    fontSize: 9.5,
-                    fontFamily: MONO,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+              ] as const).map(([key, label]) => {
+                const active = assetFilter === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setAssetFilter(key)}
+                    style={{
+                      flex: 1,
+                      background: active ? '#1e3a5f' : '#141a26',
+                      color: active ? '#e0f2fe' : '#64748b',
+                      border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                      borderRadius: 3,
+                      padding: '3px 2px',
+                      fontSize: 9.5,
+                      fontFamily: MONO,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {label} <span style={{ opacity: 0.72 }}>{assetCounts[key]}</span>
+                  </button>
+                );
+              })}
             </div>
+          </div>
 
-            {/* Asset Cards */}
-            <div style={{ display: 'grid', gap: 5 }}>
-              {filteredAssets.length === 0 ? (
-                <div
-                  style={{
-                    fontSize: 10,
-                    fontFamily: MONO,
-                    color: '#475569',
-                    padding: '10px 8px',
-                    textAlign: 'center',
-                    border: '1px dashed #232d3f',
-                    borderRadius: 3,
-                  }}
-                >
-                  暂无此分类物料，点击下方导入 .vxc
-                </div>
-              ) : (
-                filteredAssets.map((asset) => {
+          {/* Scrollable Asset Body */}
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 10px' }}>
+            {filteredAssets.length === 0 ? (
+              <div
+                style={{
+                  fontSize: 10,
+                  fontFamily: MONO,
+                  color: '#475569',
+                  padding: '16px 8px',
+                  textAlign: 'center',
+                  border: '1px dashed #232d3f',
+                  borderRadius: 4,
+                }}
+              >
+                {assetSearch ? `未找到匹配 "${assetSearch}" 的物料` : '暂无此分类物料，点击上方 +.vxc 导入'}
+              </div>
+            ) : assetViewMode === 'list' ? (
+              <div style={{ display: 'grid', gap: 4 }}>
+                {filteredAssets.map((asset) => {
                   const selected = asset.id === selectedAsset.id;
                   return (
                     <button
@@ -686,10 +853,10 @@ export const App: React.FC = () => {
                       onClick={() => selectAsset(asset)}
                       style={{
                         width: '100%',
-                        padding: '6px 7px',
+                        padding: '4px 6px',
                         display: 'grid',
-                        gridTemplateColumns: '34px 1fr',
-                        gap: 8,
+                        gridTemplateColumns: '28px 1fr auto',
+                        gap: 7,
                         alignItems: 'center',
                         background: selected ? '#172740' : '#141a26',
                         border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
@@ -700,11 +867,100 @@ export const App: React.FC = () => {
                     >
                       <div
                         style={{
-                          width: 34,
-                          height: 34,
+                          width: 28,
+                          height: 28,
                           borderRadius: 3,
                           overflow: 'hidden',
                           background: '#0c1018',
+                          border: BORDER,
+                        }}
+                      >
+                        <img
+                          src={asset.dayImage}
+                          alt={asset.label}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'contain',
+                            imageRendering: asset.category === '2d-sprite' ? 'pixelated' : 'auto',
+                          }}
+                        />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: 10.5,
+                            fontFamily: MONO,
+                            color: selected ? '#e0f2fe' : '#e2e8f0',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {asset.label}
+                        </div>
+                        <div style={{ fontSize: 8.5, fontFamily: MONO, color: '#64748b' }}>
+                          {compactAssetSpec(asset)}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 8,
+                          fontFamily: MONO,
+                          color: asset.category === '3d-voxel' ? '#7dd3fc' : '#94a3b8',
+                          background: '#0c1018',
+                          border: BORDER,
+                          borderRadius: 2,
+                          padding: '1px 4px',
+                        }}
+                      >
+                        {categoryShort(asset.category)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    assetViewMode === 'grid3'
+                      ? 'repeat(3, minmax(0, 1fr))'
+                      : 'repeat(2, minmax(0, 1fr))',
+                  gap: assetViewMode === 'grid3' ? 4 : 6,
+                }}
+              >
+                {filteredAssets.map((asset) => {
+                  const selected = asset.id === selectedAsset.id;
+                  const dense = assetViewMode === 'grid3';
+                  return (
+                    <button
+                      key={asset.id}
+                      onClick={() => selectAsset(asset)}
+                      title={`${asset.label} · ${asset.specBadge}`}
+                      style={{
+                        width: '100%',
+                        padding: dense ? 3 : 4,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: dense ? 3 : 4,
+                        background: selected ? '#172740' : '#141a26',
+                        border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
+                        borderRadius: 4,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        minWidth: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: '100%',
+                          aspectRatio: '1 / 1',
+                          borderRadius: 3,
+                          overflow: 'hidden',
+                          background: asset.category === '3d-voxel' ? '#182030' : '#0c1018',
                           border: BORDER,
                           display: 'flex',
                           alignItems: 'center',
@@ -717,15 +973,34 @@ export const App: React.FC = () => {
                           style={{
                             width: '100%',
                             height: '100%',
-                            objectFit: 'cover',
-                            imageRendering: 'pixelated',
+                            objectFit: 'contain',
+                            imageRendering: asset.category === '2d-sprite' ? 'pixelated' : 'auto',
                           }}
                         />
+                        {!dense && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 3,
+                              right: 3,
+                              fontSize: 8,
+                              fontFamily: MONO,
+                              padding: '1px 4px',
+                              borderRadius: 2,
+                              background: 'rgba(11, 14, 20, 0.82)',
+                              border: `1px solid ${asset.category === '3d-voxel' ? '#2f5f8f' : '#2a364d'}`,
+                              color: asset.category === '3d-voxel' ? '#7dd3fc' : '#cbd5e1',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            {categoryShort(asset.category)}
+                          </span>
+                        )}
                       </div>
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ minWidth: 0, width: '100%' }}>
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: dense ? 8.5 : 10,
                             fontFamily: MONO,
                             color: selected ? '#e0f2fe' : '#e2e8f0',
                             whiteSpace: 'nowrap',
@@ -735,102 +1010,27 @@ export const App: React.FC = () => {
                         >
                           {asset.label}
                         </div>
-                        <div
-                          style={{
-                            fontSize: 9,
-                            fontFamily: MONO,
-                            color: '#64748b',
-                            marginTop: 2,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {asset.category} · {asset.specBadge.split('·')[0].trim()}
-                        </div>
+                        {!dense && (
+                          <div
+                            style={{
+                              fontSize: 8.5,
+                              fontFamily: MONO,
+                              color: '#64748b',
+                              marginTop: 1,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {compactAssetSpec(asset)}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
-                })
-              )}
-
-              {/* Import Local .vxc */}
-              <label
-                style={{
-                  marginTop: 2,
-                  padding: '6px 8px',
-                  borderRadius: 4,
-                  border: '1px dashed #2e3e57',
-                  background: '#0e131d',
-                  color: '#94a3b8',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                + Import .vxc Bundle
-                <input
-                  type="file"
-                  accept=".vxc"
-                  style={{ display: 'none' }}
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (f) await handleImportVxc(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Action Clips */}
-          <div style={{ ...panelSectionStyle, borderBottom: 'none', flex: 1 }}>
-            <div style={sectionTitleStyle}>
-              Action Clips ({clipList.length})
-            </div>
-            <div style={{ display: 'grid', gap: 5 }}>
-              {clipList.map((clip, idx) => {
-                const selected = activeClipId === clip.id;
-                return (
-                  <button
-                    key={clip.id}
-                    onClick={() => triggerClip(clip.id)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      width: '100%',
-                      padding: '6px 8px',
-                      background: selected ? '#172740' : '#141a26',
-                      color: selected ? '#e0f2fe' : '#cbd5e1',
-                      border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
-                      borderRadius: 3,
-                      fontSize: 10.5,
-                      fontFamily: MONO,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <span
-                      style={{
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      <span style={{ color: '#475569', marginRight: 5 }}>
-                        {String(idx).padStart(2, '0')}
-                      </span>
-                      {clip.label}
-                    </span>
-                    <span style={{ color: selected ? '#38bdf8' : '#475569', fontSize: 9.5, flexShrink: 0, marginLeft: 4 }}>
-                      {clip.frames}f
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                })}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -852,7 +1052,7 @@ export const App: React.FC = () => {
             <VoxletStage
               ref={stageRef}
               wasmModuleLoader={async () => {
-                const resp = await fetch('/voxlet-wasm/voxlet_ffi.js');
+                const resp = await fetch(assetUrl('voxlet-wasm/voxlet_ffi.js'));
                 if (!resp.ok) throw new Error(`HTTP ${resp.status} loading voxlet_ffi.js`);
                 const code = await resp.text();
                 const blobUrl = URL.createObjectURL(
@@ -864,7 +1064,7 @@ export const App: React.FC = () => {
                   URL.revokeObjectURL(blobUrl);
                 }
               }}
-              wasmBinaryUrl="/voxlet-wasm/voxlet_ffi_bg.wasm"
+              wasmBinaryUrl={assetUrl('voxlet-wasm/voxlet_ffi_bg.wasm')}
               bundleUrl={selectedAsset.bundleUrl}
               bundleBytes={selectedAsset.bundleBytes ?? null}
               pixelUpscale={selectedAsset.upscale}
@@ -1023,212 +1223,591 @@ export const App: React.FC = () => {
           >
             {selectedAsset.notice}
           </div>
+
+          {/* Temporary Floating Action Clips Picker (Bottom-Right of Viewport) */}
+          {clipList.length > 0 && (
+            <div
+              ref={clipPickerRef}
+              style={{
+                position: 'absolute',
+                bottom: 10,
+                right: 10,
+                zIndex: 30,
+              }}
+            >
+              {clipPickerOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Action clips picker"
+                  style={{
+                    position: 'absolute',
+                    bottom: 34,
+                    right: 0,
+                    width: 256,
+                    maxHeight: 300,
+                    background: 'rgba(15, 21, 32, 0.96)',
+                    backdropFilter: 'blur(10px)',
+                    border: '1px solid #334a6b',
+                    borderRadius: 6,
+                    boxShadow: '0 14px 36px rgba(0, 0, 0, 0.58)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '7px 10px',
+                      borderBottom: BORDER,
+                      fontFamily: MONO,
+                      fontSize: 10,
+                      color: '#94a3b8',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, letterSpacing: '0.07em', color: '#cbd5e1' }}>
+                      ACTION CLIPS ({clipList.length})
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 9, color: '#475569' }}>ESC</span>
+                      <button
+                        aria-label="Close clips panel"
+                        onClick={() => setClipPickerOpen(false)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#64748b',
+                          fontSize: 13,
+                          lineHeight: 1,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ overflowY: 'auto', padding: 6, display: 'grid', gap: 4 }}>
+                    {clipList.map((clip, idx) => {
+                      const selected = activeClipId === clip.id;
+                      return (
+                        <button
+                          key={clip.id}
+                          onClick={() => triggerClip(clip.id)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            width: '100%',
+                            padding: '6px 8px',
+                            background: selected ? '#172740' : '#141a26',
+                            color: selected ? '#e0f2fe' : '#cbd5e1',
+                            border: `1px solid ${selected ? '#38bdf8' : '#232d3f'}`,
+                            borderRadius: 4,
+                            fontSize: 10.5,
+                            fontFamily: MONO,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <span
+                            style={{
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            <span style={{ color: '#475569', marginRight: 5 }}>
+                              {String(idx).padStart(2, '0')}
+                            </span>
+                            {clip.label}
+                          </span>
+                          <span
+                            style={{
+                              color: selected ? '#38bdf8' : '#475569',
+                              fontSize: 9.5,
+                              flexShrink: 0,
+                              marginLeft: 6,
+                            }}
+                          >
+                            {clip.frames}f
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                aria-expanded={clipPickerOpen}
+                onClick={() => setClipPickerOpen((open) => !open)}
+                title="Switch action clip (C)"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: clipPickerOpen ? 'rgba(22, 48, 76, 0.96)' : 'rgba(11, 14, 20, 0.86)',
+                  color: clipPickerOpen ? '#e0f2fe' : '#cbd5e1',
+                  border: `1px solid ${clipPickerOpen ? '#38bdf8' : '#334a6b'}`,
+                  borderRadius: 4,
+                  padding: '5px 10px',
+                  fontSize: 10.5,
+                  fontFamily: MONO,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.42)',
+                }}
+              >
+                <span style={{ color: '#38bdf8', fontSize: 9 }}>▶</span>
+                <span>
+                  Clips · <strong style={{ color: '#f1f5f9' }}>{activeClipShort}</strong> ({clipList.length})
+                </span>
+                <span style={{ fontSize: 9, color: '#94a3b8' }}>
+                  {clipPickerOpen ? '▴' : '▾'}
+                </span>
+              </button>
+            </div>
+          )}
         </main>
 
-        {/* Right Panel: Properties Inspector + Compact Easing Curve */}
+        {/* Right Panel: Zero-Scrollbar 3-Tab Inspector */}
         <aside
+          aria-label="Right inspector"
           style={{
             background: '#111620',
-            overflowY: 'auto',
+            overflow: 'hidden',
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
             fontSize: 12,
           }}
         >
-          {/* 0. Camera Presets (for 3D scenes & showroom models) */}
-          {selectedAsset.cameraPresets && selectedAsset.cameraPresets.length > 0 && (
-            <div style={panelSectionStyle}>
-              <div style={sectionTitleStyle}>Camera Presets · 机位</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                {selectedAsset.cameraPresets.map((preset) => {
-                  const active = activePresetId === preset.id;
-                  return (
+          {/* Segmented Tab Bar */}
+          <div
+            role="tablist"
+            aria-label="Inspector tabs"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              borderBottom: BORDER,
+              flexShrink: 0,
+              background: '#0e131d',
+            }}
+          >
+            {([
+              ['scene', 'Scene · 场景'],
+              ['motion', 'Motion · 动效'],
+              ['curve', 'Curve · 曲线'],
+            ] as const).map(([id, label]) => {
+              const active = inspectorTab === id;
+              return (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setInspectorTab(id)}
+                  style={{
+                    background: active ? '#152236' : 'transparent',
+                    color: active ? '#7dd3fc' : '#64748b',
+                    border: 'none',
+                    borderBottom: `2px solid ${active ? '#38bdf8' : 'transparent'}`,
+                    padding: '8px 4px',
+                    fontSize: 10,
+                    fontFamily: MONO,
+                    fontWeight: active ? 600 : 500,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Non-Scrolling Tab Content */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {inspectorTab === 'scene' && (
+              <>
+                <div style={panelSectionStyle}>
+                  <div style={sectionTitleStyle}>Stage &amp; Lighting · 光影</div>
+                  <div style={{ display: 'grid', gap: 8, fontFamily: MONO, fontSize: 11 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                      <button
+                        onClick={() => {
+                          setNightBlend(0);
+                          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
+                        }}
+                        style={{
+                          background: nightBlend < 0.5 ? '#172740' : '#141a26',
+                          color: nightBlend < 0.5 ? '#fde68a' : '#94a3b8',
+                          border: `1px solid ${nightBlend < 0.5 ? '#f59e0b' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '5px 8px',
+                          fontSize: 10.5,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Day
+                      </button>
+                      <button
+                        onClick={() => {
+                          setNightBlend(1);
+                          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 1 });
+                        }}
+                        style={{
+                          background: nightBlend >= 0.5 ? '#172740' : '#141a26',
+                          color: nightBlend >= 0.5 ? '#93c5fd' : '#94a3b8',
+                          border: `1px solid ${nightBlend >= 0.5 ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '5px 8px',
+                          fontSize: 10.5,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Night
+                      </button>
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                        <span>Night Blend</span>
+                        <span style={{ color: '#e2e8f0' }}>{Math.round(nightBlend * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        value={nightBlend}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setNightBlend(v);
+                          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: v });
+                        }}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div style={panelSectionStyle}>
+                  <div style={sectionTitleStyle}>Camera Presets · 机位</div>
+                  {selectedAsset.cameraPresets && selectedAsset.cameraPresets.length > 0 ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                      {selectedAsset.cameraPresets.map((preset) => {
+                        const active = activePresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            onClick={() => {
+                              setTourPlaying(false);
+                              setActivePresetId(preset.id);
+                              stageRef.current?.sendPacket({ cmd: 'selectPreset', id: preset.id });
+                            }}
+                            style={{
+                              background: active ? '#172740' : '#141a26',
+                              color: active ? '#7dd3fc' : '#cbd5e1',
+                              border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                              borderRadius: 3,
+                              padding: '5px 6px',
+                              fontSize: 10,
+                              fontFamily: MONO,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        fontSize: 10,
+                        fontFamily: MONO,
+                        color: '#64748b',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      2D 默认正交取景，可在视口拖拽或滚轮缩放查看像素细节。
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ ...panelSectionStyle, borderBottom: 'none' }}>
+                  <div style={sectionTitleStyle}>Viewport Controls · 视角</div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: selectedAsset.category === '3d-voxel' ? '1fr 1fr' : '1fr', gap: 5 }}>
+                      <button
+                        onClick={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
+                        style={{
+                          background: dragMode === 'orbit' ? '#172740' : '#141a26',
+                          color: dragMode === 'orbit' ? '#7dd3fc' : '#cbd5e1',
+                          border: `1px solid ${dragMode === 'orbit' ? '#38bdf8' : '#232d3f'}`,
+                          borderRadius: 3,
+                          padding: '5px 8px',
+                          fontSize: 10,
+                          fontFamily: MONO,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Drag: {dragMode === 'orbit' ? 'Orbit' : 'Pan'}
+                      </button>
+                      {selectedAsset.category === '3d-voxel' && (
+                        <button
+                          onClick={() => {
+                            setTourPlaying((t) => {
+                              const next = !t;
+                              stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: next });
+                              return next;
+                            });
+                          }}
+                          style={{
+                            background: tourPlaying ? '#172740' : '#141a26',
+                            color: tourPlaying ? '#fbbf24' : '#cbd5e1',
+                            border: `1px solid ${tourPlaying ? '#f59e0b' : '#232d3f'}`,
+                            borderRadius: 3,
+                            padding: '5px 8px',
+                            fontSize: 10,
+                            fontFamily: MONO,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {tourPlaying ? '■ Stop Tour' : '▶ Auto Tour'}
+                        </button>
+                      )}
+                    </div>
                     <button
-                      key={preset.id}
                       onClick={() => {
+                        const firstPreset =
+                          selectedAsset.defaultPreset ??
+                          (selectedAsset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview');
                         setTourPlaying(false);
-                        setActivePresetId(preset.id);
-                        stageRef.current?.sendPacket({ cmd: 'selectPreset', id: preset.id });
+                        setActivePresetId(firstPreset);
+                        stageRef.current?.sendPacket({ cmd: 'selectPreset', id: firstPreset });
                       }}
                       style={{
-                        background: active ? '#172740' : '#141a26',
-                        color: active ? '#7dd3fc' : '#cbd5e1',
-                        border: `1px solid ${active ? '#38bdf8' : '#232d3f'}`,
+                        background: '#141a26',
+                        color: '#cbd5e1',
+                        border: BORDER,
                         borderRadius: 3,
-                        padding: '5px 6px',
+                        padding: '5px 8px',
                         fontSize: 10,
                         fontFamily: MONO,
                         cursor: 'pointer',
                       }}
                     >
-                      {preset.label}
+                      Reset Camera (R)
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 1. Pixel Flow & Morph */}
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Pixel Flow &amp; Morph</div>
-            <div style={{ display: 'grid', gap: 7, fontSize: 11, fontFamily: MONO }}>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Sub-frame Pixel Flow</span>
-                <input
-                  type="checkbox"
-                  checked={subframeSmooth}
-                  onChange={(e) => setSubframeSmooth(e.target.checked)}
-                />
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span style={{ color: '#cbd5e1' }}>Cross-Clip Pixel Morph</span>
-                <input
-                  type="checkbox"
-                  checked={clipMorph}
-                  onChange={(e) => setClipMorph(e.target.checked)}
-                />
-              </label>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>Duration</span>
-                  <span style={{ color: '#e2e8f0' }}>{durationMs} ms</span>
+                    <div style={{ fontSize: 9.5, fontFamily: MONO, color: '#64748b', textAlign: 'center', marginTop: 2 }}>
+                      WASD Pan · Q/E Orbit · R Reset · C Clips
+                    </div>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={150}
-                  max={1200}
-                  step={10}
-                  value={durationMs}
-                  onChange={(e) => setDurationMs(Number(e.target.value))}
-                  style={{ width: '100%' }}
-                />
-              </div>
+              </>
+            )}
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                  <span>3D Arc Depth</span>
-                  <span style={{ color: '#e2e8f0' }}>{arcStrength.toFixed(2)}</span>
+            {inspectorTab === 'motion' && (
+              <>
+                <div style={panelSectionStyle}>
+                  <div style={sectionTitleStyle}>Pixel Flow &amp; Morph</div>
+                  <div style={{ display: 'grid', gap: 7, fontSize: 11, fontFamily: MONO }}>
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                      <span style={{ color: '#cbd5e1' }}>Sub-frame Pixel Flow</span>
+                      <input
+                        type="checkbox"
+                        checked={subframeSmooth}
+                        onChange={(e) => setSubframeSmooth(e.target.checked)}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                      <span style={{ color: '#cbd5e1' }}>Cross-Clip Pixel Morph</span>
+                      <input
+                        type="checkbox"
+                        checked={clipMorph}
+                        onChange={(e) => setClipMorph(e.target.checked)}
+                      />
+                    </label>
+
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                        <span>Duration</span>
+                        <span style={{ color: '#e2e8f0' }}>{durationMs} ms</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={150}
+                        max={1200}
+                        step={10}
+                        value={durationMs}
+                        onChange={(e) => setDurationMs(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
+                        <span>3D Arc Depth</span>
+                        <span style={{ color: '#e2e8f0' }}>{arcStrength.toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        value={arcStrength}
+                        onChange={(e) => setArcStrength(Number(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={arcStrength}
-                  onChange={(e) => setArcStrength(Number(e.target.value))}
-                  style={{ width: '100%' }}
+
+                <div style={panelSectionStyle}>
+                  <div style={sectionTitleStyle}>GPU Pixel Deformers</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+                    <button
+                      onClick={() => {
+                        setEffectMode('shatter');
+                        setDeformAmount(0);
+                        stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
+                        animatePlayhead(2800);
+                      }}
+                      style={{
+                        background: '#171e2b',
+                        color: '#fdba74',
+                        border: '1px solid #5c3720',
+                        borderRadius: 3,
+                        padding: '5px 8px',
+                        fontSize: 10.5,
+                        fontFamily: MONO,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Pixel Shatter
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEffectMode('implode');
+                        setDeformAmount(0);
+                        stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
+                        animatePlayhead(2800);
+                      }}
+                      style={{
+                        background: '#171e2b',
+                        color: '#93c5fd',
+                        border: '1px solid #28456e',
+                        borderRadius: 3,
+                        padding: '5px 8px',
+                        fontSize: 10.5,
+                        fontFamily: MONO,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Singularity
+                    </button>
+                  </div>
+                  <div style={{ fontFamily: MONO, fontSize: 11 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', marginBottom: 2 }}>
+                      <span>Manual ({effectMode})</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ color: '#e2e8f0' }}>{Math.round(deformAmount * 100)}%</span>
+                        {deformAmount > 0 && (
+                          <button
+                            onClick={() => {
+                              setDeformAmount(0);
+                              stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+                            }}
+                            style={{
+                              background: '#171e2b',
+                              color: '#94a3b8',
+                              border: BORDER,
+                              borderRadius: 2,
+                              fontSize: 9,
+                              padding: '1px 4px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={deformAmount}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setDeformAmount(v);
+                        stageRef.current?.sendPacket(
+                          effectMode === 'implode'
+                            ? { cmd: 'setImplode', amount: v }
+                            : { cmd: 'setShatter', amount: v }
+                        );
+                      }}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+
+                {clipList.length > 0 && (
+                  <div style={{ ...panelSectionStyle, borderBottom: 'none' }}>
+                    <div style={sectionTitleStyle}>Action Clip · 动作切换</div>
+                    <button
+                      onClick={() => setClipPickerOpen(true)}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        background: '#141a26',
+                        color: '#e0f2fe',
+                        border: '1px solid #2e4b6e',
+                        borderRadius: 4,
+                        padding: '6px 9px',
+                        fontSize: 10.5,
+                        fontFamily: MONO,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>Clip: {activeClipShort}</span>
+                      <span style={{ color: '#7dd3fc', fontSize: 9.5 }}>
+                        Switch ({clipList.length}) ▾
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {inspectorTab === 'curve' && (
+              <div style={{ ...panelSectionStyle, borderBottom: 'none', padding: '12px' }}>
+                <div style={sectionTitleStyle}>Easing Curve · 缓动曲线</div>
+                <CurveEditor
+                  compact
+                  value={curve}
+                  onChange={setCurve}
+                  playheadT={playheadT}
+                  onReplayMorph={replayMorph}
                 />
               </div>
-            </div>
-          </div>
-
-          {/* 2. GPU Deformers */}
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>GPU Pixel Deformers</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-              <button
-                onClick={() => {
-                  setEffectMode('shatter');
-                  setDeformAmount(0);
-                  stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
-                  animatePlayhead(2800);
-                }}
-                style={{
-                  background: '#171e2b',
-                  color: '#fdba74',
-                  border: '1px solid #5c3720',
-                  borderRadius: 3,
-                  padding: '5px 8px',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                Pixel Shatter
-              </button>
-              <button
-                onClick={() => {
-                  setEffectMode('implode');
-                  setDeformAmount(0);
-                  stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
-                  animatePlayhead(2800);
-                }}
-                style={{
-                  background: '#171e2b',
-                  color: '#93c5fd',
-                  border: '1px solid #28456e',
-                  borderRadius: 3,
-                  padding: '5px 8px',
-                  fontSize: 10.5,
-                  fontFamily: MONO,
-                  cursor: 'pointer',
-                }}
-              >
-                Singularity
-              </button>
-            </div>
-            <div style={{ fontFamily: MONO, fontSize: 11 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                <span>Manual ({effectMode})</span>
-                <span style={{ color: '#e2e8f0' }}>{Math.round(deformAmount * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={deformAmount}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setDeformAmount(v);
-                  stageRef.current?.sendPacket(
-                    effectMode === 'implode'
-                      ? { cmd: 'setImplode', amount: v }
-                      : { cmd: 'setShatter', amount: v }
-                  );
-                }}
-                style={{ width: '100%' }}
-              />
-            </div>
-          </div>
-
-          {/* 3. Stage & Lighting */}
-          <div style={panelSectionStyle}>
-            <div style={sectionTitleStyle}>Stage &amp; Lighting</div>
-            <div style={{ fontFamily: MONO, fontSize: 11 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', marginBottom: 2 }}>
-                <span>Night Blend</span>
-                <span style={{ color: '#e2e8f0' }}>{Math.round(nightBlend * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={nightBlend}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setNightBlend(v);
-                  stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: v });
-                }}
-                style={{ width: '100%' }}
-              />
-            </div>
-          </div>
-
-          {/* 4. Compact Easing Curve */}
-          <div style={{ ...panelSectionStyle, borderBottom: 'none' }}>
-            <div style={sectionTitleStyle}>Easing Curve</div>
-            <CurveEditor
-              compact
-              value={curve}
-              onChange={setCurve}
-              playheadT={playheadT}
-              onReplayMorph={replayMorph}
-            />
+            )}
           </div>
         </aside>
       </div>

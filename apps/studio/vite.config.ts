@@ -81,6 +81,7 @@ function voxletAssetsPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [react(), voxletAssetsPlugin()],
   server: {
     port: 5173,

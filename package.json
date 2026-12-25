@@ -9,6 +9,7 @@
     "build:ts": "pnpm -r --filter '@voxlet/*' --filter '@voxlet/studio' build",
     "test:rust": "cargo test --workspace",
     "dev": "pnpm --filter @voxlet/studio dev",
-    "playground": "bash apps/studio/prepare-playground.sh"
+    "playground": "bash apps/studio/prepare-playground.sh",
+    "deploy:pages": "bash apps/studio/deploy-pages.sh"
   }
 }

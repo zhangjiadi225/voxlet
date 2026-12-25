@@ -53,22 +53,28 @@ export const SHOWROOM_3D_PRESETS: StudioCameraPreset[] = [
   { id: 'top_down', label: '俯视蓝图' },
 ];
 
+export function assetUrl(path: string): string {
+  const rawBase = import.meta.env.BASE_URL || '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${base}${path.replace(/^\/+/, '')}`;
+}
+
 export const STUDIO_ASSETS: StudioAsset[] = [
   {
     id: 'deepseek-whale-stage',
     label: 'deepseek_whale',
     category: '2d-sprite',
     specBadge: '128f (32×4) · 140×160 RGBA8',
-    bundleUrl: '/deepseek-whale-stage.vxc',
+    bundleUrl: assetUrl('deepseek-whale-stage.vxc'),
     upscale: 2,
     actorId: 'hero_sprite',
-    dayImage: '/media/deepseek-whale-showcase.png',
-    nightImage: '/media/deepseek-whale-night.png',
+    dayImage: assetUrl('media/deepseek-whale-showcase.png'),
+    nightImage: assetUrl('media/deepseek-whale-night.png'),
     clips: [
-      { id: 'idle', label: 'idle · 待机呼吸', frames: 32, previewGif: '/media/deepseek-whale-idle.gif' },
-      { id: 'coding', label: 'coding · 敲代码', frames: 32, previewGif: '/media/deepseek-whale-coding.gif' },
-      { id: 'eat_rice', label: 'eat_rice · 炫白米饭', frames: 32, previewGif: '/media/deepseek-whale-eat-rice.gif' },
-      { id: 'pout', label: 'pout · 傲娇转身', frames: 32, previewGif: '/media/deepseek-whale-pout.gif' },
+      { id: 'idle', label: 'idle · 待机呼吸', frames: 32, previewGif: assetUrl('media/deepseek-whale-idle.gif') },
+      { id: 'coding', label: 'coding · 敲代码', frames: 32, previewGif: assetUrl('media/deepseek-whale-coding.gif') },
+      { id: 'eat_rice', label: 'eat_rice · 炫白米饭', frames: 32, previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
+      { id: 'pout', label: 'pout · 傲娇转身', frames: 32, previewGif: assetUrl('media/deepseek-whale-pout.gif') },
     ],
     notice: 'CC BY-NC-SA 4.0 · 上善无形 / ZipZipPipe / dsh-pet / aboutme-pets',
     defaultPreset: 'sprite_overview',

@@ -9,9 +9,10 @@
 [![Benchmark](https://img.shields.io/badge/Apple_M4_Metal-大肥鱼_613_FPS_%C2%B7_稀疏球壳_318_FPS_%C2%B7_820人长卷_110_FPS-FF6B35)](./docs/BENCHMARK_REPORT.zh-CN.md)
 [![React Native](https://img.shields.io/badge/React_Native_%2F_Expo-Fabric_原生直连-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![WebAssembly](https://img.shields.io/badge/Web-WASM_%2B_WebGPU-654FF0?logo=webassembly&logoColor=white)](./packages/web)
+[![Live Demo](https://img.shields.io/badge/在线体验-GitHub_Pages-0EA5E9?logo=githubpages&logoColor=white)](https://zhangjiadi225.github.io/voxlet/)
 [![License](https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-2EA043)](./Cargo.toml)
 
-**[English](./README.md)** · **简体中文** · **[📊 官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
+**[English](./README.md)** · **简体中文** · **[🚀 在线 WebGPU 工作台](https://zhangjiadi225.github.io/voxlet/)** · **[📊 官方 Metal 性能评估报告](./docs/BENCHMARK_REPORT.zh-CN.md)**
 
 [DeepSeek 大肥鱼资产包](#-deepseek-大肥鱼二次元真彩精灵资产包) · [Playground 交互工作台](#-交互式-playgroundappsstudio) · [Agent Skills 使用与生产指南](#-ai-agent-skills-与目录导航) · [建模级 3D 稀疏表面烘焙](#-建模级-3d-外表面稀疏微体素烘焙) · [清明上河图长卷](#-宏大长卷示例清明上河图汴水虹桥) · [性能实测](#-官方实测性能摘要)
 
@@ -91,6 +92,8 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 ```bash
 pnpm run playground
 ```
+
+> **在线 WebGPU 体验**：直接打开 **[zhangjiadi225.github.io/voxlet](https://zhangjiadi225.github.io/voxlet/)**（推荐 Chrome / Edge / Safari 26+ WebGPU 浏览器；不支持 WebGPU 的环境自动回退到 Metal 实机参考图）。
 
 ---
 
