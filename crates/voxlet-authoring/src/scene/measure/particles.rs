@@ -1,8 +1,8 @@
 use super::{Detail, Frame, SourceMap, Subject};
-use glam::{Mat4, Vec3, Vec4};
+use crate::playback::particle::{matrices, matrix};
+use glam::Vec3;
 use serde::Serialize;
 use voxlet_compiler::pipelines::surface::{Address, PartMap};
-use voxlet_format::SurfelAsset;
 
 #[derive(Serialize)]
 pub(super) struct Hit {
@@ -19,6 +19,18 @@ pub(super) struct Hit {
     rgb: [u8; 3],
 }
 
+impl Hit {
+    pub(super) fn marker(&self) -> super::Marker {
+        super::Marker::from_hit(
+            &self.part,
+            &self.patch,
+            self.point_id.as_deref(),
+            self.section,
+            self.uv,
+        )
+    }
+}
+
 struct Disc<'a> {
     actor: &'a str,
     part: &'a str,
@@ -30,34 +42,6 @@ struct Disc<'a> {
     u: Vec3,
     v: Vec3,
     double_sided: bool,
-}
-
-fn affine(rows: &[[f32; 4]; 3]) -> Mat4 {
-    Mat4::from_cols(
-        Vec4::from(rows[0]),
-        Vec4::from(rows[1]),
-        Vec4::from(rows[2]),
-        Vec4::W,
-    )
-    .transpose()
-}
-fn matrix(asset: &SurfelAsset, index: usize, mats: &[Mat4]) -> Result<Mat4, String> {
-    if asset.skin.is_none() {
-        return mats
-            .first()
-            .copied()
-            .ok_or("missing rigid transform".into());
-    }
-    let influence = asset
-        .unpack_skin_influence(index)
-        .ok_or("missing particle skin")?;
-    let mut result = Mat4::ZERO;
-    for (joint, w) in influence.joints.into_iter().zip(influence.weights) {
-        if w > 0. {
-            result += *mats.get(joint as usize).ok_or("missing skin transform")? * w;
-        }
-    }
-    Ok(result)
 }
 
 impl Frame<'_> {
@@ -99,20 +83,7 @@ impl Frame<'_> {
                 {
                     continue;
                 }
-                if pose.actor_index != draw.actor_index as usize
-                    || map.points.len() != asset.point_count()
-                    || draw.is_skinned != asset.skin.is_some()
-                {
-                    return Err("inconsistent draw provenance".into());
-                }
-                let start = draw.matrix_offset as usize;
-                let mats: Vec<_> = frame
-                    .surfel_skin_matrices
-                    .get(start..start + draw.matrix_count as usize)
-                    .ok_or("invalid transform range")?
-                    .iter()
-                    .map(affine)
-                    .collect();
+                let mats = matrices(self.observed, draw, pose, asset, map)?;
                 let tier = match self.detail {
                     Detail::Full => asset.lod_levels.last(),
                     Detail::Coarse => asset.lod_levels.first(),
@@ -131,12 +102,30 @@ impl Frame<'_> {
                     }
                     let m = matrix(asset, i, &mats)?;
                     let point = asset.unpack_point(asset.points[i]);
-                    let center = m.transform_point3(Vec3::from(point.pos));
+                    let local = Vec3::from(point.pos);
+                    let center = m.transform_point3(local);
                     let normal = Vec3::from(point.normal);
                     let tangent = normal.any_orthonormal_vector();
                     let radius = point.radius * tier.radius_multiplier;
-                    let u = m.transform_vector3(tangent * radius);
-                    let v = m.transform_vector3(normal.cross(tangent) * radius);
+                    let mut u = m.transform_vector3(tangent * radius);
+                    let mut v = m.transform_vector3(normal.cross(tangent) * radius);
+                    if draw.weight_ramp != glam::Vec4::ZERO {
+                        let [parent, child] = mats.as_slice() else {
+                            return Err("expected two joint transforms".into());
+                        };
+                        let weights = asset
+                            .unpack_skin_influence(i)
+                            .ok_or("missing skin weights")?
+                            .weights;
+                        if weights[0] > 0. && weights[1] > 0. {
+                            let t = draw.weight_ramp.dot(local.extend(1.)).clamp(0., 1.);
+                            let grad = draw.weight_ramp.truncate() * (6. * t * (1. - t));
+                            let delta =
+                                child.transform_point3(local) - parent.transform_point3(local);
+                            u += delta * grad.dot(tangent) * radius;
+                            v += delta * grad.dot(normal.cross(tangent)) * radius;
+                        }
+                    }
                     if !center.is_finite() || !u.is_finite() || !v.is_finite() {
                         return Err("nonfinite particle pose".into());
                     }

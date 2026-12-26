@@ -193,7 +193,7 @@ impl Query {
                             Representation::Surface(surface) => {
                                 let node = surface.nodes.get(part).ok_or("missing surface node")?;
                                 let patches: Vec<_> = node.patches.keys().collect();
-                                json!({"offset":node.offset,"axis":node.axis,"anchors":node.anchors,"patches":patches})
+                                json!({"offset":node.offset,"axis":node.axis,"binding":node.binding,"anchors":node.anchors,"patches":patches})
                             }
                         };
                         sources.insert(part.to_owned(), data);
@@ -250,7 +250,11 @@ impl Query {
                 direction,
                 detail,
             } => {
-                json!({"space":"model_rest","detail":detail,"hit":load(rep)?.pick(*origin,*direction,*detail)?})
+                let hit = load(rep)?.pick(*origin, *direction, *detail)?;
+                let marker = hit.as_ref().map(|h| {
+                    Marker::from_hit(&h.part, &h.patch, h.point_id.as_deref(), h.section, h.uv)
+                });
+                json!({"space":"model_rest","detail":detail,"hit":hit,"marker":marker})
             }
             Self::Section {
                 rep,

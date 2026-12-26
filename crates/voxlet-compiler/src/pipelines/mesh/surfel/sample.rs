@@ -2,7 +2,7 @@
 //! pruning, offline hole-coverage calibration, and progressive prefix-LOD ordering for `SurfelAsset`.
 
 mod oriented;
-pub(crate) use oriented::pack_oriented;
+pub(crate) use oriented::{pack_oriented, OrientedSkin};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

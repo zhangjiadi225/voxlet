@@ -160,7 +160,7 @@ impl<'a> Frame<'a> {
                 }
                 let hit = self.ray(subject.as_ref(), origin, unit(*direction)?, false)?;
                 Ok(
-                    json!({"hit":hit,"space":"world","method":"posed_particle_discs","detail":self.detail}),
+                    json!({"hit":hit,"marker":hit.as_ref().map(particles::Hit::marker),"space":"world","method":"posed_particle_discs","detail":self.detail}),
                 )
             }
             Probe::Span { subject, axis } => Ok(

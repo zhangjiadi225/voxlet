@@ -73,6 +73,21 @@ node examples/authoring/vessel/exercise.mjs target/debug/voxlet target/qa --rend
 - `sculpt` takes `seed`, `radius` and a `tool`. Use `{"kind":"pull","distance":0.45}` for signed normal motion, `slide` with `delta` for tangential motion, `smooth` with `strength` from 0 to 1, or `refine` with `spacing` and a fresh ID `prefix` for one pass of supported edge insertions. Existing IDs stay intact. `add_point` inserts an explicit oriented sample. `draw` accepts a `points` region containing selected `ids` for paint, erase and restore.
 - A policy `ray` rule checks a decoded rest-pose hit (`target`, optional `point_id` or `rgb`) or a clear ray. Use multiple probes and visual review for openings. `artifacts` returns a verified build manifest for the project or a specified draft. Use its paths to check both exports.
 
+## Bending and following the surface
+
+A [flexible sleeve](../examples/authoring/flex/entity.json) uses two bones. Each node defaults to `{"kind":"rigid"}`. A child can specify `"binding":{"kind":"blend","start":[0,0,-10],"end":[0,0,10]}` in its own rest coordinates. The projected distance along this segment sets the child's smoothstep weight from zero to one. The parent takes the remainder. A `bind` edit replaces this rule under the part's motion lock. The compiler recalculates weights after drawing or resampling and rejects a segment without mixed particles. Joint limits are part of the target document.
+
+```sh
+S=examples/authoring/flex/entity.json
+"$V" entity query "$S" --request '{"op":"pick","rep":"shell","origin":[0,-24,16],"direction":[0,1,0]}'
+"$V" entity build "$S" --out target/flex
+"$V" entity query target/flex --request '{"op":"render","action":"turn","times_ms":[0,165,300,900],"views_deg":[[0,0],[157,25]],"detail":"coarse","size":[640,540]}'
+```
+
+Copy `evidence.marker` from `pick` or the `marker` on a scene ray into `trace`, `join` or `motion`. A marker names the part and either a fixed `anchor` or a `particle`. Raw points use `{"kind":"point","patch":"wall","point_id":"p1"}`. Generated patches use `kind:"sample"` with `patch`, `section` and exact `uv`. Erasure or resampling can invalidate that address. Pick again if the sample is missing. Trace returns joint names, decoded weights and posed centers. Axes for relative measurements come from the named part's bone. A tracked center alone does not establish on-screen visibility.
+
+For a smooth two-joint field the renderer and scene probes also account for the change in weight across the disc when computing its tangents. This derivative is estimated at load time only if the stored weights agree with a single smoothstep field to within one 8-bit code. Otherwise the engine keeps the affine tangents. Check seams at the extreme angles and in between, then review different viewpoints and detail levels. A passed pair of seam markers only measures that pair.
+
 ## Repair, acceptance and recovery
 
 Start with `history` and `checks`. Copy the active revision into `base_revision`, choose a fresh `operation_id` and send `entity edit <project> --request <file>`. The examples below show the request body. Use one operation per ID.
@@ -107,7 +122,7 @@ A cast pins source revisions and keeps each actor's pose, phase and equipment in
 ## Interfaces
 
 - CLI and MCP share the same requests. Use `voxlet schema entity-query` and `voxlet schema entity-edit`, or MCP tools `voxlet_entity_query` and `voxlet_entity_edit` with `{path, request}`. Queries can also specify `draft`. The `author-entity` prompt describes the workflow. Project paths are local to the server.
-- [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
+- [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `regions`, `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
 - [Web](../packages/web/src/authoring.ts) uses `authorEntity(initializedModule, request)` with `web-compiler`. Returned files are byte arrays. [React Native](../packages/react-native/src/compiler.ts) uses `await authorEntity(request, outputDir)` with `native-compiler`. Give exports a fresh directory. The embedded tool `voxlet_author_entity` uses an `output_id` under the host's own root. Both use [the same typed request](../packages/protocol/src/authoring.ts). Playback-only builds can omit the compiler.
 
 ## Design references and scope

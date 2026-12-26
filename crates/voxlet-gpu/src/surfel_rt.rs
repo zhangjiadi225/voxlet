@@ -777,6 +777,7 @@ impl SurfelRendererState {
                     inst.outline_group as u32,
                     flags,
                 ],
+                weight_ramp: inst.weight_ramp.to_array(),
                 active_params: [
                     active_count as f32,
                     if use_ewa { 0.58 } else { 0.72 },

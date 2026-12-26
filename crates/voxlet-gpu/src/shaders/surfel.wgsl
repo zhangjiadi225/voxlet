@@ -14,6 +14,7 @@ struct SurfelDrawUniform {
     centroid_extent: vec4<f32>,     // xyz = live world centroid, w = bounds_radius
     meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit)
     active_params: vec4<f32>,       // x = active_count, y = min_px_radius, z = world_per_pixel, w = uniform_scale
+    weight_ramp: vec4<f32>,         // verified two-joint smoothstep field or zero
 };
 
 struct PretransformedSurfel {
@@ -180,6 +181,8 @@ fn eval_surfel_core(pid: u32) -> EvaluatedSurfel {
     var r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0);
     var r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
 
+    var joint_delta = vec3<f32>(0.0);
+    var gradient = vec3<f32>(0.0);
     if (is_skinned) {
         let sk = s_surfel_skin[pid];
         let w_u = sk.y;
@@ -206,6 +209,11 @@ fn eval_surfel_core(pid: u32) -> EvaluatedSurfel {
         r2 = m0[2] * w0;
         if (w1 > 1e-5) {
             let m1 = load_affine_rows(min(j1, mat_cnt - 1u), mat_off);
+            if (w0 > 0.0 && any(u_surfel.weight_ramp.xyz != vec3<f32>(0.0))) {
+                let t = clamp(dot(u_surfel.weight_ramp, vec4<f32>(local_pos, 1.0)), 0.0, 1.0);
+                gradient = u_surfel.weight_ramp.xyz * (6.0 * t * (1.0 - t));
+                joint_delta = apply_affine_pos(m1, local_pos) - apply_affine_pos(m0, local_pos);
+            }
             r0 += m1[0] * w1;
             r1 += m1[1] * w1;
             r2 += m1[2] * w1;
@@ -231,8 +239,10 @@ fn eval_surfel_core(pid: u32) -> EvaluatedSurfel {
 
     let rows = array<vec4<f32>, 3>(r0, r1, r2);
     var world_pos = apply_affine_pos(rows, local_pos);
-    var tan_u = apply_affine_vec(rows, local_t) * base_radius;
-    var tan_v = apply_affine_vec(rows, local_b) * base_radius;
+    // Differentiate the varying joint weight as well as both affine
+    // transforms. A constant weight rotates a disc but misses the bend.
+    var tan_u = (apply_affine_vec(rows, local_t) + joint_delta * dot(gradient, local_t)) * base_radius;
+    var tan_v = (apply_affine_vec(rows, local_b) + joint_delta * dot(gradient, local_b)) * base_radius;
     // Correct outward normal handedness on mirrored negative-scale bones (det(M) < 0).
     let det_sign = select(1.0, -1.0, dot(cross(r0.xyz, r1.xyz), r2.xyz) < 0.0);
     let raw_n = cross(tan_u, tan_v) * det_sign;

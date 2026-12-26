@@ -170,6 +170,7 @@ pub struct VoxletSimulation {
     brick_lookup: HashMap<String, usize>,
     card_lookup: HashMap<String, usize>,
     surfel_lookup: HashMap<String, usize>,
+    weight_ramps: Vec<glam::Vec4>,
     rig_lookup: HashMap<String, usize>,
     compiled_rigs: Vec<CompiledRig>,
     spline_lookup: HashMap<String, CompiledSpline>,
@@ -227,6 +228,11 @@ impl VoxletSimulation {
             .iter()
             .enumerate()
             .map(|(i, c)| (c.id.clone(), i))
+            .collect();
+        let weight_ramps = bundle
+            .surfels
+            .iter()
+            .map(skeleton::ramp::from_asset)
             .collect();
         let surfel_lookup = bundle
             .surfels
@@ -382,6 +388,7 @@ impl VoxletSimulation {
             brick_lookup,
             card_lookup,
             surfel_lookup,
+            weight_ramps,
             rig_lookup,
             compiled_rigs,
             spline_lookup,
@@ -1745,6 +1752,7 @@ impl VoxletSimulation {
                 &self.brick_lookup,
                 &self.card_lookup,
                 &self.surfel_lookup,
+                &self.weight_ramps,
                 self.surfel_outline_override,
                 &rotations,
                 cross_fade,

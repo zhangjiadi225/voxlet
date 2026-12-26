@@ -215,6 +215,7 @@ impl SurfaceModel {
             patches: BTreeMap::from([(target.patch.clone(), expected)]),
             offset: [0.; 3],
             axis: None,
+            binding: Default::default(),
             anchors: BTreeMap::new(),
         };
         let view = product

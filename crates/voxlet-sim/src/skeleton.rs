@@ -1,5 +1,7 @@
 //! Quaternion `TRS` skeletal hierarchy & 2-bone IK pose evaluator producing GPU draw instances.
 
+pub(crate) mod ramp;
+
 use std::collections::HashMap;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
@@ -21,6 +23,8 @@ pub struct EvaluatedSurfelInstance {
     /// `1` for static/rigid single-bone attachment, `> 1` (or `joint_palette.len()`) for 4-bone GPU skinning.
     pub matrix_count: u32,
     pub is_skinned: bool,
+    /// Verified smoothstep argument in bind space. Zero keeps the affine disc.
+    pub weight_ramp: glam::Vec4,
     pub outline_group: u16,
     pub outline_enabled: bool,
     pub bounds_center: Vec3,
@@ -622,6 +626,7 @@ pub fn evaluate_actor_skeleton(
         brick_lookup,
         card_lookup,
         surfel_lookup,
+        &[],
         surfel_outline_override,
         &rotation_keys(bone_rot_overrides),
         cross_fade,
@@ -667,6 +672,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     brick_lookup: &HashMap<String, usize>,
     card_lookup: &HashMap<String, usize>,
     surfel_lookup: &HashMap<String, usize>,
+    weight_ramps: &[glam::Vec4],
     surfel_outline_override: Option<bool>,
     bone_rot_overrides: &HashMap<(usize, &str), (f32, Quat)>,
     cross_fade: Option<ClipCrossFade<'_>>,
@@ -1140,6 +1146,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     matrix_offset,
                     matrix_count: j_count as u32,
                     is_skinned: true,
+                    weight_ramp: weight_ramps
+                        .get(s_idx)
+                        .copied()
+                        .unwrap_or_else(|| ramp::from_asset(surfel)),
                     outline_group: spec.outline_group,
                     outline_enabled,
                     bounds_center,
@@ -1173,6 +1183,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             matrix_offset,
             matrix_count: 1,
             is_skinned: false,
+            weight_ramp: glam::Vec4::ZERO,
             outline_group: spec.outline_group,
             outline_enabled,
             bounds_center,
