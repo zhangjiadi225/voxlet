@@ -43,6 +43,8 @@ pub enum Check {
         tolerance: f32,
         #[serde(default)]
         align: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        search: Vec<AngleSearch>,
     },
     Fit {
         ring: Target,
@@ -76,6 +78,9 @@ pub enum Check {
     /// Keep two markers apart over real playback. Radius includes each part's required envelope.
     Separation {
         action: String,
+        /// Omitting the beat checks the entire action.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beat: Option<usize>,
         a: Marker,
         b: Marker,
         minimum: f32,

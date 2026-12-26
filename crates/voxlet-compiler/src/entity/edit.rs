@@ -40,6 +40,12 @@ pub enum Change {
         beat: usize,
         delta_px: [f32; 2],
     },
+    /// Assign a meaning to a local drawing, shift and visibility. Existing
+    /// actions keep the concrete keys selected when they were created.
+    NamePose {
+        pose: String,
+        key: LayerKey,
+    },
     /// Add a joint track or a pixel layer sequence. Existing tracks and
     /// action clocks cannot be replaced implicitly.
     Animate {
@@ -107,7 +113,8 @@ impl Change {
                     },
                 ..
             } => Lock::Color,
-            Self::Bind { .. }
+            Self::NamePose { .. }
+            | Self::Bind { .. }
             | Self::Angle { .. }
             | Self::ShiftLayer { .. }
             | Self::Animate { .. } => Lock::Motion,
@@ -167,6 +174,13 @@ impl Document {
             return Err(format!("unknown representation {key}"));
         };
         match &edit.change {
+            Change::NamePose {
+                pose,
+                key: pose_key,
+            } => {
+                let layer = self.pixel_layer(key, part)?;
+                layer.poses.insert(pose.clone(), *pose_key);
+            }
             Change::Animate {
                 action,
                 beats_ms,

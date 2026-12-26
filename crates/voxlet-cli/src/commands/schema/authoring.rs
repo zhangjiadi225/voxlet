@@ -49,7 +49,7 @@ pub(crate) fn source_schema() -> Value {
             "beats_ms":{"type":"array","minItems":2,"items":{"type":"integer","minimum":0}},
             "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
         "representations":{"type":"object","additionalProperties":{"oneOf":[
-            {"type":"object","required":["kind","canvas","layers","palette"],"properties":{"kind":{"const":"pixels"},"layers":{"type":"array","items":{"type":"object","required":["part","offset","frames"]}}}},
+            {"type":"object","required":["kind","canvas","layers","palette"],"properties":{"kind":{"const":"pixels"},"layers":{"type":"array","items":{"type":"object","required":["part","offset","frames"],"properties":{"poses":{"type":"object","description":"Maps local names to layer keys with frame, shift and hidden. Used for cross-asset animation."}}}}}},
             {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Optional binding with kind blend, start and end in part coordinates transfers parent influence to the child. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
         ]}}
     }})
@@ -79,7 +79,7 @@ pub(crate) fn query_schema() -> Value {
         "seed":{"type":"string","description":"Named source point on the selected patch."},
         "radius":{"type":"number","exclusiveMinimum":0,"description":"Distance along compatible oriented neighbors, in local units."},
         "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
-        "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg and optional parent and axis requirements."},
+        "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg or poses (one pose name per beat), and optional parent and axis requirements."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
@@ -90,7 +90,9 @@ pub(crate) fn query_schema() -> Value {
 }
 fn edit_operation() -> Value {
     json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","bind"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","bind","name_pose"]},
+        "pose":{"type":"string","description":"Pose name for this part and representation."},
+        "key":{"type":"object","description":"Local pose key with frame, shift and hidden. Changing a name leaves existing clips intact."},
         "binding":{"type":"object","description":"For bind use kind rigid, or kind blend with start and end in part coordinates from parent to child."},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},

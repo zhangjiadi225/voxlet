@@ -288,6 +288,7 @@ impl Assignment {
             pivot: [-left as f32, -top as f32],
             anchors: BTreeMap::new(),
             frames,
+            poses: BTreeMap::new(),
             keys,
             reverse_angle: false,
         })

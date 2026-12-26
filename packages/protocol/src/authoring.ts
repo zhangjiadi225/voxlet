@@ -48,6 +48,12 @@ export interface VoxletParticleSurface {
   }>;
 }
 
+export interface VoxletPixelPose {
+  frame?: number;
+  shift?: XY;
+  hidden?: boolean;
+}
+
 export interface VoxletPixelLayers {
   kind: 'pixels';
   observed?: {
@@ -65,7 +71,8 @@ export interface VoxletPixelLayers {
     pivot?: XY;
     anchors?: Record<string, XY>;
     frames: string[][];
-    keys?: Record<string, Array<{ frame?: number; shift?: XY; hidden?: boolean }>>;
+    poses?: Record<string, VoxletPixelPose>;
+    keys?: Record<string, VoxletPixelPose[]>;
     reverse_angle?: boolean;
   }>;
 }

@@ -91,6 +91,37 @@ fn nonnegative(v: f32) -> Result<f32, String> {
     }
 }
 
+fn angle_edits(
+    doc: &Document,
+    action: &str,
+    beat: usize,
+    search: &[super::AngleSearch],
+) -> Result<Vec<Edit>, String> {
+    let mut edits = Vec::new();
+    for joint in search {
+        let current = doc
+            .actions
+            .get(action)
+            .ok_or("rest pose has no adjustable angle track")?
+            .angles_deg
+            .get(&joint.part)
+            .and_then(|v| v.get(beat))
+            .copied()
+            .ok_or("joint has no track at this beat")?;
+        for &delta in &joint.deltas_deg {
+            edits.push(Edit {
+                part: joint.part.clone(),
+                change: Change::Angle {
+                    action: action.to_owned(),
+                    beat,
+                    degrees: current + delta,
+                },
+            });
+        }
+    }
+    Ok(edits)
+}
+
 impl Rule {
     fn evaluate(&self, doc: &Document, product: &Product) -> Result<Finding, String> {
         let actor = &product
@@ -130,6 +161,7 @@ impl Rule {
                 reference,
                 tolerance,
                 align,
+                search,
             } => {
                 let t = *beats(action)?.get(*beat).ok_or("missing beat")?;
                 let mut replay = Replay::new(&product.bundle);
@@ -140,7 +172,7 @@ impl Rule {
                 let m = at(moving)?;
                 let r = at(reference)?;
                 let delta = Vec3::from(r.position) - Vec3::from(m.position);
-                let mut edits = Vec::new();
+                let mut edits = angle_edits(doc, action, *beat, search)?;
                 if *align {
                     let SourceMap::Pixels { frames } = &product.locations else {
                         return Err("shift repair needs pixel layers".into());
@@ -328,6 +360,7 @@ impl Rule {
             }
             Check::Separation {
                 action,
+                beat: selected,
                 a,
                 b,
                 minimum,
@@ -335,8 +368,18 @@ impl Rule {
             } => {
                 let mut replay = Replay::new(&product.bundle);
                 replay.play(actor, action)?;
+                let times = beats(action)?;
+                let range = if let Some(i) = selected {
+                    if *i >= times.len() {
+                        return Err("missing beat".into());
+                    }
+                    *i..*i + 1
+                } else {
+                    0..times.len()
+                };
                 let mut closest = (f32::INFINITY, 0);
-                for (i, &t) in beats(action)?.iter().enumerate() {
+                for i in range {
+                    let t = times[i];
                     let frame = replay.at(t)?;
                     let at = |m| {
                         locate(
@@ -354,31 +397,12 @@ impl Rule {
                     }
                 }
                 let (distance, beat) = closest;
-                let mut edits = Vec::new();
-                for joint in search {
-                    let current = doc
-                        .actions
-                        .get(action)
-                        .ok_or("rest pose has no adjustable angle track")?
-                        .angles_deg
-                        .get(&joint.part)
-                        .ok_or("joint has no track")?[beat];
-                    for &delta in &joint.deltas_deg {
-                        edits.push(Edit {
-                            part: joint.part.clone(),
-                            change: Change::Angle {
-                                action: action.clone(),
-                                beat,
-                                degrees: current + delta,
-                            },
-                        });
-                    }
-                }
+                let edits = angle_edits(doc, action, beat, search)?;
                 test(
                     "marker_separation",
                     &a.part,
                     nonnegative(*minimum)? - distance,
-                    json!({"time_ms":beats(action)?[beat],"beat":beat,"minimum_sampled":distance,"other":b}),
+                    json!({"time_ms":times[beat],"beat":beat,"minimum_sampled":distance,"other":b}),
                     edits,
                 )
             }

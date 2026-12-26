@@ -108,12 +108,12 @@
           "offset": [0, 11],
           "pivot": [9, 6],
           "frames": [
-            ["..nnnnnnnnnnnnnn..", ".nmssssssssssssmn.", ".ndnmnmnmnmnmnndn.", "..nddddddddddddn..", "..nmdn......ndmn..", "..noon......noon..", "..nddn......nddn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nnnn......nnnn.."]
+            ["..nnnnnnnnnnnnnn..", ".nmssssssssssssmn.", ".ndnmnmnmnmnmnndn.", "..nddddddddddddn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..noon......noon..", "..nddn......nddn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nnnn......nnnn.."]
           ]
         },
         {
           "part": "wheel.r",
-          "offset": [-7, 16],
+          "offset": [-7, 20],
           "pivot": [5, 5],
           "frames": [
             ["...nnnn...", "..nddddn..", ".ndmmmmnd.", "ndmdnndmdn", "ndmn..nmdn", "ndmn..nmdn", "ndmdnndmdn", ".ndmmmmnd.", "..nddddn..", "...nnnn..."]
@@ -134,7 +134,7 @@
         },
         {
           "part": "wheel.l",
-          "offset": [7, 16],
+          "offset": [7, 20],
           "pivot": [5, 5],
           "frames": [
             ["...nnnn...", "..nddddn..", ".ndmmmmnd.", "ndmdnndmdn", "ndmn..nmdn", "ndmn..nmdn", "ndmdnndmdn", ".ndmmmmnd.", "..nddddn..", "...nnnn..."]
@@ -155,7 +155,7 @@
         },
         {
           "part": "body",
-          "offset": [32, 31],
+          "offset": [32, 27],
           "pivot": [10, 7],
           "frames": [
             ["..nnnnnnnnnnnnnnnn..", ".nwwwwwwwwwwwwwwwwn.", "nwwsssssssssssssswwn", "nwsswwwsssssssssswsn", "nwsnnddnnssssssnswsn", "nwsnnoonnssssssnswsn", "nwsnnnhnnssssssnswsn", "nwsnnddnnssssssnswsn", "nwssssssssssssssswsn", "nwssnnnnnnnnnnnnsssn", "nssnddddddddddddnsdn", "nmmndmnmnmnmnmmndmmn", ".nddnnnnnnnnnnnnddn.", "..nnnmmmmmmmmmmnnn.."]
@@ -260,7 +260,7 @@
       "spacing": 0.83,
       "nodes": {
         "wheel.r": {
-          "offset": [-21, 0, -48],
+          "offset": [-21, 0, -60],
           "patches": {
             "rim": {
               "center": [0, 0, 0],
@@ -324,7 +324,7 @@
           "anchors": {}
         },
         "wheel.l": {
-          "offset": [21, 0, -48],
+          "offset": [21, 0, -60],
           "patches": {
             "rim": {
               "center": [0, 0, 0],
@@ -388,7 +388,7 @@
           "anchors": {}
         },
         "body": {
-          "offset": [0, 0, 63],
+          "offset": [0, 0, 75],
           "patches": {
             "frame": {
               "center": [0, 0, 4.5],
@@ -1013,7 +1013,7 @@
           "offset": [0, 0, -33],
           "patches": {
             "leg.r": {
-              "center": [-18, 10, 5],
+              "center": [-18, 10, -1],
               "material": {
                 "rgb": [96, 123, 154],
                 "metallic": 0.26,
@@ -1021,11 +1021,11 @@
               },
               "shape": {
                 "kind": "box",
-                "size": [10, 6, 38]
+                "size": [10, 6, 50]
               }
             },
             "strut.r": {
-              "center": [-18, 0, 0],
+              "center": [-18, 0, -12],
               "material": {
                 "rgb": [41, 62, 92],
                 "metallic": 0.26,
@@ -1037,7 +1037,7 @@
               }
             },
             "clamp.r": {
-              "center": [-18, -6, 0],
+              "center": [-18, -6, -12],
               "material": {
                 "rgb": [255, 140, 35],
                 "metallic": 0.26,
@@ -1049,7 +1049,7 @@
               }
             },
             "leg.l": {
-              "center": [18, 10, 5],
+              "center": [18, 10, -1],
               "material": {
                 "rgb": [96, 123, 154],
                 "metallic": 0.26,
@@ -1057,11 +1057,11 @@
               },
               "shape": {
                 "kind": "box",
-                "size": [10, 6, 38]
+                "size": [10, 6, 50]
               }
             },
             "strut.l": {
-              "center": [18, 0, 0],
+              "center": [18, 0, -12],
               "material": {
                 "rgb": [41, 62, 92],
                 "metallic": 0.26,
@@ -1073,7 +1073,7 @@
               }
             },
             "clamp.l": {
-              "center": [18, -6, 0],
+              "center": [18, -6, -12],
               "material": {
                 "rgb": [255, 140, 35],
                 "metallic": 0.26,

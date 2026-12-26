@@ -32,7 +32,7 @@ pub(super) fn inspect(
                 None => layer.frames.as_slice(),
             };
             json!({"kind":"pixels","canvas":art.canvas,"palette":art.palette,"layer_index":index,
-                "offset":layer.offset,"pivot":layer.pivot,"anchors":layer.anchors,"keys":layer.keys,
+                "offset":layer.offset,"pivot":layer.pivot,"anchors":layer.anchors,"poses":layer.poses,"keys":layer.keys,
                 "reverse_angle":layer.reverse_angle,"frame_count":layer.frames.len(),
                 "first_frame":frame.unwrap_or(0),"frames":frames,"glyph_width":art.glyph_width(),
                 "observed":art.observed.as_ref().map(|o|json!({"source_id":o.source_id,"grid":o.grid,"group":o.group,

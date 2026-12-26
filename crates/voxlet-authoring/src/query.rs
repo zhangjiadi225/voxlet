@@ -188,7 +188,7 @@ impl Query {
                                     .iter()
                                     .find(|l| l.part == part)
                                     .ok_or("missing layer")?;
-                                json!({"pivot":l.pivot,"offset":l.offset,"anchors":l.anchors,"source_frames":l.frames.len(),"visible_only_import":art.observed.is_some(),"reverse_angle":l.reverse_angle,"keys":l.keys})
+                                json!({"pivot":l.pivot,"offset":l.offset,"anchors":l.anchors,"source_frames":l.frames.len(),"visible_only_import":art.observed.is_some(),"reverse_angle":l.reverse_angle,"poses":l.poses,"keys":l.keys})
                             }
                             Representation::Surface(surface) => {
                                 let node = surface.nodes.get(part).ok_or("missing surface node")?;
