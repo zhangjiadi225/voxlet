@@ -666,6 +666,12 @@ impl VoxletGpuRenderer {
         self.surfel_state.max_points_per_frame = max_points;
     }
 
+    /// Pin the calibrated tier before allocating the per-frame point budget.
+    /// Passing None restores automatic camera-dependent selection.
+    pub fn set_surfel_detail(&mut self, detail: Option<voxlet_format::surfel::SurfelDetail>) {
+        self.surfel_state.set_fixed_detail(detail);
+    }
+
     /// Show the resolved albedo of surface particles without material lighting.
     pub fn set_raw_surfel_color(&mut self, enabled: bool) {
         self.raw_surfel_color = enabled;

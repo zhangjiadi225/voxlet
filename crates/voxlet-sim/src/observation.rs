@@ -98,6 +98,7 @@ pub struct ActorPose {
     pub resolved_params: Vec<crate::agent_rt::ResolvedParamValue>,
     pub variant_clip: Option<String>,
     pub variant_basis: Option<String>,
+    pub(crate) effective_yaw: f32,
     pub(crate) view_input: Option<Box<crate::view::ActorViewInput>>,
 }
 
@@ -212,6 +213,31 @@ impl ObservedFrame {
 }
 
 impl VoxletSimulation {
+    /// Check the actual rig and camera, not just the claimed clip on a recording.
+    /// Legacy directional naming remains playable, but cannot certify a different action.
+    pub fn matches_action(&self, pose: &ActorPose, action: &str, camera_yaw: f32) -> bool {
+        let Some(actor) = self.bundle.actors.get(pose.actor_index) else {
+            return false;
+        };
+        if actor.id != pose.actor_id || actor.rig_id != pose.rig_id || pose.requested != action {
+            return false;
+        }
+        let Some(&index) = self.rig_lookup.get(&actor.rig_id) else {
+            return false;
+        };
+        let rig = &self.bundle.rigs[index];
+        let rel = crate::math::wrap_angle(pose.effective_yaw - camera_yaw);
+        if let Some((i, basis)) = crate::skeleton::resolve_direction_variant(rig, action, rel) {
+            pose.resolved.as_ref() == Some(&rig.clips[i].id)
+                && pose.variant_clip == pose.resolved
+                && pose.variant_basis.as_ref() == Some(&basis)
+        } else {
+            pose.resolved.as_deref() == Some(action)
+                && pose.variant_clip.is_none()
+                && pose.variant_basis.is_none()
+        }
+    }
+
     /// Capture a completed draw, excluding any transient preview or clip blend.
     /// A directional clip must have a declared mapping. Legacy name matching is
     /// still allowed for playback, but is not proof of the intended action.
@@ -233,7 +259,7 @@ impl VoxletSimulation {
         if self.bone_previews.contains_key(&pose.actor_index) {
             return Err("previewActive".into());
         }
-        if actual != &pose.requested && pose.variant_clip.as_ref() != Some(actual) {
+        if !self.matches_action(pose, &pose.requested, frame.frame.camera.yaw_rad) {
             return Err("undeclaredVariant".into());
         }
         Ok(PlaybackTake {

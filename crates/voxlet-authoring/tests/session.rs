@@ -6,8 +6,8 @@ fn step(session: &mut Session, value: Value) -> Result<Output, String> {
     session.execute(serde_json::from_value(value).unwrap())
 }
 
-fn start(review: bool) -> (Session, String) {
-    let source = json!({
+fn sail() -> Value {
+    json!({
         "schema_version":2,"entity_id":"sail","display_name":"帆 🟢",
         "parts":{"flag":{"role":"cloth"}},
         "actions":{"wind":{"beats_ms":[0,100,200],"angles_deg":{"flag":[0,5,0]}}},
@@ -16,7 +16,14 @@ fn start(review: bool) -> (Session, String) {
             "solid":{"kind":"surface","spacing":1,"nodes":{"flag":{"axis":[0,1,0],"patches":{
                 "front":{"shape":{"kind":"plane","size":[2,2]},"material":{"rgb":[220,180,90]}}
             }}}}}
-    });
+    })
+}
+
+fn start(review: bool) -> (Session, String) {
+    start_with_source(review, sail())
+}
+
+fn start_with_source(review: bool, source: Value) -> (Session, String) {
     let mut s = Session::default();
     let raw = source.to_string();
     let split = raw.find("帆").unwrap();
@@ -483,6 +490,49 @@ fn calibrated_trial(s: &mut Session, entity: &str, action: &str, edit: Value) ->
         },
         "base_deviation":measure(52.0),"candidate_deviation":changed
     })
+}
+
+#[test]
+fn single_rep_calibration_cannot_change_a_shared_action() {
+    for op in [
+        json!({"op":"angle","beat":1,"degrees":9}),
+        json!({"op":"insert_key","key":{"ms":50,"deg":3}}),
+        json!({"op":"update_key","key":{"ms":100,"deg":9}}),
+        json!({"op":"remove_key","ms":100}),
+    ] {
+        let (mut session, base) = start(false);
+        let mut edit = shift(&base, 1);
+        edit["changes"][0]["ops"][0] = op;
+        edit["changes"][0]["ops"][0]["part"] = json!("flag");
+        edit["changes"][0]["ops"][0]["action"] = json!("wind");
+        // Ordinary trials can still edit the shared track. A proposal scoped
+        // to the pixel representation must leave the surface motion alone.
+        let request = calibrated_trial(&mut session, "sail", "wind", edit);
+        assert!(
+            step(&mut session, request).is_err_and(|e| e.contains("unauthorized representation"))
+        );
+    }
+
+    let mut source = sail();
+    source["schema_version"] = json!(4);
+    source["params"] = json!({
+        "gust":{"kind":"scalar","default_value":0.5,"min":0.0,"max":1.0}
+    });
+    let (mut session, base) = start_with_source(false, source);
+    let mut edit = shift(&base, 1);
+    edit["changes"][0]["ops"][0] = json!({
+        "op":"update_key","part":"flag","action":"wind","local":true,"key":{"ms":100,"deg":9}
+    });
+    let request = calibrated_trial(&mut session, "sail", "wind", edit);
+    let proposal = step(&mut session, request).unwrap().result;
+    let revision = proposal["candidate_revision"].as_str().unwrap();
+    let archive = step(&mut session, json!({"op":"export","revision":revision})).unwrap();
+    let doc: Document =
+        serde_json::from_slice(&archive.files[&format!("sources/{revision}.json")]).unwrap();
+    assert_eq!(doc.schema_version, 4);
+    assert_eq!(doc.params["gust"].default_value, 0.5);
+    assert_eq!(doc.actions["wind"].angle_at("small", "flag", 100), Some(9.));
+    assert_eq!(doc.actions["wind"].angle_at("solid", "flag", 100), Some(5.));
 }
 
 #[test]

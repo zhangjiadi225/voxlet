@@ -126,18 +126,20 @@ pub(crate) fn sample_driver_value(
 }
 
 pub(crate) fn resolve_direction_variant(
-    ext: &RigExtensions,
+    rig: &RigTemplate,
     clip_id: &str,
     rel_yaw: f32,
-) -> Option<(String, String)> {
-    let spec = ext
+) -> Option<(usize, String)> {
+    let spec = rig
+        .extensions
+        .as_ref()?
         .direction_variants
         .iter()
         .find(|d| d.logical_clip == clip_id)?;
-    let sector = quantize_azimuth_sector(rel_yaw, spec.sectors.max(1) as u32) as u8;
+    let sector = quantize_azimuth_sector(rel_yaw, u32::from(spec.sectors)) as u8;
     let (_, target) = spec.variants.iter().find(|(s, _)| *s == sector)?;
     Some((
-        target.clone(),
+        rig.clips.iter().position(|c| c.id == *target)?,
         format!("direction_variant:{clip_id}:sector_{sector}"),
     ))
 }
@@ -455,6 +457,7 @@ fn clip_is_single_frame_hold(clip: Option<&MotionClip3D>) -> bool {
 /// Domain-agnostic 4/8-direction automatic billboard facing resolver.
 ///
 /// Given relative camera-to-actor azimuth `rel_yaw = wrap_angle(actor_yaw - camera_yaw)`:
+/// - A declared direction variant has priority over all legacy names.
 /// - Checks whether `rig` contains 8 directional clips (`{base}_dir0..7`, `{base}_dir_0..7`, or `dir_0..7`)
 ///   or 4 directional clips (`{base}_front/right/back/left`, `{base}_dir0..3`, or `dir_0..3`).
 /// - Otherwise, if `card` has an id ending in `_dir8` (`>= 8` frames) or `_dir4` (`>= 4` frames)
@@ -469,7 +472,10 @@ pub fn select_directional_clip_or_frame(
     camera_yaw: f32,
 ) -> (String, u32) {
     let rel = wrap_angle(actor_yaw - camera_yaw);
-    if let Some(index) = directional_clip(rig, clip_id, rel) {
+    if let Some(index) = resolve_direction_variant(rig, clip_id, rel)
+        .map(|(index, _)| index)
+        .or_else(|| directional_clip(rig, clip_id, rel))
+    {
         return (rig.clips[index].id.clone(), 0);
     }
     let clip = rig
@@ -1006,6 +1012,7 @@ pub fn evaluate_actor_skeleton(
         false,
         None,
         None,
+        None,
     );
 }
 
@@ -1054,6 +1061,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     out_skin_matrices: &mut Vec<[[f32; 4]; 3]>,
     out_morph_weights: &mut Vec<f32>,
     subframe_smooth: bool,
+    preview_driver: Option<&std::sync::Arc<voxlet_format::RigDriverSpec>>,
     view_values: Option<&HashMap<String, RigDriverSampleValue>>,
     observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
@@ -1062,13 +1070,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     let mut variant_clip: Option<String> = None;
     let mut variant_basis: Option<String> = None;
     let resolve = |id: &str, clock| {
-        let explicit_variant = rig
-            .extensions
-            .as_ref()
-            .and_then(|ext| resolve_direction_variant(ext, id, rel));
+        let explicit_variant = resolve_direction_variant(rig, id, rel);
         let directional = explicit_variant
             .as_ref()
-            .and_then(|(cid, _)| rig.clips.iter().position(|c| c.id == *cid))
+            .map(|(index, _)| *index)
             .or_else(|| directional_clip(rig, id, rel));
         let resolved = directional.or_else(|| rig.clips.iter().position(|c| c.id == id));
         let index = resolved.unwrap_or(0);
@@ -1087,13 +1092,13 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     };
     let (clip, sampled, hold, resolved, explicit_var) = resolve(clip_id, clip_clock_ms);
     if let Some((vc, basis)) = explicit_var {
-        variant_clip = Some(vc);
+        variant_clip = Some(rig.clips[vc].id.clone());
         variant_basis = Some(basis);
     }
     let time = sampled.map_or(0., |sample| sample.progress);
     let prev_clip = cross_fade.as_ref().map(|cf| {
-        let (index, sample, _, _, _) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
-        (index, sample.map_or(0., |t| t.progress))
+        let (index, sample, _, _, variant) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
+        (index, sample.map_or(0., |t| t.progress), variant.is_some())
     });
 
     let active_clip_name = if variant_clip.is_some() {
@@ -1215,8 +1220,12 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     for (bi, bone) in rig.bones.iter().enumerate() {
         let current = key_interval(keys(clip, bi), time);
         let cur_sample = sample_pose(current, time);
-        let sample = if let (Some(cf), Some((pc, prev_time))) = (cross_fade.as_ref(), prev_clip) {
-            let prev_sample = sample_pose(key_interval(keys(pc, bi), prev_time), prev_time);
+        let mut variant_frame = None;
+        let sample = if let (Some(cf), Some((pc, t, variant))) = (cross_fade.as_ref(), prev_clip) {
+            let prev_sample = sample_pose(key_interval(keys(pc, bi), t), t);
+            // The transition cache only knows the logical clip. The resolved
+            // pose owns the outgoing drawing for this camera, including exact keys.
+            variant_frame = variant.then_some(u32::from(prev_sample.frame_index));
             let w = cf.weight.clamp(0.0, 1.0);
             let q0 = Quat::from_array(prev_sample.rotation_quat).normalize();
             let mut q1 = Quat::from_array(cur_sample.rotation_quat).normalize();
@@ -1373,11 +1382,13 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let (cur_prev_fi, cur_next_fi, cur_local_u) = interval_frames(current);
                 let (prev_fi, next_fi, frame_blend, arc_strength, is_cross_clip_morph) =
                     if let Some(cf) = cross_fade.as_ref() {
-                        let pf = cf.prev_frames.get(&bone.id).copied().unwrap_or_else(|| {
-                            prev_clip.map_or(cur_prev_fi, |(pc, prev_time)| {
-                                frame_blend(keys(pc, bi), prev_time).0
-                            })
-                        });
+                        let pf = variant_frame
+                            .or_else(|| cf.prev_frames.get(&bone.id).copied())
+                            .unwrap_or_else(|| {
+                                prev_clip.map_or(cur_prev_fi, |(pc, prev_time, _)| {
+                                    frame_blend(keys(pc, bi), prev_time).0
+                                })
+                            });
                         (pf, cur_next_fi, cf.weight, cf.arc_strength, true)
                     } else {
                         (cur_prev_fi, cur_next_fi, cur_local_u, 0.04, false)
@@ -1778,6 +1789,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             });
         let view_input = (needs_view && view_values.is_none()).then(|| {
             Box::new(crate::view::ActorViewInput {
+                preview_driver: preview_driver.cloned(),
                 world_pos,
                 effective_yaw,
                 pitch,
@@ -1805,6 +1817,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         });
         poses.push(crate::observation::ActorPose {
             view_input,
+            effective_yaw,
             actor_index: actor_idx,
             actor_id: spec.id.clone(),
             rig_id: rig.id.clone(),
@@ -1814,7 +1827,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             clock_ms: clip_clock_ms,
             sampled,
             transition: cross_fade.as_ref().and_then(|cf| {
-                let (prev, _) = prev_clip?;
+                let (prev, _, _) = prev_clip?;
                 Some(crate::observation::Transition::new(
                     &rig.clips.get(prev)?.id,
                     &rig.clips.get(clip)?.id,

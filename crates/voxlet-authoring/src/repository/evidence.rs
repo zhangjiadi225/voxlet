@@ -1,7 +1,6 @@
 //! Local evidence binds the image to what was actually played and drawn.
 //! A caller still owns visual assessment and supplies the reviewer's name.
 use super::files::path;
-use crate::guard::Report;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 use voxlet_compiler::{media::storage, pipelines::surface::probes::Detail};
@@ -103,7 +102,7 @@ impl Review {
             let cam = &view.camera;
             if !images.iter().filter_map(|p| p.capture.as_ref()).any(|c| {
                 c.view_id.as_ref() == Some(id)
-                    && c.actual_clip == report.action
+                    && c.requested_clip == report.action
                     && c.time_ms == u64::from(view.time_ms)
                     && c.target == cam.target
                     && c.ortho_height == cam.ortho_height
@@ -134,7 +133,8 @@ impl Review {
         Ok(())
     }
 
-    pub(super) fn verify(&self, root: &Path, report: &Report) -> Result<(), String> {
+    pub(super) fn verify(&self, root: &Path, snapshot: &super::Snapshot) -> Result<(), String> {
+        let report = &snapshot.report;
         if self.reviewer.trim().is_empty() || self.images.keys().ne(report.artifacts.keys()) {
             return Err("need a reviewer and evidence for every representation".into());
         }
@@ -142,6 +142,17 @@ impl Review {
             if frames.is_empty() {
                 return Err(format!("{rep}: missing image evidence"));
             }
+            // The checked artifact owns the mapping, even for playback-only archives.
+            // Seek the entity actor directly once per capture, without replaying old ticks.
+            let mut sim = if snapshot.build.schema_version
+                >= voxlet_compiler::entity::DRIVER_VERSION
+                && frames.iter().any(|img| img.capture.is_some())
+            {
+                let product = super::load_product(root, &snapshot.build.representations[rep])?;
+                Some(voxlet_sim::VoxletSimulation::new(product.bundle))
+            } else {
+                None
+            };
             for img in frames {
                 let file = path(root, &img.path)?;
                 if img.artifact != report.artifacts[rep]
@@ -164,8 +175,21 @@ impl Review {
                 }
                 let pixels = storage::load_rgba8(&file).map_err(|e| e.to_string())?;
                 if let Some(c) = &img.capture {
+                    let matches_clip = if let Some(sim) = &mut sim {
+                        sim.seek_actor_time_ms(&c.actor, &c.requested_clip, c.time_ms)?;
+                        sim.camera.yaw_rad = c.view_rad[0];
+                        sim.camera.pitch_rad = c.view_rad[1];
+                        let observed = sim.step_observed(0.);
+                        let pose = observed.actor(&c.actor)?;
+                        !pose.transitioning
+                            && sim.matches_action(pose, &c.requested_clip, c.view_rad[0])
+                            && pose.resolved.as_ref() == Some(&c.actual_clip)
+                            && pose.variant_basis == c.variant_basis
+                    } else {
+                        c.requested_clip == c.actual_clip && c.variant_basis.is_none()
+                    };
                     if c.calibration_revision != self.calibration_revision
-                        || c.requested_clip != c.actual_clip
+                        || !matches_clip
                         || c.size != [pixels.width(), pixels.height()]
                         || c.expected_particle_draws
                             .is_some_and(|count| c.allocations.len() > count)
@@ -217,7 +241,7 @@ impl super::Snapshot {
                 if !evidence.images.get(&goal.rep).is_some_and(|images| {
                     images.iter().any(|image| {
                         image.capture.as_ref().is_some_and(|c| {
-                            c.actual_clip == goal.action
+                            c.requested_clip == goal.action
                                 && c.time_ms == u64::from(goal.time_ms)
                                 && c.size == goal.size
                                 && c.view_rad

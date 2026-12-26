@@ -1771,6 +1771,62 @@ fn a_budget_between_tiers_keeps_the_base_and_fills_across_the_next_tier() {
 }
 
 #[test]
+fn fixed_surface_sampling_matches_single_tier_reviews_and_restores_automatic_lod() {
+    use voxlet_format::surfel::SurfelDetail;
+
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sphere = skinned_sphere(1024);
+    sphere.lod_levels.insert(
+        0,
+        voxlet_format::SurfelLodLevel {
+            count: 64,
+            radius_multiplier: 2.,
+        },
+    );
+    let bundle = make_surfel_bundle(sphere);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.camera.pitch_rad = 0.;
+    sim.camera.target = glam::Vec3::Z * 10.;
+    sim.camera.ortho_height_voxels = 32.;
+    let snap = sim.evaluate_snapshot();
+    renderer.upload_bundle(&bundle);
+    let before = renderer
+        .inspect_frame(&bundle, &snap, [256, 256], None)
+        .unwrap();
+    assert_eq!(before.stats.active_surfels, 1024);
+    renderer.set_max_surfel_points_per_frame(256);
+    for (tier, expected) in [(SurfelDetail::Coarse, 64), (SurfelDetail::Full, 256)] {
+        renderer.set_surfel_detail(Some(tier));
+        let pinned = renderer
+            .inspect_frame(&bundle, &snap, [256, 256], None)
+            .unwrap();
+        assert_eq!(pinned.stats.active_surfels, expected);
+        // The command-line evidence path loads a copy with only one tier.
+        let mut review = bundle.clone();
+        let levels = &mut review.surfels[0].lod_levels;
+        *levels = vec![*tier.level(levels).unwrap()];
+        renderer.set_surfel_detail(None);
+        renderer.upload_bundle(&review);
+        let reference = renderer
+            .inspect_frame(&review, &snap, [256, 256], None)
+            .unwrap();
+        assert_eq!(
+            pinned.allocations[0].sample_interval,
+            reference.allocations[0].sample_interval
+        );
+        assert!(pinned.rgba == reference.rgba);
+        renderer.upload_bundle(&bundle);
+    }
+    renderer.set_max_surfel_points_per_frame(crate::surfel_rt::DEFAULT_MAX_SURFEL_POINTS_PER_FRAME);
+    let restored = renderer
+        .inspect_frame(&bundle, &snap, [256, 256], None)
+        .unwrap();
+    assert!(before.rgba == restored.rgba);
+}
+
+#[test]
 fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
     let Some(mut renderer) = new_headless_or_skip(1) else {
         return;

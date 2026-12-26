@@ -331,7 +331,7 @@ impl Snapshot {
             if review.calibration_revision != self.calibration_revision {
                 return Err("stored review no longer matches calibration".into());
             }
-            review.verify(root, &self.report)?;
+            review.verify(root, self)?;
         }
         Ok(())
     }

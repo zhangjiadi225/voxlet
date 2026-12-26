@@ -619,6 +619,7 @@ impl VoxletEngineRuntime {
             "clipId": pb.clip_id,
             "requestedClipId": pb.requested_clip_id,
             "resolvedClipId": pb.resolved_clip_id,
+            "clockClipId": pb.clock_clip_id,
             "requestedTimeMs": pb.sample.requested_ms,
             "sampledTimeMs": pb.sample.sampled_ms,
             "direction": pb.sample.direction,
@@ -671,6 +672,7 @@ impl VoxletEngineRuntime {
             | HostPacket::SeekActorClip { actor_id, .. }
             | HostPacket::PlayActorClip { actor_id, .. }
             | HostPacket::SetBonePreview { actor_id, .. }
+            | HostPacket::SetViewRotationPreview { actor_id, .. }
             | HostPacket::SetAgentState { actor_id, .. }
             | HostPacket::SetAgentParam { actor_id, .. }
             | HostPacket::ClearAgentParam { actor_id, .. }

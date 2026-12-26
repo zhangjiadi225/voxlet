@@ -149,9 +149,17 @@ impl Scene {
                             markers.push(frame.observe(actor, marker)?);
                         }
                     }
-                    actors.push(json!({"actor":actor,"asset":spec.asset,"requested_clip":pose.requested,"clip":pose.resolved,"transitioning":pose.transitioning,"clock_ms":pose.clock_ms,
+                    let mut sample = json!({"actor":actor,"asset":spec.asset,"requested_clip":pose.requested,"clip":pose.resolved,"transitioning":pose.transitioning,"clock_ms":pose.clock_ms,
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
-                        "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
+                        "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers});
+                    if pose.variant_basis.is_some()
+                        && replay
+                            .sim
+                            .matches_action(pose, &pose.requested, camera.yaw_rad)
+                    {
+                        sample["variant_basis"] = json!(pose.variant_basis);
+                    }
+                    actors.push(sample);
                 }
                 // Screen selection sees the corrected draws. Contacts, world
                 // rays and marker locations keep the shared physical pose.

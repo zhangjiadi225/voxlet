@@ -55,10 +55,13 @@ impl MotionGoal {
         )?;
         let mut result = self.measure(product, actor, &schedule.times(&self.window_ms, extra)?)?;
         for sample in &mut result.samples {
-            let at = schedule.at(sample.time_ms);
+            let mut at = schedule.at(sample.time_ms);
             if let voxlet_compiler::entity::SourceMap::Pixels { frames } = &product.locations {
                 at.check_drawing(
+                    doc,
                     &self.action,
+                    &sample.clip,
+                    sample.progress,
                     &frames[sample.moving.frame.ok_or("missing card frame")?],
                 )?;
             }

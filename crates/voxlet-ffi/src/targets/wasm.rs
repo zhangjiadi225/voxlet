@@ -130,6 +130,29 @@ impl WasmVoxletEngine {
         }
     }
 
+    /// Studio pins both settings for a calibration. Omit them to resume automatic drawing.
+    #[wasm_bindgen(js_name = setSurfelSampling)]
+    pub fn set_surfel_sampling(
+        &mut self,
+        detail: Option<String>,
+        budget: Option<u32>,
+    ) -> Result<(), JsValue> {
+        use voxlet_format::surfel::SurfelDetail;
+        let tier = match detail.as_deref() {
+            Some("full") => Some(SurfelDetail::Full),
+            Some("coarse") => Some(SurfelDetail::Coarse),
+            None => None,
+            _ => return Err(JsValue::from_str("Unknown surface detail")),
+        };
+        if let Some(gpu) = &mut self.runtime.gpu {
+            gpu.renderer.set_surfel_detail(tier);
+            gpu.renderer.set_max_surfel_points_per_frame(
+                budget.unwrap_or(voxlet_gpu::surfel_rt::DEFAULT_MAX_SURFEL_POINTS_PER_FRAME),
+            );
+        }
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = sendPacket)]
     pub fn send_packet(&mut self, json_packet: &str) -> Result<(), JsValue> {
         self.runtime

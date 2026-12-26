@@ -66,6 +66,18 @@ pub enum DriverTargetSpec {
     PartMaterial { part: String },
 }
 
+impl DriverTargetSpec {
+    pub(crate) fn part(&self) -> &str {
+        match self {
+            Self::BoneAngle { part, .. }
+            | Self::BoneTrs { part }
+            | Self::MorphWeight { part, .. }
+            | Self::PartVisibility { part }
+            | Self::PartMaterial { part } => part,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DriverSpec {
@@ -145,8 +157,12 @@ impl Document {
         }
         if self.schema_version < DRIVER_VERSION {
             return Err(format!(
-                "parameters, drivers, morph targets, and appearance tracks require schema_version {DRIVER_VERSION}"
+                "parameters, drivers, direction variants, morph targets, and appearance tracks require schema_version {DRIVER_VERSION}"
             ));
+        }
+
+        for spec in self.compiled_direction_variants() {
+            spec.validate_clips(|id| self.actions.contains_key(id))?;
         }
 
         // 1. Validate parameters.
@@ -187,19 +203,13 @@ impl Document {
                     ));
                 }
             }
-            let target_part = match &drv.target {
-                DriverTargetSpec::BoneAngle { part, axis } => {
-                    let norm_sq: f32 = axis.iter().map(|v| v * v).sum();
-                    if !norm_sq.is_finite() || norm_sq <= 1e-8 {
-                        return Err(format!("driver '{driver_id}': zero rotation axis"));
-                    }
-                    part.as_str()
+            if let DriverTargetSpec::BoneAngle { axis, .. } = &drv.target {
+                let norm_sq: f32 = axis.iter().map(|v| v * v).sum();
+                if !norm_sq.is_finite() || norm_sq <= 1e-8 {
+                    return Err(format!("driver '{driver_id}': zero rotation axis"));
                 }
-                DriverTargetSpec::BoneTrs { part }
-                | DriverTargetSpec::MorphWeight { part, .. }
-                | DriverTargetSpec::PartVisibility { part }
-                | DriverTargetSpec::PartMaterial { part } => part.as_str(),
-            };
+            }
+            let target_part = drv.target.part();
             if !self.parts.contains_key(target_part) {
                 return Err(format!(
                     "driver '{driver_id}': unknown target part '{target_part}'"
@@ -410,6 +420,21 @@ impl Document {
         Ok(())
     }
 
+    pub(crate) fn compiled_direction_variants(&self) -> Vec<DirectionVariantSpec> {
+        self.direction_variants
+            .iter()
+            .map(|(logical, map)| DirectionVariantSpec {
+                logical_clip: logical.clone(),
+                sectors: map.sectors,
+                variants: map
+                    .variants
+                    .iter()
+                    .map(|(&sector, clip)| (sector, clip.clone()))
+                    .collect(),
+            })
+            .collect()
+    }
+
     pub(crate) fn compile_rig_extensions(
         &self,
         rep: &str,
@@ -516,17 +541,7 @@ impl Document {
             });
         }
 
-        for (logical, map) in &self.direction_variants {
-            ext.direction_variants.push(DirectionVariantSpec {
-                logical_clip: logical.clone(),
-                sectors: map.sectors,
-                variants: map
-                    .variants
-                    .iter()
-                    .map(|(&sector, clip)| (sector, clip.clone()))
-                    .collect(),
-            });
-        }
+        ext.direction_variants = self.compiled_direction_variants();
 
         for (action_id, action) in &self.actions {
             let dur = f64::from(action.duration_ms().max(1));

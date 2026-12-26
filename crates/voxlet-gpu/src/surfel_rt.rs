@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::Zeroable;
+use voxlet_format::surfel::SurfelDetail;
 use voxlet_format::{SurfelAsset, SurfelLodLevel, SurfelMorphTable, VoxletWorldBundle};
 use voxlet_sim::{EvaluatedSurfelInstance, SimFrameSnapshot};
 use wgpu::util::DeviceExt;
@@ -184,6 +185,7 @@ pub(crate) struct SurfelRendererState {
     cached_draw_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
     cached_compute_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
     pub max_points_per_frame: u32,
+    fixed_detail: Option<SurfelDetail>,
     cached_pre_bg: Option<Arc<wgpu::BindGroup>>,
     view_lods: HashMap<String, ViewLodHistory>,
     has_view_drivers: bool,
@@ -231,6 +233,7 @@ impl SurfelRendererState {
             cached_draw_bgs: Vec::new(),
             cached_compute_bgs: Vec::new(),
             max_points_per_frame: DEFAULT_MAX_SURFEL_POINTS_PER_FRAME,
+            fixed_detail: None,
             cached_pre_bg: None,
             view_lods: HashMap::new(),
             has_view_drivers: false,
@@ -726,6 +729,13 @@ impl SurfelRendererState {
         Some((bg, count))
     }
 
+    pub fn set_fixed_detail(&mut self, detail: Option<SurfelDetail>) {
+        if self.fixed_detail != detail {
+            self.fixed_detail = detail;
+            self.view_lods.clear();
+        }
+    }
+
     fn select_instance_lod(
         prev_lod_counts: &mut HashMap<(u32, u32), u32>,
         asset: &GpuSurfelAsset,
@@ -802,14 +812,22 @@ impl SurfelRendererState {
             let Some(asset) = self.assets.get(inst.surfel_index as usize) else {
                 continue;
             };
-            let (count, radius_mul) = Self::select_instance_lod(
-                &mut history.counts,
-                asset,
-                inst,
-                world_per_pixel,
-                snapshot.surfel_lod_bias,
-                snapshot.shatter_amount,
-            );
+            let (count, radius_mul) = if let Some(detail) = self.fixed_detail {
+                detail
+                    .level(&asset.lod_levels)
+                    .map_or((asset.point_count, 1.), |level| {
+                        (level.count, level.radius_multiplier.max(1.))
+                    })
+            } else {
+                Self::select_instance_lod(
+                    &mut history.counts,
+                    asset,
+                    inst,
+                    world_per_pixel,
+                    snapshot.surfel_lod_bias,
+                    snapshot.shatter_amount,
+                )
+            };
             desired_total += u64::from(count);
             visible.push(SurfelAllocation {
                 index,
@@ -839,7 +857,13 @@ impl SurfelRendererState {
                 let scaled = u64::from(v.count) * budget + remainder;
                 let cap = (scaled / desired_total) as u32;
                 remainder = scaled % desired_total;
-                let plan = Sampling::new(&asset.lod_levels, asset.point_count, cap);
+                // Match a review bundle containing only the requested tier. Other
+                // tiers must not change which points are selected under the cap.
+                let levels = match self.fixed_detail.and_then(|d| d.level(&asset.lod_levels)) {
+                    Some(level) => std::slice::from_ref(level),
+                    None => asset.lod_levels.as_slice(),
+                };
+                let plan = Sampling::new(levels, asset.point_count, cap);
                 v.count = plan.count;
                 v.radius_mul = plan.radius;
                 v.sample_interval = plan.interval;

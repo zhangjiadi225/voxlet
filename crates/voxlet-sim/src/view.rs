@@ -90,6 +90,7 @@ fn fade_sample_value(value: RigDriverSampleValue, fade: f32) -> RigDriverSampleV
 /// actors keep their original draw ranges and never allocate these copies.
 #[derive(Debug, Clone)]
 pub(crate) struct ActorViewInput {
+    pub preview_driver: Option<std::sync::Arc<RigDriverSpec>>,
     pub world_pos: Vec3,
     pub effective_yaw: f32,
     pub pitch: f32,
@@ -260,6 +261,11 @@ impl VoxletSimulation {
                     .iter()
                     .filter(|d| d.scope == RigDriverScope::ViewRelative)
                 {
+                    let drv = inputs
+                        .preview_driver
+                        .as_deref()
+                        .filter(|edit| edit.id == drv.id)
+                        .unwrap_or(drv);
                     if let Some((diag, value)) =
                         sample_view_driver(drv, rig, inputs, -forward, view.parallax_strength)
                     {
@@ -322,6 +328,7 @@ impl VoxletSimulation {
                 &mut frame.surfel_skin_matrices,
                 &mut frame.surfel_morph_weights,
                 inputs.subframe_smooth,
+                None,
                 Some(&values),
                 Some(&mut actors),
             );
@@ -516,6 +523,123 @@ mod tests {
             parallax_strength: 0.,
             lod_bias: 1.,
         }
+    }
+
+    #[test]
+    fn view_rotation_preview_matches_the_saved_driver_and_preserves_other_actors() {
+        use voxlet_format::{BoneKeyframe, BoneTrack};
+        let mut bundle = test_sim_with_view_driver(Quat::IDENTITY).bundle;
+        let rotation = |deg: f32| Quat::from_rotation_z(deg.to_radians()).to_array();
+        bundle.rigs[0].clips[0].tracks.push(BoneTrack {
+            bone_id: "helper".into(),
+            keyframes: vec![BoneKeyframe {
+                rotation_quat: rotation(10.),
+                ..Default::default()
+            }],
+        });
+        let mut peer = bundle.actors[0].clone();
+        peer.id = "a1".into();
+        bundle.actors.push(peer);
+        let mut sim = VoxletSimulation::new(bundle.clone());
+        let original = sim.step_observed(0.);
+        let take = sim.capture_take(&original, "a0").unwrap();
+        let key = &mut bundle.rigs[0].extensions.as_mut().unwrap().drivers[0].samples[1];
+        let RigDriverSampleValue::Trs { rotation_quat, .. } = &mut key.value else {
+            unreachable!()
+        };
+        // Add 5° to the existing 60° correction, on top of the clip's 10°.
+        *rotation_quat = rotation(65.);
+        let mut saved = VoxletSimulation::new(bundle);
+        let loaded = saved.step_observed(0.);
+        let edit = |input_deg, rotation_quat| HostPacket::SetViewRotationPreview {
+            actor_id: "a0".into(),
+            driver_id: "az_shift".into(),
+            input_deg,
+            rotation_quat,
+        };
+        sim.try_apply_packet(edit(60., Some(rotation(65.))))
+            .unwrap();
+        let preview = sim.step_observed(0.);
+        assert_eq!(
+            sim.capture_take(&preview, "a0").unwrap_err(),
+            "previewActive"
+        );
+        assert!(sim.capture_take(&preview, "a1").is_ok());
+        for yaw in [30., 45., 60., 65., 90.] {
+            let camera = view(yaw);
+            let trial = sim.evaluate_view(&preview, &camera);
+            let before = sim.evaluate_view(&original, &camera);
+            let expected = saved.evaluate_view(&loaded, &camera);
+            let helper = trial.actors[0].bones[1];
+            assert!(helper.abs_diff_eq(expected.actors[0].bones[1], 1e-5));
+            assert_eq!(trial.actors[1].bones, before.actors[1].bones);
+            if yaw == 60. {
+                let expected_axis = Quat::from_array(rotation(75.)) * Vec3::X;
+                assert!(helper
+                    .transform_vector3(Vec3::X)
+                    .abs_diff_eq(expected_axis, 1e-5));
+            }
+        }
+        // A cancelled replay restores the preview. A successful one clears it.
+        assert!(sim
+            .replay_take("a0", &take, |_, _| Err("cancelled".into()))
+            .is_err());
+        assert!(sim.bone_previews.contains_key(&0));
+        let restored = sim.replay_take("a0", &take, |_, _| Ok(())).unwrap();
+        assert!(sim.capture_take(&restored, "a0").is_ok());
+        assert_eq!(
+            sim.evaluate_view(&restored, &view(60.)).actors[0].bones,
+            sim.evaluate_view(&original, &view(60.)).actors[0].bones
+        );
+        assert_ne!(
+            sim.evaluate_view(&restored, &view(60.)).actors[0].bones,
+            sim.evaluate_view(&preview, &view(60.)).actors[0].bones
+        );
+    }
+
+    #[test]
+    fn view_rotation_preview_rejects_missing_keys_and_clears_only_the_matching_preview() {
+        let mut sim = test_sim_with_view_driver(Quat::IDENTITY);
+        let rotation = Some(Quat::from_rotation_z(0.3).to_array());
+        let edit = |driver: &str, input_deg, rotation_quat| HostPacket::SetViewRotationPreview {
+            actor_id: "a0".into(),
+            driver_id: driver.into(),
+            input_deg,
+            rotation_quat,
+        };
+        let absolute = |rotation_quat| HostPacket::SetBonePreview {
+            actor_id: "a0".into(),
+            bone_id: "helper".into(),
+            rotation_quat,
+        };
+        sim.try_apply_packet(edit("az_shift", 30., rotation))
+            .unwrap();
+        for invalid in [
+            edit("az_shift", 45., rotation),
+            edit("missing", 30., rotation),
+            edit("az_shift", 30., Some([0.; 4])),
+        ] {
+            assert!(sim.validate_packet(&invalid).is_err());
+            assert!(sim.try_apply_packet(invalid).is_err());
+        }
+        sim.try_apply_packet(absolute(None)).unwrap();
+        sim.try_apply_packet(edit("az_shift", 60., None)).unwrap();
+        assert!(sim.bone_previews.contains_key(&0));
+        sim.try_apply_packet(edit("az_shift", 30., None)).unwrap();
+        assert!(sim.bone_previews.is_empty());
+        sim.try_apply_packet(edit("az_shift", 30., rotation))
+            .unwrap();
+        sim.try_apply_packet(absolute(rotation)).unwrap();
+        sim.try_apply_packet(edit("az_shift", 30., None)).unwrap();
+        let base = sim.step_observed(0.);
+        let helper = sim.evaluate_view(&base, &view(60.)).actors[0].bones[1];
+        assert!(helper
+            .transform_vector3(Vec3::X)
+            .abs_diff_eq(Quat::from_rotation_z(0.3) * Vec3::X, 1e-5));
+        sim.try_apply_packet(edit("az_shift", 30., rotation))
+            .unwrap();
+        sim.seek_actor_time_ms("a0", "idle", 0).unwrap();
+        assert!(sim.bone_previews.is_empty());
     }
 
     #[test]

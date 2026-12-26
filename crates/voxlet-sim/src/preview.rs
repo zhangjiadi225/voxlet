@@ -1,12 +1,41 @@
-//! Transient rotations use the same parent-local pose overrides as director cues.
+//! One transient edit per actor. Absolute edits override the local pose, whereas
+//! view edits replace one driver key before interpolation and pose composition.
 use super::{HostPacket, VoxletSimulation};
 use glam::{Quat, Vec4};
+use std::sync::Arc;
+use voxlet_format::{
+    RigDriverInput, RigDriverSampleValue, RigDriverScope, RigDriverSpec, RigDriverTarget,
+    RigTemplate,
+};
 
 #[derive(Clone)]
 pub(super) struct BonePreview {
     pub clip_id: String,
-    pub bone_id: String,
-    pub rotation: Quat,
+    pub target: PreviewTarget,
+}
+
+#[derive(Clone)]
+pub(super) enum PreviewTarget {
+    Absolute {
+        bone_id: String,
+        rotation: Quat,
+    },
+    ViewSample {
+        driver: Arc<RigDriverSpec>,
+        input_deg: f32,
+    },
+}
+
+fn normalized_rotation(rotation: Option<[f32; 4]>) -> Result<Option<Quat>, String> {
+    let Some(q) = rotation.map(Vec4::from_array) else {
+        return Ok(None);
+    };
+    if !q.is_finite() || q == Vec4::ZERO {
+        return Err("rotation_quat must be finite and nonzero".into());
+    }
+    // Scale before normalizing to keep the squared length finite and nonzero.
+    let unit = (q / q.abs().max_element()).normalize();
+    Ok(Some(Quat::from_array(unit.to_array())))
 }
 
 impl VoxletSimulation {
@@ -44,6 +73,15 @@ impl VoxletSimulation {
             } => {
                 self.preview_target(actor_id, bone_id, *rotation_quat)?;
             }
+            HostPacket::SetViewRotationPreview {
+                actor_id,
+                driver_id,
+                input_deg,
+                rotation_quat,
+            } => {
+                self.view_preview_target(actor_id, driver_id, *input_deg)?;
+                normalized_rotation(*rotation_quat)?;
+            }
             HostPacket::SeekActorTimeMs {
                 actor_id,
                 clip_id,
@@ -56,12 +94,7 @@ impl VoxletSimulation {
         Ok(())
     }
 
-    fn preview_target(
-        &self,
-        actor_id: &str,
-        bone_id: &str,
-        rotation: Option<[f32; 4]>,
-    ) -> Result<(usize, Option<Quat>), String> {
+    fn preview_rig(&self, actor_id: &str) -> Result<(usize, &RigTemplate), String> {
         if actor_id == "*" {
             return Err("a bone preview requires a single actor".into());
         }
@@ -71,18 +104,49 @@ impl VoxletSimulation {
             .ok_or_else(|| format!("unknown actor {actor_id}"))?;
         let actor = &self.bundle.actors[self.actors[idx].spec_idx];
         let &ri = self.rig_lookup.get(&actor.rig_id).ok_or("missing rig")?;
-        if !self.bundle.rigs[ri].bones.iter().any(|b| b.id == bone_id) {
-            return Err(format!("no bone {bone_id} on rig {}", actor.rig_id));
+        Ok((idx, &self.bundle.rigs[ri]))
+    }
+
+    fn preview_target(
+        &self,
+        actor_id: &str,
+        bone_id: &str,
+        rotation: Option<[f32; 4]>,
+    ) -> Result<(usize, Option<Quat>), String> {
+        let (idx, rig) = self.preview_rig(actor_id)?;
+        if !rig.bones.iter().any(|b| b.id == bone_id) {
+            return Err(format!("no bone {bone_id} on rig {}", rig.id));
         }
-        let Some(q) = rotation.map(Vec4::from_array) else {
-            return Ok((idx, None));
-        };
-        if !q.is_finite() || q == Vec4::ZERO {
-            return Err("rotation_quat must be finite and nonzero".into());
-        }
-        // Scale before normalizing to keep the squared length finite and nonzero.
-        let unit = (q / q.abs().max_element()).normalize();
-        Ok((idx, Some(Quat::from_array(unit.to_array()))))
+        Ok((idx, normalized_rotation(rotation)?))
+    }
+
+    fn view_preview_target(
+        &self,
+        actor_id: &str,
+        driver_id: &str,
+        input_deg: f32,
+    ) -> Result<(usize, &RigDriverSpec, usize), String> {
+        let (idx, rig) = self.preview_rig(actor_id)?;
+        let driver = rig
+            .extensions
+            .as_ref()
+            .and_then(|ext| {
+                ext.drivers.iter().find(|d| {
+                    d.id == driver_id
+                        && d.scope == RigDriverScope::ViewRelative
+                        && matches!(d.input, RigDriverInput::ViewAzimuthDeg { .. })
+                        && matches!(d.target, RigDriverTarget::BoneTrs { .. })
+                })
+            })
+            .ok_or_else(|| format!("no view bone driver {driver_id} on rig {}", rig.id))?;
+        let key = driver
+            .samples
+            .iter()
+            .position(|s| {
+                s.input == input_deg && matches!(s.value, RigDriverSampleValue::Trs { .. })
+            })
+            .ok_or_else(|| format!("no rotation sample at {input_deg} on {driver_id}"))?;
+        Ok((idx, driver, key))
     }
 
     pub(super) fn set_bone_preview(
@@ -97,15 +161,47 @@ impl VoxletSimulation {
                 idx,
                 BonePreview {
                     clip_id: self.actors[idx].requested_clip().to_owned(),
-                    bone_id,
-                    rotation,
+                    target: PreviewTarget::Absolute { bone_id, rotation },
                 },
             );
-        } else if self
-            .bone_previews
-            .get(&idx)
-            .is_some_and(|p| p.bone_id == bone_id)
-        {
+        } else if self.bone_previews.get(&idx).is_some_and(
+            |p| matches!(&p.target, PreviewTarget::Absolute { bone_id: id, .. } if id == &bone_id),
+        ) {
+            self.bone_previews.remove(&idx);
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_view_rotation_preview(
+        &mut self,
+        actor_id: &str,
+        driver_id: &str,
+        input_deg: f32,
+        rotation: Option<[f32; 4]>,
+    ) -> Result<(), String> {
+        let (idx, driver, key) = self.view_preview_target(actor_id, driver_id, input_deg)?;
+        if let Some(rotation) = normalized_rotation(rotation)? {
+            // Clone once per edit, never per view or frame. Previously observed frames
+            // keep their own driver even after the preview changes or is cleared.
+            let mut driver = driver.clone();
+            if let RigDriverSampleValue::Trs { rotation_quat, .. } = &mut driver.samples[key].value
+            {
+                *rotation_quat = rotation.to_array();
+            }
+            self.bone_previews.insert(
+                idx,
+                BonePreview {
+                    clip_id: self.actors[idx].requested_clip().to_owned(),
+                    target: PreviewTarget::ViewSample {
+                        driver: Arc::new(driver),
+                        input_deg,
+                    },
+                },
+            );
+        } else if self.bone_previews.get(&idx).is_some_and(|p| {
+            matches!(&p.target, PreviewTarget::ViewSample { driver, input_deg: key }
+                if driver.id == driver_id && *key == input_deg)
+        }) {
             self.bone_previews.remove(&idx);
         }
         Ok(())

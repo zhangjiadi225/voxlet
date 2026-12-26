@@ -124,26 +124,37 @@ impl Index {
                 // Verify the recorded base too before extending that history.
                 current.verify(root)?;
                 let audit = index.trial_result(root, id)?;
-                if let (Some(calibration), Some(review)) = (audit.get("calibration_audit"), review)
-                {
-                    let deviation: crate::scene::measure::DeviationReport =
-                        serde_json::from_value(calibration["candidate_deviation"].clone())
-                            .map_err(|e| e.to_string())?;
+                let source = current.source(root)?;
+                if let Some(calibration) = audit.get("calibration_audit") {
+                    if calibration["proposal"]["mutations"] != audit["mutations"] {
+                        return Err("proposal and replayed operations differ".into());
+                    }
+                    let proof: crate::guard::CalibrationCandidateAudit =
+                        serde_json::from_value(calibration.clone()).map_err(|e| e.to_string())?;
+                    proof.proposal.validate_scope(
+                        &source,
+                        &current.report.revision,
+                        proof.base_deviation.as_ref(),
+                    )?;
+                    let deviation = proof
+                        .candidate_deviation
+                        .ok_or("missing calibration evidence")?;
                     if deviation.entity_revision != entry.candidate_revision
                         || draft.calibration_revision.as_ref()
                             != Some(&deviation.calibration_revision)
                     {
                         return Err("stale calibration evidence".into());
                     }
-                    let project = index.calibration(root, &deviation.calibration_revision)?;
-                    review.verify_calibration(root, &project, &deviation)?;
+                    if let Some(review) = review {
+                        let project = index.calibration(root, &deviation.calibration_revision)?;
+                        review.verify_calibration(root, &project, &deviation)?;
+                    }
                 }
                 let ops: Vec<Mutation> = serde_json::from_value(audit["mutations"].clone())
                     .map_err(|e| e.to_string())?;
                 // Repeat typed edits from the confirmed base to enforce locks and
                 // unchanged goals even across restarts. Ignore any cached verdict.
-                let (replay, compiled) =
-                    policy.revalidate(&current.source(root)?, &current.report, &ops)?;
+                let (replay, compiled) = policy.revalidate(&source, &current.report, &ops)?;
                 work = Some(compiled.work().clone());
                 if replay.revision != entry.candidate_revision
                     || replay.revision != draft.report.revision

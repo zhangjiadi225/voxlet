@@ -75,7 +75,7 @@ export function useActorInspection(options: InspectionOptions) {
       return;
     }
     onBubble(engine.getSpeechBubbles()[0] ?? null);
-    const clipId = t.resolvedClipId === undefined ? t.clipId : t.resolvedClipId;
+    const clipId = t.clockClipId ?? (t.resolvedClipId === undefined ? t.clipId : t.resolvedClipId);
     if (clipId && meta.clips.some((clip) => clip.id === clipId)) onClip(clipId);
 
     let pose: VoxletPoseResult | null = null;

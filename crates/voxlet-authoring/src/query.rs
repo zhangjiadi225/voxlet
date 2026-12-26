@@ -343,16 +343,20 @@ impl Query {
                     let frame = replay.at(t)?;
                     let pose = frame.actor(&actor)?;
                     let location = locate(&p.bundle, &p.locations, &frame, pose, marker)?;
-                    let at = schedule.at(t);
+                    let mut at = schedule.at(t);
                     if let SourceMap::Pixels { frames } = &p.locations {
-                        at.check_drawing(
-                            action,
+                        at.check_pose_drawing(
+                            doc,
+                            pose,
                             &frames[location.frame.ok_or("missing card frame")?],
                         )?;
                     }
                     let mut sample = json!(at);
                     sample["requested_clip"] = json!(pose.requested);
                     sample["clip"] = json!(pose.resolved);
+                    if let Some(basis) = &pose.variant_basis {
+                        sample["variant_basis"] = json!(basis);
+                    }
                     sample["progress"] = json!(pose.progress);
                     sample["location"] = json!(location);
                     samples.push(sample);

@@ -253,50 +253,49 @@ impl Policy {
             build,
         ))
     }
+}
 
-    /// Guarded calibration proposal validation & staging (N2/N3).
-    ///
-    /// Enforces locked parts, allowed parts/ops, stale base revision, budget caps,
-    /// occlusion regressions, neighbor-angle regressions, and strict improvement
-    /// without ever auto-accepting a candidate.
-    pub(crate) fn propose_calibration_using(
+impl CalibrationProposalSpec {
+    // Recheck the exact operations on disk when accepting drafts created by older tools.
+    pub(crate) fn validate_scope(
         &self,
         original: &Document,
-        spec: &CalibrationProposalSpec,
-        base: &Compilation,
-        before: Report,
+        base_revision: &str,
         base_deviation: Option<&crate::scene::measure::DeviationReport>,
-        candidate_deviation: Option<&crate::scene::measure::DeviationReport>,
-    ) -> Result<(Trial, Compilation, CalibrationCandidateAudit), String> {
-        if spec.base_revision != before.revision {
+    ) -> Result<(), String> {
+        if self.base_revision != base_revision {
             return Err("stale proposal base_revision".into());
         }
-        if spec.allowed_reps.is_empty()
-            || spec.allowed_parts.is_empty()
-            || spec.allowed_ops.is_empty()
-            || spec.reason.trim().is_empty()
-            || spec.expected_improvement.trim().is_empty()
-            || spec.ai_audit.as_ref().is_some_and(|a| {
+        if self.allowed_reps.is_empty()
+            || self.allowed_parts.is_empty()
+            || self.allowed_ops.is_empty()
+            || self.reason.trim().is_empty()
+            || self.expected_improvement.trim().is_empty()
+            || self.ai_audit.as_ref().is_some_and(|a| {
                 a.model.trim().is_empty()
-                    || a.input_revision != spec.base_revision
+                    || a.input_revision != self.base_revision
                     || a.calls == 0
                     || a.retries >= a.calls
             })
         {
             return Err("proposal requires explicit scope, rationale and valid provenance".into());
         }
-        if spec.mutations.is_empty() {
+        if self.mutations.is_empty() {
             return Err("proposal contains no mutations".into());
         }
-        let op_count: usize = spec.mutations.iter().map(|m| m.ops.len()).sum();
-        if op_count > spec.max_budget as usize {
+        let op_count: usize = self.mutations.iter().map(|m| m.ops.len()).sum();
+        if op_count > self.max_budget as usize {
             return Err(format!(
                 "proposal exceeds mutation budget ({op_count} > {})",
-                spec.max_budget
+                self.max_budget
             ));
         }
-        for m in &spec.mutations {
-            if !spec.allowed_reps.is_empty() && !spec.allowed_reps.contains(&m.rep) {
+        let shared_motion_allowed = original
+            .representations
+            .keys()
+            .all(|rep| self.allowed_reps.contains(rep));
+        for m in &self.mutations {
+            if !self.allowed_reps.contains(&m.rep) {
                 return Err(format!("proposal touches unauthorized rep '{}'", m.rep));
             }
             for edit in &m.ops {
@@ -342,13 +341,24 @@ impl Policy {
                     | Change::InsertKey { action, .. }
                     | Change::UpdateKey { action, .. }
                     | Change::RemoveKey { action, .. } => {
+                        if !shared_motion_allowed
+                            && matches!(
+                                edit.change,
+                                Change::Angle { .. }
+                                    | Change::InsertKey { local: false, .. }
+                                    | Change::UpdateKey { local: false, .. }
+                                    | Change::RemoveKey { local: false, .. }
+                            )
+                        {
+                            return Err("shared motion touches an unauthorized representation; use local keys".into());
+                        }
                         if base_deviation.is_some_and(|d| d.action != *action) {
                             return Err("unexpected action in calibration edit".into());
                         }
                     }
                     _ => return Err("unsupported calibration operation".into()),
                 }
-                if !spec.allowed_parts.is_empty() && !spec.allowed_parts.contains(&edit.part) {
+                if !self.allowed_parts.contains(&edit.part) {
                     return Err(format!(
                         "proposal touches unauthorized part '{}'",
                         edit.part
@@ -363,15 +373,33 @@ impl Policy {
                         ));
                     }
                 }
-                if !spec.allowed_ops.is_empty() {
-                    let op_val = serde_json::to_value(&edit.change).map_err(|e| e.to_string())?;
-                    let op_name = op_val["op"].as_str().unwrap_or("");
-                    if !spec.allowed_ops.iter().any(|a| a == op_name) {
-                        return Err(format!("proposal uses disallowed op '{op_name}'"));
-                    }
+                let op_val = serde_json::to_value(&edit.change).map_err(|e| e.to_string())?;
+                let op_name = op_val["op"].as_str().unwrap_or("");
+                if !self.allowed_ops.iter().any(|a| a == op_name) {
+                    return Err(format!("proposal uses disallowed op '{op_name}'"));
                 }
             }
         }
+        Ok(())
+    }
+}
+
+impl Policy {
+    /// Guarded calibration proposal validation & staging (N2/N3).
+    ///
+    /// Enforces locked parts, allowed parts/ops, stale base revision, budget caps,
+    /// occlusion regressions, neighbor-angle regressions, and strict improvement
+    /// without ever auto-accepting a candidate.
+    pub(crate) fn propose_calibration_using(
+        &self,
+        original: &Document,
+        spec: &CalibrationProposalSpec,
+        base: &Compilation,
+        before: Report,
+        base_deviation: Option<&crate::scene::measure::DeviationReport>,
+        candidate_deviation: Option<&crate::scene::measure::DeviationReport>,
+    ) -> Result<(Trial, Compilation, CalibrationCandidateAudit), String> {
+        spec.validate_scope(original, &before.revision, base_deviation)?;
         let (mut trial, compiled) = self.trial_using(original, &spec.mutations, base, before)?;
 
         let mut holdout_passed: Option<bool> = None;

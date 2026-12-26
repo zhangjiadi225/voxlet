@@ -21,6 +21,24 @@ pub struct SurfelLodLevel {
     pub radius_multiplier: f32,
 }
 
+/// Explicit detail used by surface probes and fixed-camera comparisons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfelDetail {
+    Coarse,
+    #[default]
+    Full,
+}
+
+impl SurfelDetail {
+    pub fn level(self, levels: &[SurfelLodLevel]) -> Option<&SurfelLodLevel> {
+        match self {
+            Self::Coarse => levels.first(),
+            Self::Full => levels.last(),
+        }
+    }
+}
+
 /// Optional 4-bone skeletal skinning stream aligned 1-to-1 with `SurfelAsset.points`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SurfelSkinStream {

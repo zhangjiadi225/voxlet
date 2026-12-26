@@ -59,6 +59,15 @@ pub enum HostPacket {
         #[serde(deserialize_with = "Option::deserialize")]
         rotation_quat: Option<[f32; 4]>,
     },
+    /// Temporarily replace one view-relative bone driver's rotation sample.
+    /// Send explicit null for the same driver and input to restore the authored key.
+    SetViewRotationPreview {
+        actor_id: String,
+        driver_id: String,
+        input_deg: f32,
+        #[serde(deserialize_with = "Option::deserialize")]
+        rotation_quat: Option<[f32; 4]>,
+    },
     SetParticleEmitter {
         enabled: bool,
         rate: f32,
@@ -288,6 +297,15 @@ mod tests {
                     rotation_quat: Some([0., 0., 0., 1.]),
                 },
                 "setBonePreview",
+            ),
+            (
+                HostPacket::SetViewRotationPreview {
+                    actor_id: "a".into(),
+                    driver_id: "turn".into(),
+                    input_deg: 30.,
+                    rotation_quat: None,
+                },
+                "setViewRotationPreview",
             ),
             (
                 HostPacket::SetParticleEmitter {

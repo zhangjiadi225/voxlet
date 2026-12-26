@@ -1,5 +1,8 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Action, Document, JointEdit, Lock, PoseKey, Representation, SourceMap, REST};
+use super::{
+    Action, Document, DriverInputSpec, DriverSpec, JointEdit, Lock, PoseKey, Representation,
+    SourceMap, REST,
+};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{
@@ -13,6 +16,15 @@ pub struct Edit {
     pub part: String,
     #[serde(flatten)]
     pub change: Change,
+}
+
+// A driver ID is document-wide. Both sides of a replacement must belong to
+// the part whose motion lock was checked and to the selected representation.
+fn check_driver_owner(driver: &DriverSpec, rep: &str, part: &str) -> Result<(), String> {
+    if driver.target.part() != part || driver.rep.as_deref().is_some_and(|r| r != rep) {
+        return Err(format!("driver does not belong to {rep}/{part}"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -405,6 +417,23 @@ impl Document {
         Ok(next)
     }
 
+    // Parameters and their action tracks are shared by every consuming driver.
+    fn check_param_motion(&self, name: &str) -> Result<(), String> {
+        for driver in self.drivers.values() {
+            if matches!(&driver.input, DriverInputSpec::Param { param } if param == name) {
+                let part = driver.target.part();
+                if self
+                    .parts
+                    .get(part)
+                    .is_some_and(|p| p.locked.contains(&Lock::Motion))
+                {
+                    return Err(format!("{part}: motion driven by '{name}' is locked"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn apply(&mut self, key: &str, edit: &Edit) -> Result<(), String> {
         let part = &edit.part;
         let locks = &self
@@ -483,21 +512,36 @@ impl Document {
                     .insert(action.clone(), provenance.clone());
             }
             Change::UpsertParam { name, spec } => {
+                if self.params.get(name) != Some(spec) {
+                    self.check_param_motion(name)?;
+                }
                 if self.schema_version < super::DRIVER_VERSION {
                     self.schema_version = super::DRIVER_VERSION;
                 }
                 self.params.insert(name.clone(), spec.clone());
             }
             Change::UpsertDriver { driver_id, spec } => {
+                check_driver_owner(spec, key, part)?;
+                if let Some(old) = self.drivers.get(driver_id) {
+                    check_driver_owner(old, key, part)?;
+                    if old.rep != spec.rep {
+                        return Err(format!(
+                            "driver '{driver_id}' cannot change representation scope"
+                        ));
+                    }
+                }
                 if self.schema_version < super::DRIVER_VERSION {
                     self.schema_version = super::DRIVER_VERSION;
                 }
                 self.drivers.insert(driver_id.clone(), spec.clone());
             }
             Change::RemoveDriver { driver_id } => {
-                if self.drivers.remove(driver_id).is_none() {
-                    return Err(format!("unknown driver '{driver_id}'"));
-                }
+                let old = self
+                    .drivers
+                    .get(driver_id)
+                    .ok_or_else(|| format!("unknown driver '{driver_id}'"))?;
+                check_driver_owner(old, key, part)?;
+                self.drivers.remove(driver_id);
             }
             Change::UpsertMorphTarget { name, spec } => {
                 if self.schema_version < super::DRIVER_VERSION {
@@ -512,6 +556,13 @@ impl Document {
                         spec.part
                     ));
                 }
+                if model
+                    .morph_targets
+                    .get(name)
+                    .is_some_and(|old| old.part != *part)
+                {
+                    return Err(format!("morph target '{name}' does not belong to '{part}'"));
+                }
                 spec.validate(model, name)?;
                 model.morph_targets.insert(name.clone(), spec.clone());
             }
@@ -519,9 +570,14 @@ impl Document {
                 let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
                     return Err("morph targets require a surface representation".into());
                 };
-                if model.morph_targets.remove(name).is_none() {
-                    return Err(format!("unknown morph target '{name}'"));
+                let old = model
+                    .morph_targets
+                    .get(name)
+                    .ok_or_else(|| format!("unknown morph target '{name}'"))?;
+                if old.part != *part {
+                    return Err(format!("morph target '{name}' does not belong to '{part}'"));
                 }
+                model.morph_targets.remove(name);
             }
             Change::SetAppearanceTrack { action, track } => {
                 if self.schema_version < super::DRIVER_VERSION {
@@ -557,6 +613,9 @@ impl Document {
                 }
                 if *local && track.is_none() {
                     return Err(format!("{part}: local requires an independent track"));
+                }
+                for name in param_tracks.keys() {
+                    self.check_param_motion(name)?;
                 }
                 if !param_tracks.is_empty() {
                     self.schema_version = self.schema_version.max(super::DRIVER_VERSION);

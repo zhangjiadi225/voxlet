@@ -78,6 +78,8 @@ export interface VoxletStageProps {
   renderSize?: readonly [number, number];
   /** Display surface particles in their original colors without material lighting. */
   rawSurfelColor?: boolean;
+  /** Pin surface detail before applying the total point budget. Omit for automatic sampling. */
+  surfelSampling?: { detail: 'full' | 'coarse'; particleBudget: number };
   transparent?: boolean;
   morphOnSwitch?: boolean;
   morphDurationMs?: number;
@@ -182,8 +184,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const hasLoadedOnceRef = useRef(false);
     const lastLoadedUrlRef = useRef<string | undefined>(undefined);
     const lastLoadedBytesRef = useRef<Uint8Array | null | undefined>(undefined);
-    const sourceRef = useRef({ bundleUrl, bundleBytes });
-    sourceRef.current = { bundleUrl, bundleBytes };
+    const sourceRef = useRef({ bundleUrl, bundleBytes, surfelSampling: props.surfelSampling });
+    sourceRef.current = { bundleUrl, bundleBytes, surfelSampling: props.surfelSampling };
     const pendingLoadRef = useRef<AbortController | null>(null);
 
     const flushPendingPackets = (engine: WasmVoxletEngineInstance) => {
@@ -251,6 +253,13 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           data = new Uint8Array(await response.arrayBuffer());
         }
         if (superseded()) return;
+        const sampling = sourceRef.current.surfelSampling;
+        if (sampling && !engine.setSurfelSampling) throw Error('This runtime cannot lock surface sampling');
+        if (sampling && (!Number.isInteger(sampling.particleBudget) ||
+            sampling.particleBudget <= 0 || sampling.particleBudget > 0xffffffff)) {
+          throw Error('Invalid surface point budget');
+        }
+        engine.setSurfelSampling?.(sampling?.detail, sampling?.particleBudget);
         if (data && (replacedPending || data !== lastLoadedBytesRef.current)) {
           if (hasLoadedOnceRef.current && morphOnSwitchRef.current && engine.morphToVxc) {
             engine.morphToVxc(data, morphDurationMsRef.current, morphStyleRef.current);
@@ -611,7 +620,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
     useEffect(() => {
       if (engineRef.current) void loadSource(engineRef.current);
-    }, [bundleUrl, bundleBytes]);
+    }, [bundleUrl, bundleBytes, props.surfelSampling?.detail, props.surfelSampling?.particleBudget]);
 
     useEffect(() => {
       resizeCanvas();

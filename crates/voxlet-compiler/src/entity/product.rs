@@ -148,6 +148,10 @@ impl Document {
                 || !driver_tracks.is_empty()
                 || morph_targets.is_some_and(|(m, mat)| !m.is_empty() || !mat.is_empty());
             if has_ext {
+                // Older pixel products hashed the mapping but omitted it from the rig.
+                if matches!(rep, Representation::Pixels(_)) && !self.direction_variants.is_empty() {
+                    bytes.extend_from_slice(b"directional-pixels-v1");
+                }
                 serde_json::to_writer(
                     &mut bytes,
                     &(

@@ -138,6 +138,8 @@ pub struct ActorPlaybackState {
     pub clip_id: String,
     pub requested_clip_id: String,
     pub resolved_clip_id: Option<String>,
+    /// Logical time owner. A declared directional clip only supplies drawings.
+    pub clock_clip_id: Option<String>,
     pub sample: skeleton::ClipSample,
     pub transition: Option<observation::Transition>,
     pub duration_ms: u32,
@@ -610,7 +612,34 @@ impl VoxletSimulation {
                                 .iter()
                                 .any(|b| matches!(b.visual, BoneVisual::PixelCard { .. }))
                             {
-                                card_keys(rig, c)
+                                // An indexed seek addresses the drawings shown on the timeline.
+                                // Their normalized times still run on the logical clip's clock.
+                                let mut drawing = c;
+                                if rig
+                                    .extensions
+                                    .as_ref()
+                                    .is_some_and(|ext| !ext.direction_variants.is_empty())
+                                {
+                                    let idx = st.spec_idx;
+                                    let yaw = st.yaw
+                                        + self.agent_states.get(idx).map_or(0., |agent| {
+                                            compute_secondary_motion_offset(
+                                                self.time_ms as f32 * 0.001,
+                                                idx,
+                                                agent,
+                                                &self.secondary_motion,
+                                                false,
+                                            )
+                                            .1
+                                        });
+                                    let rel = math::wrap_angle(yaw - self.camera.yaw_rad);
+                                    if let Some((index, _)) =
+                                        skeleton::resolve_direction_variant(rig, &clip_id, rel)
+                                    {
+                                        drawing = &rig.clips[index];
+                                    }
+                                }
+                                card_keys(rig, drawing)
                             } else {
                                 // Retain legacy indexed seeking for non-card callers.
                                 c.tracks.first().map_or(&[][..], |t| t.keyframes.as_slice())
@@ -644,6 +673,14 @@ impl VoxletSimulation {
                 rotation_quat,
             } => {
                 self.set_bone_preview(&actor_id, bone_id, rotation_quat)?;
+            }
+            HostPacket::SetViewRotationPreview {
+                actor_id,
+                driver_id,
+                input_deg,
+                rotation_quat,
+            } => {
+                self.set_view_rotation_preview(&actor_id, &driver_id, input_deg, rotation_quat)?;
             }
             HostPacket::SetParticleEmitter {
                 enabled,
@@ -1450,9 +1487,15 @@ impl VoxletSimulation {
         let clip = resolved
             .and_then(|id| rig.clips.iter().find(|c| c.id == id))
             .or_else(|| rig.clips.first())?;
+        // A declared variant changes the drawing keys, while the requested clip
+        // continues to own the playhead, loop period, and normalized progress.
+        let clock_clip = pose
+            .filter(|p| p.variant_clip.is_some())
+            .and_then(|p| rig.clips.iter().find(|c| c.id == p.requested))
+            .unwrap_or(clip);
         let sample = pose
             .and_then(|pose| pose.sampled)
-            .unwrap_or_else(|| clip_time(clip, st.clip_clock_ms));
+            .unwrap_or_else(|| clip_time(clock_clip, st.clip_clock_ms));
         let transition = if let Some(pose) = pose {
             pose.transition.clone()
         } else {
@@ -1476,8 +1519,22 @@ impl VoxletSimulation {
             (prev, blend)
         };
         let (prev_frame_idx, frame_blend) = if let Some(transition) = &transition {
+            // A directional transition can have a different source drawing per view.
+            let drawn = observed.zip(pose).and_then(|(frame, pose)| {
+                let from = st.transition_from_clip_id.as_ref()?;
+                let ext = rig.extensions.as_ref()?;
+                if !ext
+                    .direction_variants
+                    .iter()
+                    .any(|spec| &spec.logical_clip == from)
+                {
+                    return None;
+                }
+                let cards = frame.frame.card_instances.get(pose.cards.clone())?;
+                Some(cards.first()?.prev_frame_index)
+            });
             (
-                st.transition_from_frame.unwrap_or(prev),
+                drawn.or(st.transition_from_frame).unwrap_or(prev),
                 transition.frame_blend,
             )
         } else if self.subframe_smooth {
@@ -1490,10 +1547,11 @@ impl VoxletSimulation {
             clip_id: clip.id.clone(),
             requested_clip_id: st.requested_clip().into(),
             resolved_clip_id: resolved.map(str::to_owned),
+            clock_clip_id: resolved.map(|_| clock_clip.id.clone()),
             sample,
             morph_active: transition.is_some(),
             transition,
-            duration_ms: clip.duration_ms.max(16),
+            duration_ms: clock_clip.duration_ms.max(16),
             progress: sample.progress,
             clip_clock_ms: sample.legacy_phase_ms,
             local_frame_idx: local as u32,
@@ -1863,7 +1921,9 @@ impl VoxletSimulation {
             self.bone_previews
                 .retain(|&idx, preview| preview.clip_id == self.actors[idx].requested_clip());
             for (&idx, preview) in &self.bone_previews {
-                rotations.insert((idx, preview.bone_id.as_str()), (1.0, preview.rotation));
+                if let preview::PreviewTarget::Absolute { bone_id, rotation } = &preview.target {
+                    rotations.insert((idx, bone_id.as_str()), (1.0, *rotation));
+                }
             }
         }
         let shatter_amount = self.current_shatter_amount();
@@ -1998,6 +2058,12 @@ impl VoxletSimulation {
                 &mut surfel_skin_matrices,
                 &mut surfel_morph_weights,
                 self.subframe_smooth,
+                self.bone_previews
+                    .get(&actor_idx)
+                    .and_then(|p| match &p.target {
+                        preview::PreviewTarget::ViewSample { driver, .. } => Some(driver),
+                        _ => None,
+                    }),
                 None,
                 poses.as_deref_mut(),
             );

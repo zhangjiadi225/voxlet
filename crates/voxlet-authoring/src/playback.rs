@@ -103,8 +103,9 @@ impl Replay {
         for (actor, action) in &self.expected {
             let pose = frame.actor(actor)?;
             if pose.transitioning
-                || pose.requested != *action
-                || pose.resolved.as_ref() != Some(action)
+                || !self
+                    .sim
+                    .matches_action(pose, action, frame.frame.camera.yaw_rad)
             {
                 return Err(format!("{actor} at {time_ms} ms: expected {action}, requested {}, resolved {:?}, transition {}", pose.requested, pose.resolved, pose.transitioning));
             }

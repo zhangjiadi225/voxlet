@@ -250,6 +250,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     renderer.set_raw_surfel_color(shading_mode.as_deref() == Some("raw"));
     if let Some(config) = &study {
         renderer.set_max_surfel_points_per_frame(config.frozen_render.particle_budget);
+        renderer.set_surfel_detail(config.frozen_render.detail);
     }
     renderer.upload_bundle(&bundle);
 

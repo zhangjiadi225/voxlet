@@ -18,9 +18,10 @@ interface Options {
   sync: () => void;
   selection: React.RefObject<number>;
   active: boolean;
+  editing: boolean;
 }
 
-export function useCalibration({ stage, asset, meta, select, pause, sync, selection, active }: Options) {
+export function useCalibration({ stage, asset, meta, select, pause, sync, selection, active, editing }: Options) {
   const { tr } = useI18n();
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [versions, setVersions] = useState<number[]>([]);
@@ -35,6 +36,7 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const initial = useRef('');
   const bundles = useRef(new Map<string, { live: Uint8Array; control: Uint8Array }>());
   const replay = useRef<ReturnType<typeof captureTake> | null>(null);
+  const resetPreview = useRef<(() => void) | null>(null);
   const own = (url?: string | null) => { if (url) urls.current.add(url); };
   useEffect(() => () => { for (const url of urls.current) URL.revokeObjectURL(url); }, []);
   useEffect(() => {
@@ -91,6 +93,7 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const jump = (next: CalibrationViewEntry, clip = project.clip) => {
     if (!stage.current || !ready) return;
     try {
+      resetPreview.current?.();
       pause();
       const snapshot = { ...project, viewId: next.viewId, clip };
       const pair = bundles.current.get(asset.id);
@@ -151,6 +154,7 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const record = () => {
     if (!stage.current) return;
     try {
+      resetPreview.current?.();
       const take = { ...captureTake(stage.current, project.source.entity_id), calibrationViewId: project.viewId };
       const takes = project.takes.filter(t => t.clip !== take.clip || t.timeMs !== take.timeMs);
       update({ takes: [...takes, take].sort((a,b) => a.timeMs - b.timeMs), clip: take.clip });
@@ -229,8 +233,9 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
           edit(id, { reference: image, locked: false, fit: null, framing: undefined, measured: [], anchors });
         }}
       />}
-      {ready && view && stage.current && <CalibrationDrafts
-        key={asset.id + view.viewId + String(view.locked) + project.clip}
+      {active && editing && ready && view && stage.current && <CalibrationDrafts
+        key={[asset.id,meta?.loadGeneration,view.viewId,view.locked,project.clip].join(':')}
+        resetPreview={resetPreview}
         project={project} view={view} stage={stage.current} onInspect={sync}
         onDraft={draft => update({ draft })} />}
     </div>
@@ -238,5 +243,5 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const selectClip = (id: string) => {
     if (view && ready) jump(view, id);
   };
-  return { panel, project, view, showOverlay: ready && active, move, selectClip };
+  return { panel, project, view, showOverlay: ready && active, move, selectClip, resetPreview };
 }

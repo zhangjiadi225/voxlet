@@ -14,20 +14,29 @@ function copyForEdit(project: Project, view: CalibrationViewEntry): Driven {
   return structuredClone(project.source);
 }
 
-export function rotation(deg: number): [number, number, number, number] {
+export function helperKey(source: Driven, driverId: string, yawDeg: number) {
+  const driver = source.drivers?.[driverId];
+  const sample = driver?.samples.find(s => s.input === yawDeg);
+  if (driver?.target.kind !== 'bone_trs' || driver.scope !== 'view_relative' ||
+      driver.input.kind !== 'view_azimuth_deg' || (driver.rep != null && driver.rep !== 'solid') ||
+      sample?.value.kind !== 'trs' || source.parts[driver.target.part].locked?.includes('motion')) return;
+  return sample.value;
+}
+
+type Rotation = [number, number, number, number];
+
+// Apply the slider's local Z offset to the original key, never to the last slider event.
+export function helperRotation([x, y, z, w]: Rotation, deg: number): Rotation {
   const half = deg * Math.PI / 360;
-  return [0, 0, Math.sin(half), Math.cos(half)];
+  const s = Math.sin(half), c = Math.cos(half);
+  return [x*c + y*s, y*c - x*s, z*c + w*s, w*c - z*s];
 }
 
 export function helperCandidate(project: Project, view: CalibrationViewEntry, driverId: string, deg: number) {
   const source = copyForEdit(project, view);
-  const driver = source.drivers?.[driverId];
-  const sample = driver?.samples.find(s => s.input === view.yawDeg);
-  if (driver?.target.kind !== 'bone_trs' || driver.scope !== 'view_relative' ||
-      sample?.value.kind !== 'trs' || source.parts[driver.target.part].locked?.includes('motion')) {
-    throw Error('No editable helper at this angle');
-  }
-  sample.value.rotation_quat = rotation(deg);
+  const key = helperKey(source, driverId, view.yawDeg);
+  if (!key) throw Error('No editable helper at this angle');
+  key.rotation_quat = helperRotation(key.rotation_quat, deg);
   return source;
 }
 

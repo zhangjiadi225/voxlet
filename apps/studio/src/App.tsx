@@ -406,8 +406,15 @@ export const App: React.FC = () => {
 
   const activeInspectionClip = useMemo(() => {
     const clips = inspectionMeta?.clips ?? [];
-    return clips.find((c) => c.id === activeClipId) ?? null;
-  }, [inspectionMeta, activeClipId]);
+    const clock = clips.find((c) => c.id === activeClipId);
+    if (!clock) return null;
+    // Keep thumbnails on the displayed drawing and seeks on the logical action.
+    if (telemetry?.clockClipId === clock.id && telemetry.resolvedClipId !== clock.id) {
+      const drawing = clips.find((c) => c.id === telemetry.resolvedClipId);
+      if (drawing) return { ...drawing, durationMs: clock.durationMs, loopMode: clock.loopMode };
+    }
+    return clock;
+  }, [inspectionMeta, activeClipId, telemetry?.clockClipId, telemetry?.resolvedClipId]);
 
   const animatePlayhead = useCallback((ms: number) => {
     if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
@@ -700,6 +707,7 @@ export const App: React.FC = () => {
 
   const calibration = useCalibration({
     stage: stageRef, asset: selectedAsset, meta: inspectionMeta, active: inspectorTab === 'calibration',
+    editing: paused && !exporterOpen,
     sync: syncTelemetry, selection: selectionRequestRef,
     select: asset => {
       stopShowcase();
@@ -981,31 +989,33 @@ export const App: React.FC = () => {
       stageRef.current?.sendPacket({
         cmd: 'seekActorClip',
         actor_id: actorId,
-        clip_id: activeInspectionClip.id,
+        clip_id: activeClipId,
         progress: maxIdx > 0 ? clamped / maxIdx : 0,
         frame_index: clamped,
       });
+      if (activeClipId !== activeInspectionClip.id) stageRef.current?.stepDeterministic(0);
       syncTelemetry();
     },
-    [activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
+    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
   );
 
   const seekTime = useCallback((timeMs: number) => {
     const stage = stageRef.current;
     const ms = Math.round(Math.max(0, timeMs));
     if (!stage || !inspectionMeta?.actorId || !activeInspectionClip || !Number.isSafeInteger(ms)) return;
+    calibration.resetPreview.current?.();
     setPaused(true);
     stage.sendPacket({ cmd: 'setPaused', paused: true });
     stage.sendPacket({
       cmd: 'seekActorTimeMs',
       actor_id: inspectionMeta.actorId,
-      clip_id: activeInspectionClip.id,
+      clip_id: activeClipId,
       time_ms: ms,
     });
     // Evaluate the new pose while paused, without advancing any actor or the scene.
     stage.stepDeterministic(0);
     syncTelemetry();
-  }, [activeInspectionClip, inspectionMeta?.actorId, syncTelemetry]);
+  }, [activeClipId, activeInspectionClip, inspectionMeta?.actorId, syncTelemetry, calibration.resetPreview]);
 
   const stepTrack = useCallback((delta: number) => {
     if (surfaceView) {
@@ -1033,13 +1043,14 @@ export const App: React.FC = () => {
       stageRef.current?.sendPacket({
         cmd: 'seekActorClip',
         actor_id: actorId,
-        clip_id: activeInspectionClip.id,
+        clip_id: activeClipId,
         progress: Math.max(0, Math.min(0.9999, progress)),
         frame_index: null,
       });
+      if (activeClipId !== activeInspectionClip.id) stageRef.current?.stepDeterministic(0);
       syncTelemetry();
     },
-    [activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
+    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
   );
 
   const resetCamera = useCallback(() => {

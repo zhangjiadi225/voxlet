@@ -179,12 +179,10 @@ fn frame_comparison_distinguishes_a_single_level_from_a_visible_change() {
 fn force_detail(bundle: &mut VoxletWorldBundle, detail: Option<Detail>) -> Result<(), String> {
     if let Some(detail) = detail {
         for s in &mut bundle.surfels {
-            let tier = match detail {
-                Detail::Full => s.lod_levels.last(),
-                Detail::Coarse => s.lod_levels.first(),
-            }
-            .copied()
-            .ok_or("missing detail tier")?;
+            let tier = detail
+                .level(&s.lod_levels)
+                .copied()
+                .ok_or("missing detail tier")?;
             s.lod_levels = vec![tier];
         }
     }

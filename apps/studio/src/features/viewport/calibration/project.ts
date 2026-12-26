@@ -95,6 +95,7 @@ function initialProject(manifest: Example, source: VoxletEntitySource,
                         references: Map<string, ReferenceImageRef>): Project {
   const c = manifest.frozen_camera;
   const r = manifest.frozen_render;
+  if (r.detail !== 'full' && r.detail !== 'coarse') throw Error('Unknown surface detail');
   // Match render-qa's bounds. Do not record a raw, full-scale comparison
   // against a differently shaded or resized reference.
   if (c.size.length !== 2 || !c.size.every(n => Number.isInteger(n) && n >= 16 && n <= 4096) ||

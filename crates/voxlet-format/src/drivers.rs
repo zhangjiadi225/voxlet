@@ -135,6 +135,25 @@ pub struct DirectionVariantSpec {
     pub variants: Vec<(u8, String)>,
 }
 
+impl DirectionVariantSpec {
+    /// Partial mappings are valid. Unmapped sectors keep legacy playback behavior.
+    pub fn validate_clips(&self, known: impl Fn(&str) -> bool) -> Result<(), String> {
+        let mut seen = std::collections::BTreeSet::new();
+        if !known(&self.logical_clip)
+            || self.variants.is_empty()
+            || self.variants.iter().any(|(sector, target)| {
+                *sector >= self.sectors || !seen.insert(*sector) || !known(target)
+            })
+        {
+            return Err(format!(
+                "invalid direction variants for {}",
+                self.logical_clip
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScalarKeyframe {
     pub t: f32,
@@ -539,6 +558,21 @@ pub(crate) fn validate_extensions(
     for rig in rigs {
         let Some(ext) = &rig.extensions else { continue };
         ext.validate(rig.bones.len(), limits)?;
+        if !ext.direction_variants.is_empty() {
+            let clips: std::collections::BTreeSet<_> =
+                rig.clips.iter().map(|c| c.id.as_str()).collect();
+            let mut logical = std::collections::BTreeSet::new();
+            for spec in &ext.direction_variants {
+                if !logical.insert(&spec.logical_clip) {
+                    return Err(FormatError::Codec(format!(
+                        "duplicate direction mapping for {}",
+                        spec.logical_clip
+                    )));
+                }
+                spec.validate_clips(|id| clips.contains(id))
+                    .map_err(FormatError::Codec)?;
+            }
+        }
         for (clip, extra) in &ext.clip_extensions {
             if !rig.clips.iter().any(|c| &c.id == clip)
                 || extra

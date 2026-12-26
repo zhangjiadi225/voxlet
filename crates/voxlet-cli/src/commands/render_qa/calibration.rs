@@ -24,6 +24,7 @@ struct Camera {
 #[derive(Deserialize)]
 pub(super) struct Settings {
     pub shading: String,
+    pub detail: Option<voxlet_format::surfel::SurfelDetail>,
     pub outline: bool,
     pub lod_bias: f32,
     pub particle_budget: u32,

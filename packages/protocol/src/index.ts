@@ -79,6 +79,15 @@ export type VoxletHostPacket =
       bone_id: string;
       rotation_quat: [number, number, number, number] | null;
     }
+  /** Replace a view-relative bone driver's rotation at one authored azimuth key.
+   * Shares the actor's preview slot. Send null for the same key to clear. */
+  | {
+      cmd: 'setViewRotationPreview';
+      actor_id: string;
+      driver_id: string;
+      input_deg: number;
+      rotation_quat: [number, number, number, number] | null;
+    }
   | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
   | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
   | { cmd: 'setShatter'; amount: number }
@@ -377,6 +386,8 @@ export interface VoxletPlaybackTelemetry {
   sampleId?: number;
   requestedClipId?: string;
   resolvedClipId?: string | null;
+  /** Clip controlling time and seeks when a directional variant supplies the drawings. */
+  clockClipId?: string | null;
   requestedTimeMs?: number;
   sampledTimeMs?: number;
   direction?: 1 | -1;
@@ -536,6 +547,7 @@ export interface WasmVoxletEngineInstance {
   morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
   setPixelUpscale?(upscale: number): void;
   setRawSurfelColor?(enabled: boolean): void;
+  setSurfelSampling?(detail?: 'full' | 'coarse', particleBudget?: number): void;
   sendPacket(jsonPacket: string): void;
   resize(width: number, height: number): void;
   stepAndRender(dtMs: number): string | undefined | null;

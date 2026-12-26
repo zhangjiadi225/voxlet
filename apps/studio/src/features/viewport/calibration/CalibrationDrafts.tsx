@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { authorEntity, type VoxletEntitySource, type VoxletStageHandle } from '@voxlet/web';
 import { COLORS, Slider, useI18n } from '../../../shared';
 import { loadStudioWasm } from '../studioWasm';
-import { helperCandidate, morphCandidate, rotation } from './drafts';
+import { helperCandidate, helperKey, helperRotation, morphCandidate } from './drafts';
 import { calibrationId, type Project } from './project';
 import type { CalibrationViewEntry } from './types';
 
@@ -10,11 +10,12 @@ interface Props {
   stage: VoxletStageHandle;
   project: Project;
   view: CalibrationViewEntry;
+  resetPreview: RefObject<(() => void) | null>;
   onDraft: (draft: Project['draft']) => void;
   onInspect: () => void;
 }
 
-export function CalibrationDrafts({ stage, project, view, onDraft, onInspect }: Props) {
+export function CalibrationDrafts({ stage, project, view, resetPreview, onDraft, onInspect }: Props) {
   const { tr } = useI18n();
   const [angle, setAngle] = useState(0);
   const [part, setPart] = useState('jaw');
@@ -28,18 +29,24 @@ export function CalibrationDrafts({ stage, project, view, onDraft, onInspect }: 
   const source = project.source;
   const surface = source.representations.solid;
   const helper = Object.entries(source.schema_version === 4 ? source.drivers ?? {} : {})
-    .find(([,d]) => d.scope === 'view_relative' && d.target.kind === 'bone_trs');
+    .find(([,d]) => d.scope === 'view_relative' && d.target.kind === 'bone_trs' && (d.rep == null || d.rep === 'solid'));
   const bone = helper?.[1].target.part;
   const actor_id = source.entity_id;
-  const previewed = useRef(false);
-  useEffect(() => () => {
+  const restore = useRef<(() => void) | null>(null);
+  const clearPreview = () => {
     sequence.current++;
-    if (bone && previewed.current && stage.getInspectionMeta()?.actorId === actor_id) {
-      stage.sendPacket({ cmd: 'setBonePreview', actor_id, bone_id: bone, rotation_quat: null });
-    }
-  }, [actor_id, bone]);
+    restore.current?.();
+    restore.current = null;
+  };
+  const reset = () => {
+    clearPreview();
+    setAngle(0);
+  };
+  useImperativeHandle(resetPreview, () => reset);
+  useLayoutEffect(() => clearPreview, []);
   if (source.schema_version !== 4 || surface.kind !== 'surface' || !helper ||
       !view.locked || view.role !== 'fit' || !view.reference?.previewUrl || project.clip !== 'turn_live') return null;
+  const key = helperKey(source, helper[0], view.yawDeg);
   const capabilities = stage.getRuntimeCapabilities();
   const patches = surface.nodes[part]?.patches ?? {};
   const shape = patches[patch]?.shape;
@@ -64,23 +71,39 @@ export function CalibrationDrafts({ stage, project, view, onDraft, onInspect }: 
       authorEntity(module, { op: 'build', source: candidate, rep: 'solid' });
       onDraft({ source: candidate, viewId: view.viewId, calibration });
       setMessage(tr('Draft compiled. Save the project to retain it.', '草稿已编译，保存工程后可恢复。'));
-    } catch (error) { setMessage(String(error)); }
+    } catch (error) { if (request === sequence.current) setMessage(String(error)); }
   };
   return <section className="vx-card" style={{display:'grid',gap:7,minWidth:0}}>
-    <strong>{tr('Helper bone','辅助骨')} · {bone} · {angle}°</strong>
-    <Slider min={-30} max={30} step={1} value={angle}
-      ariaLabel={tr('Preview local rotation','试调局部旋转')}
-      onChange={next => {
-        setAngle(next);
-        previewed.current = next !== 0;
-        stage.sendPacket({cmd:'setBonePreview', actor_id, bone_id: bone!, rotation_quat: next ? rotation(next) : null});
-        stage.stepDeterministic(0);
-        onInspect();
-      }} />
-    <button className="vx-btn" disabled={!angle || !capabilities.viewPoseReadback}
-      onClick={() => save(() => helperCandidate(project, view, helper[0], angle))}>
-      {tr('Save angle draft','保存此角修正草稿')}
-    </button>
+    {key && <>
+      <strong>{tr('Helper bone','辅助骨')} · {bone} · Δ {angle}°</strong>
+      <Slider min={-30} max={30} step={1} value={angle}
+        ariaLabel={tr('Preview local rotation','试调局部旋转')}
+        onChange={next => {
+          if (!next) {
+            reset();
+            onInspect();
+            return;
+          }
+          const meta = stage.getInspectionMeta();
+          if (meta?.actorId !== actor_id) return;
+          sequence.current++;
+          const target = { cmd: 'setViewRotationPreview' as const, actor_id, driver_id: helper[0], input_deg: view.yawDeg };
+          stage.sendPacket({ ...target, rotation_quat: helperRotation(key.rotation_quat, next) });
+          restore.current = () => {
+            const current = stage.getInspectionMeta();
+            if (current?.actorId !== actor_id || current.loadGeneration !== meta.loadGeneration) return;
+            stage.sendPacket({ ...target, rotation_quat: null });
+            stage.stepDeterministic(0);
+          };
+          setAngle(next);
+          stage.stepDeterministic(0);
+          onInspect();
+        }} />
+      <button className="vx-btn" disabled={!angle || !capabilities.viewPoseReadback}
+        onClick={() => save(() => helperCandidate(project, view, helper[0], angle))}>
+        {tr('Save angle draft','保存此角修正草稿')}
+      </button>
+    </>}
     {!capabilities.sparseMorph || !capabilities.viewPoseReadback
       ? <span>{tr('Sparse shape inspection unavailable','当前端不支持稀疏形变检视')}</span>
       : <details>
@@ -114,7 +137,10 @@ export function CalibrationDrafts({ stage, project, view, onDraft, onInspect }: 
             {Object.keys(source.params ?? {}).map(id => <option key={id}>{id}</option>)}
           </select>
           <button className="vx-btn" disabled={!name.trim() || !selected.length}
-            onClick={() => save(() => morphCandidate(project, view, {name:name.trim(), part, patch, points:selected, delta, parameter:param}))}>
+            onClick={() => {
+              reset();
+              void save(() => morphCandidate(project, view, {name:name.trim(), part, patch, points:selected, delta, parameter:param}));
+            }}>
             {tr('Save shape draft','保存形变候选')} · {selected.length}
           </button>
         </div>
@@ -127,7 +153,7 @@ export function CalibrationDrafts({ stage, project, view, onDraft, onInspect }: 
         a.href=url; a.download=actor_id + '-draft.json'; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
       }}>{tr('Download draft','下载草稿')}</button>
-      <button className="vx-btn" onClick={() => {onDraft(undefined);setMessage('');}}>{tr('Discard','丢弃')}</button>
+      <button className="vx-btn" onClick={() => {reset();onDraft(undefined);setMessage('');}}>{tr('Discard','丢弃')}</button>
     </div>}
   </section>;
 }

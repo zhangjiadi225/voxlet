@@ -47,6 +47,13 @@ export type VoxletHostPacket =
       bone_id: string;
       rotation_quat: [number, number, number, number] | null;
     }
+  | {
+      cmd: 'setViewRotationPreview';
+      actor_id: string;
+      driver_id: string;
+      input_deg: number;
+      rotation_quat: [number, number, number, number] | null;
+    }
   | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
   | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
   | { cmd: 'setShatter'; amount: number }
@@ -120,6 +127,14 @@ Send `setBonePreview` to the loaded simulation for one actor ID and an existing 
 ```
 
 Send the same IDs with `"rotation_quat": null` to restore the current playback pose. Playing or seeking a clip also clears the targeted preview. The preview leaves the simulation clock, source, shared tracks and saved bundle untouched. To keep the change, submit the final angle as an authoring edit.
+
+For a view-relative `bone_trs` driver, `setViewRotationPreview` replaces the relative rotation at one existing azimuth key before the engine interpolates the samples and applies them to the animated bone. To add a local offset, multiply the original key quaternion by the offset quaternion and send the result. This example sets the correction at the 30° key to 5° around Z.
+
+```json
+{"cmd":"setViewRotationPreview","actor_id":"actor_1","driver_id":"turn","input_deg":30,"rotation_quat":[0,0,0.043619,0.999048]}
+```
+
+Both commands share one preview slot per actor. Send the same actor, driver and input with `"rotation_quat": null` to restore the authored key before recording a take.
 
 In MCP, seek first, use `voxlet_send_packet` for the preview, then call `voxlet_render_view` without `time_ms` or a time strip. An explicit seek resets the simulation and clears pending previews.
 

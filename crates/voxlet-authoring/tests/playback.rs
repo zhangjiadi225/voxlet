@@ -8,6 +8,217 @@ fn robot() -> Document {
     .unwrap()
 }
 
+fn directional_robot() -> Document {
+    use voxlet_compiler::entity::{Action, DirectionVariantMap};
+
+    let mut doc = robot();
+    doc.schema_version = 4;
+    doc.actions.insert(
+        "side".into(),
+        Action {
+            beats_ms: vec![0, 50, 200],
+            ..Default::default()
+        },
+    );
+    doc.direction_variants.insert(
+        "wave.r".into(),
+        DirectionVariantMap {
+            sectors: 4,
+            variants: [(0, "side".into())].into(),
+        },
+    );
+    doc
+}
+
+#[test]
+fn transition_starts_on_the_displayed_directional_drawing() {
+    use voxlet_sim::packet::HostPacket;
+
+    let product = directional_robot()
+        .encode("front")
+        .unwrap()
+        .decode()
+        .unwrap();
+    let actor = &product.bundle.actors[0].id;
+    let mut playback = Replay::new(&product.bundle);
+    playback.play(actor, "wave.r").unwrap();
+    // At the exact interior key the new drawing already owns the tick.
+    let before = playback.at(300).unwrap();
+    let source = before.frame.card_instances[before.actor(actor).unwrap().cards.start].frame_index;
+    playback.sim.apply_packet(HostPacket::PlayActorClip {
+        actor_id: actor.clone(),
+        clip_id: REST.into(),
+    });
+    let during = playback.sim.step_observed(16.);
+    let pose = during.actor(actor).unwrap();
+    assert_eq!(pose.transition.as_ref().unwrap().from_clip_id, "side");
+    let draw = &during.frame.card_instances[pose.cards.start];
+    assert!(draw.is_cross_clip_morph);
+    assert_eq!(draw.prev_frame_index, source);
+    assert_eq!(draw.frame_index, 0);
+    let status = playback
+        .sim
+        .actor_playback_at(actor, Some(&during))
+        .unwrap();
+    assert_eq!(status.prev_frame_idx, source);
+
+    // The second displayed key is at 50/200, on the 1200 ms logical clock.
+    playback.sim.apply_packet(HostPacket::SeekActorClip {
+        actor_id: actor.clone(),
+        clip_id: "wave.r".into(),
+        progress: 0.5,
+        frame_index: Some(1),
+    });
+    let sought = playback.sim.step_observed(0.);
+    let status = playback
+        .sim
+        .actor_playback_at(actor, Some(&sought))
+        .unwrap();
+    assert_eq!(status.clock_clip_id.as_deref(), Some("wave.r"));
+    assert_eq!(status.resolved_clip_id.as_deref(), Some("side"));
+    assert_eq!(status.global_frame_idx, source);
+    assert_eq!(status.sample.sampled_ms, 300.);
+    assert_eq!(status.duration_ms, 1200);
+}
+
+#[test]
+fn declared_direction_survives_encoding_and_uses_the_logical_phase() {
+    use voxlet_authoring::{guard::Policy, query::Query};
+    use voxlet_compiler::entity::DirectionVariantMap;
+
+    let mut doc = directional_robot();
+    for key in ["front", "solid"] {
+        let product = doc.encode(key).unwrap().decode().unwrap();
+        let actor = &product.bundle.actors[0].id;
+        let mut playback = Replay::new(&product.bundle);
+        playback.sim.camera.yaw_rad = 0.;
+        playback.play(actor, "wave.r").unwrap();
+        let frame = playback.at_view(300).unwrap();
+        let pose = frame.actor(actor).unwrap();
+        assert_eq!(pose.resolved.as_deref(), Some("side"));
+        assert_eq!(
+            pose.variant_basis.as_deref(),
+            Some("direction_variant:wave.r:sector_0")
+        );
+        assert_eq!(pose.progress, 0.25);
+        let status = playback.sim.actor_playback_at(actor, Some(&frame)).unwrap();
+        assert_eq!(status.duration_ms, 1200);
+        assert_eq!(status.resolved_clip_id.as_deref(), Some("side"));
+        let mut take = playback.sim.capture_take(&frame, actor).unwrap();
+        let replay = playback
+            .sim
+            .replay_take(actor, &take, |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(
+            replay.actor(actor).unwrap().variant_basis,
+            pose.variant_basis
+        );
+        take.camera.yaw_rad = std::f32::consts::PI;
+        assert_eq!(
+            playback
+                .sim
+                .replay_take(actor, &take, |_, _| Ok(()))
+                .err()
+                .as_deref(),
+            Some("variantMismatch")
+        );
+    }
+    let trace = Query::Trace {
+        rep: "front".into(),
+        action: "wave.r".into(),
+        marker: wave("front").moving,
+        times_ms: vec![299, 300, 1200],
+    }
+    .run(&doc, &Policy::default())
+    .unwrap();
+    let samples = &trace["evidence"]["samples"];
+    assert_eq!(samples[0]["sampled_beat"], 0);
+    assert_eq!(samples[1]["sampled_beat"], 1);
+    assert_eq!(samples[1]["beat"], 3);
+    assert_eq!(samples[1]["clip"], "side");
+    assert_eq!(samples[2]["sampled_beat"], 2);
+
+    let goal = wave("front");
+    let policy: Policy = serde_json::from_value(serde_json::json!({
+        "rules":{"joint":{"kind":"join","rep":"front","action":"wave.r","beat":3,
+            "moving":goal.moving,"reference":goal.reference,"tolerance":0}}
+    }))
+    .unwrap();
+    let report = policy.inspect(&doc).unwrap();
+    let joint = &report.checks["joint"];
+    assert_eq!(joint.evidence["clip"], "side");
+    assert_eq!(joint.evidence["beat"], 3);
+    assert_eq!(joint.evidence["sampled_beat"], 1);
+    assert!(joint.allowed_edits.is_empty());
+
+    let cast: voxlet_authoring::scene::Cast = serde_json::from_value(serde_json::json!({
+        "id":"turn","assets":{"body":{"directory":"robot","rep":"front"}},
+        "actors":{"hero":{"asset":"body","action":"wave.r"}}
+    }))
+    .unwrap();
+    let mut scene = cast
+        .compile_sources(&[("robot".into(), doc.clone())].into())
+        .unwrap();
+    let check = serde_json::from_value(serde_json::json!({
+        "expect":{"clip":{"kind":"clip","actor":"hero","action":"wave.r"}}
+    }))
+    .unwrap();
+    let observed = scene.inspect(&check).unwrap();
+    assert_eq!(observed["acceptance"]["passed"], true);
+    assert_eq!(observed["samples"][0]["actors"][0]["clip"], "side");
+    let ext = scene.world.rigs[0].extensions.as_mut().unwrap();
+    ext.direction_variants[0]
+        .variants
+        .push((0, "wave.r".into()));
+    assert!(scene.world.encode_vxc().is_err());
+
+    for (id, sector, target) in [
+        ("bad", 0, "side"),
+        ("wave.r", 4, "side"),
+        ("wave.r", 0, "bad"),
+    ] {
+        doc.direction_variants = [(
+            id.into(),
+            DirectionVariantMap {
+                sectors: 4,
+                variants: [(sector, target.into())].into(),
+            },
+        )]
+        .into();
+        assert!(doc.validate().unwrap_err().contains("direction"));
+    }
+}
+
+#[test]
+fn implicit_directions_remain_playable_but_cannot_certify_a_recording() {
+    let mut doc = robot();
+    for direction in ["front", "right", "back", "left"] {
+        doc.actions
+            .insert(format!("wave.r_{direction}"), doc.actions["wave.r"].clone());
+    }
+    let product = doc.encode("front").unwrap().decode().unwrap();
+    let actor = &product.bundle.actors[0].id;
+    let mut playback = Replay::new(&product.bundle);
+    playback.play(actor, "wave.r").unwrap();
+    let mut frame = playback.sim.step_observed(0.);
+    assert_eq!(
+        frame.actor(actor).unwrap().resolved.as_deref(),
+        Some("wave.r_front")
+    );
+    assert_eq!(
+        playback.sim.capture_take(&frame, actor).unwrap_err(),
+        "undeclaredVariant"
+    );
+    let pose = &mut frame.actors[0];
+    pose.variant_clip = pose.resolved.clone();
+    pose.variant_basis = Some("direction_variant:wave.r:sector_0".into());
+    assert_eq!(
+        playback.sim.capture_take(&frame, actor).unwrap_err(),
+        "undeclaredVariant"
+    );
+    assert!(playback.at(0).is_err());
+}
+
 fn wave(key: &str) -> MotionGoal {
     MotionGoal {
         action: "wave.r".into(),

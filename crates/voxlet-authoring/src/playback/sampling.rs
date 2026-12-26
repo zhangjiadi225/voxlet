@@ -13,8 +13,40 @@ pub struct SampleTime {
 }
 
 impl SampleTime {
-    pub(crate) fn check_drawing(&self, name: &str, map: &FrameMap) -> Result<(), String> {
-        if map.action != name || map.beat != self.origin.sampled_beat {
+    pub(crate) fn check_pose_drawing(
+        &mut self,
+        doc: &Document,
+        pose: &voxlet_sim::observation::ActorPose,
+        map: &FrameMap,
+    ) -> Result<(), String> {
+        self.check_drawing(
+            doc,
+            &pose.requested,
+            pose.resolved.as_deref().ok_or("unresolved clip")?,
+            pose.progress,
+            map,
+        )
+    }
+
+    pub(crate) fn check_drawing(
+        &mut self,
+        doc: &Document,
+        name: &str,
+        actual: &str,
+        progress: f32,
+        map: &FrameMap,
+    ) -> Result<(), String> {
+        // Replay verified the sector. Keep source keys on the logical clock,
+        // but verify the displayed drawing against the variant's own key times.
+        if actual != name {
+            let variant = doc.actions.get(actual).ok_or("missing variant action")?;
+            let duration = f64::from(variant.duration_ms());
+            self.origin.sampled_beat = variant
+                .beats_ms
+                .partition_point(|&t| (f64::from(t) / duration) as f32 <= progress)
+                .saturating_sub(1);
+        }
+        if map.action != actual || map.beat != self.origin.sampled_beat {
             return Err(format!(
                 "{name} at {} ms: unexpected displayed drawing",
                 self.time_ms

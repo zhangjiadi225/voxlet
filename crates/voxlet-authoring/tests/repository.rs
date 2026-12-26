@@ -364,6 +364,71 @@ fn missing_visual_evidence_does_not_change_the_active_version() {
 }
 
 #[test]
+fn directional_review_checks_the_archived_mapping_even_with_a_rehashed_capture() {
+    use voxlet_authoring::repository::{Capture, ImageProof};
+    use voxlet_compiler::entity::DirectionVariantMap;
+
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let mut doc = source();
+    doc.schema_version = 4;
+    doc.actions
+        .insert("side".into(), doc.actions["wind"].clone());
+    doc.direction_variants.insert(
+        "wind".into(),
+        DirectionVariantMap {
+            sectors: 4,
+            variants: [(1, "side".into())].into(),
+        },
+    );
+    let policy = serde_json::from_value(json!({
+        "rules":{"visible":{"rep":"small","kind":"visible","part":"flag","action":"wind","min_pixels":1}},
+        "views":{"left":{"rep":"small","action":"wind","time_ms":100,"view_deg":[-90,0],"size":[12,12]}}
+    })).unwrap();
+    let index = Index::create(root, &doc, policy).unwrap();
+    let snapshot = index.current(root).unwrap();
+    let artifact = &snapshot.report.artifacts["small"];
+    let bundle = doc.compile("small").unwrap().bundle;
+    let png = voxlet_compiler::encode_pixel_card_png(&bundle.cards[0], &bundle.palette).unwrap();
+    let image_id = format!("{:016x}", voxlet_format::fnv1a_64(&png));
+    let request = |actual: &str, basis: Option<&str>| {
+        let capture: Capture = serde_json::from_value(json!({
+            "actor":bundle.actors[0].id,"requested_clip":"wind","actual_clip":actual,
+            "variant_basis":basis,"time_ms":100,"view_rad":[-std::f32::consts::FRAC_PI_2,0],
+            "target":[0,0,6],"ortho_height":14.4,"size":[12,12],"budget":0,"allocations":[]
+        }))
+        .unwrap();
+        let path = ImageProof::file_path(artifact, &image_id, Some(&capture)).unwrap();
+        fs::create_dir_all(root.join(&path).parent().unwrap()).unwrap();
+        fs::write(root.join(&path), &png).unwrap();
+        cmd(
+            &snapshot.report.revision,
+            "review",
+            json!({"mode":"approve","review":{
+                "reviewer":"test","images":{"small":[{"artifact":artifact,"path":path,
+                "image_id":image_id,"capture":capture}]}
+            }}),
+        )
+    };
+    for forged in [
+        request("side", None),
+        request("side", Some("direction_variant:wind:sector_0")),
+        request("wind", None),
+    ] {
+        let err = Index::apply(root, &forged).unwrap_err();
+        assert!(err.contains("invalid draw evidence"), "{err}");
+    }
+    Index::apply(
+        root,
+        &request("side", Some("direction_variant:wind:sector_1")),
+    )
+    .unwrap();
+    let approved = Index::open(root).unwrap().current(root).unwrap();
+    assert!(approved.approved);
+    approved.verify(root).unwrap();
+}
+
+#[test]
 fn moved_library_uses_relative_paths_and_distinguishes_playback_from_editable_source() {
     use voxlet_authoring::repository::catalog::Search;
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();

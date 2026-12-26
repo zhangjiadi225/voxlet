@@ -375,13 +375,13 @@ impl Policy {
                         .id;
                     let mut replay = Replay::new(&product.bundle);
                     replay.play(actor, name)?;
-                    for time in &samples {
+                    for time in &mut samples {
                         let ms = time.time_ms;
                         let frame = replay.at(ms)?;
                         let pose = frame.actor(actor)?;
                         if let SourceMap::Pixels { frames } = &product.locations {
                             let pixels = pixel_frame(&product.bundle, frames, &frame, pose)?;
-                            time.check_drawing(name, pixels.map)?;
+                            time.check_pose_drawing(doc, pose, pixels.map)?;
                         } else if pose.surfels.is_empty() {
                             return Err("clip has no particle draws".into());
                         }
