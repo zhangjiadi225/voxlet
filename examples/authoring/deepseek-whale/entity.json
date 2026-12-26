@@ -1,0 +1,800 @@
+{
+  "schema_version": 2,
+  "entity_id": "deepseek_whale",
+  "display_name": "DeepSeek Whale \u00b7 \u5927\u80a5\u9c7c (Non-Commercial Showcase)",
+  "license": "CC-BY-NC-SA-4.0",
+  "tags": [
+    "community",
+    "non-commercial",
+    "mascot",
+    "regions-confirmed",
+    "4-clip"
+  ],
+  "parts": {
+    "stage": {
+      "role": "support",
+      "tags": [
+        "shadow"
+      ]
+    },
+    "body": {
+      "role": "character",
+      "parent": "stage",
+      "limits_deg": [
+        -14,
+        14
+      ],
+      "tags": [
+        "whale-maid"
+      ]
+    }
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [
+        0,
+        350,
+        700,
+        1050,
+        1400,
+        1750,
+        2100,
+        2450,
+        2800
+      ],
+      "looped": true,
+      "angles_deg": {
+        "body": [
+          0,
+          5,
+          0,
+          -5,
+          0,
+          5,
+          0,
+          -5,
+          0
+        ]
+      }
+    },
+    "coding": {
+      "beats_ms": [
+        0,
+        300,
+        600,
+        900,
+        1200
+      ],
+      "looped": true,
+      "angles_deg": {
+        "body": [
+          0,
+          3,
+          -3,
+          3,
+          0
+        ]
+      }
+    },
+    "eat_rice": {
+      "beats_ms": [
+        0,
+        350,
+        700,
+        1050,
+        1400
+      ],
+      "looped": true,
+      "angles_deg": {
+        "body": [
+          0,
+          -4,
+          4,
+          -4,
+          0
+        ]
+      }
+    },
+    "pout": {
+      "beats_ms": [
+        0,
+        400,
+        800,
+        1200,
+        1600
+      ],
+      "looped": true,
+      "angles_deg": {
+        "body": [
+          0,
+          -8,
+          0,
+          8,
+          0
+        ]
+      }
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [
+        62,
+        62
+      ],
+      "world_height": 28.0,
+      "palette": {
+        "0": "#272941",
+        "1": "#33324b",
+        "2": "#6a7396",
+        "3": "#4d4f63",
+        "4": "#3b4061",
+        "5": "#494659",
+        "6": "#453d4e",
+        "7": "#a49ba2",
+        "8": "#838ca4",
+        "9": "#564f61",
+        "a": "#e4d8d6",
+        "b": "#dbcfcf",
+        "c": "#ece0de",
+        "d": "#f4eae7",
+        "e": "#c0b2b5",
+        "f": "#1d1d2f",
+        "g": "#7c7481",
+        "h": "#afadb8",
+        "i": "#c5c1c7",
+        "j": "#5a576c",
+        "k": "#696578",
+        "l": "#2e3a61",
+        "m": "#263157",
+        "n": "#374b7e",
+        "o": "#3a5287",
+        "p": "#41568e",
+        "q": "#304372",
+        "r": "#404f80",
+        "s": "#4d5f94",
+        "t": "#465891",
+        "u": "#465c93",
+        "v": "#4b6298",
+        "w": "#475f96",
+        "x": "#4b5789",
+        "y": "#4c6b9f",
+        "z": "#707fa3",
+        "A": "#5870a6",
+        "B": "#57618b",
+        "C": "#46537d",
+        "D": "#4b5c90",
+        "E": "#d8c6c4",
+        "F": "#000000",
+        "G": "#1e293b"
+      },
+      "observed": {
+        "grid": [
+          8,
+          1
+        ],
+        "group": "alpha",
+        "regions": {
+          "body": [
+            [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            [
+              1,
+              2,
+              3,
+              4
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            [
+              1
+            ]
+          ]
+        },
+        "source_id": "267c9170ac943ad8"
+      },
+      "layers": [
+        {
+          "part": "stage",
+          "offset": [
+            31,
+            59
+          ],
+          "pivot": [
+            6,
+            1
+          ],
+          "anchors": {
+            "origin": [
+              6,
+              1
+            ]
+          },
+          "frames": [
+            [
+              "..GGGGGGGG..",
+              "GGGGGGGGGGGG"
+            ]
+          ]
+        },
+        {
+          "part": "body",
+          "offset": [
+            0,
+            -1
+          ],
+          "pivot": [
+            23.0,
+            52.0
+          ],
+          "anchors": {
+            "base": [
+              23.0,
+              52.0
+            ],
+            "crown": [
+              23.0,
+              2.0
+            ]
+          },
+          "frames": [
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              ".................00123........................",
+              "................1....40.......................",
+              "...............5..678697ab76..................",
+              "..............4..8ccdbadcadef.................",
+              "..............69gcchh8888haaiih...............",
+              ".............jica7kjlmml443gbddi..............",
+              ".............bc7jnonoppqrsoq48cak.............",
+              "............7b8qtpqqnuoqlqtuolgbab1...........",
+              "...........bdgnvpqpuuuuwsnnuttl2ac7...........",
+              "..........gd8xvtottptwwuuvpptvym8d74..........",
+              "..........girzApttptpuwuttuptAAr4ihB1.........",
+              "..........hCvAuvAppvAwwwpvAttvssm8dhC.........",
+              ".........87nupoyvpvAzAAypwAuotuwn3bix0........",
+              ".........jBpppptpouAAyvvoptuopwuDmi8rq........",
+              ".........0sttppwpnuuuuuvxxvwuouuwm77qr........",
+              ".........rttuppuCCuuwvstkkrsDpuwpA2gAD........",
+              "........1nowupuoz8psvvvx8ECxxtuwpAw3yD........",
+              "........mqpuupuBcixvvAABidijBpuupoqmoq........",
+              "........llttupu8Ee2B22B2EeegCxvutqqlqqf.......",
+              ".......fmmpuwp4ff04j22B79ffff3ywunmlmmlf......",
+              "......14lropwx0gqplg8kkbgqDrk4Asurhi882B5f....",
+              ".....02h82qxsskeqqniEehEgqnxhBBssnBicbb7k.....",
+              ".........1mnsvkE888addddh88heBsspnmmC46.......",
+              "..........flssx8EEEcccacaEEekDsDqqlnqlm.......",
+              "..........0mqxx5Ecdddccccca7jssnllqpol.1......",
+              "..........flmqrl4g7eEbbEe7k53rqnqlqopn........",
+              ".........F.qqnwoql3g19gg6f22mqvwqqnoppf.f.....",
+              "..........qpnqpAom2i103008b9qyyoqnootp4.0.....",
+              "........0rpppqwAu08i65g03b7fxzpqqopottrr0.....",
+              "........qDouooypmm3i7he7hi61lAAqnputtvq0C.....",
+              ".......1t4uwoonqmmmg60008g0mmmqnnpwvvvy.4C....",
+              ".......C.mAuopnmmm077ggghg0mmmmnoovyyyA..B....",
+              ".......4.4Awwrmmm1hbcdddbigfll1mppoyAAy.4s....",
+              "......f.CDAAy23107cccabaaab10m4jxplqAAAs2.....",
+              "......B4CAAAy8i60iccb8hcaab5fjeiDqnnyAAA......",
+              ".......zzAAAAzg14bbchAAzhab5037hnqAywzAf......",
+              ".........nzzAvmmm8cbbhAzbcg0l0fCopAAnyAB61....",
+              "........1zzAzx4449hiabbai7544l43CnAAyuosj.....",
+              "........040.1165590kg87gk095j6910qwAAAp0......",
+              ".............j0001961j96551f011j5qqnDsm.......",
+              "............7dhgk51115561169k87ci6............",
+              ".............gEabb77gkgg7eeiadEh6.............",
+              "...............6g77EeidbEbehgg................",
+              "..................77gk.6g7e...................",
+              "..................6kk0.fgkj...................",
+              "...................ff...ffF...................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "................f00421........................",
+              "...............6f....C........................",
+              "..............5......169785...................",
+              ".............0f..kiaa77ccac8..................",
+              "................9ccbaEEbbbdbgg9...............",
+              "..............eEab7k34443k8edda7..............",
+              ".............bca834rrnnrxnq4gica5.............",
+              "............gci3rDpqnvpqqtvpq4hbe7............",
+              "...........hah3CsnqopuutoqoDDrl7cd7...........",
+              "..........gdi3sspovvwwwwvsnttsr4hbi1..........",
+              "..........7aCAAstvwwwwwwwvsptvzq9a7Cf.........",
+              "..........hgA8AtvttwuwwwusvDDyAym8c74.........",
+              ".........7hrAyuvApuyAyvvtuzyosDsnjbbC.........",
+              ".........72wvwpvvtvA8AAyttyvptssslh7x0........",
+              ".........6svvwtwwpwAAvvvCCDDDosDvl77o4........",
+              ".........nwwvuwvtnssDDsvxCssspsvwpz8yn........",
+              "........4ppvwtwuCCssvvsskgrsDtusDyzkAC........",
+              "........4qtwvtvr78DAvvAs7cgxsxDsspwmp4........",
+              "........Cqtuwus2d7D2222BEdazBxDusnqqn4f.......",
+              ".......1llsuwtBkgkCB22B7ekj54xBswpmmmllf......",
+              ".....164lnsuvx1610kj2kgb7111f6BssrB2B22Bk1....",
+              ".....58h8Bnsvs1E8l4k8khdcjnn99Bssr2cabbh5.....",
+              ".......3jjlDssjb7oBgbEicagAy22ssDCm32B6.......",
+              ".........flrssxeE7iidccaceh72BssrClqqm1.......",
+              "..........lqxBCgaEaaaaaaabE7kBBrq4qppr.6......",
+              ".........f0lmxx4gEacdccccaE7kCnqllqptr..1.....",
+              "...........qqnnql4kgg7eegj95lnpDqqnptt0.......",
+              ".........f1pqoypqlk701j6fjh2oAyoqnpottx0.1....",
+              ".........4DpnqyAnm8i60jf6i74AynqqototutCCl....",
+              ".........xpDnvAun0kbg8ik7i3mAyqnnowwwvvlCB....",
+              "........4oqvoonnmm4hgkkkh80mlrqnnovyyvAD1s4...",
+              "........B0Dvooonml0gj166750lmmnooouAyyyA.0B...",
+              "........B0vypuoll1ghabbbih31lllppunuAAAy0B3...",
+              "........3vwAyA461jabacaaba70441qvoqqyAAAAA....",
+              "........64AAAA7jfhcaahicaai11jggonpnuAAAy.....",
+              "........AzAAAAhk6bbdhy8hiai13icgqoAwwzAzA.0...",
+              ".........CCAzzx1l7bbi8vzib811jkxouAypyyvz8k...",
+              "...........zzAql1kbbbhhibe51410CDnAAAyolf.....",
+              "..........jB11359967hee7g69j95j4lquAAAyl......",
+              ".............11105966996996161660qnrx316......",
+              "............5b8j51166j95611699kih4Cj..........",
+              ".............7abe7gk959jgg7hibEbg.............",
+              "..............6geiiaeEaibEeih79...............",
+              "..................ggggk9g776..................",
+              "..................6j9f.fkkg...................",
+              "...................ff...fff...................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "..................001j5.......................",
+              "................06....3.......................",
+              "...............05.....f1......................",
+              "...............6..kiaik7bcbh..................",
+              "...............0.9caEbEibEbc755...............",
+              "..............gibbe8k9663jghbaae..............",
+              ".............9caik3nqqnnqrn4khEcg.............",
+              ".............7c84npqlnDrqqrxrlgah9............",
+              "...........5bEknpoqnttppDxqnxxlkbch...........",
+              "...........iagxvooptppppxxDnxxsl8Eak..........",
+              "...........c8rzsottoppppxpxprxAAmhbkf.........",
+              "..........9hCAAptAoosADttotAxxsAn9i84.........",
+              "..........b2rppossrpyzAysptvDrxpplhc2.........",
+              "..........hqtppoxxrrsAsDDorpxrxxtlkbk0........",
+              "..........xpttppDxnpppttDCCtxrppuq3ij4........",
+              ".........1rpupopp3krDDDDtjknDrpppoC7BC........",
+              ".........vqpupotn8exDDDsxgbkrDrtpDAjBB........",
+              ".........nqpppor2caBBBBBCedbBxCxxrum4n........",
+              "........1qqtppnCkgkjxBBBkg9j9CrxDnqllqf.......",
+              ".......0lmlupuC00f5lj2kk76j1f0CDxDlmmmm0......",
+              ".....f5CC4Copwj67lnl87ggECql8g3sxpD822BBj0....",
+              ".....0ghih2lxDCgeCwCeabbEByo7eCsxpnhiiihk.....",
+              "........6j4mCxxkE7hhbaaaahh7b8xDxnmm440.......",
+              "..........mmqxxqgEEEaEEbbbEE7jxDnlmqqm0.......",
+              "..........1mmlrq5eEcccaaccaEg3Cnlmlrp1f0......",
+              ".........f.nllnnmmjg87eE7gk5lllqrmlnrl.f......",
+              "........f.fxnlownlB810kg5fjhklwvqlqnrn..f.....",
+              "........ffCooqqyyl3akf16f5bh0BAnlqrnrr4ff.....",
+              "........4rnpoqpArm4ih58857ag0rAulqonorqCf.....",
+              ".......0x4oponoqmm07hggggeh1lmlrqnooopqmC.....",
+              ".......xlqwpoonlmm05g0000790mmmlnnppppxf44....",
+              ".......r.wyooplmmm18ibiiii81mmlmqoowwwv..C....",
+              ".......30vypvq01108bibaabiE8fll1monoyAw1B4....",
+              ".......fsyAys85103bbbahiaabi1016krlqAAyAC.....",
+              "......zBAAAABei5fkbbahv8hebi6fjei4nqvAAl......",
+              "......1BBAAAygg10kiiahzsziEh40j784yuoAA0......",
+              "........1AAAyt11l07biih7hib901003rAAowAAB0....",
+              ".......02znrzq36j99kiiiie759j9633qyAynqr1.....",
+              "............4016669595k9655j666600nyAApqf.....",
+              "............6756101565k9556001638jlnyADm......",
+              "............7aihggk56661665jg8eechf.ff........",
+              ".............97bibiee7777eiibba7g.............",
+              "................6g77eheEeee7g61f..............",
+              "..................kegg..ggeg..................",
+              "..................fjg9..kkj0..................",
+              "...................fff..fff...................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              ".................06321........................",
+              "...............06....5........................",
+              "..............03..577968ii7...................",
+              "..............3..8aacieaabae60................",
+              "..............9g8bahh7877hbbeie6..............",
+              ".............geaa7k4lmmm443gEabi9.............",
+              ".............bahkqnrrxrnrxn43gbbk3............",
+              "............gE74rwqlqxrqlqttrmkiiek...........",
+              "...........ic84tuqqxxptDpnnxxxmkbbhj..........",
+              "..........ga7CstnrDxxppttDrrpDylgahj4.........",
+              "..........kb3zAopDpxxpxxttxxpszDm7eCx.........",
+              "..........hgDzyoytrpstpDppAspDssljaex1........",
+              ".........giCwDotAppvzAyvppvvroptr1hix4........",
+              ".........k2otuopDrovAAsDrrppprDxDmghqC........",
+              ".........0CuttotxnrtDDxxCqDptpppDqj7CD........",
+              ".........CopupptxjxtxDDDB8xtxpptrAAkAyf.......",
+              ".........pntppppBexDDDsDkEgrDpptoyy1on........",
+              "........fnnupppC77jsBBBxgebgxxrtDqrmqq0.......",
+              ".......f4lntppCkEE8B222BeE7793xDDnmmmmm1f.....",
+              "......0mlmrtps4f16jkB2B8g1f111BsDrn2B22z2j....",
+              ".....fgh8Bstty6gkCjk72kegBCke9BsDr3iiih75.....",
+              ".......jg3CnDs3ekqq8beeEzqqjbgxDxCll451.......",
+              "..........0qxDCgh287caach88hejxDnqlllm1f......",
+              "..........1mCDDjeeEaaaaaaEEekCBxqlmnrr.0......",
+              ".........0f0nnsnkEacdcaccaE7jCnnqllnrr..f.....",
+              ".........f.ponwpnB8ieeiehg9gjlnurmqnrpm.0.....",
+              "........f.6vtAi8AuBiz4B2ll7h3oAwqlnnrrr01.....",
+              "........03Bjjgggg228gkkgjgd80AAqqqooorqr4.....",
+              "........43C33566555533jj8bh5lnAwqqppppCmC6....",
+              ".......0B4q4335333355533khihk1mlnnottpvl.B....",
+              ".......340443j3jj3355555jhccEk4mnoousDy4.B....",
+              ".......4103333j345553535jh7bEk1lnoonsyyqCB....",
+              "........CC4C33CCjjjk2kj39i7gg50lpprloAAAB.....",
+              "......313A433CCxj33533535hbgfffrupqoqvAx......",
+              "......0zzAC3CCj3333555333kjjgk0qvrnAwoAB......",
+              "........03x43355655555jj959g914mCCozAnoDBj....",
+              "........0zB16616666665556jk615133CqyAAwnq1....",
+              "........040.010101106151f1f9996360loyAAAC.....",
+              ".............60fff01006001510011kkmqnpsCf.....",
+              "............jb7k9511165101169j87Ebg6..........",
+              ".............7eaeehgkj9jkg7heEci7g0...........",
+              "..............0ggEeebeiaeiEeegj6f.............",
+              "..................g7gg99gg7g..................",
+              "..................0jk6..9k95..................",
+              "...................fff..fff...................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "........................k101f.................",
+              ".......................6....00................",
+              "...................k7750.....6f...............",
+              "..................7ccdc7addi..f...............",
+              "...............g7hdcehhhhibde6j...............",
+              "..............iddb8j4l0015jgiddb..............",
+              ".............9dag4qnqqrxqqrn4gEd7.............",
+              "............7Ebjlwtqqnppoqqpsq3iik............",
+              "...........7da5qspqosDttsspqxsr4ide...........",
+              "...........bajxApppttttttpDxppyvjid5..........",
+              "..........fi7lzAopstttptsttDDpAzr2c6..........",
+              "..........ha5xwtnvAptvyAAsosApuvvqhi..........",
+              ".........fc7lvupouuppvAAAsotspoptp2dj.........",
+              ".........0hgqsuoptuntuuvvsrpttotpur76.........",
+              ".........4hkottotuojDvvsssCCtDppuuoB9.........",
+              "........4AkApttotpB7CyvssxkgnstttuoqCB........",
+              "........ly4ypuposxEcBvvByx7d2txptuplp3........",
+              "........mqmnpupoBeda8B22B2EdEBDxuttlq1........",
+              ".......0mmmqtptqf166g222j35611CxDtpmllf.......",
+              "......fmlqnnpts050B177Bg834j091vstrlmmmf......",
+              ".....j8iiiixrDBkhqoq7ih7cklnCbjsstqz8hh8k.....",
+              "......6888ClrxDBizh8iddcd8888aBDDrlC8889......",
+              "........f0mllxDC8eeicccccaeeEgCssqmm0.........",
+              "........0mpqmqtpjEacccccccccEkxDqml40.........",
+              ".......f.lonlnqnljgeEbaaaE7gj1nnllnnff........",
+              ".........qpoqnyplljj197791jjlquuqqrp..........",
+              "......0.0ppnnqpAum2a5099f9agmwAnqnooq.f.......",
+              "......f4xppopqnzyfkc8fkkf7ck0Dzuqnoorq0.......",
+              "......1pqtpptqwvmm4ii7ii7ie1lmnyooptrCC.......",
+              ".....fBfCvuuuoomml0g761667k0lmmnpoouw443......",
+              ".....31.vvvvwpnmll0jhggggh90lmlrppotv4.3......",
+              ".....44.uyyypqmll0giaddddaig0l10rwwwA4.3......",
+              "......ArvAAwoB9116baccaccacb6119xwAyAwx.......",
+              "......fAAAAwp8bkfkcaac7hccaajfkb2yAAAAAr2.....",
+              ".......fAAAAy2750gcb7zAAidbcjmj82AAAAAAz1.....",
+              "......1CAAAAAymmm1iciAzhbcc71lmqyyAAzA........",
+              "......BzByzAAC5156k7aaabdEe96444ryAuAz3.......",
+              "........jzvlr0959991ggh889199j65lzpqm11.......",
+              "............3k11006966j66596f0163Cpw0.........",
+              "............idh7k950159511159k8ickAAq0........",
+              "............67bcbbii7gkkg7hEibchgqyAAylf......",
+              "...............9g7ebEacibaee78j0mlnAzAnf......",
+              "..................77gk61gg7gg7g30..011........",
+              "..................69g6..kg91..................",
+              "...................fff..fff...................",
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "..........................51..................",
+              ".........................35.06................",
+              ".........................1....6...............",
+              "....................kica85ghg..9..............",
+              ".................9kgbeeabibadE.1..............",
+              "................7di8j4CC3CCk7ahgg.............",
+              "...............jcg3nqlnxrllrrx7dci............",
+              "..............h7jrxqrsssDDrqDDrgbd9...........",
+              ".............iiBswoDssDDDDvtrDsxBbek..........",
+              ".............ixzvpsDxDDDsDtDDxDzxgddk.........",
+              "............9jBstDAxDAAAAspDAsvzzn7dh.........",
+              "............8pDxrDstDAAzAstsyvtsvtCb80........",
+              "...........1xDDxxDxnsDDsssnDsspuuvn7bk........",
+              "...........4DuupDDjBDsssssxxsspuwwt2a7f.......",
+              "..........fCouupsr78Cyvvvxh2xstusDwC721.......",
+              "..........CqxwtpD2EgBAAAsCehCvuuwusr2B1.......",
+              "..........CqDstpkEciB222B8Ea8DDpwusnCsx.......",
+              ".........flqsDt3bddc822kBbddaBxxssDn4wB.......",
+              ".........1lnDsr7ekgehB2ghb77bbjDsDDqmpl.......",
+              "........0mmrxsBg9ggghh7Eek966e8DsDxqlql.......",
+              "......f328zCxsBgaacccdccbaaaeg2ssxrqmmm0......",
+              ".......khiiCqBBkeEEccbbacbEEE7BsBClzhzC30.....",
+              "..........4mmCDkeEacabaaabEE7kBBBBjjhiii8j....",
+              ".........f1lqnnC7cddccccccccc7xxqC3mm456......",
+              ".........0.nnuun0B8hEaacabE7g4qnqmqxqmf.......",
+              "........f..xrnyAqq4j59ge866j4qwwnqntt10.......",
+              "........f.lDpqpzvl4igfj916h74yAnqnrptm.f......",
+              "........04DtrnAyqm4hbee6f8dj0yAoqnoppx.f......",
+              "........CrruC336165geaa7gb71lmrsnoopptq1f.....",
+              ".......34mvvr666666kEcddcE9011mqopppwrCx0.....",
+              ".......B.1yvx341167dddcccb861llqppppvvCCC.....",
+              ".......B.4yyyyom08biEEEiiee794llpppovACfj.....",
+              ".......BCqAAAutr09ibbbEbEeabk6lluuvwyAC.j.....",
+              "........2zAAywvtmk7ibbbbeecEg1lrwwAyAAyv..f...",
+              ".........yAAAyylm778hiie7g7g10lswvAAAAAA4k1...",
+              ".......0.AAAAAqmmjchggg88i7114mqyyAAAAAAz3....",
+              ".......3zAwzzv4699kibieibeg65144DAAAzzy.......",
+              ".........328sm565j69k88gk69jj533qAAAuAz3......",
+              "..........101g5100596j965k5101161xzpql11......",
+              "............7de7kj61699666659ggeejpvy0........",
+              ".............giabbih8gkg87eeecbi7jrzA4........",
+              "...............9g7eeEaEEaiee779111qyzzy0......",
+              "..................77gg01gg778h24lllpzzyo1.....",
+              "..................6jg6..kgj69g8g5...13lf......",
+              "...................fff..fff...................",
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "..................f0mBC.......................",
+              "................f1....C0......................",
+              "................5......058g...................",
+              "...............0..9icch7cddcg.................",
+              "...............069ddbEeeeiidagg...............",
+              "..............kbdahg3400m45ghdda9.............",
+              "..............ddekqnnnnoonpnlkede.............",
+              "............67c74rsnqqptnqquvq4ebh9...........",
+              "...........1cdgltwnntwutuwoqtwomedc...........",
+              "...........8dgrAtppwptttttupopyp4idj..........",
+              "...........8hnzzppwppttttttuppAzqkbkf.........",
+              "..........9iCsAypAwouAyuwptAvpvvsmic9.........",
+              "..........h8nutopvppyzzAyuuvvoppvlkd8.........",
+              "..........kxtuuopwpowAvuwtoutpotun3i2m........",
+              "..........3suwtowvqruttusxqutpotup4i24........",
+              ".........CnptuppwpkBwvwsvx8CwtpptpA22A........",
+              ".........nlptupptBbBsvvssBcgpvptupAqny........",
+              ".........qluuuptxed8DA22B8dakDptsooqmn........",
+              "........1llwpwtohdb8xB22B7bdc2rsDuqllll.......",
+              ".......fmmqtpwt3g7eekB2Bgee7793vsDnqqllmF.....",
+              ".....fk88BBntwv16fffj7gk79fff63Astxiihh7g1....",
+              ".......g8zjlpssjExyw8dEaa8yAAiBsDDqBhh78......",
+              "...........mnvDCeeiEbcccdbEEE7xDDqqmm0f.......",
+              "..........f0lpsnkEaacaaaccaaejssrllrpm0.......",
+              "..........00lmnn4gEaddcccdaegjsnnlqopm.0......",
+              ".........f.mnlooqm4jkg7e7g954lqpwlqptl........",
+              "...........ooqoAyq4ijf3k50ki3qAAnqnoppfff.....",
+              "........0mxponqyAq1b7f09f6ae0AAnqnpoptCl......",
+              "........qvpppnoAol1hij8hj7bgmvzoqouptuqx0.....",
+              ".......1vrtwpoolmmmgeggg8he1mmnonpwwuynfs.....",
+              ".......x0lvwopnmmm008000f8jfmmmmnowyyvC.n4....",
+              ".......C.4Aupwnml10giiiiib7604lmnupAAyr.r1....",
+              ".......0noAyAwp16g7abdddcaaek61muwqoAAwvx.....",
+              "......3.pAAAAywlg7iccdbiddciih6qynnnyAAC......",
+              "......DzzAAAAAyC46badiAziiabgg3wuqyypzy.......",
+              ".......14vzAAAymm4iicihAyhbi50mxuoAAnyA3.f....",
+              ".........AzAzylmm0gdbbi7hbcg0llmnnAAywoB3.....",
+              "........jAqmzr96999khciabij6994jmquAzAw0......",
+              ".............06666965jjg556966660mlloD1.......",
+              "............5hj11005569k55900169h8............",
+              "............gdEi8gj111166669kgiid7............",
+              ".............5gbbcaie7777haiaac79.............",
+              "................0k7ebeecieEh791...............",
+              "..................jegg..kg7e..................",
+              "..................f3gj..6gk5..................",
+              "...................fff..fff...................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ],
+            [
+              "..............................................",
+              "..............................................",
+              "..............................................",
+              "........................4B4010................",
+              "........................3....05...............",
+              ".......................06.....60..............",
+              "....................eda7i9....................",
+              "..................fgdbc77h7k..................",
+              "...............04DC8cak57k4B3C1...............",
+              ".............fCssDC7c81a2nyrqsx4..............",
+              "............1ssDDxidi07dBDsnDssvC.............",
+              "...........mvwswp2cag57jCsDpwwwuvs............",
+              "..........0yvtswuBba5g74AywDvvwsAzs...........",
+              "..........szAuuwv47i17aBAAvpAytyAzzl..........",
+              ".........1AzzvyutBae1ihCvsppAvxDvvyv..........",
+              ".........CAyvvvvo8d797lsuvopus4xvssy1.........",
+              "........0vwwwwwvuBb76iBtwvppsDkByvvvC.........",
+              "........lywwwwwwvq775hCtvvttsCegsAAvs.........",
+              "........4wwwwwwwuoz2kAApsvttu2b7BAAAs.........",
+              "........CwwwwwwwuwABjwApsvtpCedcgB22C.........",
+              "........4vwwwvwwvnwq0oorsvvq8cacEkzkj.........",
+              "........4vuuwwwvomnqlqqpsvvjaddca8j50.........",
+              "........1yuuuwvpllmmlqqDDvvzE9k97Ei6..........",
+              "........fvutwtqmlC2zh8qDDsyBeE7eaddb..........",
+              ".........wupwnCziaachk4DDssBgbaEEaca..........",
+              ".........ruputxrB2CB0g7npDDDjgeEEcdg..........",
+              ".........npuvuuoqqqqlgEBqrBx8aaccEj...........",
+              ".........rowvvuwwusnqlgklmrrke78k.............",
+              "........0nowwvoputDnrnnq4qppq0qnm.............",
+              "........1lwuwunuuuDoonnBgmxyy3lpv.............",
+              ".......f.rvwwunpuwsoqor21m4BAB0qA6............",
+              "......0fCvwwwwqovwvoqrC3l412y2k3q.............",
+              "......lxtvvtvvqpyvvunxqml4m48k6...............",
+              "......BnrAwwvvpyyyvvrrllllm07k6...............",
+              ".....330AywyyyyAyyyAn7gm4l57ibc...............",
+              ".....B..AAyAAAAAAAyACi70440gabdi..............",
+              ".....3x0AAAAAAAAAAAACg40111gcccb5.............",
+              "......BzAAAyAAAAAAAvC1m4kg7jiachB.............",
+              ".......CAAzAAzAAAyzCmll4gE707bbbhf............",
+              ".....f.DzAzAAzAzyoz2lmllm4ll07aba8............",
+              ".....12zyqAzAzzAnr3C34llll4459k8ee............",
+              ".......flqAzwwzzC565j33543j3965995f...........",
+              ".......0roAypnqt4f961069356100116k5...........",
+              "........1yyyq03qlebe8g56663j9kk7hcb...........",
+              "..........f....1j8ibbdEiEiiaiabcig6...........",
+              "...................0j7g7eeeeg7j...............",
+              ".......................7ihk9..................",
+              ".......................6jjk5f.................",
+              ".......................fffff..................",
+              "..............................................",
+              "..............................................",
+              ".............................................."
+            ]
+          ],
+          "poses": {
+            "idle_a": {},
+            "idle_b": {
+              "frame": 1
+            },
+            "coding_a": {
+              "frame": 2
+            },
+            "coding_b": {
+              "frame": 3
+            },
+            "eat_rice_a": {
+              "frame": 4
+            },
+            "eat_rice_b": {
+              "frame": 5
+            },
+            "pout_a": {
+              "frame": 6
+            },
+            "pout_b": {
+              "frame": 7
+            }
+          },
+          "keys": {
+            "idle": [
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {
+                "frame": 1
+              },
+              {}
+            ],
+            "coding": [
+              {
+                "frame": 2
+              },
+              {
+                "frame": 3
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 3
+              },
+              {
+                "frame": 2
+              }
+            ],
+            "eat_rice": [
+              {
+                "frame": 4
+              },
+              {
+                "frame": 5
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 5
+              },
+              {
+                "frame": 4
+              }
+            ],
+            "pout": [
+              {
+                "frame": 6
+              },
+              {
+                "frame": 7
+              },
+              {
+                "frame": 6
+              },
+              {
+                "frame": 7
+              },
+              {
+                "frame": 6
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
