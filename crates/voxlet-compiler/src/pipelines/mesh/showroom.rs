@@ -430,6 +430,18 @@ pub fn bake_mesh_file_with_anim_options(
     resolution: u16,
     anim_opts: &BakeAnimOptions,
 ) -> Result<BakeMeshReport, CompileError> {
+    let (pack, bundle, report) = bake_mesh_assets(mesh_path, id, resolution, anim_opts)?;
+    write_outputs(&pack, &bundle, out_pack_path, out_scene_path)?;
+    Ok(report)
+}
+
+/// Loads a model and produces reusable assets and a preview without staging output files.
+pub fn bake_mesh_assets(
+    mesh_path: &Path,
+    id: &str,
+    resolution: u16,
+    anim_opts: &BakeAnimOptions,
+) -> Result<(VoxletAssetPack, VoxletWorldBundle, BakeMeshReport), CompileError> {
     let loaded = load_animated_glb_file(mesh_path)?;
     let has_skin = !loaded.joints.is_empty() && !loaded.skinned_tris.is_empty();
     let has_anim = has_skin && !loaded.animations.is_empty();
@@ -483,8 +495,7 @@ pub fn bake_mesh_file_with_anim_options(
             let (pack, bundle) = build_showroom_stage_bundle_surfel(surfel, &report, id);
             (pack, bundle, report)
         };
-        write_outputs(&pack, &bundle, out_pack_path, out_scene_path)?;
-        return Ok(report);
+        return Ok((pack, bundle, report));
     }
 
     let effective_mode = match anim_opts.mode {
@@ -537,6 +548,5 @@ pub fn bake_mesh_file_with_anim_options(
         }
     };
 
-    write_outputs(&pack, &bundle, out_pack_path, out_scene_path)?;
-    Ok(report)
+    Ok((pack, bundle, report))
 }

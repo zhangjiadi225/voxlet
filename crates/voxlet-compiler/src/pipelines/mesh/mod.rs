@@ -27,7 +27,7 @@ pub use retarget::{
     classify_humanoid_bone, generate_retargeted_humanoid_clips, load_and_retarget_glb_clips,
     retarget_glb_animations_to_rig, CanonicalBone,
 };
-pub use showroom::{bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options};
+pub use showroom::{bake_mesh_assets, bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options};
 pub(crate) use showroom::{
     build_showroom_from_parts, build_showroom_from_surfel, build_showroom_stage_bundle,
     build_showroom_stage_bundle_surfel,

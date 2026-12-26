@@ -27,7 +27,8 @@ pub use pack::{
     CardManifestEntry, CompileError, PaletteManifestSpec, PaletteSlotEntry,
 };
 pub use pipelines::mesh::{
-    bake_animated_glb_to_surfel, bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options,
+    bake_animated_glb_to_surfel, bake_mesh_assets, bake_mesh_file_to_outputs,
+    bake_mesh_file_with_anim_options,
     bake_mesh_to_sparse_brick, bake_mesh_to_surfel, load_glb_bytes, load_mesh_file,
     load_obj_mesh, AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle,
     LoadedMesh, MeshRepresentation,

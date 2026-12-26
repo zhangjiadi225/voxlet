@@ -16,7 +16,7 @@ use crate::media::{storage::check_id, AnchorMode};
 use crate::pack::CompileError;
 use crate::pipelines::image::{dissect_hd_image, HdImageOptions};
 use crate::pipelines::mesh::{
-    bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
+    bake_mesh_assets, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
 };
 use crate::pipelines::pixelize::{PixelDownscaleMode, PixelizeConfig};
 use crate::pipelines::sprite::{
@@ -365,7 +365,7 @@ pub fn compile_entity_manifest(
         let _ = fs::remove_dir_all(&scene_dir);
         let vxc_path = reps_dir.join(format!("{key}.vxc"));
 
-        let (vxc_bytes, frames, resolution, clip_ids) = match spec {
+        let (bundle, frames, resolution) = match spec {
             EntityRepresentationSpec::PixelGrid {
                 src,
                 world_height_voxels,
@@ -377,19 +377,10 @@ pub fn compile_entity_manifest(
                 }
                 let rep = craft_pixel_grid_to_pack(&recipe, &pack_dir, Some(&scene_dir))?;
                 let bundle = compile_scene_file(&scene_dir.join("scene.json"), &limits)?;
-                let bytes = bundle.encode_vxc().map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                fs::write(&vxc_path, &bytes).map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
                 (
-                    bytes.len(),
+                    bundle,
                     rep.frame_count,
                     format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
-                    rep.clip_ids,
                 )
             }
             EntityRepresentationSpec::SpriteSheet {
@@ -449,19 +440,10 @@ pub fn compile_entity_manifest(
                     },
                 )?;
                 let bundle = compile_scene_file(&scene_dir.join("scene.json"), &limits)?;
-                let bytes = bundle.encode_vxc().map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                fs::write(&vxc_path, &bytes).map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
                 (
-                    bytes.len(),
+                    bundle,
                     rep.frame_count,
                     format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
-                    rep.clip_ids,
                 )
             }
             EntityRepresentationSpec::SpriteVideo {
@@ -507,19 +489,10 @@ pub fn compile_entity_manifest(
                     },
                 )?;
                 let bundle = compile_scene_file(&scene_dir.join("scene.json"), &limits)?;
-                let bytes = bundle.encode_vxc().map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                fs::write(&vxc_path, &bytes).map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
                 (
-                    bytes.len(),
+                    bundle,
                     rep.frame_count,
                     format!("{}x{}", rep.frame_size[0], rep.frame_size[1]),
-                    rep.clip_ids,
                 )
             }
             EntityRepresentationSpec::LayersAuto {
@@ -564,20 +537,7 @@ pub fn compile_entity_manifest(
                 }
                 dissect_layers_to_pack(&rep_id, &generated, &pack_dir, &scene_dir, 0.0)?;
                 let bundle = compile_scene_file(&scene_dir.join("scene.json"), &limits)?;
-                let bytes = bundle.encode_vxc().map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                fs::write(&vxc_path, &bytes).map_err(|e| CompileError::Io {
-                    path: vxc_path.display().to_string(),
-                    message: e.to_string(),
-                })?;
-                (
-                    bytes.len(),
-                    layer_count,
-                    format!("{layer_count} layers"),
-                    vec!["idle".into()],
-                )
+                (bundle, layer_count, format!("{layer_count} layers"))
             }
             EntityRepresentationSpec::Mesh {
                 src,
@@ -596,10 +556,8 @@ pub fn compile_entity_manifest(
                         message: e.to_string(),
                     })?;
                 }
-                let bake_rep = bake_mesh_file_with_anim_options(
+                let (pack, bundle, bake_rep) = bake_mesh_assets(
                     &resolve_rel(base_dir, src),
-                    &vxpack_path,
-                    Some(&vxc_path),
                     &rep_id,
                     (*resolution).clamp(16, 384) as u16,
                     &BakeAnimOptions {
@@ -613,19 +571,29 @@ pub fn compile_entity_manifest(
                         surfel_outline: *surfel_outline,
                     },
                 )?;
-                let bytes_len = fs::metadata(&vxc_path).map(|m| m.len() as usize).unwrap_or(0);
+                fs::write(&vxpack_path, pack.encode_vxpack()?).map_err(|e| CompileError::Io {
+                    path: vxpack_path.display().to_string(),
+                    message: e.to_string(),
+                })?;
                 (
-                    bytes_len,
+                    bundle,
                     1,
                     format!(
                         "{}x{}x{}",
                         bake_rep.brick_dims[0], bake_rep.brick_dims[1], bake_rep.brick_dims[2]
                     ),
-                    vec!["idle".into()],
                 )
             }
         };
 
+        let bytes = bundle.encode_vxc()?;
+        drop(bundle);
+        let clip_ids = voxlet_format::VxcV5Archive::open(&bytes, &limits)?.clip_ids()?;
+        let vxc_bytes = bytes.len();
+        fs::write(&vxc_path, bytes).map_err(|e| CompileError::Io {
+            path: vxc_path.display().to_string(),
+            message: e.to_string(),
+        })?;
         compiled.insert(
             key.clone(),
             CompiledRepresentation {
@@ -823,6 +791,10 @@ mod tests {
         assert_eq!(report.entity_id, "test_kit");
         assert!(report.anchor_asset_path.is_some());
         assert_eq!(report.representations.len(), 3);
+        assert_eq!(
+            report.representations["l2_layers"].clip_ids,
+            ["idle_sway", "breathe_active"]
+        );
         assert!(out_dir.join("entity-build.json").is_file());
 
         // Verify compiled L1 bundle decodes cleanly as indexed-delta.

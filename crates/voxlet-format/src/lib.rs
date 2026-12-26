@@ -11,6 +11,7 @@ use thiserror::Error;
 
 pub mod agent;
 pub mod card_codec;
+pub mod inventory;
 pub mod media;
 pub mod pack;
 pub mod scene_graph;
