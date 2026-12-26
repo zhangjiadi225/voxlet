@@ -1,7 +1,9 @@
 //! Reusable, revision-pinned casts. The document owns placement and the initial
 //! action. One compiled asset and one address map serve every actor of a type.
+mod measure;
 mod observation;
 use glam::Vec3;
+pub use measure::{Probe, Subject};
 pub use observation::{Inspection, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
