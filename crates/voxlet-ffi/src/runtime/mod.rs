@@ -429,6 +429,11 @@ impl VoxletEngineRuntime {
                 })
             })
             .collect();
+        let camera_presets: Vec<Value> = bundle
+            .camera_presets
+            .iter()
+            .map(|preset| json!({ "id": preset.id, "label": preset.name }))
+            .collect();
         let total_scene_frames: u32 = bundle.cards.iter().map(|c| c.frame_count() as u32).sum();
         let surfel_points: usize = bundle.surfels.iter().map(|s| s.point_count()).sum();
         let surfel_vram_bytes: usize = bundle.surfels.iter().map(|s| s.estimated_vram_bytes()).sum();
@@ -453,6 +458,7 @@ impl VoxletEngineRuntime {
             "clips": clips,
             "frameDeltas": self.frame_deltas,
             "actors": actors,
+            "cameraPresets": camera_presets,
             "sceneStats": {
                 "chunks": bundle.chunks.len(),
                 "bricks": bundle.bricks.len(),

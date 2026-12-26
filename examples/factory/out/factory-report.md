@@ -1,5 +1,13 @@
 # Voxlet Asset Factory Report
 
+## Current Studio catalog
+
+[The catalog](./factory-report.json) lists ten bundles totaling 45,333,350 bytes. Eight sprites account for 3,840 frames. The two 3D models contain 211,457 surface particles in total. Studio serves `deepseek_whale` at `deepseek-whale-stage.vxc` and loads the other nine entries from the factory directory. See [asset notices](../NOTICE.md) for attribution and usage terms.
+
+## Archived nine-asset benchmark
+
+The following measurements belong to an earlier set of six 128-frame sprites and three voxel models. The current catalog has no recorded aggregate timing or compression ratio. The benchmark script writes new measurements to `../out-1t/` and `../out-par/`.
+
 - **Jobs**: 9 / 9 passed
 - **CPU Stage**: `5348.7 ms` across **9** thread(s) (**1.68 assets/s**)
 - **GPU QA Wall**: `695.6 ms` | **GPU Bench Wall**: `1825.6 ms`

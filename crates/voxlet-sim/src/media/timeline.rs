@@ -3,7 +3,7 @@ use crate::math::smoothstep;
 use std::collections::HashMap;
 use voxlet_format::media::*;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct VisibleLayerPlan {
     pub layer_id: String,
     pub entity_id: String,
@@ -17,14 +17,14 @@ pub struct VisibleLayerPlan {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ParticleFieldPlan {
     pub state: ParticleFieldState,
     pub spec: Option<ParticleFieldSpec>,
     pub mix_factor: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct MediaFramePlan {
     pub frame_id: u32,
     pub pts: i64,

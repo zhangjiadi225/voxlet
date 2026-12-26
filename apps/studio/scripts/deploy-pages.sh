@@ -11,54 +11,31 @@ SHORT_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 
 echo "=== [1/4] Building Voxlet Studio with VITE_BASE_PATH=$BASE_PATH ==="
 cd "$REPO_ROOT"
-VITE_BASE_PATH="$BASE_PATH" pnpm -r --filter '@voxlet/protocol' --filter '@voxlet/web' --filter '@voxlet/studio' build
+bash "$SCRIPT_DIR/prepare-playground.sh" --pages
+VITE_BASE_PATH="$BASE_PATH" pnpm --filter @voxlet/studio run build --mode pages
 
 echo "=== [2/4] Verifying required GitHub Pages artifacts ==="
-for required in \
-  "$DIST_DIR/index.html" \
-  "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
-  "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
-  "$DIST_DIR/factory/factory-report.json" \
-  "$DIST_DIR/factory/bundles/nailong_3d.vxc" \
-  "$DIST_DIR/factory/bundles/car_concept_3d.vxc" \
-  "$DIST_DIR/factory/bundles/claude_pet.vxc" \
-  "$DIST_DIR/factory/bundles/gemini_pet.vxc" \
-  "$DIST_DIR/factory/bundles/qwen_pet.vxc" \
-  "$DIST_DIR/factory/bundles/gpt_pet.vxc" \
-  "$DIST_DIR/factory/bundles/kimi_pet.vxc" \
-  "$DIST_DIR/factory/bundles/glm_pet.vxc" \
-  "$DIST_DIR/factory/bundles/grok_pet.vxc" \
-  "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/voxbot-turntable-stage.vxc" \
-  "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
-  "$DIST_DIR/samples/voxbot-sample.glb" \
-  "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
-  if [[ ! -s "$required" ]]; then
-    echo "error: missing required build output: $required" >&2
-    exit 1
-  fi
-done
-for sym in convertImageToVxc convertMeshToVxc convertMeshToSurfelVxc; do
-  if ! grep -q "export function ${sym}(" "$DIST_DIR/voxlet-wasm/voxlet_ffi.js"; then
-    echo "error: $DIST_DIR/voxlet-wasm/voxlet_ffi.js is missing Studio compiler export '${sym}' (slim render-only WASM detected). Run 'pnpm run build:wasm:studio' before deploying Pages." >&2
-    exit 1
-  fi
-done
-for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
-  if [[ ! -s "$DIST_DIR/shanhai-${creature}.vxc" ]]; then
-    echo "error: missing required build output: $DIST_DIR/shanhai-${creature}.vxc" >&2
-    exit 1
-  fi
-done
+# Vite's Pages mode checks every static file it publishes against the Studio catalog.
+if [[ ! -s "$DIST_DIR/index.html" || ! -s "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" ]]; then
+  echo "error: incomplete Studio build in $DIST_DIR" >&2
+  exit 1
+fi
+node --input-type=module <<'JS'
+import * as studio from './apps/studio/dist/voxlet-wasm/voxlet_ffi.js';
+for (const name of ['craftPixelToVxc', 'convertImageToVxc', 'convertMeshToVxc',
+  'convertMeshToSurfelVxc', 'authorEntity', 'createAuthoringSession', 'createMediaSession']) {
+  if (typeof studio[name] !== 'function') throw new Error('Missing Studio compiler export ' + name);
+}
+for (const name of ['getActorPoseJson', 'resetPoseComparison']) {
+  if (typeof studio.WasmVoxletEngine.prototype[name] !== 'function') throw new Error('Missing pose API ' + name);
+}
+JS
 
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-echo "=== [3/4] Staging static site -> $STAGE_DIR (trimming duplicate bundles) ==="
+echo "=== [3/4] Staging static site -> $STAGE_DIR ==="
 cp -R "$DIST_DIR/." "$STAGE_DIR/"
-# A direct deploy can copy a stale public bundle without running prepare-playground.sh.
-rm -f "$STAGE_DIR/voxbot-stack-stage.vxc"
-rm -rf "$STAGE_DIR/wasm" "$STAGE_DIR/voxlet-wasm/voxlet_ffi.wasm" "$STAGE_DIR/factory/bundles/deepseek_whale.vxc" "$STAGE_DIR/video-showcase"
 touch "$STAGE_DIR/.nojekyll"
 du -sh "$STAGE_DIR"
 

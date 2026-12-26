@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type {
-  VoxletAgentState,
+  VoxletSocketMeta,
   VoxletStoryboardEvent,
   VoxletStoryboardEventKind,
   VoxletStoryboardSequence,
@@ -15,107 +15,41 @@ import {
   IconTrash,
   IconUpload,
   SANS,
-  Slider,
   useI18n,
 } from '../../shared';
-
-export interface StoryboardAssetOption {
-  id: string;
-  title: string;
-  bundleUrl?: string;
-}
+import { StoryboardFields } from './StoryboardFields';
+import {
+  EVENT_TYPES,
+  buildDefaultEvent,
+  isStoryboardEvent,
+  lastStoryboardSampleMs,
+  type EventKind,
+  type LaneId,
+  type StoryboardAssetOption,
+} from './storyboardEvents';
 
 export interface StoryboardEditorProps {
   sequence: VoxletStoryboardSequence;
   playing: boolean;
+  playbackError: string | null;
   playheadMs: number;
   defaultActorId: string;
   availableClips: string[];
   availablePresets: string[];
   availableAssets: StoryboardAssetOption[];
-  onChange: (next: VoxletStoryboardSequence) => void;
+  sockets: VoxletSocketMeta[];
+  onChange: (next: VoxletStoryboardSequence, imported?: boolean) => void;
   onPlay: () => void;
   onStop: () => void;
 }
 
-type AddableEventKind =
-  | 'play_clip'
-  | 'cross_form_morph'
-  | 'camera_preset'
-  | 'night_blend'
-  | 'pixel_upscale'
-  | 'agent_state'
-  | 'speech_bubble'
-  | 'trigger_shatter'
-  | 'trigger_implode';
-
-const ADDABLE_KINDS: readonly { value: AddableEventKind; label: string; color: string }[] = [
-  { value: 'play_clip', label: 'play_clip', color: '#0A84FF' },
-  { value: 'cross_form_morph', label: 'cross_form_morph', color: '#BF5AF2' },
-  { value: 'camera_preset', label: 'camera_preset', color: '#5E5CE6' },
-  { value: 'night_blend', label: 'night_blend', color: '#FF9F0A' },
-  { value: 'pixel_upscale', label: 'pixel_upscale', color: '#64D2FF' },
-  { value: 'agent_state', label: 'agent_state', color: '#30D158' },
-  { value: 'speech_bubble', label: 'speech_bubble', color: '#FF375F' },
-  { value: 'trigger_shatter', label: 'trigger_shatter', color: '#FF9F0A' },
-  { value: 'trigger_implode', label: 'trigger_implode', color: '#64D2FF' },
-];
-
-type NleLaneId = 'motion' | 'morph' | 'camera' | 'look_fx' | 'agent';
-
-const NLE_LANES: readonly { id: NleLaneId; label: string; labelZh: string; accent: string }[] = [
+const NLE_LANES: readonly { id: LaneId; label: string; labelZh: string; accent: string }[] = [
   { id: 'motion', label: 'MOTION', labelZh: '动作', accent: '#0A84FF' },
   { id: 'morph', label: 'MORPH', labelZh: '变形', accent: '#BF5AF2' },
   { id: 'camera', label: 'CAMERA', labelZh: '镜头', accent: '#5E5CE6' },
   { id: 'look_fx', label: 'LOOK/FX', labelZh: '光影特效', accent: '#FF9F0A' },
   { id: 'agent', label: 'AGENT', labelZh: '智能体', accent: '#30D158' },
 ];
-
-const MORPH_STYLE_OPTIONS: readonly { value: number; label: string; labelZh: string }[] = [
-  { value: 0, label: 'Flow', labelZh: '流散' },
-  { value: 1, label: 'Vortex', labelZh: '旋涡' },
-  { value: 2, label: 'Reform', labelZh: '重构' },
-];
-
-const AGENT_STATES: readonly VoxletAgentState[] = [
-  'idle',
-  'thinking',
-  'coding',
-  'talking',
-  'celebrate',
-  'error',
-  'sleeping',
-];
-
-function laneForKind(kind: VoxletStoryboardEventKind['kind']): NleLaneId {
-  switch (kind) {
-    case 'play_clip':
-      return 'motion';
-    case 'cross_form_morph':
-      return 'morph';
-    case 'camera_preset':
-      return 'camera';
-    case 'night_blend':
-    case 'pixel_upscale':
-    case 'trigger_shatter':
-    case 'trigger_implode':
-    case 'set_shatter':
-    case 'spawn_particle_burst':
-    case 'set_particle_emitter':
-    case 'set_render_style':
-      return 'look_fx';
-    case 'agent_state':
-    case 'speech_bubble':
-    case 'set_socket_part':
-    case 'set_emotion':
-      return 'agent';
-  }
-}
-
-function kindColor(kind: VoxletStoryboardEventKind['kind']): string {
-  const found = ADDABLE_KINDS.find((k) => k.value === kind);
-  return found?.color ?? COLORS.textSecondary;
-}
 
 function summarizeEvent(ev: VoxletStoryboardEventKind): string {
   switch (ev.kind) {
@@ -159,48 +93,6 @@ function summarizeEvent(ev: VoxletStoryboardEventKind): string {
   }
 }
 
-function buildDefaultEvent(
-  kind: AddableEventKind,
-  actorId: string,
-  clips: string[],
-  presets: string[],
-  assets: StoryboardAssetOption[]
-): VoxletStoryboardEventKind {
-  switch (kind) {
-    case 'play_clip':
-      return { kind: 'play_clip', actor_id: actorId, clip_id: clips[0] ?? 'idle' };
-    case 'cross_form_morph': {
-      const target = assets.find((a) => a.bundleUrl) ?? assets[0];
-      return {
-        kind: 'cross_form_morph',
-        target_bundle_path: target?.bundleUrl || target?.id || '',
-        duration_ms: 850,
-        style: 0,
-      };
-    }
-    case 'camera_preset':
-      return { kind: 'camera_preset', id: presets[0] ?? 'sprite_overview' };
-    case 'night_blend':
-      return { kind: 'night_blend', value: 1 };
-    case 'pixel_upscale':
-      return { kind: 'pixel_upscale', upscale: 2 };
-    case 'agent_state':
-      return { kind: 'agent_state', actor_id: actorId, state: 'talking' };
-    case 'speech_bubble':
-      return {
-        kind: 'speech_bubble',
-        actor_id: actorId,
-        text: 'Hello from Voxlet!',
-        emoji: null,
-        duration_ms: 1800,
-      };
-    case 'trigger_shatter':
-      return { kind: 'trigger_shatter' };
-    case 'trigger_implode':
-      return { kind: 'trigger_implode' };
-  }
-}
-
 interface DragRetimeState {
   pointerId: number;
   eventRef: VoxletStoryboardEvent;
@@ -219,17 +111,19 @@ function sortEvents(events: VoxletStoryboardEvent[]): VoxletStoryboardEvent[] {
 export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
   sequence,
   playing,
+  playbackError,
   playheadMs,
   defaultActorId,
   availableClips,
   availablePresets,
   availableAssets,
+  sockets,
   onChange,
   onPlay,
   onStop,
 }) => {
   const { lang, tr } = useI18n();
-  const [newKind, setNewKind] = useState<AddableEventKind>('play_clip');
+  const [newKind, setNewKind] = useState<EventKind>('play_clip');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [ioNotice, setIoNotice] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<{ origIdx: number; timeMs: number } | null>(null);
@@ -239,12 +133,17 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
 
   const sorted = useMemo(() => sortEvents(sequence.events), [sequence.events]);
   const safeDuration = Math.max(500, sequence.duration_ms || 4000);
+  const lastSampleMs = lastStoryboardSampleMs(safeDuration, sequence.fps);
+  const eventTime = (ms: number) => Math.max(0, Math.min(lastSampleMs, Math.round(ms) || 0));
+  // Keep out-of-range events intact when importing a project or shortening its duration.
+  const firstLate = sorted.findIndex(item => item.time_ms > lastSampleMs);
+  const lateCount = firstLate < 0 ? 0 : sorted.length - firstLate;
   const clampedSelected =
     sorted.length > 0 ? Math.min(Math.max(0, selectedIndex), sorted.length - 1) : -1;
   const activeEvent = clampedSelected >= 0 ? sorted[clampedSelected] : null;
 
   const eventsByLane = useMemo(() => {
-    const map: Record<NleLaneId, Array<{ item: VoxletStoryboardEvent; idx: number }>> = {
+    const map: Record<LaneId, Array<{ item: VoxletStoryboardEvent; idx: number }>> = {
       motion: [],
       morph: [],
       camera: [],
@@ -252,7 +151,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
       agent: [],
     };
     sorted.forEach((item, idx) => {
-      map[laneForKind(item.event.kind)].push({ item, idx });
+      map[EVENT_TYPES[item.event.kind].lane].push({ item, idx });
     });
     return map;
   }, [sorted]);
@@ -265,18 +164,13 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
     }
   };
 
+  const newEvent = buildDefaultEvent(
+    newKind, defaultActorId, availableClips, availablePresets, availableAssets, sockets
+  );
   const handleAdd = () => {
-    const timeMs = Math.min(safeDuration, Math.max(0, Math.round(playheadMs || 0)));
-    const nextEv: VoxletStoryboardEvent = {
-      time_ms: timeMs,
-      event: buildDefaultEvent(
-        newKind,
-        defaultActorId,
-        availableClips,
-        availablePresets,
-        availableAssets
-      ),
-    };
+    if (!newEvent) return;
+    const timeMs = eventTime(playheadMs);
+    const nextEv: VoxletStoryboardEvent = { time_ms: timeMs, event: newEvent };
     const nextList = sortEvents([...sorted, nextEv]);
     const idx = nextList.indexOf(nextEv);
     onChange({ ...sequence, events: nextList });
@@ -321,12 +215,16 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
       if (!parsed || !Array.isArray(parsed.events)) {
         throw new Error('Missing events[] array');
       }
+      const invalid = parsed.events.findIndex((item) => !isStoryboardEvent(item));
+      if (invalid !== -1) {
+        throw new Error(tr(`Invalid event #${invalid + 1}`, `第 ${invalid + 1} 条事件无效`));
+      }
       const next: VoxletStoryboardSequence = {
         id: typeof parsed.id === 'string' && parsed.id ? parsed.id : sequence.id,
         title: typeof parsed.title === 'string' && parsed.title ? parsed.title : sequence.title,
-        fps: typeof parsed.fps === 'number' && parsed.fps > 0 ? parsed.fps : sequence.fps,
+        fps: typeof parsed.fps === 'number' && Number.isInteger(parsed.fps) && parsed.fps > 0 ? parsed.fps : sequence.fps,
         duration_ms:
-          typeof parsed.duration_ms === 'number' && parsed.duration_ms >= 500
+          typeof parsed.duration_ms === 'number' && Number.isSafeInteger(parsed.duration_ms) && parsed.duration_ms >= 500
             ? parsed.duration_ms
             : sequence.duration_ms,
         aspect:
@@ -336,10 +234,11 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
           parsed.aspect === 'custom'
             ? parsed.aspect
             : sequence.aspect,
-        transparent_bg: Boolean(parsed.transparent_bg),
+        transparent_bg: parsed.transparent_bg === true,
         events: sortEvents(parsed.events),
       };
-      onChange(next);
+      onStop();
+      onChange(next, true);
       setSelectedIndex(0);
       setIoNotice(
         tr(`Imported ${next.events.length} storyboard events`, `已导入 ${next.events.length} 条分镜事件`)
@@ -391,7 +290,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
             <button
               type="button"
               className={playing ? 'vx-btn vx-btn-danger' : 'vx-btn vx-btn-primary'}
-              onClick={playing ? onStop : onPlay}
+              onClick={() => playing ? onStop() : onPlay()}
               style={{ padding: '4px 9px', fontSize: 11 }}
             >
               {playing ? <IconStop size={11} /> : <IconPlay size={11} />}
@@ -399,14 +298,15 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
             </button>
 
             <select
+              aria-label={tr('Event type', '事件类型')}
               value={newKind}
-              onChange={(e) => setNewKind(e.target.value as AddableEventKind)}
+              onChange={(e) => setNewKind(e.target.value as EventKind)}
               className="vx-input"
               style={{ padding: '3px 7px', fontSize: 11 }}
             >
-              {ADDABLE_KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {k.label}
+              {Object.entries(EVENT_TYPES).map(([kind, spec]) => (
+                <option key={kind} value={kind}>
+                  {tr(spec.label, spec.labelZh)}
                 </option>
               ))}
             </select>
@@ -414,11 +314,22 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
               type="button"
               className="vx-btn"
               onClick={handleAdd}
+              disabled={!newEvent}
               style={{ padding: '4px 8px', fontSize: 11 }}
             >
               <IconPlus size={12} />
               <span>{tr('Add Event', '添加事件')}</span>
             </button>
+
+            {!newEvent && (
+              <span role="status" style={{ color: COLORS.amber }}>
+                {newKind === 'set_socket_part'
+                  ? tr('Select an actor with sockets.', '请选择带挂点的角色。')
+                  : newKind === 'camera_preset'
+                    ? tr('No camera presets.', '当前无镜头预设。')
+                    : tr('No scene bundles.', '当前无场景包。')}
+              </span>
+            )}
 
             <span style={{ color: COLORS.textTertiary, fontSize: 10.5, marginLeft: 4 }}>
               {tr('Duration', '总时长')}
@@ -433,7 +344,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
               onChange={(e) =>
                 onChange({
                   ...sequence,
-                  duration_ms: Math.max(500, Math.min(60000, Number(e.target.value) || 4000)),
+                  duration_ms: Math.max(500, Math.min(60000, Math.round(Number(e.target.value)) || 4000)),
                 })
               }
               style={{ width: 68, padding: '3px 6px', fontSize: 11 }}
@@ -444,7 +355,14 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            {ioNotice && <span style={{ fontSize: 10.5, color: '#82c4ff' }}>{ioNotice}</span>}
+            {(ioNotice || playbackError) && (
+              <span role="status" title={ioNotice || playbackError || undefined} style={{
+                fontSize: 10.5, color: ioNotice ? '#82c4ff' : COLORS.amber,
+                maxWidth: 230, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden',
+              }}>
+                {ioNotice || playbackError}
+              </span>
+            )}
             <input
               ref={fileInputRef}
               type="file"
@@ -606,7 +524,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                       const isDraggingThis = dragPreview?.origIdx === idx;
                       const displayMs = isDraggingThis ? dragPreview.timeMs : item.time_ms;
                       const pct = Math.max(0, Math.min(88, (displayMs / safeDuration) * 100));
-                      const color = kindColor(item.event.kind);
+                      const color = EVENT_TYPES[item.event.kind].color;
                       const selected = idx === clampedSelected;
                       return (
                         <button
@@ -638,12 +556,9 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                             if (!drag.moved && Math.abs(dx) < 3) return;
                             drag.moved = true;
                             const rawMs =
-                              drag.startTimeMs +
+                              Math.min(drag.startTimeMs, lastSampleMs) +
                               (dx / Math.max(drag.laneWidth, 40)) * safeDuration;
-                            const snappedMs = Math.max(
-                              0,
-                              Math.min(safeDuration, Math.round(rawMs / 50) * 50)
-                            );
+                            const snappedMs = eventTime(Math.round(rawMs / 50) * 50);
                             drag.currentTimeMs = snappedMs;
                             setDragPreview({ origIdx: idx, timeMs: snappedMs });
                           }}
@@ -715,7 +630,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                               flexShrink: 0,
                             }}
                           />
-                          <span className="vx-num" style={{ color: COLORS.textTertiary }}>
+                          <span className="vx-num" style={{ color: displayMs > lastSampleMs ? COLORS.amber : COLORS.textTertiary }}>
                             {(displayMs / 1000).toFixed(isDraggingThis ? 2 : 1)}s
                           </span>
                           <span>{summarizeEvent(item.event)}</span>
@@ -770,7 +685,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textSecondary }}>
             {activeEvent
-              ? `${tr('Event', '事件')} #${clampedSelected + 1} · ${activeEvent.event.kind}`
+              ? `#${clampedSelected + 1} · ${tr(EVENT_TYPES[activeEvent.event.kind].label, EVENT_TYPES[activeEvent.event.kind].labelZh)}`
               : tr('Event Inspector', '事件属性')}
           </span>
           {activeEvent && (
@@ -786,6 +701,20 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
           )}
         </div>
 
+        {lateCount > 0 && (
+          <div role="status" style={{ color: COLORS.amber, lineHeight: 1.5 }}>
+            {tr(
+              `${lateCount === 1 ? '1 event' : lateCount + ' events'} after the last frame (${lastSampleMs} ms). Adjust the timing or extend the duration.`,
+              `${lateCount} 个事件晚于末帧（${lastSampleMs} ms）。请提前触发或延长总时长。`
+            )}{' '}
+            <button type="button" className="vx-btn"
+              onClick={() => setSelectedIndex(clampedSelected >= firstLate && clampedSelected + 1 < sorted.length
+                ? clampedSelected + 1 : firstLate)}>
+              {tr('Locate', '定位')}
+            </button>
+          </div>
+        )}
+
         {!activeEvent ? (
           <div style={{ fontSize: 11, color: COLORS.textTertiary, lineHeight: 1.5 }}>
             {tr(
@@ -797,320 +726,40 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
           <div style={{ display: 'grid', gap: 7 }}>
             <label style={{ display: 'grid', gap: 3 }}>
               <span style={{ fontSize: 10, color: COLORS.textTertiary }}>
-                {tr('Trigger Time (ms)', '触发时间 (ms)')}
+                {tr('Trigger Time', '触发时间')} · 0–{lastSampleMs} ms
               </span>
               <input
                 type="number"
                 className="vx-input vx-num"
                 min={0}
-                max={safeDuration}
-                step={50}
+                max={lastSampleMs}
+                step={1}
+                aria-invalid={activeEvent.time_ms > lastSampleMs}
                 value={activeEvent.time_ms}
                 onChange={(e) =>
                   handlePatchEvent(clampedSelected, {
                     ...activeEvent,
-                    time_ms: Math.max(0, Math.min(safeDuration, Number(e.target.value) || 0)),
+                    time_ms: eventTime(Number(e.target.value)),
                   })
                 }
                 style={{ padding: '4px 8px', fontSize: 11 }}
               />
             </label>
 
-            {activeEvent.event.kind === 'play_clip' && (
-              <>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Actor ID</span>
-                  <input
-                    className="vx-input vx-num"
-                    value={activeEvent.event.actor_id}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: { ...activeEvent.event, actor_id: e.target.value } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  />
-                </label>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Clip</span>
-                  <select
-                    className="vx-input"
-                    value={activeEvent.event.clip_id}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: { ...activeEvent.event, clip_id: e.target.value } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  >
-                    {Array.from(new Set([activeEvent.event.clip_id, ...availableClips])).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-
-            {activeEvent.event.kind === 'camera_preset' && (
-              <label style={{ display: 'grid', gap: 3 }}>
-                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Camera</span>
-                <select
-                  className="vx-input"
-                  value={activeEvent.event.id}
-                  onChange={(e) =>
-                    handlePatchEvent(clampedSelected, {
-                      ...activeEvent,
-                      event: { kind: 'camera_preset', id: e.target.value },
-                    })
-                  }
-                  style={{ padding: '4px 8px', fontSize: 11 }}
-                >
-                  {Array.from(new Set([activeEvent.event.id, ...availablePresets])).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {activeEvent.event.kind === 'night_blend' && (
-              <div style={{ display: 'grid', gap: 3 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: COLORS.textSecondary }}>
-                  <span>Lighting (Night Blend)</span>
-                  <span className="vx-num">{Math.round(activeEvent.event.value * 100)}%</span>
-                </div>
-                <Slider
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={activeEvent.event.value}
-                  onChange={(val) =>
-                    handlePatchEvent(clampedSelected, {
-                      ...activeEvent,
-                      event: { kind: 'night_blend', value: val },
-                    })
-                  }
-                />
-              </div>
-            )}
-
-            {activeEvent.event.kind === 'pixel_upscale' && (
-              <div style={{ display: 'grid', gap: 3 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: COLORS.textSecondary }}>
-                  <span>Pixel Grid Scale</span>
-                  <span className="vx-num">{activeEvent.event.upscale}×</span>
-                </div>
-                <Slider
-                  min={1}
-                  max={6}
-                  step={1}
-                  value={activeEvent.event.upscale}
-                  onChange={(val) =>
-                    handlePatchEvent(clampedSelected, {
-                      ...activeEvent,
-                      event: { kind: 'pixel_upscale', upscale: val },
-                    })
-                  }
-                />
-              </div>
-            )}
-
-            {activeEvent.event.kind === 'agent_state' && (
-              <label style={{ display: 'grid', gap: 3 }}>
-                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Agent</span>
-                <select
-                  className="vx-input"
-                  value={activeEvent.event.state}
-                  onChange={(e) =>
-                    handlePatchEvent(clampedSelected, {
-                      ...activeEvent,
-                      event: {
-                        kind: 'agent_state',
-                        actor_id:
-                          activeEvent.event.kind === 'agent_state'
-                            ? activeEvent.event.actor_id
-                            : defaultActorId,
-                        state: e.target.value as VoxletAgentState,
-                      },
-                    })
-                  }
-                  style={{ padding: '4px 8px', fontSize: 11 }}
-                >
-                  {AGENT_STATES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {activeEvent.event.kind === 'speech_bubble' && (
-              <>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Speech</span>
-                  <input
-                    className="vx-input"
-                    value={activeEvent.event.text}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: {
-                          ...activeEvent.event,
-                          text: e.target.value,
-                        } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  />
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr', gap: 6 }}>
-                  <label style={{ display: 'grid', gap: 3 }}>
-                    <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Icon</span>
-                    <input
-                      className="vx-input"
-                      value={activeEvent.event.emoji ?? ''}
-                      onChange={(e) =>
-                        handlePatchEvent(clampedSelected, {
-                          ...activeEvent,
-                          event: {
-                            ...activeEvent.event,
-                            emoji: e.target.value || null,
-                          } as VoxletStoryboardEventKind,
-                        })
-                      }
-                      style={{ padding: '4px 8px', fontSize: 11 }}
-                    />
-                  </label>
-                  <label style={{ display: 'grid', gap: 3 }}>
-                    <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Duration (ms)</span>
-                    <input
-                      type="number"
-                      className="vx-input vx-num"
-                      min={400}
-                      max={10000}
-                      step={200}
-                      value={activeEvent.event.duration_ms}
-                      onChange={(e) =>
-                        handlePatchEvent(clampedSelected, {
-                          ...activeEvent,
-                          event: {
-                            ...activeEvent.event,
-                            duration_ms: Math.max(400, Number(e.target.value) || 1800),
-                          } as VoxletStoryboardEventKind,
-                        })
-                      }
-                      style={{ padding: '4px 8px', fontSize: 11 }}
-                    />
-                  </label>
-                </div>
-              </>
-            )}
-
-            {activeEvent.event.kind === 'cross_form_morph' && (
-              <>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Target Asset</span>
-                  <select
-                    className="vx-input"
-                    value={activeEvent.event.target_bundle_path}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: {
-                          ...activeEvent.event,
-                          target_bundle_path: e.target.value,
-                        } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  >
-                    {!availableAssets.some(
-                      (a) =>
-                        (a.bundleUrl || a.id) ===
-                        (activeEvent.event.kind === 'cross_form_morph'
-                          ? activeEvent.event.target_bundle_path
-                          : '')
-                    ) && (
-                      <option value={activeEvent.event.target_bundle_path}>
-                        {activeEvent.event.target_bundle_path || '(Custom path)'}
-                      </option>
-                    )}
-                    {availableAssets.map((a) => {
-                      const val = a.bundleUrl || a.id;
-                      return (
-                        <option key={a.id} value={val}>
-                          {a.title}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Duration (ms)</span>
-                  <input
-                    type="number"
-                    className="vx-input vx-num"
-                    min={100}
-                    max={5000}
-                    step={50}
-                    value={activeEvent.event.duration_ms}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: {
-                          ...activeEvent.event,
-                          duration_ms: Math.max(100, Math.min(5000, Number(e.target.value) || 850)),
-                        } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  />
-                </label>
-
-                <div style={{ display: 'grid', gap: 4 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Morph Style</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                    {MORPH_STYLE_OPTIONS.map((opt) => {
-                      const active =
-                        activeEvent.event.kind === 'cross_form_morph' &&
-                        activeEvent.event.style === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          className="vx-pill"
-                          data-active={active ? 'true' : 'false'}
-                          onClick={() =>
-                            handlePatchEvent(clampedSelected, {
-                              ...activeEvent,
-                              event: {
-                                ...activeEvent.event,
-                                style: opt.value,
-                              } as VoxletStoryboardEventKind,
-                            })
-                          }
-                          style={{ padding: '4px 4px', fontSize: 10.5 }}
-                        >
-                          {lang === 'zh' ? opt.labelZh : opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
+            <StoryboardFields
+              event={activeEvent.event}
+              onChange={(event) => handlePatchEvent(clampedSelected, { ...activeEvent, event })}
+              defaultActorId={defaultActorId}
+              availableClips={availableClips}
+              availablePresets={availablePresets}
+              availableAssets={availableAssets}
+              sockets={sockets}
+            />
 
             {(activeEvent.event.kind === 'trigger_shatter' ||
               activeEvent.event.kind === 'trigger_implode') && (
               <div style={{ fontSize: 10.5, color: COLORS.textTertiary }}>
-                Triggers a GPU particle VFX burst at <span className="vx-num">{activeEvent.time_ms} ms</span>.
+                {tr(`Triggers at ${activeEvent.time_ms} ms.`, `在 ${activeEvent.time_ms} ms 触发特效。`)}
               </div>
             )}
           </div>

@@ -49,8 +49,10 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 
 - **左侧素材库**支持中英文搜索、`全部 / 2D / 2.5D / 3D` 分类筛选，以及拖拽导入 `.png / .webp / .jpg / .glb / .vrm / .vxc`。
 - **中间 WebGPU 实时舞台**：`120 FPS` 实时渲染，底部毛玻璃悬浮控制栏支持全素材通用的**粒子炸开（Shatter）**、**归于一点（Singularity）**、**Oklab 跨形态粒子变形**（`流散 / 旋涡 / 重构`，支持 `2D ↔ 2.5D ↔ 3D`）、昼夜切换与镜头控制。
-- **右侧属性面板（动作 / 场景 / 曲线）**：默认展开**动作与平滑衔接**、**模块化挂点（刚性骨骼实时换装）**、**粒子特效**、**跨形象粒子变形**、可折叠**智能体交互**（7 大状态、情绪粒子爆发、语音口型、像素气泡）、**HD-2D 打光/视差/景深**及可拖拽**三次贝塞尔缓动曲线**。
-- **底部 NLE 时间轴与分镜**：播控条、真实逐帧缩略图胶片条、`Indexed-Delta · 256c` 编码标签、**当前帧粒子概览与明细表**，以及支持拖拽调时的 **5 轨道分镜编辑器**（动作 / 变形 / 镜头 / 光影特效 / 智能体）与 **WebCodecs 逐帧零掉帧视频导出**。
+- **右侧属性面板（动作 / 场景 / 曲线 / 创作）**：默认展开**动作与平滑衔接**、**模块化挂点（刚性骨骼实时换装）**、**粒子特效**、**跨形象粒子变形**、可折叠**智能体交互**（7 大状态、情绪粒子爆发、语音口型、像素气泡）、**HD-2D 打光/视差/景深**及可拖拽**三次贝塞尔缓动曲线**。
+- **[创作](./docs/AUTHORING.md#edit-in-studio)** 内置 15 组可编辑源文件。打开后可以调整像素图层和粒子表面、按毫秒编辑独立关节关键帧、迁移动作、组合场景，并对比草稿和原始版本。
+- **媒体帧计划**可独立打开视频项目或素材的 JSON 清单，按帧查看图层边界、调整变换和粒子场、导出合成参数。原视频解码和画面重建由原生工具完成。
+- **底部 NLE 时间轴与分镜**：播控条、真实逐帧缩略图胶片条、`Indexed-Delta · 256c` 编码标签、**当前帧粒子概览与明细表**，以及支持全部 15 类事件和拖拽调时的 **5 轨道分镜编辑器**（动作 / 变形 / 镜头 / 光影特效 / 智能体）与 **WebCodecs 逐帧零掉帧视频导出**。
 
 <div align="center">
 
@@ -63,8 +65,11 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 </div>
 
 ```bash
+pnpm install --frozen-lockfile
 pnpm run playground
 ```
+
+实时编辑需要安装 Rust 的 `wasm32-unknown-unknown` 目标，以及与 `Cargo.lock` 版本一致的 `wasm-bindgen-cli`。本地命令会准备开发版编译器和场景。设置 `VOXLET_SKIP_VIDEO_DOWNLOAD=1` 可跳过可选的本地视频下载。线上工作台在单独发布后更新。
 
 ---
 
@@ -140,15 +145,15 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 ## 批量资产工厂流水线（`voxlet batch`）
 
-通过一份 manifest JSON 驱动 **多核并行 CPU 拆解/烘焙 → 结构与空间校验 → 共享 GPU 设备渲染质检拼图 → `1280×720` 帧率基准报告**，统一处理 2D 多动作精灵表与 `320³` PBR 3D `.glb` 模型：
+通过一份 manifest JSON 驱动 **多核并行 CPU 拆解/烘焙 → 结构与空间校验 → 共享 GPU 设备渲染质检拼图 → `1280×720` 帧率基准报告**，统一处理 2D 多动作精灵表与 PBR 3D `.glb` 模型：
 
 <div align="center">
 
 <img src="./docs/media/factory-contact-sheet.png" width="100%" alt="AAA 级异构素材批量工厂 Metal GPU 质检拼图" />
 
 <sub>
-  <b>实机 Metal GPU 质检拼图（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
-  工作台收录 8 位 480 帧 2D AI 桌宠（<code>DeepSeek</code>、<code>Claude</code>、<code>Gemini</code>、<code>Qwen</code>、<code>GPT</code>、<code>Kimi</code>、<code>GLM</code>、<code>Grok</code>）、10 只 MIT 山海经 2.5D 灵兽、采用 MIT 协议的 VoxBot 四向立绘，以及 2 款 <code>320³</code> 刚性 PBR 3D 展示模型（<code>3D 奶龙</code> 与 <code>概念超跑</code>）。
+  <b>历史九素材 Metal GPU 质检拼图（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
+  工作台收录 8 位 480 帧 2D AI 桌宠（<code>DeepSeek</code>、<code>Claude</code>、<code>Gemini</code>、<code>Qwen</code>、<code>GPT</code>、<code>Kimi</code>、<code>GLM</code>、<code>Grok</code>）、10 只 MIT 山海经 2.5D 灵兽、采用 MIT 协议的 VoxBot 四向立绘，以及 2 款 PBR 粒子表面模型（<code>3D 奶龙</code> 与 <code>概念超跑</code>）。
 </sub>
 
 </div>

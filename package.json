@@ -16,7 +16,7 @@
     "publish:npm": "node scripts/npm-publish.mjs",
     "test:rust": "cargo test --workspace",
     "check": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm run build:ts",
-    "dev": "pnpm --filter @voxlet/studio dev",
+    "dev": "pnpm run playground",
     "playground": "bash apps/studio/scripts/prepare-playground.sh",
     "deploy:pages": "bash apps/studio/scripts/deploy-pages.sh"
   }

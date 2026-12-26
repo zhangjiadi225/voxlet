@@ -65,7 +65,9 @@ Replacing intra-clip discrete 11k-quad morphing with GPU premultiplied-alpha dua
 
 ---
 
-## 4. Reproduce Locally
+## 4. Run the current benchmark locally
+
+The historical nine-asset measurements above used a different workload. The current script uses six 128-frame sprites and two 256-resolution particle surfaces. It writes its single-thread and parallel results to `examples/factory/out-1t/` and `examples/factory/out-par/`. Studio reads its separate ten-asset catalog from `examples/factory/out/`.
 
 ```bash
 cargo build --release -p voxlet-cli

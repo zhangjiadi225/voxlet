@@ -8,7 +8,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BIN="$REPO_ROOT/target/release/voxlet"
 CACHE="$SCRIPT_DIR/.cache"
 OUT_1T="$SCRIPT_DIR/out-1t"
-OUT_PAR="$SCRIPT_DIR/out"
+# out/ is the checked-in Studio catalog, independent of this benchmark's input set.
+OUT_PAR="$SCRIPT_DIR/out-par"
 
 if [[ ! -x "$BIN" ]]; then
   echo "Building voxlet CLI (release)..."

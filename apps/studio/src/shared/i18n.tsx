@@ -88,8 +88,6 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'factory-grok_pet': 'Grok 桌宠',
   'factory-nailong_3d': '3D 奶龙 · 空壳粒子',
   'factory-car_concept_3d': '概念超跑 · 空壳粒子',
-  'factory-deepseek_whale_3d': '3D 鲸鱼娘 · 动捕粒子',
-  'factory-deepseek_chibi_3d': 'Q版大肥鱼 · 16 动作粒子',
   'voxbot-turntable-stage': 'VoxBot 四向 · 旋转立绘',
   'shanhai-jiuwei': '#01 九尾小灵狐',
   'shanhai-bifang': '#02 毕方幼鸟',

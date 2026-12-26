@@ -1,3 +1,4 @@
+import catalog from './catalog.json';
 import { assetUrl } from '../shared';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
 
@@ -51,7 +52,8 @@ export interface StudioAsset {
   defaultPreset?: string;
   defaultDragMode?: 'pan' | 'orbit';
   cameraPresets?: StudioCameraPreset[];
-  isMacroScene?: boolean;
+  /** Logical path in the editable source catalog, independent of the legacy preview. */
+  sourcePath?: string;
   videoCompare?: StudioVideoCompareConfig;
 }
 
@@ -107,33 +109,12 @@ export const VXC_BUNDLE_PLACEHOLDER_SVG =
     </svg>`
   );
 
-interface ShanhaiSpec {
-  dexNo: string;
-  id: string;
-  enName: string;
-  element: string;
-  source: string;
-  vxcKb: number;
-}
-
-const SHANHAI_DEX_SPECS: ShanhaiSpec[] = [
-  { dexNo: '#01', id: 'jiuwei', enName: 'Jiuwei Spirit Fox', element: 'Flame', source: 'Classic of Mountains & Seas · Qingqiu', vxcKb: 459.3 },
-  { dexNo: '#02', id: 'bifang', enName: 'Bifang Flame Crane', element: 'Flame', source: 'Classic of Mountains & Seas · Zhang-e', vxcKb: 254.2 },
-  { dexNo: '#03', id: 'danfeng', enName: 'Danfeng Phoenix', element: 'Flame', source: 'Classic of Mountains & Seas · Danxue', vxcKb: 381.5 },
-  { dexNo: '#04', id: 'feiyi', enName: 'Feiyi Twin Serpent', element: 'Flame', source: 'Classic of Mountains & Seas · Taihua', vxcKb: 428.4 },
-  { dexNo: '#05', id: 'huodou', enName: 'Huodou Ember Hound', element: 'Flame', source: 'Classic of Mountains & Seas · Yanhuo', vxcKb: 374.5 },
-  { dexNo: '#06', id: 'yinglong', enName: 'Yinglong Cloud Dragon', element: 'Storm', source: 'Classic of Mountains & Seas · Winged Dragon', vxcKb: 531.8 },
-  { dexNo: '#08', id: 'dijiang', enName: 'Dijiang Melody Puff', element: 'Storm', source: 'Classic of Mountains & Seas · Tianshan', vxcKb: 354.7 },
-  { dexNo: '#12', id: 'kun', enName: 'Beihai Spirit Kun', element: 'Aqua', source: 'Zhuangzi · Northern Ocean Spirit', vxcKb: 415.5 },
-  { dexNo: '#20', id: 'feifei', enName: 'Feifei Forest Cat', element: 'Flora', source: 'Classic of Mountains & Seas · Huoshan', vxcKb: 487.3 },
-  { dexNo: '#29', id: 'baize', enName: 'Baize Jade Beast', element: 'Gold', source: 'Mythic Sage Beast · Omniscient Guardian', vxcKb: 336.7 },
-];
-
-function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
+function createShanhaiAsset(spec: typeof catalog.shanhai[number]): StudioAsset {
   const dayImg = assetUrl(`shanhai-media/${spec.id}-day.png`);
   const nightImg = assetUrl(`shanhai-media/${spec.id}-night.png`);
   return {
     id: `shanhai-${spec.id}`,
+    sourcePath: `shanhai/${spec.id}`,
     label: `${spec.dexNo} ${spec.enName}`,
     category: '2.5d-layer',
     specBadge: `20f · ${spec.element} 2.5D`,
@@ -152,12 +133,12 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
       { id: 'sleep', label: 'sleep · Sleep', frames: 4, previewGif: nightImg },
     ],
     notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · Discrete 2.5D Sprites`,
-    vxcKb: spec.vxcKb,
     defaultPreset: 'sprite_overview',
   };
 }
 
 const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
+  sourcePath: 'voxbot',
   id: 'voxbot-turntable-stage',
   label: 'VoxBot 4-Dir · Turntable',
   category: '2d-sprite',
@@ -200,9 +181,16 @@ const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
   },
 };
 
+export const FEATURED_ASSETS = [
+  'deepseek-whale-stage',
+  ...catalog.factory.map((id) => `factory-${id}`),
+  'voxbot-turntable-stage',
+];
+
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
     id: 'deepseek-whale-stage',
+    sourcePath: 'deepseek-whale',
     label: 'DeepSeek Whale',
     category: '2d-sprite',
     specBadge: '480f (120×4) · Indexed-Delta',
@@ -220,7 +208,7 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale · 480 Real Continuous Frames · Indexed-Delta 256c (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
-  ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
+  ...catalog.shanhai.map(createShanhaiAsset),
   VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
 ];
@@ -251,15 +239,8 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
     }
     const report = (await resp.json()) as { jobs?: FactoryReportJob[] };
     if (!Array.isArray(report.jobs)) return [];
-    const excludedFactoryIds = new Set([
-      'deepseek_whale',
-      'deepseek_whale_3d',
-      'deepseek_chibi_3d',
-      'fox_3d',
-      'robot_expressive_3d',
-    ]);
     return report.jobs
-      .filter((j) => j.check_ok && !excludedFactoryIds.has(j.id))
+      .filter((j) => j.check_ok && catalog.factory.includes(j.id))
       .map((j) => {
         const isMesh = j.kind === 'mesh';
         const isSurfel = (j.surfel_count ?? 0) > 0 || j.representation === 'surfel';
@@ -378,6 +359,7 @@ function resolveShowcasePath(relOrUrl: string | undefined): string | undefined {
 }
 
 export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
+  if (!import.meta.env.DEV) return [];
   try {
     const resp = await fetch(assetUrl('video-showcase/manifest.json'));
     if (!resp.ok || (resp.headers.get('content-type') ?? '').includes('text/html')) {

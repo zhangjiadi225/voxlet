@@ -57,7 +57,7 @@ Check and benchmark existing official examples:
 ./target/release/voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
 ./target/release/voxlet inspect target/qingming.vxc --json
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
-./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
+./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out-par --render-qa --qa-size 480 --bench-frames 60 --upscale 1
 ```
 
 See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 subcommands and flags.
@@ -65,20 +65,23 @@ See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 su
 ## 2. Launch & Deploy VOXLET STUDIO (`apps/studio`)
 
 ```bash
-# Build Studio WASM (includes Pixel Lab in-browser compiler via --with-compiler)
-pnpm run build:wasm:studio
+# Install wasm32-unknown-unknown and wasm-bindgen-cli matching Cargo.lock first.
+pnpm install --frozen-lockfile
 
-# Compiles official .vxc bundles into apps/studio/public/ and starts Vite
+# Build workspace bindings, development CLI + compiler, prepare sources and launch Vite
 pnpm run playground
 
-# Or compile bundles only (CI / headless check)
-bash apps/studio/scripts/prepare-playground.sh --build-only
+# Prepare without a server or external media, then exercise Studio and its compiler.
+VOXLET_SKIP_VIDEO_DOWNLOAD=1 pnpm run playground --build-only
+node --test apps/studio/tests/*.test.mjs
 
 # Build with VITE_BASE_PATH=/voxlet/ and publish trimmed dist/ to origin/gh-pages
 pnpm run deploy:pages
 ```
 
-> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` into a separate `apps/studio/wasm/` directory for Studio's in-browser Pixel Lab conversion without bloating `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
+Use **Create → Open** for [editable v2 and v3 sources](../../docs/AUTHORING.md#edit-in-studio). The library keeps existing playback bundles. The deployment script prepares the Studio compiler, validates the files in the shared catalog and publishes only when explicitly requested. Local video previews stay out of Pages.
+
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` into a separate `apps/studio/wasm/` directory for Studio's Pixel Lab and editing sessions without bloating `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
 ## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 

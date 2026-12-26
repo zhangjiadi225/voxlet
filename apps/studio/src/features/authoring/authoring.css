@@ -1,0 +1,35 @@
+.vx-author {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  user-select: text;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.vx-author[hidden] { display: none; }
+.vx-author .vx-card { min-width: 0; margin: 0; }
+.vx-author .vx-source, .vx-author .vx-stack {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.vx-author-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.vx-author-row > strong { flex: 1; }
+.vx-author .vx-btn { padding: 5px 8px; font-size: 11px; justify-content: center; }
+.vx-author .vx-input { width: 100%; min-width: 0; font-size: 11.5px; padding: 6px; }
+.vx-author-row > .vx-input { flex: 1 1 60px; }
+.vx-author summary { color: var(--text-secondary); font-weight: 550; cursor: pointer; }
+.vx-author summary:hover { color: var(--text-primary); }
+.vx-author details[open] > summary { margin-bottom: 8px; }
+.vx-author :is(small, .note) { color: var(--text-secondary); font-size: 11px; }
+.vx-author .draft { color: var(--amber); }
+.vx-author .err { color: #ff8b84; }
+.vx-author .pass { color: var(--green); }
+.vx-author textarea, .vx-author pre {
+  width: 100%; resize: vertical; overflow: auto; white-space: pre; max-height: 280px;
+  background: var(--bg-trough); font: 11px/1.5 var(--font-mono); padding: 8px;
+  border: 1px solid var(--border-hairline); border-radius: 6px; user-select: text;
+}
+.vx-author .status { position: sticky; top: 0; z-index: 3; background: var(--bg-card); padding: 8px; border-radius: 6px; }
+.vx-author fieldset:disabled .vx-btn { cursor: default; opacity: .5; }
+.vx-author progress { width: 100%; accent-color: var(--accent); }

@@ -15,6 +15,20 @@ export interface VoxletWebAuthoringOutput {
   files: Map<string, Uint8Array>;
 }
 
+/** Preserve signed zero in source revisions, including quaternion components
+ * generated from negative hinge angles. JSON.stringify normally loses the sign. */
+export function serializeAuthoringJson(value: unknown, indent?: number): string {
+  const raw = (JSON as JSON & { rawJSON?: (text: string) => unknown }).rawJSON;
+  let token: string | undefined;
+  const text = JSON.stringify(value, (_, v) => {
+    if (!Object.is(v, -0)) return v;
+    if (raw) return raw('-0.0');
+    // Older browsers lack rawJSON. Only replace the complete quoted token.
+    return token ??= crypto.randomUUID();
+  }, indent);
+  return token ? text.replaceAll(JSON.stringify(token), '-0.0') : text;
+}
+
 /** Works without a canvas, including in a worker. The caller initializes the
  * compiler-enabled WASM module and owns all returned bytes. */
 export function authorEntity(
@@ -24,7 +38,7 @@ export function authorEntity(
   if (!module.authorEntity) {
     throw new Error('Voxlet authoring requires a module built with web-compiler');
   }
-  return readOutput(module.authorEntity(JSON.stringify(request)));
+  return readOutput(module.authorEntity(serializeAuthoringJson(request)));
 }
 
 /** The handle and its retained generations live only as long as the callback. */
@@ -35,9 +49,12 @@ export async function withAuthoringSession<T>(
 ): Promise<T> {
   if (!module.createAuthoringSession) throw new Error('Authoring sessions require web-compiler');
   const session = module.createAuthoringSession();
-  const send = (step: object) => readOutput(session.execute(JSON.stringify(step)));
+  const send = (step: object) => readOutput(session.execute(serializeAuthoringJson(step)));
   try {
-    const opened = await uploadAuthoringSource(input, step => send(step).result);
+    const { source } = input;
+    const upload = typeof source === 'object' && !('manifest' in source)
+      ? { ...input, source: serializeAuthoringJson(source) } : input;
+    const opened = await uploadAuthoringSource(upload, step => send(step).result);
     return await use(opened, step => {
       checkAuthoringCommand(opened, step);
       return send(step);

@@ -1,0 +1,41 @@
+.vx-edit, .vx-edit-stack, .vx-edit-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.vx-edit {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: 11.5px;
+  color-scheme: dark;
+  overflow-wrap: anywhere;
+}
+.vx-edit-field { gap: 4px; flex: 1; }
+.vx-edit-field > span, .vx-edit small {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.vx-edit .vx-input { min-width: 0; width: 100%; padding-inline: 6px; }
+.vx-edit input[type=color] { height: 28px; padding: 2px; cursor: pointer; }
+.vx-edit .vx-btn { min-height: 28px; white-space: normal; }
+.vx-edit-row { display: flex; align-items: end; gap: 6px; min-width: 0; }
+.vx-edit-row > .vx-btn:first-child, .vx-edit-row > .vx-btn:first-child + .vx-btn { flex: 1; }
+.vx-edit .vx-edit-map {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  max-height: 212px;
+  object-fit: contain;
+  cursor: crosshair;
+  image-rendering: pixelated;
+  background: repeating-conic-gradient(var(--bg-card) 0 25%,var(--bg-trough) 0 50%) 0 0 / 12px 12px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  touch-action: none;
+}
+.vx-edit [role=alert] { color: var(--amber); }
+.vx-edit :is(input,select,textarea):disabled { opacity: .55; }
+.vx-edit :disabled .vx-edit-map, .vx-edit:disabled .vx-edit-map { pointer-events: none; }
+.vx-edit textarea { resize: vertical; }

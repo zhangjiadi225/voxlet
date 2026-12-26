@@ -6,6 +6,8 @@ import type {
 } from '@voxlet/web';
 import {
   INSPECTOR_TABS,
+  AGENT_STATE_OPTIONS,
+  EMOTION_BURST_OPTIONS,
   type InspectorTabId,
   type StudioAsset,
 } from '../../registries';
@@ -13,23 +15,19 @@ import {
   BORDER,
   COLORS,
   IconBot,
-  IconBulb,
   IconBurst,
   IconCheck,
   IconChevronDown,
   IconConverge,
   IconHand,
-  IconHeart,
   IconMoon,
   IconOrbit,
   IconPlay,
   IconReset,
   IconShuffle,
   IconSocket,
-  IconSparkles,
   IconStop,
   IconSun,
-  IconZap,
   SANS,
   SegmentedControl,
   Slider,
@@ -43,29 +41,6 @@ import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 
 export type AgentStateMachinePresetId = 'standard' | 'expressive' | 'calm';
 
-const AGENT_STATE_OPTIONS: readonly { id: VoxletAgentState; label: string; labelZh: string }[] = [
-  { id: 'idle', label: 'Idle', labelZh: '待机' },
-  { id: 'thinking', label: 'Think', labelZh: '思考' },
-  { id: 'coding', label: 'Code', labelZh: '编程' },
-  { id: 'talking', label: 'Talk', labelZh: '说话' },
-  { id: 'celebrate', label: 'Celebrate', labelZh: '庆祝' },
-  { id: 'error', label: 'Error', labelZh: '异常' },
-  { id: 'sleeping', label: 'Sleep', labelZh: '休眠' },
-];
-
-const EMOTION_BURST_OPTIONS: readonly {
-  id: string;
-  label: string;
-  labelZh: string;
-  Icon: React.FC<{ size?: number; color?: string }>;
-}[] = [
-  { id: 'sparkle', label: 'Sparkle', labelZh: '闪耀', Icon: IconSparkles },
-  { id: 'love', label: 'Love', labelZh: '爱心', Icon: IconHeart },
-  { id: 'idea', label: 'Idea', labelZh: '灵感', Icon: IconBulb },
-  { id: 'error', label: 'Alert', labelZh: '警报', Icon: IconZap },
-  { id: 'sleepy', label: 'Sleepy', labelZh: '困倦', Icon: IconMoon },
-];
-
 const STATE_MACHINE_PRESETS: readonly { value: AgentStateMachinePresetId; label: string; labelZh: string }[] = [
   { value: 'standard', label: 'Standard', labelZh: '标准' },
   { value: 'expressive', label: 'Expressive', labelZh: '灵动' },
@@ -73,6 +48,7 @@ const STATE_MACHINE_PRESETS: readonly { value: AgentStateMachinePresetId; label:
 ];
 
 export interface InspectorPanelProps {
+  authoring: React.ReactNode;
   activeTab: InspectorTabId;
   onChangeTab: (tab: InspectorTabId) => void;
   selectedAsset: StudioAsset;
@@ -143,6 +119,8 @@ export interface InspectorPanelProps {
   lastEmotion: string | null;
   stateMachinePreset: AgentStateMachinePresetId;
   stateMachineActive: boolean;
+  onPoke: (dx: number, impulse: boolean) => void;
+  onSetAgentParam: (name: string, value: number) => void;
   onSetAgentState: (state: VoxletAgentState) => void;
   onTriggerEmotion: (emotion: string) => void;
   onSendSpeechBubble: (text: string) => void;
@@ -166,6 +144,7 @@ const propLabelStyle: React.CSSProperties = {
 };
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  authoring,
   activeTab,
   onChangeTab,
   selectedAsset,
@@ -236,6 +215,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   lastEmotion,
   stateMachinePreset,
   stateMachineActive,
+  onPoke,
+  onSetAgentParam,
   onSetAgentState,
   onTriggerEmotion,
   onSendSpeechBubble,
@@ -288,7 +269,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       >
         <SegmentedControl<InspectorTabId>
           fullWidth
-          size="md"
+          size="sm"
           ariaLabel={tr('Inspector sections', '检查器分类')}
           value={activeTab}
           onChange={onChangeTab}
@@ -309,6 +290,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           gap: 10,
         }}
       >
+        {authoring}
         {activeTab === 'motion' && (
           <>
             {/* Card 1: Actions & Chaining */}
@@ -842,6 +824,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       ))}
                     </div>
                   </div>
+
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="vx-pill" onClick={() => onPoke(-2, false)}>{tr('Nudge left', '向左轻推')}</button>
+                    <button type="button" className="vx-pill" onClick={() => onPoke(0, true)}>{tr('Bounce', '弹起')}</button>
+                    <button type="button" className="vx-pill" onClick={() => onPoke(2, false)}>{tr('Nudge right', '向右轻推')}</button>
+                  </div>
+                  <details>
+                    <summary style={{ cursor: 'pointer' }}>{tr('Actor parameter', '角色参数')}</summary>
+                    <small>{tr('Stored on the selected actor. Effects depend on the scene.', '参数写入当前角色，效果取决于场景。')}</small>
+                    <form style={{ display: 'flex', gap: 6, marginTop: 6 }} onSubmit={event => {
+                      event.preventDefault();
+                      const data = new FormData(event.currentTarget);
+                      const name = String(data.get('name')).trim();
+                      const value = Number(data.get('value'));
+                      if (name && Number.isFinite(value)) onSetAgentParam(name, value);
+                    }}>
+                      <input className="vx-input" style={{ minWidth: 0, flex: 1 }} name="name" required
+                        aria-label={tr('Parameter', '参数名')} defaultValue="focus" />
+                      <input className="vx-input" style={{ width: 65 }} name="value" type="number" step="any" required
+                        aria-label={tr('Value', '参数值')} defaultValue="1" />
+                      <button className="vx-btn" type="submit">{tr('Set', '设置')}</button>
+                    </form>
+                  </details>
 
                   {/* 5 Emotion Chips (SVG + text, zero emojis) */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

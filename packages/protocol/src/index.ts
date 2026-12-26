@@ -154,6 +154,13 @@ export type VoxletMediaPacket =
 
 export type VoxletRuntimePacket = VoxletHostPacket | VoxletMediaPacket;
 
+/** Frame plans describe the media compositor inputs. The manifest stays in memory. */
+export interface WasmMediaSession {
+  planJson(): string;
+  sendPacket(packetJson: string): string;
+  free(): void;
+}
+
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
   | { event: 'directorCueChanged'; cue_id: string; active: boolean }
@@ -317,6 +324,7 @@ export interface VoxletInspectionMeta {
   clips: VoxletInspectionClip[];
   frameDeltas: number[];
   actors?: VoxletActorSummary[];
+  cameraPresets?: Array<{ id: string; label: string }>;
   sceneStats?: VoxletSceneStats;
   cardCodec?: string;
   cardPaletteColors?: number;
@@ -443,6 +451,8 @@ export interface WasmVoxletEngineInstance {
 }
 
 export interface WasmVoxletModule {
+  createMediaSession?(manifestJson: string): WasmMediaSession;
+  craftPixelToVxc?(recipeJson: string): Uint8Array;
   authorEntity?(requestJson: string): WasmAuthoringOutput;
   createAuthoringSession?(): WasmAuthoringSession;
   default?: (wasmUrl?: string | URL) => Promise<unknown>;

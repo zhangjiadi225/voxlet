@@ -2,7 +2,7 @@
 // from the trial. Every input and output is local to a fresh example directory.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,13 +24,7 @@ const pick = (origin, direction, draft) => query({ op: 'pick', rep: 'solid', ori
 console.log('Vessel directory', work);
 writeFileSync(source, execFileSync(process.execPath, [fileURLToPath(new URL('points.mjs', import.meta.url))],
   { maxBuffer: 32 * 1024 * 1024 }));
-const ray = (origin, direction, expect) => ({ kind: 'ray', rep: 'solid', origin, direction, expect });
-const expectHit = (patch, rgb) => ({ kind: 'hit', target: { part: 'cup', patch }, rgb });
-writeFileSync(policy, JSON.stringify({ visual_review: true, rules: {
-  handle: ray([21,-40,19], [0,1,0], { kind: 'clear' }),
-  mouth: ray([0,0,45], [0,0,-1], expectHit('base')),
-  lining: ray([0,0,16], [0,-1,0], expectHit('walls', [240,217,178])),
-} }));
+copyFileSync(new URL('checks.json', import.meta.url), policy);
 run('entity', 'build', source, '--checks', policy, '--out', project);
 
 const hit = pick([0, -40, 15.75], [0, 1, 0]);

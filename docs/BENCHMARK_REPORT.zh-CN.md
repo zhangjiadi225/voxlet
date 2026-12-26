@@ -63,7 +63,9 @@
 
 ---
 
-## 4. 一键复现命令
+## 4. 在本地运行当前基准
+
+上文保留了旧版 9 个素材的实测结果。当前脚本使用 6 个 128 帧精灵和 2 个最长边为 256 的粒子表面模型，单线程和并行结果分别写入 `examples/factory/out-1t/` 和 `examples/factory/out-par/`。Studio 单独读取 `examples/factory/out/` 中的 10 个示例素材。
 
 ```bash
 cargo build --release -p voxlet-cli

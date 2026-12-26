@@ -25,6 +25,7 @@ import {
 } from '../../shared';
 import { StoryboardEditor } from './StoryboardEditor';
 import { ActorPosePanel } from './ActorPosePanel';
+import type { StoryboardAssetOption } from './storyboardEvents';
 
 export type DockMode = 'frames' | 'storyboard';
 type ParticleTab = 'summary' | 'grid';
@@ -130,13 +131,14 @@ export interface TimelineDockProps {
   onChangeDockMode: (mode: DockMode) => void;
   storyboard: VoxletStoryboardSequence;
   storyboardPlaying: boolean;
+  storyboardError: string | null;
   storyboardPlayheadMs: number;
   availableClips: string[];
   availablePresets: string[];
-  availableAssets: Array<{ id: string; title: string; bundleUrl?: string }>;
+  availableAssets: StoryboardAssetOption[];
   defaultActorId: string;
   onSelectInspectActor?: (actorId: string) => void;
-  onChangeStoryboard: (next: VoxletStoryboardSequence) => void;
+  onChangeStoryboard: (next: VoxletStoryboardSequence, imported?: boolean) => void;
   onPlayStoryboard: () => void;
   onStopStoryboard: () => void;
 }
@@ -174,6 +176,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onChangeDockMode,
   storyboard,
   storyboardPlaying,
+  storyboardError,
   storyboardPlayheadMs,
   availableClips,
   availablePresets,
@@ -542,11 +545,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         <StoryboardEditor
           sequence={storyboard}
           playing={storyboardPlaying}
+          playbackError={storyboardError}
           playheadMs={storyboardPlayheadMs}
           defaultActorId={defaultActorId}
           availableClips={availableClips}
           availablePresets={availablePresets}
           availableAssets={availableAssets}
+          sockets={meta?.sockets ?? []}
           onChange={onChangeStoryboard}
           onPlay={onPlayStoryboard}
           onStop={onStopStoryboard}
@@ -589,7 +594,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
+                {tr('3D Actor', '3D 角色')}
               </span>
               <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
                 {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
@@ -603,17 +608,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   textOverflow: 'ellipsis',
                 }}
               >
-                {selectedAsset?.isMacroScene
+                {meta?.sceneStats
                   ? tr(
-                      `32³ greedy-meshed chunks · ${meta?.sceneStats?.actors ?? 0} rigged actors · water reflection`,
-                      `32³ 贪心网格区块 · ${meta?.sceneStats?.actors ?? 0} 个骨骼角色 · 水面反射`
+                      `${meta.sceneStats.actors} actors · ${meta.sceneStats.bricks} bricks · ${meta.sceneStats.chunks} chunks`,
+                      `${meta.sceneStats.actors} 角色 · ${meta.sceneStats.bricks} 体素砖 · ${meta.sceneStats.chunks} 区块`
                     )
-                  : meta?.sceneStats
-                    ? tr(
-                        `${meta.sceneStats.actors} actors · ${meta.sceneStats.bricks} bricks · ${meta.sceneStats.chunks} chunks`,
-                        `${meta.sceneStats.actors} 角色 · ${meta.sceneStats.bricks} 体素砖 · ${meta.sceneStats.chunks} 区块`
-                      )
-                    : tr('8×8×8 sparse surface voxels · studio PBR lighting', '8×8×8 稀疏表层微体素 · 影棚 PBR 光照')}
+                  : selectedAsset?.specBadge}
               </span>
             </div>
 

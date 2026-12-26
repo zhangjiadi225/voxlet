@@ -198,20 +198,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         {viewMode === 'live' ? (
           <VoxletStage
             ref={stageRef}
-            wasmModuleLoader={async () => {
-              const resp = await fetch(assetUrl('voxlet-wasm/voxlet_ffi.js'));
-              if (!resp.ok) throw new Error(`HTTP ${resp.status} loading voxlet_ffi.js`);
-              const code = await resp.text();
-              const blobUrl = URL.createObjectURL(
-                new Blob([code], { type: 'application/javascript' })
-              );
-              try {
-                return (await import(/* @vite-ignore */ blobUrl)) as WasmVoxletModule;
-              } finally {
-                URL.revokeObjectURL(blobUrl);
-              }
-            }}
-            wasmBinaryUrl={assetUrl('voxlet-wasm/voxlet_ffi_bg.wasm')}
+            wasmModuleLoader={() => import(/* @vite-ignore */ assetUrl('voxlet-wasm/voxlet_ffi.js')) as Promise<WasmVoxletModule>}
             bundleUrl={selectedAsset.bundleUrl}
             bundleBytes={selectedAsset.bundleBytes ?? null}
             pixelUpscale={pixelUpscale}

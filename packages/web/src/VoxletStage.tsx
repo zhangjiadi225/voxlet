@@ -21,7 +21,8 @@ export interface VoxletStageHandle {
   sendPacket: (packet: VoxletHostPacket) => void;
   sendPackets: (packets: VoxletHostPacket[]) => void;
   loadVxcBytes: (bytes: Uint8Array) => void;
-  morphToVxcBytes: (bytes: Uint8Array, durationMs?: number, style?: number) => void;
+  /** A per-call failure handler lets a storyboard abort without tearing down the current scene. */
+  morphToVxcBytes: (bytes: Uint8Array, durationMs?: number, style?: number, onFailure?: (message: string) => void) => void;
   setPixelUpscale: (upscale: number) => void;
   convertImageToVxc: (imageBytes: Uint8Array, configJson: string) => Uint8Array | null;
   convertMeshToVxc: (glbBytes: Uint8Array, id: string, resolution: number) => Uint8Array | null;
@@ -43,7 +44,8 @@ export interface VoxletStageHandle {
   getSpeechBubbles: () => VoxletSpeechBubble[];
   getCanvasElement: () => HTMLCanvasElement | null;
   setRenderLoopPaused: (paused: boolean) => void;
-  stepDeterministic: (dtMs: number) => void;
+  /** A recorder can reject the frame synchronously instead of capturing a stale canvas. */
+  stepDeterministic: (dtMs: number, onFailure?: (message: string) => void) => void;
 }
 
 export interface VoxletStageProps {
@@ -241,10 +243,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           onError?.(engineMessage(err));
         }
       },
-      morphToVxcBytes: (bytes: Uint8Array, durationMs?: number, style?: number) => {
+      morphToVxcBytes: (bytes, durationMs, style, onFailure) => {
+        const engine = engineRef.current;
+        if (!engine) return onFailure?.('Stage not ready');
         try {
-          const engine = engineRef.current;
-          if (!engine) return;
           if (engine.morphToVxc) {
             engine.morphToVxc(
               bytes,
@@ -256,7 +258,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           }
           finishLoad(engine, bytes);
         } catch (err) {
-          onError?.(engineMessage(err));
+          (onFailure ?? onError)?.(engineMessage(err));
         }
       },
       setPixelUpscale: (upscale: number) => {
@@ -394,9 +396,11 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       setRenderLoopPaused: (nextPaused: boolean) => {
         renderLoopPausedRef.current = nextPaused;
       },
-      stepDeterministic: (dtMs: number) => {
+      stepDeterministic: (dtMs, onFailure) => {
         const engine = engineRef.current;
-        if (!engine) return;
+        if (!engine || (onFailure && (!hasLoadedOnceRef.current || pendingLoadRef.current))) {
+          return onFailure?.('Stage not ready');
+        }
         try {
           const evJson =
             typeof engine.stepDeterministic === 'function'
@@ -407,7 +411,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             if (parsed.length > 0) onEventsRef.current(parsed);
           }
         } catch (err) {
-          onError?.(engineMessage(err));
+          (onFailure ?? onError)?.(engineMessage(err));
         }
       },
     }));

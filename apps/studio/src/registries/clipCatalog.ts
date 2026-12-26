@@ -1,3 +1,6 @@
+import type { VoxletInspectionMeta } from '@voxlet/web';
+import type { StudioAsset } from './assetRegistry';
+
 export interface StudioCameraPreset {
   id: string;
   label: string;
@@ -34,6 +37,21 @@ export const SHOWROOM_3D_PRESETS: StudioCameraPreset[] = [
   { id: 'side_profile', label: 'Side' },
   { id: 'top_down', label: 'Top Down' },
 ];
+
+export function resolveCameraPresets(
+  asset: StudioAsset,
+  meta?: VoxletInspectionMeta | null
+): StudioCameraPreset[] {
+  // An inspected scene can explicitly have no presets. Only fall back before inspection
+  // or when using an older runtime that doesn't expose the list.
+  if (meta?.cameraPresets) return meta.cameraPresets;
+  if (asset.cameraPresets?.length) return asset.cameraPresets;
+  return asset.defaultPreset ? [{ id: asset.defaultPreset, label: asset.defaultPreset }] : [];
+}
+
+export function hasMorphBundle(asset: StudioAsset): boolean {
+  return Boolean(asset.bundleBytes?.byteLength || asset.bundleUrl);
+}
 
 export function formatClipLabel(clipId: string): string {
   return CLIP_FRIENDLY_LABELS[clipId] ? `${clipId} · ${CLIP_FRIENDLY_LABELS[clipId]}` : clipId;

@@ -8,23 +8,28 @@ import type {
   VoxletStoryboardEvent,
   VoxletStoryboardSequence,
 } from '@voxlet/web';
+import { AuthoringPanel } from './features/authoring';
 import { VideoExportModal } from './features/exporter';
 import { TopBar, type ShowcaseId, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
 import { InspectorPanel, McpSpatialModal, type CubicBezierCurve } from './features/inspector';
 import type { AgentStateMachinePresetId } from './features/inspector/InspectorPanel';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
-import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
+import { TimelineDock, lastStoryboardSampleMs, useActorInspection, storyboardPacket, type DockMode } from './features/timeline';
 import { StageViewport } from './features/viewport';
 import {
   BUILTIN_ASSETS,
+  FEATURED_ASSETS,
+  PREVIEW_ID,
   VOXEL_3D_PLACEHOLDER_SVG,
   createConvertedAsset,
   createImportedVxcAsset,
   defaultInspectorTabForCategory,
   formatClipLabel,
+  hasMorphBundle,
   loadFactoryAssets,
   loadVideoShowcaseAssets,
+  resolveCameraPresets,
   type InspectorTabId,
   type StudioAsset,
 } from './registries';
@@ -199,6 +204,10 @@ function buildAgentStateMachineSpec(
   };
 }
 
+function failFrame(message: string): never {
+  throw new Error(message);
+}
+
 export const App: React.FC = () => {
   const { lang } = useI18n();
   const langRef = useRef(lang);
@@ -223,9 +232,11 @@ export const App: React.FC = () => {
   );
   const [dockMode, setDockMode] = useState<DockMode>('frames');
 
+  const [preview, setPreview] = useState<StudioAsset>();
   const selectedAsset = useMemo(
-    () => assets.find((a) => a.id === selectedAssetId) ?? assets[0],
-    [assets, selectedAssetId]
+    () => selectedAssetId === PREVIEW_ID && preview
+      ? preview : assets.find((a) => a.id === selectedAssetId) ?? assets[0],
+    [assets, preview, selectedAssetId]
   );
 
   const assetCounts = useMemo(() => {
@@ -362,9 +373,15 @@ export const App: React.FC = () => {
     ],
   }));
   const [storyboardPlaying, setStoryboardPlaying] = useState<boolean>(false);
+  const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [storyboardPlayheadMs, setStoryboardPlayheadMs] = useState<number>(0);
   const storyboardRafRef = useRef<number | null>(null);
+  const storyboardAbortRef = useRef<AbortController | null>(null);
   const lastLookAtAtRef = useRef<number>(0);
+  // Scripted morphs temporarily replace the renderer's bundle without selecting a
+  // library item. Keep the original bytes for Stop, replay, and export cleanup.
+  const storyboardBaseRef = useRef<Uint8Array | null>(null);
+  const [scriptedMorph, setScriptedMorph] = useState(false);
   const morphBytesCacheRef = useRef<Map<string, Uint8Array>>(new Map());
   // Async imports, storyboard morphs and delayed replays share the same selection.
   const selectionRequestRef = useRef(0);
@@ -383,6 +400,8 @@ export const App: React.FC = () => {
   viewModeRef.current = viewMode;
   const pausedRef = useRef<boolean>(paused);
   pausedRef.current = paused;
+  const nightBlendRef = useRef(nightBlend);
+  nightBlendRef.current = nightBlend;
   const storyboardRef = useRef<VoxletStoryboardSequence>(storyboard);
   storyboardRef.current = storyboard;
   const exportSavedPausedRef = useRef<boolean>(false);
@@ -548,14 +567,27 @@ export const App: React.FC = () => {
     [clearThumbCaptureTimers]
   );
 
+  const restoreStoryboardBundle = useCallback(() => {
+    const bytes = storyboardBaseRef.current;
+    if (!bytes) return;
+    storyboardBaseRef.current = null;
+    stageRef.current?.loadVxcBytes(bytes);
+    setScriptedMorph(false);
+    refreshInspection();
+  }, [refreshInspection]);
+
   const stopStoryboard = useCallback(() => {
     selectionRequestRef.current += 1;
+    storyboardAbortRef.current?.abort();
+    storyboardAbortRef.current = null;
     if (storyboardRafRef.current !== null) {
       cancelAnimationFrame(storyboardRafRef.current);
       storyboardRafRef.current = null;
     }
+    restoreStoryboardBundle();
     setStoryboardPlaying(false);
-  }, []);
+    setStoryboardError(null);
+  }, [restoreStoryboardBundle]);
 
   const showSpeechBubble = useCallback(
     (text: string, emoji: string | null = null, durationMsVal = 2200, actorOverride?: string) => {
@@ -581,118 +613,186 @@ export const App: React.FC = () => {
     [inspectionMeta?.actorId, selectedAsset.actorId]
   );
 
+  const loadMorphTarget = useCallback(async (path: string, signal?: AbortSignal) => {
+    const target = path.trim();
+    const asset = assetsRef.current.find(
+      (a) => a.bundleUrl === target || a.id === target || a.label === target
+    );
+    // Preserve custom paths in imported storyboards, but never fetch a preview card's ID.
+    if (asset && !hasMorphBundle(asset)) {
+      throw new Error(langRef.current === 'zh' ? `变形目标不可用 · ${target}` : `Unavailable morph target: ${target}`);
+    }
+    const url = asset?.bundleUrl || target;
+    const cached = asset?.bundleBytes ?? morphBytesCacheRef.current.get(url);
+    if (cached) return cached;
+    const resp = await fetch(url, { signal });
+    if (!resp.ok || resp.headers.get('content-type')?.includes('text/html')) {
+      throw new Error(`HTTP ${resp.status} · ${url}`);
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    if (!bytes.length) throw new Error(`Empty bundle: ${url}`);
+    morphBytesCacheRef.current.set(url, bytes);
+    return bytes;
+  }, []);
+
   const dispatchStoryboardEvent = useCallback(
-    async (item: VoxletStoryboardEvent): Promise<void> => {
+    async (item: VoxletStoryboardEvent, signal?: AbortSignal): Promise<void> => {
       const ev = item.event;
-      const defaultActor = inspectionMeta?.actorId || selectedAsset.actorId;
+      const defaultActor = stageRef.current?.getInspectionMeta()?.actorId || selectedAssetRef.current.actorId;
       switch (ev.kind) {
-        case 'play_clip': {
-          const actorId = ev.actor_id || defaultActor;
-          if (viewModeRef.current !== 'live') setActiveClipId(ev.clip_id);
-          stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: ev.clip_id });
-          break;
+        case 'cross_form_morph': {
+          const request = ++selectionRequestRef.current;
+          const origin = selectedAssetRef.current;
+          const base = storyboardBaseRef.current ?? origin.bundleBytes ?? await loadMorphTarget(origin.id, signal);
+          const bytes = await loadMorphTarget(ev.target_bundle_path, signal);
+          if (signal?.aborted || request !== selectionRequestRef.current || selectedAssetRef.current.id !== origin.id) return;
+          const stage = stageRef.current;
+          if (!stage) throw new Error('Stage not ready');
+          stage.morphToVxcBytes(bytes, ev.duration_ms, ev.style, message => {
+            // Decoding failed. Keep the active bundle and allow a retry after the target is repaired.
+            for (const [url, cached] of morphBytesCacheRef.current) {
+              if (cached === bytes) morphBytesCacheRef.current.delete(url);
+            }
+            throw new Error(`${ev.target_bundle_path} · ${message}`);
+          });
+          storyboardBaseRef.current = base;
+          setScriptedMorph(true);
+          return;
         }
-        case 'camera_preset':
-          setTourPlaying(false);
-          setActivePresetId(ev.id);
-          stageRef.current?.sendPacket({ cmd: 'selectPreset', id: ev.id });
-          break;
-        case 'night_blend':
-          setNightBlend(ev.value);
-          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: ev.value });
-          break;
         case 'pixel_upscale':
           setPixelUpscaleOverride(ev.upscale);
           stageRef.current?.setPixelUpscale(ev.upscale);
-          break;
-        case 'agent_state': {
-          const actorId = ev.actor_id || defaultActor;
-          setAgentState(ev.state);
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: ev.state });
-          break;
-        }
+          return;
         case 'speech_bubble':
           showSpeechBubble(ev.text, ev.emoji ?? null, ev.duration_ms, ev.actor_id || defaultActor);
-          break;
-        case 'trigger_shatter':
-          setEffectMode('shatter');
-          setDeformAmount(0);
-          stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
-          animatePlayhead(2800);
-          break;
-        case 'trigger_implode':
-          setEffectMode('implode');
-          setDeformAmount(0);
-          stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
-          animatePlayhead(2800);
-          break;
-        case 'set_shatter':
-          setEffectMode('shatter');
-          setDeformAmount(ev.amount);
-          stageRef.current?.sendPacket({ cmd: 'setShatter', amount: ev.amount });
-          break;
-        case 'cross_form_morph': {
-          const targetPath = ev.target_bundle_path.trim();
-          if (!targetPath) break;
-          const request = ++selectionRequestRef.current;
-          const matched = assets.find(
-            (a) => a.bundleUrl === targetPath || a.id === targetPath || a.label === targetPath
-          );
-          try {
-            let bytes: Uint8Array | null = matched?.bundleBytes ?? null;
-            if (!bytes) {
-              const url = matched?.bundleUrl || targetPath;
-              const cached = morphBytesCacheRef.current.get(url);
-              if (cached) {
-                bytes = cached;
-              } else {
-                const resp = await fetch(url);
-                if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
-                bytes = new Uint8Array(await resp.arrayBuffer());
-                morphBytesCacheRef.current.set(url, bytes);
-              }
-            }
-            if (request === selectionRequestRef.current && bytes && bytes.byteLength > 0) {
-              stageRef.current?.morphToVxcBytes(bytes, ev.duration_ms, ev.style);
-            }
-          } catch (err) {
-            if (request === selectionRequestRef.current) setStatusText(`morph error: ${(err as Error).message}`);
-          }
-          break;
+          return;
+      }
+
+      const packet = storyboardPacket(ev, defaultActor);
+      if (packet.cmd === 'selectPreset') {
+        // A morph earlier in the same frame may already have changed the scene.
+        const meta = stageRef.current?.getInspectionMeta();
+        const presets = resolveCameraPresets(selectedAssetRef.current, meta);
+        if (!presets.some((p) => p.id === packet.id)) {
+          throw new Error(langRef.current === 'zh'
+            ? `当前场景没有镜头 ${packet.id}`
+            : `Unknown camera preset: ${packet.id}`);
         }
       }
+
+      // Deterministic export steps the renderer before React effects run.
+      stageRef.current?.sendPacket(packet);
+      switch (packet.cmd) {
+        case 'playActorClip': {
+          if (viewModeRef.current !== 'live') setActiveClipId(packet.clip_id);
+          break;
+        }
+        case 'selectPreset':
+          setTourPlaying(false);
+          setActivePresetId(packet.id);
+          break;
+        case 'setNightBlend':
+          nightBlendRef.current = packet.value;
+          setNightBlend(packet.value);
+          break;
+        case 'setAgentState':
+          setAgentState(packet.state);
+          break;
+        case 'triggerShatter':
+        case 'triggerImplode':
+          setEffectMode(packet.cmd === 'triggerImplode' ? 'implode' : 'shatter');
+          setDeformAmount(0);
+          animatePlayhead(2800);
+          break;
+        case 'setShatter':
+          setEffectMode('shatter');
+          setDeformAmount(packet.amount);
+          break;
+        case 'setSocketPart': {
+          const meta = stageRef.current?.getInspectionMeta();
+          if (meta && (packet.actor_id === '*' || packet.actor_id === meta.actorId)) refreshInspection();
+          break;
+        }
+        case 'setRenderStyle':
+          setTransparentBg(packet.transparent_bg);
+          setParallaxStrength(packet.parallax_strength);
+          setDofStrength(packet.dof_strength);
+          setSpriteLighting(packet.sprite_lighting);
+          break;
+        case 'setEmotion':
+          if (packet.actor_id === '*' || packet.actor_id === defaultActor) {
+            setLastEmotion(packet.intensity > 0 ? packet.emotion : null);
+          }
+          break;
+      }
     },
-    [animatePlayhead, assets, inspectionMeta?.actorId, selectedAsset.actorId, showSpeechBubble]
+    [animatePlayhead, loadMorphTarget, refreshInspection, showSpeechBubble]
   );
 
-  const playStoryboard = useCallback(() => {
+  const playStoryboard = useCallback(async (recording?: {
+    onFailure: (message: string) => void; durationMs: number; fps: number;
+  }) => {
+    stopShowcase();
     stopStoryboard();
+    const controller = new AbortController();
+    storyboardAbortRef.current = controller;
+    const { signal } = controller;
     const sorted = [...storyboard.events].sort((a, b) => a.time_ms - b.time_ms);
-    const totalMs = Math.max(500, storyboard.duration_ms || 4000);
+    const totalMs = recording?.durationMs ?? Math.max(500, storyboard.duration_ms || 4000);
+    const lastSample = lastStoryboardSampleMs(totalMs, recording?.fps ?? storyboard.fps);
+    setStoryboardPlayheadMs(0);
+    setStoryboardPlaying(true);
+    const fail = (err: unknown) => {
+      if (signal.aborted) return;
+      stopStoryboard();
+      const message = (err as Error).message;
+      setStoryboardError(message);
+      recording?.onFailure(message);
+    };
+    // The wall clock (including a real-time recording) must start after the network work.
+    try {
+      for (const { event, time_ms } of sorted) {
+        if (time_ms > lastSample) break;
+        if (event.kind === 'cross_form_morph') {
+          if (!selectedAssetRef.current.bundleBytes) await loadMorphTarget(selectedAssetRef.current.id, signal);
+          await loadMorphTarget(event.target_bundle_path, signal);
+          if (signal.aborted) return;
+        }
+      }
+    } catch (err) {
+      fail(err);
+      return;
+    }
     let cursor = 0;
     const t0 = performance.now();
     setPaused(false);
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
-    setStoryboardPlayheadMs(0);
-    setStoryboardPlaying(true);
 
-    const step = (now: number) => {
+    const step = async (now: number) => {
       const elapsed = now - t0;
-      while (cursor < sorted.length && sorted[cursor].time_ms <= elapsed) {
-        void dispatchStoryboardEvent(sorted[cursor]);
-        cursor += 1;
+      try {
+        while (cursor < sorted.length && sorted[cursor].time_ms <= Math.min(elapsed, lastSample)) {
+          await dispatchStoryboardEvent(sorted[cursor++], signal);
+          if (signal.aborted) return;
+        }
+      } catch (err) {
+        fail(err);
+        return;
       }
       if (elapsed >= totalMs) {
+        // The real-time recorder releases its final frame in onStopReplay.
+        if (!recording) restoreStoryboardBundle();
         setStoryboardPlayheadMs(totalMs);
         setStoryboardPlaying(false);
         storyboardRafRef.current = null;
+        storyboardAbortRef.current = null;
         return;
       }
       setStoryboardPlayheadMs(elapsed);
       storyboardRafRef.current = requestAnimationFrame(step);
     };
     storyboardRafRef.current = requestAnimationFrame(step);
-  }, [dispatchStoryboardEvent, stopStoryboard, storyboard.duration_ms, storyboard.events]);
+  }, [dispatchStoryboardEvent, loadMorphTarget, restoreStoryboardBundle, stopShowcase, stopStoryboard, storyboard.duration_ms, storyboard.events, storyboard.fps]);
 
   const beginDeterministicExport = useCallback(() => {
     stopStoryboard();
@@ -711,34 +811,43 @@ export const App: React.FC = () => {
   }, [stopStoryboard]);
 
   const renderFrameAt = useCallback(
-    async (timeMs: number): Promise<void> => {
+    async (timeMs: number, signal?: AbortSignal): Promise<void> => {
       const state = exportStateRef.current;
       while (state.cursor < state.sorted.length && state.sorted[state.cursor].time_ms <= timeMs) {
         const item = state.sorted[state.cursor];
         state.cursor += 1;
-        await dispatchStoryboardEvent(item);
+        await dispatchStoryboardEvent(item, signal);
+        signal?.throwIfAborted();
       }
       const dtMs = state.frameIndex === 0 ? 0 : Math.max(0, timeMs - state.lastTimeMs);
       state.lastTimeMs = timeMs;
       state.frameIndex += 1;
       // Copy the WebGPU texture in the same frame, before the browser presents it.
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      stageRef.current?.stepDeterministic(dtMs);
+      signal?.throwIfAborted();
+      if (!stageRef.current) throw new Error('Stage not ready');
+      stageRef.current.stepDeterministic(dtMs, failFrame);
     },
     [dispatchStoryboardEvent]
   );
 
-  const endDeterministicExport = useCallback(() => {
-    stageRef.current?.setRenderLoopPaused(false);
+  const restoreExportPlayback = useCallback(() => {
     const restorePaused = exportSavedPausedRef.current;
     setPaused(restorePaused);
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: restorePaused });
   }, []);
 
+  const endDeterministicExport = useCallback(() => {
+    restoreStoryboardBundle();
+    stageRef.current?.setRenderLoopPaused(false);
+    restoreExportPlayback();
+  }, [restoreStoryboardBundle, restoreExportPlayback]);
+
   useEffect(() => {
     let cancelled = false;
     loadVideoShowcaseAssets().then((videoAssets) => {
       if (videoAssets.length === 0 || cancelled) return;
+      setSelectedAssetId(id => id === 'video-particle-compare' ? videoAssets[0].id : id);
       setAssets((prev) => {
         const withoutPlaceholder = prev.filter((a) => a.id !== 'video-particle-compare');
         const existingIds = new Set(withoutPlaceholder.map((a) => a.id));
@@ -755,24 +864,9 @@ export const App: React.FC = () => {
     let cancelled = false;
     loadFactoryAssets().then((factoryAssets) => {
       if (factoryAssets.length === 0 || cancelled) return;
-      const featuredOrder = [
-        'deepseek-whale-stage',
-        'factory-deepseek_whale_3d',
-        'factory-deepseek_chibi_3d',
-        'factory-nailong_3d',
-        'factory-car_concept_3d',
-        'factory-claude_pet',
-        'factory-gemini_pet',
-        'factory-qwen_pet',
-        'factory-gpt_pet',
-        'factory-kimi_pet',
-        'factory-glm_pet',
-        'factory-grok_pet',
-        'voxbot-turntable-stage',
-      ];
       const rankOf = (id: string) => {
-        const idx = featuredOrder.indexOf(id);
-        return idx === -1 ? featuredOrder.length : idx;
+        const idx = FEATURED_ASSETS.indexOf(id);
+        return idx === -1 ? FEATURED_ASSETS.length : idx;
       };
       setAssets((prev) => {
         const existingIds = new Set(prev.map((a) => a.id));
@@ -815,6 +909,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
       if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
+      storyboardAbortRef.current?.abort();
       if (storyboardRafRef.current !== null) cancelAnimationFrame(storyboardRafRef.current);
       stopShowcase();
       clearThumbCaptureTimers();
@@ -834,6 +929,11 @@ export const App: React.FC = () => {
       next[sock.id] = sock.activePartId ?? null;
     }
     setSocketSelections(next);
+  }, [inspectionMeta]);
+
+  useEffect(() => {
+    const presets = inspectionMeta?.cameraPresets;
+    if (presets) setActivePresetId(prev => presets.some(p => p.id === prev) ? prev : presets[0]?.id ?? '');
   }, [inspectionMeta]);
 
   const handleSelectInspectActor = useCallback((actorId: string) => {
@@ -923,16 +1023,16 @@ export const App: React.FC = () => {
     [activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
   );
 
-  const seekTime = useCallback((timeMs: number) => {
+  const seekTime = useCallback((timeMs: number, clip = activeInspectionClip) => {
     const stage = stageRef.current;
     const ms = Math.round(Math.max(0, timeMs));
-    if (!stage || !inspectionMeta?.actorId || !activeInspectionClip || !Number.isSafeInteger(ms)) return;
+    if (!stage || !inspectionMeta?.actorId || !clip || !Number.isSafeInteger(ms)) return;
     setPaused(true);
     stage.sendPacket({ cmd: 'setPaused', paused: true });
     stage.sendPacket({
       cmd: 'seekActorTimeMs',
       actor_id: inspectionMeta.actorId,
-      clip_id: activeInspectionClip.id,
+      clip_id: clip.id,
       time_ms: ms,
     });
     // Evaluate the new pose while paused, without advancing any actor or the scene.
@@ -976,19 +1076,19 @@ export const App: React.FC = () => {
   );
 
   const resetCamera = useCallback(() => {
-    const p =
-      selectedAsset.defaultPreset ??
-      (selectedAsset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview');
+    const presets = resolveCameraPresets(selectedAsset, inspectionMeta);
+    const p = (presets.find(item => item.id === selectedAsset.defaultPreset) ?? presets[0])?.id;
+    if (!p) return;
     setTourPlaying(false);
     setActivePresetId(p);
     stageRef.current?.sendPacket({ cmd: 'selectPreset', id: p });
-  }, [selectedAsset.category, selectedAsset.defaultPreset]);
+  }, [selectedAsset, inspectionMeta]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (importerOpen || exporterOpen || mcpModalOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => {
@@ -1052,15 +1152,16 @@ export const App: React.FC = () => {
   };
 
   const selectAsset = useCallback((asset: StudioAsset) => {
-    selectionRequestRef.current += 1;
-    const hasBundle = Boolean(asset.bundleUrl || asset.bundleBytes);
+    stopStoryboard();
+    const hasBundle = hasMorphBundle(asset);
     const isVideoCompare = asset.category === 'video-particle';
     setSelectedAssetId(asset.id);
     setViewMode(hasBundle ? 'live' : 'preview');
     setFallbackReason(
       hasBundle || isVideoCompare ? null : 'No .vxc bundle attached; showing preview/placeholder.'
     );
-    if (asset.id === selectedAssetRef.current.id && hasBundle && viewModeRef.current === 'live') {
+    if (asset.id === selectedAssetRef.current.id && asset.bundleBytes === selectedAssetRef.current.bundleBytes &&
+        hasBundle && viewModeRef.current === 'live') {
       refreshInspection();
       return;
     }
@@ -1075,10 +1176,8 @@ export const App: React.FC = () => {
     setClipPickerOpen(false);
     setDragMode(asset.defaultDragMode ?? (asset.category === '3d-voxel' ? 'orbit' : 'pan'));
     setParallaxStrength(asset.category === '2.5d-layer' ? 0.35 : 0.0);
-    setActivePresetId(
-      asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
-    );
-  }, [clearInspection, refreshInspection]);
+    setActivePresetId(asset.defaultPreset ?? resolveCameraPresets(asset)[0]?.id ?? '');
+  }, [clearInspection, refreshInspection, stopStoryboard]);
 
   const handleUserSelectAsset = useCallback(
     (asset: StudioAsset) => {
@@ -1099,7 +1198,7 @@ export const App: React.FC = () => {
 
   const handleMorphNext = useCallback(() => {
     stopShowcase();
-    const list = assetsRef.current.filter((a) => Boolean(a.bundleUrl || a.bundleBytes));
+    const list = assetsRef.current.filter(hasMorphBundle);
     if (list.length < 2) return;
     const idx = list.findIndex((a) => a.id === selectedAssetRef.current.id);
     const next = list[(idx + 1) % list.length];
@@ -1674,6 +1773,12 @@ export const App: React.FC = () => {
     for (const ev of events) {
       if (ev.event === 'ready') {
         setStatusText(`${ev.bundle_id} | chunks=${ev.chunks} bricks=${ev.bricks} actors=${ev.actors}`);
+        // A new bundle creates a new simulation, including after a temporary storyboard morph.
+        stageRef.current?.sendPackets([
+          { cmd: 'setTimeScale', scale: timeScale },
+          { cmd: 'setNightBlend', value: nightBlendRef.current },
+          { cmd: 'setPaused', paused: pausedRef.current },
+        ]);
         pushTransitionConfig(curve, durationMs, subframeSmooth, clipMorph, arcStrength);
         stageRef.current?.sendPacket({
           cmd: 'setRenderStyle',
@@ -1746,13 +1851,13 @@ export const App: React.FC = () => {
   }, [inspectionMeta, surfaceView, lang, selectedAsset.clips]);
 
   const availableClipIds = useMemo(() => clipList.map((c) => c.id), [clipList]);
-  const availablePresetIds = useMemo(() => {
-    const ids = (selectedAsset.cameraPresets ?? []).map((p) => p.id);
-    return ids.length > 0 ? ids : ['sprite_overview', 'surface_overview'];
-  }, [selectedAsset.cameraPresets]);
+  const availablePresetIds = useMemo(
+    () => resolveCameraPresets(selectedAsset, inspectionMeta).map((p) => p.id),
+    [selectedAsset, inspectionMeta]
+  );
   const availableAssetsForStoryboard = useMemo(
     () =>
-      assets.map((a) => ({
+      assets.filter(hasMorphBundle).map((a) => ({
         id: a.id,
         title: localizeAssetLabel(a.id, a.label, lang),
         bundleUrl: a.bundleUrl,
@@ -1852,7 +1957,11 @@ export const App: React.FC = () => {
           setViewMode(m);
           if (m === 'live') setFallbackReason(null);
         }}
-        onOpenExporter={() => setExporterOpen(true)}
+        onOpenExporter={() => {
+          stopShowcase();
+          stopStoryboard();
+          setExporterOpen(true);
+        }}
         onOpenMcpModal={() => setMcpModalOpen(true)}
       />
 
@@ -1893,7 +2002,7 @@ export const App: React.FC = () => {
           activeBubble={activeBubble}
           paused={paused}
           pixelUpscale={effectivePixelUpscale}
-          morphOnSwitch={morphOnSwitch}
+          morphOnSwitch={selectedAsset.id !== PREVIEW_ID && morphOnSwitch}
           morphDurationMs={durationMs}
           morphStyle={morphStyle}
           dragMode={dragMode}
@@ -1959,7 +2068,45 @@ export const App: React.FC = () => {
         <InspectorPanel
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}
-          selectedAsset={selectedAsset}
+          selectedAsset={{ ...selectedAsset, cameraPresets: resolveCameraPresets(selectedAsset, inspectionMeta) }}
+          authoring={
+            <AuthoringPanel
+              active={inspectorTab === 'authoring'}
+              scriptedMorph={scriptedMorph}
+              asset={selectedAsset}
+              show={next => {
+                if (scriptedMorph) stopStoryboard();
+                if (selectedAsset.id === next.id && selectedAsset.bundleBytes === next.bundleBytes && viewMode === 'live') return;
+                setPreview(next);
+                handleUserSelectAsset(next);
+              }}
+              add={(next, activate) => {
+                // A library snapshot loads separately from the editable stage, even at the same revision.
+                const stored = { ...next, bundleBytes: next.bundleBytes?.slice(), id: 'import-' + crypto.randomUUID() };
+                setAssets(prev => [...prev, stored]);
+                if (activate) handleUserSelectAsset(stored);
+              }}
+              onSeek={(action, timeMs) => {
+                const clip = inspectionMeta?.clips.find(c => c.id === action);
+                if (!clip || selectedAssetRef.current !== selectedAsset) return;
+                stopStoryboard();
+                seekTime(timeMs, clip);
+              }}
+              onPreview={(part, rotation) => {
+                if (storyboardBaseRef.current || !inspectionMeta || selectedAssetRef.current !== selectedAsset) return;
+                if (rotation) {
+                  stopStoryboard();
+                  setPaused(true);
+                  stageRef.current?.sendPacket({ cmd: 'setPaused', paused: true });
+                }
+                stageRef.current?.sendPacket({
+                  cmd: 'setBonePreview', actor_id: defaultActorId, bone_id: part, rotation_quat: rotation,
+                });
+                stageRef.current?.stepDeterministic(0);
+                syncTelemetry();
+              }}
+            />
+          }
           nightBlend={nightBlend}
           dragMode={dragMode}
           tourPlaying={tourPlaying}
@@ -2068,6 +2215,12 @@ export const App: React.FC = () => {
               syncTelemetry();
             }
           }}
+          onPoke={(dx, impulse) => stageRef.current?.sendPacket({
+            cmd: 'pointerInteract', actor_id: defaultActorId, dx, dy: 0, impulse,
+          })}
+          onSetAgentParam={(name, value) => stageRef.current?.sendPacket({
+            cmd: 'setAgentParam', actor_id: defaultActorId, name, value,
+          })}
           onTriggerEmotion={handleTriggerEmotion}
           onSendSpeechBubble={(text) => showSpeechBubble(text, '💬', 2400)}
           onSetAudioLevel={(level) => {
@@ -2126,13 +2279,18 @@ export const App: React.FC = () => {
         onChangeDockMode={setDockMode}
         storyboard={storyboard}
         storyboardPlaying={storyboardPlaying}
+        storyboardError={storyboardError}
         storyboardPlayheadMs={storyboardPlayheadMs}
         availableClips={availableClipIds}
         availablePresets={availablePresetIds}
         availableAssets={availableAssetsForStoryboard}
         defaultActorId={defaultActorId}
         onSelectInspectActor={handleSelectInspectActor}
-        onChangeStoryboard={setStoryboard}
+        onChangeStoryboard={(next, imported) => {
+          setStoryboard(next);
+          setStoryboardError(null);
+          if (imported) setTransparentBg(next.transparent_bg);
+        }}
         onPlayStoryboard={playStoryboard}
         onStopStoryboard={stopStoryboard}
       />
@@ -2172,7 +2330,7 @@ export const App: React.FC = () => {
           if (!stage || !inspectionMeta || viewMode !== 'live') return null;
           // A presented WebGPU canvas no longer holds the frame visible on screen.
           // Redraw without advancing the selected actor or replaying the storyboard.
-          stage.stepDeterministic(0);
+          stage.stepDeterministic(0, failFrame);
           return stage.getCanvasElement();
         }}
         storyboard={storyboard}
@@ -2182,8 +2340,14 @@ export const App: React.FC = () => {
           setTransparentBg(next);
           setStoryboard((prev) => ({ ...prev, transparent_bg: next }));
         }}
-        onStartReplay={playStoryboard}
-        onStopReplay={stopStoryboard}
+        onStartReplay={options => {
+          exportSavedPausedRef.current = pausedRef.current;
+          return playStoryboard(options);
+        }}
+        onStopReplay={() => {
+          stopStoryboard();
+          restoreExportPlayback();
+        }}
         renderFrameAt={renderFrameAt}
         onBeginDeterministicExport={beginDeterministicExport}
         onEndDeterministicExport={endDeterministicExport}

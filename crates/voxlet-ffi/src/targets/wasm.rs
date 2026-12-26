@@ -2,6 +2,8 @@
 
 #[cfg(feature = "web-compiler")]
 mod authoring;
+#[cfg(feature = "web-compiler")]
+mod media;
 
 #[cfg(feature = "web-compiler")]
 use voxlet_compiler::{

@@ -1,0 +1,16 @@
+{
+  "shanhai": [
+    {"id": "jiuwei", "dexNo": "#01", "enName": "Jiuwei Spirit Fox", "element": "Flame", "source": "Classic of Mountains & Seas · Qingqiu"},
+    {"id": "bifang", "dexNo": "#02", "enName": "Bifang Flame Crane", "element": "Flame", "source": "Classic of Mountains & Seas · Zhang-e"},
+    {"id": "danfeng", "dexNo": "#03", "enName": "Danfeng Phoenix", "element": "Flame", "source": "Classic of Mountains & Seas · Danxue"},
+    {"id": "feiyi", "dexNo": "#04", "enName": "Feiyi Twin Serpent", "element": "Flame", "source": "Classic of Mountains & Seas · Taihua"},
+    {"id": "huodou", "dexNo": "#05", "enName": "Huodou Ember Hound", "element": "Flame", "source": "Classic of Mountains & Seas · Yanhuo"},
+    {"id": "yinglong", "dexNo": "#06", "enName": "Yinglong Cloud Dragon", "element": "Storm", "source": "Classic of Mountains & Seas · Winged Dragon"},
+    {"id": "dijiang", "dexNo": "#08", "enName": "Dijiang Melody Puff", "element": "Storm", "source": "Classic of Mountains & Seas · Tianshan"},
+    {"id": "kun", "dexNo": "#12", "enName": "Beihai Spirit Kun", "element": "Aqua", "source": "Zhuangzi · Northern Ocean Spirit"},
+    {"id": "feifei", "dexNo": "#20", "enName": "Feifei Forest Cat", "element": "Flora", "source": "Classic of Mountains & Seas · Huoshan"},
+    {"id": "baize", "dexNo": "#29", "enName": "Baize Jade Beast", "element": "Gold", "source": "Mythic Sage Beast · Omniscient Guardian"}
+  ],
+  "factory": ["nailong_3d", "car_concept_3d", "claude_pet", "gemini_pet", "qwen_pet", "gpt_pet", "kimi_pet", "glm_pet", "grok_pet"],
+  "authoring": ["voxbot", "deepseek-whale", "inspector", "flex", "vessel"]
+}

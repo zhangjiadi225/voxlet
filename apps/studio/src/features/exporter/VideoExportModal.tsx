@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
+import { lastStoryboardSampleMs } from '../timeline';
 import {
   BORDER,
   COLORS,
@@ -35,9 +36,9 @@ export interface VideoExportModalProps {
   bundleName: string;
   transparentBg: boolean;
   onTransparentBgChange: (next: boolean) => void;
-  onStartReplay: () => void;
+  onStartReplay: (options: { onFailure: (message: string) => void; durationMs: number; fps: number }) => Promise<void>;
   onStopReplay: () => void;
-  renderFrameAt?: (timeMs: number) => Promise<void>;
+  renderFrameAt?: (timeMs: number, signal?: AbortSignal) => Promise<void>;
   onBeginDeterministicExport?: () => void;
   onEndDeterministicExport?: () => void;
   onExportDone?: (summary: string) => void;
@@ -187,8 +188,17 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
 
   if (!open) return null;
 
+  const lastSample = lastStoryboardSampleMs(durationMs, fps);
+  const excluded = storyboard.events.filter(item => item.time_ms > lastSample).length;
+
   const handleRecord = async () => {
-    const canvas = renderSourceCanvas();
+    let canvas: HTMLCanvasElement | null;
+    try {
+      canvas = renderSourceCanvas();
+    } catch (error) {
+      setErrorMsg((error as Error).message);
+      return;
+    }
     if (!canvas) {
       setErrorMsg('Switch to live WebGPU mode and wait for the selected asset to load before exporting.');
       return;
@@ -221,6 +231,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
 
     let completedOrCancelled = false;
     let webCodecsError: unknown = null;
+    let replayError: string | null = null;
 
     if (renderFrameAt && isWebCodecsSupported()) {
       setActivePipelineLabel(`Encoding ${format.toUpperCase()} frame-by-frame (WebCodecs)...`);
@@ -234,7 +245,14 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           durationMs,
           format,
           transparent: transparentBg,
-          renderFrameAt,
+          renderFrameAt: async (timeMs) => {
+            try {
+              await renderFrameAt(timeMs, controller.signal);
+            } catch (err) {
+              replayError = (err as Error).message;
+              throw err;
+            }
+          },
           signal: controller.signal,
           onProgress: setProgress,
         });
@@ -248,6 +266,10 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         if ((err as Error).name === 'AbortError') {
           completedOrCancelled = true;
           setStatusMsg('Export cancelled.');
+        } else if (replayError) {
+          // A different encoder cannot recover missing scene data.
+          completedOrCancelled = true;
+          setErrorMsg(replayError);
         } else {
           webCodecsError = err;
         }
@@ -260,8 +282,18 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
       setActivePipelineLabel('Recording WebGPU canvas (MediaRecorder fallback)...');
       setProgress(0);
       const hasEvents = storyboard.events.length > 0;
-      if (hasEvents) onStartReplay();
+      if (hasEvents) controller.signal.addEventListener('abort', onStopReplay, { once: true });
       try {
+        if (hasEvents) {
+          await onStartReplay({
+            durationMs, fps,
+            onFailure(message) {
+              replayError = message;
+              controller.abort();
+            },
+          });
+        }
+        controller.signal.throwIfAborted();
         const blob = await recordCanvasToWebM({
           sourceCanvas: canvas,
           width: dims.width,
@@ -282,7 +314,9 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         setStatusMsg(msg);
         onExportDone?.(msg);
       } catch (err) {
-        if ((err as Error).name === 'AbortError') {
+        if (replayError) {
+          setErrorMsg(replayError);
+        } else if ((err as Error).name === 'AbortError') {
           setStatusMsg('Recording cancelled.');
         } else {
           const prefix =
@@ -290,7 +324,10 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           setErrorMsg(`${prefix}${(err as Error).message || 'Video export failed'}`);
         }
       } finally {
-        if (hasEvents) onStopReplay();
+        if (hasEvents) {
+          controller.signal.removeEventListener('abort', onStopReplay);
+          onStopReplay();
+        }
       }
     }
 
@@ -546,6 +583,12 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
             </div>
           )}
 
+          {format !== 'png' && excluded > 0 && (
+            <small role="status">{tr(
+              `${excluded} events fall after the last frame (${lastSample} ms). Increase the duration to include them.`,
+              `有 ${excluded} 个事件晚于最后一帧（${lastSample} 毫秒），延长时长可将它们纳入导出。`
+            )}</small>
+          )}
           {errorMsg && (
             <div
               style={{

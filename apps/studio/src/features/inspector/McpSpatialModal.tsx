@@ -10,6 +10,7 @@ import {
   IconTerminal,
   MONO,
   SANS,
+  assetUrl,
   cardTitleStyle,
   localizeAssetLabel,
   useI18n,
@@ -25,14 +26,42 @@ export interface McpSpatialModalProps {
   viewMode: ViewMode;
 }
 
-const MCP_TOOLS: readonly string[] = [
-  'voxlet_load_scene',
-  'voxlet_scene_graph',
-  'voxlet_actor_place',
-  'voxlet_camera_frame_object',
-  'voxlet_validate',
-  'voxlet_render_qa',
-];
+interface McpTool {
+  name: string;
+  description: string;
+  inputSchema: object;
+}
+
+function McpTools() {
+  const { tr } = useI18n();
+  const [tools, setTools] = useState<McpTool[]>([]);
+  const [selected, setSelected] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(assetUrl('mcp-tools.json'), { signal: controller.signal })
+      .then(response => response.json())
+      .then(setTools)
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+  const tool = tools[selected];
+  if (failed) return <small>{tr('Run pnpm run playground to generate the tool list.', '运行 pnpm run playground 生成工具目录。')}</small>;
+  if (!tool) return null;
+  return (
+    <details>
+      <summary style={{ cursor: 'pointer' }}>{tr('Native CLI tools', '本地命令行工具')} · {tools.length}</summary>
+      <select className="vx-input" aria-label={tr('MCP tool', 'MCP 工具')} value={selected}
+        style={{ width: '100%', marginTop: 8 }} onChange={e => setSelected(Number(e.target.value))}>
+        {tools.map((entry, i) => <option key={entry.name} value={i}>{entry.name}</option>)}
+      </select>
+      <p style={{ color: COLORS.textSecondary, lineHeight: 1.5 }}>{tool.description}</p>
+      <pre style={{ maxHeight: 220, overflow: 'auto', fontFamily: MONO, fontSize: 11 }}>
+        {JSON.stringify(tool.inputSchema, null, 2)}
+      </pre>
+    </details>
+  );
+}
 
 const MCP_CONFIG_JSON = JSON.stringify(
   {
@@ -90,14 +119,14 @@ export function MyPixelAgentStage() {
   return (
     <VoxletStage
       ref={stageRef}
-      bundleUrl="${bundleUrl}"
+      bundleUrl={${JSON.stringify(bundleUrl)}}
       pixelUpscale={${selectedAsset.upscale}}
       morphOnSwitch
       onEvents={(events) => {
         if (events.some((e) => e.event === 'ready')) {
           stageRef.current?.sendPacket({
             cmd: 'setAgentState',
-            actor_id: '${actorId}',
+            actor_id: ${JSON.stringify(actorId)},
             state: 'idle',
           });
         }
@@ -362,24 +391,7 @@ export function MyPixelAgentStage() {
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-              {MCP_TOOLS.map((tool) => (
-                <span
-                  key={tool}
-                  className="vx-num"
-                  style={{
-                    fontSize: 10,
-                    color: COLORS.textSecondary,
-                    background: COLORS.bgTrough,
-                    border: BORDER,
-                    borderRadius: 6,
-                    padding: '2px 7px',
-                  }}
-                >
-                  {tool}
-                </span>
-              ))}
-            </div>
+            <McpTools />
 
             <pre
               style={{

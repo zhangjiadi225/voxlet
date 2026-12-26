@@ -47,8 +47,10 @@ A clean macOS / NLE-inspired **4-panel WebGPU workstation** supporting instant *
 
 - **Left Library** supports English and Chinese search, `All / 2D / 2.5D / 3D` filters, and local `.png / .webp / .jpg / .glb / .vrm / .vxc` import.
 - **Center Live WebGPU Stage**: `120 FPS` real-time rendering with floating glass dock for universal **Particle Shatter**, **Singularity Implode**, **Oklab Cross-Asset Particle Morph** (`Flow / Vortex / Reform`, `2D ↔ 2.5D ↔ 3D`), Day/Night lighting, and camera orbit/pan.
-- **Right Inspector (`Motion / Scene / Curve`)**: Default-open **Actions & Chaining**, **Modular Sockets** (live rigid bone accessory swap), **Particle VFX**, **Cross-Asset Morph**, collapsible **Agent Interaction** (7 states, emotion bursts, lip-sync, pixel speech bubbles), **HD-2D lighting/parallax/DoF**, and a draggable **Cubic-Bezier Easing Curve**.
-- **Bottom NLE Timeline & Storyboard**: Transport bar, real per-frame filmstrip thumbnails, `Indexed-Delta · 256c` codec indicator, live **Frame Particle Data** (`Summary` & `Detail`), and a **5-track drag-to-retime Storyboard** (`MOTION / MORPH / CAMERA / LOOK/FX / AGENT`) with deterministic **WebCodecs MP4/WebM/PNG** export.
+- **Right Inspector (`Motion / Scene / Curve / Create`)**: Default-open **Actions & Chaining**, **Modular Sockets** (live rigid bone accessory swap), **Particle VFX**, **Cross-Asset Morph**, collapsible **Agent Interaction** (7 states, emotion bursts, lip-sync, pixel speech bubbles), **HD-2D lighting/parallax/DoF**, and a draggable **Cubic-Bezier Easing Curve**.
+- **[Create](./docs/AUTHORING.md#edit-in-studio)** opens 15 editable sources. Try pixel and particle edits, set independent joint keys in milliseconds, transfer motion, inspect a composed scene and compare a draft with its base.
+- **Media frame plan** opens a video project or asset manifest. Inspect layer bounds at a frame, adjust transforms and particle fields, and export compositor inputs. Native tools decode and render the media.
+- **Bottom NLE Timeline & Storyboard**: Transport bar, real per-frame filmstrip thumbnails, `Indexed-Delta · 256c` codec indicator, live **Frame Particle Data** (`Summary` & `Detail`), and a **5-track drag-to-retime Storyboard** with all 15 event types (`MOTION / MORPH / CAMERA / LOOK/FX / AGENT`) with deterministic **WebCodecs MP4/WebM/PNG** export.
 
 <div align="center">
 
@@ -61,8 +63,11 @@ A clean macOS / NLE-inspired **4-panel WebGPU workstation** supporting instant *
 </div>
 
 ```bash
+pnpm install --frozen-lockfile
 pnpm run playground
 ```
+
+For live editing, install the Rust `wasm32-unknown-unknown` target and `wasm-bindgen-cli` matching `Cargo.lock`. The local command prepares the development compiler and scenes. Set `VOXLET_SKIP_VIDEO_DOWNLOAD=1` to skip optional local video downloads. The hosted site updates separately when published.
 
 ---
 
@@ -138,15 +143,15 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 ## Asset Factory Batch Pipeline (`voxlet batch`)
 
-One manifest drives **multi-core CPU dissection/baking**, **schema & spatial validation**, **single-device GPU QA contact sheets**, and **`1280×720` throughput benchmarking** across mixed 2D spritesheets and textured `320³` PBR 3D `.glb` models:
+One manifest drives **multi-core CPU dissection/baking**, **schema & spatial validation**, **single-device GPU QA contact sheets**, and **`1280×720` throughput benchmarking** across mixed 2D spritesheets and textured PBR 3D `.glb` models:
 
 <div align="center">
 
 <img src="./docs/media/factory-contact-sheet.png" width="100%" alt="9-Asset AAA Factory Contact Sheet (Metal GPU QA)" />
 
 <sub>
-  <b>Real Metal GPU QA Contact Sheet via <code>./examples/factory/run-factory-bench.sh</code></b><br />
-  Studio includes 8 full-480f 2D AI pets (<code>DeepSeek</code>, <code>Claude</code>, <code>Gemini</code>, <code>Qwen</code>, <code>GPT</code>, <code>Kimi</code>, <code>GLM</code>, <code>Grok</code>), 10 MIT ShanHai VoxDex 2.5D creatures, the MIT-licensed four-direction VoxBot sprite, and 2 <code>320³</code> rigid PBR 3D heroes (<code>3D Nailong</code> &amp; <code>Concept Supercar</code>).
+  <b>Archived nine-asset Metal GPU QA contact sheet from <code>./examples/factory/run-factory-bench.sh</code></b><br />
+  Studio includes 8 full-480f 2D AI pets (<code>DeepSeek</code>, <code>Claude</code>, <code>Gemini</code>, <code>Qwen</code>, <code>GPT</code>, <code>Kimi</code>, <code>GLM</code>, <code>Grok</code>), 10 MIT ShanHai VoxDex 2.5D creatures, the MIT-licensed four-direction VoxBot sprite, and 2 PBR particle surfaces (<code>3D Nailong</code> &amp; <code>Concept Supercar</code>).
 </sub>
 
 </div>

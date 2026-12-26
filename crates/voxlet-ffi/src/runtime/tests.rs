@@ -203,7 +203,11 @@ fn build_two_actor_bundle() -> VoxletWorldBundle {
             },
         ],
         director_cues: vec![],
-        camera_presets: vec![CameraPreset::default()],
+        camera_presets: vec![CameraPreset {
+            id: "two_shot".into(),
+            name: "Two actors".into(),
+            ..Default::default()
+        }],
         scroll_tour: vec![],
     }
 }
@@ -219,6 +223,10 @@ fn switching_inspection_target_updates_meta_frames_particles_and_telemetry() {
     // Initial inspection targets actor_a (primary actor)
     let meta_a: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
     assert_eq!(meta_a["actorId"], "actor_a");
+    assert_eq!(
+        meta_a["cameraPresets"],
+        json!([{ "id": "two_shot", "label": "Two actors" }])
+    );
     assert_eq!(meta_a["cardWidth"], 2);
     assert_eq!(meta_a["cardHeight"], 2);
     assert_eq!(meta_a["totalFrames"], 2);
@@ -249,6 +257,7 @@ fn switching_inspection_target_updates_meta_frames_particles_and_telemetry() {
 
     let meta_b: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
     assert_eq!(meta_b["actorId"], "actor_b");
+    assert_eq!(meta_b["cameraPresets"], meta_a["cameraPresets"]);
     assert_eq!(meta_b["cardWidth"], 4);
     assert_eq!(meta_b["cardHeight"], 3);
     assert_eq!(meta_b["totalFrames"], 3);

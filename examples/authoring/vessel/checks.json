@@ -1,0 +1,17 @@
+{
+  "visual_review": true,
+  "rules": {
+    "handle": {
+      "kind": "ray", "rep": "solid", "origin": [21, -40, 19], "direction": [0, 1, 0],
+      "expect": { "kind": "clear" }
+    },
+    "mouth": {
+      "kind": "ray", "rep": "solid", "origin": [0, 0, 45], "direction": [0, 0, -1],
+      "expect": { "kind": "hit", "target": { "part": "cup", "patch": "base" } }
+    },
+    "lining": {
+      "kind": "ray", "rep": "solid", "origin": [0, 0, 16], "direction": [0, -1, 0],
+      "expect": { "kind": "hit", "target": { "part": "cup", "patch": "walls" }, "rgb": [240, 217, 178] }
+    }
+  }
+}

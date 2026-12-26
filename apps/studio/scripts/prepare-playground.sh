@@ -6,28 +6,58 @@ export PATH="$HOME/.cargo/bin:$PATH"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STUDIO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$STUDIO_DIR/../.." && pwd)"
-BIN="$REPO_ROOT/target/release/voxlet"
 PUB_DIR="$STUDIO_DIR/public"
-BUILD_ONLY=0
+MODE="${1:-dev}"
 
-if [[ "${1:-}" == "--build-only" ]]; then
-  BUILD_ONLY=1
-elif [[ -n "${1:-}" ]]; then
-  echo "Usage: $0 [--build-only]" >&2
+if [[ "$MODE" != "dev" && "$MODE" != "--build-only" && "$MODE" != "--pages" ]]; then
+  echo "Usage: $0 [--build-only | --pages]" >&2
   exit 1
 fi
 
-if [[ ! -x "$BIN" ]]; then
-  echo "Building voxlet CLI (release)..."
-  (cd "$REPO_ROOT" && cargo build --release -p voxlet-cli)
+cd "$REPO_ROOT"
+# The workspace packages export dist/, even when served by Vite in development.
+pnpm -r --filter @voxlet/protocol --filter @voxlet/web run build
+
+# xtask packages the binary in this repository's target/ tree.
+export CARGO_TARGET_DIR="$REPO_ROOT/target"
+if [[ "$MODE" == "--pages" ]]; then
+  cargo build --release -p voxlet-cli
+  BIN="$CARGO_TARGET_DIR/release/voxlet"
+else
+  cargo build -p voxlet-cli
+  BIN="$CARGO_TARGET_DIR/debug/voxlet"
 fi
 
-mkdir -p "$PUB_DIR"
+if command -v wasm-bindgen >/dev/null && [[ -d "$(rustc --print target-libdir --target wasm32-unknown-unknown)" ]]; then
+  if [[ "$MODE" == "--pages" ]]; then
+    pnpm run build:wasm:studio
+  else
+    cargo build -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
+    wasm-bindgen --target web --out-dir "$STUDIO_DIR/wasm" \
+      "$CARGO_TARGET_DIR/wasm32-unknown-unknown/debug/voxlet_ffi.wasm"
+  fi
+else
+  echo "Studio requires wasm32-unknown-unknown and wasm-bindgen-cli matching Cargo.lock for live editing." >&2
+  # A standalone preparation must not report success with stale compiler files.
+  if [[ "$MODE" != "dev" ]]; then
+    exit 1
+  fi
+  echo "Using the existing render-only Web package, or Metal previews when unavailable." >&2
+  # Never silently pick up a previous checkout's Studio compiler.
+  export VOXLET_STUDIO_RENDER_ONLY=1
+fi
 
-# Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
-rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
-  "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-stack-stage.vxc"
-rm -rf "$PUB_DIR/wasm"
+# Vite maps only current catalog entries, even if an old build left files in public/.
+mkdir -p "$PUB_DIR/authoring/vessel" "$PUB_DIR/authoring/flex"
+# Keep the inspector's tool names, descriptions and parameter schemas in sync with this CLI.
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$BIN" mcp | node -e '
+  const { result } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  if (!result?.tools?.length) throw new Error("Empty MCP tool catalog");
+  process.stdout.write(JSON.stringify(result.tools));
+' > "$PUB_DIR/mcp-tools.json"
+node examples/authoring/vessel/points.mjs > "$PUB_DIR/authoring/vessel/entity.json"
+# The flexible sleeve demonstrates binding without a check policy.
+echo '{}' > "$PUB_DIR/authoring/flex/checks.json"
 
 if [[ -s "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" ]]; then
   echo "Using full 480f Indexed-Delta deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
@@ -38,17 +68,9 @@ else
     --out "$PUB_DIR/deepseek-whale-stage.vxc"
 fi
 
-if [[ -s "$REPO_ROOT/examples/factory/out/factory-report.json" ]]; then
-  echo "Syncing factory Surfel 3D & sprite bundles -> $PUB_DIR/factory/ ..."
-  rm -rf "$PUB_DIR/factory"
-  mkdir -p "$PUB_DIR/factory/bundles" "$PUB_DIR/factory/qa"
-  cp "$REPO_ROOT/examples/factory/out/factory-report.json" "$PUB_DIR/factory/factory-report.json"
-  cp -f "$REPO_ROOT/examples/factory/out/bundles/"*.vxc "$PUB_DIR/factory/bundles/" 2>/dev/null || true
-  cp -f "$REPO_ROOT/examples/factory/out/qa/"*.png "$PUB_DIR/factory/qa/" 2>/dev/null || true
-fi
-
-echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
-for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
+echo "Compiling ShanHai VoxDex creatures -> $PUB_DIR/ ..."
+CREATURES="$(node -p "require('./apps/studio/src/registries/catalog.json').shanhai.map(item => item.id).join(' ')")"
+for creature in $CREATURES; do
   "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \
     --out "$PUB_DIR/shanhai-${creature}.vxc"
 done
@@ -57,48 +79,28 @@ echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ 
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \
   --out "$PUB_DIR/voxbot-turntable-stage.vxc"
 
+# Video clips are local previews only. Never download them while preparing Pages.
+if [[ "$MODE" == "--pages" ]]; then
+  exit 0
+fi
+
 VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
-VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"
-VIDEO_RELEASE_BASE="https://github.com/zhangjiadi225/voxlet/releases/download/${VIDEO_RELEASE_TAG}"
-VIDEO_FILES=(
-  "manifest.json"
-  "thumb_20s_60fps.png"
-  "source_20s_1080p60.mp4"
-  "particle_reconstructed_20s_1080p60.mp4"
-)
-missing_video=0
-for vf in "${VIDEO_FILES[@]}"; do
-  if [[ ! -s "$VIDEO_SHOWCASE_DIR/$vf" ]]; then
-    missing_video=1
-    break
+if [[ "$VIDEO_SHOWCASE_DIR" != /* ]]; then
+  VIDEO_SHOWCASE_DIR="$REPO_ROOT/$VIDEO_SHOWCASE_DIR"
+fi
+export VOXLET_VIDEO_SHOWCASE_DIR="$VIDEO_SHOWCASE_DIR"
+if [[ "${VOXLET_SKIP_VIDEO_DOWNLOAD:-0}" != "1" ]]; then
+  if [[ "$MODE" == "--build-only" ]]; then
+    bash "$SCRIPT_DIR/prepare-video.sh" || echo "Optional video previews unavailable." >&2
+  else
+    # Let only the manifest request wait for the optional video files, never Vite startup.
+    export VOXLET_STUDIO_FETCH_VIDEO=1
   fi
-done
-if [[ "$missing_video" -eq 1 ]]; then
-  echo "Fetching Studio video-showcase assets from GitHub Release '${VIDEO_RELEASE_TAG}' -> $VIDEO_SHOWCASE_DIR/ ..."
-  mkdir -p "$VIDEO_SHOWCASE_DIR"
-  for vf in "${VIDEO_FILES[@]}"; do
-    dst="$VIDEO_SHOWCASE_DIR/$vf"
-    if [[ -s "$dst" ]]; then
-      continue
-    fi
-    tmp="${dst}.tmp"
-    if curl -fsSL "${VIDEO_RELEASE_BASE}/${vf}" -o "$tmp"; then
-      mv "$tmp" "$dst"
-    else
-      rm -f "$tmp"
-      echo "Warning: failed to download ${VIDEO_RELEASE_BASE}/${vf} (skipping offline video showcase asset)." >&2
-    fi
-  done
 fi
 
-if [[ ! -f "$STUDIO_DIR/wasm/voxlet_ffi.js" && ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
-  echo "Note: Studio WASM not found. Run 'pnpm run build:wasm:studio' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for slim render-only)."
-fi
-
-if [[ "$BUILD_ONLY" -eq 1 ]]; then
+if [[ "$MODE" == "--build-only" ]]; then
   echo "Studio bundle ready in $PUB_DIR"
   exit 0
 fi
 
-cd "$REPO_ROOT"
 exec pnpm --filter @voxlet/studio dev
