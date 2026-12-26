@@ -1,0 +1,193 @@
+//! Render an isolated replay from checked artifacts. This operation never changes a live session.
+use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, path::Path, time::Instant};
+use voxlet_authoring::{
+    playback::Replay,
+    repository::{load_product, ImageProof, Review},
+};
+use voxlet_compiler::{
+    entity::{EntityBuildReport, SourceMap, REST},
+    media::storage,
+    pipelines::surface::probes::Detail,
+};
+use voxlet_format::fnv1a_64;
+use voxlet_gpu::VoxletGpuRenderer;
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Render {
+    op: String,
+    reps: Vec<String>,
+    action: String,
+    times_ms: Vec<u32>,
+    /// Absolute camera yaw and pitch in degrees. Empty selects the asset's camera.
+    views_deg: Vec<[f32; 2]>,
+    size: [u32; 2],
+    detail: Option<Detail>,
+    /// Additional leave-one-part-out comparison on rigid or skinned particle draws.
+    compare_part: Option<String>,
+}
+impl Default for Render {
+    fn default() -> Self {
+        Self {
+            op: "render".into(),
+            reps: vec![],
+            action: REST.into(),
+            times_ms: vec![0],
+            views_deg: vec![],
+            size: [640, 520],
+            detail: None,
+            compare_part: None,
+        }
+    }
+}
+
+fn save(
+    root: &Path,
+    artifact: &str,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<ImageProof, String> {
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    let image_id = format!("{:016x}", fnv1a_64(&bytes));
+    let path = format!("reviews/{artifact}/{image_id}.png");
+    let p = storage::local_path(root, &path).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(p.parent().ok_or("no image directory")?).map_err(|e| e.to_string())?;
+    // A repeated frame must never overwrite a previously reviewed image.
+    let mut file = match std::fs::File::create_new(&p) {
+        Ok(file) => Some(file),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && std::fs::read(&p).is_ok_and(|b| b == bytes) =>
+        {
+            None
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    if let Some(f) = file.as_mut() {
+        std::io::Write::write_all(f, &bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(ImageProof {
+        artifact: artifact.into(),
+        path,
+        image_id,
+    })
+}
+
+pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Result<Value, String> {
+    let [width, height] = req.size;
+    if req.op != "render"
+        || !req.size.iter().all(|d| (16..=4096).contains(d))
+        || req.times_ms.is_empty()
+        || req.times_ms.windows(2).any(|v| v[0] >= v[1])
+        || req
+            .views_deg
+            .iter()
+            .any(|[y, p]| !y.is_finite() || !(-90.0..=90.0).contains(p))
+    {
+        return Err("expected increasing times, finite views and dimensions in 16..4096".into());
+    }
+    let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
+    let mut images = BTreeMap::new();
+    let mut evidence = vec![];
+    let reps = if req.reps.is_empty() {
+        build.representations.keys().cloned().collect()
+    } else {
+        req.reps
+    };
+    for key in reps {
+        let rep = build
+            .representations
+            .get(&key)
+            .ok_or("missing representation")?;
+        let artifact = &rep.asset.as_ref().ok_or("missing artifact")?.artifact;
+        let mut product = load_product(root, rep)?;
+        let bundle = &mut product.bundle;
+        let actor = &bundle.actors.first().ok_or("missing preview actor")?.id;
+        if let Some(detail) = req.detail {
+            for s in &mut bundle.surfels {
+                let tier = match detail {
+                    Detail::Full => s.lod_levels.last(),
+                    Detail::Coarse => s.lod_levels.first(),
+                }
+                .copied()
+                .ok_or("missing detail tier")?;
+                s.lod_levels = vec![tier];
+            }
+        }
+        let isolate = match (&product.locations, &req.compare_part) {
+            (SourceMap::Surface { parts }, Some(id)) => {
+                let asset = parts
+                    .get(id)
+                    .and_then(|p| p.surfel_id.as_ref())
+                    .ok_or("no draw for comparison part")?;
+                Some(
+                    bundle
+                        .surfels
+                        .iter()
+                        .position(|s| s.id == *asset)
+                        .ok_or("unbound comparison part")? as u32,
+                )
+            }
+            _ => None,
+        };
+        renderer.upload_bundle(bundle);
+        let mut frames = Vec::new();
+        let views: Vec<_> = if req.views_deg.is_empty() {
+            vec![None]
+        } else {
+            req.views_deg.iter().copied().map(Some).collect()
+        };
+        for view in views {
+            let mut replay = Replay::new(bundle);
+            if let Some([yaw, pitch]) = view {
+                replay.sim.camera.yaw_rad = yaw.to_radians();
+                replay.sim.camera.pitch_rad = pitch.to_radians();
+            }
+            replay.play(actor, &req.action)?;
+            for &time in &req.times_ms {
+                let mut observed = replay.at(time)?;
+                let pose = observed.actor(actor)?;
+                let clip = pose.resolved.clone();
+                let t = Instant::now();
+                let (rgba, stats) = renderer
+                    .render_rgba8_frame(bundle, &observed.frame, width, height)
+                    .map_err(|e| e.to_string())?;
+                let elapsed = t.elapsed().as_secs_f64() * 1000.;
+                let proof = save(root, artifact, width, height, &rgba)?;
+                let frame = &mut observed.frame;
+                let comparison = if let Some(idx) = isolate {
+                    frame.surfel_instances.retain(|s| s.surfel_index != idx);
+                    let (without, _) = renderer
+                        .render_rgba8_frame(bundle, frame, width, height)
+                        .map_err(|e| e.to_string())?;
+                    let changed = rgba
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(without.as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    Some(
+                        json!({"without":req.compare_part,"changed_pixels":changed,"reference":save(root,artifact,width,height,&without)?}),
+                    )
+                } else {
+                    None
+                };
+                evidence.push(json!({"rep":key,"time_ms":frame.time_ms,"actor":actor,"actual_clip":clip,
+                    "yaw":frame.camera.yaw_rad,"pitch":frame.camera.pitch_rad,"target":frame.camera.target,"size":req.size,
+                    "ortho_height":frame.camera.ortho_height_voxels,"detail":req.detail,"particles":stats.active_surfels,
+                    "render_ms":elapsed,"image":proof,"comparison":comparison}));
+                frames.push(proof);
+            }
+        }
+        images.insert(key, frames);
+    }
+    Ok(json!({"frames":evidence,"review":Review{reviewer:String::new(),images}}))
+}

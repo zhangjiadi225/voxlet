@@ -32,6 +32,7 @@ log = "0.4"
 voxlet-format = { path = "crates/voxlet-format" }
 voxlet-sim = { path = "crates/voxlet-sim" }
 voxlet-gpu = { path = "crates/voxlet-gpu" }
+voxlet-authoring = { path = "crates/voxlet-authoring" }
 voxlet-compiler = { path = "crates/voxlet-compiler" }
 
 [profile.release]

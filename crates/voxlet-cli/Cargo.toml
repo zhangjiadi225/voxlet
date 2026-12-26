@@ -14,6 +14,7 @@ image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 voxlet-compiler.workspace = true
+voxlet-authoring.workspace = true
 voxlet-format.workspace = true
 voxlet-gpu.workspace = true
 voxlet-sim.workspace = true

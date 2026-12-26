@@ -3,6 +3,8 @@
 //! Shared between the `voxlet schema <kind>` CLI command and `voxlet://schemas/<kind>` MCP
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
+mod authoring;
+pub(crate) use authoring::{query_schema, edit_schema};
 use serde_json::{json, Value};
 
 pub struct SchemaDoc {
@@ -42,6 +44,9 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
         schema: entity_schema,
         example: entity_example,
     },
+    authoring::SOURCE,
+    authoring::QUERY,
+    authoring::EDIT,
     SchemaDoc {
         kind: "storyboard",
         summary: "Deterministic timeline of camera, clip, VFX, agent-state, and morph events for video export",

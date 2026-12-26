@@ -3,6 +3,7 @@
 //! Protocol version `"2024-11-05"`. Pure Rust `std` + existing workspace crates
 //! (zero external crates.io dependencies).
 
+mod entity;
 mod loop_tools;
 mod video;
 
@@ -472,6 +473,7 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
     ];
+    tools.extend(entity::definitions());
     tools.extend(loop_tools::definitions());
     tools.extend(video::definitions());
     tools
@@ -547,6 +549,7 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_render_view" => call_render_view(session, args),
         "voxlet_convert_asset" => call_convert_asset(session, args),
         "voxlet_craft_pixel" => call_craft_pixel(session, args),
+        name if entity::NAMES.contains(&name) => entity::call(name, args),
         name if loop_tools::NAMES.contains(&name) => loop_tools::call(session, name, args),
         name if video::NAMES.contains(&name) => {
             video::call(&mut session.media_jobs, name, args)
@@ -1788,11 +1791,14 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 25);
+        assert_eq!(tools.len(), 27);
         let names: Vec<&str> = tools
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
+        for name in entity::NAMES {
+            assert!(names.contains(&name));
+        }
         for name in loop_tools::NAMES {
             assert!(names.contains(&name), "missing MCP loop tool '{name}'");
         }
