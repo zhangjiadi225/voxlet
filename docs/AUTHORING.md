@@ -220,6 +220,10 @@ await withAuthoringSession(module, input, async (opened, execute) => {
 - Acceptance repeats the edits on the confirmed base without using the draft's compiled parts. A failure leaves the base intact. A session never grants visual approval. A project requiring visual review can export the candidate for review and use the project workflow above. An empty policy permits unchecked work only.
 - Export returns the source, maps and playable files plus the policy and report. Persist them together. On React Native pass a **fresh** host-chosen directory as the second argument to `execute` for any step returning files. All session state is released at callback exit, including errors. The low-level equivalents are `createAuthoringSession` / `free` on Web and `start_authoring` / `author_step` / `close_authoring` through the native compiler. Sessions use no renderer or global project paths.
 
+## Reproduce the capacity checks
+
+[Authoring capacity](AUTHORING_CAPACITY.md) covers drawing reuse, failed edits, part reuse, a blocked hand, a reopened scene, and GPU comparisons under the particle budget. It includes the test commands, reference measurements and their limits.
+
 ## Upgraded asset catalog
 
 Character and mascot asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:

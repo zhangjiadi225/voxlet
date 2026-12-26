@@ -207,20 +207,26 @@ fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
 
 #[test]
 fn sparse_drawings_keep_distinct_beat_maps_and_shared_pixel_ownership() {
+    for (layers, beats) in [(13, 19), (20, 12)] {
+        check_sparse_drawings(layers, beats);
+    }
+}
+
+fn check_sparse_drawings(layers: usize, beats: usize) {
     let mut source = json!({
         "schema_version":2,"entity_id":"sparse","parts":{},
-        "actions":{"move":{"beats_ms":(0..19).map(|i|i*100).collect::<Vec<_>>(),"angles_deg":{}}},
+        "actions":{"move":{"beats_ms":(0..beats).map(|i|i*100).collect::<Vec<_>>(),"angles_deg":{}}},
         "representations":{"view":{"kind":"pixels","canvas":[256,256],"palette":{"x":"#ff8000","y":"#0080ff80"},"layers":[]}}
     });
-    for i in 0..13 {
+    for i in 0..layers {
         let part = format!("p{i}");
         source["parts"][&part] = json!({"role":"panel"});
         let mut layer = json!({"part":part,"offset":[8+12*i,10],"frames":[["xx","xx"]]});
-        if i == 12 {
+        if i + 1 == layers {
             layer["offset"] = json!([8, 10]);
             layer["frames"] = json!([["y.", "yy"]]);
             layer["keys"] =
-                json!({"move":(0..19).map(|b|json!({"shift":[b%2,0]})).collect::<Vec<_>>()});
+                json!({"move":(0..beats).map(|b|json!({"shift":[b%2,0]})).collect::<Vec<_>>()});
         }
         source["representations"]["view"]["layers"]
             .as_array_mut()
@@ -232,14 +238,18 @@ fn sparse_drawings_keep_distinct_beat_maps_and_shared_pixel_ownership() {
     let SourceMap::Pixels { frames } = product.locations else {
         panic!()
     };
-    assert_eq!(frames.len(), 20);
-    for i in 1..20 {
+    assert_eq!(frames.len(), beats + 1);
+    let top = format!("p{}", layers - 1);
+    for i in 1..=beats {
         let frame = &frames[i];
         assert_eq!(frame.beat, i - 1);
         assert_eq!(frame.time_ms, (i - 1) as u32 * 100);
-        assert_eq!(frame.parts["p0"].visible, 4);
-        assert_eq!(frame.parts["p12"].visible, 3);
-        assert_eq!(frame.parts["p12"].contains(8, 10), i % 2 == 1);
+        assert_eq!(frame.parts.len(), layers);
+        for layer in 0..layers - 1 {
+            assert_eq!(frame.parts[&format!("p{layer}")].visible, 4);
+        }
+        assert_eq!(frame.parts[&top].visible, 3);
+        assert_eq!(frame.parts[&top].contains(8, 10), i % 2 == 1);
         assert_eq!(frame.image_id, frames[1 + (i - 1) % 2].image_id);
     }
     assert_ne!(frames[1].image_id, frames[2].image_id);
