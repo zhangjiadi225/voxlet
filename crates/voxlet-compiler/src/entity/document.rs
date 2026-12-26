@@ -202,6 +202,7 @@ impl Document {
             let times = &action.beats_ms;
             if id == REST
                 || times.len() < 2
+                || action.duration_ms() < 16 // clip_time enforces a 16 ms minimum in the player
                 || times[0] != 0
                 || times.windows(2).any(|pair| pair[0] >= pair[1])
             {

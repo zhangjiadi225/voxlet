@@ -630,6 +630,7 @@ pub fn evaluate_actor_skeleton(
         out_cards,
         out_surfels,
         out_skin_matrices,
+        None,
     );
 }
 
@@ -674,13 +675,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     out_cards: &mut Vec<EvaluatedCardInstance>,
     out_surfels: &mut Vec<EvaluatedSurfelInstance>,
     out_skin_matrices: &mut Vec<[[f32; 4]; 3]>,
+    observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
+    let starts = (out_bricks.len(), out_cards.len(), out_surfels.len());
     let rel = wrap_angle(effective_yaw - camera_yaw);
     let resolve = |id: &str, clock| {
         let directional = directional_clip(rig, id, rel);
-        let index = directional
-            .or_else(|| rig.clips.iter().position(|c| c.id == id))
-            .unwrap_or(0);
+        let resolved = directional.or_else(|| rig.clips.iter().position(|c| c.id == id));
+        let index = resolved.unwrap_or(0);
         let time = rig
             .clips
             .get(index)
@@ -689,9 +691,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             index,
             time,
             directional.is_none() && compiled.holds.get(index).copied().unwrap_or(true),
+            resolved,
         )
     };
-    let (clip, time, hold) = resolve(clip_id, clip_clock_ms);
+    let (clip, time, hold, resolved) = resolve(clip_id, clip_clock_ms);
     let prev_clip = cross_fade
         .as_ref()
         .map(|cf| resolve(cf.prev_clip_id, cf.prev_clock_ms));
@@ -727,7 +730,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     for (bi, bone) in rig.bones.iter().enumerate() {
         let current = key_interval(keys(clip, bi), time);
         let cur_sample = sample_pose(current, time);
-        let sample = if let (Some(cf), Some((pc, prev_time, _))) = (cross_fade.as_ref(), prev_clip)
+        let sample = if let (Some(cf), Some((pc, prev_time, _, _))) = (cross_fade.as_ref(), prev_clip)
         {
             let prev_sample = sample_pose(key_interval(keys(pc, bi), prev_time), prev_time);
             let w = cf.weight.clamp(0.0, 1.0);
@@ -867,7 +870,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let (prev_fi, next_fi, frame_blend, arc_strength, is_cross_clip_morph) =
                     if let Some(cf) = cross_fade.as_ref() {
                         let pf = cf.prev_frames.get(&bone.id).copied().unwrap_or_else(|| {
-                            prev_clip.map_or(cur_prev_fi, |(pc, prev_time, _)| {
+                            prev_clip.map_or(cur_prev_fi, |(pc, prev_time, _, _)| {
                                 frame_blend(keys(pc, bi), prev_time).0
                             })
                         });
@@ -1178,6 +1181,23 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             uniform_scale: max_s,
         });
     }
+    if let Some(poses) = observations {
+        poses.push(crate::observation::ActorPose {
+            actor_index: actor_idx,
+            actor_id: spec.id.clone(),
+            rig_id: rig.id.clone(),
+            requested: clip_id.to_owned(),
+            resolved: resolved.map(|i| rig.clips[i].id.clone()),
+            progress: time,
+            clock_ms: clip_clock_ms,
+            transitioning: cross_fade.is_some(),
+            root: actor_root_mat,
+            bones: bone_world_mats,
+            bricks: starts.0..out_bricks.len(),
+            cards: starts.1..out_cards.len(),
+            surfels: starts.2..out_surfels.len(),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -1406,6 +1426,33 @@ mod tests {
             surfels: Vec::new(),
             surfel_bindings: Vec::new(),
         }
+    }
+
+    #[test]
+    fn observed_pose_is_the_selected_direction_and_own_draw_range() {
+        let mut world = directional_bundle();
+        let mut rig = make_rig_with_clips(
+            &["idle", "idle_front", "idle_right", "idle_back", "idle_left"], false,
+        );
+        rig.bones[0].visual = world.rigs[0].bones[0].visual.clone();
+        world.rigs[0] = rig;
+        let mut other = world.actors[0].clone();
+        other.id = "other".into();
+        world.actors.push(other);
+        let mut replay = VoxletSimulation::new(world);
+        assert!(replay.start_observation("*", "idle").is_err());
+        assert!(replay.start_observation("hero", "missing").is_err());
+        replay.start_observation("hero", "idle").unwrap();
+        let front = replay.step_observed(0.0);
+        let pose = front.actor("hero").unwrap();
+        assert_eq!(pose.resolved.as_deref(), Some("idle_front"));
+        assert_eq!(pose.cards, 0..1);
+        assert_eq!(front.actor("other").unwrap().cards, 1..2);
+        assert_eq!(pose.bones.len(), 1);
+        replay.camera.yaw_rad = PI;
+        let back = replay.step_observed(10.0);
+        assert_eq!(back.actor("hero").unwrap().resolved.as_deref(), Some("idle_back"));
+        assert_eq!(back.frame.time_ms, 10);
     }
 
     #[test]

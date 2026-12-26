@@ -15,10 +15,12 @@ pub mod director;
 pub mod ik;
 pub mod math;
 pub mod media;
+pub mod observation;
 pub mod packet;
 pub mod skeleton;
 pub mod spline;
 
+use observation::ActorPose;
 use std::collections::HashMap;
 
 use glam::{Vec2, Vec3};
@@ -1322,6 +1324,10 @@ impl VoxletSimulation {
     }
 
     pub fn step(&mut self, dt_ms: f32) -> SimFrameSnapshot {
+        self.advance(dt_ms, None)
+    }
+
+    fn advance(&mut self, dt_ms: f32, poses: Option<&mut Vec<ActorPose>>) -> SimFrameSnapshot {
         let mut elapsed_ms = 0.0;
         if !self.paused && dt_ms > 0.0 {
             elapsed_ms = dt_ms * self.time_scale;
@@ -1393,7 +1399,7 @@ impl VoxletSimulation {
                 self.shatter_phase += dt_ms * 0.001;
             }
         }
-        let mut snapshot = self.evaluate_snapshot();
+        let mut snapshot = self.snapshot_with_poses(poses);
         snapshot.dt_sec = elapsed_ms * 0.001;
         snapshot
     }
@@ -1562,6 +1568,10 @@ impl VoxletSimulation {
     }
 
     pub fn evaluate_snapshot(&mut self) -> SimFrameSnapshot {
+        self.snapshot_with_poses(None)
+    }
+
+    fn snapshot_with_poses(&mut self, mut poses: Option<&mut Vec<ActorPose>>) -> SimFrameSnapshot {
         let positions: Vec<Vec3> = self.actors.iter().map(|a| a.position).collect();
         let dir_frame = evaluate_director_cues(
             &self.bundle.director_cues,
@@ -1733,13 +1743,19 @@ impl VoxletSimulation {
                 &mut card_instances,
                 &mut surfel_instances,
                 &mut surfel_skin_matrices,
+                poses.as_deref_mut(),
             );
 
             // When not in an explicit cross-clip morph, apply intra-clip sub-frame smoothing toggle.
             if !has_cross_fade {
                 for ci in &mut card_instances[cards_before..] {
                     if !self.subframe_smooth {
-                        ci.frame_index = ci.prev_frame_index;
+                        // At an exact StepHold boundary the next frame already owns the tick.
+                        if ci.frame_blend >= 1.0 {
+                            ci.prev_frame_index = ci.frame_index;
+                        } else {
+                            ci.frame_index = ci.prev_frame_index;
+                        }
                         ci.frame_blend = 0.0;
                         ci.morph_arc_strength = 0.0;
                         ci.is_cross_clip_morph = false;
