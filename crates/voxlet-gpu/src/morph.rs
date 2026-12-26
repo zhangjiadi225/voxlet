@@ -946,56 +946,59 @@ pub fn build_surfel_morph_pairs(
     dst: &SurfelAsset,
     dst_count: usize,
 ) -> Vec<SurfelMorphPairGpu> {
-    let a = surfel_sort_keys(&src.points[..src_count.min(src.points.len())]);
-    let b = surfel_sort_keys(&dst.points[..dst_count.min(dst.points.len())]);
-    pair_surfel_keys(&a, &b)
+    let a = surfel_sort_keys(&src.points, 0..src_count.min(src.points.len()) as u32);
+    let b = surfel_sort_keys(&dst.points, 0..dst_count.min(dst.points.len()) as u32);
+    pair_surfel_keys(a, b)
 }
 
-pub(crate) fn surfel_sort_keys(points: &[[u32; 4]]) -> Vec<u32> {
+/// Each sort key travels with the original GPU address, including for a
+/// sampled refinement that skips some intervening point records.
+pub(crate) fn surfel_sort_keys(
+    points: &[[u32; 4]],
+    indices: impl Iterator<Item = u32>,
+) -> Vec<(u32, u32)> {
     let mut lookup = cached_oklab();
-    points
-        .iter()
-        .map(|w| {
+    indices
+        .map(|id| {
+            let w = &points[id as usize];
             let bucket = oklab_bucket(lookup(w[2].to_le_bytes())) as u32;
-            // Same bucket/Z/Y/X ordering as the full record, in just four bytes.
-            (bucket << 24)
+            let key = (bucket << 24)
                 | (((w[1] & 0xffff) >> 12) << 20)
                 | ((w[0] >> 27) << 15)
-                | (((w[0] & 0xffff) >> 6) << 5)
+                | (((w[0] & 0xffff) >> 6) << 5);
+            (key, id)
         })
         .collect()
 }
 
-pub(crate) fn pair_surfel_keys(src: &[u32], dst: &[u32]) -> Vec<SurfelMorphPairGpu> {
+pub(crate) fn pair_surfel_keys(
+    mut src: Vec<(u32, u32)>,
+    mut dst: Vec<(u32, u32)>,
+) -> Vec<SurfelMorphPairGpu> {
     const MISSING_BIT: u32 = 0x8000_0000;
     let (n_src, n_dst) = (src.len(), dst.len());
     if n_src == 0 || n_dst == 0 {
         return Vec::new();
     }
-    let sorted = |keys: &[u32]| {
-        let mut order: Vec<_> = (0..keys.len() as u32).collect();
-        order.sort_unstable_by_key(|&i| keys[i as usize]);
-        order
-    };
-    let src_sorted = sorted(src);
-    let dst_sorted = sorted(dst);
+    src.sort_unstable();
+    dst.sort_unstable();
     let paired = n_src.min(n_dst);
     let total = n_src.max(n_dst);
     let mut out = Vec::with_capacity(total);
 
     for i in 0..paired {
         out.push(SurfelMorphPairGpu {
-            src_idx: src_sorted[i],
-            dst_idx: dst_sorted[i],
+            src_idx: src[i].1,
+            dst_idx: dst[i].1,
         });
     }
-    for &s_idx in &src_sorted[paired..] {
+    for &(_, s_idx) in &src[paired..] {
         out.push(SurfelMorphPairGpu {
             src_idx: s_idx,
             dst_idx: MISSING_BIT,
         });
     }
-    for &d_idx in &dst_sorted[paired..] {
+    for &(_, d_idx) in &dst[paired..] {
         out.push(SurfelMorphPairGpu {
             src_idx: MISSING_BIT,
             dst_idx: d_idx,
@@ -1309,6 +1312,15 @@ mod tests {
         let r2_ok = rgba_to_oklab([220, 35, 35, 255]);
         let b_ok = rgba_to_oklab([30, 60, 235, 255]);
         assert!(oklab_dist_sq(r_ok, r2_ok) < oklab_dist_sq(r_ok, b_ok));
+    }
+
+    #[test]
+    fn sampled_morph_pairs_keep_gpu_addresses_even_when_sorted_and_unpaired() {
+        let a = vec![(9, 92), (3, 6), (4, 53)];
+        let b = vec![(7, 17), (1, 8)];
+        let pairs = pair_surfel_keys(a, b);
+        let ids: Vec<_> = pairs.iter().map(|p| (p.src_idx, p.dst_idx)).collect();
+        assert_eq!(ids, [(6, 8), (53, 17), (92, 0x8000_0000)]);
     }
 
     #[test]

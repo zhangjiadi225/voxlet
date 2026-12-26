@@ -108,6 +108,7 @@ fn capture(
                 total: asset.point_count() as u32,
                 desired: draw.desired,
                 drawn: draw.count,
+                sample_interval: draw.sample_interval,
                 radius_multiplier: draw.radius_mul,
                 compute: draw.compute,
                 point_list: draw.point_list,

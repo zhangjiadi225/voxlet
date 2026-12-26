@@ -20,15 +20,8 @@ use crate::types::{
 
 pub const DEFAULT_MAX_SURFEL_POINTS_PER_FRAME: u32 = 650_000;
 
-// The format selector rounds up. Limit the table to tiers that actually fit the share.
-// Below the first tier the shader distributes draws across that tier's spatial order.
-fn bounded_lod(levels: &[SurfelLodLevel], total: u32, cap: u32) -> (u32, f32) {
-    if cap == 0 {
-        return (0, 1.0);
-    }
-    let end = levels.partition_point(|tier| tier.count <= cap);
-    SurfelAsset::select_lod_from_table(&levels[..end], total, cap)
-}
+mod sampling;
+use sampling::Sampling;
 
 fn scratch_limit(limits: &wgpu::Limits) -> usize {
     let bytes = limits
@@ -73,7 +66,7 @@ pub(crate) type AssetRef = Arc<GpuSurfelAsset>;
 /// Snapshot of a live Surfel endpoint retained across bundle reload for zero-resampling PBR morph.
 pub struct CapturedSurfelEndpoint {
     pub(crate) asset: AssetRef,
-    keys: Vec<u32>,
+    keys: Vec<(u32, u32)>,
     pub matrices: Vec<[[f32; 4]; 3]>,
     pub is_skinned: bool,
     pub world_centroid: [f32; 3],
@@ -254,8 +247,11 @@ impl SurfelRendererState {
             return None;
         }
         let asset = bundle.surfels.get(idx)?;
-        let (count, _) = bounded_lod(&asset.lod_levels, gpu_asset.point_count, target);
-        let keys = surfel_sort_keys(asset.points.get(..count as usize)?);
+        let plan = Sampling::new(&asset.lod_levels, gpu_asset.point_count, target);
+        let keys = surfel_sort_keys(
+            asset.points.get(..gpu_asset.point_count as usize)?,
+            (0..plan.count).map(|i| plan.point(i)),
+        );
         let m_off = inst.matrix_offset as usize;
         let m_cnt = (inst.matrix_count as usize).max(1);
         let mats = snapshot
@@ -303,15 +299,36 @@ impl SurfelRendererState {
             return false;
         };
 
-        let (src_n, src_lod_mul) = bounded_lod(
+        let source = Sampling::new(
             &src.asset.lod_levels,
             src.asset.point_count,
             target.min(src.keys.len() as u32),
         );
-        let (dst_n, dst_lod_mul) =
-            bounded_lod(&dst_asset.lod_levels, dst_asset.points.len() as u32, target);
-        let dst_keys = surfel_sort_keys(&dst_asset.points[..dst_n as usize]);
-        let pairs = pair_surfel_keys(&src.keys[..src_n as usize], &dst_keys);
+        let destination = Sampling::new(
+            &dst_asset.lod_levels,
+            dst_asset.point_count() as u32,
+            target,
+        );
+        let src_lod_mul = source.radius;
+        let dst_lod_mul = destination.radius;
+        // The viewport can shrink between capture and morph. Resample the
+        // retained keys in their current order, keeping the original GPU IDs.
+        let mut src_keys = src.keys;
+        if source.count < src_keys.len() as u32 {
+            let mut reduced = source;
+            if let Some([_, end]) = &mut reduced.interval {
+                *end = (*end).min(src_keys.len() as u32);
+            }
+            for i in 0..reduced.count {
+                src_keys[i as usize] = src_keys[reduced.point(i) as usize];
+            }
+            src_keys.truncate(reduced.count as usize);
+        }
+        let dst_keys = surfel_sort_keys(
+            &dst_asset.points,
+            (0..destination.count).map(|i| destination.point(i)),
+        );
+        let pairs = pair_surfel_keys(src_keys, dst_keys);
         if pairs.is_empty() {
             self.surfel_morph = None;
             return false;
@@ -603,6 +620,7 @@ impl SurfelRendererState {
                 index,
                 desired: count,
                 count,
+                sample_interval: None,
                 radius_mul,
                 point_list: false,
                 compute: false,
@@ -626,7 +644,10 @@ impl SurfelRendererState {
                 let scaled = u64::from(v.count) * budget + remainder;
                 let cap = (scaled / desired_total) as u32;
                 remainder = scaled % desired_total;
-                (v.count, v.radius_mul) = bounded_lod(&asset.lod_levels, asset.point_count, cap);
+                let plan = Sampling::new(&asset.lod_levels, asset.point_count, cap);
+                v.count = plan.count;
+                v.radius_mul = plan.radius;
+                v.sample_interval = plan.interval;
             }
             let avg_r =
                 (asset.surface_area / (v.count.max(1) as f32 * std::f32::consts::PI)).sqrt();
@@ -660,6 +681,9 @@ impl SurfelRendererState {
 
         let world_per_pixel = frustum.uniform.cam_forward[3].max(1e-4);
         let intact = snapshot.shatter_amount <= 0.001;
+        // A review fixes record order across the two passes. Real-time
+        // playback still compacts visible records with workgroup atomics.
+        let ordered = !matches!(pass, DrawPass::Playback);
         let (visible, scratch) = match pass {
             DrawPass::Reference { plan, .. } => {
                 let scratch = plan
@@ -720,11 +744,11 @@ impl SurfelRendererState {
             self.cached_pre_bg = None;
         }
         if scratch != 0 {
-            // One atomic instance count for all actors. first_instance always stays zero.
+            let instances = if ordered { scratch as u32 } else { 0 };
             queue.write_buffer(
                 &self.indirect_buf,
                 0,
-                bytemuck::cast_slice(&[4u32, 0, 0, 0]),
+                bytemuck::cast_slice(&[4u32, instances, 0, 0]),
             );
         }
         let mut draws = Vec::with_capacity(visible.len());
@@ -764,6 +788,7 @@ impl SurfelRendererState {
                 cache.resize_with(visible.len(), || None);
             }
         }
+        let mut output_offset = 0;
         for (i, v) in visible.into_iter().enumerate() {
             let inst = &snapshot.surfel_instances[v.index];
             let asset_idx = inst.surfel_index as usize;
@@ -780,9 +805,18 @@ impl SurfelRendererState {
                 | (if inst.outline_enabled { 4u32 } else { 0 })
                 | 8u32 // 4-vertex tangent quad for both EWA and circular disc shatter
                 | (if asset.double_sided { 16u32 } else { 0 })
-                | (if asset.unlit_shading { 32u32 } else { 0 });
+                | (if asset.unlit_shading { 32u32 } else { 0 })
+                | (if use_ewa { 64u32 } else { 0 });
+            let slot = if ordered && v.compute {
+                let start = output_offset;
+                output_offset += active_count;
+                start
+            } else {
+                u32::MAX
+            };
             let vertex_count = 4u32;
 
+            let [base, end] = v.sample_interval.unwrap_or([active_count, active_count]);
             let uniform = SurfelDrawUniformGpu {
                 bounds_min_rscale: [
                     asset.bounds_min[0],
@@ -809,15 +843,7 @@ impl SurfelRendererState {
                     flags,
                 ],
                 weight_ramp: inst.weight_ramp.to_array(),
-                active_params: [
-                    active_count as f32,
-                    if use_ewa { 0.58 } else { 0.72 },
-                    world_per_pixel,
-                    asset
-                        .lod_levels
-                        .first()
-                        .map_or(asset.point_count, |l| l.count) as f32,
-                ],
+                sample_params: [active_count, base, end, slot],
             };
             queue.write_buffer(&self.draw_ubufs[i], 0, bytemuck::bytes_of(&uniform));
 
@@ -911,25 +937,6 @@ impl SurfelRendererState {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn calibrated_prefix_never_rounds_above_budget() {
-        let tiers = [
-            SurfelLodLevel {
-                count: 64,
-                radius_multiplier: 2.0,
-            },
-            SurfelLodLevel {
-                count: 256,
-                radius_multiplier: 1.0,
-            },
-        ];
-        assert_eq!(bounded_lod(&tiers, 256, 0), (0, 1.0));
-        assert_eq!(bounded_lod(&tiers, 256, 16), (16, 4.0));
-        assert_eq!(bounded_lod(&tiers, 256, 100), (64, 2.0));
-        assert_eq!(bounded_lod(&tiers, 256, 256), (256, 1.0));
-        assert_eq!(bounded_lod(&[], 96, 4096), (96, 1.0));
-    }
 
     #[test]
     fn scratch_falls_back_per_instance_at_either_storage_limit() {

@@ -83,7 +83,9 @@ fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|a| a["drawn"].as_u64() < a["desired"].as_u64()));
+        .any(|a| a["drawn"].as_u64() < a["desired"].as_u64()
+            && a["sample_interval"][0] == 0
+            && a["sample_interval"][1] == a["desired"]));
     response["review"]["reviewer"] = "fixture".into();
     snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
     snapshot.verify(tmp.path()).unwrap();

@@ -1402,12 +1402,12 @@ fn headless_gpu_crowd_compacts_once_per_pass_reuses_bindings_and_budgets_visible
         )
     };
     let (first, count) = prepare(&mut renderer, &snap);
-    assert_eq!(count, 1024);
+    assert_eq!(count, 1200);
     assert_eq!(first.len(), 2);
     assert_eq!(first.iter().filter(|d| d.pre_bg.is_some()).count(), 1);
     assert!(first
         .iter()
-        .all(|d| d.use_ewa && d.compute_bg.is_some() && d.active_count == 512));
+        .all(|d| d.use_ewa && d.compute_bg.is_some() && d.active_count == 600));
     let (next, _) = prepare(&mut renderer, &snap);
     for (a, b) in first.iter().zip(next) {
         assert!(Arc::ptr_eq(
@@ -1418,7 +1418,7 @@ fn headless_gpu_crowd_compacts_once_per_pass_reuses_bindings_and_budgets_visible
     let (pixels, stats) = renderer
         .render_rgba8_frame(&bundle, &snap, 256, 128)
         .unwrap();
-    assert_eq!((stats.surfel_instances, stats.active_surfels), (2, 1024));
+    assert_eq!((stats.surfel_instances, stats.active_surfels), (2, 1200));
     assert_eq!(stats.surfel_compute_draws, 2);
     assert_eq!(stats.surfel_ewa_draws, 2);
     assert_eq!(stats.surfel_point_draws, 0);
@@ -1444,7 +1444,7 @@ fn headless_gpu_crowd_compacts_once_per_pass_reuses_bindings_and_budgets_visible
         .render_rgba8_frame(&bundle, &burst, 256, 128)
         .unwrap();
     assert_ne!(pixels, burst_pixels);
-    assert_eq!(stats.active_surfels, 1024);
+    assert_eq!(stats.active_surfels, 1200);
     assert_eq!(stats.surfel_compute_draws, 2);
     assert_eq!(stats.surfel_ewa_draws, 0);
     renderer.set_max_surfel_points_per_frame(2048);
@@ -1717,6 +1717,50 @@ fn budget_below_one_tier_preserves_both_hemispheres() {
 }
 
 #[test]
+fn a_budget_between_tiers_keeps_the_base_and_fills_across_the_next_tier() {
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sphere = skinned_sphere(1024);
+    // Keep a complete first group and fill the remaining 192 slots across
+    // the entire spatially ordered refinement, including its far end.
+    sphere.lod_levels.insert(
+        0,
+        voxlet_format::SurfelLodLevel {
+            count: 64,
+            radius_multiplier: 2.0,
+        },
+    );
+    let bundle = make_surfel_bundle(sphere);
+    renderer.upload_bundle(&bundle);
+    renderer.set_max_surfel_points_per_frame(256);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.transparent_bg = true;
+    sim.camera.pitch_rad = 0.;
+    sim.camera.target = glam::Vec3::Z * 10.;
+    sim.camera.ortho_height_voxels = 32.;
+    let mut snap = sim.evaluate_snapshot();
+    for compute in [false, true] {
+        snap.surfel_use_compute = compute;
+        let frame = renderer
+            .inspect_frame(&bundle, &snap, [256, 256], None)
+            .unwrap();
+        assert_eq!(frame.stats.active_surfels, 256);
+        let draw = frame.allocations[0];
+        assert_eq!(draw.sample_interval, Some([64, 1024]));
+        assert_eq!(draw.compute, compute);
+        assert!((1.0..2.0).contains(&draw.radius_mul));
+        for rows in [80..118, 138..176] {
+            let covered = rows
+                .flat_map(|y| (100..156).map(move |x| y * 256 + x))
+                .filter(|i| frame.rgba[i * 4 + 3] > 127)
+                .count();
+            assert!(covered > 1400, "compute={compute} covered={covered}");
+        }
+    }
+}
+
+#[test]
 fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
     let Some(mut renderer) = new_headless_or_skip(1) else {
         return;
@@ -1731,6 +1775,8 @@ fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.transparent_bg = true;
     sim.camera.target = glam::Vec3::new(9., 0., 10.);
+    sim.camera.yaw_rad = 0.;
+    sim.camera.pitch_rad = 0.;
     sim.camera.ortho_height_voxels = 48.;
     let mut observation = sim.step_observed(0.);
     for compute in [false, true] {
@@ -1746,6 +1792,7 @@ fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
             .unwrap();
         assert_eq!(frame.allocations.len(), 2);
         let peer = frame.allocations[1];
+        assert_eq!(peer.sample_interval, Some([0, 1024]));
         assert_eq!(peer.compute, compute);
         assert_eq!(peer.count, 251);
         assert!(peer.desired > peer.count);
@@ -1753,6 +1800,15 @@ fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
         let (reference, stats) = frame.reference.unwrap();
         assert_eq!(stats.active_surfels, 251);
         assert_ne!(reference, frame.rgba);
+        let mut covered = 0;
+        for y in 0..256 {
+            for x in 160..240 {
+                let i = 4 * (y * 256 + x);
+                covered += usize::from(reference[i + 3] > 127);
+                assert!((0..4).all(|k| reference[i + k].abs_diff(frame.rgba[i + k]) <= 1));
+            }
+        }
+        assert!(covered > 1000);
         let (_, next) = renderer
             .render_rgba8_frame(&bundle, &observation.frame, 256, 256)
             .unwrap();

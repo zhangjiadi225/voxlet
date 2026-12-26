@@ -10,6 +10,8 @@ pub struct SurfelAllocation {
     pub index: usize,
     pub desired: u32,
     pub count: u32,
+    /// [retained prefix length, exclusive refinement end] for a partial tier.
+    pub sample_interval: Option<[u32; 2]>,
     pub radius_mul: f32,
     pub point_list: bool,
     pub compute: bool,
