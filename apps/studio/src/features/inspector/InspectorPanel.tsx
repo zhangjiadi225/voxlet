@@ -152,6 +152,7 @@ export interface InspectorPanelProps {
   onSelectStateMachinePreset: (preset: AgentStateMachinePresetId) => void;
   onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
   calibration: React.ReactNode;
+  layers?: React.ReactNode;
 }
 
 const propRowStyle: React.CSSProperties = {
@@ -247,6 +248,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSelectStateMachinePreset,
   onApplyStateMachine,
   calibration,
+  layers,
 }) => {
   const { lang, tr } = useI18n();
   const [bubbleDraft, setBubbleDraft] = useState('');
@@ -315,6 +317,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       >
         {activeTab === 'motion' && (
           <>
+            {layers}
             {/* Card 1: Actions & Chaining */}
             <section className="vx-card">
               <div style={propRowStyle}>

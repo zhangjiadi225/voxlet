@@ -67,21 +67,16 @@ impl WasmVoxletEngine {
             .or_else(|| caps.formats.first().copied())
             .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
 
-        let alpha_mode = caps
-            .alpha_modes
-            .iter()
-            .copied()
-            .find(|m| *m == wgpu::CompositeAlphaMode::PreMultiplied)
-            .or_else(|| caps.alpha_modes.first().copied())
-            .unwrap_or(wgpu::CompositeAlphaMode::Auto);
-
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width,
             height,
             present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode,
+            // wgpu 24's browser backend lists only Opaque in capabilities,
+            // but configure() supports premultiplied WebGPU canvases. Opaque
+            // forces every readback alpha to 255, even for transparent PNGs.
+            alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
@@ -183,6 +178,23 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = getInspectionMetaJson)]
     pub fn get_inspection_meta_json(&self) -> String {
         self.runtime.inspection_meta_json()
+    }
+
+    #[wasm_bindgen(js_name = getLiveLayersJson)]
+    pub fn get_live_layers_json(&self, actor_id: &str) -> String {
+        self.runtime.live_layers_json(actor_id)
+    }
+
+    #[wasm_bindgen(js_name = setLayerOverrideJson)]
+    pub fn set_layer_override_json(
+        &mut self,
+        actor_id: &str,
+        part: &str,
+        edit_json: &str,
+    ) -> Result<(), JsValue> {
+        self.runtime
+            .set_layer_override_json(actor_id, part, edit_json)
+            .map_err(|e| JsValue::from_str(&e))
     }
 
     #[wasm_bindgen(js_name = getPlaybackTelemetryJson)]

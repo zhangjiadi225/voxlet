@@ -409,6 +409,17 @@ mod tests {
     use crate::CardFacing;
 
     #[test]
+    fn legacy_indexed_encoder_retains_its_binary_coverage_threshold() {
+        let source = [0, 1, 127, 128, 254, 255]
+            .into_iter()
+            .flat_map(|a| [47, 83, 209, a])
+            .collect();
+        let (palette, deltas) = encode_rgba_frames_indexed_delta(&[source], 6, 1, 255);
+        assert_eq!(palette, [[0; 4], [47, 83, 209, 255]]);
+        assert_eq!(deltas, [[0, 0, 0, 1, 1, 1]]);
+    }
+
+    #[test]
     fn indexed_delta_sequential_random_and_paired_decodes_match_full_decode() {
         let card = PixelCardAsset {
             id: "seek".into(),

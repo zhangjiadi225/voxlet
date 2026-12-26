@@ -91,6 +91,8 @@ pub struct ActorPose {
     /// Bone index and the same solved joints used to draw the limb.
     pub ik: Vec<(usize, TwoBoneIkSolution)>,
     pub cards: Range<usize>,
+    /// Visible drawings in the exact order submitted to the 2D compositor.
+    pub layers: Range<usize>,
     pub bricks: Range<usize>,
     pub surfels: Range<usize>,
     /// Bone indices hidden by discrete visibility tracks (child transforms and sockets remain live).
@@ -256,7 +258,12 @@ impl VoxletSimulation {
         if pose.transitioning || pose.transition.is_some() {
             return Err("transitionActive".into());
         }
-        if self.bone_previews.contains_key(&pose.actor_index) {
+        if self.bone_previews.contains_key(&pose.actor_index)
+            || self
+                .layer_overrides
+                .get(&pose.actor_index)
+                .is_some_and(|edits| !edits.is_empty())
+        {
             return Err("previewActive".into());
         }
         if !self.matches_action(pose, &pose.requested, frame.frame.camera.yaw_rad) {
@@ -327,6 +334,7 @@ impl VoxletSimulation {
             self.actors[idx].clone(),
             self.agent_states[idx].clone(),
             self.bone_previews.clone(),
+            self.layer_overrides.clone(),
             self.active_cue_flags.clone(),
             self.camera,
             self.camera_goal,
@@ -348,6 +356,7 @@ impl VoxletSimulation {
             .secondary_motion
             .unwrap_or(self.secondary_motion_enabled);
         self.bone_previews.remove(&idx);
+        self.layer_overrides.remove(&idx);
         self.actors[idx].seek(&take.clip, take.time_ms);
         for name in previous.1.param_overrides.keys() {
             if !take.overrides.contains_key(name) {
@@ -381,6 +390,7 @@ impl VoxletSimulation {
                 self.actors[idx],
                 self.agent_states[idx],
                 self.bone_previews,
+                self.layer_overrides,
                 self.active_cue_flags,
                 self.camera,
                 self.camera_goal,

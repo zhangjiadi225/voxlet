@@ -20,6 +20,7 @@ pub enum VxcChunkKind {
     RigDrivers = 7,
     SurfelMorphTable = 8,
     DiscreteAppearance = 9,
+    LiveLayers = 10,
 }
 
 #[repr(u8)]

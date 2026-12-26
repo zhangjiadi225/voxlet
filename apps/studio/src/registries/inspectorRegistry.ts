@@ -1,5 +1,8 @@
 import type { StudioAssetCategory } from './assetRegistry';
 
+/** Desktop preview heights in CSS pixels before applying the selected density. */
+export const LAYER_PREVIEW_HEIGHTS = [96, 160, 240] as const;
+
 export type InspectorTabId = 'motion' | 'stage' | 'curves' | 'calibration';
 
 export interface InspectorTabSpec {

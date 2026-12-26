@@ -1,4 +1,5 @@
-use super::compositor::{pipeline, Frame, Params, HDR};
+use super::compositor::{Frame, Params, HDR};
+use crate::pipelines::flat_pipeline as pipeline;
 use crate::GpuError;
 use voxlet_format::media::{FieldEffect, ParticleSampling, ReconstructionMode};
 use voxlet_sim::media::{MediaFramePlan, ParticleFieldPlan, VisibleLayerPlan};

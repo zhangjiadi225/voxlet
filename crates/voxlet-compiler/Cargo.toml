@@ -6,8 +6,10 @@ license.workspace = true
 description = "Domain-agnostic voxel/pixel CSG compiler, Asset Pack (.vxpack) builder, .vox/PNG codec, and validator"
 
 [dependencies]
+base64 = "0.22"
 glam.workspace = true
 image.workspace = true
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

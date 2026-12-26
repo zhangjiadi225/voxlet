@@ -211,6 +211,83 @@ fn build_two_actor_bundle() -> VoxletWorldBundle {
 }
 
 #[test]
+fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
+    use voxlet_format::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
+
+    let mut bundle = build_two_actor_bundle();
+    let legacy = bundle.encode_vxc().unwrap();
+    let rig = &mut bundle.rigs[0];
+    rig.bones[0].visual = BoneVisual::Empty;
+    bundle.cards[0].rgba_frames.truncate(1);
+    rig.extensions.get_or_insert_default().live_layers = Some(LiveLayers {
+        canvas: [16, 17],
+        world_height: 10.,
+        layers: vec![LiveLayer {
+            bone_index: 0,
+            pivot: [4., 5.],
+            frames: [[0, 0], [2, 3]]
+                .map(|origin| LayerTile {
+                    card_id: "card_a".into(),
+                    origin,
+                })
+                .into(),
+            anchors: Default::default(),
+            sampling: LayerSampling::Linear,
+        }],
+    });
+    let data = bundle.encode_vxc().unwrap();
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    let layers = |rt: &VoxletEngineRuntime| -> Value {
+        serde_json::from_str(&rt.live_layers_json("actor_a")).unwrap()
+    };
+    let edit = r#"{"dx":3,"angle":30,"frame":1,"hidden":false}"#;
+    assert!(rt
+        .set_layer_override_json("actor_a", "body_a", edit)
+        .is_err());
+    rt.load_vxc_bytes(&legacy).unwrap();
+    rt.sim.as_mut().unwrap().camera.yaw_rad = 2.;
+    rt.morph_to_vxc_bytes(&data, 500., 0).unwrap();
+    let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+    assert_eq!(meta["actors"][0]["layerCanvas"], json!([16, 17]));
+    assert_ne!(meta["camera"]["yaw_rad"], 2.);
+    assert_eq!(rt.live_layers_json("actor_b"), "[]");
+    let baseline = layers(&rt);
+    assert_eq!(baseline[0]["part"], "body_a");
+    assert_eq!(baseline[0]["pivot"], json!([4., 5.]));
+    assert_eq!(baseline[0]["frames"], 2);
+    rt.step_deterministic(0.).unwrap();
+    rt.set_layer_override_json("actor_a", "body_a", edit)
+        .unwrap();
+    assert!(rt.actor_sample("actor_a").is_none());
+    assert!(rt.actor_sample("actor_b").is_some());
+    let adjusted = layers(&rt);
+    assert_eq!(adjusted[0]["dx"], 3.);
+    assert_eq!(adjusted[0]["scale"], 1.);
+    assert_eq!(adjusted[0]["angle"], 30.);
+    assert_eq!(adjusted[0]["frameOverride"], 1);
+    assert_eq!(adjusted[0]["hiddenOverride"], false);
+    for invalid in ["{", r#"{"frame":2}"#] {
+        assert!(rt
+            .set_layer_override_json("actor_a", "body_a", invalid)
+            .is_err());
+        assert_eq!(layers(&rt), adjusted);
+    }
+    rt.set_layer_override_json("actor_a", "body_a", "null")
+        .unwrap();
+    assert_eq!(layers(&rt), baseline);
+    rt.set_layer_override_json("actor_a", "body_a", edit)
+        .unwrap();
+    rt.set_layer_override_json("actor_a", "*", "null").unwrap();
+    assert_eq!(layers(&rt), baseline);
+    rt.set_layer_override_json("actor_a", "body_a", edit)
+        .unwrap();
+    rt.morph_to_vxc_bytes(&legacy, 500., 0).unwrap();
+    assert_eq!(layers(&rt), json!([]));
+    rt.load_vxc_bytes(&data).unwrap();
+    assert_eq!(layers(&rt), baseline);
+}
+
+#[test]
 fn switching_inspection_target_updates_meta_frames_particles_and_telemetry() {
     let bytes = build_two_actor_bundle()
         .encode_vxc()

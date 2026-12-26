@@ -6,6 +6,7 @@
 //! - [`chroma`]      — BFS chroma-keying, soft-alpha unmixing, dot cleanup, auto-slice & frame alignment.
 //! - [`pack_writer`] — Asset Pack + showcase stage `scene.json` writer.
 //! - [`dissect`]     — High-level entrypoints (`spritesheet`, `actions`, `dir`).
+//! - [`hand_drawn`]  — Original-canvas, unquantized RGBA8 PNG input.
 //! - [`layers`]      — 2.5D depth-ordered cutout layer dissector.
 //! - [`normal_map`]  — Clean-room Sobel/heightfield tangent-space normal-map generator.
 //! - [`video`]       — Native 24 FPS `ffmpeg` video/GIF -> indexed-delta sprite pack dissector.
@@ -13,18 +14,20 @@
 
 mod chroma;
 mod dissect;
+mod hand_drawn;
 mod layers;
 mod manifest;
 mod normal_map;
 mod pack_writer;
 pub mod parts;
-pub mod regions;
 mod pixel_grid;
+pub mod regions;
 mod types;
 mod video;
 
 pub use chroma::{remove_background_floodfill, run_matting_sidecar, tight_alpha_bbox};
 pub use dissect::{dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack};
+pub use hand_drawn::{import_hand_drawn_to_pack, HandDrawnOptions};
 pub use layers::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_layers_to_pack,
     export_layer_normal_maps, run_depth_sidecar,
@@ -94,8 +97,7 @@ mod tests {
         assert_eq!(sub.len(), 2);
         assert!((sub_fps - 6.0).abs() < 1e-3);
 
-        let (norm_union, _) =
-            normalize_frames_with_mode(&frames, 32, SpriteAlignMode::Auto, true);
+        let (norm_union, _) = normalize_frames_with_mode(&frames, 32, SpriteAlignMode::Auto, true);
         let b0 = tight_alpha_bbox(&norm_union[0]).unwrap();
         let b1 = tight_alpha_bbox(&norm_union[1]).unwrap();
         assert!(

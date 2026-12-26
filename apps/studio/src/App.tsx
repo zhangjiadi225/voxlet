@@ -18,6 +18,7 @@ import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import {
   StageViewport,
+  LayerPanel, useLayerPreview,
   useCalibration, captureTake, renderTake, takeAt, type Take,
 } from './features/viewport';
 import {
@@ -333,6 +334,7 @@ export const App: React.FC = () => {
     meta: inspectionMeta, telemetry, frameParticles, cacheEpoch, surfaceView,
     sync: syncTelemetry, clear: clearInspection, refresh: refreshInspection,
   } = inspection;
+  const layerView = useLayerPreview(inspectionMeta);
 
   // Storyboard director sequence state
   const [storyboard, setStoryboard] = useState<VoxletStoryboardSequence>(() => ({
@@ -1793,7 +1795,14 @@ export const App: React.FC = () => {
           );
           stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
         }
-        refreshInspection();
+        const ready = refreshInspection();
+        if (ready?.actors?.some(actor => actor.layerCanvas)) {
+          setInspectorTab('motion');
+          const selected = selectedAssetRef.current;
+          if (!selected.hasLiveLayers) {
+            setAssets(prev => prev.map(a => a.id === selected.id ? { ...a, hasLiveLayers: true } : a));
+          }
+        }
         scheduleThumbnailCapture(selectedAssetRef.current.id);
       }
     }
@@ -1982,7 +1991,8 @@ export const App: React.FC = () => {
           fallbackReason={fallbackReason}
           activeClipId={activeClipId}
           telemetry={telemetry}
-          surfaceView={surfaceView && inspectionMeta !== null}
+          surfaceView={surfaceView && inspectionMeta !== null && !layerView}
+          layerPreview={layerView?.preview}
           clips={clipList}
           clipPickerOpen={clipPickerOpen}
           activeShowcase={activeShowcase}
@@ -2042,6 +2052,10 @@ export const App: React.FC = () => {
         <InspectorPanel
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}
+          layers={inspectionMeta?.actors?.some(actor => actor.layerCanvas) && (
+            <LayerPanel key={cacheEpoch} stage={stageRef} meta={inspectionMeta} telemetry={telemetry}
+              view={layerView} onSelectActor={handleSelectInspectActor} sync={syncTelemetry} />
+          )}
           selectedAsset={selectedAsset}
           nightBlend={nightBlend}
           dragMode={dragMode}
@@ -2251,6 +2265,7 @@ export const App: React.FC = () => {
 
       <VideoExportModal
         open={exporterOpen}
+        previewSize={layerView?.preview.size}
         onClose={() => setExporterOpen(false)}
         renderSourceCanvas={(snapshot) => {
           const stage = stageRef.current;

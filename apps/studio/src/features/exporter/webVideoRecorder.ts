@@ -442,8 +442,10 @@ export function captureCanvasPng(
   transparent: boolean
 ): Promise<Blob> {
   const outCanvas = document.createElement('canvas');
-  outCanvas.width = roundEven(width);
-  outCanvas.height = roundEven(height);
+  // Video encoders require even dimensions. Still images keep the exact
+  // rendered pixels, including odd-sized layer canvases.
+  outCanvas.width = width;
+  outCanvas.height = height;
   const ctx = outCanvas.getContext('2d', { alpha: true });
   if (!ctx) {
     return Promise.reject(new Error('Failed to acquire 2D compositing context.'));

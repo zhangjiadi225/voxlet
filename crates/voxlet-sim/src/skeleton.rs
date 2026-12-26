@@ -1013,6 +1013,8 @@ pub fn evaluate_actor_skeleton(
         None,
         None,
         None,
+        &mut Vec::new(),
+        None,
     );
 }
 
@@ -1063,6 +1065,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     subframe_smooth: bool,
     preview_driver: Option<&std::sync::Arc<voxlet_format::RigDriverSpec>>,
     view_values: Option<&HashMap<String, RigDriverSampleValue>>,
+    edits: Option<&crate::layers::Edits>,
+    out_layers: &mut Vec<crate::layers::EvaluatedLayer>,
     observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
     let starts = (out_bricks.len(), out_cards.len(), out_surfels.len());
@@ -1212,6 +1216,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         spec.palette_remap.get(3).map(|p| p.1).unwrap_or(0),
     ];
 
+    let live = rig
+        .extensions
+        .as_ref()
+        .and_then(|ext| ext.live_layers.as_ref());
+    let bone_root = live.map_or(actor_root_mat, |layers| {
+        actor_root_mat * crate::layers::canvas_to_actor(layers)
+    });
+    let mut layer_frames = live.map(|_| vec![None; rig.bones.len()]);
     let mut bone_world_mats = Vec::with_capacity(rig.bones.len());
     let mut bone_world_rots = Vec::with_capacity(rig.bones.len());
     let mut bone_world_scales = Vec::with_capacity(rig.bones.len());
@@ -1277,6 +1289,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             }
         }
 
+        let edit = edits.and_then(|e| e.get(&bi));
+        if let Some(edit) = edit {
+            edit.apply(&mut local_pos, &mut local_rot, &mut local_scale);
+        }
         let local_mat = Mat4::from_scale_rotation_translation(local_scale, local_rot, local_pos);
 
         let (parent_mat, parent_rot, parent_scale) = match bone.parent_index {
@@ -1285,7 +1301,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 bone_world_rots[pi as usize],
                 bone_world_scales[pi as usize],
             ),
-            _ => (actor_root_mat, actor_rot, root_scale),
+            _ => (bone_root, actor_rot, root_scale),
         };
 
         let world_mat = parent_mat * local_mat;
@@ -1296,7 +1312,15 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         bone_world_rots.push(world_rot);
         bone_world_scales.push(world_scale);
 
-        let hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
+        let mut hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
+        if let Some(frames) = &mut layer_frames {
+            let (frame, hidden) = edit
+                .copied()
+                .unwrap_or_default()
+                .sample(sample.frame_index, hidden_by_track);
+            frames[bi] = (!hidden).then_some(frame);
+            hidden_by_track = hidden;
+        }
         if hidden_by_track {
             hidden_bones.push(bi);
             if !matches!(&bone.visual, BoneVisual::IkLimb(_)) {
@@ -1499,6 +1523,35 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         }
     }
 
+    // Resolve the draw order only after the complete parent-first pose is known.
+    let layer_start = out_layers.len();
+    if let (Some(live), Some(frames)) = (live, layer_frames) {
+        for layer in &live.layers {
+            let bi = usize::from(layer.bone_index);
+            let Some(frame) = frames[bi] else { continue };
+            let Some(tile) = layer.frames.get(usize::from(frame)) else {
+                continue;
+            };
+            let Some(&card_index) = card_lookup.get(&tile.card_id) else {
+                continue;
+            };
+            let offset = Vec3::new(
+                f32::from(tile.origin[0]) - layer.pivot[0],
+                f32::from(tile.origin[1]) - layer.pivot[1],
+                0.,
+            );
+            out_layers.push(crate::layers::EvaluatedLayer {
+                actor_index: actor_idx,
+                bone_index: bi,
+                card_index,
+                frame,
+                sampling: layer.sampling,
+                pixels_per_voxel: f32::from(live.canvas[1])
+                    / (live.world_height * spec.scale.abs()),
+                tile_to_world: bone_world_mats[bi] * Mat4::from_translation(offset),
+            });
+        }
+    }
     let mut sockets = Vec::new();
     for (si, socket) in rig.sockets.iter().enumerate() {
         let Some(bone_idx) = compiled.socket_bones[si] else {
@@ -1789,6 +1842,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             });
         let view_input = (needs_view && view_values.is_none()).then(|| {
             Box::new(crate::view::ActorViewInput {
+                layer_edits: edits.cloned(),
                 preview_driver: preview_driver.cloned(),
                 world_pos,
                 effective_yaw,
@@ -1841,6 +1895,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             bones: bone_world_mats,
             bricks: starts.0..out_bricks.len(),
             cards: starts.1..out_cards.len(),
+            layers: layer_start..out_layers.len(),
             surfels: starts.2..out_surfels.len(),
             hidden_bones,
             resolved_params,

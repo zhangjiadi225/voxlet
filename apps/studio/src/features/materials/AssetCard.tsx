@@ -65,7 +65,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
               objectFit: asset.category === 'video-particle' ? 'cover' : 'contain',
               transform: asset.coverScale ? 'scale(' + asset.coverScale + ')' : undefined,
               imageRendering:
-                asset.category === '3d-voxel' || asset.category === 'video-particle'
+                asset.hasLiveLayers || asset.category === '3d-voxel' || asset.category === 'video-particle'
                   ? 'auto'
                   : 'pixelated',
             }}
@@ -159,7 +159,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             height: '100%',
             objectFit: 'contain',
             transform: asset.coverScale ? 'scale(' + asset.coverScale + ')' : undefined,
-            imageRendering: asset.category !== '3d-voxel' ? 'pixelated' : 'auto',
+            imageRendering: asset.hasLiveLayers || asset.category === '3d-voxel' ? 'auto' : 'pixelated',
           }}
         />
         {!dense && (

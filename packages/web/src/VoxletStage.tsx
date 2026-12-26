@@ -7,6 +7,8 @@ import {
   type VoxletFrameParticles,
   type VoxletHostPacket,
   type VoxletInspectionMeta,
+  type VoxletLayerInfo,
+  type VoxletLayerOverride,
   type VoxletPlaybackTelemetry,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
@@ -18,7 +20,7 @@ import {
   type WasmVoxletModule,
 } from '@voxlet/protocol';
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
-import { inspectTake, inspectView, runtimeCapabilities } from './inspection.js';
+import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerOverride } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 
 export interface VoxletStageHandle {
@@ -38,6 +40,11 @@ export interface VoxletStageHandle {
     retargetPresets?: boolean
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
+  /** In back-to-front draw order. Empty for legacy scenes and runtimes. */
+  getLiveLayers: (actorId: string) => VoxletLayerInfo[];
+  /** Replaces one live edit. Pass null to restore one part, or ("*", null) to restore the actor.
+   * Throws on invalid edits or when the requested scene is unavailable. */
+  setLayerOverride: (actorId: string, part: string, edit: VoxletLayerOverride | null) => void;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
   getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
   getActorPoseForView: (
@@ -140,6 +147,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const moduleRef = useRef<WasmVoxletModule | null>(null);
     const pendingPacketsRef = useRef<VoxletHostPacket[]>([]);
     const [initError, setInitError] = useState<string | null>(null);
+    const [hasLiveLayers, setHasLiveLayers] = useState(false);
     const [htmlBubbles, setHtmlBubbles] = useState<VoxletSpeechBubble[]>([]);
     const lastHtmlBubblesSigRef = useRef<string>('');
     const speechBubblesModeRef = useRef(speechBubbles);
@@ -226,10 +234,22 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     };
 
+    const getInspectionMeta = (): VoxletInspectionMeta | null => {
+      if (pendingLoadRef.current) return null;
+      const raw = engineRef.current?.getInspectionMetaJson?.();
+      if (!raw || raw === '{}') return null;
+      try {
+        return JSON.parse(raw) as VoxletInspectionMeta;
+      } catch {
+        return null;
+      }
+    };
+
     const finishLoad = (engine: WasmVoxletEngineInstance, bytes?: Uint8Array | null, url?: string) => {
       pendingLoadRef.current?.abort();
       pendingLoadRef.current = null;
       setInitError(null);
+      setHasLiveLayers(Boolean(engine.getLiveLayersJson && getInspectionMeta()?.actors?.some(a => a.layerCanvas)));
       hasLoadedOnceRef.current = true;
       lastLoadedUrlRef.current = bytes ? undefined : url;
       lastLoadedBytesRef.current = bytes;
@@ -366,16 +386,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           return null;
         }
       },
-      getInspectionMeta: () => {
-        if (pendingLoadRef.current) return null;
-        const raw = engineRef.current?.getInspectionMetaJson?.();
-        if (!raw || raw === '{}') return null;
-        try {
-          return JSON.parse(raw) as VoxletInspectionMeta;
-        } catch {
-          return null;
-        }
-      },
+      getInspectionMeta,
+      getLiveLayers: actorId => getLiveLayers(loaded(), actorId),
+      setLayerOverride: (actorId, part, edit) => setLayerOverride(loaded(), actorId, part, edit),
       getPlaybackTelemetry: () => {
         if (pendingLoadRef.current) return null;
         const raw = engineRef.current?.getPlaybackTelemetryJson?.();
@@ -661,7 +674,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             width: '100%',
             height: '100%',
             display: 'block',
-            imageRendering: 'pixelated',
+            imageRendering: style?.imageRendering ?? (hasLiveLayers ? 'auto' : 'pixelated'),
             background: transparent ? 'transparent' : undefined,
             cursor: interactive ? 'grab' : 'default',
             touchAction: 'none',

@@ -31,6 +31,7 @@ export interface VideoExportModalProps {
   open: boolean;
   onClose: () => void;
   renderSourceCanvas: (snapshot: boolean) => HTMLCanvasElement | null;
+  previewSize?: readonly [number, number];
   requireExactReplay?: boolean;
   storyboard: VoxletStoryboardSequence;
   bundleName: string;
@@ -77,6 +78,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   open,
   onClose,
   renderSourceCanvas,
+  previewSize,
   requireExactReplay = false,
   storyboard,
   bundleName,
@@ -97,6 +99,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const [fps, setFps] = useState<number>(30);
   const [durationMs, setDurationMs] = useState<number>(storyboard.duration_ms || 4000);
   const [format, setFormat] = useState<ExportFormat>('mp4');
+  const [matchPreview, setMatchPreview] = useState(true);
   const [recording, setRecording] = useState(false);
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -134,10 +137,10 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, recording, onClose]);
 
-  const dims = useMemo(
-    () => resolveExportDimensions(aspect, resolution),
-    [aspect, resolution]
-  );
+  const previewMatched = format === 'png' && matchPreview && previewSize !== undefined;
+  const dims = previewMatched
+    ? { width: previewSize[0], height: previewSize[1] }
+    : resolveExportDimensions(aspect, resolution);
 
   const mimeHint = useMemo(() => (open ? pickSupportedWebMMime() : ''), [open]);
 
@@ -403,13 +406,20 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         {/* Body */}
         <div style={{ padding: 16, display: 'grid', gap: 12 }}>
           <div className="vx-card" style={{ gap: 12 }}>
+            {format === 'png' && previewSize && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>{tr('Match preview', '按预览尺寸导出')} · {previewSize.join(' × ')} px</span>
+                <Switch checked={matchPreview} disabled={recording} onChange={setMatchPreview}
+                  ariaLabel={tr('Match preview', '按预览尺寸导出')} />
+              </div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div style={{ display: 'grid', gap: 5 }}>
                 <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Aspect Ratio', '画幅比例')}</span>
                 <SegmentedControl<ExportAspectRatio>
                   fullWidth
                   size="sm"
-                  disabled={recording}
+                  disabled={recording || previewMatched}
                   value={aspect}
                   onChange={setAspect}
                   options={ASPECT_OPTIONS.map((a) => ({ value: a, label: a }))}
@@ -421,7 +431,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                 <SegmentedControl<BaseResolution>
                   fullWidth
                   size="sm"
-                  disabled={recording}
+                  disabled={recording || previewMatched}
                   value={resolution}
                   onChange={setResolution}
                   options={RESOLUTION_OPTIONS.map((r) => ({ value: r, label: `${r}p` }))}

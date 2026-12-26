@@ -85,7 +85,7 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
     assert_eq!(
         opened["capabilities"],
         json!({
-            "source_versions":[2,3,4],
+            "source_versions":[2,3,4,5],
             "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
                 "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
             "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,

@@ -725,6 +725,9 @@ impl Document {
                 let Representation::Pixels(art) = rep else {
                     return Err("expected pixel art".into());
                 };
+                if art.live.is_some() {
+                    return Err("palette edits require a baked pixel layer".into());
+                }
                 let width = art.glyph_width();
                 let transparent =
                     glyph.bytes().all(|b| b == b'.') || glyph.bytes().all(|b| b == b' ');
@@ -741,7 +744,7 @@ impl Document {
                     return Err("unknown palette glyph".into());
                 }
                 let SourceMap::Pixels { frames } = self.compile(key)?.locations else {
-                    unreachable!()
+                    return Err("missing pixel ownership map".into());
                 };
                 let region = frames
                     .iter()

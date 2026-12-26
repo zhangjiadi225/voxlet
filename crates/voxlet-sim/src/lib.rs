@@ -13,6 +13,7 @@ pub mod agent_rt;
 pub mod camera;
 pub mod director;
 pub mod ik;
+pub mod layers;
 pub mod math;
 pub mod media;
 pub mod observation;
@@ -102,6 +103,7 @@ pub struct SimFrameSnapshot {
     pub wind_strength: f32,
     pub brick_instances: Vec<EvaluatedBrickInstance>,
     pub card_instances: Vec<EvaluatedCardInstance>,
+    pub layer_instances: Vec<layers::EvaluatedLayer>,
     pub surfel_instances: Vec<EvaluatedSurfelInstance>,
     pub surfel_skin_matrices: Vec<[[f32; 4]; 3]>,
     pub surfel_morph_weights: Vec<f32>,
@@ -212,6 +214,7 @@ pub struct VoxletSimulation {
     actor_lookup: HashMap<String, usize>,
     actors: Vec<ActorRuntime>,
     bone_previews: HashMap<usize, preview::BonePreview>,
+    layer_overrides: HashMap<usize, layers::Edits>,
     pub camera: CameraState,
     camera_goal: Option<CameraState>,
     pub time_ms: u64,
@@ -431,6 +434,7 @@ impl VoxletSimulation {
             actor_lookup,
             actors,
             bone_previews: HashMap::new(),
+            layer_overrides: HashMap::new(),
             camera: initial_cam,
             camera_goal: None,
             time_ms: 0,
@@ -1877,6 +1881,7 @@ impl VoxletSimulation {
             &mut self.pending_events,
         );
 
+        let mut layer_instances = Vec::new();
         let mut brick_instances = Vec::with_capacity(self.actors.len() * 8);
         let mut card_instances =
             Vec::with_capacity(self.bundle.placed_cards.len() + self.actors.len());
@@ -1967,7 +1972,13 @@ impl VoxletSimulation {
                     });
             let has_cross_fade = cross_fade.is_some();
 
-            let apply_idle_motion = self.secondary_motion_enabled && self.bundle.actors.len() <= 8;
+            let apply_idle_motion = self.secondary_motion_enabled
+                && self.bundle.actors.len() <= 8
+                && rig
+                    .extensions
+                    .as_ref()
+                    .and_then(|e| e.live_layers.as_ref())
+                    .is_none();
             let ((trans_delta, yaw_delta, roll_delta, scale_mul), deform) =
                 if let Some(agent) = self.agent_states.get(actor_idx) {
                     (
@@ -2065,6 +2076,8 @@ impl VoxletSimulation {
                         _ => None,
                     }),
                 None,
+                self.layer_overrides.get(&actor_idx),
+                &mut layer_instances,
                 poses.as_deref_mut(),
             );
 
@@ -2108,6 +2121,7 @@ impl VoxletSimulation {
             wind_dir: Vec2::from_array(self.bundle.environment.wind_direction),
             wind_strength: self.bundle.environment.wind_strength,
             brick_instances,
+            layer_instances,
             card_instances,
             surfel_instances,
             surfel_skin_matrices,

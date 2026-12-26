@@ -186,7 +186,32 @@ export interface VoxletActorSummary {
   clipCount: number;
   clips: VoxletInspectionClip[];
   hasCard?: boolean;
+  /** Independent drawings share this source canvas, in pixels. */
+  layerCanvas?: [number, number] | null;
   surfaces?: VoxletSurfaceSummary[];
+}
+
+/** Replaces a temporary adjustment. Omit frame/hidden to follow the clip. */
+export interface VoxletLayerOverride {
+  /** Canvas pixels, right and down positive. */
+  dx?: number;
+  dy?: number;
+  /** Clockwise degrees about this part's pivot. */
+  angle?: number;
+  scale?: number;
+  /** Zero-based drawing index. */
+  frame?: number;
+  hidden?: boolean;
+}
+
+/** Transform offsets are relative to the animated pose. Frame and hidden are effective values. */
+export interface VoxletLayerInfo extends Required<VoxletLayerOverride> {
+  part: string;
+  parent: string | null;
+  pivot: [number, number];
+  frames: number;
+  frameOverride: number | null;
+  hiddenOverride: boolean | null;
 }
 
 /** Stored geometry, independent of the current animation sample. */
@@ -553,6 +578,8 @@ export interface WasmVoxletEngineInstance {
   stepAndRender(dtMs: number): string | undefined | null;
   stepDeterministic?(dtMs: number): string | undefined | null;
   getInspectionMetaJson?(): string;
+  getLiveLayersJson?(actorId: string): string;
+  setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
   getPlaybackTelemetryJson?(): string;
   getActorPoseJson?(actorId: string, surfaceId: string): string;
   getActorPoseForViewJson?(actorId: string, surfaceId: string, viewJson: string): string;

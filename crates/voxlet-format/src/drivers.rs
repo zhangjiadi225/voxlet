@@ -235,6 +235,9 @@ pub struct RigExtensions {
     pub materials: Vec<RigMaterialEntry>,
     #[serde(default)]
     pub clip_extensions: BTreeMap<String, ClipExtensions>,
+    /// Stored separately in v6 scenes and packs to preserve the v5 pack layout.
+    #[serde(skip)]
+    pub live_layers: Option<crate::LiveLayers>,
 }
 
 impl RigExtensions {
@@ -257,7 +260,7 @@ impl RigExtensions {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.has_drivers() && !self.has_appearance()
+        !self.has_drivers() && !self.has_appearance() && self.live_layers.is_none()
     }
 
     pub fn validate(&self, bone_count: usize, limits: &VoxletLimits) -> Result<(), FormatError> {
@@ -542,8 +545,10 @@ mod combine_wire {
 pub(crate) fn validate_extensions(
     rigs: &[crate::RigTemplate],
     surfels: &[crate::SurfelAsset],
+    cards: &[crate::PixelCardAsset],
     limits: &VoxletLimits,
 ) -> Result<(), FormatError> {
+    crate::live_layers::validate(rigs, cards, limits)?;
     let mut remaining = limits.max_morph_total_deltas;
     for s in surfels {
         if let Some(table) = &s.morph_table {

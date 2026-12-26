@@ -125,6 +125,7 @@ fn surfel_shaders_validate_without_adapter() {
     // combined brick, card, chunk and composite shader.
     for source in [
         pipelines::UNIFIED_WGSL_SOURCE,
+        pipelines::HAND_DRAWN_WGSL_SOURCE,
         pipelines::SURFEL_WGSL_SOURCE,
         pipelines::PARTICLE_EMITTER_WGSL_SOURCE,
         pipelines::SURFEL_PRETRANSFORMED_WGSL_SOURCE,

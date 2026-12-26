@@ -80,6 +80,11 @@ impl Assets {
         for r in &mut self.rigs {
             prefix_id(&mut r.id);
             if let Some(ext) = &mut r.extensions {
+                if let Some(live) = &mut ext.live_layers {
+                    for tile in live.layers.iter_mut().flat_map(|l| &mut l.frames) {
+                        prefix_id(&mut tile.card_id);
+                    }
+                }
                 for driver in &mut ext.drivers {
                     if let voxlet_format::RigDriverTarget::MorphWeight {
                         surfel_index,

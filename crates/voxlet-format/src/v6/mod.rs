@@ -1,9 +1,9 @@
 //! Capability-gated `.vxc` v6 container (M5 / I2 / J3).
 //!
-//! Legacy bundles without drivers, sparse morph targets, or discrete appearance
-//! continue encoding as byte-identical `.vxc` v5. Bundles requiring any P1 feature
+//! Legacy bundles without extensions continue encoding as byte-identical
+//! `.vxc` v5. Bundles requiring any extended feature
 //! encode as v6 with explicit capability bits stored in the header `flags` field
-//! and strictly validated extension chunks (kinds 7..=9).
+//! and strictly validated extension chunks (kinds 7..=10).
 #[cfg(test)]
 mod tests;
 
@@ -22,7 +22,31 @@ pub const VXC_SCHEMA_VERSION_V6: u16 = 6;
 pub const CAP_RIG_DRIVERS: u32 = 1 << 0;
 pub const CAP_SPARSE_MORPH: u32 = 1 << 1;
 pub const CAP_DISCRETE_APPEARANCE: u32 = 1 << 2;
-pub const KNOWN_CAPABILITIES: u32 = CAP_RIG_DRIVERS | CAP_SPARSE_MORPH | CAP_DISCRETE_APPEARANCE;
+pub const CAP_LIVE_LAYERS: u32 = 1 << 3;
+pub const KNOWN_CAPABILITIES: u32 =
+    CAP_RIG_DRIVERS | CAP_SPARSE_MORPH | CAP_DISCRETE_APPEARANCE | CAP_LIVE_LAYERS;
+
+pub(crate) fn required_capabilities(
+    rigs: &[crate::RigTemplate],
+    surfels: &[crate::SurfelAsset],
+) -> u32 {
+    let mut caps = 0;
+    for ext in rigs.iter().filter_map(|r| r.extensions.as_ref()) {
+        if ext.has_drivers() {
+            caps |= CAP_RIG_DRIVERS;
+        }
+        if ext.has_appearance() {
+            caps |= CAP_DISCRETE_APPEARANCE;
+        }
+        if ext.live_layers.is_some() {
+            caps |= CAP_LIVE_LAYERS;
+        }
+    }
+    if surfels.iter().any(|s| s.morph_table.is_some()) {
+        caps |= CAP_SPARSE_MORPH;
+    }
+    caps
+}
 
 #[derive(Serialize, Deserialize)]
 struct RigDriversPayload {
@@ -133,7 +157,14 @@ pub fn encode_with_cache(
         }
     }
 
+    if caps & CAP_LIVE_LAYERS != 0 {
+        let raw = crate::live_layers::encode_table(&bundle.rigs)?;
+        ext_entries.push((VxcChunkKind::LiveLayers, 0, 0, raw));
+    }
     let total_count = v5_count + ext_entries.len();
+    if total_count > limits.max_chunks {
+        return Err(FormatError::LimitExceeded("too many v6 chunks".into()));
+    }
     let new_dir_len = total_count * ENTRY_SIZE;
     let delta_offset = (ext_entries.len() * ENTRY_SIZE) as u64;
 
@@ -259,7 +290,10 @@ fn split_v6(
         {
             return Err(FormatError::Codec("v6 chunk outside payload".into()));
         }
-        if !entries.insert((kind, asset_idx, sub_idx)) || (kind >= 7 && sub_idx != 0) {
+        if !entries.insert((kind, asset_idx, sub_idx))
+            || (kind >= 7 && sub_idx != 0)
+            || (kind == VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
+        {
             return Err(FormatError::Codec(
                 "duplicate or invalid v6 directory index".into(),
             ));
@@ -270,7 +304,7 @@ fn split_v6(
             .ok_or_else(|| FormatError::LimitExceeded("v6 uncompressed byte budget".into()))?;
         if kind <= 6 {
             base_entries_raw.push(e.to_vec());
-        } else if matches!(kind, 7..=9) {
+        } else if matches!(kind, 7..=10) {
             ext_entries.push((
                 kind, codec, asset_idx, sub_idx, offset, comp_len, uncomp_len, checksum,
             ));
@@ -279,6 +313,11 @@ fn split_v6(
         }
     }
 
+    if entries.contains(&(VxcChunkKind::LiveLayers as u16, 0, 0)) != (caps & CAP_LIVE_LAYERS != 0) {
+        return Err(FormatError::Codec(
+            "missing or unexpected LiveLayers chunk".into(),
+        ));
+    }
     ranges.sort_unstable();
     if ranges.windows(2).any(|p| p[0].1 > p[1].0) {
         return Err(FormatError::Codec("overlapping v6 chunks".into()));
@@ -308,7 +347,7 @@ fn split_v6(
     Ok((caps, v5_buf, ext_entries))
 }
 
-fn decode_extension<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<T, FormatError> {
+pub(crate) fn decode_extension<'a, T: Deserialize<'a>>(raw: &'a [u8]) -> Result<T, FormatError> {
     use bincode::Options;
     bincode::DefaultOptions::new()
         .with_fixint_encoding()
@@ -441,6 +480,7 @@ fn apply_v6_extensions(
                     cext.appearance_tracks = ap_tracks;
                 }
             }
+            10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw)?,
             _ => unreachable!(),
         }
     }

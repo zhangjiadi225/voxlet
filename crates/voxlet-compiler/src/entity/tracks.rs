@@ -317,16 +317,28 @@ impl Document {
                 }
             }
             JointTrack::Trs { keys } => {
-                let node = node.ok_or("TRS requires a surface representation")?;
+                let live = matches!(view, Some(Representation::Pixels(art)) if art.live.is_some());
+                if node.is_none() && !live {
+                    return Err("TRS requires a surface representation or live layers".into());
+                }
                 let hinge = joint
                     .limits_deg
-                    .map(|bounds| node.axis().map(|axis| (bounds, axis)))
+                    .map(|bounds| {
+                        node.map_or(Ok(Vec3::Z), |n| n.axis())
+                            .map(|axis| (bounds, axis))
+                    })
                     .transpose()?;
                 let mut prev_rotation: Option<Quat> = None;
                 let mut prev_angle: Option<f32> = None;
                 for k in keys {
                     let q = Quat::from_array(k.rotation_quat);
                     let scale = Vec3::from(k.scale);
+                    if live && (k.translation[2] != 0. || q.x != 0. || q.y != 0. || scale.z != 1.) {
+                        return Err(format!(
+                            "{} ms: live layers require XY translation/scale and Z rotation",
+                            k.ms
+                        ));
+                    }
                     if !q.is_finite()
                         || (q.length_squared() - 1.).abs() > 1e-4
                         || !scale.is_finite()

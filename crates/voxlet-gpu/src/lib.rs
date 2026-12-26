@@ -11,6 +11,9 @@
 
 mod camera_uniform;
 mod gbuffer;
+mod hand_drawn;
+mod layers;
+pub use hand_drawn::HandDrawnProof;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
 pub mod mesher;
@@ -254,6 +257,7 @@ pub struct VoxletGpuRenderer {
     pub queue: wgpu::Queue,
     pub adapter_info: Option<wgpu::AdapterInfo>,
     surface_format: wgpu::TextureFormat,
+    layers: Option<layers::Compositor>,
     pixel_upscale: u32,
 
     scene_bgl: wgpu::BindGroupLayout,
@@ -596,6 +600,7 @@ impl VoxletGpuRenderer {
             device,
             queue,
             adapter_info: None,
+            layers: None,
             surface_format,
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
@@ -1111,6 +1116,7 @@ impl VoxletGpuRenderer {
         )?;
         self.brick_frame_offsets = brick_frame_offsets;
         self.card_frame_offsets = card_frame_offsets;
+        self.layers = None;
         self.morph_cache.clear();
         self.shatter_cache.clear();
         let mut gpu_pal = vec![GpuMaterialSlot::zeroed(); 256];
@@ -1306,6 +1312,13 @@ impl VoxletGpuRenderer {
         if let Some(u) = snapshot.pixel_upscale_override {
             self.set_pixel_upscale(u);
         }
+        let layers = layers::Batch::prepare(
+            snapshot,
+            &self.card_frame_offsets,
+            [output_w, output_h],
+            &pass,
+            self.device.limits().max_texture_dimension_2d,
+        );
         let vw = (output_w / self.pixel_upscale).max(16);
         let vh = (output_h / self.pixel_upscale).max(16);
         self.ensure_gbuffer(vw, vh);
@@ -2069,7 +2082,18 @@ impl VoxletGpuRenderer {
             particles.draw(&mut ppass);
         }
 
-        {
+        if layers.len() > 0 {
+            self.layers
+                .get_or_insert_with(|| layers::Compositor::new(&self.device, self.surface_format))
+                .encode(
+                    &self.device,
+                    &mut encoder,
+                    &self.voxel_pool_sbuf,
+                    targets,
+                    output_view,
+                    &layers,
+                );
+        } else {
             let mut bpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-blit-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2095,7 +2119,7 @@ impl VoxletGpuRenderer {
             visible_chunks,
             total_chunks: self.chunk_meshes.len(),
             brick_instances: gpu_bricks.len(),
-            card_instances: gpu_cards.len() + card_effects.len(),
+            card_instances: gpu_cards.len() + card_effects.len() + layers.len(),
             surfel_instances: surfel_draws.len() + usize::from(surfel_morph_draw.is_some()),
             active_surfels: active_surfels_count,
             persistent_particles_capacity: self
@@ -2246,7 +2270,14 @@ impl HeadlessFramePipeliner {
         let slot = self.next_slot;
         self.next_slot = (self.next_slot + 1) % self.textures.len();
         let (tex, view) = &self.textures[slot];
-        let stats = renderer.render_to_view(bundle, snapshot, view, self.width, self.height);
+        let stats = renderer.draw_view(
+            bundle,
+            snapshot,
+            view,
+            self.width,
+            self.height,
+            DrawPass::Video,
+        );
         let copy_enc = renderer
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

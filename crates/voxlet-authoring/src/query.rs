@@ -224,6 +224,9 @@ impl Query {
                     let mut sources = serde_json::Map::new();
                     for &part in &selected {
                         let data = match rep {
+                            Representation::Pixels(art) if art.live.is_some() => {
+                                source::live_layer(art, part, None, false)?
+                            }
                             Representation::Pixels(art) => {
                                 let l = art
                                     .layers

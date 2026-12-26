@@ -2,6 +2,37 @@
 //! compression, draw order, and the selected playback frame.
 use serde_json::{json, Value};
 use voxlet_compiler::entity::{Document, Representation};
+use voxlet_compiler::pipelines::sprite::parts::PixelArt;
+
+/// Keep describe lightweight. A source request also returns the exact PNG
+/// inputs for the requested local drawings, without unrelated layers.
+pub(super) fn live_layer(
+    art: &PixelArt,
+    part: &str,
+    frame: Option<usize>,
+    include_tiles: bool,
+) -> Result<Value, String> {
+    let live = art.live.as_ref().ok_or("missing live layers")?;
+    let (index, layer) = live
+        .layers
+        .iter()
+        .enumerate()
+        .find(|(_, l)| l.part == part)
+        .ok_or("missing source layer")?;
+    let frames = match frame {
+        Some(i) => std::slice::from_ref(layer.frames.get(i).ok_or("unknown source frame")?),
+        None => layer.frames.as_slice(),
+    };
+    let mut data = json!({"kind":"pixels","canvas":art.canvas,"layer_index":index,"live":true,
+        "pivot":layer.pivot,"anchors":layer.anchors,"sampling":layer.sampling,
+        "keys":layer.keys,"frame_count":layer.frames.len(),"first_frame":frame.unwrap_or(0),"frames":frames});
+    if include_tiles {
+        for name in frames {
+            data["tiles"][name] = json!(live.tiles.get(name).ok_or("missing tile")?);
+        }
+    }
+    Ok(data)
+}
 
 pub(super) fn inspect(
     doc: &Document,
@@ -17,6 +48,12 @@ pub(super) fn inspect(
         .get(rep)
         .ok_or("unknown representation")?
     {
+        Representation::Pixels(art) if art.live.is_some() => {
+            if patch.is_some() || point_id.is_some() {
+                return Err("pixel source uses a layer and optional frame index".into());
+            }
+            live_layer(art, part, frame, true)?
+        }
         Representation::Pixels(art) => {
             if patch.is_some() || point_id.is_some() {
                 return Err("pixel source uses a layer and optional frame index".into());

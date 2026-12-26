@@ -205,6 +205,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     [activeClip?.id, activeClip?.keyframeIndices]
   );
   const frameCount = keyframeIndices.length;
+  const layerCanvas = meta?.actors?.find(actor => actor.id === meta.actorId)?.layerCanvas;
+  const showPosePanel = !layerCanvas || Boolean(meta?.surfaces?.length);
   const totalTrackW = Math.max(0, frameCount * stepW - cellGap);
 
   const localFrameIdx = telemetry?.localFrameIdx ?? 0;
@@ -562,7 +564,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             flex: 1,
             minHeight: 0,
             display: 'grid',
-            gridTemplateColumns: '1fr 316px',
+            gridTemplateColumns: showPosePanel ? '1fr 316px' : '1fr',
             overflow: 'hidden',
           }}
         >
@@ -590,7 +592,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
+                {layerCanvas ? tr('Layered 2D', '二维分层')
+                  : selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
               </span>
               <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
                 {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
@@ -604,7 +607,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   textOverflow: 'ellipsis',
                 }}
               >
-                {selectedAsset?.isMacroScene
+                {layerCanvas ? `${layerCanvas.join(' × ')} px · ${meta.actorId}`
+                  : selectedAsset?.isMacroScene
                   ? tr(
                       `32³ greedy-meshed chunks · ${meta?.sceneStats?.actors ?? 0} rigged actors · water reflection`,
                       `32³ 贪心网格区块 · ${meta?.sceneStats?.actors ?? 0} 个骨骼角色 · 水面反射`
@@ -646,7 +650,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               onChange={onSeekTime}
             />
           </div>
-          <ActorPosePanel {...poseTools} requestedTimeMs={telemetry?.requestedTimeMs} meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />
+          {showPosePanel && <ActorPosePanel {...poseTools} requestedTimeMs={telemetry?.requestedTimeMs} meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />}
         </div>
       ) : !frameCount ? (
         <div style={{ padding: 16, fontSize: 11, color: COLORS.textTertiary }}>

@@ -27,6 +27,7 @@ use crate::recipe::compile_scene_file;
 mod directory;
 pub use directory::lock_entity_directory;
 mod document;
+pub(crate) use document::unique_names;
 pub mod drivers;
 mod edit;
 pub use drivers::{
@@ -56,9 +57,14 @@ pub const ENTITY_SCHEMA_VERSION: u32 = 1;
 pub const TRACK_VERSION: u32 = 3;
 /// Parameters, drivers, sparse morph targets, and discrete appearance opt into v4.
 pub const DRIVER_VERSION: u32 = 4;
+/// Original RGBA drawings, evaluated per layer at playback time.
+pub const LIVE_LAYER_VERSION: u32 = 5;
 
 pub fn supports_authoring_version(version: u32) -> bool {
-    matches!(version, AUTHORING_VERSION | TRACK_VERSION | DRIVER_VERSION)
+    matches!(
+        version,
+        AUTHORING_VERSION | TRACK_VERSION | DRIVER_VERSION | LIVE_LAYER_VERSION
+    )
 }
 
 fn default_schema_version() -> u32 {

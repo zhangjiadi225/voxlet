@@ -302,8 +302,23 @@ impl VoxletEngineRuntime {
         duration_ms: f32,
         style: u8,
     ) -> Result<(), String> {
+        let has_layers = |bundle: &VoxletWorldBundle| {
+            bundle.rigs.iter().any(|rig| {
+                rig.extensions
+                    .as_ref()
+                    .is_some_and(|ext| ext.live_layers.is_some())
+            })
+        };
         let mut source = None;
+        let mut direct = false;
         let previous = self.replace_bundle(bytes, |rt, bundle| {
+            // Live drawings have no particle endpoint. Keep the newly loaded
+            // camera and pose intact, even if the old scene was paused.
+            direct =
+                has_layers(bundle) || rt.sim.as_ref().is_some_and(|sim| has_layers(&sim.bundle));
+            if direct {
+                return rt.upload_bundle(bundle);
+            }
             if let (Some(gpu), Some(sim)) = (&rt.gpu, &mut rt.sim) {
                 // Morph from the actual presented pose, including its view-relative
                 // corrections. A pending packet may have changed the live camera.
@@ -321,6 +336,9 @@ impl VoxletEngineRuntime {
             }
             rt.upload_bundle(bundle)
         })?;
+        if direct {
+            return Ok(());
+        }
         let Some(prev) = previous else { return Ok(()) };
 
         if let Some(new_sim) = &mut self.sim {
@@ -412,6 +430,8 @@ impl VoxletEngineRuntime {
                     "rigId": actor.rig_id,
                     "roleTag": actor.role_tag,
                     "hasCard": has_card,
+                    "layerCanvas": actor_rig.and_then(|r| r.extensions.as_ref())
+                        .and_then(|ext| ext.live_layers.as_ref()).map(|layers| layers.canvas),
                     "surfaces": self.surfaces.for_rig(&actor.rig_id),
                     "clipCount": actor_clips.len(),
                     "clips": actor_clips,
@@ -489,6 +509,28 @@ impl VoxletEngineRuntime {
             "sockets": sockets,
         })
         .to_string()
+    }
+
+    pub fn live_layers_json(&self, actor_id: &str) -> String {
+        let Some(sim) = &self.sim else {
+            return "[]".into();
+        };
+        json!(sim.live_layers_at(actor_id, self.actor_sample(actor_id))).to_string()
+    }
+
+    /// Replace one temporary edit. JSON null restores animation for this part,
+    /// or all parts of this actor when part is "*". Never queue across loads.
+    pub fn set_layer_override_json(
+        &mut self,
+        actor_id: &str,
+        part: &str,
+        edit_json: &str,
+    ) -> Result<(), String> {
+        let sim = self.sim.as_mut().ok_or("No scene loaded")?;
+        let edit = serde_json::from_str(edit_json).map_err(|e| e.to_string())?;
+        sim.set_layer_override(actor_id, part, edit)?;
+        self.invalidate_actor_sample(actor_id.to_owned());
+        Ok(())
     }
 
     pub fn frame_rgba_bytes(&self, frame_index: u32) -> Vec<u8> {
@@ -697,18 +739,22 @@ impl VoxletEngineRuntime {
                     gpu.renderer.cancel_cross_form_morph();
                 }
             }
-            if target == "*" {
-                self.reset_pose_comparison();
-            } else {
-                self.comparison.retain(|k, _| k.actor_id != target);
-            }
-            if self.observed.as_ref().is_some_and(|sample| {
-                target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
-            }) {
-                self.invalidated_actors.insert(target);
-            }
+            self.invalidate_actor_sample(target);
         }
         Ok(())
+    }
+
+    fn invalidate_actor_sample(&mut self, target: String) {
+        if target == "*" {
+            self.reset_pose_comparison();
+        } else {
+            self.comparison.retain(|k, _| k.actor_id != target);
+        }
+        if self.observed.as_ref().is_some_and(|sample| {
+            target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
+        }) {
+            self.invalidated_actors.insert(target);
+        }
     }
 
     pub fn attach_surface(

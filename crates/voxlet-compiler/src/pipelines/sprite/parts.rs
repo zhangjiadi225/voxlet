@@ -1,10 +1,12 @@
 //! Skeleton-aware 2D authoring. Layer order controls compositing; parent order controls motion.
+mod live;
 mod raster;
 use super::pack_writer::{build_dissected_world_bundle, PackWriteParams};
 use crate::entity::{Action, Document, REST};
 use crate::media::storage::content_hash;
 use glam::{Affine2, Vec2};
 use image::{Rgba, RgbaImage};
+pub use live::{DrawingKey, LayerSource, LiveArt, PngTile};
 pub(super) use raster::Budget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +18,13 @@ use voxlet_format::{
 #[serde(deny_unknown_fields)]
 pub struct PixelArt {
     pub canvas: [u16; 2],
+    #[serde(default)]
     pub palette: BTreeMap<String, String>,
+    #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Explicit v5 opt-in. Legacy palette layers retain their original bake path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveArt>,
     #[serde(default)]
     pub world_height: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +175,29 @@ struct Colors {
 }
 
 impl PixelArt {
+    /// Part and action IDs of explicit drawing channels in either source format.
+    pub fn drawing_actions(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.layers
+            .iter()
+            .flat_map(|layer| {
+                layer
+                    .keys
+                    .keys()
+                    .map(|id| (layer.part.as_str(), id.as_str()))
+            })
+            .chain(
+                self.live
+                    .iter()
+                    .flat_map(|art| &art.layers)
+                    .flat_map(|layer| {
+                        layer
+                            .keys
+                            .keys()
+                            .map(|id| (layer.part.as_str(), id.as_str()))
+                    }),
+            )
+    }
+
     /// Original pixel grids use one byte. Fixed-width ASCII keys also represent
     /// the full palette of a multicolor import without quantization.
     pub fn glyph_width(&self) -> usize {

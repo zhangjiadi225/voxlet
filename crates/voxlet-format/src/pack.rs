@@ -16,6 +16,7 @@ pub const VXPACK_SCHEMA_VERSION_V2: u16 = 2;
 pub const VXPACK_SCHEMA_VERSION_V3: u16 = 3;
 pub const VXPACK_SCHEMA_VERSION: u16 = 4;
 pub const VXPACK_SCHEMA_VERSION_V5: u16 = 5;
+pub const VXPACK_SCHEMA_VERSION_V6: u16 = 6;
 
 #[derive(Deserialize)]
 struct LegacyAssetPackV2 {
@@ -152,8 +153,8 @@ struct AssetPackV5Ref<'a> {
     rigs: &'a [RigTemplate],
     surfels: &'a [WireSurfelAsset],
     surfel_bindings: &'a [SurfelRigBinding],
-    rig_extensions: Vec<Option<crate::drivers::RigExtensions>>,
-    morph_tables: Vec<Option<crate::surfel::SurfelMorphTable>>,
+    rig_extensions: Vec<Option<&'a crate::RigExtensions>>,
+    morph_tables: Vec<Option<&'a crate::SurfelMorphTable>>,
 }
 
 #[derive(Deserialize)]
@@ -171,10 +172,16 @@ struct AssetPackV5Wire {
 }
 
 impl AssetPackV5Wire {
-    fn into_pack(self, limits: &VoxletLimits) -> Result<VoxletAssetPack, FormatError> {
-        if (self.required_capabilities & !crate::KNOWN_CAPABILITIES) != 0 {
+    fn into_pack(
+        self,
+        limits: &VoxletLimits,
+        layers: Option<&[u8]>,
+    ) -> Result<VoxletAssetPack, FormatError> {
+        if (self.required_capabilities & !crate::KNOWN_CAPABILITIES) != 0
+            || (self.required_capabilities & crate::CAP_LIVE_LAYERS != 0) != layers.is_some()
+        {
             return Err(FormatError::Codec(format!(
-                "unsupported vxpack v5 capability bits: {:#x}",
+                "unsupported vxpack capability bits for this version: {:#x}",
                 self.required_capabilities
             )));
         }
@@ -182,15 +189,15 @@ impl AssetPackV5Wire {
             || self.morph_tables.len() != self.surfels.len()
         {
             return Err(FormatError::Codec(
-                "vxpack v5 extension table length mismatch".into(),
+                "vxpack extension table length mismatch".into(),
             ));
         }
         let mut rigs = self.rigs;
         for (rig, ext) in rigs.iter_mut().zip(self.rig_extensions) {
-            if let Some(ref e) = ext {
-                e.validate(rig.bones.len(), limits)?;
-            }
             rig.extensions = ext;
+        }
+        if let Some(layers) = layers {
+            crate::live_layers::apply_table(&mut rigs, layers)?;
         }
         let mut surfels = Vec::with_capacity(self.surfels.len());
         for (ws, mt) in self.surfels.into_iter().zip(self.morph_tables) {
@@ -215,28 +222,14 @@ impl AssetPackV5Wire {
         {
             return Err(FormatError::Codec("vxpack capability mismatch".into()));
         }
-        crate::drivers::validate_extensions(&pack.rigs, &pack.surfels, limits)?;
+        crate::drivers::validate_extensions(&pack.rigs, &pack.surfels, &pack.cards, limits)?;
         Ok(pack)
     }
 }
 
 impl VoxletAssetPack {
     pub fn required_capabilities(&self) -> u32 {
-        let mut caps = 0u32;
-        for r in &self.rigs {
-            if let Some(ext) = &r.extensions {
-                if ext.has_drivers() {
-                    caps |= crate::CAP_RIG_DRIVERS;
-                }
-                if ext.has_appearance() {
-                    caps |= crate::CAP_DISCRETE_APPEARANCE;
-                }
-            }
-        }
-        if self.surfels.iter().any(|s| s.morph_table.is_some()) {
-            caps |= crate::CAP_SPARSE_MORPH;
-        }
-        caps
+        crate::v6::required_capabilities(&self.rigs, &self.surfels)
     }
 
     pub fn encode_vxpack(&self) -> Result<Vec<u8>, FormatError> {
@@ -245,6 +238,7 @@ impl VoxletAssetPack {
             crate::drivers::validate_extensions(
                 &self.rigs,
                 &self.surfels,
+                &self.cards,
                 &VoxletLimits::default(),
             )?;
         }
@@ -254,8 +248,12 @@ impl VoxletAssetPack {
                 .iter()
                 .map(WireSurfelAsset::from_asset)
                 .collect();
-            let rig_extensions = self.rigs.iter().map(|r| r.extensions.clone()).collect();
-            let morph_tables = self.surfels.iter().map(|s| s.morph_table.clone()).collect();
+            let rig_extensions = self.rigs.iter().map(|r| r.extensions.as_ref()).collect();
+            let morph_tables = self
+                .surfels
+                .iter()
+                .map(|s| s.morph_table.as_ref())
+                .collect();
             let v5 = AssetPackV5Ref {
                 required_capabilities: caps,
                 meta: &self.meta,
@@ -268,9 +266,19 @@ impl VoxletAssetPack {
                 rig_extensions,
                 morph_tables,
             };
+            // v6 appends one rig-aligned table. Never extend the nested v5
+            // bincode records in place: their boundaries are implicit.
+            let (version, bytes) = if caps & crate::CAP_LIVE_LAYERS != 0 {
+                (
+                    VXPACK_SCHEMA_VERSION_V6,
+                    bincode::serialize(&(v5, crate::live_layers::encode_table(&self.rigs)?)),
+                )
+            } else {
+                (VXPACK_SCHEMA_VERSION_V5, bincode::serialize(&v5))
+            };
             (
-                VXPACK_SCHEMA_VERSION_V5,
-                bincode::serialize(&v5).map_err(|e| FormatError::Codec(e.to_string()))?,
+                version,
+                bytes.map_err(|e| FormatError::Codec(e.to_string()))?,
             )
         } else if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
             let v3 = AssetPackV3Ref {
@@ -320,7 +328,8 @@ impl VoxletAssetPack {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXPACK_SCHEMA_VERSION_V5
+        if version != VXPACK_SCHEMA_VERSION_V6
+            && version != VXPACK_SCHEMA_VERSION_V5
             && version != VXPACK_SCHEMA_VERSION
             && version != VXPACK_SCHEMA_VERSION_V3
             && version != VXPACK_SCHEMA_VERSION_V2
@@ -350,10 +359,12 @@ impl VoxletAssetPack {
             });
         }
 
-        let pack: Self = if version == VXPACK_SCHEMA_VERSION_V5 {
-            let wire: AssetPackV5Wire =
-                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
-            wire.into_pack(limits)?
+        let pack: Self = if version == VXPACK_SCHEMA_VERSION_V6 {
+            let (wire, layers): (AssetPackV5Wire, _) = crate::v6::decode_extension(&raw)?;
+            wire.into_pack(limits, Some(layers))?
+        } else if version == VXPACK_SCHEMA_VERSION_V5 {
+            let wire: AssetPackV5Wire = crate::v6::decode_extension(&raw)?;
+            wire.into_pack(limits, None)?
         } else if version == VXPACK_SCHEMA_VERSION {
             let wire: AssetPackV4Wire =
                 bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;

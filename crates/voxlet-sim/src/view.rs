@@ -90,6 +90,7 @@ fn fade_sample_value(value: RigDriverSampleValue, fade: f32) -> RigDriverSampleV
 /// actors keep their original draw ranges and never allocate these copies.
 #[derive(Debug, Clone)]
 pub(crate) struct ActorViewInput {
+    pub layer_edits: Option<crate::layers::Edits>,
     pub preview_driver: Option<std::sync::Arc<RigDriverSpec>>,
     pub world_pos: Vec3,
     pub effective_yaw: f32,
@@ -233,6 +234,7 @@ impl VoxletSimulation {
             // Placed cards have no actor. Retain that prefix.
             frame.card_instances.truncate(first.cards.start);
             frame.brick_instances.clear();
+            frame.layer_instances.clear();
             frame.surfel_instances.clear();
             frame.surfel_skin_matrices.clear();
             frame.surfel_morph_weights.clear();
@@ -330,6 +332,8 @@ impl VoxletSimulation {
                 inputs.subframe_smooth,
                 None,
                 Some(&values),
+                inputs.layer_edits.as_ref(),
+                &mut frame.layer_instances,
                 Some(&mut actors),
             );
             if inputs.previous.is_none() {
@@ -359,6 +363,11 @@ impl VoxletSimulation {
 /// and remap palette and weight offsets together.
 fn copy_draws(src: &ActorPose, base: &SimFrameSnapshot, frame: &mut SimFrameSnapshot) -> ActorPose {
     let mut pose = src.clone();
+    let start = frame.layer_instances.len();
+    frame
+        .layer_instances
+        .extend_from_slice(&base.layer_instances[src.layers.clone()]);
+    pose.layers = start..frame.layer_instances.len();
     let start = frame.brick_instances.len();
     frame
         .brick_instances

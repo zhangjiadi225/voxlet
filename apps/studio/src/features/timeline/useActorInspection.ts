@@ -62,7 +62,9 @@ export function useActorInspection(options: InspectionOptions) {
     setMeta(next);
     setRuntimeCaps(stage?.getRuntimeCapabilities() ?? null);
     setSurfaceView(!(next.hasCard ?? (next.cardWidth > 0 && next.cardHeight > 0)));
-    setPoseScope((scope) => scope === null ? null : '');
+    const layersOnly = next.actors?.some(a => a.id === next.actorId && a.layerCanvas && !a.surfaces?.length);
+    setPoseScope((scope) => layersOnly || scope === null ? null : '');
+    return next;
   }, [clear]);
 
   const sync = useCallback(() => {

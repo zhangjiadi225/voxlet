@@ -37,6 +37,8 @@ export interface StudioAsset {
   specBadge: string;
   bundleUrl?: string;
   bundleBytes?: Uint8Array;
+  /** Preserve continuous edges in the captured library thumbnail. */
+  hasLiveLayers?: boolean;
   upscale: number;
   actorId: string;
   dayImage: string;

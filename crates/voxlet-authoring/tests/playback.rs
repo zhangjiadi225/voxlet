@@ -62,23 +62,28 @@ fn transition_starts_on_the_displayed_directional_drawing() {
         .unwrap();
     assert_eq!(status.prev_frame_idx, source);
 
-    // The second displayed key is at 50/200, on the 1200 ms logical clock.
-    playback.sim.apply_packet(HostPacket::SeekActorClip {
-        actor_id: actor.clone(),
-        clip_id: "wave.r".into(),
-        progress: 0.5,
-        frame_index: Some(1),
-    });
-    let sought = playback.sim.step_observed(0.);
-    let status = playback
-        .sim
-        .actor_playback_at(actor, Some(&sought))
-        .unwrap();
-    assert_eq!(status.clock_clip_id.as_deref(), Some("wave.r"));
-    assert_eq!(status.resolved_clip_id.as_deref(), Some("side"));
-    assert_eq!(status.global_frame_idx, source);
-    assert_eq!(status.sample.sampled_ms, 300.);
-    assert_eq!(status.duration_ms, 1200);
+    // The displayed keys at 0, 50 and 200 ms run on the 1200 ms logical clock.
+    for (index, expected_ms) in [(0, 0.), (1, 300.), (2, 1200.)] {
+        playback.sim.apply_packet(HostPacket::SeekActorClip {
+            actor_id: actor.clone(),
+            clip_id: "wave.r".into(),
+            progress: 0.5,
+            frame_index: Some(index),
+        });
+        let sought = playback.sim.step_observed(0.);
+        let status = playback
+            .sim
+            .actor_playback_at(actor, Some(&sought))
+            .unwrap();
+        assert_eq!(status.clock_clip_id.as_deref(), Some("wave.r"));
+        assert_eq!(status.resolved_clip_id.as_deref(), Some("side"));
+        assert_eq!(status.duration_ms, 1200);
+        assert_eq!(status.local_frame_idx, index);
+        assert_eq!(status.sample.sampled_ms, expected_ms);
+        if index == 1 {
+            assert_eq!(status.global_frame_idx, source);
+        }
+    }
 }
 
 #[test]

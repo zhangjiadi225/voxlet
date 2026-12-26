@@ -40,8 +40,9 @@ pub struct Document {
     pub license: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(deserialize_with = "unique_names")]
     pub parts: BTreeMap<String, Part>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_names")]
     pub actions: BTreeMap<String, Action>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub action_provenance: BTreeMap<String, ActionProvenance>,
@@ -56,7 +57,40 @@ pub struct Document {
     pub drivers: BTreeMap<String, super::DriverSpec>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub direction_variants: BTreeMap<String, super::DirectionVariantMap>,
+    #[serde(deserialize_with = "unique_names")]
     pub representations: BTreeMap<String, Representation>,
+}
+
+/// A duplicate JSON object key would otherwise silently replace the drawing
+/// or part to which already-authored links and local keys refer.
+pub(crate) fn unique_names<'de, D, T>(d: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Named<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Named<T> {
+        type Value = BTreeMap<String, T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object with unique identifiers")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut names = BTreeMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if names.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate identifier {key}"
+                    )));
+                }
+                names.insert(key, map.next_value()?);
+            }
+            Ok(names)
+        }
+    }
+    d.deserialize_map(Named(std::marker::PhantomData))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -327,6 +361,17 @@ impl Document {
             return Err("motion data exceeds the frame or memory budget".into());
         }
         self.validate_drivers()?;
+        for (name, rep) in &self.representations {
+            if let Representation::Pixels(art) = rep {
+                if let Some(live) = &art.live {
+                    if self.schema_version < super::LIVE_LAYER_VERSION {
+                        return Err(format!("{name}: live layers require schema_version 5"));
+                    }
+                    live.validate(self, art)
+                        .map_err(|s| format!("{name}: {s}"))?;
+                }
+            }
+        }
         Ok(())
     }
 }

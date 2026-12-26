@@ -1,4 +1,5 @@
-use super::{textures::texture, MediaBackdrop};
+use super::MediaBackdrop;
+use crate::pipelines::{flat_pipeline as pipeline, texture};
 use bytemuck::{Pod, Zeroable};
 use voxlet_format::media::{BlendMode, ColorSpaceTag};
 use voxlet_sim::media::{MediaFramePlan, VisibleLayerPlan};
@@ -100,41 +101,6 @@ impl Targets {
         )
         .create_view(&Default::default())
     }
-}
-
-pub(super) fn pipeline(
-    device: &Device,
-    module: &wgpu::ShaderModule,
-    vertex: &str,
-    fragment: &str,
-    format: TextureFormat,
-    blend: Option<wgpu::BlendState>,
-) -> RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(fragment),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some(vertex),
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(fragment),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview: None,
-        cache: None,
-    })
 }
 
 pub(super) struct Compositor {

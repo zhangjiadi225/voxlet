@@ -22,8 +22,17 @@ use voxlet_format::{AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBun
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceMap {
-    Pixels { frames: Vec<FrameMap> },
-    Surface { parts: BTreeMap<String, PartMap> },
+    Pixels {
+        frames: Vec<FrameMap>,
+    },
+    /// Source drawing names survive cropping and content deduplication.
+    LiveLayers {
+        canvas: [u16; 2],
+        tiles: BTreeMap<String, voxlet_format::LayerTile>,
+    },
+    Surface {
+        parts: BTreeMap<String, PartMap>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +90,7 @@ impl Document {
             .ok_or("missing representation")?;
         // Project v3 onto only this view's inputs. Preserve the exact legacy
         // fingerprint for views with unchanged drawing or rig data.
+        let live = matches!(rep, Representation::Pixels(art) if art.live.is_some());
         let effective;
         let actions = if self.schema_version == AUTHORING_VERSION {
             &self.actions
@@ -92,13 +102,15 @@ impl Document {
                 .map(|(id, clip)| {
                     (
                         id.clone(),
-                        clip.effective(key, matches!(rep, Representation::Pixels(_))),
+                        clip.effective(key, matches!(rep, Representation::Pixels(_)) && !live),
                     )
                 })
                 .collect::<BTreeMap<_, _>>();
             &effective
         };
-        let version = if actions.values().any(|a| !a.tracks.is_empty()) {
+        let version = if live {
+            super::LIVE_LAYER_VERSION
+        } else if actions.values().any(|a| !a.tracks.is_empty()) {
             super::TRACK_VERSION
         } else {
             AUTHORING_VERSION
@@ -170,10 +182,15 @@ impl Document {
     }
 
     pub fn compile(&self, key: &str) -> Result<Product, String> {
-        self.compile_with(key, None)
+        self.compile_with(key, None, None)
     }
 
-    fn compile_with(&self, key: &str, previous: Option<&PartReuse<'_>>) -> Result<Product, String> {
+    fn compile_with(
+        &self,
+        key: &str,
+        previous: Option<&PartReuse<'_>>,
+        drawings: Option<&Product>,
+    ) -> Result<Product, String> {
         self.validate()?;
         let rep = self
             .representations
@@ -186,8 +203,19 @@ impl Document {
                 (world, SourceMap::Surface { parts })
             }
             Representation::Pixels(art) => {
-                let (world, frames) = art.compile(self, key, &id)?;
-                (world, SourceMap::Pixels { frames })
+                if let Some(live) = &art.live {
+                    let (world, tiles) = live.compile(self, art, key, &id, drawings)?;
+                    (
+                        world,
+                        SourceMap::LiveLayers {
+                            canvas: art.canvas,
+                            tiles,
+                        },
+                    )
+                } else {
+                    let (world, frames) = art.compile(self, key, &id)?;
+                    (world, SourceMap::Pixels { frames })
+                }
             }
         };
         bundle.meta.title = self.display_name.clone();
@@ -226,6 +254,9 @@ impl Document {
     ) -> Result<(Encoded, SourceMap), String> {
         let limits = VoxletLimits::default();
         let (kind, frames, resolution) = match &locations {
+            SourceMap::LiveLayers { canvas: [w, h], .. } => {
+                ("pixels", bundle.cards.len(), format!("{w}x{h}"))
+            }
             SourceMap::Surface { .. } => {
                 let count: usize = bundle.surfels.iter().map(|s| s.point_count()).sum();
                 ("surface", 1, format!("{count} oriented particles"))

@@ -10,6 +10,8 @@ use crate::{
     SurfelAsset, SurfelLodLevel, UnpackedSurfel, VXC_SCHEMA_VERSION_V5,
 };
 
+mod live_layers;
+
 fn base_bundle() -> VoxletWorldBundle {
     let pt = SurfelAsset::pack_point(
         [-1.0; 3],
@@ -85,8 +87,28 @@ fn base_bundle() -> VoxletWorldBundle {
     }
 }
 
+fn pack_from(bundle: &VoxletWorldBundle) -> crate::VoxletAssetPack {
+    crate::VoxletAssetPack {
+        meta: crate::AssetPackMeta {
+            id: "test".into(),
+            name: "test".into(),
+            version: "1".into(),
+            author: "test".into(),
+            license: String::new(),
+            description: String::new(),
+            tags: vec![],
+        },
+        palette: None,
+        bricks: vec![],
+        cards: bundle.cards.clone(),
+        rigs: bundle.rigs.clone(),
+        surfels: bundle.surfels.clone(),
+        surfel_bindings: vec![],
+    }
+}
+
 #[test]
-fn legacy_bundle_stays_v5_and_v6_roundtrips_all_capabilities() {
+fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
     let limits = VoxletLimits::default();
     let plain = base_bundle();
     let v5_bytes = plain.encode_vxc().unwrap();
@@ -97,6 +119,7 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_all_capabilities() {
 
     let mut ext_bundle = plain;
     ext_bundle.rigs[0].extensions = Some(RigExtensions {
+        live_layers: None,
         params: vec![RigParamSpec {
             id: "blink".into(),
             kind: RigParamKind::Scalar,
@@ -178,23 +201,20 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_all_capabilities() {
 
     assert!(ext_bundle.encode_vxc_v4().is_err());
     assert!(ext_bundle.encode_vxc_v5().is_err());
-    let pack = crate::VoxletAssetPack {
-        meta: crate::AssetPackMeta {
-            id: "test".into(),
-            name: "test".into(),
-            version: "1".into(),
-            author: "test".into(),
-            license: String::new(),
-            description: String::new(),
-            tags: vec![],
-        },
-        palette: None,
-        bricks: vec![],
-        cards: vec![],
-        rigs: ext_bundle.rigs.clone(),
-        surfels: ext_bundle.surfels.clone(),
-        surfel_bindings: vec![],
-    };
+    let pack = pack_from(&ext_bundle);
+    let ext = pack.rigs[0].extensions.as_ref().unwrap();
+    // Pre-layer v5 bincode layout: no new presence bit between records.
+    let old = (
+        &ext.params,
+        &ext.drivers,
+        &ext.direction_variants,
+        &ext.materials,
+        &ext.clip_extensions,
+    );
+    assert_eq!(
+        bincode::serialize(ext).unwrap(),
+        bincode::serialize(&old).unwrap()
+    );
     let bytes = pack.encode_vxpack().unwrap();
     assert_eq!(bytes[4], 5);
     let copy = crate::VoxletAssetPack::decode_vxpack(&bytes, &limits).unwrap();
