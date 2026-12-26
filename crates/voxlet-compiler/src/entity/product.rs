@@ -186,32 +186,69 @@ impl Document {
 
     /// Publish the index last. A partial build can add representations of this same revision.
     pub fn build(&self, out: &Path, only: Option<&str>) -> Result<EntityBuildReport, String> {
+        let index = local_path(out, "entity-build.json").map_err(|e| e.to_string())?;
+        let previous = if index.exists() {
+            let data: serde_json::Value = storage::read_json(&index).map_err(|e| e.to_string())?;
+            if data.get("repository").is_some() {
+                return Err(
+                    "versioned entity directory: use entity edit or a new output directory".into(),
+                );
+            }
+            only.and_then(|_| serde_json::from_value(data).ok())
+        } else {
+            None
+        };
+        let report = self.materialize(out, only, previous.as_ref())?;
+        storage::write_json(&index, &report).map_err(|e| e.to_string())?;
+        Ok(report)
+    }
+
+    /// Write immutable artifacts only. The revision owner decides when to switch the index.
+    pub fn materialize(
+        &self,
+        out: &Path,
+        only: Option<&str>,
+        previous: Option<&EntityBuildReport>,
+    ) -> Result<EntityBuildReport, String> {
         self.validate()?;
         if only.is_some_and(|key| !self.representations.contains_key(key)) {
             return Err("unknown representation".into());
         }
-        let index = local_path(out, "entity-build.json").map_err(|e| e.to_string())?;
         let mut representations = BTreeMap::new();
         let revision = self.revision()?;
-        if only.is_some() && index.exists() {
-            let prev: EntityBuildReport = storage::read_json(&index).map_err(|e| e.to_string())?;
-            for (key, rep) in prev.representations {
-                if self.representations.contains_key(&key)
-                    && rep.asset.as_ref().is_some_and(|a| a.revision == revision)
+        for key in self.representations.keys() {
+            let dependency = self.dependency(key)?;
+            if let Some(rep) = previous.and_then(|prev| prev.representations.get(key)) {
+                if rep
+                    .asset
+                    .as_ref()
+                    .is_some_and(|a| a.dependency == dependency)
                     && rep.verify(out).is_ok()
                 {
-                    representations.insert(key, rep);
+                    let mut reused = rep.clone();
+                    if let Some(a) = &mut reused.asset {
+                        a.revision = revision.clone();
+                    }
+                    representations.insert(key.clone(), reused);
+                    continue;
                 }
             }
-        }
-        for key in self
-            .representations
-            .keys()
-            .filter(|k| only.is_none_or(|v| v == k.as_str()))
-        {
+            if only.is_some_and(|v| v != key) {
+                continue;
+            }
             let output = self.encode(key)?;
             output.publish(out).map_err(|e| e.to_string())?;
             representations.insert(key.clone(), output.report);
+        }
+        let source =
+            local_path(out, &format!("sources/{revision}.json")).map_err(|e| e.to_string())?;
+        if source.exists() {
+            let original: Document = storage::read_json(&source).map_err(|e| e.to_string())?;
+            if original.revision()? != revision {
+                return Err("changed source in immutable revision directory".into());
+            }
+        } else {
+            storage::write_json(&source, self).map_err(|e| e.to_string())?;
         }
         let report = EntityBuildReport {
             schema_version: AUTHORING_VERSION,
@@ -226,7 +263,6 @@ impl Document {
                 .map(|rep| rep.vxc_path.clone()),
             representations,
         };
-        storage::write_json(&index, &report).map_err(|e| e.to_string())?;
         Ok(report)
     }
 }

@@ -103,61 +103,12 @@ impl Document {
         Ok(format!("{:016x}", content_hash(&encoded)))
     }
 
-    /// Parents must precede children in Voxlet rigs. Preserve stable lexical order among siblings.
     pub fn part_order(&self) -> Result<Vec<&str>, String> {
-        let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        let mut order = Vec::new();
-        for (id, part) in &self.parts {
-            if let Some(parent) = &part.parent {
-                if !self.parts.contains_key(parent) {
-                    return Err(format!("{id}: unknown parent {parent}"));
-                }
-                children.entry(parent).or_default().push(id);
-            } else {
-                order.push(id.as_str());
-            }
-        }
-        let mut i = 0;
-        while i < order.len() {
-            if let Some(next) = children.get(order[i]) {
-                order.extend_from_slice(next);
-            }
-            i += 1;
-        }
-        if order.len() != self.parts.len() {
-            return Err("part hierarchy contains a cycle".into());
-        }
-        Ok(order)
+        Selector::part_order(&self.parts)
     }
 
     pub fn select(&self, filter: &Selector) -> Result<Vec<&str>, String> {
-        let mut matches = Vec::new();
-        let mut descendants = BTreeSet::<&str>::new();
-        for id in self.part_order()? {
-            let part = &self.parts[id];
-            if let Some(root) = filter.under.as_deref() {
-                if id != root
-                    && !part
-                        .parent
-                        .as_deref()
-                        .is_some_and(|p| descendants.contains(p))
-                {
-                    continue;
-                }
-                descendants.insert(id);
-            }
-            if filter.id.as_deref().is_none_or(|v| id == v)
-                && filter.role.as_deref().is_none_or(|v| part.role == v)
-                && filter
-                    .side
-                    .as_ref()
-                    .is_none_or(|v| part.side.as_ref() == Some(v))
-                && filter.tag.as_ref().is_none_or(|v| part.tags.contains(v))
-            {
-                matches.push(id);
-            }
-        }
-        Ok(matches)
+        filter.matching(&self.parts)
     }
 
     pub fn unique_part(&self, filter: &Selector) -> Result<&str, String> {
@@ -232,5 +183,64 @@ impl Document {
             return Err("motion data exceeds the frame or memory budget".into());
         }
         Ok(())
+    }
+}
+
+impl Selector {
+    /// Parents must precede children in Voxlet rigs. Preserve stable lexical order among siblings.
+    fn part_order(parts: &BTreeMap<String, Part>) -> Result<Vec<&str>, String> {
+        let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut order = Vec::new();
+        for (id, part) in parts {
+            if let Some(parent) = &part.parent {
+                if !parts.contains_key(parent) {
+                    return Err(format!("{id}: unknown parent {parent}"));
+                }
+                children.entry(parent).or_default().push(id);
+            } else {
+                order.push(id.as_str());
+            }
+        }
+        let mut i = 0;
+        while i < order.len() {
+            if let Some(next) = children.get(order[i]) {
+                order.extend_from_slice(next);
+            }
+            i += 1;
+        }
+        if order.len() != parts.len() {
+            return Err("part hierarchy contains a cycle".into());
+        }
+        Ok(order)
+    }
+
+    pub fn matching<'a>(&self, parts: &'a BTreeMap<String, Part>) -> Result<Vec<&'a str>, String> {
+        let mut matches = Vec::new();
+        let mut descendants = BTreeSet::<&str>::new();
+        for id in Self::part_order(parts)? {
+            let part = &parts[id];
+            if let Some(root) = self.under.as_deref() {
+                if id != root
+                    && !part
+                        .parent
+                        .as_deref()
+                        .is_some_and(|p| descendants.contains(p))
+                {
+                    continue;
+                }
+                descendants.insert(id);
+            }
+            if self.id.as_deref().is_none_or(|v| id == v)
+                && self.role.as_deref().is_none_or(|v| part.role == v)
+                && self
+                    .side
+                    .as_ref()
+                    .is_none_or(|v| part.side.as_ref() == Some(v))
+                && self.tag.as_ref().is_none_or(|v| part.tags.contains(v))
+            {
+                matches.push(id);
+            }
+        }
+        Ok(matches)
     }
 }
