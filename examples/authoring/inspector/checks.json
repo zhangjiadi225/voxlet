@@ -1,0 +1,129 @@
+{
+  "rules": {
+    "front_motion": {
+      "rep": "front",
+      "kind": "motion",
+      "goal": {
+        "action": "wave.r",
+        "moving": {
+          "part": "hand.r",
+          "anchor": "tip"
+        },
+        "reference": {
+          "part": "upper.r",
+          "anchor": "elbow"
+        },
+        "window_ms": [
+          200,
+          1000
+        ],
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "min_excursion": 4,
+        "cycles": 2,
+        "return_tolerance": 0.5
+      }
+    },
+    "solid_motion": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "wave.r",
+        "moving": {
+          "part": "hand.r",
+          "anchor": "tip"
+        },
+        "reference": {
+          "part": "upper.r",
+          "anchor": "elbow"
+        },
+        "window_ms": [
+          200,
+          1000
+        ],
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "min_excursion": 12,
+        "cycles": 2,
+        "return_tolerance": 0.5
+      }
+    },
+    "wrist": {
+      "rep": "front",
+      "kind": "join",
+      "action": "wave.r",
+      "beat": 3,
+      "moving": {
+        "part": "hand.r",
+        "anchor": "wrist"
+      },
+      "reference": {
+        "part": "forearm.r",
+        "anchor": "wrist"
+      },
+      "tolerance": 0.5,
+      "align": true
+    },
+    "lamp": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "lamp",
+      "action": "wave.r",
+      "min_pixels": 12
+    },
+    "axle": {
+      "rep": "solid",
+      "kind": "fit",
+      "ring": {
+        "part": "wheel.r",
+        "patch": "rim"
+      },
+      "shaft": {
+        "part": "shaft.r",
+        "patch": "pin"
+      },
+      "min_gap": 0.5,
+      "target_gap": 0.6
+    },
+    "rim": {
+      "rep": "solid",
+      "kind": "coverage",
+      "target": {
+        "part": "wheel.r",
+        "patch": "rim"
+      },
+      "minimum": 0.99,
+      "detail": "full"
+    },
+    "swing": {
+      "rep": "solid",
+      "kind": "separation",
+      "action": "wave.r",
+      "a": {
+        "part": "hand.r",
+        "anchor": "tip"
+      },
+      "b": {
+        "part": "lamp",
+        "anchor": "light"
+      },
+      "minimum": 40,
+      "search": [
+        {
+          "part": "forearm.r",
+          "deltas_deg": [
+            30,
+            -23
+          ]
+        }
+      ]
+    }
+  },
+  "visual_review": true
+}

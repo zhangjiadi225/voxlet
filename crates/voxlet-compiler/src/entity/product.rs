@@ -31,6 +31,8 @@ pub struct Product {
 pub struct AssetDescriptor {
     pub revision: String,
     pub artifact: String,
+    #[serde(default)]
+    pub dependency: String,
     pub parts: BTreeMap<String, Part>,
     pub tags: Vec<String>,
     pub actor_id: String,
@@ -56,6 +58,27 @@ fn artifact_id(preview: &[u8], pack: &[u8], locations: &[u8]) -> String {
 }
 
 impl Document {
+    /// Excludes the other representations so a local edit can reuse their packages.
+    pub fn dependency(&self, key: &str) -> Result<String, String> {
+        let rep = self
+            .representations
+            .get(key)
+            .ok_or("missing representation")?;
+        let bytes = serde_json::to_vec(&(
+            self.schema_version,
+            &self.entity_id,
+            &self.display_name,
+            &self.license,
+            &self.tags,
+            &self.parts,
+            &self.actions,
+            key,
+            rep,
+        ))
+        .map_err(|e| e.to_string())?;
+        Ok(format!("{:016x}", content_hash(&bytes)))
+    }
+
     pub fn compile(&self, key: &str) -> Result<Product, String> {
         self.validate()?;
         let rep = self
@@ -107,11 +130,12 @@ impl Document {
             .and_then(|v| v.clip_ids())
             .map_err(|e| e.to_string())?;
         let revision = self.revision()?;
+        let dependency = self.dependency(key)?;
         let assets = VoxletAssetPack {
             meta: AssetPackMeta {
                 id: format!("{}_{}", self.entity_id, key),
                 name: self.display_name.clone(),
-                version: revision.clone(),
+                version: dependency.clone(),
                 author: String::new(),
                 license: self.license.clone(),
                 description: bundle.meta.description,
@@ -143,6 +167,7 @@ impl Document {
             asset: Some(AssetDescriptor {
                 revision,
                 artifact,
+                dependency,
                 parts: self.parts.clone(),
                 tags: self.tags.clone(),
                 actor_id,
