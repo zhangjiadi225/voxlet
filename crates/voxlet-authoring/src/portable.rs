@@ -1,9 +1,11 @@
-//! Stateless authoring for app sandboxes and workers. A host owns durable
+//! Portable authoring for app sandboxes and workers. A host owns durable
 //! versions and review. The protocol never accepts a host filesystem path.
+mod session;
+pub use session::{Session, SessionCommand};
 use crate::{
     guard::{Mutation, Policy, Trial},
     query::Query,
-    scene::{Cast, Inspection, Perform},
+    scene::{Cast, Inspection, Perform, Scene},
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -119,24 +121,35 @@ impl Request {
                 sources,
                 perform,
                 inspection,
-            } => {
-                let mut scene = cast.compile_sources(&sources)?;
-                let selected = perform
-                    .map(|p| scene.perform(&p.selection, &p.action))
-                    .transpose()?;
-                let archive = scene.encode()?;
-                let observed = archive.decode()?.inspect(&inspection)?;
-                let result = json!({"scene_id":archive.manifest.id, "selected":selected,"acceptance":archive.manifest.acceptance, "inspection":observed});
-                let files = BTreeMap::from([
-                    ("scene.vxc".into(), archive.bytes),
-                    ("locations.json".into(), archive.maps),
-                    (
-                        "cast.json".into(),
-                        serde_json::to_vec_pretty(&archive.manifest).map_err(|e| e.to_string())?,
-                    ),
-                ]);
-                Ok(Output { result, files })
-            }
+            } => Output::scene(cast.compile_sources(&sources)?, perform, &inspection, true),
         }
+    }
+}
+
+impl Output {
+    fn scene(
+        mut scene: Scene,
+        perform: Option<Perform>,
+        inspection: &Inspection,
+        export: bool,
+    ) -> Result<Self, String> {
+        let selected = perform
+            .map(|p| scene.perform(&p.selection, &p.action))
+            .transpose()?;
+        let archive = scene.encode()?;
+        let observed = archive.decode()?.inspect(inspection)?;
+        let result = json!({"scene_id":archive.manifest.id, "selected":selected,"acceptance":archive.manifest.acceptance, "inspection":observed});
+        if !export {
+            return Ok(Self::report(result));
+        }
+        let files = BTreeMap::from([
+            ("scene.vxc".into(), archive.bytes),
+            ("locations.json".into(), archive.maps),
+            (
+                "cast.json".into(),
+                serde_json::to_vec_pretty(&archive.manifest).map_err(|e| e.to_string())?,
+            ),
+        ]);
+        Ok(Output { result, files })
     }
 }

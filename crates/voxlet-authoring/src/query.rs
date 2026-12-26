@@ -8,6 +8,7 @@ use crate::{
 pub use action::{Channel, Pattern};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::borrow::Borrow;
 use voxlet_compiler::{
     entity::{Document, Product, Representation, Selector, SourceMap},
     pipelines::surface::probes::{Detail, Target},
@@ -109,7 +110,18 @@ impl Query {
         fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
     ) -> Result<Value, String> {
         doc.validate()?;
-        let revision = doc.revision()?;
+        self.evaluate(doc, policy, &doc.revision()?, fetch)
+    }
+
+    /// Session snapshots have already been checked by Compilation. A query
+    /// can borrow the decoded products without cloning the whole point set.
+    pub(crate) fn evaluate<P: Borrow<Product>>(
+        &self,
+        doc: &Document,
+        policy: &Policy,
+        revision: &str,
+        fetch: impl Fn(&str) -> Result<Option<(String, P)>, String>,
+    ) -> Result<Value, String> {
         let load = |key: &str| {
             fetch(key)?
                 .map(|(_, p)| p)
@@ -163,7 +175,8 @@ impl Query {
                         reps.insert(key.clone(), json!({"status":"unbuilt"}));
                         continue;
                     };
-                    let id = actor(&product)?;
+                    let product = product.borrow();
+                    let id = actor(product)?;
                     let spec = &product.bundle.actors[0];
                     let rig = product
                         .bundle
@@ -212,7 +225,7 @@ impl Query {
                 json!({"name":doc.display_name,"license":doc.license,"tags":doc.tags,"parts":parts,"representations":reps,"actions":doc.actions,"policy":policy})
             }
             Self::Checks => {
-                let mut report = json!(policy.inspect_products(doc, &fetch)?);
+                let mut report = json!(policy.inspect_products(doc, revision, &fetch)?);
                 report["configured"] = json!(!policy.rules.is_empty());
                 report
             }
@@ -223,6 +236,7 @@ impl Query {
                 canvas: [x, y],
             } => {
                 let product = load(rep)?;
+                let product = product.borrow();
                 let SourceMap::Pixels { frames } = &product.locations else {
                     return Err("expected a pixel representation".into());
                 };
@@ -250,7 +264,7 @@ impl Query {
                 direction,
                 detail,
             } => {
-                let hit = load(rep)?.pick(*origin, *direction, *detail)?;
+                let hit = load(rep)?.borrow().pick(*origin, *direction, *detail)?;
                 let marker = hit.as_ref().map(|h| {
                     Marker::from_hit(&h.part, &h.patch, h.point_id.as_deref(), h.section, h.uv)
                 });
@@ -262,23 +276,24 @@ impl Query {
                 normal,
                 detail,
             } => {
-                json!({"space":"model_rest","detail":detail,"intersecting_discs":load(rep)?.section(*origin,*normal,*detail)?})
+                json!({"space":"model_rest","detail":detail,"intersecting_discs":load(rep)?.borrow().section(*origin,*normal,*detail)?})
             }
             Self::Coverage {
                 rep,
                 target,
                 detail,
-            } => json!(model(rep)?.coverage(&load(rep)?, target, *detail)?),
+            } => json!(model(rep)?.coverage(load(rep)?.borrow(), target, *detail)?),
             Self::Fit {
                 rep,
                 ring,
                 shaft,
                 detail,
-            } => json!(model(rep)?.fit(&load(rep)?, ring, shaft, *detail)?),
+            } => json!(model(rep)?.fit(load(rep)?.borrow(), ring, shaft, *detail)?),
             Self::Motion { rep, goal } => {
                 let p = load(rep)?;
+                let p = p.borrow();
                 let action = doc.actions.get(&goal.action).ok_or("unknown motion goal")?;
-                json!(goal.measure(&p, &actor(&p)?, &action.beats_ms)?)
+                json!(goal.measure(p, &actor(p)?, &action.beats_ms)?)
             }
             Self::Trace {
                 rep,
@@ -287,7 +302,8 @@ impl Query {
                 times_ms,
             } => {
                 let p = load(rep)?;
-                let actor = actor(&p)?;
+                let p = p.borrow();
+                let actor = actor(p)?;
                 let mut replay = Replay::new(&p.bundle);
                 replay.play(&actor, action)?;
                 let mut samples = vec![];

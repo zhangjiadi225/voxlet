@@ -56,8 +56,13 @@ fn restart_stale_writers_operation_replay_and_restore() {
     let accept =
         |op: &str, r: &str| cmd(&base, op, json!({"mode":"accept","candidate_revision":r}));
     let request = accept("a", &first.candidate_revision);
-    for _ in 0..2 {
-        let entry = Index::apply(root, &request).unwrap();
+    for attempt in 0..2 {
+        let (entry, work) = Index::apply_with_work(root, &request).unwrap();
+        if attempt == 0 {
+            assert_eq!(work.unwrap().rebuilt_representations, ["small"]);
+        } else {
+            assert!(work.is_none());
+        }
         assert_eq!(entry.state, State::Accepted);
         assert_eq!(read(), first.candidate_revision);
     }

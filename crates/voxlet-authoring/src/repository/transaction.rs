@@ -1,11 +1,21 @@
 use super::{files, Command, Entry, Index, Request, Snapshot, State};
 use crate::guard::Mutation;
 use std::path::Path;
+use voxlet_compiler::entity::BuildWork;
 
 impl Index {
     /// Serialize updates across independent CLI / agent processes. No write to
     /// the active index occurs until all immutable dependencies have been checked.
     pub fn apply(root: &Path, command: &Command) -> Result<Entry, String> {
+        Self::apply_with_work(root, command).map(|(entry, _)| entry)
+    }
+
+    /// Work for the generation produced by this call. Accept always reports
+    /// the independent rebuild. An idempotent replay produces no generation.
+    pub fn apply_with_work(
+        root: &Path,
+        command: &Command,
+    ) -> Result<(Entry, Option<BuildWork>), String> {
         let _lock = files::lock(root)?;
         let mut index = Self::open(root)?;
         let id = &command.operation_id;
@@ -27,15 +37,15 @@ impl Index {
                         return Err("wrong candidate_revision".into());
                     }
                     if entry.state == State::Accepted {
-                        return Ok(entry.clone());
+                        return Ok((entry.clone(), None));
                     }
                 }
                 Request::Discard => {
                     if entry.state == State::Discarded {
-                        return Ok(entry.clone());
+                        return Ok((entry.clone(), None));
                     }
                 }
-                _ if request_id == entry.request_id => return Ok(entry.clone()),
+                _ if request_id == entry.request_id => return Ok((entry.clone(), None)),
                 _ => return Err("operation_id reused with different input".into()),
             }
             if entry.state != State::Draft {
@@ -63,6 +73,7 @@ impl Index {
             } => active_policy.extend(goals)?,
             _ => active_policy,
         };
+        let mut work = None;
         let entry = match &command.request {
             Request::Trial { .. } | Request::Repair { .. } => {
                 let doc = current.source(root)?;
@@ -75,6 +86,7 @@ impl Index {
                     Request::Repair { budget } => policy.repair_using(&doc, *budget, base)?,
                     _ => unreachable!(),
                 };
+                work = Some(compiled.work().clone());
                 let trial_id = files::store(root, &trial)?;
                 let build = compiled.materialize(&trial.candidate, root)?;
                 let snapshot = Snapshot {
@@ -109,7 +121,9 @@ impl Index {
                     .map_err(|e| e.to_string())?;
                 // Repeat typed edits from the confirmed base to enforce locks and
                 // unchanged goals even across restarts. Ignore any cached verdict.
-                let replay = policy.revalidate(&current.source(root)?, &current.report, &ops)?;
+                let (replay, compiled) =
+                    policy.revalidate(&current.source(root)?, &current.report, &ops)?;
+                work = Some(compiled.work().clone());
                 if replay.revision != entry.candidate_revision
                     || replay.revision != draft.source(root)?.revision()?
                     || replay.artifacts != draft.report.artifacts
@@ -193,6 +207,6 @@ impl Index {
             .operations
             .insert(id.clone(), entry.clone());
         index.publish(root)?;
-        Ok(entry)
+        Ok((entry, work))
     }
 }

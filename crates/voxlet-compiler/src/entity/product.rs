@@ -21,14 +21,14 @@ use voxlet_format::{
     AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBundle, VxcV5Archive,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceMap {
     Pixels { frames: Vec<FrameMap> },
     Surface { parts: BTreeMap<String, PartMap> },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Product {
     pub bundle: VoxletWorldBundle,
     pub locations: SourceMap,
@@ -57,6 +57,7 @@ pub struct EntityArchive {
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
+#[derive(Clone)]
 pub struct Encoded {
     pub preview: Vec<u8>,
     pub pack: Vec<u8>,
@@ -270,26 +271,37 @@ impl Document {
     /// are identical to materialize(), including the editable source revision.
     pub fn archive(&self, only: Option<&str>) -> Result<EntityArchive, String> {
         self.validate()?;
-        let mut files = BTreeMap::new();
-        let mut representations = BTreeMap::new();
-        for key in self
+        let revision = self.revision()?;
+        let outputs = self
             .representations
             .keys()
             .filter(|k| only.is_none_or(|v| v == *k))
-        {
-            let encoded = self.encode(key)?;
-            let report = encoded.report;
-            let asset = report.asset.as_ref().ok_or("missing asset identity")?;
+            .map(|key| self.encode_with(key, revision.clone(), self.dependency(key)?, None));
+        self.archive_outputs(&revision, outputs)
+    }
+
+    fn archive_outputs(
+        &self,
+        revision: &str,
+        outputs: impl Iterator<Item = Result<Encoded, String>>,
+    ) -> Result<EntityArchive, String> {
+        let mut files = BTreeMap::new();
+        let mut representations = BTreeMap::new();
+        for encoded in outputs {
+            let encoded = encoded?;
+            let mut report = encoded.report;
+            let asset = report.asset.as_mut().ok_or("missing asset identity")?;
+            asset.revision = revision.to_owned();
             files.insert(report.vxc_path.clone(), encoded.preview);
             files.insert(asset.pack_path.clone(), encoded.pack);
             files.insert(asset.locations_path.clone(), encoded.locations);
-            representations.insert(key.clone(), report);
+            representations.insert(report.key.clone(), report);
         }
         if representations.is_empty() {
             return Err("unknown representation".into());
         }
         let report = self.index(representations);
-        self.emit_source(&self.revision()?, |name, bytes| {
+        self.emit_source(revision, |name, bytes| {
             files.insert(name.to_owned(), bytes.to_vec());
             Ok(())
         })?;

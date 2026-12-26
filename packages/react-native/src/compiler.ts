@@ -2,6 +2,10 @@ import { requireOptionalNativeModule } from 'expo';
 import {
   VOXLET_AGENT_TOOLS,
   type VoxletAgentToolDefinition,
+  uploadAuthoringSource,
+  type VoxletSessionCommand,
+  type VoxletSessionInput,
+  type VoxletSessionOpened,
   type VoxletAuthorRequest,
   type VoxletAuthorResult,
   type VoxletBundleSummary,
@@ -92,6 +96,30 @@ export function authorEntity(
     request,
     out_dir: outputDir ? normalizeFsPath(outputDir) : undefined,
   });
+}
+
+/** Never forward the native session handle or an export directory from a model.
+ * The application owns the callback, file persistence and review. */
+export async function withAuthoringSession<T>(
+  input: VoxletSessionInput,
+  use: (
+    opened: VoxletSessionOpened,
+    execute: (step: VoxletSessionCommand, outputDir?: string) => Promise<VoxletNativeAuthoringOutput>
+  ) => T | Promise<T>
+): Promise<T> {
+  const { session } = await execCompiler<{ ok: true; session: string }>({ op: 'start_authoring' });
+  const send = (request: object, outputDir?: string) => execCompiler<VoxletNativeAuthoringOutput>({
+    op: 'author_step',
+    session,
+    request,
+    out_dir: outputDir ? normalizeFsPath(outputDir) : undefined,
+  });
+  try {
+    const opened = await uploadAuthoringSource(input, async step => (await send(step)).result);
+    return await use(opened, send);
+  } finally {
+    await execCompiler({ op: 'close_authoring', session });
+  }
 }
 
 export interface VoxletCraftPixelOptions {

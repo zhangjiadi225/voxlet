@@ -80,13 +80,12 @@ impl Policy {
         Ok((trial, build))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn revalidate(
         &self,
         base: &Document,
         before: &Report,
         changes: &[Mutation],
-    ) -> Result<Report, String> {
+    ) -> Result<(Report, Compilation), String> {
         let (candidate, build) = Compilation::replay(
             base,
             changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
@@ -95,7 +94,7 @@ impl Policy {
         if !trial.eligible {
             return Err("candidate failed revalidation".into());
         }
-        Ok(trial.after)
+        Ok((trial.after, build))
     }
 
     fn assess(

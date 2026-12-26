@@ -234,6 +234,17 @@ impl Compilation {
             })
             .collect()
     }
+    /// Export a complete archive from this generation, including reused draws.
+    pub fn archive(&self, doc: &Document) -> Result<super::EntityArchive, String> {
+        if doc.revision()? != self.revision {
+            return Err("source changed after evaluation".into());
+        }
+        doc.archive_outputs(
+            &self.revision,
+            self.outputs.values().map(|out| Ok(out.encoded.clone())),
+        )
+    }
+
     /// Persist exactly the bytes that passed through decode and evaluation.
     pub fn materialize(&self, doc: &Document, root: &Path) -> Result<EntityBuildReport, String> {
         if doc.revision()? != self.revision {

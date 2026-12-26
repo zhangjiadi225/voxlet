@@ -190,12 +190,12 @@ impl Policy {
         Ok(format!("{:016x}", voxlet_format::fnv1a_64(&bytes)))
     }
 
-    pub(crate) fn inspect_products(
+    pub(crate) fn inspect_products<P: std::borrow::Borrow<Product>>(
         &self,
         doc: &Document,
-        fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
+        revision: &str,
+        fetch: impl Fn(&str) -> Result<Option<(String, P)>, String>,
     ) -> Result<Report, String> {
-        doc.validate()?;
         let mut products = BTreeMap::new();
         let mut artifacts = BTreeMap::new();
         for key in doc.representations.keys() {
@@ -204,7 +204,9 @@ impl Policy {
             products.insert(key.clone(), product);
             artifacts.insert(key.clone(), id);
         }
-        self.evaluate(doc, doc.revision()?, artifacts, |k| products.get(k))
+        self.evaluate(doc, revision.into(), artifacts, |k| {
+            products.get(k).map(|p| p.borrow())
+        })
     }
 
     pub(crate) fn inspect_compilation(

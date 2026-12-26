@@ -338,12 +338,12 @@ pub(super) fn parts(doc: &Document, selected: &[&str]) -> Result<Value, String> 
     Ok(Value::Object(parts))
 }
 
-pub(super) fn inspect(
+pub(super) fn inspect<P: std::borrow::Borrow<Product>>(
     doc: &Document,
     name: &str,
     pattern: Option<&Pattern>,
     policy: &Policy,
-    fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
+    fetch: impl Fn(&str) -> Result<Option<(String, P)>, String>,
 ) -> Result<Value, String> {
     if let Some(template) = pattern {
         return Ok(template
@@ -356,6 +356,7 @@ pub(super) fn inspect(
             reps.insert(key, json!({"status":"unbuilt"}));
             continue;
         };
+        let product = product.borrow();
         let actor = product
             .bundle
             .actors
