@@ -12,9 +12,9 @@ pub(super) fn definitions() -> [Value; 2] {
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create a local project from a source or convert an RGBA stack, masked image or seeded image to editable particles. Trial split on named particles, repair, accept, discard, restore or compose. Inspect the draft first. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial particle splits and other edits with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose."},
+            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
     ]
 }

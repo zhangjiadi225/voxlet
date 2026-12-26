@@ -45,6 +45,8 @@ pub(crate) fn source_schema() -> Value {
             "role":{"type":"string"},"parent":{"type":"string"},"side":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},
             "locked":{"type":"array","items":{"enum":["color","motion","shape"]}},
             "limits_deg":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}},
+        "sockets":{"type":"object","additionalProperties":{"type":"object","required":["parent","options"],
+            "properties":{"parent":{"type":"string"},"options":{"type":"object","additionalProperties":{"type":"string"},"description":"Option ID to direct child part ID."},"default":{"type":["string","null"]}}}},
         "actions":{"type":"object","additionalProperties":{"type":"object","required":["beats_ms"],"properties":{
             "beats_ms":{"type":"array","minItems":2,"items":{"type":"integer","minimum":0}},
             "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
@@ -66,20 +68,42 @@ fn region_options() -> Value {
     }})
 }
 
+fn inspection_schema() -> Value {
+    json!({"type":"object","description":"Check every camera and time. Match expectations to probe IDs. A clip expectation only needs actor and action.",
+        "properties":{"selection":{"type":"object"},"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
+        "times_ms":{"type":"array"},"detail":{"enum":["full","coarse"]},
+        "probes":{"type":"object","additionalProperties":{"type":"object","properties":{"kind":{"enum":["visibility","span","ray","passage","separation","support"]}}}},
+        "expect":{"type":"object","additionalProperties":{"type":"object","required":["kind"],"properties":{
+            "kind":{"enum":["visible","clear","hit","separated","fits","supported","clip"]},"actor":{"type":"string"},"action":{"type":"string"},
+            "part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"},"min_pixels":{"type":"integer","minimum":1}}}}}})
+}
+
+fn policy_schema() -> Value {
+    json!({"type":"object","properties":{
+        "rules":{"type":"object","additionalProperties":{"type":"object","required":["rep","kind"],"properties":{
+            "rep":{"type":"string"},"kind":{"enum":["motion","join","fit","ray","posed_ray","pixel_contact","coverage","visible","separation"]},
+            "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"first":{"type":"string"},"second":{"type":"string"},
+            "origin":{"type":"array"},"direction":{"type":"array"},"expect":{"type":"object"}}}},
+        "visual_review":{"type":"boolean"},
+        "views":{"type":"object","additionalProperties":{"type":"object","required":["rep","action","time_ms","view_deg","size"],
+            "properties":{"full_detail":{"type":"boolean","description":"Require every draw at the full point count."}}}}
+    }})
+}
+
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
         "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "options":region_options(),
         "map":{"type":"object","description":"For regions, optionally draw an indexed preview beside the source under reviews/. Choose zero-based frame and optional list of region ids."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
-        "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, separation, support) for a saved scene."},
+        "inspection":inspection_schema(),
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
         "part":{"type":"string"},"frame":{"type":"integer","minimum":0,"description":"Optional source frame index for the named pixel layer."},
         "patch":{"type":"string","description":"Name of the source patch on a particle node."},"point_id":{"type":"string","description":"A persistent raw point ID within this patch."},
         "seed":{"type":"string","description":"Named source point on the selected patch."},
         "radius":{"type":"number","exclusiveMinimum":0,"description":"Distance along compatible oriented neighbors, in local units."},
-        "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
-        "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg or poses (one pose name per beat), and optional parent and axis requirements."},
+        "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations, actions, transactional, approved and reviewed."},
+        "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg or poses (one pose name per beat), and optional parent and axis requirements. Contacts carry first and second selectors and the beat. Check goal_scope and add_goals on the target."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
@@ -134,13 +158,14 @@ fn split_input() -> Value {
 
 pub(crate) fn edit_schema() -> Value {
     json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","split","trial","repair","accept","discard","restore","compose"]},
+        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose"]},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
-        "output":{"type":"string","description":"New scene directory under the library."},
-        "cast":{"type":"object","required":["id","assets","actors"],"description":"Named assets with directory, rep, optional revision. Actors reference an asset. Optional cameras are orthographic presets."},
+        "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
+        "output":{"type":"string","description":"New scene or adopted project directory under the library."},
+        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
-        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":{"type":"object"},
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","items":edit_operation()}

@@ -62,6 +62,29 @@ pub fn dispatch(
         if request["mode"] == "split" {
             return super::split::create(path, request);
         }
+        if request["mode"] == "adopt" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Adopt {
+                mode: String,
+                directory: String,
+                output: String,
+                revision: String,
+                #[serde(default)]
+                policy: Policy,
+            }
+            let req: Adopt = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            let local = |s: &str| storage::local_path(path, s).map_err(|e| e.to_string());
+            let index = Index::adopt(
+                &local(&req.directory)?,
+                &req.revision,
+                &local(&req.output)?,
+                req.policy,
+            )?;
+            return Ok(
+                json!({"mode":req.mode,"revision":req.revision,"output":req.output,"build":index.build}),
+            );
+        }
         if request["mode"] == "create" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -85,9 +108,18 @@ pub fn dispatch(
         } else {
             None
         };
+        let current = index.current(path)?;
+        let snapshot = if entry.state == voxlet_authoring::repository::State::Draft {
+            index.draft(path, &command.operation_id)?
+        } else {
+            current.clone()
+        };
+        let policy = index.policy_for(&snapshot)?;
         return Ok(json!({"operation_id":command.operation_id,"entry":entry,
-            "active_revision":index.current(path)?.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
-            "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":index.repository.policy.visual_review}));
+            "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
+            "tracks":result.as_ref().map(|t|&t["tracks"]),
+            "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
+            "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()}));
     }
     let op = request["op"].as_str().ok_or("missing query op")?;
     if matches!(op, "scene" | "scene_render") {
@@ -195,7 +227,8 @@ fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Po
             None => index.current(root)?,
         };
         snapshot.verify(root)?;
-        return Ok((snapshot.build, index.repository.policy));
+        let policy = index.policy_for(&snapshot)?;
+        return Ok((snapshot.build, policy));
     }
     let build: EntityBuildReport = serde_json::from_value(raw).map_err(|e| e.to_string())?;
     for rep in build.representations.values() {

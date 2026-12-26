@@ -34,6 +34,10 @@ pub struct Snapshot {
     pub report: Report,
     #[serde(default)]
     pub review: Option<Review>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<Policy>,
+    #[serde(default)]
+    pub approved: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,12 +66,20 @@ pub enum State {
 pub enum Request {
     Trial {
         changes: Vec<Mutation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_goals: Option<Policy>,
     },
     Repair {
         budget: u16,
     },
     Accept {
         candidate_revision: String,
+        #[serde(default)]
+        review: Option<Review>,
+    },
+    Approve {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_goals: Option<Policy>,
         #[serde(default)]
         review: Option<Review>,
     },
@@ -98,11 +110,20 @@ impl Index {
             .ok_or("missing active revision")?;
         let active: Snapshot = files::record(root, id)?;
         if crate::digest(&active.build)? != crate::digest(&self.build)?
-            || active.report.policy_id != self.repository.policy.id()?
+            || active.report.policy_id != self.policy_for(&active)?.id()?
         {
             return Err("index or policy differs from the active snapshot".into());
         }
         Ok(active)
+    }
+
+    pub fn policy_for(&self, snapshot: &Snapshot) -> Result<Policy, String> {
+        if let Some(goals) = &snapshot.goals {
+            goals.preserves(&self.repository.policy)?;
+            Ok(goals.clone())
+        } else {
+            Ok(self.repository.policy.clone())
+        }
     }
 
     pub fn draft(&self, root: &Path, id: &str) -> Result<Snapshot, String> {
@@ -127,6 +148,48 @@ impl Index {
         files::record(root, hash)
     }
 
+    /// Import a source-only directory or an ordinary export into a new
+    /// history. The source identity is pinned before any output is written.
+    pub fn adopt(
+        source: &Path,
+        revision: &str,
+        dest: &Path,
+        policy: Policy,
+    ) -> Result<Self, String> {
+        let file = files::index_path(source)?;
+        let doc: Document = if file.try_exists().map_err(|e| e.to_string())? {
+            let raw: serde_json::Value = files::read(&file)?;
+            if raw.get("repository").is_some() {
+                return Err("already a versioned project".into());
+            }
+            let build: EntityBuildReport =
+                serde_json::from_value(raw).map_err(|e| e.to_string())?;
+            if build.representations.is_empty()
+                || !build
+                    .representations
+                    .values()
+                    .all(|r| r.asset.as_ref().is_some_and(|a| a.revision == revision))
+            {
+                return Err("stale export revision".into());
+            }
+            files::read(&files::path(source, &format!("sources/{revision}.json"))?)?
+        } else {
+            files::read(&files::path(source, "entity.json")?)?
+        };
+        doc.validate()?;
+        if doc.revision()? != revision {
+            return Err("stale adoption source".into());
+        }
+        if dest.try_exists().map_err(|e| e.to_string())? {
+            return Err("adoption requires a new project directory".into());
+        }
+        let scratch = storage::ScratchDir::new(dest.parent().ok_or("missing parent")?)
+            .map_err(|e| e.to_string())?;
+        let index = Self::create(scratch.path(), &doc, policy)?;
+        scratch.publish(dest).map_err(|e| e.to_string())?;
+        Ok(index)
+    }
+
     pub fn create(root: &Path, doc: &Document, policy: Policy) -> Result<Self, String> {
         let _lock = files::lock(root)?;
         if files::index_path(root)?.exists() {
@@ -138,6 +201,8 @@ impl Index {
             build,
             report,
             review: None,
+            goals: None,
+            approved: false,
         };
         snapshot.verify(root)?;
         let id = files::store(root, &snapshot)?;
@@ -159,6 +224,17 @@ impl Index {
 }
 
 impl Snapshot {
+    pub fn approved_actions(&self) -> BTreeMap<String, Vec<String>> {
+        if !self.approved || !self.report.passed() {
+            return BTreeMap::new();
+        }
+        self.report
+            .coverage
+            .iter()
+            .map(|(rep, actions)| (rep.clone(), actions.keys().cloned().collect()))
+            .collect()
+    }
+
     pub fn source(&self, root: &Path) -> Result<Document, String> {
         let path = files::path(root, &format!("sources/{}.json", self.report.revision))?;
         let doc: Document = files::read(&path)?;

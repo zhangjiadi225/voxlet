@@ -24,47 +24,67 @@ impl Index {
 
 impl Cast {
     pub fn resolve(self, library: &Path) -> Result<Scene, String> {
-        self.compile(|reference| {
-            let root = files::path(library, &reference.directory)?;
-            let raw: serde_json::Value = files::read(&files::index_path(&root)?)?;
-            let build: EntityBuildReport = if raw.get("repository").is_some() {
-                let index: Index = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-                if let Some(id) = &reference.revision {
-                    index.at_revision(&root, id)?.build
+        self.compile_fitted(
+            |reference| {
+                let root = files::path(library, &reference.directory)?;
+                let raw: serde_json::Value = files::read(&files::index_path(&root)?)?;
+                let (build, approved_actions) = if raw.get("repository").is_some() {
+                    let index: Index = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+                    let snapshot = if let Some(id) = &reference.revision {
+                        index.at_revision(&root, id)?
+                    } else {
+                        let current = index.current(&root)?;
+                        current.verify(&root)?;
+                        current
+                    };
+                    let actions = snapshot
+                        .approved_actions()
+                        .remove(&reference.rep)
+                        .unwrap_or_default();
+                    (snapshot.build, actions)
                 } else {
-                    let current = index.current(&root)?;
-                    current.verify(&root)?;
-                    current.build
+                    (
+                        serde_json::from_value::<EntityBuildReport>(raw)
+                            .map_err(|e| e.to_string())?,
+                        vec![],
+                    )
+                };
+                let rep = build.representations.get(&reference.rep).ok_or_else(|| {
+                    format!("missing {} in {}", reference.rep, reference.directory)
+                })?;
+                let a = rep.asset.as_ref().ok_or("missing asset identity")?;
+                let product = load_product(&root, rep)?;
+                if rep.key != reference.rep
+                    || product
+                        .bundle
+                        .actors
+                        .first()
+                        .is_none_or(|p| p.id != a.actor_id || p.rig_id != a.rig_id)
+                {
+                    return Err("mismatched representation or preview actor".into());
                 }
-            } else {
-                serde_json::from_value(raw).map_err(|e| e.to_string())?
-            };
-            let rep = build
-                .representations
-                .get(&reference.rep)
-                .ok_or_else(|| format!("missing {} in {}", reference.rep, reference.directory))?;
-            let a = rep.asset.as_ref().ok_or("missing asset identity")?;
-            let product = load_product(&root, rep)?;
-            if rep.key != reference.rep
-                || product
-                    .bundle
-                    .actors
-                    .first()
-                    .is_none_or(|p| p.id != a.actor_id || p.rig_id != a.rig_id)
-            {
-                return Err("mismatched representation or preview actor".into());
-            }
-            Ok((
-                Provenance {
-                    entity_id: build.entity_id,
-                    license: build.license,
-                    revision: a.revision.clone(),
-                    artifact: a.artifact.clone(),
-                    parts: a.parts.clone(),
-                },
-                product,
-            ))
-        })
+                Ok((
+                    Provenance {
+                        entity_id: build.entity_id,
+                        license: build.license,
+                        revision: a.revision.clone(),
+                        artifact: a.artifact.clone(),
+                        parts: a.parts.clone(),
+                        sockets: a.sockets.clone(),
+                        approved_actions,
+                    },
+                    product,
+                ))
+            },
+            |reference| {
+                let root = files::path(library, &reference.directory)?;
+                let revision = reference
+                    .revision
+                    .as_ref()
+                    .ok_or("missing pinned revision")?;
+                files::read(&files::path(&root, &format!("sources/{revision}.json"))?)
+            },
+        )
     }
 }
 

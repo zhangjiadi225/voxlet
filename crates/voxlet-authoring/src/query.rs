@@ -152,7 +152,7 @@ impl Query {
                     "space":"patch_local","points":p.neighborhood(seed, *radius)?})
             }
             Self::Action { action, pattern } => {
-                action::inspect(doc, action, pattern.as_ref(), fetch)?
+                action::inspect(doc, action, pattern.as_ref(), policy, fetch)?
             }
             Self::Describe { selector } => {
                 let selected = doc.select(selector)?;
@@ -206,7 +206,7 @@ impl Query {
                     };
                     let count: usize = product.bundle.surfels.iter().map(|s| s.point_count()).sum();
                     reps.insert(key.clone(),json!({"kind":kind,"artifact":artifact,"coordinates":axes,"preview_actor":id,
-                        "rig_id":rig.id,"inventory":rig.inventory(),"play":packets,"sources":sources,
+                        "rig_id":rig.id,"sockets":doc.sockets,"equipment_mode":if doc.sockets.is_empty(){"none"}else if kind=="pixels"{"baked_card"}else{"particle_bindings"},"inventory":rig.inventory(),"play":packets,"sources":sources,
                         "cards":product.bundle.cards.len(),"particles":count}));
                 }
                 json!({"name":doc.display_name,"license":doc.license,"tags":doc.tags,"parts":parts,"representations":reps,"actions":doc.actions,"policy":policy})

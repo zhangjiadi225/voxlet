@@ -176,6 +176,7 @@ impl LayerInput {
             tags: vec![],
             parts,
             actions: BTreeMap::new(),
+            sockets: Default::default(),
             representations: BTreeMap::from([("dots".into(), Representation::Surface(model))]),
         };
         candidate.validate()?;

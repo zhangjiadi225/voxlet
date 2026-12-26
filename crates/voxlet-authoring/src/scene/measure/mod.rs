@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use voxlet_compiler::{entity::SourceMap, pipelines::surface::probes::Detail};
 use voxlet_sim::observation::ObservedFrame;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Subject {
     pub actor: String,
@@ -21,7 +21,7 @@ pub struct Subject {
     pub patch: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
     Visibility {
@@ -61,8 +61,74 @@ pub enum Probe {
     },
 }
 
+use voxlet_compiler::entity::Product;
+use voxlet_format::VoxletWorldBundle;
+
+/// Entity probes and scene probes evaluate the same decoded oriented discs.
+pub(super) trait MeasureSource {
+    fn world(&self) -> &VoxletWorldBundle;
+    fn check_attachment(&self, _actor: &str, _part: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn map(&self, actor: &str) -> Result<&SourceMap, String>;
+}
+
+impl MeasureSource for Scene {
+    fn world(&self) -> &VoxletWorldBundle {
+        &self.world
+    }
+    fn map(&self, actor: &str) -> Result<&SourceMap, String> {
+        self.source_map(actor)
+    }
+    fn check_attachment(&self, actor: &str, part: &str) -> Result<(), String> {
+        let Some(fit) = self.stage.fittings.get(actor) else {
+            return Ok(());
+        };
+        let source = &self.stage.sources[&self.stage.cast.actors[actor].asset];
+        let mut id = part;
+        // Pivots still exist on the shared skeleton after removing a subtree.
+        for _ in 0..source.parts.len() {
+            for (name, slot) in &source.sockets {
+                if slot.options.iter().any(|(choice, root)| {
+                    root == id && fit.selected.get(name).and_then(Option::as_ref) != Some(choice)
+                }) {
+                    return Err(format!("{actor}/{part}: detached equipment"));
+                }
+            }
+            let Some(parent) = source.parts.get(id).and_then(|p| p.parent.as_deref()) else {
+                return Ok(());
+            };
+            id = parent;
+        }
+        Err("cyclic part ancestry".into())
+    }
+}
+
+impl MeasureSource for Product {
+    fn world(&self) -> &VoxletWorldBundle {
+        &self.bundle
+    }
+    fn map(&self, _: &str) -> Result<&SourceMap, String> {
+        Ok(&self.locations)
+    }
+}
+
+pub(crate) fn posed_hit(
+    product: &Product,
+    observed: &ObservedFrame,
+    detail: Detail,
+    origin: [f32; 3],
+    direction: [f32; 3],
+) -> Result<Option<particles::Hit>, String> {
+    let origin = Vec3::from(origin);
+    if !origin.is_finite() {
+        return Err("nonfinite ray origin".into());
+    }
+    Frame::new(product, observed, [1, 1], detail)?.ray(None, origin, unit(direction)?, false)
+}
+
 pub(super) struct Frame<'a> {
-    scene: &'a Scene,
+    scene: &'a dyn MeasureSource,
     observed: &'a ObservedFrame,
     right: Vec3,
     up: Vec3,
@@ -74,7 +140,7 @@ pub(super) struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     pub(super) fn new(
-        scene: &'a Scene,
+        scene: &'a dyn MeasureSource,
         observed: &'a ObservedFrame,
         size: [u32; 2],
         detail: Detail,
@@ -96,26 +162,17 @@ impl<'a> Frame<'a> {
         })
     }
     fn map(&self, actor: &str) -> Result<&SourceMap, String> {
-        let source = self
-            .scene
-            .stage
-            .cast
-            .actors
-            .get(actor)
-            .ok_or_else(|| format!("unknown actor {actor}"))?;
-        self.scene
-            .maps
-            .get(&source.asset)
-            .ok_or("missing asset map".into())
+        self.scene.map(actor)
     }
     fn screen(&self, p: Vec3) -> Vec2 {
         let offset = p - self.observed.frame.camera.target;
         self.size * 0.5 + Vec2::new(offset.dot(self.right), -offset.dot(self.up)) * self.scale
     }
     fn anchor(&self, actor: &str, marker: &Marker) -> Result<(Location, Vec3), String> {
+        self.scene.check_attachment(actor, &marker.part)?;
         let pose = self.observed.actor(actor)?;
         let location = locate(
-            &self.scene.world,
+            self.scene.world(),
             self.map(actor)?,
             self.observed,
             pose,

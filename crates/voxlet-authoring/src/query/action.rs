@@ -1,7 +1,7 @@
 //! A motion pattern carries joint intent across proportions. Frame numbers,
 //! painted pixels and instance IDs are local to their source.
 mod poses;
-use crate::guard::Mutation;
+use crate::guard::{Check, Mutation, Policy, Rule};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,6 +16,18 @@ pub struct Pattern {
     #[serde(default)]
     pub looped: bool,
     pub tracks: BTreeMap<String, Channel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<Contact>,
+}
+
+/// Keep dimensionless contact intent. Distances, absolute rays and camera
+/// coordinates must be supplied for the target's own dimensions.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contact {
+    pub first: Selector,
+    pub second: Selector,
+    pub beat: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,7 +65,7 @@ fn axis(doc: &Document, joint: &str) -> Result<Option<Vec3>, String> {
 }
 
 impl Pattern {
-    fn read(doc: &Document, name: &str) -> Result<Self, String> {
+    fn read(doc: &Document, name: &str, policy: &Policy) -> Result<Self, String> {
         let action = doc.actions.get(name).ok_or("missing source action")?;
         let poses = poses::read(doc, name)?;
         let ids: BTreeSet<_> = action.angles_deg.keys().chain(poses.keys()).collect();
@@ -88,7 +100,34 @@ impl Pattern {
                 },
             );
         }
+        let selector = |part: &str| -> Result<Selector, String> {
+            let p = doc.parts.get(part).ok_or("missing contact part")?;
+            Ok(Selector {
+                role: Some(p.role.clone()),
+                side: p.side.clone(),
+                ..Default::default()
+            })
+        };
+        let mut contacts = vec![];
+        for r in policy.rules.values() {
+            if let Check::PixelContact {
+                action,
+                beat,
+                first,
+                second,
+            } = &r.test
+            {
+                if action == name {
+                    contacts.push(Contact {
+                        first: selector(first)?,
+                        second: selector(second)?,
+                        beat: *beat,
+                    });
+                }
+            }
+        }
         Ok(Self {
+            contacts,
             beats_ms: action.beats_ms.clone(),
             looped: action.looped,
             tracks,
@@ -218,10 +257,39 @@ impl Pattern {
                 });
             }
         }
+        let mut add_goals = Policy::default();
+        for (index, contact) in self.contacts.iter().enumerate() {
+            if !has_pixels || contact.beat >= self.beats_ms.len() {
+                return Err("pixel contact has no target drawing or beat".into());
+            }
+            let first = doc.unique_part(&contact.first)?;
+            let second = doc.unique_part(&contact.second)?;
+            if first == second {
+                return Err("contact resolves to one part".into());
+            }
+            for (rep, source) in &doc.representations {
+                if matches!(source, Representation::Pixels(_)) {
+                    add_goals.rules.insert(
+                        format!("{name}.contact.{index}.{rep}"),
+                        Rule {
+                            rep: rep.clone(),
+                            test: Check::PixelContact {
+                                first: first.into(),
+                                second: second.into(),
+                                action: name.into(),
+                                beat: contact.beat,
+                            },
+                        },
+                    );
+                }
+            }
+        }
         Ok(
-            json!({"status":"can_generate","binding":binding,"changes":changes,
+            json!({"status":"can_generate","add_goals":add_goals,"binding":binding,"changes":changes,
             "pixel_only_parts":pixel_only_parts,
-            "candidate_revision":candidate.revision()?,"requires_playback_check":true}),
+            "candidate_revision":candidate.revision()?,"requires_playback_check":true,
+        "goal_scope":crate::guard::track_scope(doc,&changes).into_iter().flat_map(|((rep,action),parts)|
+                    parts.into_iter().map(move |part|json!({"action":action,"part":part,"rep":rep}))).collect::<Vec<_>>()}),
         )
     }
 }
@@ -274,6 +342,7 @@ pub(super) fn inspect(
     doc: &Document,
     name: &str,
     pattern: Option<&Pattern>,
+    policy: &Policy,
     fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
 ) -> Result<Value, String> {
     if let Some(template) = pattern {
@@ -312,8 +381,13 @@ pub(super) fn inspect(
             "play":play,"duration_ms":clip.duration_ms,"mode":clip.mode}),
         );
     }
-    let mut answer = json!({"action":name,"representations":reps});
-    match Pattern::read(doc, name) {
+    let scoped: BTreeMap<_, _> = policy
+        .rules
+        .iter()
+        .filter(|(_, r)| r.test.action() == name)
+        .collect();
+    let mut answer = json!({"action":name,"representations":reps,"source_goals":scoped});
+    match Pattern::read(doc, name, policy) {
         Ok(recipe) => answer["pattern"] = json!(recipe),
         Err(e) => answer["transfer_blocked"] = json!(e),
     }

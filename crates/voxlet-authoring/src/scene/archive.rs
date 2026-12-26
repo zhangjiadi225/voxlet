@@ -7,6 +7,8 @@ use voxlet_format::{fnv1a_64, VoxletLimits, VoxletWorldBundle};
 pub(crate) struct Manifest {
     stage: Stage,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) acceptance: Option<super::acceptance::Receipt>,
 }
 
 pub(crate) struct Archive {
@@ -24,14 +26,19 @@ impl Scene {
         let bytes = self.world.encode_vxc().map_err(|e| e.to_string())?;
         let maps = serde_json::to_vec(&self.maps).map_err(|e| e.to_string())?;
         let id = digest(&self.stage, &bytes, &maps)?;
-        Ok(Archive {
+        let mut archive = Archive {
             manifest: Manifest {
                 stage: self.stage,
                 id,
+                acceptance: None,
             },
             bytes,
             maps,
-        })
+        };
+        if archive.manifest.stage.cast.acceptance.is_some() {
+            archive.manifest.acceptance = archive.unpack()?.receipt(&archive.manifest.id)?;
+        }
+        Ok(archive)
     }
 }
 
@@ -40,6 +47,13 @@ impl Archive {
         if self.manifest.id != digest(&self.manifest.stage, &self.bytes, &self.maps)? {
             return Err("stale scene, cast or source map".into());
         }
+        let scene = self.unpack()?;
+        if scene.receipt(&self.manifest.id)? != self.manifest.acceptance {
+            return Err("stale or missing scene acceptance".into());
+        }
+        Ok(scene)
+    }
+    fn unpack(&self) -> Result<Scene, String> {
         Ok(Scene {
             world: VoxletWorldBundle::decode_vxc(&self.bytes, &VoxletLimits::default())
                 .map_err(|e| e.to_string())?,

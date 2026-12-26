@@ -22,6 +22,8 @@ pub struct Document {
     pub parts: BTreeMap<String, Part>,
     #[serde(default)]
     pub actions: BTreeMap<String, Action>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sockets: super::Sockets,
     pub representations: BTreeMap<String, Representation>,
 }
 
@@ -166,6 +168,7 @@ impl Document {
             check_id(id).map_err(|e| e.to_string())?;
         }
         self.part_order()?;
+        self.validate_sockets()?;
         for (id, part) in &self.parts {
             if part.role.trim().is_empty() {
                 return Err(format!("{id}: missing role"));

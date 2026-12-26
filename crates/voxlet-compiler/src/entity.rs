@@ -32,6 +32,8 @@ mod document;
 mod edit;
 pub use edit::{Change, Edit};
 mod product;
+mod sockets;
+pub use sockets::{select_equipment, Socket, Sockets};
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
 pub use product::{AssetDescriptor, Encoded, EntityArchive, Product, SourceMap};
 

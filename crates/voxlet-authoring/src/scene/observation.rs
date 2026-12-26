@@ -21,7 +21,7 @@ pub enum Selection {
     },
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Inspection {
     pub selection: Option<Selection>,
@@ -31,6 +31,8 @@ pub struct Inspection {
     pub viewport: Option<[u32; 2]>,
     pub detail: Detail,
     pub probes: BTreeMap<String, Probe>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub expect: BTreeMap<String, super::Expect>,
 }
 
 impl Scene {
@@ -76,6 +78,14 @@ impl Scene {
             .actors
             .get_mut(&id)
             .ok_or("missing cast member")?;
+        if self.stage.cast.assets[&entry.asset].require_approved
+            && !self.stage.sources[&entry.asset]
+                .approved_actions
+                .iter()
+                .any(|a| a == action)
+        {
+            return Err(format!("no approval for {action}"));
+        }
         let target = self
             .world
             .actors
@@ -88,7 +98,7 @@ impl Scene {
         Ok(id)
     }
 
-    pub fn inspect(&self, req: &Inspection) -> Result<Value, String> {
+    pub(super) fn sample(&self, req: &Inspection) -> Result<(Option<String>, Vec<Value>), String> {
         let focus = req.selection.as_ref().map(|s| self.select(s)).transpose()?;
         let mut result = vec![];
         let views = if req.views.is_empty() {
@@ -135,8 +145,13 @@ impl Scene {
                 result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":frame.measure(&req.probes)}));
             }
         }
+        Ok((focus, result))
+    }
+
+    pub fn inspect(&self, req: &Inspection) -> Result<Value, String> {
+        let (focus, result) = self.sample(req)?;
         Ok(
-            json!({"cast":self.stage.cast,"sources":self.stage.sources,"selected":focus,"samples":result,
+            json!({"cast":self.stage.cast,"sources":self.stage.sources,"fittings":self.stage.fittings,"selected":focus,"samples":result,"acceptance":req.assess(&result),
             "camera_units":"world, relative to target, right/up/forward","geometry":{"cards":self.world.cards.len(),
             "particles":self.world.surfels.iter().map(|s|s.point_count()).sum::<usize>(),"bricks":self.world.bricks.len()}}),
         )

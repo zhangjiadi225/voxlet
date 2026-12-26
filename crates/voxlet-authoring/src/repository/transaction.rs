@@ -51,13 +51,25 @@ impl Index {
         {
             return Err("stale base_revision or superseded draft".into());
         }
+        let active_policy = index.policy_for(&current)?;
+        let active_policy = match &command.request {
+            Request::Trial {
+                add_goals: Some(goals),
+                ..
+            }
+            | Request::Approve {
+                add_goals: Some(goals),
+                ..
+            } => active_policy.extend(goals)?,
+            _ => active_policy,
+        };
         let entry = match &command.request {
             Request::Trial { .. } | Request::Repair { .. } => {
                 let doc = current.source(root)?;
                 current.verify(root)?;
-                let policy = &index.repository.policy;
+                let policy = active_policy;
                 let trial = match &command.request {
-                    Request::Trial { changes } => policy.trial(&doc, changes)?,
+                    Request::Trial { changes, .. } => policy.trial(&doc, changes)?,
                     Request::Repair { budget } => policy.repair(&doc, *budget)?,
                     _ => unreachable!(),
                 };
@@ -69,6 +81,8 @@ impl Index {
                     build,
                     report: trial.after,
                     review: None,
+                    goals: (policy.id()? != index.repository.policy.id()?).then_some(policy),
+                    approved: false,
                 };
                 snapshot.verify(root)?;
                 Entry {
@@ -87,17 +101,9 @@ impl Index {
                 if !entry.eligible {
                     return Err("draft did not meet the original goals".into());
                 }
-                let policy = &index.repository.policy;
-                if policy.visual_review && review.is_none() {
-                    return Err("image review is pending".into());
-                }
-                if review
-                    .as_ref()
-                    .is_some_and(|r| r.images.values().flatten().any(|p| p.capture.is_none()))
-                {
-                    return Err("new reviews require a playback capture".into());
-                }
                 let mut draft = index.draft(root, id)?;
+                let policy = index.policy_for(&draft)?;
+                policy.preserves(&active_policy)?;
                 let audit = index.trial_result(root, id)?;
                 let ops: Vec<Mutation> = serde_json::from_value(audit["mutations"].clone())
                     .map_err(|e| e.to_string())?;
@@ -108,17 +114,44 @@ impl Index {
                     || replay.after.revision != entry.candidate_revision
                     || replay.after.revision != draft.source(root)?.revision()?
                     || replay.after.artifacts != draft.report.artifacts
+                    || replay.after.policy_id != draft.report.policy_id
                 {
                     return Err("candidate failed revalidation".into());
                 }
                 draft.report = replay.after;
-                draft.review = review.clone();
-                draft.verify(root)?;
+                draft.approve(root, &policy, review.clone())?;
                 entry.candidate = files::store(root, &draft)?;
                 index.repository.history.push(entry.candidate.clone());
                 index.build = draft.build;
                 entry.state = State::Accepted;
                 entry
+            }
+            Request::Approve { review, .. } => {
+                current.verify(root)?;
+                let mut snapshot = current;
+                let report = active_policy.inspect(&snapshot.source(root)?)?;
+                if !report.passed() || report.artifacts != snapshot.report.artifacts {
+                    return Err(
+                        "approval requires declared passing checks on current artifacts".into(),
+                    );
+                }
+                snapshot.report = report;
+                if snapshot.report.policy_id != index.repository.policy.id()? {
+                    snapshot.goals = Some(active_policy.clone());
+                }
+                snapshot.approve(root, &active_policy, review.clone())?;
+                let candidate = files::store(root, &snapshot)?;
+                index.repository.history.push(candidate.clone());
+                Entry {
+                    request_id,
+                    base_revision: command.base_revision.clone(),
+                    generation,
+                    candidate,
+                    candidate_revision: snapshot.report.revision,
+                    state: State::Accepted,
+                    eligible: true,
+                    trial: None,
+                }
             }
             Request::Discard => {
                 let mut e = existing.ok_or("missing draft")?;
@@ -137,7 +170,7 @@ impl Index {
                 let (reference, snapshot) = found.ok_or("revision was never active")?;
                 snapshot.verify(root)?;
                 snapshot.source(root)?;
-                if snapshot.report.policy_id != index.repository.policy.id()? {
+                if snapshot.report.policy_id != index.policy_for(&snapshot)?.id()? {
                     return Err("restore policy mismatch".into());
                 }
                 index.build = snapshot.build;

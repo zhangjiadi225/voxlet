@@ -179,6 +179,7 @@ impl Confirmation {
             tags: vec![],
             parts,
             actions,
+            sockets: Default::default(),
             representations: BTreeMap::from([(self.rep.clone(), Representation::Pixels(art))]),
         };
         // Compare the actual decoded card. Hidden RGB under zero alpha has no

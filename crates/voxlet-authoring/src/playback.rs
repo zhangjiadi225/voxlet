@@ -178,6 +178,32 @@ impl PixelFrame<'_> {
         })
     }
 
+    /// Four-connected boundary on the decoded drawing. An alpha contribution
+    /// below the display cutoff cannot establish contact on its own.
+    pub(crate) fn contact(&self, a: &str, b: &str) -> Result<Option<[[u16; 2]; 2]>, String> {
+        if a == b {
+            return Err("contact needs two different parts".into());
+        }
+        let cells = |part: &str| {
+            self.map
+                .parts
+                .get(part)
+                .map(|r| self.pixels.visible_cells(&r.runs))
+                .ok_or_else(|| format!("missing layer {part}"))
+        };
+        let target = cells(b)?.collect::<std::collections::BTreeSet<_>>();
+        for (x, y) in cells(a)? {
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                if let (Some(u), Some(v)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) {
+                    if target.contains(&(u, v)) {
+                        return Ok(Some([[x, y], [u, v]]));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Compare actual displayed colors at the part's old and new visible cells.
     /// Motion elsewhere in the picture cannot count as motion of this part.
     fn changed(&self, other: &Self, part: &str) -> Result<bool, String> {
