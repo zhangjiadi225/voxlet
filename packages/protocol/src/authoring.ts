@@ -280,6 +280,13 @@ export type VoxletAuthorRequest =
       inspection?: VoxletSceneInspection;
     };
 
+export interface VoxletBuildWork {
+  rebuilt_representations: string[];
+  reused_representations: string[];
+  rebuilt_surface_parts: Record<string, string[]>;
+  reused_surface_parts: Record<string, string[]>;
+}
+
 export interface VoxletAuthorResult extends Fields {
   source_id?: string;
   canvas?: XY;
@@ -288,7 +295,7 @@ export interface VoxletAuthorResult extends Fields {
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;
   evidence?: Fields;
-  trial?: Fields & { eligible: boolean; configured: boolean; stop: string; tracks: Array<{
+  trial?: Fields & { work: VoxletBuildWork; eligible: boolean; configured: boolean; stop: string; tracks: Array<{
     rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
   }> };
   candidate?: VoxletEntitySource;

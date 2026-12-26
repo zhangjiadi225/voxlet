@@ -114,7 +114,7 @@ pub fn dispatch(
         let policy = index.policy_for(&snapshot)?;
         return Ok(json!({"operation_id":command.operation_id,"entry":entry,
             "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
-            "tracks":result.as_ref().map(|t|&t["tracks"]),
+            "trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
             "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
             "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()}));
     }

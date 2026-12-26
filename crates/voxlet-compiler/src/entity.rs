@@ -35,7 +35,8 @@ mod product;
 mod sockets;
 pub use sockets::{select_equipment, Socket, Sockets};
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
-pub use product::{AssetDescriptor, Encoded, EntityArchive, Product, SourceMap};
+pub use product::{AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap};
+pub(crate) use product::PartReuse;
 
 pub const ENTITY_SCHEMA_VERSION: u32 = 1;
 

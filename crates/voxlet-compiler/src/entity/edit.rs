@@ -124,15 +124,28 @@ impl Change {
 }
 
 impl Document {
-    pub fn edited(&self, key: &str, ops: &[Edit]) -> Result<Self, String> {
-        if ops.is_empty() {
-            return Err("empty edit".into());
-        }
+    /// A batch is private until all affected representations compile. Apply
+    /// the typed operations to one copy in order so later picks see earlier edits.
+    pub(super) fn apply_batch<'a>(
+        &self,
+        groups: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
+    ) -> Result<Self, String> {
         self.validate()?;
         let mut next = self.clone();
-        for op in ops {
-            next.apply(key, op)?;
+        for (key, ops) in groups {
+            if ops.is_empty() {
+                return Err("empty edit".into());
+            }
+            for op in ops {
+                next.apply(key, op)?;
+            }
+            next.validate()?;
         }
+        Ok(next)
+    }
+
+    pub fn edited(&self, key: &str, ops: &[Edit]) -> Result<Self, String> {
+        let next = self.apply_batch([(key, ops)])?;
         // Validate the complete candidate before it can escape, including all
         // representations touched by a shared track.
         if ops

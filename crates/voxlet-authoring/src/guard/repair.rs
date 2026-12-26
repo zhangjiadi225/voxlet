@@ -1,4 +1,5 @@
-use super::{Evaluator, Policy, Report, Status};
+use super::{Compilation, Policy, Report, Status};
+use voxlet_compiler::entity::BuildWork;
 use serde::{Deserialize, Serialize};
 use voxlet_compiler::entity::{Document, Edit};
 
@@ -19,6 +20,7 @@ pub struct Attempt {
 
 #[derive(Debug, Serialize)]
 pub struct Trial {
+    pub work: BuildWork,
     pub before: Report,
     pub after: Report,
     pub mutations: Vec<Mutation>,
@@ -56,17 +58,55 @@ impl Policy {
     /// Manual changes still run every frozen check. A failed candidate is inspectable
     /// and cannot be promoted by the repository.
     pub fn trial(&self, original: &Document, changes: &[Mutation]) -> Result<Trial, String> {
+        self.trial_using(original, changes, &Compilation::new(original)?)
+            .map(|(trial, _)| trial)
+    }
+
+    pub(crate) fn trial_using(
+        &self,
+        original: &Document,
+        changes: &[Mutation],
+        base: &Compilation,
+    ) -> Result<(Trial, Compilation), String> {
         if changes.is_empty() {
             return Err("missing changes".into());
         }
-        let mut evaluator = Evaluator::default();
-        let before = evaluator.run(original, self)?;
-        let mut candidate = original.clone();
-        for change in changes {
-            candidate = candidate.edited(&change.rep, &change.ops)?;
+        let before = self.inspect_compilation(original, base)?;
+        let (candidate, build) = base.edited(
+            original,
+            changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
+        )?;
+        let trial = self.assess(before, changes, candidate, &build)?;
+        Ok((trial, build))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn revalidate(
+        &self,
+        base: &Document,
+        before: &Report,
+        changes: &[Mutation],
+    ) -> Result<Report, String> {
+        let (candidate, build) = Compilation::replay(
+            base,
+            changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
+        )?;
+        let trial = self.assess(before.clone(), changes, candidate, &build)?;
+        if !trial.eligible {
+            return Err("candidate failed revalidation".into());
         }
-        let after = evaluator.run(&candidate, self)?;
-        let tracks = evaluator.tracks(&candidate, self, &after, changes);
+        Ok(trial.after)
+    }
+
+    fn assess(
+        &self,
+        before: Report,
+        changes: &[Mutation],
+        candidate: Document,
+        build: &Compilation,
+    ) -> Result<Trial, String> {
+        let after = self.inspect_compilation(&candidate, build)?;
+        let tracks = self.tracks(&candidate, build, &after, changes);
         let configured = !self.rules.is_empty();
         let missing = tracks.iter().any(|t| !t.uncovered.is_empty());
         let eligible = before.revision != after.revision
@@ -85,6 +125,7 @@ impl Policy {
             "unchanged"
         };
         Ok(Trial {
+            work: build.work().clone(),
             before,
             after,
             candidate,
@@ -98,8 +139,17 @@ impl Policy {
     }
 
     pub fn repair(&self, original: &Document, budget: u16) -> Result<Trial, String> {
-        let mut evaluator = Evaluator::default();
-        let before = evaluator.run(original, self)?;
+        self.repair_using(original, budget, Compilation::new(original)?)
+            .map(|(t, _)| t)
+    }
+
+    pub(crate) fn repair_using(
+        &self,
+        original: &Document,
+        budget: u16,
+        mut build: Compilation,
+    ) -> Result<(Trial, Compilation), String> {
+        let before = self.inspect_compilation(original, &build)?;
         let mut after = before.clone();
         let mut candidate = original.clone();
         let mut attempts = vec![];
@@ -130,12 +180,15 @@ impl Policy {
                         rep: self.rules[id].rep.clone(),
                         ops: vec![edit.clone()],
                     };
-                    let result = candidate
-                        .edited(&proposed.rep, &proposed.ops)
-                        .and_then(|doc| {
-                            let report = evaluator.run(&doc, self)?;
+                    let result = build
+                        .edited(
+                            &candidate,
+                            [(proposed.rep.as_str(), proposed.ops.as_slice())],
+                        )
+                        .and_then(|(doc, next)| {
+                            let report = self.inspect_compilation(&doc, &next)?;
                             report.improves(&after, id)?;
-                            Ok((doc, report))
+                            Ok((doc, report, next))
                         });
                     attempts.push(Attempt {
                         rule: id.clone(),
@@ -147,7 +200,8 @@ impl Policy {
                             .cloned()
                             .unwrap_or_else(|| "improved".into()),
                     });
-                    if let Ok((doc, report)) = result {
+                    if let Ok((doc, report, next)) = result {
+                        build = next;
                         mutations.push(proposed);
                         candidate = doc;
                         after = report;
@@ -157,16 +211,20 @@ impl Policy {
             }
             break "no_safe_improvement";
         };
-        Ok(Trial {
-            configured: !self.rules.is_empty(),
-            tracks: vec![],
-            eligible: after.passed() && !mutations.is_empty(),
-            before,
-            after,
-            candidate,
-            mutations,
-            attempts,
-            stop: stop.into(),
-        })
+        Ok((
+            Trial {
+                work: build.work().clone(),
+                configured: !self.rules.is_empty(),
+                tracks: vec![],
+                eligible: after.passed() && !mutations.is_empty(),
+                before,
+                after,
+                candidate,
+                mutations,
+                attempts,
+                stop: stop.into(),
+            },
+            build,
+        ))
     }
 }

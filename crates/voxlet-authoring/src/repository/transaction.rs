@@ -68,15 +68,15 @@ impl Index {
                 let doc = current.source(root)?;
                 current.verify(root)?;
                 let policy = active_policy;
-                let trial = match &command.request {
-                    Request::Trial { changes, .. } => policy.trial(&doc, changes)?,
-                    Request::Repair { budget } => policy.repair(&doc, *budget)?,
+                let base =
+                    voxlet_compiler::entity::Compilation::reopen(&doc, root, &current.build)?;
+                let (trial, compiled) = match &command.request {
+                    Request::Trial { changes, .. } => policy.trial_using(&doc, changes, &base)?,
+                    Request::Repair { budget } => policy.repair_using(&doc, *budget, base)?,
                     _ => unreachable!(),
                 };
                 let trial_id = files::store(root, &trial)?;
-                let build = trial
-                    .candidate
-                    .materialize(root, None, Some(&current.build))?;
+                let build = compiled.materialize(&trial.candidate, root)?;
                 let snapshot = Snapshot {
                     build,
                     report: trial.after,
@@ -109,16 +109,15 @@ impl Index {
                     .map_err(|e| e.to_string())?;
                 // Repeat typed edits from the confirmed base to enforce locks and
                 // unchanged goals even across restarts. Ignore any cached verdict.
-                let replay = policy.trial(&current.source(root)?, &ops)?;
-                if !replay.eligible
-                    || replay.after.revision != entry.candidate_revision
-                    || replay.after.revision != draft.source(root)?.revision()?
-                    || replay.after.artifacts != draft.report.artifacts
-                    || replay.after.policy_id != draft.report.policy_id
+                let replay = policy.revalidate(&current.source(root)?, &current.report, &ops)?;
+                if replay.revision != entry.candidate_revision
+                    || replay.revision != draft.source(root)?.revision()?
+                    || replay.artifacts != draft.report.artifacts
+                    || replay.policy_id != draft.report.policy_id
                 {
                     return Err("candidate failed revalidation".into());
                 }
-                draft.report = replay.after;
+                draft.report = replay;
                 draft.approve(root, &policy, review.clone())?;
                 entry.candidate = files::store(root, &draft)?;
                 index.repository.history.push(entry.candidate.clone());

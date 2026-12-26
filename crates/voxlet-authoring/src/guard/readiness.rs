@@ -1,6 +1,6 @@
 //! A saved work-in-progress may have no checks. Track the difference between
 //! replaying a clip and meeting a declared goal on the part that changed.
-use super::{Check, Evaluator, Mutation, Policy, Report};
+use super::{Check, Compilation, Mutation, Policy, Report};
 use crate::playback::{pixel_frame, Replay};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -126,11 +126,11 @@ pub(crate) fn track_scope<'a>(
     tracks
 }
 
-impl Evaluator {
+impl Policy {
     pub(super) fn tracks(
         &self,
         doc: &Document,
-        policy: &Policy,
+        build: &Compilation,
         report: &Report,
         changes: &[Mutation],
     ) -> Vec<TrackProof> {
@@ -138,7 +138,9 @@ impl Evaluator {
             .into_iter()
             .map(|((rep, name), parts)| {
                 let action = &doc.actions[name];
-                let product = &self.products[rep].2;
+                let product = build
+                    .product(rep)
+                    .expect("every compiled representation has a decoded product");
                 let verify = || -> Result<(), String> {
                     let actor = &product
                         .bundle
@@ -171,7 +173,7 @@ impl Evaluator {
                     .iter()
                     .filter(|part| {
                         !goals.is_some_and(|ids| {
-                            ids.iter().any(|id| policy.rules[id].test.covers(doc, part))
+                            ids.iter().any(|id| self.rules[id].test.covers(doc, part))
                         })
                     })
                     .cloned()

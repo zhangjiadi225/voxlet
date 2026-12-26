@@ -312,3 +312,60 @@ fn explicit_tiers_cover_both_walls_and_a_small_detail_and_keep_source_ids() {
         assert_eq!(cells.len(), 160);
     }
 }
+
+#[test]
+fn part_reuse_keeps_the_cold_bytes_and_respects_compiler_versions() {
+    use voxlet_compiler::{
+        entity::{Compilation, Edit},
+        media::storage::ScratchDir,
+    };
+    let root = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let doc = spindle();
+    let base = Compilation::new(&doc).unwrap();
+    assert_eq!(base.work().rebuilt_surface_parts["solid"], ["axle", "rim"]);
+    let mut index = base.materialize(&doc, root.path()).unwrap();
+    let open = Compilation::reopen(&doc, root.path(), &index).unwrap();
+    assert_eq!(open.work().reused_representations, ["solid"]);
+    let edits: Vec<Edit> = serde_json::from_value(json!([
+        {"op":"move_patch","part":"axle","patch":"mark","delta":[0,0,0.2]},
+        {"op":"add_point","part":"axle","patch":"mark","point_id":"second",
+         "point":{"pos":[1,1,0],"normal":[0,0,1],"radius":0.2}}
+    ]))
+    .unwrap();
+    let (doc2, updated) = open.edited(&doc, [("solid", edits.as_slice())]).unwrap();
+    assert_eq!(updated.work().rebuilt_surface_parts["solid"], ["axle"]);
+    assert_eq!(updated.work().reused_surface_parts["solid"], ["rim"]);
+    assert_eq!(
+        updated.artifacts(),
+        Compilation::new(&doc2).unwrap().artifacts()
+    );
+    assert!(updated.materialize(&doc, root.path()).is_err());
+    assert!(updated.edited(&doc, [("solid", edits.as_slice())]).is_err());
+    let angle: Edit = serde_json::from_value(
+        json!({"op":"angle","part":"axle","action":"turn","beat":1,"degrees":58}),
+    )
+    .unwrap();
+    let (doc3, rotated) = updated
+        .edited(&doc2, [("solid", std::slice::from_ref(&angle))])
+        .unwrap();
+    assert!(rotated.work().rebuilt_surface_parts.is_empty());
+    assert_eq!(
+        rotated.work().reused_surface_parts["solid"],
+        ["axle", "rim"]
+    );
+    assert_eq!(
+        rotated.artifacts(),
+        Compilation::new(&doc3).unwrap().artifacts()
+    );
+    index
+        .representations
+        .get_mut("solid")
+        .unwrap()
+        .asset
+        .as_mut()
+        .unwrap()
+        .compiler_version = 0;
+    let invalidated = Compilation::reopen(&doc, root.path(), &index).unwrap();
+    assert_eq!(invalidated.work().rebuilt_surface_parts["solid"].len(), 2);
+    assert_eq!(invalidated.artifacts(), base.artifacts());
+}

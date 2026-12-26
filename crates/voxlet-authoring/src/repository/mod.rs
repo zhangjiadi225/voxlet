@@ -195,8 +195,9 @@ impl Index {
         if files::index_path(root)?.exists() {
             return Err("entity directory already exists".into());
         }
-        let report = policy.inspect(doc)?;
-        let build = doc.materialize(root, None, None)?;
+        let compiled = voxlet_compiler::entity::Compilation::new(doc)?;
+        let report = policy.inspect_compilation(doc, &compiled)?;
+        let build = compiled.materialize(doc, root)?;
         let snapshot = Snapshot {
             build,
             report,
@@ -277,13 +278,5 @@ pub fn load_product(
     rep: &voxlet_compiler::entity::CompiledRepresentation,
 ) -> Result<voxlet_compiler::entity::Product, String> {
     use voxlet_compiler::entity::Encoded;
-    let a = rep.asset.as_ref().ok_or("missing v2 metadata")?;
-    let read = |p: &str| std::fs::read(files::path(root, p)?).map_err(|e| e.to_string());
-    Encoded {
-        preview: read(&rep.vxc_path)?,
-        locations: read(&a.locations_path)?,
-        pack: read(&a.pack_path)?,
-        report: rep.clone(),
-    }
-    .decode()
+    Encoded::read(root, rep)?.decode()
 }
