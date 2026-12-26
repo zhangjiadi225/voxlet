@@ -270,7 +270,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
   {
     name: 'voxlet_author_entity',
     description:
-      'Inspect an unlabeled sheet with regions, build a v2 editable pixel or particle asset, measure a decoded pose, try changes, repair under fixed rules, or stage a reusable cast. Trials return a separate candidate. Check trial.eligible and review required images before publishing.',
+      'Convert RGBA layers, a masked image or a seeded image to editable particles. Inspect regions, build an entity, measure a pose, trial a particle split or other edits, repair under fixed rules or stage a reusable cast. Check trial.eligible and review required images before publishing.',
     parameters: {
       type: 'object',
       required: ['request'],
@@ -284,8 +284,26 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
           type: 'object',
           required: ['op'],
           properties: {
-            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions'] },
-            size: { type: 'array', items: { type: 'integer' }, description: 'Sheet width and height for regions.' },
+            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions', 'split'] },
+            size: { type: 'array', items: { type: 'integer' }, description: 'Width and height for regions or split.' },
+            entity_id: { type: 'string', description: 'Required for split.' },
+            license: { type: 'string' },
+            input: {
+              type: 'object',
+              required: ['kind'],
+              description: 'Split uses same-size row-major RRGGBBAA hex. Supply layers back to front, image and mask, or image and seed [x,y] with optional tolerance. Returns a dots surface for native particle edits.',
+              properties: {
+                kind: { type: 'string', enum: ['image', 'mask', 'layers'] },
+                image: { type: 'string' },
+                seed: { type: 'array', items: { type: 'integer' } },
+                pivot: { type: 'array', items: { type: 'number' } },
+                tolerance: { type: 'integer', minimum: 0, maximum: 442 },
+                mask: { type: 'string' },
+                channel: { type: 'string', enum: ['luma', 'alpha'] },
+                layers: { type: 'array', items: { type: 'string' } },
+                max_edge: { type: 'integer', minimum: 1, maximum: 65535 },
+              },
+            },
             rgba_hex: { type: 'string', description: 'Row-major RRGGBBAA pixels for regions.' },
             options: {
               type: 'object',
@@ -298,6 +316,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
                 schema_version: { type: 'integer', enum: [2] },
                 entity_id: { type: 'string' },
                 parts: { type: 'object', description: 'Map part keys to role, parent, side, limits_deg and locked fields.' },
+                sockets: { type: 'object', description: 'Named sockets with option parts and a default. Actors may inherit, select or remove equipment.' },
                 actions: { type: 'object', description: 'Map action IDs to beats_ms and per-part angles_deg.' },
                 representations: {
                   type: 'object',
@@ -308,15 +327,16 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             rep: { type: 'string', description: 'Build just this representation.' },
             request: {
               type: 'object',
-              description: 'For query, supply an op and its arguments. Use describe, action, checks, pixel, pick, section, coverage, fit, motion or trace.',
+              description: 'For query, supply an op and its arguments. Use describe, source, neighborhood, action, checks, pixel, pick, section, coverage, fit, motion or trace.',
             },
-            policy: { type: 'object', description: 'Fixed rules and visual_review for checks, trial and repair.' },
-            changes: { type: 'array', items: { type: 'object' }, description: 'Trial batches with rep and ops targeting named parts.' },
+            policy: { type: 'object', description: 'Fixed rules, required views and visual_review for checks, trial and repair.' },
+            add_goals: { type: 'object', description: 'Extend the trial policy with required goals from the proposed action. Existing constraints stay in force.' },
+            changes: { type: 'array', items: { type: 'object' }, description: 'Trial batches with rep and ops targeting named parts. Use op split on a single surface, with part, patch and either exact ids or a seed with optional radius and tolerance. Optional new_part and parent-local pivot.' },
             budget: { type: 'integer', minimum: 0, maximum: 65535 },
             sources: { type: 'object', description: 'For scene, map cast directory keys to v2 documents.' },
-            cast: { type: 'object', description: 'Scene id, assets, actors and camera presets.' },
+            cast: { type: 'object', description: 'Scene id, assets, actors with equipment, camera presets, environment and acceptance checks.' },
             perform: { type: 'object', description: 'Apply an action once to a selection by id or leftmost.' },
-            inspection: { type: 'object', description: 'Scene views, times_ms, markers and named probes.' },
+            inspection: { type: 'object', description: 'Scene views, times_ms, markers, named probes and expected results in expect.' },
           },
         },
       },

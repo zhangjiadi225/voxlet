@@ -206,7 +206,7 @@ impl Query {
                             Representation::Surface(surface) => {
                                 let node = surface.nodes.get(part).ok_or("missing surface node")?;
                                 let patches: Vec<_> = node.patches.keys().collect();
-                                json!({"offset":node.offset,"axis":node.axis,"binding":node.binding,"anchors":node.anchors,"patches":patches})
+                                json!({"offset":node.offset,"axis":node.axis,"binding":node.binding,"anchors":node.anchors,"patches":patches,"source_point_counts":node.source_point_counts()})
                             }
                         };
                         sources.insert(part.to_owned(), data);

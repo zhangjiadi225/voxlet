@@ -50,6 +50,19 @@ pub struct Part {
     pub limits_deg: Option<[f32; 2]>,
 }
 
+impl Part {
+    pub(crate) fn layer(role: &str, parent: Option<String>) -> Self {
+        Self {
+            role: role.into(),
+            parent,
+            side: None,
+            tags: vec![],
+            locked: BTreeSet::new(),
+            limits_deg: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Lock {
