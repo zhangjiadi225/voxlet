@@ -477,11 +477,7 @@ pub(crate) fn render_sprite_filmstrip(
         .copied()
         .unwrap_or(fw as f32 * 0.5);
 
-    let flagged: HashSet<usize> = card_qa
-        .issues
-        .iter()
-        .filter_map(|iss| iss.frame)
-        .collect();
+    let flagged: HashSet<usize> = card_qa.issues.iter().filter_map(|iss| iss.frame).collect();
 
     for (slot, &fi) in indices.iter().enumerate() {
         let col = (slot as u32) % cols;
@@ -520,15 +516,15 @@ pub(crate) fn render_sprite_filmstrip(
         }
 
         // Median foot baseline guide (coral-red horizontal line).
-        let base_y = (draw_y + median_foot_y * scale + scale.saturating_sub(1))
-            .min(oy + cell_h - 2);
+        let base_y =
+            (draw_y + median_foot_y * scale + scale.saturating_sub(1)).min(oy + cell_h - 2);
         for sx in 0..(fw * scale) {
             sheet.put_pixel(draw_x + sx, base_y, Rgba([244, 92, 92, 255]));
         }
 
         // Median center tick (cyan) + actual frame foot center dot (amber).
-        let med_x = (draw_x + (median_foot_cx * scale as f32).round() as u32)
-            .min(draw_x + fw * scale - 1);
+        let med_x =
+            (draw_x + (median_foot_cx * scale as f32).round() as u32).min(draw_x + fw * scale - 1);
         for dy in 0..6u32 {
             let py = base_y.saturating_sub(dy);
             sheet.put_pixel(med_x, py, Rgba([72, 224, 232, 255]));
@@ -645,6 +641,7 @@ mod tests {
                 }],
             }],
             sockets: Vec::new(),
+            extensions: None,
         };
         VoxletWorldBundle {
             meta: BundleMetadata {

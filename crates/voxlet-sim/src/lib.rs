@@ -21,6 +21,7 @@ mod preview;
 mod scene_edit;
 pub mod skeleton;
 pub mod spline;
+pub mod view;
 
 use observation::ActorPose;
 use std::collections::HashMap;
@@ -31,20 +32,21 @@ use voxlet_format::{
     SecondaryMotionSpec, SurfaceMode, VoxletWorldBundle,
 };
 
-pub use crate::agent_rt::{
-    resolve_clip_for_agent_state, ActiveEmotionBurst, ActiveSpeechBubble, ActorAgentState,
-};
 use crate::agent_rt::{
     compute_card_deform_context, compute_secondary_motion_offset, step_actor_spring,
 };
-pub use crate::camera::CameraState;
+pub use crate::agent_rt::{
+    resolve_clip_for_agent_state, ActiveEmotionBurst, ActiveSpeechBubble, ActorAgentState,
+    ParamDiagnostic, ParamValueSource, ResolvedParamValue,
+};
 use crate::camera::advance_camera_track;
+pub use crate::camera::CameraState;
 use crate::director::evaluate_director_cues;
 use crate::math::eval_cubic_bezier;
 use crate::packet::{EngineEvent, HostPacket};
 use crate::skeleton::{
-    card_keys, clip_time, evaluate_compiled_actor_skeleton, frame_blend, rotation_keys, CompiledRig,
-    RigReach,
+    card_keys, clip_time, evaluate_compiled_actor_skeleton, frame_blend, rotation_keys,
+    CompiledRig, RigReach,
 };
 pub use crate::skeleton::{
     mat4_to_affine3x4, quantize_azimuth_sector, select_directional_clip_or_frame,
@@ -52,6 +54,7 @@ pub use crate::skeleton::{
     EvaluatedSurfelInstance,
 };
 use crate::spline::{sample_environment_z, CompiledSpline};
+pub use crate::view::{EvaluatedViewFrame, ViewCoverage, ViewDriverDiag, ViewSpec};
 
 /// World-space spawn parameters. Gravity is signed Z acceleration, spread is
 /// the cone half-angle in radians (PI produces a full sphere).
@@ -86,6 +89,9 @@ pub struct ParticleBurst {
 pub struct SimFrameSnapshot {
     /// Per-simulation sequence. A second view of this snapshot must not step particles again.
     pub frame_id: u64,
+    /// Alternate cameras share a logical frame but retain independent LOD histories.
+    pub view_id: String,
+    pub camera_version: u64,
     pub dt_sec: f32,
     pub particle_emitter: Option<ParticleEmitter>,
     pub particle_bursts: Vec<ParticleBurst>,
@@ -98,6 +104,7 @@ pub struct SimFrameSnapshot {
     pub card_instances: Vec<EvaluatedCardInstance>,
     pub surfel_instances: Vec<EvaluatedSurfelInstance>,
     pub surfel_skin_matrices: Vec<[[f32; 4]; 3]>,
+    pub surfel_morph_weights: Vec<f32>,
     pub surfel_lod_bias: f32,
     pub surfel_use_compute: bool,
     pub active_cues: Vec<String>,
@@ -491,6 +498,23 @@ impl VoxletSimulation {
             HostPacket::SetNightBlend { value } => {
                 self.night_blend = value.clamp(0.0, 1.0);
             }
+            HostPacket::SetCamera {
+                target,
+                yaw_rad,
+                pitch_rad,
+                ortho_height_voxels,
+            } => {
+                let target = Vec3::from_array(target);
+                camera::validate_absolute(target, yaw_rad, pitch_rad, ortho_height_voxels)?;
+                self.tour_playing = false;
+                self.camera_goal = None;
+                self.camera = CameraState {
+                    target,
+                    yaw_rad,
+                    pitch_rad,
+                    ortho_height_voxels,
+                };
+            }
             HostPacket::PanCamera { dx, dy } => {
                 self.tour_playing = false;
                 self.camera_goal = None;
@@ -832,8 +856,8 @@ impl VoxletSimulation {
                     if impulse {
                         agent.spring_vel[0] = (agent.spring_vel[0] + dx * 6.0).clamp(-35.0, 35.0);
                         agent.spring_vel[1] = (agent.spring_vel[1] + dy * 6.0).clamp(-35.0, 35.0);
-                        agent.spring_vel[2] = (agent.spring_vel[2] + 12.0 + dx.hypot(dy) * 2.0)
-                            .clamp(-20.0, 35.0);
+                        agent.spring_vel[2] =
+                            (agent.spring_vel[2] + 12.0 + dx.hypot(dy) * 2.0).clamp(-20.0, 35.0);
                     } else {
                         agent.spring_pos[0] = (agent.spring_pos[0] + dx * 0.5).clamp(-6.0, 6.0);
                         agent.spring_pos[1] = (agent.spring_pos[1] + dy * 0.5).clamp(-6.0, 6.0);
@@ -895,16 +919,32 @@ impl VoxletSimulation {
                 name,
                 value,
             } => {
-                if !name.is_empty() && value.is_finite() {
-                    if actor_id == "*" {
-                        for agent in &mut self.agent_states {
-                            agent.params.insert(name.clone(), value);
-                        }
-                    } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
-                        if let Some(agent) = self.agent_states.get_mut(idx) {
-                            agent.params.insert(name, value);
-                        }
+                let declared =
+                    self.parameter_writes(&actor_id, &name, value)
+                        .map_err(|(idx, reason)| {
+                            push_param_diagnostic(
+                                &mut self.agent_states[idx],
+                                &name,
+                                reason,
+                                value.is_finite().then_some(value),
+                            );
+                            format!("{} parameter {name}: {reason}", self.bundle.actors[idx].id)
+                        })?;
+                for (idx, bound) in declared {
+                    let agent = &mut self.agent_states[idx];
+                    if bound && agent.param_overrides.insert(name.clone(), value) != Some(value) {
+                        agent.param_version = agent.param_version.wrapping_add(1);
                     }
+                    agent.params.insert(name.clone(), value);
+                }
+            }
+            HostPacket::ClearAgentParam { actor_id, name } => {
+                for idx in self.param_targets(&actor_id) {
+                    let agent = &mut self.agent_states[idx];
+                    if agent.param_overrides.remove(&name).is_some() {
+                        agent.param_version = agent.param_version.wrapping_add(1);
+                    }
+                    agent.params.remove(&name);
                 }
             }
             HostPacket::SetSocketPart {
@@ -1225,6 +1265,95 @@ impl VoxletSimulation {
             .and_then(|a| a.params.get(name).copied())
     }
 
+    // Validate the complete broadcast before changing any actor's previous override.
+    fn parameter_writes(
+        &self,
+        actor_id: &str,
+        name: &str,
+        value: f32,
+    ) -> Result<Vec<(usize, bool)>, (usize, &'static str)> {
+        use voxlet_format::RigParamKind;
+        let mut writes = Vec::new();
+        for idx in self.param_targets(actor_id) {
+            let actor = &self.bundle.actors[self.actors[idx].spec_idx];
+            let param = self
+                .rig_lookup
+                .get(&actor.rig_id)
+                .and_then(|&ri| self.bundle.rigs[ri].extensions.as_ref())
+                .and_then(|ext| ext.params.iter().find(|p| p.id == name));
+            if let Some(p) = param {
+                if !value.is_finite() {
+                    return Err((idx, "non_finite"));
+                }
+                if !p.allow_host {
+                    return Err((idx, "host_write_disabled"));
+                }
+                if value < p.min || value > p.max {
+                    return Err((idx, "out_of_range"));
+                }
+                if (p.kind == RigParamKind::Bool && value != 0. && value != 1.)
+                    || (p.kind == RigParamKind::Discrete && value.fract() != 0.)
+                {
+                    return Err((idx, "invalid_kind"));
+                }
+            }
+            // Legacy unbound values are retained for agent clients only.
+            if !name.is_empty() && value.is_finite() {
+                writes.push((idx, param.is_some()));
+            }
+        }
+        Ok(writes)
+    }
+
+    fn param_targets(&self, actor_id: &str) -> Vec<usize> {
+        if actor_id == "*" {
+            (0..self.actors.len()).collect()
+        } else {
+            self.actor_lookup
+                .get(actor_id)
+                .copied()
+                .into_iter()
+                .collect()
+        }
+    }
+
+    pub fn actor_param_version(&self, actor_id: &str) -> u64 {
+        self.actor_agent_state(actor_id)
+            .map_or(0, |a| a.param_version)
+    }
+
+    pub fn actor_param_diagnostics(&self, actor_id: &str) -> &[ParamDiagnostic] {
+        self.actor_agent_state(actor_id)
+            .map_or(&[], |a| a.param_diagnostics.as_slice())
+    }
+
+    pub fn resolved_actor_params(&self, actor_id: &str) -> Vec<ResolvedParamValue> {
+        let Some(&idx) = self.actor_lookup.get(actor_id) else {
+            return Vec::new();
+        };
+        let Some(st) = self.actors.get(idx) else {
+            return Vec::new();
+        };
+        let Some(spec) = self.bundle.actors.get(st.spec_idx) else {
+            return Vec::new();
+        };
+        let Some(&ri) = self.rig_lookup.get(&spec.rig_id) else {
+            return Vec::new();
+        };
+        let rig = &self.bundle.rigs[ri];
+        let Some(ext) = &rig.extensions else {
+            return Vec::new();
+        };
+        let clip_id = st.requested_clip();
+        let clip_progress = rig
+            .clips
+            .iter()
+            .find(|c| c.id == clip_id)
+            .map_or(0.0, |c| clip_time(c, st.clip_clock_ms).progress);
+        let overrides = &self.agent_states[idx].param_overrides;
+        skeleton::resolve_rig_params(ext, clip_id, clip_progress, overrides).1
+    }
+
     pub fn actor_sockets(&self, actor_id: &str) -> Vec<ActorSocketSnapshot> {
         let Some(&idx) = self.actor_lookup.get(actor_id) else {
             return Vec::new();
@@ -1384,8 +1513,11 @@ impl VoxletSimulation {
         let saved_cam = self.camera;
         let saved_night = self.night_blend;
         let saved_tour = self.tour_playing;
-        let saved_overrides: Vec<Option<String>> =
-            self.actors.iter().map(|a| a.override_clip_id.clone()).collect();
+        let saved_overrides: Vec<Option<String>> = self
+            .actors
+            .iter()
+            .map(|a| a.override_clip_id.clone())
+            .collect();
         let fresh = Self::new(self.bundle.clone());
         self.actors = fresh.actors;
         for (st, ov) in self.actors.iter_mut().zip(saved_overrides) {
@@ -1409,7 +1541,12 @@ impl VoxletSimulation {
     }
 
     pub fn step(&mut self, dt_ms: f32) -> SimFrameSnapshot {
-        self.advance(dt_ms, None, false)
+        if self.has_view_drivers() {
+            let base = self.step_rendered(dt_ms);
+            self.main_view_frame(&base).into_owned()
+        } else {
+            self.advance(dt_ms, None, false)
+        }
     }
 
     fn advance(
@@ -1658,7 +1795,12 @@ impl VoxletSimulation {
     }
 
     pub fn evaluate_snapshot(&mut self) -> SimFrameSnapshot {
-        self.snapshot_with_poses(None, false)
+        if self.has_view_drivers() {
+            let base = self.evaluate_rendered();
+            self.main_view_frame(&base).into_owned()
+        } else {
+            self.snapshot_with_poses(None, false)
+        }
     }
 
     fn snapshot_with_poses(
@@ -1682,6 +1824,7 @@ impl VoxletSimulation {
             Vec::with_capacity(self.bundle.placed_cards.len() + self.actors.len());
         let mut surfel_instances = Vec::with_capacity(self.actors.len());
         let mut surfel_skin_matrices: Vec<[[f32; 4]; 3]> = Vec::new();
+        let mut surfel_morph_weights: Vec<f32> = Vec::new();
 
         for pc in &self.bundle.placed_cards {
             let Some(&card_idx) = self.card_lookup.get(&pc.card_id) else {
@@ -1752,19 +1895,19 @@ impl VoxletSimulation {
                     (st.requested_clip(), st.yaw)
                 };
 
-            let cross_fade = st.transition_from_clip_id.as_deref().map(|prev_clip_id| {
-                ClipCrossFade {
-                    prev_clip_id,
-                    prev_clock_ms: st.transition_from_clock_ms,
-                    weight: self.transition_weight(st),
-                    prev_frames: &st.transition_from_frames,
-                    arc_strength: self.morph_arc_strength,
-                }
-            });
+            let cross_fade =
+                st.transition_from_clip_id
+                    .as_deref()
+                    .map(|prev_clip_id| ClipCrossFade {
+                        prev_clip_id,
+                        prev_clock_ms: st.transition_from_clock_ms,
+                        weight: self.transition_weight(st),
+                        prev_frames: &st.transition_from_frames,
+                        arc_strength: self.morph_arc_strength,
+                    });
             let has_cross_fade = cross_fade.is_some();
 
-            let apply_idle_motion =
-                self.secondary_motion_enabled && self.bundle.actors.len() <= 8;
+            let apply_idle_motion = self.secondary_motion_enabled && self.bundle.actors.len() <= 8;
             let ((trans_delta, yaw_delta, roll_delta, scale_mul), deform) =
                 if let Some(agent) = self.agent_states.get(actor_idx) {
                     (
@@ -1790,13 +1933,17 @@ impl VoxletSimulation {
                         ),
                     )
                 } else {
-                    ((Vec3::ZERO, 0.0, 0.0, Vec3::ONE), CardDeformContext::default())
+                    (
+                        (Vec3::ZERO, 0.0, 0.0, Vec3::ONE),
+                        CardDeformContext::default(),
+                    )
                 };
 
             // Cull only visual emission. Movement, cues, springs, clocks and overlays
             // have independent lifetimes, including while an actor is off camera.
             let world_pos = st.position + trans_delta;
             if cull_visuals
+                && rig.extensions.is_none()
                 && self.agent_states[actor_idx].emotion_burst_remaining_ms <= 0.0
                 && !self.speech_bubbles.iter().any(|b| b.actor_id == spec.id)
             {
@@ -1811,6 +1958,12 @@ impl VoxletSimulation {
                 }
             }
             let cards_before = card_instances.len();
+            let empty_overrides = HashMap::new();
+            let param_overrides = self
+                .agent_states
+                .get(actor_idx)
+                .map(|a| &a.param_overrides)
+                .unwrap_or(&empty_overrides);
             evaluate_compiled_actor_skeleton(
                 actor_idx,
                 spec,
@@ -1826,6 +1979,7 @@ impl VoxletSimulation {
                 st.clip_clock_ms,
                 self.camera.yaw_rad,
                 deform,
+                param_overrides,
                 &self.bundle.bricks,
                 &self.bundle.cards,
                 &self.bundle.surfels,
@@ -1842,28 +1996,14 @@ impl VoxletSimulation {
                 &mut card_instances,
                 &mut surfel_instances,
                 &mut surfel_skin_matrices,
+                &mut surfel_morph_weights,
+                self.subframe_smooth,
+                None,
                 poses.as_deref_mut(),
             );
 
-            // When not in an explicit cross-clip morph, apply intra-clip sub-frame smoothing toggle.
             if !has_cross_fade {
-                for ci in &mut card_instances[cards_before..] {
-                    if !self.subframe_smooth {
-                        // At an exact StepHold boundary the next frame already owns the tick.
-                        if ci.frame_blend >= 1.0 {
-                            ci.prev_frame_index = ci.frame_index;
-                        } else {
-                            ci.frame_index = ci.prev_frame_index;
-                        }
-                        ci.frame_blend = 0.0;
-                        ci.morph_arc_strength = 0.0;
-                        ci.is_cross_clip_morph = false;
-                    } else {
-                        ci.frame_blend = ci.frame_blend.clamp(0.0, 1.0);
-                        ci.morph_arc_strength = 0.0;
-                        ci.is_cross_clip_morph = false;
-                    }
-                }
+                skeleton::finish_cards(&mut card_instances[cards_before..], self.subframe_smooth);
             }
         }
 
@@ -1891,6 +2031,8 @@ impl VoxletSimulation {
         self.frame_id = self.frame_id.wrapping_add(1);
         SimFrameSnapshot {
             frame_id: self.frame_id,
+            view_id: String::new(),
+            camera_version: 0,
             dt_sec: 0.0,
             particle_emitter: self.particle_emitter,
             particle_bursts: std::mem::take(&mut self.particle_bursts),
@@ -1903,6 +2045,7 @@ impl VoxletSimulation {
             card_instances,
             surfel_instances,
             surfel_skin_matrices,
+            surfel_morph_weights,
             surfel_lod_bias: self.surfel_lod_bias,
             surfel_use_compute: self.surfel_use_compute,
             active_cues: dir_frame.active_cues,
@@ -1918,6 +2061,22 @@ impl VoxletSimulation {
             emotion_bursts,
         }
     }
+}
+
+fn push_param_diagnostic(
+    agent: &mut ActorAgentState,
+    param: &str,
+    reason: &str,
+    rejected_value: Option<f32>,
+) {
+    if agent.param_diagnostics.len() >= 32 {
+        agent.param_diagnostics.remove(0);
+    }
+    agent.param_diagnostics.push(ParamDiagnostic {
+        param: param.to_owned(),
+        reason: reason.to_owned(),
+        rejected_value,
+    });
 }
 
 #[cfg(test)]
@@ -2002,6 +2161,7 @@ mod tests {
                 ],
                 walk_reference_speed: 10.0,
                 sockets: Vec::new(),
+                extensions: None,
             }],
             splines: Vec::new(),
             actors: vec![SceneActorSpec {
@@ -2044,7 +2204,10 @@ mod tests {
             },
         });
         assert!(sim.state_machine.is_some());
-        assert_eq!(sim.current_agent_state("agent_0"), AgentBehaviorState::Thinking);
+        assert_eq!(
+            sim.current_agent_state("agent_0"),
+            AgentBehaviorState::Thinking
+        );
         assert_eq!(
             sim.actor_playback("agent_0").map(|p| p.clip_id),
             Some("happy_dance".into())
@@ -2064,7 +2227,10 @@ mod tests {
         assert!(sim.state_machine.is_none());
         assert_eq!(sim.secondary_motion.blink_interval_ms, 2600);
         // Existing state/clip stays intact until a new state is requested.
-        assert_eq!(sim.current_agent_state("agent_0"), AgentBehaviorState::Thinking);
+        assert_eq!(
+            sim.current_agent_state("agent_0"),
+            AgentBehaviorState::Thinking
+        );
 
         // Subsequent SetAgentState falls back to default keyword resolution (`work_code`).
         sim.apply_packet(HostPacket::SetAgentState {

@@ -40,6 +40,8 @@ export interface StudioAsset {
   upscale: number;
   actorId: string;
   dayImage: string;
+  /** Show just the centered frame of a square atlas in the material library. */
+  coverScale?: number;
   nightImage: string;
   clips: StudioClip[];
   notice: string;

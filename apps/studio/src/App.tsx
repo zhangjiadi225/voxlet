@@ -8,6 +8,7 @@ import type {
   VoxletStoryboardEvent,
   VoxletStoryboardSequence,
 } from '@voxlet/web';
+import { supportsVoxletExport } from '@voxlet/web';
 import { VideoExportModal } from './features/exporter';
 import { TopBar, type ShowcaseId, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
@@ -15,7 +16,10 @@ import { InspectorPanel, McpSpatialModal, type CubicBezierCurve } from './featur
 import type { AgentStateMachinePresetId } from './features/inspector/InspectorPanel';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
-import { StageViewport } from './features/viewport';
+import {
+  StageViewport,
+  useCalibration, captureTake, renderTake, takeAt, type Take,
+} from './features/viewport';
 import {
   BUILTIN_ASSETS,
   VOXEL_3D_PLACEHOLDER_SVG,
@@ -694,12 +698,53 @@ export const App: React.FC = () => {
     storyboardRafRef.current = requestAnimationFrame(step);
   }, [dispatchStoryboardEvent, stopStoryboard, storyboard.duration_ms, storyboard.events]);
 
-  const beginDeterministicExport = useCallback(() => {
-    stopStoryboard();
+  const calibration = useCalibration({
+    stage: stageRef, asset: selectedAsset, meta: inspectionMeta, active: inspectorTab === 'calibration',
+    sync: syncTelemetry, selection: selectionRequestRef,
+    select: asset => {
+      stopShowcase();
+      stopStoryboard();
+      setAssets(prev => [asset, ...prev.filter(a => a.id !== asset.id)]);
+      setDockMode('frames');
+      inspection.setPoseScope('');
+      selectAsset(asset);
+    },
+    pause: () => { setPaused(true); setTourPlaying(false); },
+  });
+  // Re-selecting a saved project from the asset list must also clear demo effects.
+  const calibrating = Boolean(calibration.project);
+  useEffect(() => {
+    if (!calibrating) return;
+    setSecondaryMotionEnabled(false);
+    setStateMachineActive(false);
+    setNightBlend(0);
+    setDofStrength(0);
+    setSurfelLodBias(1);
+    setSurfelOutlineOverride(false);
+    setPixelUpscaleOverride(null);
+  }, [calibrating, selectedAsset.bundleBytes]);
+  const restoreTake = useRef<Take | null>(null);
+  const beginDeterministicExport = useCallback((size: { width: number; height: number }, snapshot: boolean) => {
+    if (!snapshot) stopStoryboard();
     exportSavedPausedRef.current = pausedRef.current;
+    const stage = stageRef.current;
+    if (!stage) throw Error('No active stage');
+    if (calibration.project?.clip === 'turn_live') {
+      const model = calibration.project.source.representations.solid;
+      const hasShapes = model.kind === 'surface' && Object.keys(model.morph_targets ?? {}).length > 0;
+      if (!supportsVoxletExport(stage.getRuntimeCapabilities(), hasShapes ? 'sparseMorph' : 'rigDrivers')) {
+        throw Error('The loaded runtime cannot export this calibration');
+      }
+    }
+    restoreTake.current = calibration.project ? captureTake(stage, calibration.project.source.entity_id) : null;
+    if (restoreTake.current && restoreTake.current.clip !== calibration.project?.clip) {
+      restoreTake.current = null;
+      throw Error('Reselect the calibration clip before exporting');
+    }
     setPaused(true);
-    stageRef.current?.sendPacket({ cmd: 'setPaused', paused: true });
-    stageRef.current?.setRenderLoopPaused(true);
+    stage.sendPacket({ cmd: 'setPaused', paused: true });
+    stage.setRenderLoopPaused(true, size);
+    if (snapshot || restoreTake.current) return;
     stageRef.current?.sendPacket({ cmd: 'seekTimeMs', time_ms: 0 });
     const sorted = [...storyboardRef.current.events].sort((a, b) => a.time_ms - b.time_ms);
     exportStateRef.current = {
@@ -708,10 +753,20 @@ export const App: React.FC = () => {
       lastTimeMs: 0,
       frameIndex: 0,
     };
-  }, [stopStoryboard]);
+  }, [stopStoryboard, calibration.project]);
 
   const renderFrameAt = useCallback(
     async (timeMs: number): Promise<void> => {
+      if (calibration.project && restoreTake.current) {
+        const stage = stageRef.current;
+        const take = restoreTake.current;
+        const clip = inspectionMeta?.clips.find(c => c.id === take.clip);
+        if (!stage || !clip) throw Error('Missing calibration playback');
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        // Only the runtime wraps or holds the pose. Recorded input can change after the last key.
+        renderTake(stage, calibration.project, takeAt(calibration.project, clip.id, timeMs));
+        return;
+      }
       const state = exportStateRef.current;
       while (state.cursor < state.sorted.length && state.sorted[state.cursor].time_ms <= timeMs) {
         const item = state.sorted[state.cursor];
@@ -725,15 +780,21 @@ export const App: React.FC = () => {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       stageRef.current?.stepDeterministic(dtMs);
     },
-    [dispatchStoryboardEvent]
+    [dispatchStoryboardEvent, calibration.project, inspectionMeta]
   );
 
   const endDeterministicExport = useCallback(() => {
     stageRef.current?.setRenderLoopPaused(false);
     const restorePaused = exportSavedPausedRef.current;
     setPaused(restorePaused);
+    if (calibration.project && stageRef.current && restoreTake.current) {
+      try { renderTake(stageRef.current, calibration.project, restoreTake.current); }
+      catch (error) { setStatusText(String(error)); }
+      finally { restoreTake.current = null; }
+    }
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: restorePaused });
-  }, []);
+    syncTelemetry();
+  }, [calibration.project, syncTelemetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -860,7 +921,7 @@ export const App: React.FC = () => {
     [inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
   );
 
-  const triggerClip = useCallback(
+  const triggerAssetClip = useCallback(
     (clipId: string) => {
       selectionRequestRef.current += 1;
       if (activeShowcaseRef.current === 'actions') {
@@ -880,6 +941,12 @@ export const App: React.FC = () => {
     },
     [animatePlayhead, clipMorph, durationMs, inspectionMeta, selectedAsset.actorId, stopShowcase, syncTelemetry]
   );
+
+  const triggerClip = calibrating ? (id: string) => {
+    stopShowcase();
+    calibration.selectClip(id);
+    setClipPickerOpen(false);
+  } : triggerAssetClip;
 
   const handleTriggerShatter = useCallback(() => {
     setPaused(false);
@@ -989,6 +1056,7 @@ export const App: React.FC = () => {
       if (importerOpen || exporterOpen || mcpModalOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (calibration.view?.locked && ['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyR'].includes(e.code)) return;
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => {
@@ -1022,6 +1090,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    calibration.view?.locked,
     exporterOpen,
     importerOpen,
     mcpModalOpen,
@@ -1060,7 +1129,7 @@ export const App: React.FC = () => {
     setFallbackReason(
       hasBundle || isVideoCompare ? null : 'No .vxc bundle attached; showing preview/placeholder.'
     );
-    if (asset.id === selectedAssetRef.current.id && hasBundle && viewModeRef.current === 'live') {
+    if (asset.id === selectedAssetRef.current.id && asset.bundleBytes === selectedAssetRef.current.bundleBytes && hasBundle && viewModeRef.current === 'live') {
       refreshInspection();
       return;
     }
@@ -1893,7 +1962,7 @@ export const App: React.FC = () => {
           activeBubble={activeBubble}
           paused={paused}
           pixelUpscale={effectivePixelUpscale}
-          morphOnSwitch={morphOnSwitch}
+          morphOnSwitch={!calibration.project && morphOnSwitch}
           morphDurationMs={durationMs}
           morphStyle={morphStyle}
           dragMode={dragMode}
@@ -1954,6 +2023,9 @@ export const App: React.FC = () => {
                 }
               : undefined
           }
+          calibrationView={calibration.view}
+          showCalibrationOverlay={calibration.showOverlay}
+          onMoveCalibrationAnchor={calibration.move}
         />
 
         <InspectorPanel
@@ -1985,6 +2057,7 @@ export const App: React.FC = () => {
           telemetry={telemetry}
           actionsShowcaseActive={activeShowcase === 'actions'}
           agentShowcaseActive={activeShowcase === 'agent'}
+          cameraLocked={calibration.view?.locked}
           onSetNightBlend={(v) => {
             setNightBlend(v);
             stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: v });
@@ -2081,6 +2154,7 @@ export const App: React.FC = () => {
           onSetSecondaryMotionEnabled={setSecondaryMotionEnabled}
           onSelectStateMachinePreset={handleSelectStateMachinePreset}
           onApplyStateMachine={handleApplyStateMachine}
+          calibration={calibration.panel}
         />
       </div>
 
@@ -2099,6 +2173,8 @@ export const App: React.FC = () => {
         pose={inspection.pose}
         poseScope={inspection.poseScope}
         onPoseScope={inspection.setPoseScope}
+        poseTools={{ onSetParam: inspection.setParameter, compare: inspection.compare,
+          onCompare: inspection.setCompare, comparison: inspection.comparison }}
         paused={paused}
         timeScale={timeScale}
         subframeSmooth={subframeSmooth}
@@ -2165,17 +2241,26 @@ export const App: React.FC = () => {
       <VideoExportModal
         open={exporterOpen}
         onClose={() => setExporterOpen(false)}
-        renderSourceCanvas={() => {
+        renderSourceCanvas={(snapshot) => {
           const stage = stageRef.current;
           // Selection clears inspection until the new bundle reports ready.
           // The canvas can still contain the previous asset during that gap.
           if (!stage || !inspectionMeta || viewMode !== 'live') return null;
           // A presented WebGPU canvas no longer holds the frame visible on screen.
           // Redraw without advancing the selected actor or replaying the storyboard.
-          stage.stepDeterministic(0);
+          if (snapshot && calibration.project) {
+            const input = captureTake(stage, calibration.project.source.entity_id);
+            renderTake(stage, calibration.project, input);
+          } else {
+            stage.stepDeterministic(0);
+          }
           return stage.getCanvasElement();
         }}
-        storyboard={storyboard}
+        requireExactReplay={calibrating}
+        storyboard={calibration.project ? {
+          ...storyboard, aspect: 'square1x1', duration_ms: activeInspectionClip?.durationMs ?? 1800,
+          events: [],
+        } : storyboard}
         bundleName={selectedAsset.label || selectedAsset.id}
         transparentBg={transparentBg}
         onTransparentBgChange={(next) => {

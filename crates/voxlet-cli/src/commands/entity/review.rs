@@ -1,4 +1,6 @@
 //! Render an isolated replay from checked artifacts. This operation never changes a live session.
+mod deviation;
+pub(super) use deviation::calibration_deviation;
 #[cfg(test)]
 mod tests;
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
@@ -128,6 +130,14 @@ fn capture(
         budget: rendered.budget,
         expected_particle_draws: Some(frame.surfel_instances.len()),
         allocations,
+        calibration_revision: None,
+        view_id: None,
+        variant_basis: pose.variant_basis.clone(),
+        active_params: pose
+            .resolved_params
+            .iter()
+            .map(|p| (p.id.clone(), p.value))
+            .collect(),
     })
 }
 
@@ -236,7 +246,7 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     force_detail(bundle, req.detail)?;
     let mut replay = Replay::new(bundle);
     replay.sim.camera = camera;
-    let observed = replay.at(req.time_ms)?;
+    let observed = replay.at_view(req.time_ms)?;
     let pose = observed.actor(&req.actor)?;
     let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
     renderer.upload_bundle(bundle);
@@ -274,7 +284,12 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     Ok(result)
 }
 
-pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Result<Value, String> {
+pub(super) fn render(
+    root: &Path,
+    build: &EntityBuildReport,
+    calibration_revision: Option<String>,
+    req: Render,
+) -> Result<Value, String> {
     let [width, height] = req.size;
     if req.op != "render"
         || !req.size.iter().all(|d| (16..=4096).contains(d))
@@ -329,7 +344,7 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
             }
             replay.play(actor, &req.action)?;
             for &time in &req.times_ms {
-                let observed = replay.at(time)?;
+                let observed = replay.at_view(time)?;
                 let pose = observed.actor(actor)?;
                 let clip = &pose.resolved;
                 let frame = &observed.frame;
@@ -343,7 +358,8 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
                     )
                     .map_err(|e| e.to_string())?;
                 let elapsed = t.elapsed().as_secs_f64() * 1000.;
-                let info = capture(bundle, frame, pose, req.size, req.detail, &inspection)?;
+                let mut info = capture(bundle, frame, pose, req.size, req.detail, &inspection)?;
+                info.calibration_revision = calibration_revision.clone();
                 let proof = save(root, artifact, width, height, &inspection.rgba, Some(info))?;
                 let comparison = if let Some((without, other)) = inspection.reference {
                     let mut diff = difference(&inspection.rgba, &without);
@@ -364,5 +380,7 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
         }
         images.insert(key, frames);
     }
-    Ok(json!({"frames":evidence,"review":Review{reviewer:String::new(),images}}))
+    Ok(
+        json!({"frames":evidence,"review":Review{reviewer:String::new(),images,calibration_revision}}),
+    )
 }

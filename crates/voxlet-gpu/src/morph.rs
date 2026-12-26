@@ -192,10 +192,8 @@ fn refine_swaps_2d(pairs: &mut [(UnmatchedPx, UnmatchedPx)]) {
         for i in 0..n {
             let end = (i + 17).min(n);
             for j in (i + 1)..end {
-                let cur =
-                    pair_cost(&pairs[i].0, &pairs[i].1) + pair_cost(&pairs[j].0, &pairs[j].1);
-                let alt =
-                    pair_cost(&pairs[i].0, &pairs[j].1) + pair_cost(&pairs[j].0, &pairs[i].1);
+                let cur = pair_cost(&pairs[i].0, &pairs[i].1) + pair_cost(&pairs[j].0, &pairs[j].1);
+                let alt = pair_cost(&pairs[i].0, &pairs[j].1) + pair_cost(&pairs[j].0, &pairs[i].1);
                 if alt + 1e-6 < cur {
                     let tmp = pairs[i].1;
                     pairs[i].1 = pairs[j].1;
@@ -226,10 +224,8 @@ fn refine_swaps_3d(pairs: &mut [(IndexedWorldPt, IndexedWorldPt)]) {
         for i in 0..n {
             let end = (i + 17).min(n);
             for j in (i + 1)..end {
-                let cur =
-                    pair_cost(&pairs[i].0, &pairs[i].1) + pair_cost(&pairs[j].0, &pairs[j].1);
-                let alt =
-                    pair_cost(&pairs[i].0, &pairs[j].1) + pair_cost(&pairs[j].0, &pairs[i].1);
+                let cur = pair_cost(&pairs[i].0, &pairs[i].1) + pair_cost(&pairs[j].0, &pairs[j].1);
+                let alt = pair_cost(&pairs[i].0, &pairs[j].1) + pair_cost(&pairs[j].0, &pairs[i].1);
                 if alt + 1e-6 < cur {
                     let tmp = pairs[i].1;
                     pairs[i].1 = pairs[j].1;
@@ -255,11 +251,7 @@ pub fn build_pixel_morph_table_ex(
 ) -> Vec<MorphPixelGpu> {
     let total_a = w_a.saturating_mul(h_a);
     let total_b = w_b.saturating_mul(h_b);
-    if total_a == 0
-        || total_b == 0
-        || frame_a.len() < total_a * 4
-        || frame_b.len() < total_b * 4
-    {
+    if total_a == 0 || total_b == 0 || frame_a.len() < total_a * 4 || frame_b.len() < total_b * 4 {
         return Vec::new();
     }
 
@@ -540,17 +532,8 @@ pub fn card_basis_vectors(
         let (sp, cp) = ci.pitch.sin_cos();
         let (sr, cr) = ci.roll.sin_cos();
         let rx = Vec3::new(cy * cp, sy * cp, -sp).normalize();
-        let ry = Vec3::new(
-            cy * sp * sr - sy * cr,
-            sy * sp * sr + cy * cr,
-            cp * sr,
-        );
-        let rz = Vec3::new(
-            cy * sp * cr + sy * sr,
-            sy * sp * cr - cy * sr,
-            cp * cr,
-        )
-        .normalize();
+        let ry = Vec3::new(cy * sp * sr - sy * cr, sy * sp * sr + cy * cr, cp * sr);
+        let rz = Vec3::new(cy * sp * cr + sy * sr, sy * sp * cr - cy * sr, cp * cr).normalize();
         (rx, rz, (-ry).normalize())
     }
 }
@@ -786,7 +769,8 @@ pub(crate) fn extract_indexed_brick_points(
                         if rgba[3] == 0 {
                             continue;
                         }
-                        let local = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) - pivot;
+                        let local =
+                            Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) - pivot;
                         let world_pos = inst.world_from_local.transform_point3(local);
                         points.push(WorldMorphPoint {
                             pos: world_pos.to_array(),
@@ -842,10 +826,11 @@ pub fn extract_snapshot_morph_points(
         cap,
     ));
 
-    points.extend(extract_surfel_morph_points(
+    points.extend(sample_surfaces(
         bundle,
         &snapshot.surfel_instances,
         &snapshot.surfel_skin_matrices,
+        &snapshot.surfel_morph_weights,
         cap,
     ));
 
@@ -862,77 +847,95 @@ pub fn extract_snapshot_morph_points(
     points
 }
 
-#[inline]
-fn eval_affine3x4_pos(m: &[[f32; 4]; 3], p: [f32; 3]) -> [f32; 3] {
-    [
-        m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
-        m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
-        m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
-    ]
-}
-
-/// Extracts bounded world-space morph points from `SurfelAsset` instances (rigid or 4-bone skinned)
-/// for mixed cross-form morphs (e.g. 2D PixelCard ↔ 3D SurfelAsset).
+/// Compatibility entry point for legacy snapshots with no per-instance morph weights.
 pub fn extract_surfel_morph_points(
     bundle: &VoxletWorldBundle,
     surfel_instances: &[EvaluatedSurfelInstance],
     skin_matrices: &[[[f32; 4]; 3]],
     max_points: usize,
 ) -> Vec<WorldMorphPoint> {
-    let cap = max_points.max(1);
+    sample_surfaces(
+        bundle,
+        surfel_instances,
+        skin_matrices,
+        &[],
+        max_points.max(1),
+    )
+}
+
+/// Capture exactly one instance in a view. Hidden or absent targets cannot borrow another draw.
+pub fn extract_surfel_morph_points_for(
+    bundle: &VoxletWorldBundle,
+    snapshot: &SimFrameSnapshot,
+    actor_index: u32,
+    surface_id: &str,
+    max_points: usize,
+) -> Vec<WorldMorphPoint> {
+    let Some(draw) = snapshot.surfel_instances.iter().find(|d| {
+        d.actor_index == actor_index
+            && bundle
+                .surfels
+                .get(d.surfel_index as usize)
+                .is_some_and(|asset| asset.id == surface_id)
+    }) else {
+        return Vec::new();
+    };
+    sample_surfaces(
+        bundle,
+        std::slice::from_ref(draw),
+        &snapshot.surfel_skin_matrices,
+        &snapshot.surfel_morph_weights,
+        max_points,
+    )
+}
+
+fn sample_surfaces(
+    bundle: &VoxletWorldBundle,
+    instances: &[EvaluatedSurfelInstance],
+    skin_matrices: &[[[f32; 4]; 3]],
+    weights: &[f32],
+    budget: usize,
+) -> Vec<WorldMorphPoint> {
     let mut out = Vec::new();
-    for inst in surfel_instances {
-        let Some(surfel) = bundle.surfels.get(inst.surfel_index as usize) else {
+    // Allocate progressively, so an earlier large actor cannot consume a later actor's share.
+    let mut remaining: u64 = instances
+        .iter()
+        .filter_map(|inst| {
+            bundle
+                .surfels
+                .get(inst.surfel_index as usize)
+                .map(|s| s.points.len() as u64)
+        })
+        .sum();
+    for inst in instances {
+        let Some(asset) = bundle.surfels.get(inst.surfel_index as usize) else {
             continue;
         };
-        let n = surfel.points.len();
-        if n == 0 {
+        let n = asset.points.len() as u64;
+        if n == 0 || out.len() >= budget {
             continue;
         }
-        // Take progressive prefix `0..take_k` directly — already uniformly covers the entire shell!
-        let (take_k, r_mul) = surfel.select_lod(cap.min(n) as u32);
-        let take_k = (take_k as usize).min(n);
-        let mat_off = inst.matrix_offset as usize;
-        let mat_cnt = inst.matrix_count as usize;
-        out.reserve(take_k);
-
-        for i in 0..take_k {
-            let up = surfel.unpack_point(surfel.points[i]);
-            let world_pos = if inst.is_skinned && mat_cnt > 0 {
-                if let Some(sk) = surfel.unpack_skin_influence(i) {
-                    let mut p = [0.0f32; 3];
-                    for k in 0..4 {
-                        let w = sk.weights[k];
-                        if w <= 1e-6 {
-                            continue;
-                        }
-                        let m_idx = mat_off + (sk.joints[k] as usize).min(mat_cnt - 1);
-                        if let Some(m) = skin_matrices.get(m_idx) {
-                            let tp = eval_affine3x4_pos(m, up.pos);
-                            p[0] += tp[0] * w;
-                            p[1] += tp[1] * w;
-                            p[2] += tp[2] * w;
-                        }
-                    }
-                    p
-                } else {
-                    up.pos
-                }
-            } else if let Some(m) = skin_matrices.get(mat_off) {
-                eval_affine3x4_pos(m, up.pos)
-            } else {
-                up.pos
+        let slots = ((budget - out.len()) as u64).min(remaining);
+        let take = (slots * n).div_ceil(remaining);
+        remaining -= n;
+        let plan = crate::surfel_rt::Sampling::new(&asset.lod_levels, n as u32, take as u32);
+        out.reserve(plan.count as usize);
+        for lane in 0..plan.count {
+            let i = plan.point(lane) as usize;
+            let Some((position, _, radius)) = inst.sample_world(asset, skin_matrices, weights, i)
+            else {
+                continue;
             };
+            let [r, g, b] = inst
+                .material_override
+                .map_or_else(|| asset.unpack_point(asset.points[i]).rgb, |m| m.rgb);
             out.push(WorldMorphPoint {
-                pos: world_pos,
-                size: (up.radius * r_mul * inst.uniform_scale * 1.45).max(0.25),
-                rgba: [up.rgb[0], up.rgb[1], up.rgb[2], 255],
+                pos: position.to_array(),
+                size: (radius * plan.radius * 1.45).max(0.25),
+                rgba: [r, g, b, 255],
                 outline_group: inst.outline_group,
             });
         }
-    }
-    if out.len() > cap {
-        out.truncate(cap);
     }
     out
 }
@@ -1010,10 +1013,7 @@ pub(crate) fn pair_surfel_keys(
 /// Builds 3D world-space shatter (`mode == 0`: outward explosion) or singularity (`mode == 1`:
 /// helical collapse to centroid) particles from extracted world points so ANY 3D voxel asset
 /// shares the same shatter & implode base animation capabilities as 2D/2.5D pixel cards.
-pub fn build_world_shatter_particles(
-    pts: &[WorldMorphPoint],
-    mode: u8,
-) -> Vec<MorphParticle3DGpu> {
+pub fn build_world_shatter_particles(pts: &[WorldMorphPoint], mode: u8) -> Vec<MorphParticle3DGpu> {
     if pts.is_empty() {
         return Vec::new();
     }

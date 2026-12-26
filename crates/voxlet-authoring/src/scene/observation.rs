@@ -115,6 +115,17 @@ impl Scene {
         } else {
             &req.times_ms
         };
+        let screen_regions = req
+            .probes
+            .values()
+            .any(|p| matches!(p, Probe::Region { .. }))
+            && self.world.rigs.iter().any(|rig| {
+                rig.extensions.as_ref().is_some_and(|ext| {
+                    ext.drivers
+                        .iter()
+                        .any(|driver| driver.scope == voxlet_format::RigDriverScope::ViewRelative)
+                })
+            });
         for id in &views {
             let mut replay = Replay::new(&self.world);
             replay.sim.camera = self.camera(id)?;
@@ -142,7 +153,14 @@ impl Scene {
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
                         "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
                 }
-                let probes = frame.measure(&self.stage, &req.probes);
+                // Screen selection sees the corrected draws. Contacts, world
+                // rays and marker locations keep the shared physical pose.
+                let projected = screen_regions.then(|| replay.screen_view(&observed, camera));
+                let screen = projected
+                    .as_ref()
+                    .map(|view| Frame::new(self, view, viewport, req.detail))
+                    .transpose()?;
+                let probes = frame.measure(&self.stage, &req.probes, screen.as_ref());
                 result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work}));
             }
         }

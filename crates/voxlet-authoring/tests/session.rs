@@ -78,7 +78,11 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
     assert_eq!(
         opened["capabilities"],
         json!({
-            "source_versions":[2,3],"key_ops":["insert_key","update_key","remove_key"],
+            "source_versions":[2,3,4],
+            "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
+                "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
+            "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,
+                "calibration":true,"calibration_deviation":true,"guarded_proposal":true},
             "track_kinds":["angle","trs"]
         })
     );
@@ -414,4 +418,276 @@ fn a_split_reuses_the_covered_layer_and_reopens_with_independent_point_owners() 
     let next = &trial["candidate_revision"];
     assert_eq!(point(&mut restored, next, "target")["visible"], false);
     assert_eq!(point(&mut restored, next, "layer0"), rear);
+}
+
+fn calibrated_trial(s: &mut Session, entity: &str, action: &str, edit: Value) -> Value {
+    use std::collections::BTreeMap;
+    use voxlet_authoring::calibration::CalibrationProject;
+    use voxlet_authoring::scene::measure::{DeviationReport, ObservedViewMeasurement};
+
+    let base = &edit["base_revision"];
+    let rep = edit["changes"][0]["rep"].as_str().unwrap();
+    let op = &edit["changes"][0]["ops"][0];
+    // Controlled observations to exercise eligibility, independent of GPU rendering.
+    let mut fit = json!({
+        "view_id":"front","role":"fit","yaw_deg":0,"time_ms":100,"locked":true,
+        "reference":{"content_id":"0123456789abcdef","license_scope":"local",
+            "natural_size":[100,100],"crop_rect":[0,0,100,100]},
+        "camera":{"target":[0,0,0],"yaw_deg":0,"pitch_deg":0,"ortho_height":40,"size":[100,100]},
+        "render":{"lighting":"studio","shading":"raw","outline":false,
+            "detail":"full","lod_bias":1,"particle_budget":10000},
+        "anchors":[
+            {"id":"top","role":"fit","image_px":[20,10],"canvas_px":[20,10]},
+            {"id":"foot","role":"fit","image_px":[20,90],"canvas_px":[20,90]},
+            {"id":"tip","role":"validation","image_px":[50,50],"canvas_px":[50,50]}
+        ]
+    });
+    let mut side = fit.clone();
+    side["view_id"] = json!("side");
+    side["role"] = json!("holdout");
+    side["yaw_deg"] = json!(45);
+    side["reference"]["content_id"] = json!("fedcba9876543210");
+    side["anchors"] = json!([fit["anchors"][2]]);
+    fit["locked_transform"] = json!({"tx":0,"ty":0,"scale":1,"rotation_rad":0});
+    let project: CalibrationProject = serde_json::from_value(json!({
+        "schema_version":1,"entity_id":entity,"entity_revision":base,
+        "views":{"front":fit,"side":side}
+    }))
+    .unwrap();
+    let saved = step(s, json!({"op":"save_calibration","project":project}))
+        .unwrap()
+        .result;
+    let candidate = step(s, edit.clone()).unwrap().result["candidate_revision"].take();
+    step(s, json!({"op":"discard","candidate_revision":candidate})).unwrap();
+    let measure = |x: f32| {
+        let observed = |x| ObservedViewMeasurement {
+            contour_iou: Some(0.9),
+            observed_anchors_px: BTreeMap::from([("tip".into(), Some([x, 50.0]))]),
+            ..Default::default()
+        };
+        let obs = BTreeMap::from([
+            ("front".into(), observed(x)),
+            ("side".into(), observed(52.0)),
+        ]);
+        DeviationReport::compute(&project, rep, action, 100, false, 10000, &obs).unwrap()
+    };
+    let mut changed = measure(51.0);
+    changed.entity_revision = candidate.as_str().unwrap().into();
+    json!({
+        "op":"propose_calibration",
+        "spec":{
+            "base_revision":base,"calibration_revision":saved["calibration_revision"],
+            "allowed_reps":[rep],"allowed_parts":[op["part"]],"allowed_ops":[op["op"]],
+            "reason":"align the tip","expected_improvement":"2 px to 1 px","max_budget":1,
+            "mutations":edit["changes"]
+        },
+        "base_deviation":measure(52.0),"candidate_deviation":changed
+    })
+}
+
+#[test]
+fn portable_sparse_calibration_proposal_enforces_visual_review_handoff() {
+    let mut session = Session::default();
+    let source = include_str!("../../../examples/authoring/bust/entity.json");
+    let doc: Value = serde_json::from_str(source).unwrap();
+    let policy: Value =
+        serde_json::from_str(include_str!("../../../examples/authoring/bust/checks.json")).unwrap();
+    step(
+        &mut session,
+        json!({"op":"append","sequence":0,"text":source}),
+    )
+    .unwrap();
+    let base = step(&mut session, json!({"op":"open","policy":policy}))
+        .unwrap()
+        .result["revision"]
+        .take();
+    let mut target = doc["representations"]["solid"]["morph_targets"]["blink_l"].clone();
+    target["base_geometry_revision"] = base.clone();
+    target["deltas"][1]["pos_delta"][2] = json!(-0.72);
+    let edit = json!({"op":"trial","base_revision":base,"changes":[{"rep":"solid","ops":[{
+        "op":"upsert_morph_target","part":"eyelid.l","name":"blink_l","spec":target
+    }]}]});
+    let request = calibrated_trial(&mut session, "bust_study", "turn_live", edit);
+    let mut stale = request.clone();
+    stale["spec"]["mutations"][0]["ops"][0]["spec"]["deltas"][1]["address"]["point_id"] =
+        json!("missing");
+    assert!(step(&mut session, stale).is_err());
+    let mut regression = request.clone();
+    regression["candidate_deviation"]["views"][1]["contour_iou"] = json!(0.7);
+    let failed = step(&mut session, regression).unwrap().result;
+    assert_eq!(failed["calibration_audit"]["neighbor_regressed"], true);
+    assert_eq!(failed["trial"]["eligible"], false);
+    step(
+        &mut session,
+        json!({"op":"discard","candidate_revision":failed["candidate_revision"]}),
+    )
+    .unwrap();
+    // Improving just the held-out angle must not select the candidate.
+    let mut leaked = request.clone();
+    let views = leaked["candidate_deviation"]["views"]
+        .as_array_mut()
+        .unwrap();
+    let (front, side) = views.split_at_mut(1);
+    std::mem::swap(
+        &mut front[0]["anchor_errors"],
+        &mut side[0]["anchor_errors"],
+    );
+    let blocked = step(&mut session, leaked).unwrap().result;
+    assert_eq!(
+        blocked["calibration_audit"]["stop_reason"],
+        "no_improvement"
+    );
+    assert_eq!(blocked["trial"]["eligible"], false);
+    step(
+        &mut session,
+        json!({"op":"discard","candidate_revision":blocked["candidate_revision"]}),
+    )
+    .unwrap();
+    let proposal = step(&mut session, request.clone()).unwrap().result;
+    assert_eq!(proposal["handoff_required"], true);
+    assert_eq!(
+        proposal["calibration_audit"]["eligible_for_human_review"],
+        true
+    );
+    assert_eq!(
+        proposal["calibration_audit"]["candidate_deviation"],
+        request["candidate_deviation"]
+    );
+    let cand = &proposal["candidate_revision"];
+    let confirm = json!({"op":"accept","base_revision":base,"candidate_revision":cand});
+    assert!(step(&mut session, confirm).is_err_and(|e| e.contains("visual review")));
+    let exported = step(&mut session, json!({"op":"export","revision":cand})).unwrap();
+    assert_eq!(exported.result["requires_visual_review"], true);
+    assert!(step(&mut session, json!({"op":"export","revision":base})).is_ok());
+}
+
+#[test]
+fn calibration_proposal_rejects_a_fit_view_relabelled_as_a_holdout() {
+    let (mut s, base) = start(false);
+    let mut request = calibrated_trial(&mut s, "sail", "wind", shift(&base, 1));
+    let source = step(&mut s, json!({"op":"get_calibration"}))
+        .unwrap()
+        .result;
+    let mut repeated = source["project"].clone();
+    repeated["views"]["side"]["reference"] =
+        source["project"]["views"]["front"]["reference"].clone();
+    let mut wrapped = source["project"].clone();
+    wrapped["views"]["side"]["yaw_deg"] = json!(360);
+    for project in [repeated, wrapped] {
+        let saved = step(&mut s, json!({"op":"save_calibration","project":project})).unwrap();
+        for field in ["spec", "base_deviation", "candidate_deviation"] {
+            request[field]["calibration_revision"] = saved.result["calibration_revision"].clone();
+        }
+        assert!(step(&mut s, request.clone()).is_err_and(|e| e.contains("independent angle")));
+    }
+}
+
+#[test]
+fn portable_calibration_rejects_missing_or_mismatched_evidence() {
+    let (mut s, base) = start(false);
+    let request = calibrated_trial(&mut s, "sail", "wind", shift(&base, 1));
+    let cand = &request["candidate_deviation"]["entity_revision"];
+    let accept = json!({"op":"accept","base_revision":base,"candidate_revision":cand});
+    let (mut empty, _) = start(false);
+    assert!(step(&mut empty, request.clone()).is_err());
+    for (path, value) in [
+        ("/spec/base_revision", json!("stale")),
+        ("/spec/calibration_revision", json!("stale")),
+        ("/spec/max_budget", json!(0)),
+        ("/base_deviation/entity_revision", cand.clone()),
+        ("/candidate_deviation/entity_revision", json!(base)),
+        ("/candidate_deviation/calibration_revision", json!("stale")),
+        ("/candidate_deviation/point_budget", json!(100)),
+        (
+            "/candidate_deviation/views",
+            json!([request["candidate_deviation"]["views"][0]]),
+        ),
+    ] {
+        let mut bad = request.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(step(&mut s, bad).is_err(), "{path}");
+    }
+    for (missing, reason) in [
+        (Some("base_deviation"), "insufficient_evidence"),
+        (Some("candidate_deviation"), "insufficient_evidence"),
+        (None, "no_improvement"),
+    ] {
+        let mut bad = request.clone();
+        if let Some(key) = missing {
+            bad[key] = Value::Null;
+        } else {
+            bad["candidate_deviation"]["views"] = request["base_deviation"]["views"].clone();
+        }
+        let output = step(&mut s, bad).unwrap().result;
+        assert_eq!(output["trial"]["eligible"], false);
+        assert_eq!(output["calibration_audit"]["stop_reason"], reason);
+        assert!(step(&mut s, accept.clone()).is_err());
+        step(&mut s, json!({"op":"discard","candidate_revision":cand})).unwrap();
+    }
+    let proposal = step(&mut s, request).unwrap().result;
+    assert_eq!(proposal["trial"]["eligible"], true);
+    assert_eq!(
+        step(&mut s, accept.clone()).unwrap().result["revision"],
+        accept["candidate_revision"]
+    );
+    assert!(step(&mut s, accept).is_err());
+}
+
+#[test]
+fn calibration_updates_supersede_drafts_and_reopen_requires_the_matching_project() {
+    let (mut s, base) = start(false);
+    let request = calibrated_trial(&mut s, "sail", "wind", shift(&base, 1));
+    let cand = &request["candidate_deviation"]["entity_revision"];
+    let accept = json!({"op":"accept","base_revision":base,"candidate_revision":cand});
+    let calibration = json!({"op":"get_calibration"});
+    let snapshot = step(&mut s, calibration.clone()).unwrap().result;
+    let saved = json!({"op":"save_calibration","project":snapshot["project"]});
+    let export = json!({"op":"export","revision":base});
+    let files = step(&mut s, export.clone()).unwrap().files;
+
+    let mut update = saved.clone();
+    update["project"]["views"]["front"]["camera"]["ortho_height"] = json!(44);
+    let mut image = snapshot["project"]["views"]["front"]["reference"].clone();
+    image["content_id"] = json!("0011223344556677");
+    for change in [
+        update,
+        json!({"op":"relink_calibration","view_id":"front","image":image}),
+    ] {
+        assert_eq!(
+            step(&mut s, request.clone()).unwrap().result["trial"]["eligible"],
+            true
+        );
+        let edited = step(&mut s, change).unwrap().result;
+        assert_ne!(
+            edited["calibration_revision"],
+            snapshot["calibration_revision"]
+        );
+        assert!(step(&mut s, accept.clone()).is_err_and(|e| e.contains("superseded")));
+        step(&mut s, saved.clone()).unwrap();
+        assert!(step(&mut s, accept.clone()).is_err());
+        step(&mut s, json!({"op":"discard","candidate_revision":cand})).unwrap();
+        assert_eq!(step(&mut s, export.clone()).unwrap().files, files);
+    }
+    drop(s);
+
+    // Session storage belongs to the host. Restore source and references independently.
+    let mut restored = Session::default();
+    let text = std::str::from_utf8(&files[&format!("sources/{base}.json")]).unwrap();
+    step(
+        &mut restored,
+        json!({"op":"append","sequence":0,"text":text}),
+    )
+    .unwrap();
+    step(&mut restored, json!({"op":"open","revision":base})).unwrap();
+    assert!(step(&mut restored, calibration.clone()).unwrap().result["project"].is_null());
+    assert!(step(&mut restored, accept.clone()).is_err());
+    let mut wrong = saved.clone();
+    wrong["project"]["entity_revision"] = cand.clone();
+    assert!(step(&mut restored, wrong).is_err());
+    step(&mut restored, saved.clone()).unwrap();
+    assert_eq!(step(&mut restored, calibration).unwrap().result, snapshot);
+    assert_eq!(step(&mut restored, export).unwrap().files, files);
+    step(&mut restored, request).unwrap();
+    step(&mut restored, accept).unwrap();
+    assert!(step(&mut restored, saved).is_err());
 }

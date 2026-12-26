@@ -413,3 +413,59 @@ fn track_updates_retain_static_bytes_and_mixed_edits_rebuild_the_changed_part() 
         current.surfels
     );
 }
+
+#[test]
+fn sparse_morph_targets_compile_by_stable_point_id_across_lod_reorder() {
+    use voxlet_compiler::entity::DRIVER_VERSION;
+
+    let mut doc = spindle();
+    doc.schema_version = DRIVER_VERSION;
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    model.morph_targets.insert(
+        "tip_shift".into(),
+        serde_json::from_value(json!({
+            "base_geometry_revision": "rev0",
+            "part": "axle",
+            "deltas": [{
+                "address": {"kind":"named","patch":"mark","point_id":"dot"},
+                "pos_delta": [0.0, 0.0, 1.5],
+                "normal_delta": [0.0, 0.0, 0.0],
+                "radius_delta": 0.1
+            }],
+            "critical_points": [{"kind":"named","patch":"mark","point_id":"dot"}]
+        }))
+        .unwrap(),
+    );
+    let stale: Edit = serde_json::from_value(json!({
+        "op":"upsert_morph_target","part":"axle","name":"other",
+        "spec":model.morph_targets["tip_shift"]
+    }))
+    .unwrap();
+    assert!(doc
+        .edited("solid", &[stale])
+        .unwrap_err()
+        .contains("base_geometry_revision"));
+    let encoded = doc.encode("solid").unwrap();
+    assert_eq!(
+        u16::from_le_bytes([encoded.preview[4], encoded.preview[5]]),
+        voxlet_format::VXC_SCHEMA_VERSION_V6
+    );
+    let decoded = encoded.decode().unwrap();
+    let axle = decoded
+        .bundle
+        .surfels
+        .iter()
+        .find(|s| s.id.ends_with(".axle"))
+        .unwrap();
+    let table = axle.morph_table.as_ref().unwrap();
+    assert_eq!(table.targets.len(), 1);
+    assert_eq!(table.targets[0].deltas.len(), 1);
+    let idx = table.targets[0].deltas[0].point_index as usize;
+    let SourceMap::Surface { parts } = &decoded.locations else {
+        panic!()
+    };
+    let addr = &parts["axle"].points[idx];
+    assert_eq!(parts["axle"].point_id(addr), Some("dot"));
+}

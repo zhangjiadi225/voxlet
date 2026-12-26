@@ -162,6 +162,55 @@ impl Fittings {
             }
             world.rigs.push(variant);
         }
+        // Equipment can remove an earlier surface. Rebind each variant's drivers to
+        // the compacted stream and omit targets belonging to unequipped parts.
+        let mut next = 0usize;
+        let slots: Vec<_> = world
+            .surfels
+            .iter()
+            .map(|s| {
+                used.contains(&s.id).then(|| {
+                    let slot = next;
+                    next += 1;
+                    slot
+                })
+            })
+            .collect();
+        for rig in &mut world.rigs {
+            let Some(ext) = &mut rig.extensions else {
+                continue;
+            };
+            let bound: BTreeSet<_> = world
+                .surfel_bindings
+                .iter()
+                .filter(|b| b.rig_id == rig.id)
+                .map(|b| &b.surfel_id)
+                .collect();
+            let targets: BTreeSet<_> = world
+                .surfels
+                .iter()
+                .filter(|s| bound.contains(&s.id))
+                .filter_map(|s| s.morph_table.as_ref())
+                .flat_map(|table| table.targets.iter().map(|t| &t.name))
+                .collect();
+            ext.drivers.retain_mut(|driver| {
+                let voxlet_format::RigDriverTarget::MorphWeight { surfel_index, .. } =
+                    &mut driver.target
+                else {
+                    return true;
+                };
+                let i = usize::from(*surfel_index);
+                let Some(Some(slot)) = slots.get(i) else {
+                    return false;
+                };
+                *surfel_index = *slot as u16;
+                bound.contains(&world.surfels[i].id)
+            });
+            for clip in ext.clip_extensions.values_mut() {
+                clip.morph_tracks
+                    .retain(|t| targets.contains(&t.param_name));
+            }
+        }
         world.surfels.retain(|a| used.contains(&a.id));
         Ok(all)
     }

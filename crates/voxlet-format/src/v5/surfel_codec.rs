@@ -42,6 +42,7 @@ pub(super) fn header_bytes(a: &SurfelAsset) -> Result<Vec<u8>> {
         outline_enabled: a.outline_enabled,
         double_sided: a.double_sided,
         unlit_shading: a.unlit_shading,
+        morph_table: None,
     };
     serialize(&(meta, narrow(a.points.len())?))
 }

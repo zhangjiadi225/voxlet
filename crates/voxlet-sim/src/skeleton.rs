@@ -7,12 +7,22 @@ use std::collections::HashMap;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use voxlet_format::{
     BoneKeyframe, BoneVisual, CardFacing, EasingKind, LoopMode, MotionClip3D, PixelCardAsset,
-    RigTemplate, SceneActorSpec, SurfelAsset, SurfelRigBinding, VoxelBrickAsset,
-    VoxletWorldBundle,
+    RigDriverCombine, RigDriverInput, RigDriverSample, RigDriverSampleValue, RigDriverScope,
+    RigDriverTarget, RigExtensions, RigTemplate, ScalarKeyframe, SceneActorSpec, SurfelAsset,
+    SurfelRigBinding, VoxelBrickAsset, VoxletWorldBundle,
 };
 
+use crate::agent_rt::{ParamValueSource, ResolvedParamValue};
 use crate::ik::solve_two_bone_ik;
 use crate::math::{apply_easing, wrap_angle};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EvaluatedMaterialOverride {
+    pub rgb: [u8; 3],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: f32,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct EvaluatedSurfelInstance {
@@ -25,12 +35,288 @@ pub struct EvaluatedSurfelInstance {
     pub is_skinned: bool,
     /// Verified smoothstep argument in bind space. Zero keeps the affine disc.
     pub weight_ramp: glam::Vec4,
+    /// Offset into `SimFrameSnapshot.surfel_morph_weights`.
+    pub morph_weight_offset: u32,
+    /// Number of sparse morph targets active in `SimFrameSnapshot.surfel_morph_weights`.
+    pub morph_weight_count: u32,
+    /// Optional discrete StepHold material override (J3).
+    pub material_override: Option<EvaluatedMaterialOverride>,
     pub outline_group: u16,
     pub outline_enabled: bool,
     pub bounds_center: Vec3,
     pub bounds_radius: f32,
     pub world_centroid: Vec3,
     pub uniform_scale: f32,
+}
+
+pub(crate) fn sample_scalar_track(kfs: &[ScalarKeyframe], t: f32) -> Option<f32> {
+    let first = kfs.first()?;
+    if t <= first.t || kfs.len() == 1 {
+        return Some(first.value);
+    }
+    let last = kfs.last()?;
+    if t >= last.t {
+        return Some(last.value);
+    }
+    let right = kfs.partition_point(|k| k.t < t).clamp(1, kfs.len() - 1);
+    let (a, b) = (kfs[right - 1], kfs[right]);
+    let span = (b.t - a.t).max(1e-6);
+    let u = ((t - a.t) / span).clamp(0.0, 1.0);
+    Some(a.value + (b.value - a.value) * u)
+}
+
+pub(crate) fn sample_driver_value(
+    samples: &[RigDriverSample],
+    input: f32,
+) -> Option<(RigDriverSampleValue, [f32; 2], f32)> {
+    let first = samples.first()?;
+    if samples.len() == 1 || input <= first.input {
+        return Some((first.value.clone(), [first.input, first.input], 0.0));
+    }
+    let last = samples.last()?;
+    if input >= last.input {
+        return Some((last.value.clone(), [last.input, last.input], 1.0));
+    }
+    let right = samples
+        .partition_point(|s| s.input <= input)
+        .clamp(1, samples.len() - 1);
+    let (a, b) = (&samples[right - 1], &samples[right]);
+    let u = ((input - a.input) / (b.input - a.input).max(1e-6)).clamp(0.0, 1.0);
+    let value = match (&a.value, &b.value) {
+        (
+            RigDriverSampleValue::Scalar { value: v0 },
+            RigDriverSampleValue::Scalar { value: v1 },
+        ) => RigDriverSampleValue::Scalar {
+            value: v0 + (v1 - v0) * u,
+        },
+        (
+            RigDriverSampleValue::Trs {
+                translation: t0,
+                rotation_quat: r0,
+                scale: s0,
+            },
+            RigDriverSampleValue::Trs {
+                translation: t1,
+                rotation_quat: r1,
+                scale: s1,
+            },
+        ) => {
+            let q0 = Quat::from_array(*r0).normalize();
+            let mut q1 = Quat::from_array(*r1).normalize();
+            if q0.dot(q1) < 0.0 {
+                q1 = -q1;
+            }
+            RigDriverSampleValue::Trs {
+                translation: Vec3::from_array(*t0)
+                    .lerp(Vec3::from_array(*t1), u)
+                    .to_array(),
+                rotation_quat: q0.slerp(q1, u).normalize().to_array(),
+                scale: Vec3::from_array(*s0)
+                    .lerp(Vec3::from_array(*s1), u)
+                    .to_array(),
+            }
+        }
+        (RigDriverSampleValue::Bool { value: v0 }, _) => RigDriverSampleValue::Bool { value: *v0 },
+        (RigDriverSampleValue::MaterialIndex { index }, _) => {
+            RigDriverSampleValue::MaterialIndex { index: *index }
+        }
+        _ => a.value.clone(),
+    };
+    Some((value, [a.input, b.input], u))
+}
+
+pub(crate) fn resolve_direction_variant(
+    ext: &RigExtensions,
+    clip_id: &str,
+    rel_yaw: f32,
+) -> Option<(String, String)> {
+    let spec = ext
+        .direction_variants
+        .iter()
+        .find(|d| d.logical_clip == clip_id)?;
+    let sector = quantize_azimuth_sector(rel_yaw, spec.sectors.max(1) as u32) as u8;
+    let (_, target) = spec.variants.iter().find(|(s, _)| *s == sector)?;
+    Some((
+        target.clone(),
+        format!("direction_variant:{clip_id}:sector_{sector}"),
+    ))
+}
+
+pub(crate) fn resolve_rig_params(
+    ext: &RigExtensions,
+    clip_id: &str,
+    time: f32,
+    overrides: &HashMap<String, f32>,
+) -> (Vec<f32>, Vec<ResolvedParamValue>) {
+    let cext = ext.clip_extensions.get(clip_id);
+    let mut values = Vec::with_capacity(ext.params.len());
+    let mut resolved = Vec::with_capacity(ext.params.len());
+    for p in &ext.params {
+        let mut val = p.default_value;
+        let mut src = ParamValueSource::Default;
+        if p.allow_action {
+            if let Some(track) =
+                cext.and_then(|c| c.param_tracks.iter().find(|t| t.param_name == p.id))
+            {
+                let sampled = match p.kind {
+                    voxlet_format::RigParamKind::Scalar => {
+                        sample_scalar_track(&track.keyframes, time)
+                    }
+                    _ => {
+                        let next = track.keyframes.partition_point(|k| k.t <= time);
+                        track.keyframes.get(next.saturating_sub(1)).map(|k| k.value)
+                    }
+                };
+                if let Some(v) = sampled {
+                    val = v.clamp(p.min, p.max);
+                    src = ParamValueSource::ActionTrack;
+                }
+            }
+        }
+        if p.allow_host {
+            if let Some(&ov) = overrides.get(&p.id) {
+                if ov.is_finite() {
+                    val = ov.clamp(p.min, p.max);
+                    src = ParamValueSource::HostOverride;
+                }
+            }
+        }
+        values.push(val);
+        resolved.push(ResolvedParamValue {
+            id: p.id.clone(),
+            value: val,
+            min: p.min,
+            max: p.max,
+            allow_host: p.allow_host,
+            kind: p.kind,
+            source: src,
+        });
+    }
+    (values, resolved)
+}
+
+#[derive(Default)]
+struct DriverBoneOffset {
+    translation: Vec3,
+    rotation: Quat,
+    scale: Vec3,
+}
+
+impl DriverBoneOffset {
+    fn identity() -> Self {
+        Self {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+        }
+    }
+
+    fn apply_scalar_angle(&mut self, axis: [f32; 3], deg: f32) {
+        let ax = Vec3::from_array(axis).normalize_or_zero();
+        if ax.length_squared() > 0.0 && deg.is_finite() {
+            let dq = Quat::from_axis_angle(ax, deg.to_radians());
+            self.rotation = (self.rotation * dq).normalize();
+        }
+    }
+
+    fn apply_trs(&mut self, t: [f32; 3], r: [f32; 4], s: [f32; 3]) {
+        self.translation += Vec3::from_array(t);
+        self.rotation = (self.rotation * Quat::from_array(r).normalize()).normalize();
+        self.scale *= Vec3::from_array(s);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_scope_drivers(
+    ext: &RigExtensions,
+    scope: RigDriverScope,
+    param_values: &[f32],
+    view_values: Option<&HashMap<String, RigDriverSampleValue>>,
+    bone_offsets: &mut HashMap<usize, DriverBoneOffset>,
+    morph_weights: &mut HashMap<(u16, u16), f32>,
+    bone_vis: &mut HashMap<usize, bool>,
+    bone_mat: &mut HashMap<usize, u16>,
+) {
+    let mut matching: Vec<_> = ext.drivers.iter().filter(|d| d.scope == scope).collect();
+    matching.sort_by_key(|d| match d.combine {
+        RigDriverCombine::Exclusive => (0u8, 0u32),
+        RigDriverCombine::Additive { order, .. } => (1u8, order),
+    });
+    for drv in matching {
+        let value = match drv.input {
+            RigDriverInput::Param { param_index } => param_values
+                .get(param_index as usize)
+                .and_then(|&p| sample_driver_value(&drv.samples, p))
+                .map(|s| s.0),
+            RigDriverInput::ViewAzimuthDeg { .. } => {
+                view_values.and_then(|v| v.get(&drv.id)).cloned()
+            }
+        };
+        let Some(val) = value else {
+            continue;
+        };
+        let clamped_scalar = |v: f32| match drv.combine {
+            RigDriverCombine::Additive {
+                clamp: Some([lo, hi]),
+                ..
+            } => v.clamp(lo, hi),
+            _ => v,
+        };
+        match (&drv.target, val) {
+            (
+                RigDriverTarget::BoneAngle { bone_index, axis },
+                RigDriverSampleValue::Scalar { value },
+            ) => {
+                bone_offsets
+                    .entry(*bone_index as usize)
+                    .or_insert_with(DriverBoneOffset::identity)
+                    .apply_scalar_angle(*axis, clamped_scalar(value));
+            }
+            (
+                RigDriverTarget::BoneTrs { bone_index },
+                RigDriverSampleValue::Trs {
+                    translation,
+                    rotation_quat,
+                    scale,
+                },
+            ) => {
+                bone_offsets
+                    .entry(*bone_index as usize)
+                    .or_insert_with(DriverBoneOffset::identity)
+                    .apply_trs(translation, rotation_quat, scale);
+            }
+            (
+                RigDriverTarget::MorphWeight {
+                    surfel_index,
+                    target_index,
+                },
+                RigDriverSampleValue::Scalar { value },
+            ) => {
+                let entry = morph_weights
+                    .entry((*surfel_index, *target_index))
+                    .or_insert(0.0);
+                match drv.combine {
+                    RigDriverCombine::Exclusive => *entry = value.clamp(0.0, 1.0),
+                    RigDriverCombine::Additive { .. } => {
+                        *entry += clamped_scalar(value);
+                    }
+                }
+            }
+            (
+                RigDriverTarget::PartVisibility { bone_index },
+                RigDriverSampleValue::Bool { value },
+            ) => {
+                bone_vis.insert(*bone_index as usize, value);
+            }
+            (
+                RigDriverTarget::PartMaterial { bone_index },
+                RigDriverSampleValue::MaterialIndex { index },
+            ) => {
+                bone_mat.insert(*bone_index as usize, index);
+            }
+            _ => {}
+        }
+    }
 }
 
 #[inline]
@@ -90,6 +376,24 @@ pub struct EvaluatedCardInstance {
     pub ffd_squash: f32,
     pub ffd_hair_wave: f32,
     pub ffd_blink: f32,
+}
+
+pub(crate) fn finish_cards(cards: &mut [EvaluatedCardInstance], smooth: bool) {
+    for c in cards {
+        if smooth {
+            c.frame_blend = c.frame_blend.clamp(0.0, 1.0);
+        } else {
+            // At an exact StepHold boundary the next frame already owns the tick.
+            if c.frame_blend >= 1.0 {
+                c.prev_frame_index = c.frame_index;
+            } else {
+                c.frame_index = c.prev_frame_index;
+            }
+            c.frame_blend = 0.0;
+        }
+        c.morph_arc_strength = 0.0;
+        c.is_cross_clip_morph = false;
+    }
 }
 
 /// Quantizes a relative azimuth angle `rel_yaw = wrap_angle(actor_yaw - camera_yaw)`
@@ -366,7 +670,11 @@ fn sample_pose(interval: Option<(&BoneKeyframe, &BoneKeyframe, f32)>, norm_t: f3
 }
 
 /// Samples (previous frame, next frame, local weight) for pixel flow interpolation.
-pub fn sample_bone_frame_blend(clip: &MotionClip3D, bone_id: &str, clock_ms: f64) -> (u32, u32, f32) {
+pub fn sample_bone_frame_blend(
+    clip: &MotionClip3D,
+    bone_id: &str,
+    clock_ms: f64,
+) -> (u32, u32, f32) {
     let Some(track) = clip.tracks.iter().find(|t| t.bone_id == bone_id) else {
         return (0, 0, 0.0);
     };
@@ -660,6 +968,8 @@ pub fn evaluate_actor_skeleton(
             socket.allowed_parts.iter().position(|part| part.id == id)
         })
         .collect();
+    let empty_overrides = HashMap::new();
+    let mut discard_morph_weights = Vec::new();
     evaluate_compiled_actor_skeleton(
         actor_idx,
         spec,
@@ -675,6 +985,7 @@ pub fn evaluate_actor_skeleton(
         clip_clock_ms,
         camera_yaw,
         deform,
+        &empty_overrides,
         bricks,
         cards,
         surfels,
@@ -691,6 +1002,9 @@ pub fn evaluate_actor_skeleton(
         out_cards,
         out_surfels,
         out_skin_matrices,
+        &mut discard_morph_weights,
+        false,
+        None,
         None,
     );
 }
@@ -721,6 +1035,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     clip_clock_ms: f64,
     camera_yaw: f32,
     deform: CardDeformContext,
+    param_overrides: &HashMap<String, f32>,
     bricks: &[VoxelBrickAsset],
     cards: &[PixelCardAsset],
     surfels: &[SurfelAsset],
@@ -737,30 +1052,136 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     out_cards: &mut Vec<EvaluatedCardInstance>,
     out_surfels: &mut Vec<EvaluatedSurfelInstance>,
     out_skin_matrices: &mut Vec<[[f32; 4]; 3]>,
+    out_morph_weights: &mut Vec<f32>,
+    subframe_smooth: bool,
+    view_values: Option<&HashMap<String, RigDriverSampleValue>>,
     observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
     let starts = (out_bricks.len(), out_cards.len(), out_surfels.len());
     let rel = wrap_angle(effective_yaw - camera_yaw);
+    let mut variant_clip: Option<String> = None;
+    let mut variant_basis: Option<String> = None;
     let resolve = |id: &str, clock| {
-        let directional = directional_clip(rig, id, rel);
+        let explicit_variant = rig
+            .extensions
+            .as_ref()
+            .and_then(|ext| resolve_direction_variant(ext, id, rel));
+        let directional = explicit_variant
+            .as_ref()
+            .and_then(|(cid, _)| rig.clips.iter().position(|c| c.id == *cid))
+            .or_else(|| directional_clip(rig, id, rel));
         let resolved = directional.or_else(|| rig.clips.iter().position(|c| c.id == id));
         let index = resolved.unwrap_or(0);
-        let time = rig.clips.get(index).map(|clip| clip_time(clip, clock));
+        let time = explicit_variant
+            .as_ref()
+            .and_then(|_| rig.clips.iter().find(|clip| clip.id == id))
+            .or_else(|| rig.clips.get(index))
+            .map(|clip| clip_time(clip, clock));
         (
             index,
             time,
             directional.is_none() && compiled.holds.get(index).copied().unwrap_or(true),
             resolved,
+            explicit_variant,
         )
     };
-    let (clip, sampled, hold, resolved) = resolve(clip_id, clip_clock_ms);
+    let (clip, sampled, hold, resolved, explicit_var) = resolve(clip_id, clip_clock_ms);
+    if let Some((vc, basis)) = explicit_var {
+        variant_clip = Some(vc);
+        variant_basis = Some(basis);
+    }
     let time = sampled.map_or(0., |sample| sample.progress);
-    let prev_clip = cross_fade
-        .as_ref()
-        .map(|cf| {
-            let (index, sample, _, _) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
-            (index, sample.map_or(0., |t| t.progress))
-        });
+    let prev_clip = cross_fade.as_ref().map(|cf| {
+        let (index, sample, _, _, _) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
+        (index, sample.map_or(0., |t| t.progress))
+    });
+
+    let active_clip_name = if variant_clip.is_some() {
+        clip_id
+    } else {
+        rig.clips
+            .get(clip)
+            .map(|c| c.id.as_str())
+            .unwrap_or(clip_id)
+    };
+    let mut resolved_params = Vec::new();
+    let mut pose_bone_offsets = HashMap::<usize, DriverBoneOffset>::new();
+    let mut shared_bone_offsets = HashMap::<usize, DriverBoneOffset>::new();
+    let mut morph_weight_map = HashMap::<(u16, u16), f32>::new();
+    let mut bone_vis_override = HashMap::<usize, bool>::new();
+    let mut bone_mat_override = HashMap::<usize, u16>::new();
+
+    if let Some(ext) = &rig.extensions {
+        let (param_vals, rp) = resolve_rig_params(ext, active_clip_name, time, param_overrides);
+        resolved_params = rp;
+        // Apply ActorPose drivers before computing world matrices & IK so reference bone rotation is final.
+        eval_scope_drivers(
+            ext,
+            RigDriverScope::ActorPose,
+            &param_vals,
+            None,
+            &mut pose_bone_offsets,
+            &mut morph_weight_map,
+            &mut bone_vis_override,
+            &mut bone_mat_override,
+        );
+        // Apply ActorShared drivers (helper bones, expressions, shared appearance).
+        eval_scope_drivers(
+            ext,
+            RigDriverScope::ActorShared,
+            &param_vals,
+            None,
+            &mut shared_bone_offsets,
+            &mut morph_weight_map,
+            &mut bone_vis_override,
+            &mut bone_mat_override,
+        );
+        // Evaluate clip-level discrete StepHold appearance tracks and named morph tracks.
+        if let Some(cext) = ext.clip_extensions.get(active_clip_name) {
+            for ap in &cext.appearance_tracks {
+                if let Some(bi) = rig.bones.iter().position(|b| b.id == ap.bone_id) {
+                    if !ap.visibility_keys.is_empty() {
+                        bone_vis_override.insert(bi, ap.visible_at(time));
+                    }
+                    if let Some(mi) = ap.material_at(time) {
+                        bone_mat_override.insert(bi, mi);
+                    }
+                }
+            }
+            for mt in &cext.morph_tracks {
+                if let Some(val) = sample_scalar_track(&mt.keyframes, time) {
+                    for &(b_idx, _) in &compiled.bindings {
+                        let binding = &surfel_bindings[b_idx];
+                        if let Some(&s_idx) = surfel_lookup.get(&binding.surfel_id) {
+                            if let Some(table) = &surfels[s_idx].morph_table {
+                                if let Some(t_idx) =
+                                    table.targets.iter().position(|t| t.name == mt.param_name)
+                                {
+                                    let entry = morph_weight_map
+                                        .entry((s_idx as u16, t_idx as u16))
+                                        .or_insert(0.0);
+                                    *entry += val;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if view_values.is_some() {
+            eval_scope_drivers(
+                ext,
+                RigDriverScope::ViewRelative,
+                &param_vals,
+                view_values,
+                &mut shared_bone_offsets,
+                &mut morph_weight_map,
+                &mut bone_vis_override,
+                &mut bone_mat_override,
+            );
+        }
+    }
+    let mut hidden_bones = Vec::new();
     let keys = |ci, bi| {
         if rig.clips.is_empty() {
             &[][..]
@@ -794,8 +1215,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     for (bi, bone) in rig.bones.iter().enumerate() {
         let current = key_interval(keys(clip, bi), time);
         let cur_sample = sample_pose(current, time);
-        let sample = if let (Some(cf), Some((pc, prev_time))) = (cross_fade.as_ref(), prev_clip)
-        {
+        let sample = if let (Some(cf), Some((pc, prev_time))) = (cross_fade.as_ref(), prev_clip) {
             let prev_sample = sample_pose(key_interval(keys(pc, bi), prev_time), prev_time);
             let w = cf.weight.clamp(0.0, 1.0);
             let q0 = Quat::from_array(prev_sample.rotation_quat).normalize();
@@ -827,6 +1247,20 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
 
         let rest_rot = Quat::from_array(bone.rest_rotation_quat).normalize();
         let mut local_rot = (rest_rot * Quat::from_array(sample.rotation_quat)).normalize();
+        let mut local_pos =
+            Vec3::from_array(bone.rest_offset) + Vec3::from_array(sample.translation);
+        let mut local_scale = Vec3::from_array(bone.rest_scale) * Vec3::from_array(sample.scale);
+
+        if let Some(off) = pose_bone_offsets.get(&bi) {
+            local_pos += off.translation;
+            local_rot = (local_rot * off.rotation).normalize();
+            local_scale *= off.scale;
+        }
+        if let Some(off) = shared_bone_offsets.get(&bi) {
+            local_pos += off.translation;
+            local_rot = (local_rot * off.rotation).normalize();
+            local_scale *= off.scale;
+        }
 
         if !bone_rot_overrides.is_empty() {
             if let Some(&(w, target_q)) = bone_rot_overrides.get(&(actor_idx, bone.id.as_str())) {
@@ -834,8 +1268,6 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             }
         }
 
-        let local_pos = Vec3::from_array(bone.rest_offset) + Vec3::from_array(sample.translation);
-        let local_scale = Vec3::from_array(bone.rest_scale) * Vec3::from_array(sample.scale);
         let local_mat = Mat4::from_scale_rotation_translation(local_scale, local_rot, local_pos);
 
         let (parent_mat, parent_rot, parent_scale) = match bone.parent_index {
@@ -854,6 +1286,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         bone_world_mats.push(world_mat);
         bone_world_rots.push(world_rot);
         bone_world_scales.push(world_scale);
+
+        let hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
+        if hidden_by_track {
+            hidden_bones.push(bi);
+            if !matches!(&bone.visual, BoneVisual::IkLimb(_)) {
+                continue;
+            }
+        }
 
         let hidden_by_socket = rig.sockets.iter().enumerate().any(|(si, sock)| {
             socket_parts.get(si).copied().flatten().is_some()
@@ -997,6 +1437,9 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 if observations.is_some() {
                     ik.push((bi, sol));
                 }
+                if hidden_by_track {
+                    continue;
+                }
 
                 if let Some(&ub_idx) = brick_lookup.get(&ik_spec.upper_brick_id) {
                     let ub = &bricks[ub_idx];
@@ -1050,7 +1493,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         let Some(bone_idx) = compiled.socket_bones[si] else {
             continue;
         };
-        let s_pos = bone_world_mats[bone_idx].transform_point3(Vec3::from_array(socket.local_offset));
+        let s_pos =
+            bone_world_mats[bone_idx].transform_point3(Vec3::from_array(socket.local_offset));
         if observations.is_some() {
             sockets.push((si, s_pos));
         }
@@ -1149,8 +1593,50 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         if surfel.points.is_empty() {
             continue;
         }
+        // Only an explicit owning bone controls appearance. An unbound skin has no single owner.
+        let has_owner = !surfel.is_skinned() || binding.root_bone_id.is_some();
+        if has_owner && bone_vis_override.get(&root_bi).copied() == Some(false) {
+            continue;
+        }
+        let material_override = bone_mat_override
+            .get(&root_bi)
+            .filter(|_| has_owner)
+            .and_then(|&mi| {
+                let entry = rig.extensions.as_ref()?.materials.get(mi as usize)?;
+                Some(EvaluatedMaterialOverride {
+                    rgb: entry.rgb,
+                    metallic: entry.metallic,
+                    roughness: entry.roughness,
+                    emissive: entry.emissive,
+                })
+            });
+        let morph_weight_offset = out_morph_weights.len() as u32;
+        let mut morph_weight_count = 0u32;
+        let (eff_bmin, eff_bmax) = if let Some(table) = &surfel.morph_table {
+            let mut weights = Vec::with_capacity(table.targets.len());
+            for ti in 0..table.targets.len() {
+                let w = morph_weight_map
+                    .get(&(s_idx as u16, ti as u16))
+                    .copied()
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0);
+                weights.push(w);
+            }
+            morph_weight_count = weights.len() as u32;
+            out_morph_weights.extend_from_slice(&weights);
+            surfel.expanded_bounds_for_weights(&weights)
+        } else {
+            (surfel.bounds_min, surfel.bounds_max)
+        };
         let matrix_offset = out_skin_matrices.len() as u32;
         let outline_enabled = surfel_outline_override.unwrap_or(surfel.outline_enabled);
+        // The composite pass reserves groups 0 and 1 for surfaces without ink.
+        // An explicit preview override must also work on ungrouped actors.
+        let outline_group = if surfel_outline_override == Some(true) && spec.outline_group < 2 {
+            2u16.saturating_add(actor_idx as u16)
+        } else {
+            spec.outline_group
+        };
 
         if let Some(skin) = &surfel.skin {
             let j_count = skin.joint_palette.len();
@@ -1175,12 +1661,25 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
 
                     if let Some(&q) = skin.bone_weighted_centroids.get(lj) {
                         if q[3] > 1e-6 {
-                            let wp = skin_mat.transform_point3(Vec3::new(q[0] / q[3], q[1] / q[3], q[2] / q[3]));
+                            let wp = skin_mat.transform_point3(Vec3::new(
+                                q[0] / q[3],
+                                q[1] / q[3],
+                                q[2] / q[3],
+                            ));
                             sum_centroid += wp * q[3];
                             sum_weight += q[3];
                         }
                     }
-                    if let Some(&(bmin, bmax)) = skin.bone_local_bounds.get(lj) {
+                    if eff_bmin != surfel.bounds_min || eff_bmax != surfel.bounds_max {
+                        // Morph deltas live in bind space, prior to the inverse bind matrix.
+                        let (min, max) = transform_aabb(
+                            skin_mat,
+                            Vec3::from_array(eff_bmin),
+                            Vec3::from_array(eff_bmax),
+                        );
+                        w_min = w_min.min(min);
+                        w_max = w_max.max(max);
+                    } else if let Some(&(bmin, bmax)) = skin.bone_local_bounds.get(lj) {
                         let (min, max) =
                             transform_aabb(b_world, Vec3::from_array(bmin), Vec3::from_array(bmax));
                         w_min = w_min.min(min);
@@ -1194,8 +1693,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                         .max(1.0);
                     (c, r)
                 } else {
-                    let bmin = Vec3::from_array(surfel.bounds_min);
-                    let bmax = Vec3::from_array(surfel.bounds_max);
+                    let bmin = Vec3::from_array(eff_bmin);
+                    let bmax = Vec3::from_array(eff_bmax);
                     let c = actor_root_mat.transform_point3((bmin + bmax) * 0.5);
                     let r = ((bmax - bmin).length() * 0.5 * spec.scale).max(1.0);
                     (c, r)
@@ -1216,7 +1715,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                         .get(s_idx)
                         .copied()
                         .unwrap_or_else(|| ramp::from_asset(surfel)),
-                    outline_group: spec.outline_group,
+                    morph_weight_offset,
+                    morph_weight_count,
+                    material_override,
+                    outline_group,
                     outline_enabled,
                     bounds_center,
                     bounds_radius,
@@ -1233,16 +1735,16 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             .copied()
             .unwrap_or(actor_root_mat);
         out_skin_matrices.push(mat4_to_affine3x4(rigid_mat));
-        let bmin = Vec3::from_array(surfel.bounds_min);
-        let bmax = Vec3::from_array(surfel.bounds_max);
+        let bmin = Vec3::from_array(eff_bmin);
+        let bmax = Vec3::from_array(eff_bmax);
         let local_center = (bmin + bmax) * 0.5;
         let bounds_center = rigid_mat.transform_point3(local_center);
         let sx = rigid_mat.x_axis.truncate().length();
         let sy = rigid_mat.y_axis.truncate().length();
         let sz = rigid_mat.z_axis.truncate().length();
         let max_s = sx.max(sy).max(sz).max(0.01);
-        let bounds_radius = ((bmax - bmin).length() * 0.5 * max_s + surfel.radius_scale * max_s)
-            .max(1.0);
+        let bounds_radius =
+            ((bmax - bmin).length() * 0.5 * max_s + surfel.radius_scale * max_s).max(1.0);
         out_surfels.push(EvaluatedSurfelInstance {
             surfel_index: s_idx as u32,
             actor_index: actor_idx as u32,
@@ -1250,7 +1752,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             matrix_count: 1,
             is_skinned: false,
             weight_ramp: glam::Vec4::ZERO,
-            outline_group: spec.outline_group,
+            morph_weight_offset,
+            morph_weight_count,
+            material_override,
+            outline_group,
             outline_enabled,
             bounds_center,
             bounds_radius,
@@ -1259,7 +1764,47 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         });
     }
     if let Some(poses) = observations {
+        let needs_view = rig.extensions.as_ref().is_some_and(|ext| {
+            !ext.direction_variants.is_empty()
+                || ext
+                    .drivers
+                    .iter()
+                    .any(|d| d.scope == RigDriverScope::ViewRelative)
+        }) || resolved.is_some_and(|ci| rig.clips[ci].id != clip_id)
+            || directional_clip(rig, clip_id, rel).is_some()
+            || out_cards[starts.1..].iter().any(|c| {
+                let id = &cards[c.card_index as usize].id;
+                id.ends_with("_dir4") || id.ends_with("_dir8")
+            });
+        let view_input = (needs_view && view_values.is_none()).then(|| {
+            Box::new(crate::view::ActorViewInput {
+                world_pos,
+                effective_yaw,
+                pitch,
+                roll,
+                actor_scale_mul,
+                deform,
+                subframe_smooth,
+                rotations: bone_rot_overrides
+                    .iter()
+                    .filter(|((idx, _), _)| *idx == actor_idx)
+                    .map(|((_, name), &rot)| ((*name).to_owned(), rot))
+                    .collect(),
+                reference_rotations: bone_world_rots,
+                overrides: param_overrides.clone(),
+                socket_parts: socket_parts.to_vec(),
+                surfel_outline_override,
+                previous: cross_fade.as_ref().map(|prev| crate::view::PreviousClip {
+                    clip_id: prev.prev_clip_id.to_owned(),
+                    clock_ms: prev.prev_clock_ms,
+                    weight: prev.weight,
+                    frames: prev.prev_frames.clone(),
+                    arc_strength: prev.arc_strength,
+                }),
+            })
+        });
         poses.push(crate::observation::ActorPose {
+            view_input,
             actor_index: actor_idx,
             actor_id: spec.id.clone(),
             rig_id: rig.id.clone(),
@@ -1284,6 +1829,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             bricks: starts.0..out_bricks.len(),
             cards: starts.1..out_cards.len(),
             surfels: starts.2..out_surfels.len(),
+            hidden_bones,
+            resolved_params,
+            variant_clip,
+            variant_basis,
         });
     }
 }
@@ -1351,6 +1900,7 @@ mod tests {
                 .collect(),
             walk_reference_speed: 12.0,
             sockets: Vec::new(),
+            extensions: None,
         }
     }
 
@@ -1386,13 +1936,11 @@ mod tests {
         );
         for sector in 0..8u32 {
             let rel = sector as f32 * FRAC_PI_4;
-            let (clip, offset) =
-                select_directional_clip_or_frame(&rig8, "walk", None, rel, 0.0);
+            let (clip, offset) = select_directional_clip_or_frame(&rig8, "walk", None, rel, 0.0);
             assert_eq!(clip, format!("walk_dir{sector}"));
             assert_eq!(offset, 0);
             // Also works when clip_id already has a directional suffix
-            let (clip2, _) =
-                select_directional_clip_or_frame(&rig8, "walk_dir0", None, rel, 0.0);
+            let (clip2, _) = select_directional_clip_or_frame(&rig8, "walk_dir0", None, rel, 0.0);
             assert_eq!(clip2, format!("walk_dir{sector}"));
         }
 
@@ -1477,6 +2025,7 @@ mod tests {
             outline_enabled: false,
             double_sided: false,
             unlit_shading: false,
+            morph_table: None,
         }
     }
 
@@ -1688,6 +2237,77 @@ mod tests {
     }
 
     #[test]
+    fn hiding_visuals_preserves_child_cards_sockets_and_contact_solutions() {
+        use voxlet_format::{
+            ClipExtensions, DiscreteAppearanceTrack, RigExtensions, RigSocketSpec, TwoBoneIkSpec,
+        };
+        let mut world = directional_bundle();
+        let rig = &mut world.rigs[0];
+        let mut child = rig.bones[0].clone();
+        child.id = "child".into();
+        child.parent_index = Some(0);
+        child.rest_offset = [3., 0., 0.];
+        let mut arm = child.clone();
+        arm.id = "arm".into();
+        arm.visual = BoneVisual::IkLimb(TwoBoneIkSpec {
+            upper_len: 2.,
+            lower_len: 2.,
+            rest_target: [2., 0., 0.],
+            pole_hint: [0., 1., 0.],
+            upper_brick_id: "upper".into(),
+            lower_brick_id: "lower".into(),
+        });
+        rig.bones.extend([child, arm]);
+        rig.sockets.push(RigSocketSpec {
+            id: "marker".into(),
+            label: "Marker".into(),
+            bone_id: "root".into(),
+            category: String::new(),
+            local_offset: [1., 0., 0.],
+            local_rotation_quat: Quat::IDENTITY.to_array(),
+            local_scale: [1.; 3],
+            default_part_id: None,
+            allowed_parts: vec![],
+            hides_bones: vec![],
+        });
+        let appearance_tracks = ["root", "arm"]
+            .into_iter()
+            .map(|bone| DiscreteAppearanceTrack {
+                bone_id: bone.into(),
+                visibility_keys: vec![(0.5, false), (0.75, true)],
+                material_keys: vec![],
+            })
+            .collect();
+        let clip = ClipExtensions {
+            appearance_tracks,
+            ..Default::default()
+        };
+        rig.extensions = Some(RigExtensions {
+            clip_extensions: [("idle".into(), clip)].into(),
+            ..Default::default()
+        });
+        let mut sim = VoxletSimulation::new(world);
+        let start = sim.evaluate_rendered();
+        let reference = start.actor("hero").unwrap();
+        assert_eq!(reference.sockets.len(), 1);
+        assert_eq!(reference.ik.len(), 1);
+        for (ms, hidden) in [(499, false), (500, true), (749, true), (750, false)] {
+            sim.seek_actor_time_ms("hero", "idle", ms).unwrap();
+            let frame = sim.evaluate_rendered();
+            let pose = frame.actor("hero").unwrap();
+            assert_eq!(pose.cards.len(), if hidden { 1 } else { 2 });
+            assert_eq!(pose.hidden_bones.contains(&0), hidden);
+            assert_eq!(pose.hidden_bones.contains(&2), hidden);
+            assert_eq!(pose.sockets, reference.sockets);
+            assert_eq!(pose.ik[0].1.end_pos, reference.ik[0].1.end_pos);
+            assert_eq!(
+                frame.frame.card_instances.last().unwrap().anchor_world,
+                start.frame.card_instances[1].anchor_world
+            );
+        }
+    }
+
+    #[test]
     fn observed_anchors_and_ik_follow_blended_and_previewed_transforms() {
         use voxlet_format::{RigSocketSpec, TwoBoneIkSpec};
         let mut world = directional_bundle();
@@ -1895,7 +2515,8 @@ mod tests {
     fn observed_pose_is_the_selected_direction_and_own_draw_range() {
         let mut world = directional_bundle();
         let mut rig = make_rig_with_clips(
-            &["idle", "idle_front", "idle_right", "idle_back", "idle_left"], false,
+            &["idle", "idle_front", "idle_right", "idle_back", "idle_left"],
+            false,
         );
         rig.bones[0].visual = world.rigs[0].bones[0].visual.clone();
         world.rigs[0] = rig;
@@ -1914,7 +2535,10 @@ mod tests {
         assert_eq!(pose.bones.len(), 1);
         replay.camera.yaw_rad = PI;
         let back = replay.step_observed(10.0);
-        assert_eq!(back.actor("hero").unwrap().resolved.as_deref(), Some("idle_back"));
+        assert_eq!(
+            back.actor("hero").unwrap().resolved.as_deref(),
+            Some("idle_back")
+        );
         assert_eq!(back.frame.time_ms, 10);
     }
 
@@ -2107,6 +2731,23 @@ mod tests {
     #[test]
     fn orbiting_camera_switches_dir4_card_frame_index() {
         let mut sim = VoxletSimulation::new(directional_bundle());
+        let base = sim.step_observed(0.);
+        for (angle, frame) in [(0., 0), (-FRAC_PI_2, 1), (PI, 2), (FRAC_PI_2, 3), (0., 0)] {
+            let view = sim.evaluate_view(
+                &base,
+                &crate::ViewSpec {
+                    view_id: "angle".into(),
+                    camera_version: frame.into(),
+                    camera: crate::CameraState {
+                        yaw_rad: angle,
+                        ..base.frame.camera
+                    },
+                    parallax_strength: 0.,
+                    lod_bias: 1.,
+                },
+            );
+            assert_eq!(view.frame.card_instances[0].frame_index, frame);
+        }
         assert_eq!(sim.evaluate_snapshot().card_instances[0].frame_index, 0);
 
         // Orbit camera by -90 deg -> rel_yaw = actor(0) - cam(-PI/2) = +PI/2 -> sector 1
@@ -2236,6 +2877,7 @@ mod tests {
                     },
                 ],
             }],
+            extensions: None,
         };
 
         let bundle = VoxletWorldBundle {
@@ -2313,7 +2955,10 @@ mod tests {
         assert_eq!(crown_t0.remap_pair0, [1, 5, 2, 9]);
         // At t=0: head_pos = (10,20,0) + (0,0,6)*2 = (10,20,12); offset (1,0,2)*2 = (2,0,4) -> (12,20,16)
         let (scale0, _, pos0) = crown_t0.world_from_local.to_scale_rotation_translation();
-        assert!(pos0.distance(Vec3::new(12.0, 20.0, 16.0)) < 1e-3, "pos0={pos0:?}");
+        assert!(
+            pos0.distance(Vec3::new(12.0, 20.0, 16.0)) < 1e-3,
+            "pos0={pos0:?}"
+        );
         assert!(scale0.distance(Vec3::ONE) < 1e-3, "scale0={scale0:?}");
 
         // Advance to end of clip (1000ms): head translated +4Z (world +8Z -> Z=20) & rotated +90° Z.
@@ -2322,7 +2967,10 @@ mod tests {
         assert_eq!(snap_t1.brick_instances.len(), 2);
         let crown_t1 = snap_t1.brick_instances[1];
         let (_, rot1, pos1) = crown_t1.world_from_local.to_scale_rotation_translation();
-        assert!(pos1.distance(Vec3::new(10.0, 22.0, 24.0)) < 1e-3, "pos1={pos1:?}");
+        assert!(
+            pos1.distance(Vec3::new(10.0, 22.0, 24.0)) < 1e-3,
+            "pos1={pos1:?}"
+        );
         let expected_rot = Quat::from_rotation_z(FRAC_PI_2);
         assert!(rot1.angle_between(expected_rot) < 1e-3, "rot1={rot1:?}");
 
@@ -2404,6 +3052,9 @@ mod tests {
         let linear_clip = mk_clip(EasingKind::Linear);
         let (prev_f, next_f, blend) = sample_bone_frame_blend(&linear_clip, "sprite_body", 250.0);
         assert_eq!((prev_f, next_f), (4, 5));
-        assert!((blend - 0.5).abs() < 1e-4, "Linear easing should preserve sub-frame blend");
+        assert!(
+            (blend - 0.5).abs() < 1e-4,
+            "Linear easing should preserve sub-frame blend"
+        );
     }
 }

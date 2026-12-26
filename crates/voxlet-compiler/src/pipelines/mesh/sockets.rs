@@ -33,7 +33,11 @@ struct SparseBrickBuilder {
 impl SparseBrickBuilder {
     fn new(dims: [u16; 3]) -> Self {
         Self {
-            dims: [dims[0].clamp(4, 96), dims[1].clamp(4, 96), dims[2].clamp(4, 96)],
+            dims: [
+                dims[0].clamp(4, 96),
+                dims[1].clamp(4, 96),
+                dims[2].clamp(4, 96),
+            ],
             voxels: HashMap::new(),
         }
     }
@@ -87,7 +91,15 @@ impl SparseBrickBuilder {
         }
     }
 
-    fn fill_cylinder_z(&mut self, cx: f32, cy: f32, z0: i32, z1_incl: i32, radius: f32, vox: SurfaceVoxel) {
+    fn fill_cylinder_z(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        z0: i32,
+        z1_incl: i32,
+        radius: f32,
+        vox: SurfaceVoxel,
+    ) {
         let r2 = radius * radius;
         let x0 = ((cx - radius).floor() as i32).max(0);
         let x1 = ((cx + radius).ceil() as i32).min(self.dims[0] as i32 - 1);
@@ -342,7 +354,14 @@ fn build_socket_antenna(rig_h: f32) -> VoxelBrickAsset {
     let cx = w as f32 * 0.5;
     let cy = d as f32 * 0.5;
     let base_h = ((h as f32 * 0.18).round() as i32).max(2);
-    b.fill_cylinder_z(cx, cy, 0, base_h, (w.min(d) as f32 * 0.36).max(1.8), dark_metal);
+    b.fill_cylinder_z(
+        cx,
+        cy,
+        0,
+        base_h,
+        (w.min(d) as f32 * 0.36).max(1.8),
+        dark_metal,
+    );
 
     let mast_top = (h as i32 - 3).max(base_h + 2);
     b.fill_cylinder_z(cx, cy, base_h, mast_top, (w as f32 * 0.10).max(1.0), chrome);
@@ -727,18 +746,19 @@ pub fn attach_modular_sockets_to_rig(
     let gap = (rig_h * 0.015).clamp(0.5, 2.0);
     let char_center_x = 0.5 * (char_min.x + char_max.x);
 
-    let to_bone_local = |bi: usize, world_anchor: Vec3, desired_world_rot: Quat| -> ([f32; 3], [f32; 4]) {
-        let r_inv = world_rot[bi].inverse();
-        let s = world_scale[bi];
-        let rel = r_inv * (world_anchor - world_pos[bi]);
-        let local_offset = [
-            if s.x.abs() > 1e-4 { rel.x / s.x } else { rel.x },
-            if s.y.abs() > 1e-4 { rel.y / s.y } else { rel.y },
-            if s.z.abs() > 1e-4 { rel.z / s.z } else { rel.z },
-        ];
-        let local_rot = (r_inv * desired_world_rot).normalize().to_array();
-        (local_offset, local_rot)
-    };
+    let to_bone_local =
+        |bi: usize, world_anchor: Vec3, desired_world_rot: Quat| -> ([f32; 3], [f32; 4]) {
+            let r_inv = world_rot[bi].inverse();
+            let s = world_scale[bi];
+            let rel = r_inv * (world_anchor - world_pos[bi]);
+            let local_offset = [
+                if s.x.abs() > 1e-4 { rel.x / s.x } else { rel.x },
+                if s.y.abs() > 1e-4 { rel.y / s.y } else { rel.y },
+                if s.z.abs() > 1e-4 { rel.z / s.z } else { rel.z },
+            ];
+            let local_rot = (r_inv * desired_world_rot).normalize().to_array();
+            (local_offset, local_rot)
+        };
 
     let mut existing_brick_ids: HashSet<String> = bricks.iter().map(|b| b.id.clone()).collect();
     let mut existing_socket_ids: HashSet<String> =
@@ -759,7 +779,11 @@ pub fn attach_modular_sockets_to_rig(
             push_brick_unique(build_socket_antenna(rig_h));
 
             let world_anchor = if let Some((hmin, hmax)) = bone_aabbs[hi] {
-                Vec3::new(0.5 * (hmin.x + hmax.x), 0.5 * (hmin.y + hmax.y), hmax.z + gap)
+                Vec3::new(
+                    0.5 * (hmin.x + hmax.x),
+                    0.5 * (hmin.y + hmax.y),
+                    hmax.z + gap,
+                )
             } else {
                 Vec3::new(world_pos[hi].x, world_pos[hi].y, char_max.z + gap)
             };
@@ -993,6 +1017,7 @@ mod tests {
             ],
             clips: Vec::new(),
             sockets: Vec::new(),
+            extensions: None,
         };
 
         let attached = attach_modular_sockets_to_rig(&mut rig, &mut bricks, [36, 20, 68]);
@@ -1052,6 +1077,7 @@ mod tests {
             surfel_vram_bytes: 0,
             surfel_lod_tiers: 0,
             surfel_coverage_ratio: 0.0,
+            anim_report: None,
         };
         let (pack, bundle) = build_showroom_from_parts(bricks, rig, &report, "hero");
         let limits = VoxletLimits::default();
@@ -1073,7 +1099,11 @@ mod tests {
 
     #[test]
     fn non_humanoid_rig_attaches_zero_sockets() {
-        let mut bricks = vec![make_box_sparse_brick("wheel", [12, 12, 12], [0.5, 0.5, 0.0])];
+        let mut bricks = vec![make_box_sparse_brick(
+            "wheel",
+            [12, 12, 12],
+            [0.5, 0.5, 0.0],
+        )];
         let mut rig = RigTemplate {
             id: "car_rig".into(),
             walk_reference_speed: 1.0,
@@ -1090,6 +1120,7 @@ mod tests {
             }],
             clips: Vec::new(),
             sockets: Vec::new(),
+            extensions: None,
         };
         assert_eq!(
             attach_modular_sockets_to_rig(&mut rig, &mut bricks, [12, 12, 12]),

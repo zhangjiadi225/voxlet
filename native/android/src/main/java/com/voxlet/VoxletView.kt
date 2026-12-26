@@ -2,6 +2,7 @@ package com.voxlet
 
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.os.Looper
 import android.view.Choreographer
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -28,6 +29,20 @@ object VoxletNativeBridge {
   external fun nativePollEvents(handle: Long): String?
   external fun nativeSetPixelUpscale(handle: Long, pixelUpscale: Int)
   external fun nativeCompileExec(requestJson: String): String
+  private external fun nativeInspectJson(handle: Long, requestJson: String): String?
+
+  fun capabilitiesJson(): String = inspect(0L, """{"op":"capabilities"}""")
+
+  internal fun inspect(handle: Long, requestJson: String): String {
+    val unsupported = """{"ok":false,"reason":"unsupported"}"""
+    if (!isAvailable) return unsupported
+    return try {
+      nativeInspectJson(handle, requestJson) ?: """{"ok":false,"reason":"invalidResponse"}"""
+    } catch (_: UnsatisfiedLinkError) {
+      // A previously installed ABI may predate the inspection entry point.
+      unsupported
+    }
+  }
 }
 
 class VoxletView(
@@ -62,6 +77,7 @@ class VoxletView(
   private val textureView = TextureView(context)
   private var activeSurface: Surface? = null
   private var surfaceReady = false
+  private var bundleLoaded = false
   private var loopActive = false
   private var lastFrameNanos = 0L
 
@@ -111,6 +127,7 @@ class VoxletView(
   }
 
   fun loadVxcBytes(bytes: ByteArray): Boolean {
+    bundleLoaded = false
     if (!VoxletNativeBridge.isAvailable || handle == 0L) {
       onError?.invoke("Voxlet native library unavailable on this Android ABI")
       return false
@@ -123,9 +140,19 @@ class VoxletView(
     if (isTransparent) {
       sendPacket("""{"cmd":"setRenderStyle","transparent_bg":true,"parallax_strength":0,"dof_strength":0,"sprite_lighting":0}""")
     }
+    bundleLoaded = true
     pollPendingEvents()
     syncFrameLoop()
     return true
+  }
+
+  /** Run on the same UI thread that renders, reloads and destroys this handle. */
+  fun inspectJson(requestJson: String): String {
+    check(Looper.myLooper() === Looper.getMainLooper()) { "Inspect VoxletView on the main thread" }
+    if (handle == 0L || !bundleLoaded || !surfaceReady || !isAttachedToWindow) {
+      return """{"ok":false,"reason":"noScene"}"""
+    }
+    return VoxletNativeBridge.inspect(handle, requestJson)
   }
 
   private fun pollPendingEvents() {
@@ -147,7 +174,12 @@ class VoxletView(
   }
 
   fun destroy() {
+    check(Looper.myLooper() === Looper.getMainLooper()) { "Destroy VoxletView on the main thread" }
     stopFrameLoop()
+    bundleLoaded = false
+    onEventsJson = null
+    onError = null
+    onGestureCaptured = null
     activeSurface?.release()
     activeSurface = null
     surfaceReady = false

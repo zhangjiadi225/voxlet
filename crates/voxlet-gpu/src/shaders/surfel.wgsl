@@ -12,14 +12,17 @@ struct SurfelDrawUniform {
     bounds_min_rscale: vec4<f32>,   // xyz = bounds_min, w = radius_scale
     bounds_max_lodmul: vec4<f32>,   // xyz = bounds_max, w = lod_radius_multiplier
     centroid_extent: vec4<f32>,     // xyz = live world centroid, w = bounds_radius
-    meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit, bit6=EWA)
+    meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit, bit6=EWA, bit7=morph, bit8=material_override)
     sample_params: vec4<u32>,       // x = active count, yz = refinement interval, w = ordered output offset or UINT_MAX
     weight_ramp: vec4<f32>,         // verified two-joint smoothstep field or zero
+    morph_params: vec4<u32>,        // x = weights_offset, y = target_count, z = point_count, w = 0
+    material_override_rgb: vec4<f32>, // xyz = rgb [0..1], w = active
+    material_override_pbr: vec4<f32>, // x = metallic, y = roughness, z = emissive, w = 0
 };
 
 struct PretransformedSurfel {
-    pos_radius: vec4<f32>,          // xyz = world_pos, w = radius_u
-    packed_meta: vec4<u32>,         // x = rgba(rgb, metallic), y = oct_norm + rough + emissive, z = tan_angle_u16 | ratio_u16, w = outline_group | (mat_kind << 16) | (use_quad << 24)
+    pos_radius: vec4<f32>,          // xyz = world_pos, w = longer tangent length
+    packed_meta: vec4<u32>,         // x = rgb + metallic, y = oct_norm + rough + emissive, z = shorter tangent coordinates, w = group:16 | material:2 | angle:14
 };
 
 struct DrawIndirectArgs {
@@ -32,10 +35,11 @@ struct DrawIndirectArgs {
 @group(1) @binding(0) var<uniform> u_surfel: SurfelDrawUniform;
 @group(1) @binding(1) var<storage, read> s_surfel_points: array<vec4<u32>>;
 @group(1) @binding(2) var<storage, read> s_surfel_skin: array<vec2<u32>>;
-@group(1) @binding(3) var<storage, read> s_surfel_skin_ext: array<vec2<u32>>;
 @group(1) @binding(4) var<storage, read> s_surfel_mats: array<vec4<f32>>;
 @group(1) @binding(5) var<storage, read_write> s_pretransformed_out: array<PretransformedSurfel>;
 @group(1) @binding(6) var<storage, read_write> s_indirect: DrawIndirectArgs;
+@group(1) @binding(7) var<storage, read> s_surfel_morph_data: array<u32>;
+@group(1) @binding(8) var<storage, read> s_surfel_morph_weights: array<f32>;
 
 var<workgroup> wg_visible_count: atomic<u32>;
 var<workgroup> wg_global_base: u32;
@@ -169,15 +173,56 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
 
     let bmin = u_surfel.bounds_min_rscale.xyz;
     let bmax = u_surfel.bounds_max_lodmul.xyz;
-    let local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
-    let base_radius = qr * u_surfel.bounds_min_rscale.w * u_surfel.bounds_max_lodmul.w;
+    var local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
+    var base_radius = qr * u_surfel.bounds_min_rscale.w * u_surfel.bounds_max_lodmul.w;
 
     let rgba_m = unpack4x8unorm(w.z);
-    let albedo = rgba_m.rgb;
-    let metallic = rgba_m.a;
-    let local_norm = surfel_oct_decode(w.w & 255u, (w.w >> 8u) & 255u);
-    let roughness = f32((w.w >> 16u) & 255u) / 255.0;
-    let emissive = f32((w.w >> 24u) & 255u) / 255.0;
+    var albedo = rgba_m.rgb;
+    var metallic = rgba_m.a;
+    var local_norm = surfel_oct_decode(w.w & 255u, (w.w >> 8u) & 255u);
+    var roughness = f32((w.w >> 16u) & 255u) / 255.0;
+    var emissive = f32((w.w >> 24u) & 255u) / 255.0;
+
+    // Sparse morph target evaluation (I1–J1): MUST run once in local space BEFORE skinning.
+    if ((u_surfel.meta_counts.w & 128u) != 0u && u_surfel.morph_params.y > 0u) {
+        let header_idx = pid * 2u;
+        let d_start = s_surfel_morph_data[header_idx];
+        let d_count = s_surfel_morph_data[header_idx + 1u];
+        let w_base = u_surfel.morph_params.x;
+        let w_count = u_surfel.morph_params.y;
+        var acc_n = local_norm;
+        for (var i = 0u; i < d_count; i = i + 1u) {
+            let rec = d_start + i * 8u;
+            let t_idx = s_surfel_morph_data[rec];
+            if (t_idx < w_count) {
+                let wt = clamp(s_surfel_morph_weights[w_base + t_idx], 0.0, 1.0);
+                if (wt > 0.0) {
+                    let dx = bitcast<f32>(s_surfel_morph_data[rec + 1u]);
+                    let dy = bitcast<f32>(s_surfel_morph_data[rec + 2u]);
+                    let dz = bitcast<f32>(s_surfel_morph_data[rec + 3u]);
+                    let dnx = bitcast<f32>(s_surfel_morph_data[rec + 4u]);
+                    let dny = bitcast<f32>(s_surfel_morph_data[rec + 5u]);
+                    let dnz = bitcast<f32>(s_surfel_morph_data[rec + 6u]);
+                    let dr = bitcast<f32>(s_surfel_morph_data[rec + 7u]);
+                    local_pos += vec3<f32>(dx, dy, dz) * wt;
+                    acc_n += vec3<f32>(dnx, dny, dnz) * wt;
+                    base_radius += dr * wt * u_surfel.bounds_max_lodmul.w;
+                }
+            }
+        }
+        base_radius = max(base_radius, 1e-4 * u_surfel.bounds_max_lodmul.w);
+        if (length(acc_n) > 1e-5) {
+            local_norm = normalize(acc_n);
+        }
+    }
+
+    // Discrete StepHold material override (J3): applied before Shatter/Implode effects.
+    if ((u_surfel.meta_counts.w & 256u) != 0u) {
+        albedo = u_surfel.material_override_rgb.xyz;
+        metallic = u_surfel.material_override_pbr.x;
+        roughness = u_surfel.material_override_pbr.y;
+        emissive = u_surfel.material_override_pbr.z;
+    }
 
     let basis = build_orthonormal_basis(local_norm);
     let local_t = basis[0];
@@ -207,7 +252,7 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
         var j2 = (sk.x >> 16u) & 255u;
         var j3 = (sk.x >> 24u) & 255u;
         if (use_ext) {
-            let ej = s_surfel_skin_ext[pid];
+            let ej = s_surfel_skin[u_surfel.morph_params.z + pid];
             j0 = ej.x & 65535u;
             j1 = (ej.x >> 16u) & 65535u;
             j2 = ej.y & 65535u;
@@ -596,23 +641,25 @@ fn cs_surfel_pretransform(
                 let ro_u = u32(clamp(round(s.roughness * 255.0), 0.0, 255.0));
                 let em_u = u32(clamp(round(s.emissive * 255.0), 0.0, 255.0));
 
-                let basis = build_orthonormal_basis(wn);
-                let len_u = max(length(s.tan_u), 1e-5);
-                let len_v = max(length(s.tan_v), 1e-5);
-                let dir_u = s.tan_u / len_u;
-                let ang = atan2(dot(dir_u, basis[1]), dot(dir_u, basis[0]));
-                let ang_u16 = u32(clamp(round(((ang / 6.2831853) + 0.5) * 65535.0), 0.0, 65535.0));
-                let ratio_v = clamp(len_v / max(len_u, 1e-5), 0.25, 4.0);
-                let ratio_u16 = u32(clamp(round(((ratio_v - 0.25) / 3.75) * 65535.0), 0.0, 65535.0));
-                let mat_kind_u = surfel_mat_kind_u(u_surfel.meta_counts.w);
-                let quad_bit = select(0u, 1u << 24u, (u_surfel.meta_counts.w & 8u) != 0u);
+                // The image of a unit disc is unchanged by exchanging U and V.
+                // Retain the shorter tangent's parallel component (shear) as
+                // well as its perpendicular one. Both ratios fit in [-1, 1].
+                let swap = dot(s.tan_u, s.tan_u) < dot(s.tan_v, s.tan_v);
+                let major = select(s.tan_u, s.tan_v, swap) / s.radius;
+                let minor = select(s.tan_v, s.tan_u, swap) / s.radius;
+                let coords = vec2<f32>(dot(minor, major), dot(minor, cross(wn, major)));
+                // Use the decoder's normal to choose the same basis at the pole.
+                let basis = build_orthonormal_basis(surfel_oct_decode(oct.x, oct.y));
+                let ang = atan2(dot(major, basis[1]), dot(major, basis[0]));
+                let angle = u32(clamp(round((ang / 6.2831853 + 0.5) * 16383.0), 0.0, 16383.0));
+                let material = surfel_mat_kind_u(u_surfel.meta_counts.w) - 8u;
 
-                rec.pos_radius = vec4<f32>(s.world_pos, len_u);
+                rec.pos_radius = vec4<f32>(s.world_pos, s.radius);
                 rec.packed_meta = vec4<u32>(
                     r_u | (g_u << 8u) | (b_u << 16u) | (m_u << 24u),
                     oct.x | (oct.y << 8u) | (ro_u << 16u) | (em_u << 24u),
-                    ang_u16 | (ratio_u16 << 16u),
-                    (u_surfel.meta_counts.z & 65535u) | (mat_kind_u << 16u) | quad_bit,
+                    pack2x16float(coords),
+                    (u_surfel.meta_counts.z & 65535u) | (material << 16u) | (angle << 18u),
                 );
             }
         }

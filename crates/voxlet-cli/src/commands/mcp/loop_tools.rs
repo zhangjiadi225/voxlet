@@ -16,9 +16,7 @@ use voxlet_format::{
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
 
-use super::{
-    encode_base64, rebuild_sim_preserving_state, tool_error, tool_text_ok, McpSession,
-};
+use super::{encode_base64, rebuild_sim_preserving_state, tool_error, tool_text_ok, McpSession};
 use crate::commands::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 use crate::commands::render_video::{render_bundle_video, RenderVideoRequest};
 use crate::commands::{bundle_summary_json, is_asset_pack_target, load_or_compile_world, schema};
@@ -169,9 +167,8 @@ pub(super) fn call(session: &mut McpSession, name: &str, args: &Value) -> Value 
 
 fn parse_hex_rgba(raw: &str) -> Result<[u8; 4], String> {
     let hex = raw.trim().trim_start_matches('#');
-    let parse_byte = |s: &str| {
-        u8::from_str_radix(s, 16).map_err(|_| format!("invalid hex color '{raw}'"))
-    };
+    let parse_byte =
+        |s: &str| u8::from_str_radix(s, 16).map_err(|_| format!("invalid hex color '{raw}'"));
     match hex.len() {
         6 => Ok([
             parse_byte(&hex[0..2])?,
@@ -339,7 +336,9 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
         .filter(|s| !s.trim().is_empty());
 
     let Some(mut bundle) = session.bundle.clone() else {
-        return tool_error("no active scene loaded (call voxlet_load_scene or voxlet_craft_pixel first)");
+        return tool_error(
+            "no active scene loaded (call voxlet_load_scene or voxlet_craft_pixel first)",
+        );
     };
 
     if let Some(sim) = session.sim.as_ref() {
@@ -438,10 +437,7 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
         Some(p) if !p.trim().is_empty() => p,
         _ => return tool_error("missing required string argument 'path'"),
     };
-    let prefix = args
-        .get("prefix")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let prefix = args.get("prefix").and_then(Value::as_str).unwrap_or("");
     let Some(current) = session.bundle.as_ref() else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
@@ -744,13 +740,19 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
         aspect,
         upscale: args.get("upscale").and_then(Value::as_u64).unwrap_or(2) as u32,
         clip: args.get("clip").and_then(Value::as_str).map(str::to_string),
-        preset: args.get("preset").and_then(Value::as_str).map(str::to_string),
+        preset: args
+            .get("preset")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         tour: args.get("tour").and_then(Value::as_bool).unwrap_or(false),
         transparent: args
             .get("transparent")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        format: args.get("format").and_then(Value::as_str).map(str::to_string),
+        format: args
+            .get("format")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         initial_camera,
         initial_night_blend,
         initial_packets,
@@ -792,7 +794,10 @@ pub(super) fn extra_resources() -> Vec<Value> {
     list
 }
 
-pub(super) fn read_extra_resource(session: &McpSession, uri: &str) -> Result<Option<String>, String> {
+pub(super) fn read_extra_resource(
+    session: &McpSession,
+    uri: &str,
+) -> Result<Option<String>, String> {
     if uri == "voxlet://scene/summary" {
         let Some(bundle) = session.bundle.as_ref() else {
             return Err("no active scene loaded (call voxlet_load_scene first)".into());
@@ -926,10 +931,7 @@ mod tests {
     #[test]
     fn mcp_closed_loop_craft_qa_packet_import_remove_save_video_resources_and_prompts() {
         let mut session = McpSession::default();
-        let tmp = std::env::temp_dir().join(format!(
-            "voxlet-mcp-loop-test-{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("voxlet-mcp-loop-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
 
@@ -982,7 +984,9 @@ mod tests {
             &json!({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"voxlet://schemas/pixel-grid"}}),
         )
         .unwrap();
-        let schema_text = schema_res["result"]["contents"][0]["text"].as_str().unwrap();
+        let schema_text = schema_res["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap();
         let schema_json: serde_json::Value = serde_json::from_str(schema_text).unwrap();
         let recipe = schema_json["example"].clone();
 
@@ -1007,7 +1011,9 @@ mod tests {
             &json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"voxlet://scene/summary"}}),
         )
         .unwrap();
-        let summary_text = summary_res["result"]["contents"][0]["text"].as_str().unwrap();
+        let summary_text = summary_res["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap();
         let summary: serde_json::Value = serde_json::from_str(summary_text).unwrap();
         assert_eq!(summary["actors"].as_array().unwrap().len(), 1);
         assert!(summary["quick_embed"]["web_tsx"]
@@ -1036,7 +1042,10 @@ mod tests {
         let imp_payload: serde_json::Value =
             serde_json::from_str(imported["result"]["content"][0]["text"].as_str().unwrap())
                 .unwrap();
-        let twin_rig = imp_payload["imported_rigs"][0].as_str().unwrap().to_string();
+        let twin_rig = imp_payload["imported_rigs"][0]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let placed = handle_mcp_request(
             &mut session,
@@ -1088,7 +1097,10 @@ mod tests {
         let pkt_json: serde_json::Value =
             serde_json::from_str(pkt["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(pkt_json["applied"], 2);
-        assert_eq!(pkt_json["active_speech_bubbles"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            pkt_json["active_speech_bubbles"].as_array().unwrap().len(),
+            1
+        );
 
         // 7. Save scene back to disk as .vxc v5 and verify decode
         let saved_vxc = tmp.join("saved.vxc");
@@ -1134,10 +1146,8 @@ mod tests {
         };
 
         let mut session = McpSession::default();
-        let tmp = std::env::temp_dir().join(format!(
-            "voxlet-mcp-palette-persist-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("voxlet-mcp-palette-persist-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
 
@@ -1250,6 +1260,7 @@ mod tests {
                         },
                     }],
                 }],
+                extensions: None,
             }],
             surfels: vec![],
             surfel_bindings: vec![],

@@ -2,6 +2,7 @@
 use super::{HostPacket, VoxletSimulation};
 use glam::{Quat, Vec4};
 
+#[derive(Clone)]
 pub(super) struct BonePreview {
     pub clip_id: String,
     pub bone_id: String,
@@ -13,6 +14,29 @@ impl VoxletSimulation {
     /// retain their permissive fallbacks for unknown actors and clip IDs.
     pub fn validate_packet(&self, packet: &HostPacket) -> Result<(), String> {
         match packet {
+            HostPacket::SetCamera {
+                target,
+                yaw_rad,
+                pitch_rad,
+                ortho_height_voxels,
+            } => {
+                super::camera::validate_absolute(
+                    (*target).into(),
+                    *yaw_rad,
+                    *pitch_rad,
+                    *ortho_height_voxels,
+                )?;
+            }
+            HostPacket::SetAgentParam {
+                actor_id,
+                name,
+                value,
+            } => {
+                self.parameter_writes(actor_id, name, *value)
+                    .map_err(|(idx, reason)| {
+                        format!("{} parameter {name}: {reason}", self.bundle.actors[idx].id)
+                    })?;
+            }
             HostPacket::SetBonePreview {
                 actor_id,
                 bone_id,

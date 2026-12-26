@@ -1,0 +1,111 @@
+{
+  "entity_id": "bust_study",
+  "raw_action": "turn_raw",
+  "control_action": "turn_helper_control",
+  "fixed_camera_control_only": true,
+  "free_view_evidence": false,
+  "disable_baked_correction_when_realtime_active": true,
+  "angle_to_time_ms": [
+    {
+      "yaw_deg": -90,
+      "time_ms": 0
+    },
+    {
+      "yaw_deg": -60,
+      "time_ms": 300
+    },
+    {
+      "yaw_deg": -30,
+      "time_ms": 600
+    },
+    {
+      "yaw_deg": 0,
+      "time_ms": 900
+    },
+    {
+      "yaw_deg": 30,
+      "time_ms": 1200
+    },
+    {
+      "yaw_deg": 60,
+      "time_ms": 1500
+    },
+    {
+      "yaw_deg": 90,
+      "time_ms": 1800
+    }
+  ],
+  "holdout_probe_times_ms": [
+    {
+      "yaw_deg": -45,
+      "time_ms": 450
+    },
+    {
+      "yaw_deg": 45,
+      "time_ms": 1350
+    }
+  ],
+  "frozen_camera": {
+    "projection": "orthographic",
+    "parallax": 0,
+    "pixel_snap": true,
+    "target": [
+      0,
+      0,
+      2
+    ],
+    "yaw_deg": 0,
+    "pitch_deg": 0,
+    "ortho_height": 22,
+    "size": [
+      640,
+      640
+    ]
+  },
+  "frozen_render": {
+    "shading": "raw",
+    "lighting": "studio_neutral_day",
+    "outline": false,
+    "detail": "full",
+    "lod_bias": 1,
+    "particle_budget": 100000,
+    "secondary_motion": false,
+    "auto_tour": false
+  },
+  "l5_frozen_targets": {
+    "status": "frozen_before_capture",
+    "max_validation_anchor_error_px": 24,
+    "max_validation_anchor_ratio": 0.05,
+    "min_contour_iou": 0.75,
+    "max_round_trip_flicker": 0.01,
+    "candidate_sparse_morph_zones": [
+      "eyelid.l",
+      "eyelid.r",
+      "jaw"
+    ],
+    "evaluation_dimensions": [
+      "far_eye_occlusion",
+      "eyelash_and_hair_flicker",
+      "round_trip_jump",
+      "tier_point_and_frame_cost",
+      "helper_bone_vs_sparse_morph_split"
+    ],
+    "round_trip_metric": "differing RGBA pixel fraction at equal time and camera"
+  },
+  "anchor_policy": {
+    "fit_anchors": [
+      "eye_outer.l",
+      "eye_outer.r",
+      "ear_root.l",
+      "ear_root.r"
+    ],
+    "validation_anchors": [
+      "nose_tip",
+      "chin"
+    ],
+    "min_fit_anchor_distance_px": 2,
+    "coordinate_origin": "canvas_top_left",
+    "angle_unit_query": "deg",
+    "angle_unit_runtime": "rad"
+  }
+}

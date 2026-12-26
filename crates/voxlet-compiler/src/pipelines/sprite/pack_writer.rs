@@ -44,9 +44,7 @@ struct DissectedSceneParts {
     scroll_tour: Vec<CameraKeyframe>,
 }
 
-fn build_dissected_rig_and_clips(
-    params: &PackWriteParams<'_>,
-) -> (RigTemplate, Vec<String>, f32) {
+fn build_dissected_rig_and_clips(params: &PackWriteParams<'_>) -> (RigTemplate, Vec<String>, f32) {
     let id = params.id;
     let norm_frames = params.norm_frames;
     let frame_size = params.frame_size;
@@ -60,7 +58,9 @@ fn build_dissected_rig_and_clips(
     let mut clip_ids = Vec::with_capacity(params.clip_ranges.len());
     for cspec in params.clip_ranges {
         let s = cspec.start_frame.min(norm_frames.len().saturating_sub(1));
-        let e = cspec.end_frame_incl.min(norm_frames.len().saturating_sub(1));
+        let e = cspec
+            .end_frame_incl
+            .min(norm_frames.len().saturating_sub(1));
         let count = (e - s + 1).max(1);
         let eff_fps = if cspec.fps.is_finite() && cspec.fps > 0.0 {
             cspec.fps
@@ -116,6 +116,7 @@ fn build_dissected_rig_and_clips(
         }],
         clips: rig_clips,
         sockets: Vec::new(),
+        extensions: None,
     };
 
     (rig, clip_ids, card_h)
@@ -380,8 +381,9 @@ pub(crate) fn write_dissected_pack_and_scene(
         })?;
         // Compute a clean relative path from `scene_dir` to `pack.json`.
         let rel_pack = match (fs::canonicalize(scene_dir), fs::canonicalize(&pack_path)) {
-            (Ok(sc), Ok(pk)) => relative_path_between(&sc, &pk)
-                .unwrap_or_else(|| pk.display().to_string()),
+            (Ok(sc), Ok(pk)) => {
+                relative_path_between(&sc, &pk).unwrap_or_else(|| pk.display().to_string())
+            }
             _ => format!(
                 "../../packs/{}/pack.json",
                 out_pack_dir
@@ -455,4 +457,3 @@ pub(crate) fn relative_path_between(from_dir: &Path, to_file: &Path) -> Option<S
     }
     Some(out.to_string_lossy().replace('\\', "/"))
 }
-

@@ -34,15 +34,10 @@ fn parse_anim_mode(s: &str) -> Result<BakeAnimMode, String> {
 
 fn run_auto_rig_adapter(cmd_str: &str, in_mesh: &PathBuf, id: &str) -> Result<PathBuf, String> {
     let mut parts = cmd_str.split_whitespace();
-    let program = parts
-        .next()
-        .ok_or("empty --auto-rig-cmd")?;
+    let program = parts.next().ok_or("empty --auto-rig-cmd")?;
     let extra_args: Vec<&str> = parts.collect();
-    let temp_path = std::env::temp_dir().join(format!(
-        "voxlet_autorig_{}_{}.glb",
-        std::process::id(),
-        id
-    ));
+    let temp_path =
+        std::env::temp_dir().join(format!("voxlet_autorig_{}_{}.glb", std::process::id(), id));
     let status = Command::new(program)
         .args(&extra_args)
         .arg(in_mesh)
@@ -70,6 +65,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut resolution: u16 = 128;
     let mut anim_opts = BakeAnimOptions::default();
     let mut auto_rig_cmd: Option<String> = None;
+    let mut editable_out: Option<PathBuf> = None;
     let mut as_json = false;
 
     let mut i = 0;
@@ -165,6 +161,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         .to_string(),
                 );
             }
+            "--editable-out" => {
+                i += 1;
+                editable_out = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --editable-out <dir>")?,
+                ));
+            }
             other if !other.starts_with('-') => {
                 mesh_path = Some(PathBuf::from(other));
             }
@@ -175,7 +177,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let mp = mesh_path.ok_or("missing <model.glb|model.vrm|model.obj>")?;
     if out_pack.is_none() && out_scene.is_none() {
-        return Err("at least one of --out-vxc <scene.vxc> or --out-pack <pack.vxpack> is required".into());
+        return Err(
+            "at least one of --out-vxc <scene.vxc> or --out-pack <pack.vxpack> is required".into(),
+        );
     }
     let _temp_pack = if out_pack.is_none() {
         Some(TempWorkDir::new("bake-mesh")?)
@@ -206,11 +210,65 @@ pub fn run(args: &[String]) -> Result<(), String> {
     )
     .map_err(|e| e.to_string());
 
+    let editable = if res.is_ok() && editable_out.is_some() {
+        Some(voxlet_compiler::pipelines::mesh::load_animated_glb_file(
+            &effective_input,
+        ))
+    } else {
+        None
+    };
     if let Some(tp) = temp_rigged {
         let _ = fs::remove_file(tp);
     }
-
     let rep = res?;
+    let editable_status = match (editable_out, editable) {
+        (Some(dir), Some(loaded)) => {
+            use voxlet_authoring::repository::Index;
+            use voxlet_compiler::pipelines::mesh::{
+                classify_editable_glb_at, detect_topology_change, EditableImportClassification,
+            };
+            let loaded = loaded.map_err(|e| e.to_string())?;
+            Some(
+                match classify_editable_glb_at(&id, &loaded, 0.5, resolution, anim_opts.max_surfels)
+                {
+                    EditableImportClassification::Editable {
+                        document,
+                        provenance,
+                    } => {
+                        if dir.join("entity-build.json").exists() {
+                            let old = Index::open(&dir)?.current(&dir)?.source(&dir)?;
+                            let prior = old
+                                .model_provenance
+                                .as_ref()
+                                .ok_or("output already contains an unrelated project")?;
+                            let diff = detect_topology_change(prior, &provenance);
+                            json!({"editable":false,"existing_project_preserved":true,"topology":diff,
+                            "reason":"reimport requires a new project directory or explicit rebinding"})
+                        } else {
+                            Index::create(&dir, &document, Default::default())?;
+                            json!({"editable":true,"out":dir,"revision":document.revision()?,
+                            "source_content_id":provenance.source_content_id, "samples":provenance.samples.len()})
+                        }
+                    }
+                    EditableImportClassification::PlaybackOnly { reasons } => {
+                        json!({"editable":false,"reasons":reasons})
+                    }
+                },
+            )
+        }
+        _ => None,
+    };
+    if !as_json {
+        if let Some(status) = &editable_status {
+            println!("Editable import: {status}");
+        }
+        if let Some(report) = &rep.anim_report {
+            println!(
+                "Animation sampling: {}",
+                serde_json::to_string(report).map_err(|e| e.to_string())?
+            );
+        }
+    }
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if as_json {
         let vxc_bytes = out_scene
@@ -231,6 +289,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "surfel_skinned_joints": rep.surfel_skinned_joints,
                 "surfel_vram_bytes": rep.surfel_vram_bytes,
                 "surfel_lod_tiers": rep.surfel_lod_tiers,
+                "editable": editable_status,
+                "animation": rep.anim_report,
                 "elapsed_ms": elapsed_ms,
             }))
             .map_err(|e| e.to_string())?
@@ -266,4 +326,3 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
-

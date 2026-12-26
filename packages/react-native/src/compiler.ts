@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
+import { readCapabilities } from './runtime.js';
 import {
   VOXLET_AGENT_TOOLS,
   type VoxletAgentToolDefinition,
@@ -13,11 +14,13 @@ import {
   type VoxletCompileResult,
   type VoxletHostPacket,
   type VoxletPixelGridRecipe,
+  type VoxletRuntimeCapabilities,
   type VoxletValidateResult,
 } from '@voxlet/protocol';
 
 interface NativeVoxletCompilerModule {
   isNativeLibraryLoaded?: boolean;
+  runtimeCapabilitiesJson?: string;
   compileExec?(requestJson: string): Promise<string>;
 }
 
@@ -31,6 +34,12 @@ function getNativeModule(): NativeVoxletCompilerModule | null {
     cachedModule = null;
   }
   return cachedModule;
+}
+
+/** Query the installed binary before loading an asset. Missing capabilities are unavailable. */
+export function getRuntimeCapabilities(): VoxletRuntimeCapabilities {
+  const mod = getNativeModule();
+  return readCapabilities(mod?.isNativeLibraryLoaded === false ? undefined : mod?.runtimeCapabilitiesJson);
 }
 
 /**

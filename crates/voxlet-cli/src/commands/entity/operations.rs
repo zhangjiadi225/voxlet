@@ -122,8 +122,13 @@ pub fn dispatch(
             "work":work,"trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
             "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
             "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()});
-        if let Some(impacts) = result.as_ref().and_then(|trial| trial.get("joint_impacts")) {
-            response["joint_impacts"] = impacts.clone();
+        if let Some(revision) = current.calibration_revision.as_ref() {
+            response["calibration_revision"] = json!(revision);
+        }
+        for key in ["joint_impacts", "calibration_audit"] {
+            if let Some(value) = result.as_ref().and_then(|trial| trial.get(key)) {
+                response[key] = value.clone();
+            }
         }
         return Ok(response);
     }
@@ -168,10 +173,15 @@ pub fn dispatch(
                 .ok_or("missing operation_id")?,
         );
     }
+    if op == "calibration_deviation" {
+        return super::review::calibration_deviation(path, request, draft);
+    }
     if op == "history" {
         let index = Index::open(path)?;
+        let current = index.current(path)?;
         return Ok(
-            json!({"capabilities":voxlet_authoring::portable::capabilities(),"active_revision":index.current(path)?.report.revision,"history":index.repository.history,"operations":index.repository.operations}),
+            json!({"capabilities":voxlet_authoring::portable::capabilities(),"active_revision":current.report.revision,
+                "calibration_revision":current.calibration_revision,"history":index.repository.history,"operations":index.repository.operations}),
         );
     }
     let root = if path.is_dir() {
@@ -196,7 +206,7 @@ pub fn dispatch(
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
         return finish(query.run(&source, &Policy::default())?);
     }
-    let (build, policy) = read_build(root, draft)?;
+    let (build, policy, calibration_revision) = read_build(root, draft)?;
     if op == "artifacts" {
         return Ok(json!({"draft":draft,"build":build}));
     }
@@ -204,6 +214,7 @@ pub fn dispatch(
         return super::review::render(
             root,
             &build,
+            calibration_revision,
             serde_json::from_value(request).map_err(|e| e.to_string())?,
         );
     }
@@ -236,7 +247,10 @@ pub fn dispatch(
     finish(result)
 }
 
-fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Policy), String> {
+fn read_build(
+    root: &Path,
+    draft: Option<&str>,
+) -> Result<(EntityBuildReport, Policy, Option<String>), String> {
     let path: PathBuf =
         storage::local_path(root, "entity-build.json").map_err(|e| e.to_string())?;
     let raw: Value = storage::read_json(&path).map_err(|e| e.to_string())?;
@@ -248,7 +262,7 @@ fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Po
         };
         snapshot.verify(root)?;
         let policy = index.policy_for(&snapshot)?;
-        return Ok((snapshot.build, policy));
+        return Ok((snapshot.build, policy, snapshot.calibration_revision));
     }
     let build: EntityBuildReport = serde_json::from_value(raw).map_err(|e| e.to_string())?;
     if !super::supports_authoring_version(build.schema_version)
@@ -262,5 +276,5 @@ fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Po
     for rep in build.representations.values() {
         rep.verify(root).map_err(|e| e.to_string())?;
     }
-    Ok((build, Policy::default()))
+    Ok((build, Policy::default(), None))
 }

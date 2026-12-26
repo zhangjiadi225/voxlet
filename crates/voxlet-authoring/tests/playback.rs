@@ -244,3 +244,84 @@ fn local_trs_follows_the_decoded_pose_through_blending_preview_and_ik() {
     assert!(settled.actor(actor).unwrap().transition.is_none());
     assert!(observe(&settled).distance(Vec3::new(1., 2., -39.)) < 0.01);
 }
+
+#[test]
+fn scrub_replays_camera_and_parameter_history_without_leaking_later_overrides() {
+    use voxlet_authoring::playback::{RecordedInputEvent, RecordedInputKind::*};
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/authoring/bust/entity.json")).unwrap();
+    let bundle = doc.compile("solid").unwrap().bundle;
+    let actor = doc.entity_id.as_str();
+    let mut replay = Replay::new(&bundle);
+    let event = |time_ms, seq, kind| RecordedInputEvent { time_ms, seq, kind };
+    let events = [
+        event(
+            100,
+            0,
+            SetParam {
+                actor_id: actor.into(),
+                name: "blink".into(),
+                value: 1.0,
+            },
+        ),
+        event(
+            0,
+            1,
+            CameraView {
+                target: [0., 0., 2.],
+                yaw_rad: 0.4,
+                pitch_rad: 0.,
+                ortho_height_voxels: 22.,
+            },
+        ),
+        event(
+            0,
+            0,
+            SeekClip {
+                actor_id: actor.into(),
+                clip_id: "turn_live".into(),
+                time_ms: 900,
+            },
+        ),
+        event(
+            200,
+            0,
+            ClearParam {
+                actor_id: actor.into(),
+                name: "blink".into(),
+            },
+        ),
+    ];
+    for (time, value) in [(100, 1.0), (0, 0.0), (200, 0.0), (100, 1.0)] {
+        let frame = replay.replay_inputs_to(time, &events).unwrap();
+        assert_eq!(frame.frame.camera.yaw_rad, 0.4);
+        let pose = frame.actor(actor).unwrap();
+        assert_eq!(pose.sampled.unwrap().sampled_ms, 900. + f64::from(time));
+        assert_eq!(
+            pose.resolved_params
+                .iter()
+                .find(|p| p.id == "blink")
+                .unwrap()
+                .value,
+            value
+        );
+    }
+    // Legacy undeclared names are retained for agents and never drive the rig.
+    let mut legacy = events.clone();
+    if let SetParam { name, .. } = &mut legacy[0].kind {
+        *name = "legacy".into();
+    }
+    let old = replay.replay_inputs_to(100, &legacy).unwrap();
+    let params = &old.actor(actor).unwrap().resolved_params;
+    assert!(params.iter().all(|p| p.id != "legacy"));
+    assert_eq!(params.iter().find(|p| p.id == "blink").unwrap().value, 0.0);
+    let mut bad = events.clone();
+    if let SetParam { value, .. } = &mut bad[0].kind {
+        *value = 2.0;
+    }
+    assert!(replay.replay_inputs_to(200, &bad).is_err());
+    assert_eq!(replay.sim.time_ms, 100);
+    assert!(replay
+        .replay_inputs_to(100, &[events[0].clone(), events[0].clone()])
+        .is_err());
+}

@@ -188,10 +188,26 @@ fn persistent_snapshot_consumes_bursts_once_and_accumulates_fractional_rates() {
         params,
     });
     sim.paused = true;
-    let first = sim.step(500.);
+    let base = sim.step_observed(500.);
+    let first = sim
+        .evaluate_view(
+            &base,
+            &voxlet_sim::ViewSpec {
+                view_id: "side".into(),
+                camera: voxlet_sim::CameraState {
+                    yaw_rad: 1.,
+                    ..base.frame.camera
+                },
+                camera_version: 1,
+                parallax_strength: 0.,
+                lod_bias: 1.,
+            },
+        )
+        .frame;
     assert_eq!(first.dt_sec, 0.);
     assert_eq!(first.particle_bursts.len(), 2);
     assert_eq!(queue.prepare(&first), Some(0.));
+    assert_eq!(queue.prepare(&base.frame), None);
     assert_eq!(queue.prepare(&first), None);
     assert_eq!(queue.spawn_count(), CAPACITY);
     assert_eq!(queue.batches.len(), 2);

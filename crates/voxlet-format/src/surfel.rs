@@ -63,6 +63,100 @@ pub struct UnpackedSurfelSkin {
     pub weights: [f32; 4],
 }
 
+/// One sparse local-space offset entry in a morph target (I2).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SurfelMorphDelta {
+    pub point_index: u32,
+    pub pos_delta: [f32; 3],
+    pub normal_delta: [f32; 3],
+    pub radius_delta: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurfelMorphTarget {
+    pub name: String,
+    pub max_displacement: f32,
+    pub deltas: Vec<SurfelMorphDelta>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurfelMorphTable {
+    pub targets: Vec<SurfelMorphTarget>,
+    pub max_influences_per_point: u8,
+}
+
+impl SurfelMorphTable {
+    pub fn validate(&self, point_count: usize, limits: &VoxletLimits) -> Result<(), FormatError> {
+        if self.targets.len() > limits.max_morph_targets {
+            return Err(FormatError::LimitExceeded(format!(
+                "morph targets count {} exceeds limit {}",
+                self.targets.len(),
+                limits.max_morph_targets
+            )));
+        }
+        let max_per_pt =
+            (self.max_influences_per_point as usize).min(limits.max_morph_deltas_per_surfel);
+        let mut total_deltas = 0usize;
+        let mut per_point_counts = std::collections::HashMap::<u32, usize>::new();
+        let mut seen_names = std::collections::HashSet::<&str>::new();
+        for target in &self.targets {
+            if target.name.trim().is_empty() || !seen_names.insert(target.name.as_str()) {
+                return Err(FormatError::Codec(format!(
+                    "empty or duplicate morph target name '{}'",
+                    target.name
+                )));
+            }
+            if !target.max_displacement.is_finite() || target.max_displacement < 0.0 {
+                return Err(FormatError::Codec("invalid morph max_displacement".into()));
+            }
+            let mut previous = None;
+            for d in &target.deltas {
+                if d.point_index as usize >= point_count {
+                    return Err(FormatError::Codec(format!(
+                        "morph target '{}' references out-of-range point index {}",
+                        target.name, d.point_index
+                    )));
+                }
+                if previous.is_some_and(|last| last >= d.point_index) {
+                    return Err(FormatError::Codec(format!(
+                        "morph target '{}' contains duplicate or unordered point index {}",
+                        target.name, d.point_index
+                    )));
+                }
+                if !d.pos_delta.iter().all(|v| v.is_finite())
+                    || !d.normal_delta.iter().all(|v| v.is_finite())
+                    || !d.radius_delta.is_finite()
+                {
+                    return Err(FormatError::Codec("non-finite morph delta".into()));
+                }
+                previous = Some(d.point_index);
+                let displacement =
+                    d.pos_delta.iter().map(|v| v * v).sum::<f32>().sqrt() + d.radius_delta.abs();
+                if displacement > target.max_displacement + f32::EPSILON {
+                    return Err(FormatError::Codec(
+                        "morph exceeds declared displacement bound".into(),
+                    ));
+                }
+                let cnt = per_point_counts.entry(d.point_index).or_insert(0);
+                *cnt += 1;
+                if *cnt > max_per_pt {
+                    return Err(FormatError::LimitExceeded(format!(
+                        "point {} exceeds max morph influences {}",
+                        d.point_index, max_per_pt
+                    )));
+                }
+            }
+            total_deltas = total_deltas
+                .checked_add(target.deltas.len())
+                .filter(|&n| n <= limits.max_morph_total_deltas)
+                .ok_or_else(|| {
+                    FormatError::LimitExceeded("total morph deltas exceed budget".into())
+                })?;
+        }
+        Ok(())
+    }
+}
+
 /// Hollow 3D Surface Particle Shell asset stored in progressive prefix-LOD order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SurfelAsset {
@@ -96,6 +190,10 @@ pub struct SurfelAsset {
     /// and should use luminous soft-toon shading rather than harsh metallic studio PBR shadows.
     #[serde(default)]
     pub unlit_shading: bool,
+    /// Optional sparse local-space morph targets (encoded explicitly in `.vxc` v6 / `.vxpack` v5).
+    /// Skipped in legacy `bincode` v4/v5 headers to preserve bit-for-bit wire compatibility.
+    #[serde(skip)]
+    pub morph_table: Option<SurfelMorphTable>,
 }
 
 /// Binds a `SurfelAsset` to a `RigTemplate` (either 1 rigid bone or N skinned bones).
@@ -121,6 +219,74 @@ impl SurfelAsset {
         self.skin
             .as_ref()
             .is_some_and(|s| !s.joint_palette.is_empty() && !s.influences.is_empty())
+    }
+
+    /// Unified CPU local-space evaluation: applies sparse morph target offsets
+    /// BEFORE skeletal skinning so CPU tracing, picking, GPU direct draw, and
+    /// compute pre-transform all agree strictly (I3/J1).
+    pub fn eval_local_morphed(
+        &self,
+        point_index: usize,
+        weights: &[f32],
+    ) -> Option<([f32; 3], [f32; 3], f32)> {
+        let pt = self.unpack_point(*self.points.get(point_index)?);
+        let mut pos = pt.pos;
+        let mut nrm = pt.normal;
+        let mut radius = pt.radius;
+        if let Some(table) = &self.morph_table {
+            if !weights.is_empty() {
+                for (ti, target) in table.targets.iter().enumerate() {
+                    let w = weights.get(ti).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                    if w <= 1e-6 {
+                        continue;
+                    }
+                    if let Ok(index) = target
+                        .deltas
+                        .binary_search_by_key(&point_index, |d| d.point_index as usize)
+                    {
+                        let d = &target.deltas[index];
+                        pos[0] += w * d.pos_delta[0];
+                        pos[1] += w * d.pos_delta[1];
+                        pos[2] += w * d.pos_delta[2];
+                        nrm[0] += w * d.normal_delta[0];
+                        nrm[1] += w * d.normal_delta[1];
+                        nrm[2] += w * d.normal_delta[2];
+                        radius += w * d.radius_delta;
+                    }
+                }
+                let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
+                if len > 1e-5 {
+                    nrm = [nrm[0] / len, nrm[1] / len, nrm[2] / len];
+                } else {
+                    nrm = pt.normal;
+                }
+                radius = radius.max(1e-4);
+            }
+        }
+        Some((pos, nrm, radius))
+    }
+
+    /// Conservatively expand local bounds to enclose active morph offsets.
+    pub fn expanded_bounds_for_weights(&self, weights: &[f32]) -> ([f32; 3], [f32; 3]) {
+        let mut pad = 0.0f32;
+        if let Some(table) = &self.morph_table {
+            for (ti, target) in table.targets.iter().enumerate() {
+                let w = weights.get(ti).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                pad += w * target.max_displacement.max(0.0);
+            }
+        }
+        (
+            [
+                self.bounds_min[0] - pad,
+                self.bounds_min[1] - pad,
+                self.bounds_min[2] - pad,
+            ],
+            [
+                self.bounds_max[0] + pad,
+                self.bounds_max[1] + pad,
+                self.bounds_max[2] + pad,
+            ],
+        )
     }
 
     /// Estimated resident GPU VRAM footprint in bytes (excluding per-frame bone matrices).
@@ -663,6 +829,7 @@ impl WireSurfelAsset {
             outline_enabled: (self.surface_flags & 1) != 0,
             double_sided: (self.surface_flags & 2) != 0,
             unlit_shading: (self.surface_flags & 4) != 0,
+            morph_table: None,
         })
     }
 }
@@ -703,6 +870,7 @@ mod tests {
             outline_enabled: false,
             double_sided: false,
             unlit_shading: false,
+            morph_table: None,
         };
         let dec = asset.unpack_point(packed);
         for k in 0..3 {
@@ -784,6 +952,7 @@ mod tests {
             outline_enabled: true,
             double_sided: true,
             unlit_shading: true,
+            morph_table: None,
         };
         let wire = WireSurfelAsset::from_asset(&orig);
         let raw_aos = bincode::serialize(&orig).unwrap();

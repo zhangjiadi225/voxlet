@@ -480,3 +480,287 @@ fn ordinary_builds_cannot_reset_a_project_or_race_its_writer() {
         compile_entity_manifest(&legacy, &tmp.path().join("ordinary"), None).unwrap();
     }
 }
+
+#[test]
+fn calibration_proposal_guards_scope_regressions_and_restores_matching_revision() {
+    use std::collections::BTreeMap;
+    use voxlet_authoring::repository::{
+        AnchorRole, CalibrationAnchor, CalibrationProject, CalibrationRole, CalibrationView,
+        FrozenCamera, FrozenRenderSettings, CALIBRATION_SCHEMA_VERSION,
+    };
+    use voxlet_authoring::scene::measure::{DeviationReport, ObservedViewMeasurement};
+
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = &tmp.path().join("cal_proj");
+    let doc = source();
+    let base_rev = doc.revision().unwrap();
+    Index::create(root, &doc, Policy::default()).unwrap();
+
+    let cam = FrozenCamera {
+        target: [0.0; 3],
+        yaw_deg: 0.0,
+        pitch_deg: 0.0,
+        ortho_height: 40.0,
+        size: [100, 100],
+        parallax: 0.0,
+        pixel_snap: true,
+    };
+    let ren = FrozenRenderSettings {
+        lighting: "studio".into(),
+        shading: "raw".into(),
+        outline: false,
+        detail: "full".into(),
+        lod_bias: 1.0,
+        particle_budget: 10000,
+    };
+    let mut project = CalibrationProject {
+        schema_version: CALIBRATION_SCHEMA_VERSION,
+        entity_id: doc.entity_id.clone(),
+        entity_revision: base_rev.clone(),
+        views: BTreeMap::from([(
+            "front".into(),
+            CalibrationView {
+                view_id: "front".into(),
+                role: CalibrationRole::Fit,
+                yaw_deg: 0.0,
+                time_ms: 0,
+                camera: cam,
+                render: ren,
+                reference: Some(voxlet_authoring::repository::ReferenceImageRef {
+                    content_id: "0123456789abcdef".into(),
+                    path_hint: None,
+                    license_scope: "test".into(),
+                    natural_size: [100, 100],
+                    crop_rect: [0, 0, 100, 100],
+                }),
+                anchors: vec![CalibrationAnchor {
+                    id: "a1".into(),
+                    role: AnchorRole::Validation,
+                    image_px: [50.0, 50.0],
+                    canvas_px: [50.0, 50.0],
+                    visible: true,
+                }],
+                locked_transform: None,
+                locked: false,
+            },
+        )]),
+    };
+    let mut diagonal = project.views["front"].clone();
+    diagonal.role = CalibrationRole::Holdout;
+    diagonal.view_id = "diagonal".into();
+    diagonal.yaw_deg = 45.;
+    diagonal.reference.as_mut().unwrap().content_id = "fedcba9876543210".into();
+    project.views.insert(diagonal.view_id.clone(), diagonal);
+    let save_cal = cmd(
+        &base_rev,
+        "save_cal",
+        serde_json::json!({"mode":"save_calibration","project":project}),
+    );
+    Index::apply(root, &save_cal).unwrap();
+    let idx = Index::open(root).unwrap();
+    let (cal_rev, _) = idx.active_calibration(root).unwrap().unwrap();
+
+    let cast = serde_json::from_value::<voxlet_authoring::scene::Cast>(json!({
+        "id":"calibrated","assets":{"flag":{"rep":"small","directory":"cal_proj","revision":base_rev}},
+        "actors":{"sail":{"asset":"flag"}}
+    })).unwrap().resolve(tmp.path()).unwrap();
+    let output = tmp.path().join("take");
+    cast.save(&output).unwrap();
+    let pinned = voxlet_authoring::scene::Scene::open(&output).unwrap();
+    assert_eq!(
+        pinned.stage.sources["flag"].calibration_revision.as_deref(),
+        Some(cal_rev.as_str())
+    );
+    let obs_at = |x: f32| {
+        let observation = ObservedViewMeasurement {
+            contour_iou: Some(0.9),
+            observed_anchors_px: BTreeMap::from([("a1".into(), Some([x, 50.0]))]),
+            occlusion_checks: vec![],
+            fine_line_breaks: 0,
+            round_trip_flicker: 0.0,
+            notes: vec![],
+        };
+        BTreeMap::from([
+            ("front".into(), observation.clone()),
+            ("diagonal".into(), observation),
+        ])
+    };
+    let base_dev =
+        DeviationReport::compute(&project, "small", "wind", 0, false, 10000, &obs_at(58.0))
+            .unwrap();
+    let mut reg_dev =
+        DeviationReport::compute(&project, "small", "wind", 0, false, 10000, &obs_at(62.0))
+            .unwrap();
+    let mut good_dev =
+        DeviationReport::compute(&project, "small", "wind", 0, false, 10000, &obs_at(52.0))
+            .unwrap();
+
+    assert_eq!(base_dev.calibration_revision, cal_rev);
+    let edited = doc
+        .edited(
+            "small",
+            &[serde_json::from_value(json!({
+                "op":"shift_layer","part":"flag","action":"wind","beat":1,"delta_px":[1,0]
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    reg_dev.entity_revision = edited.revision().unwrap();
+    good_dev.entity_revision = reg_dev.entity_revision.clone();
+
+    // Unauthorized part is rejected outright.
+    let bad_scope = cmd(
+        &base_rev,
+        "bad_scope",
+        serde_json::json!({
+            "mode":"propose_calibration",
+            "spec":{
+                "base_revision": base_rev,
+                "calibration_revision": cal_rev,
+                "allowed_parts": ["other_part"],
+                "allowed_reps":["small"],"allowed_ops": ["shift_layer"],
+                "reason": "test",
+                "expected_improvement": "reduce error",
+                "max_budget": 1,
+                "mutations": [{"rep":"small","ops":[{"op":"shift_layer","part":"flag","action":"wind","beat":1,"delta_px":[1,0]}]}]
+            },
+            "base_deviation": base_dev,
+            "candidate_deviation": good_dev
+        }),
+    );
+    assert!(Index::apply(root, &bad_scope).is_err());
+
+    // Regression marks candidate ineligible (never auto-accepted).
+    let reg_cmd = cmd(
+        &base_rev,
+        "reg_prop",
+        serde_json::json!({
+            "mode":"propose_calibration",
+            "spec":{
+                "base_revision": base_rev,
+                "calibration_revision": cal_rev,
+                "allowed_parts": ["flag"],
+                "allowed_reps":["small"],"allowed_ops": ["shift_layer"],
+                "reason": "test",
+                "expected_improvement": "reduce error",
+                "max_budget": 1,
+                "mutations": [{"rep":"small","ops":[{"op":"shift_layer","part":"flag","action":"wind","beat":1,"delta_px":[1,0]}]}]
+            },
+            "base_deviation": base_dev,
+            "candidate_deviation": reg_dev
+        }),
+    );
+    let reg_entry = Index::apply(root, &reg_cmd).unwrap();
+    assert_eq!(reg_entry.state, State::Draft);
+    assert!(!reg_entry.eligible);
+
+    // Improvement stays Draft until explicit human Accept, then Restore recovers matching calibration.
+    let good_cmd = cmd(
+        &base_rev,
+        "good_prop",
+        serde_json::json!({
+            "mode":"propose_calibration",
+            "spec":{
+                "base_revision": base_rev,
+                "calibration_revision": cal_rev,
+                "allowed_parts": ["flag"],
+                "allowed_reps":["small"],"allowed_ops": ["shift_layer"],
+                "reason": "align anchor",
+                "expected_improvement": "8px -> 2px",
+                "max_budget": 1,
+                "mutations": [{"rep":"small","ops":[{"op":"shift_layer","part":"flag","action":"wind","beat":1,"delta_px":[1,0]}]}]
+            },
+            "base_deviation": base_dev,
+            "candidate_deviation": good_dev
+        }),
+    );
+    let mut over_budget = good_cmd.clone();
+    over_budget.operation_id = "over-budget".into();
+    if let voxlet_authoring::repository::Request::ProposeCalibration { spec, .. } =
+        &mut over_budget.request
+    {
+        spec.max_budget = 0;
+    }
+    assert!(Index::apply(root, &over_budget)
+        .unwrap_err()
+        .contains("mutation budget"));
+    let mut unsupported = good_cmd.clone();
+    unsupported.operation_id = "missing-evidence".into();
+    if let voxlet_authoring::repository::Request::ProposeCalibration {
+        candidate_deviation,
+        ..
+    } = &mut unsupported.request
+    {
+        *candidate_deviation = None;
+    }
+    assert!(!Index::apply(root, &unsupported).unwrap().eligible);
+    let good_entry = Index::apply(root, &good_cmd).unwrap();
+    assert_eq!(
+        Index::apply(root, &good_cmd).unwrap().candidate,
+        good_entry.candidate
+    );
+    assert_eq!(good_entry.state, State::Draft);
+    assert_eq!(
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .report
+            .revision,
+        base_rev
+    );
+    // Even when the project permits a plain explicit acceptance, a submitted
+    // visual review must contain the calibrated captures, including holdouts.
+    let no_captures = cmd(
+        &base_rev,
+        "good_prop",
+        json!({
+            "mode":"accept","candidate_revision":good_entry.candidate_revision,
+            "review":{"reviewer":"test","images":{"small":[]},"calibration_revision":cal_rev}
+        }),
+    );
+    assert!(Index::apply(root, &no_captures)
+        .unwrap_err()
+        .contains("missing calibrated capture"));
+    assert_eq!(
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .report
+            .revision,
+        base_rev
+    );
+    let accept_cmd = cmd(
+        &base_rev,
+        "good_prop",
+        serde_json::json!({
+            "mode":"accept",
+            "candidate_revision": good_entry.candidate_revision
+        }),
+    );
+    let accepted = Index::apply(root, &accept_cmd).unwrap();
+    assert_eq!(accepted.state, State::Accepted);
+    assert_eq!(
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .report
+            .revision,
+        good_entry.candidate_revision
+    );
+    let restore_cmd = cmd(
+        &good_entry.candidate_revision,
+        "restore_base",
+        serde_json::json!({"mode":"restore","revision":base_rev}),
+    );
+    let restored = Index::apply(root, &restore_cmd).unwrap();
+    assert_eq!(restored.state, State::Restored);
+    let reopened = Index::open(root).unwrap();
+    assert_eq!(reopened.current(root).unwrap().report.revision, base_rev);
+    assert_eq!(
+        reopened.active_calibration(root).unwrap().map(|(id, _)| id),
+        Some(cal_rev)
+    );
+}

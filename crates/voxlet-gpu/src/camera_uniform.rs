@@ -178,7 +178,7 @@ pub(crate) fn compute_camera_frustum(
         ],
         morph_anchor_yaw: [0.0; 4],
         morph_size_pivot: [0.0; 4],
-        morph_wind_pitch: [0.0; 4],
+        surface_options: [0.0; 4],
         morph_params: [0.0; 4],
         hd2d_params,
     };

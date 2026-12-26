@@ -8,12 +8,15 @@ import {
   type VoxletHostPacket,
 } from '@voxlet/protocol';
 
-import { isVoxletNativeAvailable } from './compiler';
+import { isVoxletNativeAvailable } from './compiler.js';
+import { createViewHandle, type NativeInspectionView, type VoxletViewHandle } from './runtime.js';
 
 export * from '@voxlet/protocol';
-export * from './compiler';
+export * from './compiler.js';
+export type { VoxletViewHandle } from './runtime.js';
 
 interface NativeVoxletViewProps {
+  ref?: React.Ref<NativeInspectionView>;
   bundleUri: string;
   reloadKey?: string;
   pixelUpscale?: number;
@@ -64,7 +67,7 @@ export interface VoxletViewProps {
  * Embedded GPU pixel/voxel view for React Native / Expo.
  * Mounts `VoxletAppView` (`CAMetalLayer`, CADisplayLink) on iOS and `VoxletView` (`TextureView` + Vulkan/GLES, Choreographer) on Android.
  */
-export const VoxletView: React.FC<VoxletViewProps> = ({
+export const VoxletView = React.forwardRef<VoxletViewHandle, VoxletViewProps>(function VoxletView({
   bundleUri,
   reloadKey,
   pixelUpscale = 2,
@@ -77,7 +80,7 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
   onFailure,
   fallback = null,
   style,
-}) => {
+}, ref) {
   const NativeComponent = resolveNativeView();
   const serializedPacket = useMemo(() => {
     if (!packet) return undefined;
@@ -88,6 +91,10 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
     return packets.map((p) => (typeof p === 'string' ? p : encodeVoxletPacket(p)));
   }, [packets]);
   const serializedReloadKey = reloadKey !== undefined ? String(reloadKey) : '';
+  // A different ref object detaches old requests even if React reuses the native view.
+  const selection = useMemo(() => React.createRef<NativeInspectionView>(), [bundleUri, serializedReloadKey]);
+  React.useImperativeHandle(ref, () => createViewHandle(selection, bundleUri, serializedReloadKey),
+    [selection, bundleUri, serializedReloadKey]);
 
   if (!NativeComponent || !isVoxletNativeAvailable()) {
     return <>{fallback}</>;
@@ -95,6 +102,7 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
 
   return (
     <NativeComponent
+      ref={selection}
       bundleUri={bundleUri}
       reloadKey={serializedReloadKey}
       pixelUpscale={pixelUpscale}
@@ -115,4 +123,4 @@ export const VoxletView: React.FC<VoxletViewProps> = ({
       }}
     />
   );
-};
+});

@@ -79,6 +79,24 @@ impl Assets {
         }
         for r in &mut self.rigs {
             prefix_id(&mut r.id);
+            if let Some(ext) = &mut r.extensions {
+                for driver in &mut ext.drivers {
+                    if let voxlet_format::RigDriverTarget::MorphWeight {
+                        surfel_index,
+                        target_index,
+                    } = &mut driver.target
+                    {
+                        let local = usize::from(*surfel_index);
+                        self.surfels
+                            .get(local)
+                            .and_then(|s| s.morph_table.as_ref())
+                            .and_then(|t| t.targets.get(usize::from(*target_index)))
+                            .ok_or_else(|| format!("{}: invalid local shape binding", driver.id))?;
+                        *surfel_index = u16::try_from(target.surfels.len() + local)
+                            .map_err(|_| "merged surface index exceeds u16")?;
+                    }
+                }
+            }
             let visuals = r.bones.iter_mut().map(|b| &mut b.visual).chain(
                 r.sockets
                     .iter_mut()
@@ -288,6 +306,72 @@ mod tests {
             rigs: vec![],
             surfels: vec![],
             surfel_bindings: vec![],
+        }
+    }
+
+    #[test]
+    fn shape_drivers_follow_imported_and_overlaid_surface_indices() {
+        use voxlet_format::{BoneVisual, RigBoneSpec, RigDriverTarget};
+        let recipe: SceneRecipeSpec = serde_json::from_value(json!({
+            "meta":{"id":"stage","title":"stage","author":"","description":""},
+            "environment": EnvironmentSpec::default()
+        }))
+        .unwrap();
+        let mut source = pack("one", [128, 0, 40, 255]);
+        source.rigs.push(RigTemplate {
+            id: "model".into(),
+            bones: vec![RigBoneSpec {
+                id: "root".into(), parent_index: None, rest_offset: [0.; 3],
+                rest_rotation_quat: [0., 0., 0., 1.], rest_scale: [1.; 3], visual: BoneVisual::Empty,
+            }],
+            clips: vec![], walk_reference_speed: 1., sockets: vec![],
+            extensions: Some(serde_json::from_value(json!({
+                "params": [{"id":"a","kind":"scalar","default_value":0.0,"min":0.0,"max":1.0}],
+                "drivers": [{"id":"shape","scope":"actor_shared","input":{"param":{"param_index":0}},
+                    "target":{"morph_weight":{"surfel_index":0,"target_index":0}},
+                    "combine":{"kind":"exclusive"},
+                    "samples":[{"input":0.0,"value":{"kind":"scalar","value":0.0}},
+                               {"input":1.0,"value":{"kind":"scalar","value":1.0}}]}]
+            })).unwrap()),
+        });
+        source.surfels.push(SurfelAsset {
+            id: "shell".into(), bounds_min: [-1.; 3], bounds_max: [1.; 3],
+            radius_scale: 1., surface_area: 1., points: vec![[0; 4]],
+            skin: None, lod_levels: vec![], outline_enabled: false,
+            double_sided: false, unlit_shading: false,
+            morph_table: Some(serde_json::from_value(json!({
+                "targets":[{"name":"p","max_displacement":1.0,"deltas":[
+                    {"point_index":0,"pos_delta":[1,0,0],"normal_delta":[0,0,0],"radius_delta":0.0}
+                ]}], "max_influences_per_point":1
+            })).unwrap()),
+        });
+        source.surfel_bindings.push(SurfelRigBinding {
+            rig_id: "model".into(),
+            surfel_id: "shell".into(),
+            root_bone_id: Some("root".into()),
+            inverse_bind_matrices: vec![],
+        });
+        let base = compile_recipe_with_packs(&recipe, std::slice::from_ref(&source));
+        let (merged, _) = Assets::from(source.clone())
+            .merge(base, "b.", &VoxletLimits::default())
+            .unwrap();
+        let mut second = source.clone();
+        second.rigs[0].id = "b.model".into();
+        second.surfels[0].id = "b.shell".into();
+        second.surfel_bindings[0].rig_id = "b.model".into();
+        second.surfel_bindings[0].surfel_id = "b.shell".into();
+        let overlay = compile_recipe_with_packs(&recipe, &[source, second]);
+        for bundle in [merged, overlay] {
+            for (i, rig) in bundle.rigs.iter().enumerate() {
+                let driver = &rig.extensions.as_ref().unwrap().drivers[0];
+                assert_eq!(
+                    driver.target,
+                    RigDriverTarget::MorphWeight {
+                        surfel_index: i as u16,
+                        target_index: 0,
+                    }
+                );
+            }
         }
     }
 

@@ -46,6 +46,7 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
     },
     authoring::SOURCE,
     authoring::TIMED_SOURCE,
+    authoring::DRIVER_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
     SchemaDoc {

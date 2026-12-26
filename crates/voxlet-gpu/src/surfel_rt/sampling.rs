@@ -3,7 +3,7 @@ use voxlet_format::SurfelLodLevel;
 /// Retain every point up to the last complete tier. Distribute the remaining
 /// lanes over the entire next refinement, never a spatially sorted slice.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Sampling {
+pub(crate) struct Sampling {
     pub count: u32,
     pub radius: f32,
     pub interval: Option<[u32; 2]>,

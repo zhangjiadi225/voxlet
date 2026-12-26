@@ -167,6 +167,8 @@ impl LayerInput {
             spacing: 1.,
             double_sided: true,
             nodes,
+            morph_targets: BTreeMap::new(),
+            materials: BTreeMap::new(),
         };
         let mut candidate = Document {
             schema_version: AUTHORING_VERSION,
@@ -176,7 +178,12 @@ impl LayerInput {
             tags: vec![],
             parts,
             actions: BTreeMap::new(),
+            action_provenance: BTreeMap::new(),
+            model_provenance: None,
             sockets: Default::default(),
+            params: BTreeMap::new(),
+            drivers: BTreeMap::new(),
+            direction_variants: BTreeMap::new(),
             representations: BTreeMap::from([("dots".into(), Representation::Surface(model))]),
         };
         candidate.validate()?;

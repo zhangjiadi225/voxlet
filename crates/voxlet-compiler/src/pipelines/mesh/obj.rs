@@ -154,12 +154,30 @@ pub fn load_obj_mesh(path: &Path) -> Result<LoadedMesh, CompileError> {
                         let p1 = positions.get(tri_v[1].0).copied().unwrap_or(Vec3::ZERO);
                         let p2 = positions.get(tri_v[2].0).copied().unwrap_or(Vec3::ZERO);
                         let face_n = (p1 - p0).cross(p2 - p0).normalize_or(Vec3::Z);
-                        let n0 = tri_v[0].2.and_then(|k| normals.get(k).copied()).unwrap_or(face_n);
-                        let n1 = tri_v[1].2.and_then(|k| normals.get(k).copied()).unwrap_or(face_n);
-                        let n2 = tri_v[2].2.and_then(|k| normals.get(k).copied()).unwrap_or(face_n);
-                        let u0 = tri_v[0].1.and_then(|k| uvs.get(k).copied()).unwrap_or(Vec2::ZERO);
-                        let u1 = tri_v[1].1.and_then(|k| uvs.get(k).copied()).unwrap_or(Vec2::ZERO);
-                        let u2 = tri_v[2].1.and_then(|k| uvs.get(k).copied()).unwrap_or(Vec2::ZERO);
+                        let n0 = tri_v[0]
+                            .2
+                            .and_then(|k| normals.get(k).copied())
+                            .unwrap_or(face_n);
+                        let n1 = tri_v[1]
+                            .2
+                            .and_then(|k| normals.get(k).copied())
+                            .unwrap_or(face_n);
+                        let n2 = tri_v[2]
+                            .2
+                            .and_then(|k| normals.get(k).copied())
+                            .unwrap_or(face_n);
+                        let u0 = tri_v[0]
+                            .1
+                            .and_then(|k| uvs.get(k).copied())
+                            .unwrap_or(Vec2::ZERO);
+                        let u1 = tri_v[1]
+                            .1
+                            .and_then(|k| uvs.get(k).copied())
+                            .unwrap_or(Vec2::ZERO);
+                        let u2 = tri_v[2]
+                            .1
+                            .and_then(|k| uvs.get(k).copied())
+                            .unwrap_or(Vec2::ZERO);
                         triangles.push(BakedTriangle {
                             pos: [p0, p1, p2],
                             norm: [n0, n1, n2],
@@ -179,6 +197,7 @@ pub fn load_obj_mesh(path: &Path) -> Result<LoadedMesh, CompileError> {
                             is_glass: false,
                             double_sided: false,
                             is_unlit: false,
+                            provenance: None,
                         });
                     }
                 }
@@ -192,4 +211,3 @@ pub fn load_obj_mesh(path: &Path) -> Result<LoadedMesh, CompileError> {
         textures,
     })
 }
-

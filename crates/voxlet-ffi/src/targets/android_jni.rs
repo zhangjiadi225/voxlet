@@ -200,3 +200,74 @@ pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeCompileEx
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeInspectJson<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    request_json: JString<'local>,
+) -> jstring {
+    let request = env
+        .get_string(&request_json)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let response =
+        VoxletEngineRuntime::inspect_json((handle as *mut VoxletEngineRuntime).as_mut(), &request);
+    env.new_string(response)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeGetRuntimeCapabilitiesJson<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> jstring {
+    let response = if handle == 0 {
+        r#"{"ok":false,"error":"null runtime handle"}"#.to_string()
+    } else {
+        let rt = &mut *(handle as *mut VoxletEngineRuntime);
+        rt.runtime_capabilities_json()
+    };
+    env.new_string(response)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeGetActorPoseForViewJson<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    actor_id: JString<'local>,
+    surface_id: JString<'local>,
+    view_json: JString<'local>,
+) -> jstring {
+    let response = if handle == 0 {
+        r#"{"ok":false,"reason":"noScene"}"#.to_string()
+    } else {
+        let a = env
+            .get_string(&actor_id)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let sf = env
+            .get_string(&surface_id)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let vj = env
+            .get_string(&view_json)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let rt = &mut *(handle as *mut VoxletEngineRuntime);
+        rt.actor_pose_for_view_json(&a, &sf, &vj)
+    };
+    env.new_string(response)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}

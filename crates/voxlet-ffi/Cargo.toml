@@ -15,15 +15,15 @@ default = []
 web-compiler = ["dep:voxlet-compiler", "dep:voxlet-authoring"]
 # Optional on-device pure-Rust compiler exports for iOS/Android/desktop (L0 pixel craft,
 # L1 image/spritesheet, L3 GLB/VRM/OBJ, transparent poster PNG, and bundle inspect/validate).
-native-compiler = ["dep:voxlet-compiler", "dep:voxlet-authoring", "dep:image", "dep:serde"]
+native-compiler = ["dep:voxlet-compiler", "dep:voxlet-authoring", "dep:image"]
 
 [dependencies]
 glam.workspace = true
 image = { workspace = true, optional = true }
 log.workspace = true
 pollster.workspace = true
-serde = { workspace = true, optional = true }
-serde_json.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 voxlet-compiler = { workspace = true, optional = true }
 voxlet-authoring = { workspace = true, optional = true }
 voxlet-format.workspace = true

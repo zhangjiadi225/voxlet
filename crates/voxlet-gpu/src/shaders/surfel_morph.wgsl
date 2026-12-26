@@ -10,6 +10,12 @@ struct SurfelMorphUniform {
     matrix_meta: vec4<u32>,  // x = src_mat_off, y = src_mat_cnt, z = dst_mat_off, w = dst_mat_cnt
     morph_meta: vec4<u32>,   // x = flags (bit0=src_skin, bit1=dst_skin, bit2=outline), y = outline_group, z = style, w = pair_count
     morph_params: vec4<f32>, // x = blend, y = arc_strength, z = min_px_radius, w = world_per_pixel
+    src_info: vec4<u32>, // x = first weight row after matrices, y = weight count, z = extended joint offset
+    dst_info: vec4<u32>,
+    src_rgb: vec4<f32>,
+    src_pbr: vec4<f32>,
+    dst_rgb: vec4<f32>,
+    dst_pbr: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> u_smorph: SurfelMorphUniform;
@@ -19,6 +25,19 @@ struct SurfelMorphUniform {
 @group(1) @binding(4) var<storage, read> s_mdst_skin: array<vec2<u32>>;
 @group(1) @binding(5) var<storage, read> s_mmats: array<vec4<f32>>;
 @group(1) @binding(6) var<storage, read> s_mpairs: array<vec2<u32>>;
+@group(1) @binding(7) var<storage, read> s_msrc_delta: array<u32>;
+@group(1) @binding(8) var<storage, read> s_mdst_delta: array<u32>;
+
+fn sm_word(is_dst: bool, index: u32) -> u32 {
+    if (is_dst) { return s_mdst_delta[index]; }
+    return s_msrc_delta[index];
+}
+
+fn sm_delta(is_dst: bool, start: u32) -> vec3<f32> {
+    return bitcast<vec3<f32>>(vec3<u32>(
+        sm_word(is_dst, start), sm_word(is_dst, start + 1u), sm_word(is_dst, start + 2u)
+    ));
+}
 
 struct MorphSurfelVsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -99,12 +118,31 @@ fn eval_morph_endpoint(
     let qy = f32((w.x >> 16u) & 65535u) / 65535.0;
     let qz = f32(w.y & 65535u) / 65535.0;
     let qr = f32((w.y >> 16u) & 65535u) / 65535.0;
-    let local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
-    let radius = qr * rscale;
+    var local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
+    var radius = qr * rscale;
     let rgba_m = unpack4x8unorm(w.z);
-    let local_norm = sm_oct_decode(w.w & 255u, (w.w >> 8u) & 255u);
+    var local_norm = sm_oct_decode(w.w & 255u, (w.w >> 8u) & 255u);
     let roughness = f32((w.w >> 16u) & 255u) / 255.0;
     let emissive = f32((w.w >> 24u) & 255u) / 255.0;
+    let info = select(u_smorph.src_info, u_smorph.dst_info, is_dst);
+    let lod = select(u_smorph.src_bounds_max_lodmul.w, u_smorph.dst_bounds_max_lodmul.w, is_dst);
+    if (info.y > 0u) {
+        let start = sm_word(is_dst, 2u * idx);
+        let count = sm_word(is_dst, 2u * idx + 1u);
+        var n = local_norm;
+        for (var i = 0u; i < count; i++) {
+            let record = start + i * 8u;
+            let ti = sm_word(is_dst, record);
+            if (ti < info.y) {
+                let wt = clamp(s_mmats[info.x + ti / 4u][ti % 4u], 0.0, 1.0);
+                local_pos += wt * sm_delta(is_dst, record + 1u);
+                n += wt * sm_delta(is_dst, record + 4u);
+                radius += wt * bitcast<f32>(sm_word(is_dst, record + 7u)) * lod;
+            }
+        }
+        if (length(n) > 1e-5) { local_norm = normalize(n); }
+        radius = max(radius, 1e-4 * lod);
+    }
     let basis = sm_basis(local_norm);
 
     var r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0);
@@ -122,18 +160,25 @@ fn eval_morph_endpoint(
         let w1 = f32((sk.y >> 8u) & 255u) / 255.0;
         let w2 = f32((sk.y >> 16u) & 255u) / 255.0;
         let w3 = f32((sk.y >> 24u) & 255u) / 255.0;
-        let m0 = load_morph_mat(min(sk.x & 255u, safe_cnt - 1u), mat_off);
+        var joints = vec4<u32>(sk.x, sk.x >> 8u, sk.x >> 16u, sk.x >> 24u) & vec4<u32>(255u);
+        if (info.z > 0u) {
+            var ext: vec2<u32>;
+            if (is_dst) { ext = s_mdst_skin[info.z + idx]; }
+            else { ext = s_msrc_skin[info.z + idx]; }
+            joints = vec4<u32>(ext.x & 65535u, ext.x >> 16u, ext.y & 65535u, ext.y >> 16u);
+        }
+        let m0 = load_morph_mat(min(joints.x, safe_cnt - 1u), mat_off);
         r0 = m0[0] * w0; r1 = m0[1] * w0; r2 = m0[2] * w0;
         if (w1 > 1e-5) {
-            let m1 = load_morph_mat(min((sk.x >> 8u) & 255u, safe_cnt - 1u), mat_off);
+            let m1 = load_morph_mat(min(joints.y, safe_cnt - 1u), mat_off);
             r0 += m1[0] * w1; r1 += m1[1] * w1; r2 += m1[2] * w1;
         }
         if (w2 > 1e-5) {
-            let m2 = load_morph_mat(min((sk.x >> 16u) & 255u, safe_cnt - 1u), mat_off);
+            let m2 = load_morph_mat(min(joints.z, safe_cnt - 1u), mat_off);
             r0 += m2[0] * w2; r1 += m2[1] * w2; r2 += m2[2] * w2;
         }
         if (w3 > 1e-5) {
-            let m3 = load_morph_mat(min((sk.x >> 24u) & 255u, safe_cnt - 1u), mat_off);
+            let m3 = load_morph_mat(min(joints.w, safe_cnt - 1u), mat_off);
             r0 += m3[0] * w3; r1 += m3[1] * w3; r2 += m3[2] * w3;
         }
     } else {
@@ -161,6 +206,14 @@ fn eval_morph_endpoint(
     out.metallic = rgba_m.a;
     out.roughness = roughness;
     out.emissive = emissive;
+    let rgb = select(u_smorph.src_rgb, u_smorph.dst_rgb, is_dst);
+    if (rgb.w > 0.5) {
+        let pbr = select(u_smorph.src_pbr, u_smorph.dst_pbr, is_dst);
+        out.albedo = rgb.xyz;
+        out.metallic = pbr.x;
+        out.roughness = pbr.y;
+        out.emissive = pbr.z;
+    }
     return out;
 }
 

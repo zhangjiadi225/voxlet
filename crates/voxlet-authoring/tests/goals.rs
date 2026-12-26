@@ -2,6 +2,7 @@
 use serde_json::{json, Value};
 use voxlet_authoring::{
     guard::{Policy, Status},
+    query::Query,
     repository::{catalog::Search, Command, Index},
     scene::{Cast, Selection},
 };
@@ -132,7 +133,6 @@ fn empty_goals_can_save_work_without_approving_it() {
 
 #[test]
 fn an_inherited_key_needs_a_goal_that_observes_the_affected_time_and_representation() {
-    use voxlet_authoring::query::Query;
     let mut source = source();
     source.actions.insert(
         "lift".into(),
@@ -182,7 +182,11 @@ fn an_inherited_key_needs_a_goal_that_observes_the_affected_time_and_representat
     assert_eq!(samples[2]["beat"], 3);
     let action = query(json!({"op":"action","action":"lift"}));
     assert!(action["source"]["tracks"]["arm"].is_object());
-    assert!(action.get("pattern").is_none() && action["transfer_blocked"].is_string());
+    assert_eq!(
+        action["pattern"]["tracks"]["arm"]["track"]["keys"],
+        action["source"]["tracks"]["arm"]["keys"]
+    );
+    assert_eq!(action["pattern"]["schema_version"], 2);
 
     // 237 disappears from the schedule after deletion. Confirmation must
     // explicitly observe it without adding history-dependent report samples.
@@ -272,7 +276,6 @@ fn ordinary_exports_can_be_adopted_and_approval_is_action_scoped() {
 
 #[test]
 fn named_contact_intent_follows_roles_when_part_names_change() {
-    use voxlet_authoring::query::Query;
     let mut doc = source();
     let mut value = serde_json::to_value(&doc).unwrap();
     value["actions"] = json!({"lift":{"beats_ms":[0,200],"angles_deg":{"arm":[0,90]}}});
@@ -304,4 +307,142 @@ fn named_contact_intent_follows_roles_when_part_names_change() {
     assert_eq!(rule["second"], "hinge");
     assert_eq!(rule["action"], "take");
     assert_eq!(motion["source_goals"]["probe"]["kind"], "posed_ray");
+}
+
+#[test]
+fn transferred_keys_upgrade_only_from_the_unchanged_expanded_target() {
+    let target = source();
+    let donor = source().edited("model", &[
+        serde_json::from_value(json!({"op":"animate","part":"arm","action":"lift","beats_ms":[0,500],
+           "track":{"kind":"angle","keys":[{"ms":0,"deg":0},{"ms":247,"deg":35},{"ms":500,"deg":0}]}})).unwrap()
+    ]).unwrap();
+    let plan = |d: &Document, request: Value| {
+        serde_json::from_value::<Query>(request)
+            .unwrap()
+            .run(d, &Policy::default())
+            .unwrap()["evidence"]
+            .take()
+    };
+    let export = |d: &Document| plan(d, json!({"op":"action","action":"lift"}))["pattern"].take();
+    let initial = plan(
+        &target,
+        json!({"op":"action","action":"lift","pattern":export(&donor)}),
+    );
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    Index::create(root, &target, Policy::default()).unwrap();
+    let commit = |doc: &Document, op: &str, proposal: &Value| {
+        let rev = doc.revision().unwrap();
+        let draft = Index::apply(
+            root,
+            &command(
+                op,
+                &rev,
+                json!({"mode":"trial","changes":proposal["changes"]}),
+            ),
+        )
+        .unwrap();
+        assert_eq!(draft.candidate_revision, proposal["candidate_revision"]);
+        Index::apply(
+            root,
+            &command(
+                op,
+                &rev,
+                json!({"mode":"accept","candidate_revision":draft.candidate_revision}),
+            ),
+        )
+        .unwrap();
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .source(root)
+            .unwrap()
+    };
+    let first = commit(&target, "first", &initial);
+    assert_eq!(
+        first.action_provenance["lift"].source_revision.as_deref(),
+        Some(donor.revision().unwrap().as_str())
+    );
+    let old = first.encode("model").unwrap().preview;
+    let edit = |doc: &Document, angle: f32| {
+        doc.edited("model",&[serde_json::from_value(
+        json!({"op":"update_key","part":"arm","action":"lift","key":{"ms":247,"deg":angle}})).unwrap()]).unwrap()
+    };
+    let changed = edit(&donor, 50.);
+    let upgrade = json!({"op":"action","action":"lift","upgrade":true,"pattern":export(&changed)});
+    let proposed = plan(&first, upgrade.clone());
+    assert_eq!(proposed["status"], "can_upgrade", "{proposed}");
+    assert_eq!(proposed["updated_channels"][0]["target_part"], "arm");
+    let overridden = edit(&first, 20.);
+    let conflict = plan(&overridden, upgrade);
+    assert_eq!(conflict["status"], "upgrade_diff_conflict");
+    assert_eq!(conflict["can_confirm"], false);
+    assert!(conflict.get("changes").is_none());
+    let edits: Vec<_> = serde_json::from_value(proposed["changes"].clone()).unwrap();
+    assert!(Policy::default()
+        .trial(&overridden, &edits)
+        .is_err_and(|e| e.contains("locally edited")));
+    let current = commit(&first, "upgrade", &proposed);
+    assert_eq!(
+        current.actions["lift"].angle_at("model", "arm", 247),
+        Some(50.)
+    );
+    assert_eq!(
+        Document::read_source(root, &first.revision().unwrap())
+            .unwrap()
+            .encode("model")
+            .unwrap()
+            .preview,
+        old
+    );
+    assert_eq!(
+        plan(&current, json!({"op":"action","action":"lift"}))["representations"]["model"]
+            ["status"],
+        "playable"
+    );
+}
+
+#[test]
+fn translation_transfer_requires_matched_units_and_stays_on_the_surface() {
+    let target = source();
+    let mut req = json!({"op":"action","action":"lift","pattern":{"schema_version":2,
+    "beats_ms":[0,400],"tracks":{"lever":{"selector":{"role":"pivot"},"reference_length":2,
+    "units":"cm","track":{"kind":"trs","keys":[
+        {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+        {"ms":400,"translation":[0,2,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+    ]}}}}});
+    let preview = |req: Value| {
+        serde_json::from_value::<Query>(req)
+            .unwrap()
+            .run(&target, &Policy::default())
+            .unwrap()["evidence"]
+            .take()
+    };
+    assert_eq!(
+        preview(req.clone())["conflicts"][0]["kind"],
+        "unscaled_translation"
+    );
+    req["transfer_options"] = json!({"target_reference_lengths":{"arm":6},"target_units":"cm"});
+    let result = preview(req.clone());
+    assert_eq!(result["status"], "can_generate", "{result}");
+    let edits: Vec<_> = serde_json::from_value(result["changes"].clone()).unwrap();
+    let candidate = Policy::default().trial(&target, &edits).unwrap().candidate;
+    let action = &candidate.actions["lift"];
+    assert!(action.track("card", "arm").is_none());
+    assert_eq!(
+        serde_json::to_value(action.track("model", "arm")).unwrap()["keys"][1]["translation"][1],
+        6.
+    );
+    assert_eq!(
+        candidate.action_provenance["lift"].translation_scales["arm"],
+        3.
+    );
+    req["pattern"]["tracks"]["lever"]["parent_role"] = json!("unknown");
+    assert_eq!(
+        preview(req.clone())["conflicts"][0]["kind"],
+        "parent_role_mismatch"
+    );
+    req["pattern"]["schema_version"] = json!(99);
+    assert_eq!(preview(req)["can_confirm"], false);
 }

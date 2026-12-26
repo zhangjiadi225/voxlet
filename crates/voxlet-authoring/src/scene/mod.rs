@@ -5,13 +5,13 @@ pub use acceptance::Expect;
 mod archive;
 mod fittings;
 pub use fittings::Fitting;
-mod measure;
+pub mod measure;
 pub(crate) use measure::{posed_hit, Frame};
 mod observation;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use archive::Archive;
 use glam::Vec3;
-pub use measure::{Probe, Region, Subject};
+pub use measure::{DeviationReport, ObservedViewMeasurement, Probe, Region, Subject};
 pub use observation::{Inspection, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,6 +85,9 @@ pub struct Provenance {
     pub license: String,
     pub revision: String,
     pub artifact: String,
+    /// Per-source authoring reference. A cast can contain multiple calibrated actors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_revision: Option<String>,
     pub parts: BTreeMap<String, Part>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sockets: voxlet_compiler::entity::Sockets,
@@ -124,6 +127,7 @@ impl Cast {
                         license: source.license.clone(),
                         revision: asset.revision,
                         artifact: asset.artifact,
+                        calibration_revision: None,
                         parts: asset.parts,
                         sockets: asset.sockets,
                         approved_actions: vec![],

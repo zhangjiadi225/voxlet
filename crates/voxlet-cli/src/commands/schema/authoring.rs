@@ -15,6 +15,13 @@ pub(super) const TIMED_SOURCE: SchemaDoc = SchemaDoc {
     schema: timed_source_schema,
     example: timed_source_example,
 };
+pub(super) const DRIVER_SOURCE: SchemaDoc = SchemaDoc {
+    kind: "entity-v4",
+    summary: "Declared parameters, pose/shared/view-relative drivers, sparse morph targets, and discrete appearance tracks",
+    used_by: SOURCE.used_by,
+    schema: driver_source_schema,
+    example: driver_source_example,
+};
 pub(super) const QUERY: SchemaDoc = SchemaDoc {
     kind: "entity-query",
     summary: "Measure decoded geometry, playback, visibility or candidate evidence",
@@ -105,6 +112,27 @@ fn timed_source_schema() -> Value {
     schema
 }
 
+fn driver_source_example() -> Value {
+    let mut doc = timed_source_example();
+    doc["schema_version"] = json!(4);
+    doc["params"] = json!({
+        "expression": { "kind": "scalar", "unit": "ratio", "default_value": 0.0, "min": 0.0, "max": 1.0 }
+    });
+    doc
+}
+
+fn driver_source_schema() -> Value {
+    let mut schema = timed_source_schema();
+    schema["properties"]["schema_version"] = json!({"const":4});
+    schema["properties"]["params"] =
+        json!({"type":"object","additionalProperties":{"type":"object"}});
+    schema["properties"]["drivers"] =
+        json!({"type":"object","additionalProperties":{"type":"object"}});
+    schema["properties"]["direction_variants"] =
+        json!({"type":"object","additionalProperties":{"type":"object"}});
+    schema
+}
+
 fn region_options() -> Value {
     json!({"type":"object","properties":{
         "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom."},
@@ -167,7 +195,7 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -189,6 +217,22 @@ pub(crate) fn query_schema() -> Value {
     schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render. Inspect image.capture.allocations for actual counts."});
     schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels."});
     schema["properties"]["region"] = probe_region_schema();
+    let pixel =
+        json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}});
+    schema["properties"]["fitting_mode"] = json!({"type":"boolean","default":false,
+        "description":"Set true during fitting to exclude holdout views and labels. Only a full replay can supply review evidence."});
+    schema["properties"]["point_budget"] = json!({"type":"integer","minimum":1,"maximum":u32::MAX,
+        "description":"Must match the particle_budget frozen in each selected calibration view."});
+    schema["properties"]["bindings"] = json!({"type":"object","description":"Validation anchor ID to a part, named anchor or particle marker.",
+        "additionalProperties":schema["properties"]["marker"]});
+    schema["properties"]["labels"] = json!({"type":"object","description":"Optional annotation sets indexed by view ID.",
+    "additionalProperties":{"type":"object","additionalProperties":false,"properties":{
+        "conflicts":{"type":"array","items":{"type":"string"}},
+        "fine_lines":{"type":"array","items":{"type":"object","required":["part","pixels"],"additionalProperties":false,
+            "properties":{"part":{"type":"string"},"pixels":{"type":"array","items":pixel}}}},
+        "occlusions":{"type":"array","items":{"type":"object","required":["at","pair","expected_front"],"additionalProperties":false,
+            "properties":{"at":pixel,"pair":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}},"expected_front":{"type":"string"}}}}
+    }}});
     schema["properties"]["details"] = probe_details();
     schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, reject a different source revision."});
     schema["properties"]["view_deg"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"description":"[yaw,pitch] in degrees for probe_region."});
@@ -197,6 +241,9 @@ pub(crate) fn query_schema() -> Value {
         "properties":{"detail":{"default":"full"},"map":{"type":"boolean","default":false}},
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
+    schema["allOf"] = json!([{"if":{"properties":{"op":{"const":"calibration_deviation"}}},
+        "then":{"required":["rep","action"],"additionalProperties":false,
+            "properties":{"op":{},"rep":{},"action":{},"time_ms":{},"point_budget":{},"fitting_mode":{},"bindings":{},"labels":{}}}}]);
     schema
 }
 
@@ -284,21 +331,146 @@ fn split_input() -> Value {
     ]})
 }
 
+fn calibration_project_schema() -> Value {
+    let pair = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+    let image = json!({"type":"object","required":["content_id","license_scope","natural_size","crop_rect"],"additionalProperties":false,
+        "description":"Project-local image metadata. Use a relative path_hint and a content ID of the original bytes.",
+        "properties":{"content_id":{"type":"string","pattern":"^[a-fA-F0-9]{16}$"},"path_hint":{"type":["string","null"]},
+            "license_scope":{"type":"string"},"natural_size":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1}},
+            "crop_rect":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0}}}});
+    let view = json!({"type":"object","required":["view_id","role","yaw_deg","time_ms","camera","render"],"additionalProperties":false,
+        "properties":{"view_id":{"type":"string"},"role":{"enum":["fit","holdout"]},"yaw_deg":{"type":"number"},"time_ms":{"type":"integer","minimum":0},
+        "camera":{"type":"object","required":["target","yaw_deg","pitch_deg","ortho_height","size"],"properties":{
+            "target":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"yaw_deg":{"type":"number"},
+            "pitch_deg":{"type":"number","minimum":-90,"maximum":90},"ortho_height":{"type":"number","exclusiveMinimum":0},
+            "size":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1}},"parallax":{"const":0},"pixel_snap":{"type":"boolean"}}},
+        "render":{"type":"object","required":["lighting","shading","outline","detail","lod_bias","particle_budget"],
+            "properties":{"lighting":{"type":"string"},"shading":{"type":"string"},"outline":{"type":"boolean"},"detail":{"type":"string"},
+            "lod_bias":{"type":"number","exclusiveMinimum":0},"particle_budget":{"type":"integer","minimum":1}}},
+        "reference":image,"locked":{"type":"boolean"},
+        "locked_transform":{"type":"object","required":["tx","ty","rotation_rad","scale"]},
+        "anchors":{"type":"array","items":{"type":"object","required":["id","role","image_px","canvas_px"],
+            "properties":{"id":{"type":"string"},"role":{"enum":["fit","validation"]},"image_px":pair,"canvas_px":pair,"visible":{"type":"boolean"}}}}
+    }});
+    json!({"type":"object","required":["schema_version","entity_id","entity_revision","views"],"additionalProperties":false,
+        "properties":{"schema_version":{"const":1},"entity_id":{"type":"string"},"entity_revision":{"type":"string"},
+        "views":{"type":"object","additionalProperties":view}}})
+}
+
+fn calibration_proposal_schema() -> Value {
+    let names = json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1}});
+    let vec3 = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}});
+    let driver = json!({"type":"object","required":["scope","rep","input","target","samples"],"additionalProperties":false,
+    "description":"Target the edit part in the mutation representation. Preserve the target of any existing driver.",
+    "properties":{
+        "scope":{"enum":["actor_pose","actor_shared","view_relative"]},"rep":{"type":"string"},
+        "input":{"oneOf":[
+            {"type":"object","required":["kind","param"],"properties":{"kind":{"const":"param"},"param":{"type":"string"}}},
+            {"type":"object","required":["kind","reference_bone","front_axis","right_axis"],"properties":{
+                "kind":{"const":"view_azimuth_deg"},"reference_bone":{"type":"string"},"front_axis":vec3,"right_axis":vec3,
+                "zero_offset_deg":{"type":"number"},"transition_deg":{"type":"number","default":15}}}]},
+        "target":{"type":"object","required":["kind","part"],"properties":{"kind":{"enum":["bone_angle","bone_trs","morph_weight"]},
+            "part":{"type":"string"},"axis":vec3,"target":{"type":"string"}},
+            "oneOf":[{"properties":{"kind":{"const":"bone_angle"}},"required":["axis"]},
+                {"properties":{"kind":{"const":"bone_trs"}}},{"properties":{"kind":{"const":"morph_weight"}},"required":["target"]}]},
+        "combine":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["exclusive","additive"]},"order":{"type":"integer","minimum":0},"clamp":{"type":["array","null"]}}},
+        "samples":{"type":"array","minItems":1,"items":{"type":"object","required":["input","value"],"properties":{
+            "input":{"type":"number"},"value":{"oneOf":[
+                {"type":"object","required":["kind","value"],"properties":{"kind":{"const":"scalar"},"value":{"type":"number"}}},
+                {"type":"object","required":["kind","translation","rotation_quat","scale"],"properties":{"kind":{"const":"trs"},
+                    "translation":vec3,"rotation_quat":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number"}},"scale":vec3}}
+            ]}}}}
+    }});
+    let address = json!({"type":"object","required":["kind","patch"],"properties":{
+        "patch":{"type":"string"},"point_id":{"type":"string"},"section":{"type":"integer","minimum":0},
+        "uv":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},
+        "oneOf":[{"properties":{"kind":{"const":"named"}},"required":["point_id"]},
+            {"properties":{"kind":{"const":"generated"}},"required":["section","uv"]}]});
+    let morph = json!({"type":"object","required":["base_geometry_revision","part","deltas"],"additionalProperties":false,
+        "description":"Use the current source revision and persistent addresses from probe_region. Never use compiled point indices.",
+        "properties":{"base_geometry_revision":{"type":"string"},"part":{"type":"string"},
+            "deltas":{"type":"array","minItems":1,"items":{"type":"object","required":["address","pos_delta"],"additionalProperties":false,
+                "properties":{"address":address,"pos_delta":vec3,"normal_delta":vec3,"radius_delta":{"type":"number"}}}},
+            "critical_points":{"type":"array","items":address}}});
+    let allowed = [
+        "angle",
+        "shift_layer",
+        "insert_key",
+        "update_key",
+        "remove_key",
+        "upsert_driver",
+        "upsert_morph_target",
+    ];
+    let operation = json!({"type":"object","required":["op","part"],"additionalProperties":false,"properties":{
+    "op":{"enum":allowed},"part":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
+    "degrees":{"type":"number"},"delta_px":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+    "driver_id":{"type":"string"},"name":{"type":"string"},"local":{"type":"boolean"},"ms":{"type":"integer","minimum":0},
+    "key":{"oneOf":[motion_key(false),motion_key(true)]},"spec":{"type":"object"}},
+    "oneOf":[
+        {"properties":{"op":{"const":"angle"}},"required":["action","beat","degrees"]},
+        {"properties":{"op":{"const":"shift_layer"}},"required":["action","beat","delta_px"]},
+        {"properties":{"op":{"enum":["insert_key","update_key"]}},"required":["action","key"]},
+        {"properties":{"op":{"const":"remove_key"}},"required":["action","ms"]},
+        {"properties":{"op":{"const":"upsert_driver"},"spec":driver},"required":["driver_id","spec"]},
+        {"properties":{"op":{"const":"upsert_morph_target"},"spec":morph},"required":["name","spec"]}
+    ]});
+    json!({"type":"object","additionalProperties":false,
+    "description":"Use the two revisions from history. A proposal only stages a draft. A final comparison needs complete matching baseline and candidate reports under a new operation ID.",
+    "required":["base_revision","calibration_revision","allowed_reps","allowed_parts","allowed_ops","reason","expected_improvement","max_budget","mutations"],
+    "properties":{"base_revision":{"type":"string"},"calibration_revision":{"type":"string"},"allowed_reps":names,"allowed_parts":names,
+        "allowed_ops":{"type":"array","minItems":1,"items":{"enum":allowed}},
+        "reason":{"type":"string","minLength":1},"expected_improvement":{"type":"string","minLength":1},
+        "max_budget":{"type":"integer","minimum":1,"maximum":u16::MAX,"description":"Total edits across all mutations."},
+        "mutations":{"type":"array","minItems":1,"items":{"type":"object","required":["rep","ops"],"additionalProperties":false,
+            "properties":{"rep":{"type":"string"},"ops":{"type":"array","minItems":1,"items":operation}}}},
+        "ai_audit":{"type":"object","additionalProperties":false,"required":["model","input_revision","duration_ms","calls","retries"],
+            "description":"Omit for a local proposal. Input revision must match the base. Include retries in the total calls.",
+            "properties":{"model":{"type":"string","minLength":1},"input_revision":{"type":"string"},"duration_ms":{"type":"integer","minimum":0},
+                "calls":{"type":"integer","minimum":1},"retries":{"type":"integer","minimum":0}}}
+    }})
+}
+
 pub(crate) fn edit_schema() -> Value {
-    json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose"]},
+    let mut schema = json!({"type":"object","required":["mode"],"properties":{
+        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","save_calibration","relink_calibration","propose_calibration"]},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
         "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
-        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema(),driver_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","items":edit_operation()}
         }}}
-    }})
+    }});
+    let project = calibration_project_schema();
+    let deviation = json!({"type":"object","description":"Use the full calibration_deviation query result for this revision, including fit and holdout views.",
+        "required":["calibration_revision","entity_revision","rep","action","time_ms","fitting_mode","point_budget","views"],
+        "properties":{"calibration_revision":{"type":"string"},"entity_revision":{"type":"string"},"rep":{"type":"string"},"action":{"type":"string"},
+            "time_ms":{"type":"integer","minimum":0},"fitting_mode":{"const":false},"point_budget":{"type":"integer","minimum":1},
+            "views":{"type":"array","items":{"type":"object","required":["view_id","role","anchor_errors","occlusion_checks","unknown_items"]}}}});
+    let props = &mut schema["properties"];
+    props["view_id"] = json!({"type":"string"});
+    props["image"] =
+        project["properties"]["views"]["additionalProperties"]["properties"]["reference"].clone();
+    props["project"] = project;
+    props["spec"] = calibration_proposal_schema();
+    props["base_deviation"] = deviation.clone();
+    props["candidate_deviation"] = deviation;
+    schema["allOf"] = json!([
+        {"if":{"properties":{"mode":{"const":"save_calibration"}}},
+            "then":{"required":["operation_id","base_revision","project"],"additionalProperties":false,
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"project":{}}}},
+        {"if":{"properties":{"mode":{"const":"relink_calibration"}}},
+            "then":{"required":["operation_id","base_revision","view_id","image"],"additionalProperties":false,
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"view_id":{},"image":{}}}},
+        {"if":{"properties":{"mode":{"const":"propose_calibration"}}},
+            "then":{"required":["operation_id","base_revision","spec"],"additionalProperties":false,
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"spec":{},"base_deviation":{},"candidate_deviation":{}}}}
+    ]);
+    schema
 }
 
 #[test]

@@ -9,11 +9,16 @@ import {
   type VoxletInspectionMeta,
   type VoxletPlaybackTelemetry,
   type VoxletPoseResult,
+  type VoxletRuntimeCapabilities,
+  type VoxletTake,
+  type VoxletTakeResult,
   type VoxletSpeechBubble,
+  type VoxletViewPoseRequest,
   type WasmVoxletEngineInstance,
   type WasmVoxletModule,
 } from '@voxlet/protocol';
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
+import { inspectTake, inspectView, runtimeCapabilities } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 
 export interface VoxletStageHandle {
@@ -35,6 +40,16 @@ export interface VoxletStageHandle {
   getInspectionMeta: () => VoxletInspectionMeta | null;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
   getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
+  getActorPoseForView: (
+    actorId: string,
+    surfaceId?: string,
+    /** Leave unset to query the camera that actually rendered the completed frame. */
+    view?: VoxletViewPoseRequest
+  ) => VoxletPoseResult;
+  captureTake: (actorId: string, surfaceId?: string) => VoxletTakeResult;
+  /** Pauses playback and presents the requested frame without an extra simulation tick. */
+  replayTake: (actorId: string, take: VoxletTake, surfaceId?: string) => VoxletTakeResult;
+  getRuntimeCapabilities: () => VoxletRuntimeCapabilities;
   resetPoseComparison: () => void;
   getFrameRgba: (frameIndex: number) => Uint8Array | null;
   getFrameParticles: (frameIndex: number) => VoxletFrameParticles | null;
@@ -42,7 +57,8 @@ export interface VoxletStageHandle {
   pickActorAt: (ndcX: number, ndcY: number, aspect: number) => string | null;
   getSpeechBubbles: () => VoxletSpeechBubble[];
   getCanvasElement: () => HTMLCanvasElement | null;
-  setRenderLoopPaused: (paused: boolean) => void;
+  /** While paused for export, render into the output pixel bounds, preserving the view aspect. */
+  setRenderLoopPaused: (paused: boolean, output?: { width: number; height: number }) => void;
   stepDeterministic: (dtMs: number) => void;
 }
 
@@ -58,6 +74,10 @@ export interface VoxletStageProps {
   /** Optional ordered batch of command packets dispatched once ready (and on reference change). */
   packets?: VoxletHostPacket[] | null;
   pixelUpscale?: number;
+  /** Fixed physical pixel dimensions for a calibrated view, independent of layout and DPR. */
+  renderSize?: readonly [number, number];
+  /** Display surface particles in their original colors without material lighting. */
+  rawSurfelColor?: boolean;
   transparent?: boolean;
   morphOnSwitch?: boolean;
   morphDurationMs?: number;
@@ -96,6 +116,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       packet,
       packets,
       pixelUpscale = 2,
+      rawSurfelColor = false,
       transparent = false,
       morphOnSwitch = false,
       morphDurationMs = 650,
@@ -124,8 +145,30 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const pausedRef = useRef(paused);
     pausedRef.current = paused;
     const renderLoopPausedRef = useRef(false);
+    const exportSize = useRef<{ width: number; height: number } | undefined>(undefined);
+    const renderSize = useRef(props.renderSize);
+    renderSize.current = props.renderSize;
+    const resizeCanvas = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const target = exportSize.current;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const [w, h] = renderSize.current ?? [
+        Math.max(64, Math.floor(canvas.clientWidth * dpr)),
+        Math.max(64, Math.floor(canvas.clientHeight * dpr)),
+      ];
+      const scale = target ? Math.min(target.width / w, target.height / h) : 1;
+      const width = Math.max(16, Math.round(w * scale));
+      const height = Math.max(16, Math.round(h * scale));
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      engineRef.current?.resize(width, height);
+    };
     const pixelUpscaleRef = useRef(pixelUpscale);
     pixelUpscaleRef.current = pixelUpscale;
+    const rawSurfelColorRef = useRef(rawSurfelColor);
+    rawSurfelColorRef.current = rawSurfelColor;
     const morphOnSwitchRef = useRef(morphOnSwitch);
     morphOnSwitchRef.current = morphOnSwitch;
     const morphDurationMsRef = useRef(morphDurationMs);
@@ -227,6 +270,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         if (pendingLoadRef.current === request) pendingLoadRef.current = null;
       }
     };
+
+    const loaded = () => pendingLoadRef.current ? null : engineRef.current;
 
     useImperativeHandle(ref, () => ({
       sendPacket,
@@ -347,6 +392,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           return { ok: false, reason: 'invalidResponse' };
         }
       },
+      getActorPoseForView: (actorId, surfaceId = '', view) => inspectView(loaded(), actorId, surfaceId, view),
+      captureTake: (actorId, surfaceId = '') => inspectTake(loaded(), actorId, surfaceId),
+      replayTake: (actorId, take, surfaceId = '') => inspectTake(loaded(), actorId, surfaceId, take),
+      getRuntimeCapabilities: () => runtimeCapabilities(engineRef.current, moduleRef.current),
       resetPoseComparison: () => engineRef.current?.resetPoseComparison?.(),
       getFrameRgba: (frameIndex: number) => {
         if (pendingLoadRef.current) return null;
@@ -391,8 +440,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getCanvasElement: () => canvasRef.current,
-      setRenderLoopPaused: (nextPaused: boolean) => {
+      setRenderLoopPaused: (nextPaused, output) => {
+        exportSize.current = nextPaused ? output : undefined;
         renderLoopPausedRef.current = nextPaused;
+        resizeCanvas();
       },
       stepDeterministic: (dtMs: number) => {
         const engine = engineRef.current;
@@ -420,6 +471,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       engineRef.current?.setPixelUpscale?.(pixelUpscale);
       sendPacket({ cmd: 'setPixelUpscale', upscale: pixelUpscale });
     }, [pixelUpscale]);
+
+    useEffect(() => {
+      engineRef.current?.setRawSurfelColor?.(rawSurfelColor);
+    }, [rawSurfelColor]);
 
     useEffect(() => {
       if (!transparent && !engineRef.current) return;
@@ -456,9 +511,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           if (cancelled) return;
           moduleRef.current = mod;
 
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvas.width = Math.max(64, Math.floor(canvas.clientWidth * dpr));
-          canvas.height = Math.max(64, Math.floor(canvas.clientHeight * dpr));
+          resizeCanvas();
 
           const engine = await mod.WasmVoxletEngine.createOnCanvas(canvas, pixelUpscaleRef.current);
           if (cancelled) {
@@ -468,6 +521,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           setInitError(null);
           engineRef.current = engine;
 
+          engine.setRawSurfelColor?.(rawSurfelColorRef.current);
           await loadSource(engine);
           if (cancelled) return;
 
@@ -560,19 +614,15 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     }, [bundleUrl, bundleBytes]);
 
     useEffect(() => {
+      resizeCanvas();
       const canvas = canvasRef.current;
       if (!canvas || typeof ResizeObserver === 'undefined') return;
       const obs = new ResizeObserver(() => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = Math.max(64, Math.floor(canvas.clientWidth * dpr));
-        const h = Math.max(64, Math.floor(canvas.clientHeight * dpr));
-        canvas.width = w;
-        canvas.height = h;
-        engineRef.current?.resize(w, h);
+        if (!exportSize.current) resizeCanvas();
       });
       obs.observe(canvas);
       return () => obs.disconnect();
-    }, []);
+    }, [props.renderSize?.[0], props.renderSize?.[1]]);
 
     const draggingRef = useRef<{ active: boolean; x: number; y: number; orbit: boolean }>({
       active: false,

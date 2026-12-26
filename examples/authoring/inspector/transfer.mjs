@@ -79,7 +79,18 @@ const { revision } = mcp(project, { mode: 'create', source: target, policy });
 const { pattern } = cli(join(work, 'donor.json'), { op: 'action', action }).evidence;
 const plan = mcp(project, { op: 'action', action, pattern }).evidence;
 assert.equal(plan.status, 'can_generate', plan.reason);
+assert.equal(plan.can_confirm, true, 'expected unambiguous transfer plan');
+assert(Array.isArray(plan.mappings) && plan.mappings.length > 0, 'expected mapping summary');
 assert.equal(plan.binding['jaw.inner'], moving.part);
+assert.equal(plan.binding['forearm.r'], 'elbow_joint');
+assert.equal(pattern.source_entity_id, donor.entity_id);
+assert.match(pattern.source_revision, /^[a-f0-9]{16}$/);
+const limited = structuredClone(pattern);
+limited.tracks['forearm.r'].angles_deg[3] = 76;
+const refused = mcp(project, { op: 'action', action, pattern: limited }).evidence;
+assert.equal(refused.can_confirm, false);
+assert(refused.conflicts.some(c => c.kind === 'limit_exceeded' && c.part === 'elbow_joint'));
+assert.equal(refused.changes, undefined);
 assert.deepEqual(plan.pixel_only_parts, []);
 save('plan.json', plan);
 const id = 'transfer';
@@ -134,6 +145,11 @@ if (render) {
 // Break just one angle in a separate project. A single allowed adjustment
 // must recover the exact source, including its frame choices in both pinches.
 const broken = read(join(project, 'sources', plan.candidate_revision + '.json'));
+assert.equal(broken.action_provenance[action].source_revision, pattern.source_revision);
+assert.equal(broken.action_provenance[action].binding['jaw.inner'], moving.part);
+const before = read(join(project, 'sources', revision + '.json'));
+assert.deepEqual(broken.parts, before.parts);
+assert.deepEqual(broken.representations.solid.nodes, before.representations.solid.nodes);
 broken.actions[action].angles_deg[moving.part][pinches[0]] = 0;
 const repair = join(work, 'repair');
 const base = mcp(repair, { mode: 'create', source: broken, policy }).revision;

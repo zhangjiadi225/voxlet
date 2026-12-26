@@ -171,7 +171,9 @@ fn repainting_a_still_does_not_relabel_old_poses_or_hide_local_edits() {
         .unwrap()
     };
     let repainted = doc.edited("flat", &[paint("__rest")]).unwrap();
-    assert_eq!(action(&repainted, None)["pattern"], pattern());
+    let mut unchanged = pattern();
+    unchanged["source_revision"] = json!(repainted.revision().unwrap());
+    assert_eq!(action(&repainted, None)["pattern"], unchanged);
     let Representation::Pixels(art) = &repainted.representations["flat"] else {
         panic!()
     };

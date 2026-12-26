@@ -1,13 +1,15 @@
 //! Immutable goals and evidence shared by manual trials and bounded repair.
 //! The candidate can change a document but never its evaluator or requirements.
 mod evaluate;
-mod repair;
 mod readiness;
+mod repair;
 pub(crate) use readiness::track_scope;
 pub use readiness::{JointImpact, RequiredView, TrackProof};
 
 use crate::playback::{Marker, MotionGoal};
-pub use repair::{Attempt, Mutation, Trial};
+pub use repair::{
+    AiCallAudit, Attempt, CalibrationCandidateAudit, CalibrationProposalSpec, Mutation, Trial,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

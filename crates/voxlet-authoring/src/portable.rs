@@ -11,17 +11,35 @@ use serde_json::{json, Value};
 pub use session::{Session, SessionCommand};
 use std::collections::BTreeMap;
 use voxlet_compiler::{
-    entity::{Document, AUTHORING_VERSION, TRACK_VERSION},
+    entity::{Document, AUTHORING_VERSION, DRIVER_VERSION, TRACK_VERSION},
     pipelines::{image::LayerInput, sprite::regions},
 };
 
 /// Exported by the binary executing the edits, so a host can distinguish an
-/// older compiler from a v2 source opened by a newer compiler.
+/// older compiler from a v2/v3/v4 source opened by a newer compiler.
 pub fn capabilities() -> Value {
     json!({
-        "source_versions": [AUTHORING_VERSION, TRACK_VERSION],
-        "key_ops": ["insert_key", "update_key", "remove_key"],
+        "source_versions": [AUTHORING_VERSION, TRACK_VERSION, DRIVER_VERSION],
+        "key_ops": [
+            "insert_key",
+            "update_key",
+            "remove_key",
+            "upsert_param",
+            "upsert_driver",
+            "remove_driver",
+            "upsert_morph_target",
+            "remove_morph_target",
+            "set_appearance_track"
+        ],
         "track_kinds": ["angle", "trs"],
+        "runtime_capabilities": {
+            "rig_drivers": true,
+            "sparse_morph": true,
+            "discrete_appearance": true,
+            "calibration": true,
+            "calibration_deviation": true,
+            "guarded_proposal": true
+        }
     })
 }
 

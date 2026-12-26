@@ -351,3 +351,56 @@ fn promotion_preserves_each_beat_and_midpoint_and_obeys_the_motion_budget() {
     );
     assert!(converted.validate().unwrap_err().contains("budget"));
 }
+
+#[test]
+fn driver_validation_rejects_reverse_drive_and_conflicting_writers_and_compiles_v4() {
+    use voxlet_compiler::entity::DRIVER_VERSION;
+
+    let mut doc = inspector();
+    doc.schema_version = DRIVER_VERSION;
+    doc.params.insert(
+        "turn".into(),
+        serde_json::from_value(json!({
+            "kind": "scalar", "unit": "deg", "default_value": 0.0, "min": -90.0, "max": 90.0
+        }))
+        .unwrap(),
+    );
+    // Reject reverse drive: view-relative driver modifying its own ancestor/reference bone.
+    doc.drivers.insert(
+        "bad_reverse".into(),
+        serde_json::from_value(json!({
+            "scope": "view_relative",
+            "input": {"kind":"view_azimuth_deg","reference_bone":"forearm.r","front_axis":[0,-1,0],"right_axis":[1,0,0]},
+            "target": {"kind":"bone_angle","part":"upper.r","axis":[0,1,0]},
+            "samples": [{"input":0.0,"value":{"kind":"scalar","value":0.0}},{"input":90.0,"value":{"kind":"scalar","value":10.0}}]
+        }))
+        .unwrap(),
+    );
+    assert!(doc.validate().unwrap_err().contains("ancestor"));
+
+    // Replace with valid view-relative driver on a child bone.
+    doc.drivers.clear();
+    doc.drivers.insert(
+        "valid_child".into(),
+        serde_json::from_value(json!({
+            "scope": "view_relative",
+            "input": {"kind":"view_azimuth_deg","reference_bone":"upper.r","front_axis":[0,-1,0],"right_axis":[1,0,0]},
+            "target": {"kind":"bone_angle","part":"hand.r","axis":[0,1,0]},
+            "samples": [{"input":-90.0,"value":{"kind":"scalar","value":-10.0}},{"input":90.0,"value":{"kind":"scalar","value":10.0}}]
+        }))
+        .unwrap(),
+    );
+    let encoded = doc.encode("solid").unwrap();
+    assert_eq!(
+        u16::from_le_bytes([encoded.preview[4], encoded.preview[5]]),
+        voxlet_format::VXC_SCHEMA_VERSION_V6
+    );
+    let decoded = encoded.decode().unwrap();
+    assert!(decoded.bundle.rigs[0].extensions.is_some());
+
+    // Reject duplicate exclusive writers on the same channel.
+    let mut dup = doc.clone();
+    dup.drivers
+        .insert("dup_child".into(), doc.drivers["valid_child"].clone());
+    assert!(dup.validate().unwrap_err().contains("conflicting"));
+}

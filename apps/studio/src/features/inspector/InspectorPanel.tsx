@@ -101,6 +101,7 @@ export interface InspectorPanelProps {
   telemetry: VoxletPlaybackTelemetry | null;
   actionsShowcaseActive: boolean;
   agentShowcaseActive?: boolean;
+  cameraLocked?: boolean;
   onSetNightBlend: (v: number) => void;
   onSelectPreset: (presetId: string) => void;
   onSetPixelUpscale: (upscale: number | null) => void;
@@ -150,6 +151,7 @@ export interface InspectorPanelProps {
   onSetSecondaryMotionEnabled: (enabled: boolean) => void;
   onSelectStateMachinePreset: (preset: AgentStateMachinePresetId) => void;
   onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
+  calibration: React.ReactNode;
 }
 
 const propRowStyle: React.CSSProperties = {
@@ -194,6 +196,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   telemetry,
   actionsShowcaseActive,
   agentShowcaseActive = false,
+  cameraLocked = false,
   onSetNightBlend,
   onSelectPreset,
   onSetPixelUpscale,
@@ -243,6 +246,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetSecondaryMotionEnabled,
   onSelectStateMachinePreset,
   onApplyStateMachine,
+  calibration,
 }) => {
   const { lang, tr } = useI18n();
   const [bubbleDraft, setBubbleDraft] = useState('');
@@ -1180,6 +1184,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       type="button"
                       className="vx-pill"
                       data-active={activePresetId === preset.id ? 'true' : 'false'}
+                      disabled={cameraLocked}
                       onClick={() => onSelectPreset(preset.id)}
                       style={{ padding: '6px 8px' }}
                     >
@@ -1211,6 +1216,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   type="button"
                   className="vx-btn"
                   onClick={onToggleDragMode}
+                  disabled={cameraLocked}
                   style={{
                     borderColor: dragMode === 'orbit' ? COLORS.accentBorder : undefined,
                     background: dragMode === 'orbit' ? COLORS.accentSoft : undefined,
@@ -1227,6 +1233,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     type="button"
                     className="vx-btn"
                     onClick={onToggleTour}
+                    disabled={cameraLocked}
                     style={{
                       borderColor: tourPlaying ? 'rgba(255, 159, 10, 0.5)' : undefined,
                       background: tourPlaying ? 'rgba(255, 159, 10, 0.14)' : undefined,
@@ -1243,6 +1250,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 type="button"
                 className="vx-btn"
                 onClick={onResetCam}
+                disabled={cameraLocked}
                 style={{ width: '100%' }}
               >
                 <IconReset size={13} color={COLORS.textSecondary} />
@@ -1299,6 +1307,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </section>
         )}
+
+        {activeTab === 'calibration' && calibration}
       </div>
     </aside>
   );

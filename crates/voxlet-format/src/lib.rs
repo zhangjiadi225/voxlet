@@ -11,6 +11,7 @@ use thiserror::Error;
 
 pub mod agent;
 pub mod card_codec;
+pub mod drivers;
 pub mod inventory;
 pub mod media;
 pub mod pack;
@@ -18,6 +19,7 @@ pub mod scene_graph;
 pub mod storyboard;
 pub mod surfel;
 pub mod v5;
+pub mod v6;
 pub use agent::{
     AgentBehaviorState, AgentStateMachineSpec, AgentStateRule, SecondaryMotionSpec,
     SpeechBubbleSpec,
@@ -26,9 +28,15 @@ pub use card_codec::{
     decode_all_indexed_frames_rgba, decode_indexed_delta_frames, decode_indexed_frame_rgba,
     encode_rgba_frames_indexed_delta, IndexedDeltaAccessor,
 };
+pub use drivers::{
+    ClipExtensions, DirectionVariantSpec, DiscreteAppearanceTrack, RigDriverCombine,
+    RigDriverInput, RigDriverSample, RigDriverSampleValue, RigDriverScope, RigDriverSpec,
+    RigDriverTarget, RigExtensions, RigMaterialEntry, RigParamKind, RigParamSpec, ScalarKeyframe,
+    ScalarParamTrack,
+};
 pub use pack::{
     AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION, VXPACK_SCHEMA_VERSION_V2,
-    VXPACK_SCHEMA_VERSION_V3,
+    VXPACK_SCHEMA_VERSION_V3, VXPACK_SCHEMA_VERSION_V5,
 };
 pub use scene_graph::{
     CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
@@ -36,8 +44,12 @@ pub use scene_graph::{
 };
 pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
 pub use surfel::{
-    SurfelAsset, SurfelLodLevel, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel,
-    UnpackedSurfelSkin,
+    SurfelAsset, SurfelLodLevel, SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget,
+    SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
+};
+pub use v6::{
+    CAP_DISCRETE_APPEARANCE, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH, KNOWN_CAPABILITIES,
+    VXC_SCHEMA_VERSION_V6,
 };
 
 pub use v5::{
@@ -65,7 +77,9 @@ pub enum FormatError {
     InvalidMagic,
     #[error("unsupported .vxc schema version {0} (expected {VXC_SCHEMA_VERSION})")]
     UnsupportedVersion(u16),
-    #[error("checksum mismatch in .vxc payload (expected {expected:#018x}, actual {actual:#018x})")]
+    #[error(
+        "checksum mismatch in .vxc payload (expected {expected:#018x}, actual {actual:#018x})"
+    )]
     ChecksumMismatch { expected: u64, actual: u64 },
     #[error("bundle exceeds limit: {0}")]
     LimitExceeded(String),
@@ -89,6 +103,14 @@ pub struct VoxletLimits {
     pub max_surfel_points_per_asset: usize,
     #[serde(default = "default_max_surfel_points_per_frame")]
     pub max_surfel_points_per_frame: usize,
+    #[serde(default = "default_max_morph_targets")]
+    pub max_morph_targets: usize,
+    #[serde(default = "default_max_morph_deltas_per_surfel")]
+    pub max_morph_deltas_per_surfel: usize,
+    #[serde(default = "default_max_morph_total_deltas")]
+    pub max_morph_total_deltas: usize,
+    #[serde(default = "default_max_drivers_per_rig")]
+    pub max_drivers_per_rig: usize,
 }
 
 fn default_max_surfels() -> usize {
@@ -103,6 +125,22 @@ fn default_max_surfel_points_per_frame() -> usize {
     1_500_000
 }
 
+fn default_max_morph_targets() -> usize {
+    64
+}
+
+fn default_max_morph_deltas_per_surfel() -> usize {
+    8
+}
+
+fn default_max_morph_total_deltas() -> usize {
+    2_000_000
+}
+
+fn default_max_drivers_per_rig() -> usize {
+    256
+}
+
 impl Default for VoxletLimits {
     fn default() -> Self {
         Self {
@@ -114,6 +152,10 @@ impl Default for VoxletLimits {
             max_surfels: default_max_surfels(),
             max_surfel_points_per_asset: default_max_surfel_points_per_asset(),
             max_surfel_points_per_frame: default_max_surfel_points_per_frame(),
+            max_morph_targets: default_max_morph_targets(),
+            max_morph_deltas_per_surfel: default_max_morph_deltas_per_surfel(),
+            max_morph_total_deltas: default_max_morph_total_deltas(),
+            max_drivers_per_rig: default_max_drivers_per_rig(),
         }
     }
 }
@@ -458,8 +500,12 @@ impl PixelCardAsset {
         if self.rgba_frames.is_empty() {
             return;
         }
-        let (pal, deltas) =
-            encode_rgba_frames_indexed_delta(&self.rgba_frames, self.width, self.height, max_colors);
+        let (pal, deltas) = encode_rgba_frames_indexed_delta(
+            &self.rgba_frames,
+            self.width,
+            self.height,
+            max_colors,
+        );
         if !deltas.is_empty() {
             self.card_palette = pal;
             self.indexed_delta_frames = deltas;
@@ -619,8 +665,8 @@ impl Default for EnvironmentSpec {
             night_blend: 0.0,
             wind_direction: [0.85, 0.35],
             wind_strength: 1.0,
-            silk_bg_day_rgba: [232, 216, 184, 255],   // Warm Song Dynasty aged silk (`绢本底色`)
-            silk_bg_night_rgba: [18, 24, 42, 255],    // Deep Bianjing night indigo
+            silk_bg_day_rgba: [232, 216, 184, 255], // Warm Song Dynasty aged silk (`绢本底色`)
+            silk_bg_night_rgba: [18, 24, 42, 255],  // Deep Bianjing night indigo
         }
     }
 }
@@ -774,6 +820,11 @@ pub struct RigTemplate {
     /// Optional modular rigid attachment sockets for runtime part/accessory swapping.
     #[serde(default)]
     pub sockets: Vec<RigSocketSpec>,
+    /// Optional P1 runtime parameters, drivers, directional variants, and appearance tracks (`.vxc` v6 / `.vxpack` v5).
+    /// Skipped in legacy `bincode` v2–v5 layouts to preserve bit-for-bit wire compatibility;
+    /// carried explicitly by `v6::encode`/`decode` and `pack` v5.
+    #[serde(skip)]
+    pub extensions: Option<drivers::RigExtensions>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1009,6 +1060,7 @@ impl VoxletWorldBundle {
                 limits.max_surfels
             )));
         }
+        drivers::validate_extensions(&self.rigs, &self.surfels, limits)?;
         for s in &self.surfels {
             s.validate(limits)?;
         }
@@ -1025,17 +1077,51 @@ impl VoxletWorldBundle {
         Ok(())
     }
 
-    /// Write an independently addressable v5 container.
+    /// Required capability bitmask for `.vxc` v6 encoding (`0` means legacy v5 suffices).
+    pub fn required_v6_capabilities(&self) -> u32 {
+        let mut caps = 0u32;
+        for r in &self.rigs {
+            if let Some(ext) = &r.extensions {
+                if ext.has_drivers() {
+                    caps |= CAP_RIG_DRIVERS;
+                }
+                if ext.has_appearance() {
+                    caps |= CAP_DISCRETE_APPEARANCE;
+                }
+            }
+        }
+        if self.surfels.iter().any(|s| s.morph_table.is_some()) {
+            caps |= CAP_SPARSE_MORPH;
+        }
+        caps
+    }
+
+    /// Write an independently addressable v5 container (or v6 when capability-gated P1 features exist).
     pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {
-        self.encode_vxc_v5()
+        if self.required_v6_capabilities() != 0 {
+            v6::encode(self)
+        } else {
+            self.encode_vxc_v5()
+        }
     }
 
     pub fn encode_vxc_v5(&self) -> Result<Vec<u8>, FormatError> {
+        self.require_legacy_features()?;
         v5::encode(self)
+    }
+
+    fn require_legacy_features(&self) -> Result<(), FormatError> {
+        if self.required_v6_capabilities() != 0 {
+            return Err(FormatError::Codec(
+                "cannot downgrade required v6 capabilities".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Legacy monolithic LZ4 format. As before, assets without surfels use v3.
     pub fn encode_vxc_v4(&self) -> Result<Vec<u8>, FormatError> {
+        self.require_legacy_features()?;
         let (version, raw) = if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
             let v3 = WorldBundleV3Ref {
                 meta: &self.meta,
@@ -1057,8 +1143,11 @@ impl VoxletWorldBundle {
                 bincode::serialize(&v3).map_err(|e| FormatError::Codec(e.to_string()))?,
             )
         } else {
-            let wire_surfels: Vec<WireSurfelAsset> =
-                self.surfels.iter().map(WireSurfelAsset::from_asset).collect();
+            let wire_surfels: Vec<WireSurfelAsset> = self
+                .surfels
+                .iter()
+                .map(WireSurfelAsset::from_asset)
+                .collect();
             let v4 = WorldBundleV4Ref {
                 meta: &self.meta,
                 palette: &self.palette,
@@ -1098,6 +1187,9 @@ impl VoxletWorldBundle {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+        if version == VXC_SCHEMA_VERSION_V6 {
+            return v6::decode(bytes, limits);
+        }
         if version == VXC_SCHEMA_VERSION_V5 {
             return VxcV5Archive::open(bytes, limits)?.decode_full();
         }
@@ -1311,6 +1403,7 @@ impl From<LegacyRigTemplateV2> for RigTemplate {
             clips: v.clips,
             walk_reference_speed: v.walk_reference_speed,
             sockets: Vec::new(),
+            extensions: None,
         }
     }
 }
@@ -1446,7 +1539,10 @@ mod tests {
         };
 
         let bytes = bundle.encode_vxc_v4().expect("encode v3 .vxc");
-        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), VXC_SCHEMA_VERSION_V3);
+        assert_eq!(
+            u16::from_le_bytes([bytes[4], bytes[5]]),
+            VXC_SCHEMA_VERSION_V3
+        );
         let decoded =
             VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).expect("decode .vxc");
         assert_eq!(decoded.meta.id, "test-scroll");
@@ -1483,6 +1579,7 @@ mod tests {
             outline_enabled: false,
             double_sided: false,
             unlit_shading: false,
+            morph_table: None,
         });
         v4_bundle.surfel_bindings.push(SurfelRigBinding {
             rig_id: "r0".into(),

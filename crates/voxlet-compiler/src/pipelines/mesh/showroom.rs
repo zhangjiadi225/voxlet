@@ -11,7 +11,7 @@ use voxlet_format::{
 
 use super::anim::{bake_animated_glb_frames, bake_animated_glb_parts};
 use super::glb::load_animated_glb_file;
-use super::retarget::{generate_retargeted_humanoid_clips, load_and_retarget_glb_clips};
+use super::retarget::{generate_retargeted_humanoid_clips, retarget_with_report};
 use super::sockets::attach_modular_sockets_to_rig;
 use super::surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
 use super::types::{BakeAnimMode, BakeAnimOptions, BakeMeshReport, MeshRepresentation};
@@ -137,8 +137,7 @@ pub(crate) fn build_showroom_from_parts(
             title: format!("{id} — 3D Sparse Surface Showroom"),
             author: "voxlet bake-mesh".into(),
             description:
-                "Baked sparse surface shell with studio lighting and 3D skeletal animations."
-                    .into(),
+                "Baked sparse surface shell with studio lighting and 3D skeletal animations.".into(),
         },
         packs: vec![],
         palette: None,
@@ -281,6 +280,7 @@ pub(crate) fn build_showroom_stage_bundle(
         }],
         clips: default_static_clips(max_dim),
         sockets: Vec::new(),
+        extensions: None,
     };
     build_showroom_from_parts(vec![brick], rig, report, id)
 }
@@ -352,7 +352,11 @@ pub(crate) fn build_showroom_from_surfel(
         report.surfel_vram_bytes as f64 / (1024.0 * 1024.0),
         report.surfel_coverage_ratio * 100.0
     );
-    pack.meta.tags = vec!["3d-surface".into(), "surfel".into(), "hollow-particle".into()];
+    pack.meta.tags = vec![
+        "3d-surface".into(),
+        "surfel".into(),
+        "hollow-particle".into(),
+    ];
     pack.surfels.push(surfel.clone());
     pack.surfel_bindings.push(binding.clone());
     bundle.surfels.push(surfel);
@@ -383,6 +387,7 @@ pub(crate) fn build_showroom_stage_bundle_surfel(
         }],
         clips: default_static_clips(max_dim),
         sockets: Vec::new(),
+        extensions: None,
     };
     let binding = SurfelRigBinding {
         rig_id,
@@ -456,7 +461,7 @@ pub fn bake_mesh_assets(
                 || anim_opts.attach_modular_sockets
                 || anim_opts.mode == BakeAnimMode::Parts);
         let (pack, bundle, report) = if use_skinned {
-            let (surfel, binding, mut rig, report) = bake_animated_glb_to_surfel(
+            let (surfel, binding, mut rig, mut report) = bake_animated_glb_to_surfel(
                 &loaded,
                 id,
                 resolution,
@@ -464,7 +469,13 @@ pub fn bake_mesh_assets(
                 anim_opts.surfel_outline,
             );
             for clip_path in &anim_opts.retarget_clip_paths {
-                let extra = load_and_retarget_glb_clips(clip_path, &rig)?;
+                let source = load_animated_glb_file(clip_path)?;
+                let extra = retarget_with_report(
+                    &source,
+                    &rig,
+                    None,
+                    report.anim_report.get_or_insert_default(),
+                );
                 append_unique_clips(&mut rig, extra);
             }
             if anim_opts.retarget_presets {
@@ -516,9 +527,16 @@ pub fn bake_mesh_assets(
 
     let (pack, bundle, report) = match effective_mode {
         BakeAnimMode::Parts => {
-            let (mut bricks, mut rig, report) = bake_animated_glb_parts(&loaded, id, resolution);
+            let (mut bricks, mut rig, mut report) =
+                bake_animated_glb_parts(&loaded, id, resolution);
             for clip_path in &anim_opts.retarget_clip_paths {
-                let extra = load_and_retarget_glb_clips(clip_path, &rig)?;
+                let source = load_animated_glb_file(clip_path)?;
+                let extra = retarget_with_report(
+                    &source,
+                    &rig,
+                    None,
+                    report.anim_report.get_or_insert_default(),
+                );
                 append_unique_clips(&mut rig, extra);
             }
             if anim_opts.retarget_presets {

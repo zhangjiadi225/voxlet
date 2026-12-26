@@ -253,4 +253,382 @@ impl Policy {
             build,
         ))
     }
+
+    /// Guarded calibration proposal validation & staging (N2/N3).
+    ///
+    /// Enforces locked parts, allowed parts/ops, stale base revision, budget caps,
+    /// occlusion regressions, neighbor-angle regressions, and strict improvement
+    /// without ever auto-accepting a candidate.
+    pub(crate) fn propose_calibration_using(
+        &self,
+        original: &Document,
+        spec: &CalibrationProposalSpec,
+        base: &Compilation,
+        before: Report,
+        base_deviation: Option<&crate::scene::measure::DeviationReport>,
+        candidate_deviation: Option<&crate::scene::measure::DeviationReport>,
+    ) -> Result<(Trial, Compilation, CalibrationCandidateAudit), String> {
+        if spec.base_revision != before.revision {
+            return Err("stale proposal base_revision".into());
+        }
+        if spec.allowed_reps.is_empty()
+            || spec.allowed_parts.is_empty()
+            || spec.allowed_ops.is_empty()
+            || spec.reason.trim().is_empty()
+            || spec.expected_improvement.trim().is_empty()
+            || spec.ai_audit.as_ref().is_some_and(|a| {
+                a.model.trim().is_empty()
+                    || a.input_revision != spec.base_revision
+                    || a.calls == 0
+                    || a.retries >= a.calls
+            })
+        {
+            return Err("proposal requires explicit scope, rationale and valid provenance".into());
+        }
+        if spec.mutations.is_empty() {
+            return Err("proposal contains no mutations".into());
+        }
+        let op_count: usize = spec.mutations.iter().map(|m| m.ops.len()).sum();
+        if op_count > spec.max_budget as usize {
+            return Err(format!(
+                "proposal exceeds mutation budget ({op_count} > {})",
+                spec.max_budget
+            ));
+        }
+        for m in &spec.mutations {
+            if !spec.allowed_reps.is_empty() && !spec.allowed_reps.contains(&m.rep) {
+                return Err(format!("proposal touches unauthorized rep '{}'", m.rep));
+            }
+            for edit in &m.ops {
+                use voxlet_compiler::entity::{Change, DriverTargetSpec};
+                match &edit.change {
+                    Change::UpsertDriver {
+                        driver_id,
+                        spec: driver,
+                    } => {
+                        let part = match &driver.target {
+                            DriverTargetSpec::BoneAngle { part, .. }
+                            | DriverTargetSpec::BoneTrs { part }
+                            | DriverTargetSpec::MorphWeight { part, .. } => part,
+                            _ => return Err("unsupported calibration target".into()),
+                        };
+                        if driver.rep.as_ref() != Some(&m.rep)
+                            || part != &edit.part
+                            || original
+                                .drivers
+                                .get(driver_id)
+                                .is_some_and(|d| d.target != driver.target || d.rep != driver.rep)
+                        {
+                            return Err("driver crosses authorized scope".into());
+                        }
+                    }
+                    Change::UpsertMorphTarget { name, spec: target } => {
+                        let Some(voxlet_compiler::entity::Representation::Surface(surface)) =
+                            original.representations.get(&m.rep)
+                        else {
+                            return Err("expected a particle surface".into());
+                        };
+                        if target.part != edit.part
+                            || surface
+                                .morph_targets
+                                .get(name)
+                                .is_some_and(|old| old.part != edit.part)
+                        {
+                            return Err("morph crosses authorized scope".into());
+                        }
+                    }
+                    Change::Angle { action, .. }
+                    | Change::ShiftLayer { action, .. }
+                    | Change::InsertKey { action, .. }
+                    | Change::UpdateKey { action, .. }
+                    | Change::RemoveKey { action, .. } => {
+                        if base_deviation.is_some_and(|d| d.action != *action) {
+                            return Err("unexpected action in calibration edit".into());
+                        }
+                    }
+                    _ => return Err("unsupported calibration operation".into()),
+                }
+                if !spec.allowed_parts.is_empty() && !spec.allowed_parts.contains(&edit.part) {
+                    return Err(format!(
+                        "proposal touches unauthorized part '{}'",
+                        edit.part
+                    ));
+                }
+                if let Some(part) = original.parts.get(&edit.part) {
+                    let field = edit.change.field();
+                    if part.locked.contains(&field) {
+                        return Err(format!(
+                            "proposal touches locked field {field:?} on '{}'",
+                            edit.part
+                        ));
+                    }
+                }
+                if !spec.allowed_ops.is_empty() {
+                    let op_val = serde_json::to_value(&edit.change).map_err(|e| e.to_string())?;
+                    let op_name = op_val["op"].as_str().unwrap_or("");
+                    if !spec.allowed_ops.iter().any(|a| a == op_name) {
+                        return Err(format!("proposal uses disallowed op '{op_name}'"));
+                    }
+                }
+            }
+        }
+        let (mut trial, compiled) = self.trial_using(original, &spec.mutations, base, before)?;
+
+        let mut holdout_passed: Option<bool> = None;
+        let mut neighbor_regressed = false;
+        let mut stop_reason = trial.stop.clone();
+
+        if let (Some(bd), Some(cd)) = (base_deviation, candidate_deviation) {
+            if bd.entity_revision != spec.base_revision
+                || cd.entity_revision != trial.after.revision
+                || bd.rep != cd.rep
+                || bd.action != cd.action
+                || bd.time_ms != cd.time_ms
+                || !original.actions.contains_key(&bd.action)
+                || spec.mutations.iter().any(|m| m.rep != bd.rep)
+            {
+                return Err("deviation evidence does not match the base and candidate".into());
+            }
+            if cd.has_occlusion_failure() {
+                neighbor_regressed = true;
+                stop_reason = "occlusion_regression".into();
+                trial.eligible = false;
+            } else {
+                for cv in &cd.views {
+                    if let Some(bv) = bd.views.iter().find(|v| v.view_id == cv.view_id) {
+                        let b_max = bv
+                            .anchor_errors
+                            .iter()
+                            .map(|a| a.px_error)
+                            .fold(0.0f32, f32::max);
+                        let c_max = cv
+                            .anchor_errors
+                            .iter()
+                            .map(|a| a.px_error)
+                            .fold(0.0f32, f32::max);
+                        if c_max > b_max + 0.5
+                            || cv.contour_iou < bv.contour_iou
+                            || bv
+                                .fine_line_breaks
+                                .is_some_and(|old| cv.fine_line_breaks.is_none_or(|n| n > old))
+                            || bv.round_trip_flicker.is_some_and(|old| {
+                                cv.round_trip_flicker.is_none_or(|n| n > old + 1e-6)
+                            })
+                            || bv.occlusion_checks.iter().any(|o| {
+                                o.ok == Some(true)
+                                    && !cv
+                                        .occlusion_checks
+                                        .iter()
+                                        .any(|c| c.pair == o.pair && c.ok == Some(true))
+                            })
+                            || bv.anchor_errors.iter().any(|a| {
+                                cv.anchor_errors.iter().any(|c| {
+                                    c.anchor_id == a.anchor_id && c.px_error > a.px_error + 0.5
+                                })
+                            })
+                        {
+                            neighbor_regressed = true;
+                            stop_reason = format!("neighbor_regressed:{}", cv.view_id);
+                            trial.eligible = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !neighbor_regressed {
+                // A holdout can veto a change, but it cannot be the only
+                // reason to prefer the candidate over the confirmed source.
+                for role in [Some(crate::calibration::CalibrationRole::Fit), None] {
+                    match (
+                        bd.mean_anchor_error_for(role),
+                        cd.mean_anchor_error_for(role),
+                    ) {
+                        (Some(before), Some(after)) if after + 1e-4 < before => continue,
+                        (Some(_), Some(_)) => stop_reason = "no_improvement".into(),
+                        _ => stop_reason = "insufficient_evidence".into(),
+                    }
+                    trial.eligible = false;
+                    break;
+                }
+            }
+            let has_holdout = cd
+                .views
+                .iter()
+                .any(|v| v.role == crate::calibration::CalibrationRole::Holdout);
+            if has_holdout {
+                holdout_passed = Some(!cd.has_occlusion_failure() && !neighbor_regressed);
+            }
+        } else {
+            trial.eligible = false;
+            stop_reason = "insufficient_evidence".into();
+        }
+        trial.stop = stop_reason.clone();
+        let audit = CalibrationCandidateAudit {
+            proposal: spec.clone(),
+            base_deviation: base_deviation.cloned(),
+            candidate_deviation: candidate_deviation.cloned(),
+            holdout_passed,
+            neighbor_regressed,
+            stop_reason,
+            eligible_for_human_review: trial.eligible,
+        };
+        Ok((trial, compiled, audit))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiCallAudit {
+    pub model: String,
+    pub input_revision: String,
+    pub duration_ms: u64,
+    pub calls: u32,
+    pub retries: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalibrationProposalSpec {
+    pub base_revision: String,
+    pub calibration_revision: String,
+    #[serde(default)]
+    pub allowed_reps: Vec<String>,
+    #[serde(default)]
+    pub allowed_parts: Vec<String>,
+    #[serde(default)]
+    pub allowed_ops: Vec<String>,
+    pub reason: String,
+    pub expected_improvement: String,
+    pub max_budget: u16,
+    pub mutations: Vec<Mutation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_audit: Option<AiCallAudit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalibrationCandidateAudit {
+    pub proposal: CalibrationProposalSpec,
+    pub base_deviation: Option<crate::scene::measure::DeviationReport>,
+    pub candidate_deviation: Option<crate::scene::measure::DeviationReport>,
+    pub holdout_passed: Option<bool>,
+    pub neighbor_regressed: bool,
+    pub stop_reason: String,
+    pub eligible_for_human_review: bool,
+}
+impl CalibrationProposalSpec {
+    pub(crate) fn validate_project(
+        &self,
+        project: &crate::calibration::CalibrationProject,
+        base: Option<&crate::scene::measure::DeviationReport>,
+        candidate: Option<&crate::scene::measure::DeviationReport>,
+    ) -> Result<(), String> {
+        use crate::calibration::{AnchorRole, CalibrationRole};
+        if self.calibration_revision != project.revision_id()?
+            || project.entity_revision != self.base_revision
+        {
+            return Err("proposal calibration or entity revision is stale".into());
+        }
+        for report in [base, candidate].into_iter().flatten() {
+            if report.calibration_revision != self.calibration_revision
+                || report.fitting_mode
+                || report.views.len() != project.views.len()
+                || !self.allowed_reps.contains(&report.rep)
+            {
+                return Err(
+                    "expected full evidence for this calibration and representation".into(),
+                );
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for v in &report.views {
+                let view = project
+                    .views
+                    .get(&v.view_id)
+                    .ok_or("unknown calibration view")?;
+                if !seen.insert(&v.view_id)
+                    || view.role != v.role
+                    || report.point_budget != view.render.particle_budget
+                {
+                    return Err("duplicate view or changed role or point budget".into());
+                }
+                let mut anchors = std::collections::BTreeSet::new();
+                for err in &v.anchor_errors {
+                    if !err.visible
+                        || !anchors.insert(&err.anchor_id)
+                        || !view.anchors.iter().any(|a| {
+                            a.visible && a.role == AnchorRole::Validation && a.id == err.anchor_id
+                        })
+                        || !err.px_error.is_finite()
+                        || (err.px_error - err.px_delta[0].hypot(err.px_delta[1])).abs() > 1e-3
+                    {
+                        return Err("invalid or non-independent validation anchor".into());
+                    }
+                }
+                if view.reference.is_none()
+                    || v.contour_iou.is_none_or(|x| !(0.0..=1.0).contains(&x))
+                    || v.round_trip_flicker
+                        .is_some_and(|x| !(0.0..=1.0).contains(&x))
+                    || anchors.is_empty()
+                    || view.anchors.iter().any(|a| {
+                        a.visible && a.role == AnchorRole::Validation && !anchors.contains(&a.id)
+                    })
+                {
+                    return Err("incomplete view evidence".into());
+                }
+            }
+        }
+        if base.is_some()
+            && candidate.is_some()
+            && ![CalibrationRole::Fit, CalibrationRole::Holdout]
+                .into_iter()
+                .all(|role| project.views.values().any(|v| v.role == role))
+        {
+            return Err("calibration verification requires both fit and holdout views".into());
+        }
+        // A different view id does not make a repeated crop or a full turn
+        // independent. Multiple angles on the same atlas are still valid.
+        let holdouts = || {
+            project
+                .views
+                .values()
+                .filter(|v| v.role == CalibrationRole::Holdout)
+        };
+        let same_angle = |a: f32, b: f32| {
+            let gap = (a.rem_euclid(360.0) - b.rem_euclid(360.0)).abs();
+            gap.min(360.0 - gap) < 1e-4
+        };
+        for fit in project
+            .views
+            .values()
+            .filter(|v| v.role == CalibrationRole::Fit)
+        {
+            if holdouts().any(|test| {
+                same_angle(fit.yaw_deg, test.yaw_deg)
+                    || fit
+                        .reference
+                        .as_ref()
+                        .zip(test.reference.as_ref())
+                        .is_some_and(|(a, b)| {
+                            a.content_id.eq_ignore_ascii_case(&b.content_id)
+                                && a.crop_rect == b.crop_rect
+                        })
+            }) {
+                return Err("a holdout must have an independent angle and reference crop".into());
+            }
+        }
+        for edit in self.mutations.iter().flat_map(|m| &m.ops) {
+            if let voxlet_compiler::entity::Change::UpsertDriver { spec, .. } = &edit.change {
+                if matches!(
+                    spec.input,
+                    voxlet_compiler::entity::DriverInputSpec::ViewAzimuthDeg { .. }
+                ) && spec
+                    .samples
+                    .iter()
+                    .any(|s| holdouts().any(|v| same_angle(s.input, v.yaw_deg)))
+                {
+                    return Err("a holdout angle cannot be a correction key".into());
+                }
+            }
+        }
+        Ok(())
+    }
 }

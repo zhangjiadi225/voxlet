@@ -34,8 +34,9 @@ fn validate_bone_visual(
         BoneVisual::Empty => {}
         BoneVisual::Brick { brick_id, .. } => {
             if !brick_ids.contains(brick_id.as_str()) {
-                rep.errors
-                    .push(format!("{owner_desc} references unknown brick '{brick_id}'"));
+                rep.errors.push(format!(
+                    "{owner_desc} references unknown brick '{brick_id}'"
+                ));
             }
         }
         BoneVisual::PixelCard { card_id, .. } => {
@@ -132,8 +133,10 @@ fn validate_asset_catalog<'a>(
                     ));
                 }
                 if f.voxels.iter().all(|&v| v == 0) {
-                    rep.warnings
-                        .push(format!("Brick '{}' frame '{}' is completely empty", b.id, f.name));
+                    rep.warnings.push(format!(
+                        "Brick '{}' frame '{}' is completely empty",
+                        b.id, f.name
+                    ));
                 }
             }
         }
@@ -401,7 +404,13 @@ pub fn validate_asset_pack(pack: &VoxletAssetPack, limits: &VoxletLimits) -> Val
         }
     }
     validate_asset_catalog(&pack.bricks, &pack.cards, &pack.rigs, limits, &mut rep);
-    validate_surfels_and_bindings(&pack.surfels, &pack.surfel_bindings, &pack.rigs, limits, &mut rep);
+    validate_surfels_and_bindings(
+        &pack.surfels,
+        &pack.surfel_bindings,
+        &pack.rigs,
+        limits,
+        &mut rep,
+    );
     rep
 }
 
@@ -582,6 +591,7 @@ mod tests {
                     },
                 }],
             }],
+            extensions: None,
         };
 
         let mut pack = VoxletAssetPack {
@@ -608,14 +618,16 @@ mod tests {
         pack.cards[0].indexed_delta_frames[0].pop();
         pack.cards[0].card_palette.resize(257, [0, 0, 0, 255]);
         pack.rigs[0].sockets[0].bone_id = "missing_bone".into();
-        pack.rigs[0].sockets[0].allowed_parts.push(SocketPartOption {
-            id: "bad_part".into(),
-            label: "Bad".into(),
-            visual: BoneVisual::PixelCard {
-                card_id: "missing_card".into(),
-                size_voxels: [4.0, 4.0],
-            },
-        });
+        pack.rigs[0].sockets[0]
+            .allowed_parts
+            .push(SocketPartOption {
+                id: "bad_part".into(),
+                label: "Bad".into(),
+                visual: BoneVisual::PixelCard {
+                    card_id: "missing_card".into(),
+                    size_voxels: [4.0, 4.0],
+                },
+            });
         let bad = validate_asset_pack(&pack, &limits);
         assert!(!bad.is_valid());
         assert!(bad.errors.iter().any(|e| e.contains("exceeds 256")));

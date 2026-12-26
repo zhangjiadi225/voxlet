@@ -122,6 +122,14 @@ impl WasmVoxletEngine {
         self.runtime.set_pixel_upscale(upscale);
     }
 
+    /// Match the CLI's raw shading mode on this canvas, including replayed frames.
+    #[wasm_bindgen(js_name = setRawSurfelColor)]
+    pub fn set_raw_surfel_color(&mut self, enabled: bool) {
+        if let Some(gpu) = &mut self.runtime.gpu {
+            gpu.renderer.set_raw_surfel_color(enabled);
+        }
+    }
+
     #[wasm_bindgen(js_name = sendPacket)]
     pub fn send_packet(&mut self, json_packet: &str) -> Result<(), JsValue> {
         self.runtime
@@ -162,6 +170,27 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = getActorPoseJson)]
     pub fn get_actor_pose_json(&mut self, actor_id: &str, surface_id: &str) -> String {
         self.runtime.actor_pose_json(actor_id, surface_id)
+    }
+
+    #[wasm_bindgen(js_name = getActorPoseForViewJson)]
+    pub fn get_actor_pose_for_view_json(
+        &mut self,
+        actor_id: &str,
+        surface_id: &str,
+        view_json: &str,
+    ) -> String {
+        self.runtime
+            .actor_pose_for_view_json(actor_id, surface_id, view_json)
+    }
+
+    #[wasm_bindgen(js_name = getRuntimeCapabilitiesJson)]
+    pub fn get_runtime_capabilities_json(&self) -> String {
+        self.runtime.runtime_capabilities_json()
+    }
+
+    #[wasm_bindgen(js_name = inspectJson)]
+    pub fn inspect_json(&mut self, request_json: &str) -> String {
+        VoxletEngineRuntime::inspect_json(Some(&mut self.runtime), request_json)
     }
 
     #[wasm_bindgen(js_name = resetPoseComparison)]
@@ -210,8 +239,8 @@ pub fn craft_pixel_to_vxc(recipe_json: &str) -> Result<Vec<u8>, JsValue> {
 pub fn convert_image_to_vxc(image_bytes: &[u8], config_json: &str) -> Result<Vec<u8>, JsValue> {
     let opts: ImageConvertOptions = serde_json::from_str(config_json)
         .map_err(|e| JsValue::from_str(&format!("invalid image convert config: {e}")))?;
-    let (bytes, _report) =
-        convert_image_bytes_to_vxc(image_bytes, &opts).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let (bytes, _report) = convert_image_bytes_to_vxc(image_bytes, &opts)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(bytes)
 }
 

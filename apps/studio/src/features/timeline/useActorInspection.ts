@@ -5,8 +5,10 @@ import type {
   VoxletInspectionMeta,
   VoxletPlaybackTelemetry,
   VoxletPoseResult,
+  VoxletRuntimeCapabilities,
   VoxletSpeechBubble,
   VoxletStageHandle,
+  VoxletViewPoseRequest,
 } from '@voxlet/web';
 
 interface InspectionOptions {
@@ -21,6 +23,7 @@ interface InspectionOptions {
 interface Sample {
   telemetry: VoxletPlaybackTelemetry;
   pose: VoxletPoseResult | null;
+  comparison: VoxletPoseResult | null;
   frameParticles: VoxletFrameParticles | null;
 }
 
@@ -30,17 +33,21 @@ export function useActorInspection(options: InspectionOptions) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [cacheEpoch, setCacheEpoch] = useState(0);
   const [surfaceView, setSurfaceView] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const cameraVersion = useRef({ key: '', version: 0 });
+  const [runtimeCaps, setRuntimeCaps] = useState<VoxletRuntimeCapabilities | null>(null);
   // null closes the detail panel. The empty ID requests all bound surfaces.
   const [poseScope, setPoseScope] = useState<string | null>(null);
   const cardCache = useRef(new Map<number, VoxletFrameParticles>());
-  const current = useRef({ ...options, meta, surfaceView, poseScope });
-  current.current = { ...options, meta, surfaceView, poseScope };
+  const current = useRef({ ...options, meta, surfaceView, poseScope, compare, runtimeCaps });
+  current.current = { ...options, meta, surfaceView, poseScope, compare, runtimeCaps };
 
   const clear = useCallback(() => {
     current.current.meta = null;
     current.current.onBubble(null);
     cardCache.current.clear();
     setSample(null);
+    setRuntimeCaps(null);
     setMeta(null);
     setSurfaceView(false);
     setCacheEpoch((epoch) => epoch + 1);
@@ -53,6 +60,7 @@ export function useActorInspection(options: InspectionOptions) {
     clear();
     if (!next || (actorId !== undefined && next.actorId !== actorId)) return;
     setMeta(next);
+    setRuntimeCaps(stage?.getRuntimeCapabilities() ?? null);
     setSurfaceView(!(next.hasCard ?? (next.cardWidth > 0 && next.cardHeight > 0)));
     setPoseScope((scope) => scope === null ? null : '');
   }, [clear]);
@@ -71,18 +79,37 @@ export function useActorInspection(options: InspectionOptions) {
     if (clipId && meta.clips.some((clip) => clip.id === clipId)) onClip(clipId);
 
     let pose: VoxletPoseResult | null = null;
+    let comparison: VoxletPoseResult | null = null;
     let frameParticles: VoxletFrameParticles | null = null;
     if (timelineVisible && surfaceView && poseScope !== null) {
-      const result = engine.getActorPose(t.actorId, poseScope);
-      pose = (result.ok && result.sampleId !== t.sampleId) ||
-        (result.loadGeneration !== undefined && result.loadGeneration !== t.loadGeneration)
-        ? { ok: false, reason: 'staleSample' }
-        : result;
+      const matched = (result: VoxletPoseResult): VoxletPoseResult =>
+        (result.ok && result.sampleId !== t.sampleId) ||
+          (result.loadGeneration !== undefined && result.loadGeneration !== t.loadGeneration)
+          ? { ok: false, reason: 'staleSample' } : result;
+      const camera = current.current.runtimeCaps?.viewPoseReadback
+        ? engine.getInspectionMeta()?.camera : undefined;
+      if (camera) {
+        const key = JSON.stringify(camera);
+        if (cameraVersion.current.key !== key) {
+          cameraVersion.current = { key, version: cameraVersion.current.version + 1 };
+        }
+        const view: VoxletViewPoseRequest = {
+          ...camera, view_id: 'studio', camera_version: cameraVersion.current.version,
+        };
+        pose = matched(engine.getActorPoseForView(t.actorId, poseScope, view));
+        if (current.current.compare) {
+          comparison = matched(engine.getActorPoseForView(t.actorId, poseScope, {
+            ...view, view_id: 'studio-side', yaw_rad: view.yaw_rad + Math.PI / 4,
+          }));
+        }
+      } else {
+        pose = matched(engine.getActorPose(t.actorId, poseScope));
+      }
     } else if (timelineVisible && !surfaceView && t.frameCount > 0) {
       frameParticles = cardCache.current.get(t.globalFrameIdx) ?? engine.getFrameParticles(t.globalFrameIdx);
       if (frameParticles) cardCache.current.set(t.globalFrameIdx, frameParticles);
     }
-    setSample({ telemetry: t, pose, frameParticles });
+    setSample({ telemetry: t, pose, comparison, frameParticles });
   }, []);
 
   const { live, paused, timelineVisible, stage } = options;
@@ -98,14 +125,29 @@ export function useActorInspection(options: InspectionOptions) {
   useEffect(() => {
     if (!live || !meta) return;
     sync();
-    if (paused) return;
-    const id = window.setInterval(sync, 50);
+    if (paused && (!surfaceView || poseScope === null || !timelineVisible || !runtimeCaps?.viewPoseReadback || !meta.camera)) return;
+    const id = window.setInterval(() => {
+      if (!paused || JSON.stringify(stage.current?.getInspectionMeta()?.camera) !== cameraVersion.current.key) sync();
+    }, paused ? 150 : 50);
     return () => window.clearInterval(id);
-  }, [live, meta, paused, surfaceView, poseScope, timelineVisible, sync]);
+  }, [live, meta, paused, surfaceView, poseScope, timelineVisible, sync, compare, stage, runtimeCaps]);
+
+  const setParameter = useCallback((name: string, value?: number) => {
+    const engine = current.current.stage.current;
+    const actor_id = current.current.meta?.actorId;
+    if (!engine || !actor_id || !name.trim() || (value !== undefined && !Number.isFinite(value))) return;
+    engine.sendPacket(value === undefined
+      ? { cmd: 'clearAgentParam', actor_id, name }
+      : { cmd: 'setAgentParam', actor_id, name, value });
+    engine.stepDeterministic(0);
+    sync();
+  }, [sync]);
 
   const pose = sample?.pose ?? null;
   return {
     meta, cacheEpoch, surfaceView, setSurfaceView, poseScope, setPoseScope,
+    runtimeCaps, setParameter, compare, setCompare,
+    comparison: compare ? sample?.comparison ?? null : null,
     telemetry: sample?.telemetry ?? null,
     frameParticles: surfaceView ? null : sample?.frameParticles ?? null,
     pose: pose?.surfaceId !== undefined && pose.surfaceId !== poseScope ? null : pose,

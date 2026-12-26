@@ -5,11 +5,9 @@ import {
   type VoxletPlaybackTelemetry,
   type VoxletSpeechBubble,
   type VoxletStageHandle,
-  type WasmVoxletModule,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
 import {
-  assetUrl,
   BORDER,
   COLORS,
   IconBurst,
@@ -28,6 +26,8 @@ import {
 import type { ShowcaseId, ViewMode } from '../header';
 import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
+import { loadStudioWasm } from './studioWasm';
+import { CalibrationOverlay, type CalibrationViewEntry } from './calibration';
 
 const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
   backgroundImage:
@@ -85,6 +85,9 @@ export interface StageViewportProps {
   onCloseClipPicker: () => void;
   onSelectClip: (clipId: string) => void;
   onLookAt?: (x: number, y: number) => void;
+  calibrationView?: CalibrationViewEntry | null;
+  showCalibrationOverlay?: boolean;
+  onMoveCalibrationAnchor?: (anchorId: string, canvasPx: { x: number; y: number }) => void;
 }
 
 export const StageViewport: React.FC<StageViewportProps> = ({
@@ -126,7 +129,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onCloseClipPicker,
   onSelectClip,
   onLookAt,
+  calibrationView = null,
+  showCalibrationOverlay,
+  onMoveCalibrationAnchor,
 }) => {
+  const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const renderSize = calibrationView?.camera.size;
   const { lang, tr } = useI18n();
   if (selectedAsset.category === 'video-particle') {
     return <VideoCompareStage asset={selectedAsset} />;
@@ -167,6 +175,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       }}
     >
       <div
+        ref={stageContainerRef}
         onPointerMove={(e) => {
           if (!onLookAt || e.buttons !== 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -183,6 +192,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         }}
         style={{
           position: 'relative',
+          containerType: renderSize ? 'size' : undefined,
           flex: 1,
           overflow: 'hidden',
           minWidth: 0,
@@ -198,23 +208,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         {viewMode === 'live' ? (
           <VoxletStage
             ref={stageRef}
-            wasmModuleLoader={async () => {
-              const resp = await fetch(assetUrl('voxlet-wasm/voxlet_ffi.js'));
-              if (!resp.ok) throw new Error(`HTTP ${resp.status} loading voxlet_ffi.js`);
-              const code = await resp.text();
-              const blobUrl = URL.createObjectURL(
-                new Blob([code], { type: 'application/javascript' })
-              );
-              try {
-                return (await import(/* @vite-ignore */ blobUrl)) as WasmVoxletModule;
-              } finally {
-                URL.revokeObjectURL(blobUrl);
-              }
-            }}
-            wasmBinaryUrl={assetUrl('voxlet-wasm/voxlet_ffi_bg.wasm')}
+            wasmModuleLoader={loadStudioWasm}
+            renderSize={renderSize}
+            style={renderSize ? {
+              width: `min(100cqw, ${100 * renderSize[0] / renderSize[1]}cqh)`,
+              height: `min(100cqh, ${100 * renderSize[1] / renderSize[0]}cqw)`, flexShrink: 0,
+            } : undefined}
+            interactive={!calibrationView?.locked}
             bundleUrl={selectedAsset.bundleUrl}
             bundleBytes={selectedAsset.bundleBytes ?? null}
             pixelUpscale={pixelUpscale}
+            rawSurfelColor={Boolean(calibrationView)}
             transparent={transparentBg}
             morphOnSwitch={morphOnSwitch}
             morphDurationMs={morphDurationMs}
@@ -350,6 +354,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         )}
 
         {/* Quick Clip Picker Popover (opened via hotkey C) */}
+        <CalibrationOverlay
+          containerRef={stageContainerRef}
+          view={viewMode === 'live' && showCalibrationOverlay ? calibrationView : null}
+          canvasPixelWidth={calibrationView?.camera.size[0] ?? 640}
+          canvasPixelHeight={calibrationView?.camera.size[1] ?? 640}
+          onMoveAnchor={onMoveCalibrationAnchor}
+        />
+
         <ClipPickerPopover
           clips={clips}
           activeClipId={activeClipId}
@@ -441,6 +453,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               type="button"
               className="vx-dock-btn"
               data-active={dragMode === 'orbit' ? 'true' : 'false'}
+              disabled={calibrationView?.locked}
               onClick={onToggleDragMode}
               title={
                 dragMode === 'orbit'
@@ -458,6 +471,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               type="button"
               className="vx-dock-btn"
               data-active={tourPlaying ? 'true' : 'false'}
+              disabled={calibrationView?.locked}
               onClick={onToggleTour}
               title={tr('Toggle automatic orbit tour', '开启/停止自动镜头巡航')}
             >
@@ -469,6 +483,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           <button
             type="button"
             className="vx-dock-btn"
+            disabled={calibrationView?.locked}
             onClick={onToggleDayNight}
             title={
               nightBlend >= 0.5
@@ -483,6 +498,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           <button
             type="button"
             className="vx-dock-btn"
+            disabled={calibrationView?.locked}
             onClick={onResetCam}
             title={tr('Reset camera (R)', '重置镜头 (R)')}
           >

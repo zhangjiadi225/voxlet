@@ -605,8 +605,9 @@ pub(crate) fn create_voxlet_pipelines(
             uniform_entry(0, wgpu::ShaderStages::VERTEX),
             storage_ro(1, wgpu::ShaderStages::VERTEX),
             storage_ro(2, wgpu::ShaderStages::VERTEX),
-            storage_ro(3, wgpu::ShaderStages::VERTEX),
             storage_ro(4, wgpu::ShaderStages::VERTEX),
+            storage_ro(7, wgpu::ShaderStages::VERTEX),
+            storage_ro(8, wgpu::ShaderStages::VERTEX),
         ],
     });
 
@@ -616,7 +617,6 @@ pub(crate) fn create_voxlet_pipelines(
             uniform_entry(0, wgpu::ShaderStages::COMPUTE),
             storage_ro(1, wgpu::ShaderStages::COMPUTE),
             storage_ro(2, wgpu::ShaderStages::COMPUTE),
-            storage_ro(3, wgpu::ShaderStages::COMPUTE),
             storage_ro(4, wgpu::ShaderStages::COMPUTE),
             wgpu::BindGroupLayoutEntry {
                 binding: 5,
@@ -638,6 +638,8 @@ pub(crate) fn create_voxlet_pipelines(
                 },
                 count: None,
             },
+            storage_ro(7, wgpu::ShaderStages::COMPUTE),
+            storage_ro(8, wgpu::ShaderStages::COMPUTE),
         ],
     });
 
@@ -656,6 +658,8 @@ pub(crate) fn create_voxlet_pipelines(
             storage_ro(4, wgpu::ShaderStages::VERTEX),
             storage_ro(5, wgpu::ShaderStages::VERTEX),
             storage_ro(6, wgpu::ShaderStages::VERTEX),
+            storage_ro(7, wgpu::ShaderStages::VERTEX),
+            storage_ro(8, wgpu::ShaderStages::VERTEX),
         ],
     });
 

@@ -1,5 +1,9 @@
 //! Scene probes use a single observed pose. Quantized disc and source-pixel
 //! samples answer different questions from GPU coverage and continuous collision.
+pub mod calibration;
+pub use calibration::{
+    AnchorError, DeviationReport, DeviationViewReport, ObservedViewMeasurement, OcclusionCheck,
+};
 mod particles;
 pub use particles::Region;
 mod pixels;
@@ -211,7 +215,7 @@ impl<'a> Frame<'a> {
         };
         Ok((location, world))
     }
-    pub(super) fn observe(&self, actor: &str, marker: &Marker) -> Result<Value, String> {
+    pub(crate) fn observe(&self, actor: &str, marker: &Marker) -> Result<Value, String> {
         let (location, world) = self.anchor(actor, marker)?;
         Ok(
             json!({"marker":marker,"location":location,"world":world.to_array(),"screen_px":self.screen(world).to_array()}),
@@ -221,16 +225,28 @@ impl<'a> Frame<'a> {
         &self,
         stage: &super::Stage,
         requests: &BTreeMap<String, Probe>,
+        screen: Option<&Frame<'_>>,
     ) -> BTreeMap<String, Value> {
-        requests
+        let results = requests
             .iter()
             .map(|(name, probe)| {
-                let result = self
-                    .evaluate(stage, probe)
-                    .unwrap_or_else(|e| json!({"status":"unknown","reason":e}));
+                let result = match (probe, screen) {
+                    (Probe::Region { .. }, Some(view)) => view.evaluate(stage, probe),
+                    _ => self.evaluate(stage, probe),
+                }
+                .unwrap_or_else(|e| json!({"status":"unknown","reason":e}));
                 (name.clone(), result)
             })
-            .collect()
+            .collect();
+        if let Some(view) = screen {
+            self.work
+                .draws_posed
+                .set(self.work.draws_posed.get() + view.work.draws_posed.get());
+            self.work
+                .particles_posed
+                .set(self.work.particles_posed.get() + view.work.particles_posed.get());
+        }
+        results
     }
     fn evaluate(&self, stage: &super::Stage, probe: &Probe) -> Result<Value, String> {
         match probe {

@@ -84,33 +84,32 @@ struct UnpackedPreSurfel {
 fn unpack_pre_surfel(pid: u32) -> UnpackedPreSurfel {
     let rec = s_pretransformed_in[pid];
     let world_pos = rec.pos_radius.xyz;
-    let radius_u = rec.pos_radius.w;
+    let radius = rec.pos_radius.w;
 
     let rgba_m = unpack4x8unorm(rec.packed_meta.x);
     let n = pre_oct_decode(rec.packed_meta.y & 255u, (rec.packed_meta.y >> 8u) & 255u);
     let roughness = f32((rec.packed_meta.y >> 16u) & 255u) / 255.0;
     let emissive = f32((rec.packed_meta.y >> 24u) & 255u) / 255.0;
 
-    let ang = ((f32(rec.packed_meta.z & 65535u) / 65535.0) - 0.5) * 6.2831853;
-    let ratio_v = 0.25 + (f32((rec.packed_meta.z >> 16u) & 65535u) / 65535.0) * 3.75;
-    let radius_v = radius_u * ratio_v;
+    let ang = (f32(rec.packed_meta.w >> 18u) / 16383.0 - 0.5) * 6.2831853;
+    let coords = unpack2x16float(rec.packed_meta.z);
     let basis = pre_basis(n);
     let ca = cos(ang);
     let sa = sin(ang);
-    let tan_u = (basis[0] * ca + basis[1] * sa) * radius_u;
-    let tan_v = (-basis[0] * sa + basis[1] * ca) * radius_v;
+    let tan_u = (basis[0] * ca + basis[1] * sa) * radius;
+    let tan_v = tan_u * coords.x + cross(n, tan_u) * coords.y;
 
     var out: UnpackedPreSurfel;
     out.world_pos = world_pos;
     out.world_normal = n;
     out.tan_u = tan_u;
     out.tan_v = tan_v;
-    out.eff_radius = max(radius_u, radius_v);
+    out.eff_radius = radius;
     out.rgba_m = rgba_m;
     out.roughness = roughness;
     out.emissive = emissive;
     out.outline_grp = rec.packed_meta.w & 65535u;
-    out.mat_kind_u = (rec.packed_meta.w >> 16u) & 255u;
+    out.mat_kind_u = 8u + ((rec.packed_meta.w >> 16u) & 3u);
     return out;
 }
 

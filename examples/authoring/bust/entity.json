@@ -1,0 +1,460 @@
+{
+  "schema_version": 4,
+  "entity_id": "bust_study",
+  "display_name": "Courier · Multiview study",
+  "license": "MIT",
+  "tags": ["calibration","multiview","bust","helper-bones","p1-sample"],
+  "parts": {
+    "torso": {"role":"torso"},
+    "head": {"role":"head","parent":"torso","limits_deg":[-95,95]},
+    "eye_corner.l": {"role":"helper","side":"left","parent":"head"},
+    "eye_corner.r": {"role":"helper","side":"right","parent":"head"},
+    "eyelid.l": {"role":"helper","side":"left","parent":"head"},
+    "eyelid.r": {"role":"helper","side":"right","parent":"head"},
+    "nose_bridge": {"role":"helper","parent":"head"},
+    "cheek.l": {"role":"helper","side":"left","parent":"head"},
+    "cheek.r": {"role":"helper","side":"right","parent":"head"},
+    "jaw": {"role":"helper","parent":"head"},
+    "hair.front": {"role":"helper","parent":"head"},
+    "mouth.open": {"role":"helper","parent":"head"}
+  },
+  "actions": {
+    "turn_raw": {"beats_ms":[0,300,600,900,1200,1500,1800],"angles_deg":{"head":[-90,-60,-30,0,30,60,90]}},
+    "turn_helper_control": {
+      "beats_ms": [0,300,600,900,1200,1500,1800],
+      "tracks": {
+        "head": {
+          "kind": "angle",
+          "keys": [
+            {"ms":0,"deg":-90},
+            {"ms":300,"deg":-60},
+            {"ms":600,"deg":-30},
+            {"ms":900,"deg":0},
+            {"ms":1200,"deg":30},
+            {"ms":1500,"deg":60},
+            {"ms":1800,"deg":90}
+          ]
+        }
+      },
+      "representation_tracks": {
+        "solid": {
+          "eye_corner.l": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,0.25,0],"rotation_quat":[0,0,0,1],"scale":[0.85,1,1]},
+              {"ms":300,"translation":[0,0.12,0],"rotation_quat":[0,0,0,1],"scale":[0.92,1,1]},
+              {"ms":600,"translation":[0,0.05,0],"rotation_quat":[0,0,0,1],"scale":[0.97,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1200,"translation":[0,-0.05,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1500,"translation":[0,-0.1,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1800,"translation":[0,-0.18,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          },
+          "eye_corner.r": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,-0.18,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":300,"translation":[0,-0.1,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":600,"translation":[0,-0.05,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1200,"translation":[0,0.05,0],"rotation_quat":[0,0,0,1],"scale":[0.97,1,1]},
+              {"ms":1500,"translation":[0,0.12,0],"rotation_quat":[0,0,0,1],"scale":[0.92,1,1]},
+              {"ms":1800,"translation":[0,0.25,0],"rotation_quat":[0,0,0,1],"scale":[0.85,1,1]}
+            ]
+          },
+          "eyelid.l": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1800,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          },
+          "eyelid.r": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1800,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          },
+          "jaw": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,-0.25,0.1],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1800,"translation":[0,-0.25,0.1],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          },
+          "hair.front": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[-0.35,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":900,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1800,"translation":[0.35,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          }
+        }
+      }
+    },
+    "turn_live": {
+      "beats_ms": [0,300,600,900,1200,1500,1800],
+      "param_tracks": {
+        "head_turn": [
+          {"ms":0,"value":-90},
+          {"ms":300,"value":-60},
+          {"ms":600,"value":-30},
+          {"ms":900,"value":0},
+          {"ms":1200,"value":30},
+          {"ms":1500,"value":60},
+          {"ms":1800,"value":90}
+        ],
+        "smile": [{"ms":0,"value":0},{"ms":600,"value":0.2},{"ms":900,"value":0.8},{"ms":1500,"value":0.2},{"ms":1800,"value":0}],
+        "blink": [
+          {"ms":0,"value":0},
+          {"ms":500,"value":0},
+          {"ms":580,"value":1},
+          {"ms":670,"value":0},
+          {"ms":1150,"value":0},
+          {"ms":1220,"value":1},
+          {"ms":1320,"value":0},
+          {"ms":1800,"value":0}
+        ],
+        "mouth_open": [
+          {"ms":0,"value":0},
+          {"ms":710,"value":0},
+          {"ms":835,"value":1},
+          {"ms":920,"value":0},
+          {"ms":1030,"value":0.65},
+          {"ms":1150,"value":0},
+          {"ms":1800,"value":0}
+        ]
+      }
+    },
+    "turn_cycle": {"beats_ms":[0,600,1200,1800,2400],"angles_deg":{"head":[0,60,0,-60,0]}}
+  },
+  "representations": {
+    "solid": {
+      "kind": "surface",
+      "spacing": 0.6,
+      "double_sided": true,
+      "nodes": {
+        "torso": {
+          "offset": [0,0,0],
+          "patches": {
+            "chest": {
+              "center": [0,0,-6],
+              "material": {"rgb":[92,108,134],"roughness":0.72},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "chest_c": {"pos":[0,-3.2,2],"normal":[0,-1,0],"radius":2.4},
+                  "shoulder_l": {"pos":[4.5,-1.8,3.8],"normal":[0.4,-0.9,0.2],"radius":2.2},
+                  "shoulder_r": {"pos":[-4.5,-1.8,3.8],"normal":[-0.4,-0.9,0.2],"radius":2.2},
+                  "neck_base": {"pos":[0,-0.6,5.2],"normal":[0,-0.8,0.6],"radius":1.6}
+                }
+              }
+            }
+          }
+        },
+        "head": {
+          "offset": [0,0,4.5],
+          "axis": [0,0,1],
+          "anchors": {
+            "eye_outer.l": [3,-3.7,1.2],
+            "eye_outer.r": [-3,-3.7,1.2],
+            "ear_root.l": [4.6,0,0.5],
+            "ear_root.r": [-4.6,0,0.5],
+            "nose_tip": [0,-5.2,-0.2],
+            "chin": [0,-3.9,-4]
+          },
+          "patches": {
+            "cranium": {
+              "center": [0,0,0],
+              "material": {"rgb":[232,206,188],"roughness":0.68},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "forehead": {"pos":[0,-4,3],"normal":[0,-0.95,0.3],"radius":2.3},
+                  "face_center": {"pos":[0,-4.2,0.2],"normal":[0,-1,0],"radius":2.4},
+                  "ear_l": {"pos":[4.6,0,0.5],"normal":[1,0,0],"radius":1.2},
+                  "ear_r": {"pos":[-4.6,0,0.5],"normal":[-1,0,0],"radius":1.2},
+                  "crown": {"pos":[0,0,4.8],"normal":[0,0,1],"radius":2.8},
+                  "occiput": {"pos":[0,4.4,0.8],"normal":[0,1,0],"radius":3}
+                }
+              }
+            }
+          }
+        },
+        "eye_corner.l": {
+          "offset": [2.2,-4,1.2],
+          "anchors": {"outer":[0.8,0.1,0]},
+          "patches": {
+            "lash": {
+              "material": {"rgb":[42,48,66],"roughness":0.4},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "outer_l": {"pos":[0.6,0,0],"normal":[0.2,-0.98,0],"radius":0.45},
+                  "inner_l": {"pos":[-0.6,-0.1,-0.05],"normal":[0,-1,0],"radius":0.42}
+                }
+              }
+            }
+          }
+        },
+        "eye_corner.r": {
+          "offset": [-2.2,-4,1.2],
+          "anchors": {"outer":[-0.8,0.1,0]},
+          "patches": {
+            "lash": {
+              "material": {"rgb":[42,48,66],"roughness":0.4},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "outer_r": {"pos":[-0.6,0,0],"normal":[-0.2,-0.98,0],"radius":0.45},
+                  "inner_r": {"pos":[0.6,-0.1,-0.05],"normal":[0,-1,0],"radius":0.42}
+                }
+              }
+            }
+          }
+        },
+        "eyelid.l": {
+          "offset": [1.8,-4.1,1.6],
+          "patches": {
+            "lid": {
+              "material": {"rgb":[224,192,174],"roughness":0.6},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "lid_l0": {"pos":[-0.5,0,0],"normal":[0,-1,0],"radius":0.42},
+                  "lid_l1": {"pos":[0,0,0.05],"normal":[0,-1,0],"radius":0.42},
+                  "lid_l2": {"pos":[0.5,0,0],"normal":[0,-1,0],"radius":0.42}
+                }
+              }
+            }
+          }
+        },
+        "eyelid.r": {
+          "offset": [-1.8,-4.1,1.6],
+          "patches": {
+            "lid": {
+              "material": {"rgb":[224,192,174],"roughness":0.6},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "lid_r0": {"pos":[0.5,0,0],"normal":[0,-1,0],"radius":0.42},
+                  "lid_r1": {"pos":[0,0,0.05],"normal":[0,-1,0],"radius":0.42},
+                  "lid_r2": {"pos":[-0.5,0,0],"normal":[0,-1,0],"radius":0.42}
+                }
+              }
+            }
+          }
+        },
+        "nose_bridge": {
+          "offset": [0,-4.6,0.1],
+          "anchors": {"tip":[0,-0.6,-0.3]},
+          "patches": {
+            "bridge": {
+              "material": {"rgb":[228,196,178],"roughness":0.62},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "nose_top": {"pos":[0,0.2,0.7],"normal":[0,-1,0.2],"radius":0.45},
+                  "nose_tip": {"pos":[0,-0.5,-0.2],"normal":[0,-1,-0.1],"radius":0.42}
+                }
+              }
+            }
+          }
+        },
+        "cheek.l": {
+          "offset": [2.8,-3.5,-0.8],
+          "patches": {
+            "skin": {
+              "material": {"rgb":[236,196,184],"roughness":0.7},
+              "shape": {"kind":"points","points":{"cheek_l0":{"pos":[0,0,0],"normal":[0.5,-0.85,0],"radius":1.1}}}
+            }
+          }
+        },
+        "cheek.r": {
+          "offset": [-2.8,-3.5,-0.8],
+          "patches": {
+            "skin": {
+              "material": {"rgb":[236,196,184],"roughness":0.7},
+              "shape": {"kind":"points","points":{"cheek_r0":{"pos":[0,0,0],"normal":[-0.5,-0.85,0],"radius":1.1}}}
+            }
+          }
+        },
+        "jaw": {
+          "offset": [0,-3.8,-2.8],
+          "anchors": {"chin":[0,-0.1,-1.2],"mouth_l":[0.9,-0.3,0.5],"mouth_r":[-0.9,-0.3,0.5]},
+          "patches": {
+            "lips": {
+              "material": {"rgb":[196,118,116],"roughness":0.52},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "mouth_l": {"pos":[0.85,-0.3,0.5],"normal":[0.2,-0.98,0],"radius":0.35},
+                  "mouth_c": {"pos":[0,-0.45,0.45],"normal":[0,-1,0],"radius":0.38},
+                  "mouth_r": {"pos":[-0.85,-0.3,0.5],"normal":[-0.2,-0.98,0],"radius":0.35},
+                  "chin_pt": {"pos":[0,-0.1,-1.1],"normal":[0,-0.9,-0.4],"radius":0.9}
+                }
+              }
+            }
+          }
+        },
+        "hair.front": {
+          "offset": [0,-3.9,3.6],
+          "patches": {
+            "bangs": {
+              "material": {"rgb":[58,72,108],"roughness":0.55},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "strand_l": {"pos":[1.8,-0.4,-0.6],"normal":[0.2,-0.95,0.2],"radius":0.9},
+                  "strand_c": {"pos":[0,-0.5,-0.9],"normal":[0,-0.98,0.2],"radius":0.9},
+                  "strand_r": {"pos":[-1.8,-0.4,-0.6],"normal":[-0.2,-0.95,0.2],"radius":0.9}
+                }
+              }
+            }
+          }
+        },
+        "mouth.open": {
+          "offset": [0,-3.8,-2.8],
+          "patches": {
+            "opening": {
+              "material": {"rgb":[134,62,67]},
+              "shape": {"kind":"points","points":{"inner":{"pos":[0,-0.3,0.15],"normal":[0,-1,0],"radius":0.22}}}
+            }
+          }
+        }
+      },
+      "morph_targets": {
+        "blink_l": {
+          "base_geometry_revision": "courier-1",
+          "part": "eyelid.l",
+          "deltas": [
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_l0"},"pos_delta":[0,-0.2,-0.64]},
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_l1"},"pos_delta":[0,-0.2,-0.76]},
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_l2"},"pos_delta":[0,-0.2,-0.64]}
+          ],
+          "critical_points": [{"kind":"named","patch":"lid","point_id":"lid_l1"}]
+        },
+        "blink_r": {
+          "base_geometry_revision": "courier-1",
+          "part": "eyelid.r",
+          "deltas": [
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_r0"},"pos_delta":[0,-0.2,-0.64]},
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_r1"},"pos_delta":[0,-0.2,-0.76]},
+            {"address":{"kind":"named","patch":"lid","point_id":"lid_r2"},"pos_delta":[0,-0.2,-0.64]}
+          ],
+          "critical_points": [{"kind":"named","patch":"lid","point_id":"lid_r1"}]
+        },
+        "smile_lips": {
+          "base_geometry_revision": "courier-1",
+          "part": "jaw",
+          "deltas": [
+            {"address":{"kind":"named","patch":"lips","point_id":"mouth_l"},"pos_delta":[0.2,-0.14,0.3]},
+            {"address":{"kind":"named","patch":"lips","point_id":"mouth_c"},"pos_delta":[0,-0.14,-0.02]},
+            {"address":{"kind":"named","patch":"lips","point_id":"mouth_r"},"pos_delta":[-0.2,-0.14,0.3]}
+          ],
+          "critical_points": [{"kind":"named","patch":"lips","point_id":"mouth_c"}]
+        }
+      }
+    }
+  },
+  "params": {
+    "head_turn": {"kind":"scalar","unit":"deg","default_value":0,"min":-90,"max":90},
+    "smile": {"kind":"scalar","unit":"weight","default_value":0,"min":0,"max":1},
+    "blink": {"kind":"scalar","unit":"weight","default_value":0,"min":0,"max":1},
+    "mouth_open": {"kind":"scalar","unit":"weight","default_value":0,"min":0,"max":1}
+  },
+  "drivers": {
+    "head_turn": {
+      "rep": "solid",
+      "scope": "actor_pose",
+      "input": {"kind":"param","param":"head_turn"},
+      "target": {"kind":"bone_angle","part":"head","axis":[0,0,1]},
+      "samples": [
+        {"input":-90,"value":{"kind":"scalar","value":-90}},
+        {"input":0,"value":{"kind":"scalar","value":0}},
+        {"input":90,"value":{"kind":"scalar","value":90}}
+      ]
+    },
+    "smile": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"smile"},
+      "target": {"kind":"bone_trs","part":"jaw"},
+      "samples": [
+        {"input":0,"value":{"kind":"trs","translation":[0,0,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":1,"value":{"kind":"trs","translation":[0,-0.05,0.13],"scale":[1.13,1,1],"rotation_quat":[0,0,0,1]}}
+      ]
+    },
+    "mouth_open": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"mouth_open"},
+      "target": {"kind":"bone_trs","part":"mouth.open"},
+      "samples": [
+        {"input":0,"value":{"kind":"trs","translation":[0,0,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":1,"value":{"kind":"trs","translation":[0,-0.3,-0.12],"scale":[1,1,2.4],"rotation_quat":[0,0,0,1]}}
+      ]
+    },
+    "nose_angle": {
+      "rep": "solid",
+      "scope": "view_relative",
+      "input": {"kind":"view_azimuth_deg","reference_bone":"head","front_axis":[0,-1,0],"right_axis":[-1,0,0],"transition_deg":15},
+      "target": {"kind":"bone_trs","part":"nose_bridge"},
+      "samples": [
+        {"input":-90,"value":{"kind":"trs","translation":[0,0.17,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":-60,"value":{"kind":"trs","translation":[0,0.09,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":-30,"value":{"kind":"trs","translation":[0,0.04,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":0,"value":{"kind":"trs","translation":[0,0,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":30,"value":{"kind":"trs","translation":[0,0.04,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":60,"value":{"kind":"trs","translation":[0,0.09,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":90,"value":{"kind":"trs","translation":[0,0.17,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}}
+      ]
+    },
+    "lash_l": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"blink"},
+      "target": {"kind":"bone_trs","part":"eye_corner.l"},
+      "samples": [
+        {"input":0,"value":{"kind":"trs","translation":[0,0,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":1,"value":{"kind":"trs","translation":[0,-0.03,-0.25],"scale":[1,1,0.13],"rotation_quat":[0,0,0,1]}}
+      ]
+    },
+    "blink_l": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"blink"},
+      "target": {"kind":"morph_weight","part":"eyelid.l","target":"blink_l"},
+      "samples": [{"input":0,"value":{"kind":"scalar","value":0}},{"input":1,"value":{"kind":"scalar","value":1}}]
+    },
+    "lash_r": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"blink"},
+      "target": {"kind":"bone_trs","part":"eye_corner.r"},
+      "samples": [
+        {"input":0,"value":{"kind":"trs","translation":[0,0,0],"scale":[1,1,1],"rotation_quat":[0,0,0,1]}},
+        {"input":1,"value":{"kind":"trs","translation":[0,-0.03,-0.25],"scale":[1,1,0.13],"rotation_quat":[0,0,0,1]}}
+      ]
+    },
+    "blink_r": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"blink"},
+      "target": {"kind":"morph_weight","part":"eyelid.r","target":"blink_r"},
+      "samples": [{"input":0,"value":{"kind":"scalar","value":0}},{"input":1,"value":{"kind":"scalar","value":1}}]
+    },
+    "smile_lips": {
+      "rep": "solid",
+      "scope": "actor_shared",
+      "input": {"kind":"param","param":"smile"},
+      "target": {"kind":"morph_weight","part":"jaw","target":"smile_lips"},
+      "samples": [{"input":0,"value":{"kind":"scalar","value":0}},{"input":1,"value":{"kind":"scalar","value":1}}]
+    }
+  }
+}

@@ -24,6 +24,23 @@ impl From<&CameraPreset> for CameraState {
     }
 }
 
+pub(crate) fn validate_absolute(
+    target: Vec3,
+    yaw: f32,
+    pitch: f32,
+    height: f32,
+) -> Result<(), String> {
+    if !target.is_finite()
+        || !yaw.is_finite()
+        || !pitch.is_finite()
+        || !height.is_finite()
+        || height <= 0.
+    {
+        return Err("invalid orthographic camera".into());
+    }
+    Ok(())
+}
+
 impl CameraState {
     pub fn pan_planar(&mut self, dx: f32, dy: f32, env: &EnvironmentSpec) {
         let (sin_y, cos_y) = self.yaw_rad.sin_cos();

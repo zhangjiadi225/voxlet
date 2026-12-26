@@ -20,7 +20,8 @@ impl TempPaths {
     }
 
     fn path(&mut self, name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("voxlet_retarget_{}_{}", std::process::id(), name));
+        let p =
+            std::env::temp_dir().join(format!("voxlet_retarget_{}_{}", std::process::id(), name));
         self.0.push(p.clone());
         p
     }
@@ -129,17 +130,35 @@ fn build_box_mesh(min: [f32; 3], max: [f32; 3]) -> (Vec<f32>, Vec<f32>, Vec<f32>
     let [x1, y1, z1] = max;
     let faces: [([[f32; 3]; 4], [f32; 3]); 6] = [
         // +Z front
-        ([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0.0, 0.0, 1.0]),
+        (
+            [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+            [0.0, 0.0, 1.0],
+        ),
         // -Z back
-        ([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0.0, 0.0, -1.0]),
+        (
+            [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+            [0.0, 0.0, -1.0],
+        ),
         // +X right
-        ([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1.0, 0.0, 0.0]),
+        (
+            [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
+            [1.0, 0.0, 0.0],
+        ),
         // -X left
-        ([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1.0, 0.0, 0.0]),
+        (
+            [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
+            [-1.0, 0.0, 0.0],
+        ),
         // +Y top
-        ([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0.0, 1.0, 0.0]),
+        (
+            [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]],
+            [0.0, 1.0, 0.0],
+        ),
         // -Y bottom
-        ([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0.0, -1.0, 0.0]),
+        (
+            [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+            [0.0, -1.0, 0.0],
+        ),
     ];
 
     let mut positions = Vec::with_capacity(24 * 3);
@@ -308,10 +327,8 @@ fn build_humanoid_glb(joints: &[JointDef], clips: &[AnimClipDef]) -> Vec<u8> {
                     ("translation", acc)
                 }
                 AnimValues::Rotation(vals) => {
-                    let flat: Vec<f32> = vals
-                        .iter()
-                        .flat_map(|q| q.normalize().to_array())
-                        .collect();
+                    let flat: Vec<f32> =
+                        vals.iter().flat_map(|q| q.normalize().to_array()).collect();
                     let (v_off, v_len) = push_aligned_f32s(&mut bin, &flat);
                     let acc = push_accessor(v_off, v_len, 5126, vals.len(), "VEC4");
                     ("rotation", acc)
@@ -654,10 +671,12 @@ fn track_max_rotation_angle(track: &BoneTrack) -> f32 {
 }
 
 fn find_clip<'a>(clips: &'a [MotionClip3D], id: &str) -> &'a MotionClip3D {
-    clips
-        .iter()
-        .find(|c| c.id == id)
-        .unwrap_or_else(|| panic!("expected clip '{id}', found {:?}", clips.iter().map(|c| &c.id).collect::<Vec<_>>()))
+    clips.iter().find(|c| c.id == id).unwrap_or_else(|| {
+        panic!(
+            "expected clip '{id}', found {:?}",
+            clips.iter().map(|c| &c.id).collect::<Vec<_>>()
+        )
+    })
 }
 
 fn find_track<'a>(clip: &'a MotionClip3D, bone_id: &str) -> &'a BoneTrack {
@@ -846,7 +865,9 @@ fn test_2_bake_character_b_vrm_retargets_external_mixamo_clips_and_validates() {
     assert_eq!(walk.mode, LoopMode::Loop);
     assert_eq!(walk.duration_ms, 1000);
     assert!(
-        walk.tracks.iter().all(|t| !t.bone_id.starts_with("mixamorig:")),
+        walk.tracks
+            .iter()
+            .all(|t| !t.bone_id.starts_with("mixamorig:")),
         "retargeted tracks must target VRM bone IDs, not Mixamo IDs"
     );
 
@@ -1068,5 +1089,146 @@ fn test_6_retarget_aligns_180_deg_facing_yaw_mismatch() {
     assert!(
         (ql0.x * ql0.w) * (qr0.x * qr0.w) < 0.0,
         "expected opposite-phase leg swing after 180-deg yaw align: left={ql0:?}, right={qr0:?}"
+    );
+}
+
+#[test]
+fn test_7_fast_impulse_247_to_253_ms_and_over_40_keys_are_preserved() {
+    let mut temps = TempPaths::new();
+    let glb_path = temps.path("t7_fast_impulse.glb");
+
+    // 45 keys over 1.0s with a rapid hand lift strictly during 247..=253 ms.
+    let mut times = Vec::new();
+    let mut rots = Vec::new();
+    for i in 0..=40 {
+        if i == 10 {
+            continue;
+        } // the impulse owns the 250ms key
+        let t = i as f32 / 40.0;
+        times.push(t);
+        rots.push(Quat::IDENTITY);
+    }
+    for (t, ang_deg) in [
+        (0.246, 0.0f32),
+        (0.247, 35.0),
+        (0.250, 70.0),
+        (0.253, 35.0),
+        (0.254, 0.0),
+    ] {
+        times.push(t);
+        rots.push(Quat::from_rotation_x(ang_deg.to_radians()));
+    }
+    let mut pairs: Vec<(f32, Quat)> = times.into_iter().zip(rots).collect();
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    pairs.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-5);
+    assert!(pairs.len() > 40);
+    let sorted_times: Vec<f32> = pairs.iter().map(|p| p.0).collect();
+    let sorted_rots: Vec<Quat> = pairs.iter().map(|p| p.1).collect();
+
+    let glb = build_humanoid_glb(
+        &[JointDef {
+            name: "RightArm",
+            parent: None,
+            rest_translation: [0.0, 1.0, 0.0],
+            rest_rotation: Quat::IDENTITY,
+            box_min: [-0.1, -0.1, -0.1],
+            box_max: [0.1, 0.1, 0.1],
+            base_color: [0.8, 0.4, 0.2, 1.0],
+        }],
+        &[AnimClipDef {
+            name: "fast_lift",
+            channels: vec![AnimChannelDef {
+                joint_idx: 0,
+                times: sorted_times,
+                values: AnimValues::Rotation(sorted_rots),
+            }],
+        }],
+    );
+    fs::write(&glb_path, glb).expect("write fast impulse GLB");
+    let loaded = load_animated_glb_file(&glb_path).expect("load GLB");
+    let (_bricks, rig, report) = bake_animated_glb_parts(&loaded, "impulse", 32);
+    let clip = find_clip(&rig.clips, "fast_lift");
+    let track = find_track(clip, "RightArm");
+    assert!(
+        track.keyframes.len() > 32,
+        "expected per-bone adaptive sampling to keep >32 keys, got {}",
+        track.keyframes.len()
+    );
+    let peak = track
+        .keyframes
+        .iter()
+        .find(|k| (k.t - 0.250).abs() < 0.002)
+        .expect("250 ms peak key must be preserved");
+    let angle_deg = (2.0
+        * Quat::from_array(peak.rotation_quat)
+            .normalize()
+            .w
+            .abs()
+            .clamp(0.0, 1.0)
+            .acos())
+    .to_degrees();
+    assert!(
+        angle_deg > 60.0,
+        "expected >=60 deg peak at 250ms, got {angle_deg}"
+    );
+    use voxlet_compiler::pipelines::mesh::{
+        bake_animated_glb_to_surfel, classify_editable_glb_at, retarget_with_report,
+        AnimImportReport, EditableImportClassification,
+    };
+    let (_, _, surface, surface_report) =
+        bake_animated_glb_to_surfel(&loaded, "surface", 32, Some(512), false);
+    let mut retarget_report = AnimImportReport::default();
+    let retargeted = retarget_with_report(&loaded, &rig, Some("target"), &mut retarget_report);
+    let check = |clip: &MotionClip3D, report: &AnimImportReport| {
+        let sampling = &report.clips[0];
+        assert!(sampling.within_tolerance, "{sampling:?}");
+        assert!(sampling.probe_count >= 89 && sampling.source_keys >= 45);
+        let decoded = voxlet_format::v5::roundtrip_rig_clip(clip).unwrap();
+        let track = find_track(&decoded, "RightArm");
+        for (time, expected) in [
+            (246., 0.),
+            (247., 35.),
+            (248.5, 52.5),
+            (250., 70.),
+            (251.5, 52.5),
+            (253., 35.),
+            (254., 0.),
+        ] {
+            let t = time / 1000.;
+            let i = track.keyframes.partition_point(|k| k.t < t);
+            let (a, b) = (&track.keyframes[i - 1], &track.keyframes[i]);
+            let q = Quat::from_array(a.rotation_quat)
+                .slerp(Quat::from_array(b.rotation_quat), (t - a.t) / (b.t - a.t));
+            let angle = (2. * q.xyz().length().atan2(q.w.abs())).to_degrees();
+            assert!(
+                (angle - expected).abs() < 0.35,
+                "{} at {time}ms: {angle}",
+                clip.id
+            );
+        }
+        assert_eq!(decoded.mode, LoopMode::Loop);
+    };
+    check(clip, report.anim_report.as_ref().unwrap());
+    check(
+        &surface.clips[0],
+        surface_report.anim_report.as_ref().unwrap(),
+    );
+    check(&retargeted[0], &retarget_report);
+    let editable = classify_editable_glb_at("editable", &loaded, 0.5, 32, Some(512));
+    let EditableImportClassification::Editable {
+        document,
+        provenance,
+    } = editable
+    else {
+        panic!("expected editable impulse: {editable:?}")
+    };
+    assert!(provenance
+        .samples
+        .iter()
+        .all(|s| s.tri.node_idx != usize::MAX));
+    let product = document.encode("solid").unwrap().decode().unwrap();
+    check(
+        find_clip(&product.bundle.rigs[0].clips, "fast_lift"),
+        surface_report.anim_report.as_ref().unwrap(),
     );
 }

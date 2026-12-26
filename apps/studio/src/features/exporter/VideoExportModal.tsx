@@ -30,7 +30,8 @@ type BaseResolution = 540 | 720 | 1080;
 export interface VideoExportModalProps {
   open: boolean;
   onClose: () => void;
-  renderSourceCanvas: () => HTMLCanvasElement | null;
+  renderSourceCanvas: (snapshot: boolean) => HTMLCanvasElement | null;
+  requireExactReplay?: boolean;
   storyboard: VoxletStoryboardSequence;
   bundleName: string;
   transparentBg: boolean;
@@ -38,7 +39,7 @@ export interface VideoExportModalProps {
   onStartReplay: () => void;
   onStopReplay: () => void;
   renderFrameAt?: (timeMs: number) => Promise<void>;
-  onBeginDeterministicExport?: () => void;
+  onBeginDeterministicExport?: (size: { width: number; height: number }, snapshot: boolean) => void;
   onEndDeterministicExport?: () => void;
   onExportDone?: (summary: string) => void;
 }
@@ -76,6 +77,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   open,
   onClose,
   renderSourceCanvas,
+  requireExactReplay = false,
   storyboard,
   bundleName,
   transparentBg,
@@ -188,8 +190,22 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   if (!open) return null;
 
   const handleRecord = async () => {
-    const canvas = renderSourceCanvas();
+    let canvas: HTMLCanvasElement | null;
+    const snapshot = format === 'png';
+    let began = false;
+    try {
+      if (snapshot) {
+        onBeginDeterministicExport?.(dims, true);
+        began = true;
+      }
+      canvas = renderSourceCanvas(snapshot);
+    } catch (error) {
+      if (began) onEndDeterministicExport?.();
+      setErrorMsg(String(error));
+      return;
+    }
     if (!canvas) {
+      if (began) onEndDeterministicExport?.();
       setErrorMsg('Switch to live WebGPU mode and wait for the selected asset to load before exporting.');
       return;
     }
@@ -211,6 +227,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
       } catch (err) {
         setErrorMsg((err as Error).message || 'PNG export failed');
       } finally {
+        if (began) onEndDeterministicExport?.();
         setRecording(false);
       }
       return;
@@ -224,8 +241,9 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
 
     if (renderFrameAt && isWebCodecsSupported()) {
       setActivePipelineLabel(`Encoding ${format.toUpperCase()} frame-by-frame (WebCodecs)...`);
-      onBeginDeterministicExport?.();
       try {
+        onBeginDeterministicExport?.(dims, false);
+        began = true;
         const blob = await exportDeterministicVideoWebCodecs({
           sourceCanvas: canvas,
           width: dims.width,
@@ -252,11 +270,14 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           webCodecsError = err;
         }
       } finally {
-        onEndDeterministicExport?.();
+        if (began) onEndDeterministicExport?.();
       }
     }
 
-    if (!completedOrCancelled) {
+    if (!completedOrCancelled && requireExactReplay) {
+      setErrorMsg(webCodecsError instanceof Error ? webCodecsError.message
+        : tr('Calibration export needs a frame encoder. Try PNG.', '校准视频需要逐帧编码支持，可改用 PNG。'));
+    } else if (!completedOrCancelled) {
       setActivePipelineLabel('Recording WebGPU canvas (MediaRecorder fallback)...');
       setProgress(0);
       const hasEvents = storyboard.events.length > 0;
@@ -509,7 +530,8 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                 </span>
               ) : (
                 <span className="vx-num" style={{ color: COLORS.amber }}>
-                  {tr('MediaRecorder fallback', 'MediaRecorder 录制回退')} ({mimeHint || tr('unsupported', '不支持')})
+                  {requireExactReplay ? tr('Frame encoder required', '需要逐帧编码')
+                    : tr('MediaRecorder fallback', 'MediaRecorder 录制回退') + ' (' + (mimeHint || tr('unsupported', '不支持')) + ')'}
                 </span>
               )}
             </span>

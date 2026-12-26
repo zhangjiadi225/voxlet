@@ -27,6 +27,7 @@ pub struct InspectedFrame {
 
 pub(crate) enum DrawPass<'a> {
     Playback,
+    OrderedReadback,
     Capture(&'a mut Vec<SurfelAllocation>),
     Reference {
         plan: Vec<SurfelAllocation>,

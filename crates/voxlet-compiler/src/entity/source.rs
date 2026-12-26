@@ -25,12 +25,18 @@ struct Manifest {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Group {
-    rep: String,
-    part: String,
-    patch: String,
-    blocks: Vec<String>,
+#[serde(untagged, deny_unknown_fields)]
+enum Group {
+    Points {
+        rep: String,
+        part: String,
+        patch: String,
+        blocks: Vec<String>,
+    },
+    Imported {
+        samples: usize,
+        blocks: Vec<String>,
+    },
 }
 
 fn identifier(id: &str) -> Result<(), String> {
@@ -52,6 +58,13 @@ fn store_block(
 
 impl Document {
     fn large_tables(&self) -> bool {
+        if self
+            .model_provenance
+            .as_ref()
+            .is_some_and(|p| p.samples.len() > BLOCK_POINTS)
+        {
+            return true;
+        }
         let mut count = 0usize;
         for rep in self.representations.values() {
             let Representation::Surface(model) = rep else {
@@ -119,7 +132,7 @@ impl Document {
                     if !block.is_empty() {
                         blocks.push(store_block(&block, &mut block_sink)?);
                     }
-                    groups.push(Group {
+                    groups.push(Group::Points {
                         rep: rep.clone(),
                         part: part.clone(),
                         patch: patch.clone(),
@@ -127,6 +140,20 @@ impl Document {
                     });
                 }
             }
+        }
+        if let Some(model) = &mut source.model_provenance {
+            let samples = std::mem::take(&mut model.samples);
+            let mut blocks = Vec::new();
+            for chunk in samples.chunks(BLOCK_POINTS) {
+                let bytes = serde_json::to_vec(chunk).map_err(|e| e.to_string())?;
+                let id = format!("{:016x}", content_hash(&bytes));
+                block_sink(&format!("sources/blocks/{id}.json"), &bytes)?;
+                blocks.push(id);
+            }
+            groups.push(Group::Imported {
+                samples: samples.len(),
+                blocks,
+            });
         }
         let manifest = Manifest {
             schema_version: self.schema_version,
@@ -197,32 +224,67 @@ impl Document {
             return Err("invalid source manifest or revision".into());
         }
         let mut budget = VoxletLimits::default().max_uncompressed_bytes;
+        let mut read_block = |id: &str| -> Result<Vec<u8>, String> {
+            identifier(id)?;
+            let raw = fetch(id)?;
+            budget = budget
+                .checked_sub(raw.len())
+                .ok_or("source blocks exceed the workspace budget")?;
+            if format!("{:016x}", content_hash(&raw)) != id {
+                return Err(format!("changed source block {id}"));
+            }
+            Ok(raw)
+        };
         for group in manifest.groups {
+            let (rep, part, patch, blocks) = match group {
+                Group::Points {
+                    rep,
+                    part,
+                    patch,
+                    blocks,
+                } => (rep, part, patch, blocks),
+                Group::Imported { samples, blocks } => {
+                    let model = manifest
+                        .source
+                        .model_provenance
+                        .as_mut()
+                        .ok_or("missing model provenance")?;
+                    if !model.samples.is_empty()
+                        || samples == 0
+                        || samples > VoxletLimits::default().max_surfel_points_per_frame
+                        || blocks.len() != samples.div_ceil(BLOCK_POINTS)
+                    {
+                        return Err("invalid import sample group".into());
+                    }
+                    for id in blocks {
+                        let chunk: Vec<crate::pipelines::mesh::SurfelSourceSample> =
+                            serde_json::from_slice(&read_block(&id)?).map_err(|e| e.to_string())?;
+                        if chunk.len() != (samples - model.samples.len()).min(BLOCK_POINTS) {
+                            return Err("invalid import sample block".into());
+                        }
+                        model.samples.extend(chunk);
+                    }
+                    continue;
+                }
+            };
             let Some(Representation::Surface(model)) =
-                manifest.source.representations.get_mut(&group.rep)
+                manifest.source.representations.get_mut(&rep)
             else {
                 return Err("missing point representation".into());
             };
             let patch = model
                 .nodes
-                .get_mut(&group.part)
-                .and_then(|n| n.patches.get_mut(&group.patch))
+                .get_mut(&part)
+                .and_then(|n| n.patches.get_mut(&patch))
                 .ok_or("missing chunked patch")?;
             let Shape::Points { points } = &mut patch.shape else {
                 return Err("expected an explicit point patch".into());
             };
-            if !points.is_empty() || group.blocks.is_empty() {
+            if !points.is_empty() || blocks.is_empty() {
                 return Err("duplicate or empty source group".into());
             }
-            for id in group.blocks {
-                identifier(&id)?;
-                let raw = fetch(&id)?;
-                budget = budget
-                    .checked_sub(raw.len())
-                    .ok_or("source blocks exceed the workspace budget")?;
-                if format!("{:016x}", content_hash(&raw)) != id {
-                    return Err(format!("changed source block {id}"));
-                }
+            for id in blocks {
+                let raw = read_block(&id)?;
                 let values: Points = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
                 if values.is_empty() || values.len() > BLOCK_POINTS {
                     return Err("invalid point block length".into());

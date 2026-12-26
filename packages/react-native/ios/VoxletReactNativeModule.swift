@@ -10,12 +10,20 @@ public final class VoxletReactNativeModule: Module {
       return true
     }
 
+    Constant("runtimeCapabilitiesJson") {
+      VoxletRuntime.capabilitiesJson()
+    }
+
     AsyncFunction("compileExec") { (requestJson: String) -> String in
       return VoxletCompiler.exec(requestJson)
     }
 
     View(VoxletExpoView.self) {
       Events("onEvent", "onFailure")
+
+      AsyncFunction("inspectJson") { (view: VoxletExpoView, uri: String, reloadKey: String, request: String) -> String in
+        view.inspectJson(uri: uri, reloadKey: reloadKey, request: request)
+      }.runOnQueue(.main)
 
       Prop("bundleUri") { (view: VoxletExpoView, uri: String) in
         view.setBundleUri(uri)
@@ -92,14 +100,21 @@ final class VoxletExpoView: ExpoView {
     rendererView?.setPixelUpscale(UInt32(max(1, min(8, upscale))))
   }
 
+  func inspectJson(uri: String, reloadKey: String, request: String) -> String {
+    guard let rendererView, !loadedUri.isEmpty, uri == loadedUri, reloadKey == loadedReloadKey,
+          pendingUri == uri, pendingReloadKey == reloadKey else {
+      return #"{"ok":false,"reason":"staleSample"}"#
+    }
+    return rendererView.inspectJson(request)
+  }
+
   private func reloadIfNeeded() {
     let uri = pendingUri
     guard !uri.isEmpty, let rendererView else { return }
     if uri == loadedUri && pendingReloadKey == loadedReloadKey {
       return
     }
-    loadedUri = uri
-    loadedReloadKey = pendingReloadKey
+    loadedUri = ""
     let cleanUri = uri.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? uri
     let url: URL?
     if cleanUri.hasPrefix("file://") {
@@ -122,6 +137,8 @@ final class VoxletExpoView: ExpoView {
     }
     do {
       try rendererView.loadBundle(at: targetUrl)
+      loadedUri = uri
+      loadedReloadKey = pendingReloadKey
       if isTransparentBg {
         _ = rendererView.sendPacket(
           "{\"cmd\":\"setRenderStyle\",\"transparent_bg\":true,\"parallax_strength\":0,\"dof_strength\":0,\"sprite_lighting\":0}"

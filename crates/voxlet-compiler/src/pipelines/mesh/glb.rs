@@ -10,6 +10,7 @@ use super::obj::load_obj_mesh;
 use super::types::{
     AlphaMode, BakedTriangle, GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty,
     GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
+    TriangleProvenance,
 };
 use crate::importers::ImportError;
 use crate::pack::CompileError;
@@ -115,7 +116,11 @@ impl<'a> GlbBufferReader<'a> {
         self.bin_slice.get(off..off + len)
     }
 
-    fn accessor_meta(&self, acc_idx: usize, default_stride: usize) -> Option<(&'a [u8], usize, usize, usize, u64)> {
+    fn accessor_meta(
+        &self,
+        acc_idx: usize,
+        default_stride: usize,
+    ) -> Option<(&'a [u8], usize, usize, usize, u64)> {
         let acc = self.accessors?.get(acc_idx)?;
         let bv_idx = acc["bufferView"].as_u64().map(|v| v as usize)?;
         let raw = self.view_slice(bv_idx)?;
@@ -469,6 +474,7 @@ fn push_voxlet_skinned_tris(
     pre_m: Mat4,
     remap: Option<&[u16]>,
     rigid_joint: Option<u16>,
+    node_idx: usize,
 ) {
     let apply_pre = !pre_m.abs_diff_eq(Mat4::IDENTITY, 1e-5);
     let nmat = if apply_pre {
@@ -531,6 +537,10 @@ fn push_voxlet_skinned_tris(
                     xform_n(st.tri.norm[1]),
                     xform_n(st.tri.norm[2]),
                 ],
+                provenance: st
+                    .tri
+                    .provenance
+                    .map(|tri| TriangleProvenance { node_idx, ..tri }),
                 ..st.tri.clone()
             },
             joints,
@@ -579,12 +589,7 @@ fn build_topological_joints(
     let mut state = vec![0u8; n]; // 0 = unvisited, 1 = visiting, 2 = done
     let mut order = Vec::with_capacity(n);
 
-    fn visit(
-        i: usize,
-        parent_of: &[Option<usize>],
-        state: &mut [u8],
-        order: &mut Vec<usize>,
-    ) {
+    fn visit(i: usize, parent_of: &[Option<usize>], state: &mut [u8], order: &mut Vec<usize>) {
         if state[i] != 0 {
             return;
         }
@@ -721,9 +726,10 @@ fn parse_animations(
     reader: &GlbBufferReader<'_>,
     joint_nodes: &HashSet<usize>,
     anim_adjusts: &HashMap<usize, JointAnimAdjust>,
-) -> Vec<GlbAnimationClip> {
+) -> (Vec<GlbAnimationClip>, Vec<String>) {
+    let mut unsupported_channels = Vec::new();
     let Some(anims) = doc["animations"].as_array() else {
-        return Vec::new();
+        return (Vec::new(), unsupported_channels);
     };
     let mut out = Vec::with_capacity(anims.len());
     for (ai, anim) in anims.iter().enumerate() {
@@ -753,7 +759,10 @@ fn parse_animations(
                 "translation" => GlbAnimProperty::Translation,
                 "rotation" => GlbAnimProperty::Rotation,
                 "scale" => GlbAnimProperty::Scale,
-                _ => continue,
+                other => {
+                    unsupported_channels.push(format!("{name}: node {target_node} path '{other}'"));
+                    continue;
+                }
             };
             let Some(samp_idx) = ch["sampler"].as_u64().map(|v| v as usize) else {
                 continue;
@@ -763,7 +772,12 @@ fn parse_animations(
             };
             let interpolation = match samp["interpolation"].as_str().unwrap_or("LINEAR") {
                 "STEP" => GlbAnimInterpolation::Step,
-                "CUBICSPLINE" => GlbAnimInterpolation::CubicSpline,
+                "CUBICSPLINE" => {
+                    unsupported_channels.push(format!(
+                        "{name}: node {target_node} CUBICSPLINE tangents approximated by keyframe values"
+                    ));
+                    GlbAnimInterpolation::CubicSpline
+                }
                 _ => GlbAnimInterpolation::Linear,
             };
             let Some(in_acc) = samp["input"].as_u64().map(|v| v as usize) else {
@@ -860,7 +874,7 @@ fn parse_animations(
             });
         }
     }
-    out
+    (out, unsupported_channels)
 }
 
 /// Parses a glTF 2.0 binary `.glb` buffer including topologically sorted skin joints,
@@ -947,7 +961,7 @@ pub fn load_animated_glb_bytes(
             let Some(prims) = mesh["primitives"].as_array() else {
                 continue;
             };
-            for prim in prims {
+            for (prim_idx, prim) in prims.iter().enumerate() {
                 let Some(pos_acc) = prim["attributes"]["POSITION"].as_u64().map(|v| v as usize)
                 else {
                     continue;
@@ -1033,9 +1047,9 @@ pub fn load_animated_glb_bytes(
                             roughness_factor = (rf as f32).clamp(0.04, 1.0);
                         }
                         tex_idx = resolve_tex_idx(&pbr["baseColorTexture"]);
-                        if let Some(xform) =
-                            pbr["baseColorTexture"]["extensions"]["KHR_texture_transform"]
-                                .as_object()
+                        if let Some(xform) = pbr["baseColorTexture"]["extensions"]
+                            ["KHR_texture_transform"]
+                            .as_object()
                         {
                             if let Some(sc) = xform.get("scale").and_then(|v| v.as_array()) {
                                 if sc.len() == 2 {
@@ -1105,7 +1119,7 @@ pub fn load_animated_glb_bytes(
                 let mut out_dot = 0.0f64;
                 if v_cnt_used > 0 {
                     centroid /= v_cnt_used as f32;
-                    for tri in indices.as_chunks::<3>().0 {
+                    for tri in indices.as_chunks::<3>().0.iter().copied() {
                         let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
                         if i0 >= pos.len() || i1 >= pos.len() || i2 >= pos.len() {
                             continue;
@@ -1129,7 +1143,7 @@ pub fn load_animated_glb_bytes(
                     && out_dot < -1e-4;
 
                 let mut local_tris = Vec::with_capacity(indices.len() / 3);
-                for tri in indices.as_chunks::<3>().0 {
+                for (tri_idx, tri) in indices.as_chunks::<3>().0.iter().copied().enumerate() {
                     let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
                     if i0 >= pos.len() || i1 >= pos.len() || i2 >= pos.len() {
                         continue;
@@ -1168,6 +1182,13 @@ pub fn load_animated_glb_bytes(
                             is_glass,
                             double_sided,
                             is_unlit,
+                            provenance: Some(TriangleProvenance {
+                                node_idx: usize::MAX,
+                                mesh_idx,
+                                primitive_idx: prim_idx,
+                                triangle_idx: tri_idx,
+                                vertex_indices: [i0, i1, i2],
+                            }),
                         },
                         joints: [
                             joints_attr.get(i0).copied().unwrap_or([0; 4]),
@@ -1285,8 +1306,15 @@ pub fn load_animated_glb_bytes(
             ibms: Vec<Mat4>,
         }
         enum MeshBinding {
-            Skinned { mesh_idx: usize, skin_idx: usize },
-            Rigid { node_idx: usize, mesh_idx: usize },
+            Skinned {
+                node_idx: usize,
+                mesh_idx: usize,
+                skin_idx: usize,
+            },
+            Rigid {
+                node_idx: usize,
+                mesh_idx: usize,
+            },
         }
 
         let skins_arr = doc["skins"].as_array();
@@ -1331,10 +1359,8 @@ pub fn load_animated_glb_bytes(
                             .iter()
                             .enumerate()
                             .map(|(ji, &j_node)| {
-                                let j_world = node_worlds
-                                    .get(j_node)
-                                    .copied()
-                                    .unwrap_or(Mat4::IDENTITY);
+                                let j_world =
+                                    node_worlds.get(j_node).copied().unwrap_or(Mat4::IDENTITY);
                                 let ibm = parsed.ibms.get(ji).copied().unwrap_or(Mat4::IDENTITY);
                                 j_world * ibm
                             })
@@ -1342,6 +1368,7 @@ pub fn load_animated_glb_bytes(
                         push_skinned(&mut triangles, local_tris, &joint_mats);
                         has_skinned_mesh = true;
                         mesh_bindings.push(MeshBinding::Skinned {
+                            node_idx: ni,
                             mesh_idx: mi,
                             skin_idx: si,
                         });
@@ -1468,12 +1495,8 @@ pub fn load_animated_glb_bytes(
                 });
             }
 
-            let (sorted, orig_to_sorted, adjusts) = build_topological_joints(
-                nodes,
-                &node_parents,
-                &unified_joint_nodes,
-                &unified_ibms,
-            );
+            let (sorted, orig_to_sorted, adjusts) =
+                build_topological_joints(nodes, &node_parents, &unified_joint_nodes, &unified_ibms);
             joint_node_set = sorted.iter().map(|j| j.node_idx).collect();
             parsed_joints = sorted;
             anim_adjusts = adjusts;
@@ -1498,7 +1521,11 @@ pub fn load_animated_glb_bytes(
             // Emit all skinned and rigid mesh triangles in scene-node order matching `base_mesh`.
             for binding in &mesh_bindings {
                 match *binding {
-                    MeshBinding::Skinned { mesh_idx, skin_idx } => {
+                    MeshBinding::Skinned {
+                        node_idx,
+                        mesh_idx,
+                        skin_idx,
+                    } => {
                         let local_tris = &mesh_prims[mesh_idx];
                         let remap = &skin_remaps[&skin_idx];
                         let pre_m = skin_align_mats
@@ -1511,6 +1538,7 @@ pub fn load_animated_glb_bytes(
                             pre_m,
                             Some(remap),
                             None,
+                            node_idx,
                         );
                     }
                     MeshBinding::Rigid { node_idx, mesh_idx } => {
@@ -1540,6 +1568,7 @@ pub fn load_animated_glb_bytes(
                             pre_m,
                             None,
                             Some(sorted_j),
+                            node_idx,
                         );
                     }
                 }
@@ -1551,7 +1580,9 @@ pub fn load_animated_glb_bytes(
         }
     }
 
-    let animations = parse_animations(&doc, &reader, &joint_node_set, &anim_adjusts);
+    let (animations, unsupported_channels) =
+        parse_animations(&doc, &reader, &joint_node_set, &anim_adjusts);
+    let source_content_id = format!("{:016x}", voxlet_format::fnv1a_64(bytes));
 
     Ok(LoadedAnimatedGlb {
         base_mesh: LoadedMesh {
@@ -1561,6 +1592,8 @@ pub fn load_animated_glb_bytes(
         skinned_tris,
         joints: parsed_joints,
         animations,
+        source_content_id,
+        unsupported_channels,
     })
 }
 
@@ -1599,6 +1632,8 @@ pub fn load_animated_glb_file(path: &Path) -> Result<LoadedAnimatedGlb, CompileE
             skinned_tris: Vec::new(),
             joints: Vec::new(),
             animations: Vec::new(),
+            source_content_id: format!("{:016x}", voxlet_format::fnv1a_64(&bytes)),
+            unsupported_channels: Vec::new(),
         })
     }
 }

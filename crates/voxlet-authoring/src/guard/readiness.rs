@@ -168,8 +168,16 @@ pub(crate) fn track_scope<'a>(
         for edit in &change.ops {
             let (action, local, time) = match &edit.change {
                 Change::Animate {
-                    action, angles_deg, ..
-                } => (action, angles_deg.is_none(), None),
+                    action,
+                    angles_deg,
+                    track,
+                    local,
+                    ..
+                } => (
+                    action,
+                    *local || (angles_deg.is_none() && track.is_none()),
+                    None,
+                ),
                 Change::InsertKey { action, local, key }
                 | Change::UpdateKey { action, local, key } => (action, *local, Some(key.ms())),
                 Change::RemoveKey { action, local, ms } => (action, *local, Some(*ms)),

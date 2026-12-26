@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use voxlet_format::{
-    ActorBehavior, BoneVisual, CameraFramingReport, CameraPreset, EnvironmentSpec,
-    SceneActorSpec, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
-    SpatialInspectReport, SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, SurfaceMode,
-    VoxletWorldBundle, WorldAabb, CHUNK_SIDE,
+    ActorBehavior, BoneVisual, CameraFramingReport, CameraPreset, EnvironmentSpec, SceneActorSpec,
+    SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge, SpatialInspectReport,
+    SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, SurfaceMode, VoxletWorldBundle,
+    WorldAabb, CHUNK_SIDE,
 };
 
 const SUPPORT_TOLERANCE_VOXELS: f32 = 1.5;
@@ -70,11 +70,7 @@ fn camera_basis(yaw_rad: f32, pitch_rad: f32) -> CameraBasis {
     let right = Vec3::new(cos_y, sin_y, 0.0).normalize();
     let forward = Vec3::new(-sin_y * cos_p, cos_y * cos_p, -sin_p).normalize();
     let up = right.cross(forward).normalize();
-    CameraBasis {
-        right,
-        forward,
-        up,
-    }
+    CameraBasis { right, forward, up }
 }
 
 fn sample_ground_z(env: &EnvironmentSpec, x: f32, y: f32) -> f32 {
@@ -282,17 +278,14 @@ fn estimate_actor_aabb_with_maps(
                 }
             }
             BoneVisual::IkLimb(ik) => {
-                let half_pad = [
-                    ik.upper_brick_id.as_str(),
-                    ik.lower_brick_id.as_str(),
-                ]
-                .iter()
-                .filter_map(|id| brick_map.get(id))
-                .map(|&bi| {
-                    let b = &bundle.bricks[bi];
-                    (b.dims[0].min(b.dims[1]) as f32) * 0.5
-                })
-                .fold(0.5f32, f32::max);
+                let half_pad = [ik.upper_brick_id.as_str(), ik.lower_brick_id.as_str()]
+                    .iter()
+                    .filter_map(|id| brick_map.get(id))
+                    .map(|&bi| {
+                        let b = &bundle.bricks[bi];
+                        (b.dims[0].min(b.dims[1]) as f32) * 0.5
+                    })
+                    .fold(0.5f32, f32::max);
                 let rest = Vec3::from_array(ik.rest_target);
                 let max_reach = (ik.upper_len + ik.lower_len).max(0.5);
                 let clamped_target = if rest.length() > max_reach {
@@ -301,8 +294,14 @@ fn estimate_actor_aabb_with_maps(
                     rest
                 };
                 for anchor in [Vec3::ZERO, clamped_target] {
-                    expand_aabb(&mut acc, to_world(anchor + Vec3::new(-half_pad, -half_pad, 0.0)));
-                    expand_aabb(&mut acc, to_world(anchor + Vec3::new(half_pad, half_pad, 0.0)));
+                    expand_aabb(
+                        &mut acc,
+                        to_world(anchor + Vec3::new(-half_pad, -half_pad, 0.0)),
+                    );
+                    expand_aabb(
+                        &mut acc,
+                        to_world(anchor + Vec3::new(half_pad, half_pad, 0.0)),
+                    );
                 }
             }
         }
@@ -328,7 +327,10 @@ fn estimate_actor_aabb_with_maps(
                     let wp = bone_pos[bi];
                     let wr = bone_rot[bi];
                     let ws = bone_scale[bi];
-                    for corner in aabb_corners(WorldAabb { min: bmin, max: bmax }) {
+                    for corner in aabb_corners(WorldAabb {
+                        min: bmin,
+                        max: bmax,
+                    }) {
                         let p = actor_pos + actor_rot * ((wp + wr * (corner * ws)) * scale);
                         expand_aabb(&mut acc, p);
                     }
@@ -575,11 +577,7 @@ pub fn resolve_recipe_spatial_rules(
                 ortho_height_voxels: ortho_h,
             };
 
-            if let Some(existing) = bundle
-                .camera_presets
-                .iter_mut()
-                .find(|p| p.id == preset.id)
-            {
+            if let Some(existing) = bundle.camera_presets.iter_mut().find(|p| p.id == preset.id) {
                 *existing = preset;
             } else {
                 bundle.camera_presets.push(preset);
@@ -681,7 +679,11 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
     for deck in &env.elevated_decks {
         let aabb = WorldAabb {
             min: [deck.x_min, deck.y_min, deck.edge_z],
-            max: [deck.x_max, deck.y_max, deck.edge_z + deck.crown_rise_z.max(0.5)],
+            max: [
+                deck.x_max,
+                deck.y_max,
+                deck.edge_z + deck.crown_rise_z.max(0.5),
+            ],
         };
         deck_aabbs.push(aabb);
         nodes.push(SceneGraphNode {
@@ -872,8 +874,8 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
                 });
             }
 
-            let both_stationary_or_free = is_stationary(&bundle.actors[i])
-                && is_stationary(&bundle.actors[j]);
+            let both_stationary_or_free =
+                is_stationary(&bundle.actors[i]) && is_stationary(&bundle.actors[j]);
             if both_stationary_or_free {
                 let vol = actor_aabbs[i].overlap_volume(&actor_aabbs[j]);
                 if vol > OVERLAP_EDGE_MIN_VOLUME {
@@ -917,8 +919,7 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
 
         let mut visible_actors = 0usize;
         let mut primary_rect: Option<(f32, f32, f32, f32, f32)> = None;
-        let mut actor_rects: Vec<(f32, f32, f32, f32, f32)> =
-            Vec::with_capacity(actor_aabbs.len());
+        let mut actor_rects: Vec<(f32, f32, f32, f32, f32)> = Vec::with_capacity(actor_aabbs.len());
 
         for (idx, aabb) in actor_aabbs.iter().enumerate() {
             let rect = project_aabb_rect(*aabb, origin, basis);
@@ -932,32 +933,31 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
             actor_rects.push(rect);
         }
 
-        let (primary_coverage_ratio, occluded) = if let Some((pu0, pu1, pv0, pv1, pdepth)) =
-            primary_rect
-        {
-            let p_height = (pv1 - pv0).max(0.0);
-            let coverage = (p_height / preset.ortho_height_voxels.max(1.0)).clamp(0.0, 2.0);
-            let p_area = ((pu1 - pu0).max(0.0) * p_height).max(1e-3);
+        let (primary_coverage_ratio, occluded) =
+            if let Some((pu0, pu1, pv0, pv1, pdepth)) = primary_rect {
+                let p_height = (pv1 - pv0).max(0.0);
+                let coverage = (p_height / preset.ortho_height_voxels.max(1.0)).clamp(0.0, 2.0);
+                let p_area = ((pu1 - pu0).max(0.0) * p_height).max(1e-3);
 
-            let check_occluder = |r: (f32, f32, f32, f32, f32)| -> bool {
-                if r.4 >= pdepth - 1.0 {
-                    return false;
-                }
-                let ou = (pu1.min(r.1) - pu0.max(r.0)).max(0.0);
-                let ov = (pv1.min(r.3) - pv0.max(r.2)).max(0.0);
-                (ou * ov) / p_area > 0.5
+                let check_occluder = |r: (f32, f32, f32, f32, f32)| -> bool {
+                    if r.4 >= pdepth - 1.0 {
+                        return false;
+                    }
+                    let ou = (pu1.min(r.1) - pu0.max(r.0)).max(0.0);
+                    let ov = (pv1.min(r.3) - pv0.max(r.2)).max(0.0);
+                    (ou * ov) / p_area > 0.5
+                };
+
+                let occ_actor = actor_rects.iter().skip(1).any(|&r| check_occluder(r));
+                let occ_deck = deck_aabbs
+                    .iter()
+                    .map(|&db| project_aabb_rect(db, origin, basis))
+                    .any(check_occluder);
+
+                (coverage, occ_actor || occ_deck)
+            } else {
+                (0.0, false)
             };
-
-            let occ_actor = actor_rects.iter().skip(1).any(|&r| check_occluder(r));
-            let occ_deck = deck_aabbs
-                .iter()
-                .map(|&db| project_aabb_rect(db, origin, basis))
-                .any(check_occluder);
-
-            (coverage, occ_actor || occ_deck)
-        } else {
-            (0.0, false)
-        };
 
         camera_framing.push(CameraFramingReport {
             preset_id: preset.id.clone(),
@@ -1022,6 +1022,7 @@ mod tests {
                 tracks: vec![],
             }],
             sockets: Vec::new(),
+            extensions: None,
         };
 
         VoxletWorldBundle {
@@ -1218,7 +1219,11 @@ mod tests {
     fn scene_graph_edges_and_framing_report_populated() {
         let mut bundle = make_test_bundle();
         bundle.actors = vec![
-            make_actor("deck_actor", [0.0, 0.0, 16.0], SurfaceMode::ElevatedOrGround),
+            make_actor(
+                "deck_actor",
+                [0.0, 0.0, 16.0],
+                SurfaceMode::ElevatedOrGround,
+            ),
             make_actor("ground_actor", [-20.0, 0.0, 10.0], SurfaceMode::Ground),
         ];
         bundle.camera_presets = vec![CameraPreset {

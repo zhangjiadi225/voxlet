@@ -31,6 +31,12 @@ use VxcChunkKind::*;
 
 type Result<T> = std::result::Result<T, FormatError>;
 
+/// Measure the pose after the same quantization used in a stored rig clip.
+pub fn roundtrip_rig_clip(clip: &MotionClip3D) -> Result<MotionClip3D> {
+    let mut budget = crate::VoxletLimits::default().max_uncompressed_bytes;
+    rig_codec::decode(&rig_codec::encode(clip)?, &mut budget)
+}
+
 fn bad(reason: &str) -> FormatError {
     FormatError::Codec(reason.into())
 }
@@ -160,6 +166,7 @@ impl VxcV5Manifest {
                     clips: vec![],
                     walk_reference_speed: a.walk_reference_speed,
                     sockets: a.sockets.clone(),
+                    extensions: None,
                 })
                 .collect(),
             splines: b.splines.clone(),

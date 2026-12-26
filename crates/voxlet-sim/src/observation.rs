@@ -1,11 +1,50 @@
 //! Opt-in captures of one actual simulation evaluation. No shadow animation evaluator.
 use super::{ik::TwoBoneIkSolution, skeleton::ClipSample, SimFrameSnapshot, VoxletSimulation};
 use glam::{Mat4, Vec3, Vec4};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 pub struct ObservedFrame {
     pub frame: SimFrameSnapshot,
     pub actors: Vec<ActorPose>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayCamera {
+    pub target: [f32; 3],
+    pub yaw_rad: f32,
+    pub pitch_rad: f32,
+    pub ortho_height_voxels: f32,
+}
+
+impl From<crate::CameraState> for ReplayCamera {
+    fn from(c: crate::CameraState) -> Self {
+        Self {
+            target: c.target.to_array(),
+            yaw_rad: c.yaw_rad,
+            pitch_rad: c.pitch_rad,
+            ortho_height_voxels: c.ortho_height_voxels,
+        }
+    }
+}
+
+/// One actor's input to a deterministic frame. Retain the unwrapped clip clock
+/// separately from the scene clock driving secondary motion and director cues.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaybackTake {
+    pub actor_id: Option<String>,
+    pub clip: String,
+    pub time_ms: f64,
+    pub frame_time_ms: Option<u64>,
+    pub camera: ReplayCamera,
+    pub overrides: BTreeMap<String, f32>,
+    pub variant: Option<String>,
+    pub parallax_strength: Option<f32>,
+    pub lod_bias: Option<f32>,
+    pub secondary_motion: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -29,7 +68,7 @@ impl Transition {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ActorPose {
     pub actor_index: usize,
     pub actor_id: String,
@@ -54,45 +93,111 @@ pub struct ActorPose {
     pub cards: Range<usize>,
     pub bricks: Range<usize>,
     pub surfels: Range<usize>,
+    /// Bone indices hidden by discrete visibility tracks (child transforms and sockets remain live).
+    pub hidden_bones: Vec<usize>,
+    pub resolved_params: Vec<crate::agent_rt::ResolvedParamValue>,
+    pub variant_clip: Option<String>,
+    pub variant_basis: Option<String>,
+    pub(crate) view_input: Option<Box<crate::view::ActorViewInput>>,
 }
 
 impl ObservedFrame {
-    /// Position of a packed point before screen-space effects, using exactly
-    /// the joint palette and matrix range emitted for this draw.
+    /// Position of a packed point before screen-space effects, applying sparse
+    /// morph targets in local space BEFORE the joint palette emitted for this draw.
     pub fn world_point(
         &self,
         bundle: &voxlet_format::VoxletWorldBundle,
         draw_index: usize,
         point_index: usize,
     ) -> Option<Vec3> {
-        let draw = self.frame.surfel_instances.get(draw_index)?;
-        let asset = bundle.surfels.get(draw.surfel_index as usize)?;
-        let point = asset.unpack_point(*asset.points.get(point_index)?);
-        let local = Vec3::from_array(point.pos).extend(1.);
-        let offset = draw.matrix_offset as usize;
-        let end = offset.checked_add(draw.matrix_count as usize)?;
-        let palette = self.frame.surfel_skin_matrices.get(offset..end)?;
-        let transform = |i: usize| {
-            let rows = palette.get(i)?;
-            Some(Vec3::from_array(
-                rows.map(|row| Vec4::from_array(row).dot(local)),
-            ))
-        };
-        let pos = if draw.is_skinned {
-            let skin = asset.unpack_skin_influence(point_index)?;
-            let mut blended = Vec3::ZERO;
-            for (joint, weight) in skin.joints.into_iter().zip(skin.weights) {
-                if weight > 0. {
-                    blended += transform(joint as usize)? * weight;
-                }
-            }
-            blended
-        } else {
-            transform(0)?
-        };
-        pos.is_finite().then_some(pos)
+        self.world_point_morphed(bundle, draw_index, point_index)
+            .map(|(pos, _, _)| pos)
     }
 
+    /// World position, transformed normal, and effective radius of a packed point
+    /// after applying active sparse morph deltas and skinning in canonical order.
+    pub fn world_point_morphed(
+        &self,
+        bundle: &voxlet_format::VoxletWorldBundle,
+        draw_index: usize,
+        point_index: usize,
+    ) -> Option<(Vec3, Vec3, f32)> {
+        let draw = self.frame.surfel_instances.get(draw_index)?;
+        let asset = bundle.surfels.get(draw.surfel_index as usize)?;
+        draw.sample_world(
+            asset,
+            &self.frame.surfel_skin_matrices,
+            &self.frame.surfel_morph_weights,
+            point_index,
+        )
+    }
+}
+
+impl crate::EvaluatedSurfelInstance {
+    /// Reference for visual queries and mixed surface transitions. Transform the tangent plane
+    /// with the same skin Jacobian as the draw shader, including nonuniform scales and mirrors.
+    pub fn sample_world(
+        &self,
+        asset: &voxlet_format::SurfelAsset,
+        matrices: &[[[f32; 4]; 3]],
+        morph_weights: &[f32],
+        point_index: usize,
+    ) -> Option<(Vec3, Vec3, f32)> {
+        let w = self.morph_weight_offset as usize;
+        let weights = morph_weights.get(w..w.checked_add(self.morph_weight_count as usize)?)?;
+        let (p, n, radius) = asset.eval_local_morphed(point_index, weights)?;
+        let local = Vec3::from_array(p).extend(1.);
+        let normal = Vec3::from_array(n);
+        let offset = self.matrix_offset as usize;
+        let palette = matrices.get(offset..offset.checked_add(self.matrix_count as usize)?)?;
+        let mut rows = [Vec4::ZERO; 3];
+        let mut joint_delta = Vec3::ZERO;
+        let mut gradient = Vec3::ZERO;
+        if self.is_skinned {
+            let skin = asset.unpack_skin_influence(point_index)?;
+            for (joint, weight) in skin.joints.into_iter().zip(skin.weights) {
+                if weight > 0. {
+                    let m = palette.get(joint as usize)?;
+                    for (row, v) in rows.iter_mut().zip(m) {
+                        *row += weight * Vec4::from_array(*v);
+                    }
+                }
+            }
+            if skin.weights[0] > 0. && skin.weights[1] > 0. && self.weight_ramp != Vec4::ZERO {
+                let t = self.weight_ramp.dot(local).clamp(0., 1.);
+                gradient = self.weight_ramp.truncate() * (6. * t * (1. - t));
+                let position = |j: u16| {
+                    Vec3::from_array(palette[j as usize].map(|r| Vec4::from_array(r).dot(local)))
+                };
+                joint_delta = position(skin.joints[1]) - position(skin.joints[0]);
+            }
+        } else {
+            rows = palette.first()?.map(Vec4::from_array);
+        }
+        let pos = Vec3::from_array(rows.map(|r| r.dot(local)));
+        let [x, y, z] = rows.map(Vec4::truncate);
+        let linear = |v: Vec3| Vec3::new(x.dot(v), y.dot(v), z.dot(v));
+        let tangent = |v| (linear(v) + joint_delta * gradient.dot(v)) * radius;
+        let axis = if normal.z.abs() < 0.92 {
+            Vec3::Z
+        } else {
+            Vec3::X
+        };
+        let t = axis.cross(normal).normalize_or_zero();
+        let u = tangent(t);
+        let v = tangent(normal.cross(t));
+        let raw = u.cross(v) * if x.cross(y).dot(z) < 0. { -1. } else { 1. };
+        let nrm = if raw.length_squared() > 1e-12 {
+            raw.normalize()
+        } else {
+            linear(normal).normalize_or_zero()
+        };
+        let r = u.length().max(v.length());
+        (pos.is_finite() && nrm.is_finite() && r.is_finite()).then_some((pos, nrm, r))
+    }
+}
+
+impl ObservedFrame {
     pub fn actor(&self, id: &str) -> Result<&ActorPose, String> {
         let pose = self
             .actors
@@ -107,6 +212,166 @@ impl ObservedFrame {
 }
 
 impl VoxletSimulation {
+    /// Capture a completed draw, excluding any transient preview or clip blend.
+    /// A directional clip must have a declared mapping. Legacy name matching is
+    /// still allowed for playback, but is not proof of the intended action.
+    pub fn capture_take(
+        &self,
+        frame: &ObservedFrame,
+        actor_id: &str,
+    ) -> Result<PlaybackTake, String> {
+        use crate::agent_rt::ParamValueSource;
+        let pose = frame
+            .actors
+            .iter()
+            .find(|p| p.actor_id == actor_id)
+            .ok_or("noSample")?;
+        let actual = pose.resolved.as_ref().ok_or("noActiveClip")?;
+        if pose.transitioning || pose.transition.is_some() {
+            return Err("transitionActive".into());
+        }
+        if self.bone_previews.contains_key(&pose.actor_index) {
+            return Err("previewActive".into());
+        }
+        if actual != &pose.requested && pose.variant_clip.as_ref() != Some(actual) {
+            return Err("undeclaredVariant".into());
+        }
+        Ok(PlaybackTake {
+            actor_id: Some(actor_id.into()),
+            clip: pose.requested.clone(),
+            time_ms: pose.clock_ms,
+            frame_time_ms: Some(frame.frame.time_ms),
+            camera: frame.frame.camera.into(),
+            overrides: pose
+                .resolved_params
+                .iter()
+                .filter(|p| p.source == ParamValueSource::HostOverride)
+                .map(|p| (p.id.clone(), p.value))
+                .collect(),
+            variant: Some(actual.clone()),
+            parallax_strength: Some(frame.frame.parallax_strength),
+            lod_bias: Some(frame.frame.surfel_lod_bias),
+            secondary_motion: Some(self.secondary_motion_enabled),
+        })
+    }
+
+    /// Apply exactly one set of playback inputs. Roll back the small mutable
+    /// state if direction selection, surface validation or rendering fails.
+    /// Never copy the scene's point buffers or advance any other actor's clock.
+    pub fn replay_take(
+        &mut self,
+        actor_id: &str,
+        take: &PlaybackTake,
+        present: impl FnOnce(&Self, &ObservedFrame) -> Result<(), String>,
+    ) -> Result<ObservedFrame, String> {
+        const MAX_TIME: u64 = (1 << 53) - 1;
+        let scene_time = take.frame_time_ms.unwrap_or(take.time_ms as u64);
+        if !(0.0..=MAX_TIME as f64).contains(&take.time_ms) || scene_time > MAX_TIME {
+            return Err("invalidTime".into());
+        }
+        if take
+            .actor_id
+            .as_deref()
+            .is_some_and(|name| name != actor_id)
+        {
+            return Err("actorMismatch".into());
+        }
+        let idx = self.seek_target(actor_id, &take.clip, take.time_ms as u64)?;
+        let camera = crate::HostPacket::SetCamera {
+            target: take.camera.target,
+            yaw_rad: take.camera.yaw_rad,
+            pitch_rad: take.camera.pitch_rad,
+            ortho_height_voxels: take.camera.ortho_height_voxels,
+        };
+        self.validate_packet(&camera)?;
+        let parallax = take.parallax_strength.unwrap_or(self.parallax_strength);
+        let lod = take.lod_bias.unwrap_or(self.surfel_lod_bias);
+        if !(0.0..=1.0).contains(&parallax) || !(0.25..=2.0).contains(&lod) {
+            return Err("invalidView".into());
+        }
+        for (name, value) in &take.overrides {
+            let writes = self
+                .parameter_writes(actor_id, name, *value)
+                .map_err(|(_, reason)| reason)?;
+            if writes.as_slice() != [(idx, true)] {
+                return Err(format!("unknown parameter {name}"));
+            }
+        }
+        let previous = (
+            self.actors[idx].clone(),
+            self.agent_states[idx].clone(),
+            self.bone_previews.clone(),
+            self.active_cue_flags.clone(),
+            self.camera,
+            self.camera_goal,
+            self.tour_playing,
+            self.paused,
+            self.time_ms,
+            self.frame_id,
+            self.parallax_strength,
+            self.surfel_lod_bias,
+            self.secondary_motion_enabled,
+        );
+        let pending = self.pending_events.len();
+        self.try_apply_packet(camera)?;
+        self.paused = true;
+        self.time_ms = scene_time;
+        self.parallax_strength = parallax;
+        self.surfel_lod_bias = lod;
+        self.secondary_motion_enabled = take
+            .secondary_motion
+            .unwrap_or(self.secondary_motion_enabled);
+        self.bone_previews.remove(&idx);
+        self.actors[idx].seek(&take.clip, take.time_ms);
+        for name in previous.1.param_overrides.keys() {
+            if !take.overrides.contains_key(name) {
+                self.apply_packet(crate::HostPacket::ClearAgentParam {
+                    actor_id: actor_id.into(),
+                    name: name.clone(),
+                });
+            }
+        }
+        for (name, &value) in &take.overrides {
+            self.apply_packet(crate::HostPacket::SetAgentParam {
+                actor_id: actor_id.into(),
+                name: name.clone(),
+                value,
+            });
+        }
+        let mut actors = Vec::new();
+        let frame = self.snapshot_with_poses(Some(&mut actors), true);
+        self.pending_events.truncate(pending);
+        let observed = ObservedFrame { frame, actors };
+        let result = self.capture_take(&observed, actor_id).and_then(|actual| {
+            if actual.clip != take.clip
+                || (take.variant.is_some() && take.variant != actual.variant)
+            {
+                return Err("variantMismatch".into());
+            }
+            present(self, &observed)
+        });
+        if let Err(reason) = result {
+            (
+                self.actors[idx],
+                self.agent_states[idx],
+                self.bone_previews,
+                self.active_cue_flags,
+                self.camera,
+                self.camera_goal,
+                self.tour_playing,
+                self.paused,
+                self.time_ms,
+                self.frame_id,
+                self.parallax_strength,
+                self.surfel_lod_bias,
+                self.secondary_motion_enabled,
+            ) = previous;
+            self.particle_bursts = observed.frame.particle_bursts;
+            return Err(reason);
+        }
+        Ok(observed)
+    }
+
     /// Require one known actor and clip before changing state. This leaves the legacy
     /// permissive packet protocol alone for callers that rely on fallback behavior.
     pub fn start_observation(&mut self, actor_id: &str, clip_id: &str) -> Result<(), String> {

@@ -12,6 +12,8 @@ use voxlet_format::fnv1a_64;
 pub struct Review {
     pub reviewer: String,
     pub images: BTreeMap<String, Vec<ImageProof>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_revision: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +47,14 @@ pub struct Capture {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_particle_draws: Option<usize>,
     pub allocations: Vec<Allocation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_basis: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub active_params: BTreeMap<String, f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +85,55 @@ impl ImageProof {
 }
 
 impl Review {
+    /// A generic policy view cannot stand in for a calibrated capture. At
+    /// acceptance, require the frozen views (including holdouts) and the
+    /// original local artwork that was measured, even after an offline move.
+    pub(super) fn verify_calibration(
+        &self,
+        root: &Path,
+        project: &super::CalibrationProject,
+        report: &crate::scene::measure::DeviationReport,
+    ) -> Result<(), String> {
+        let images = self
+            .images
+            .get(&report.rep)
+            .ok_or("missing calibration images")?;
+        let mut checked = BTreeMap::new();
+        for (id, view) in &project.views {
+            let cam = &view.camera;
+            if !images.iter().filter_map(|p| p.capture.as_ref()).any(|c| {
+                c.view_id.as_ref() == Some(id)
+                    && c.actual_clip == report.action
+                    && c.time_ms == u64::from(view.time_ms)
+                    && c.target == cam.target
+                    && c.ortho_height == cam.ortho_height
+                    && c.size == cam.size
+                    && (c.view_rad[0] - cam.yaw_deg.to_radians()).abs() < 1e-5
+                    && (c.view_rad[1] - cam.pitch_deg.to_radians()).abs() < 1e-5
+                    && c.budget == view.render.particle_budget
+                    && matches!(
+                        (c.detail, view.render.detail.as_str()),
+                        (Some(Detail::Full), "full") | (Some(Detail::Coarse), "coarse")
+                    )
+            }) {
+                return Err(format!("{id}: missing calibrated capture"));
+            }
+            let reference = view.reference.as_ref().ok_or("missing reference image")?;
+            let file = reference
+                .path_hint
+                .as_deref()
+                .ok_or("missing reference path")?;
+            if let std::collections::btree_map::Entry::Vacant(entry) = checked.entry(file) {
+                let bytes = fs::read(path(root, file)?).map_err(|e| format!("{id}: {e}"))?;
+                entry.insert(format!("{:016x}", fnv1a_64(&bytes)));
+            }
+            if checked[file] != reference.content_id {
+                return Err(format!("{id}: changed calibration reference"));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn verify(&self, root: &Path, report: &Report) -> Result<(), String> {
         if self.reviewer.trim().is_empty() || self.images.keys().ne(report.artifacts.keys()) {
             return Err("need a reviewer and evidence for every representation".into());
@@ -105,7 +164,8 @@ impl Review {
                 }
                 let pixels = storage::load_rgba8(&file).map_err(|e| e.to_string())?;
                 if let Some(c) = &img.capture {
-                    if c.requested_clip != c.actual_clip
+                    if c.calibration_revision != self.calibration_revision
+                        || c.requested_clip != c.actual_clip
                         || c.size != [pixels.width(), pixels.height()]
                         || c.expected_particle_draws
                             .is_some_and(|count| c.allocations.len() > count)
@@ -142,6 +202,9 @@ impl super::Snapshot {
             return Err("image review is pending".into());
         }
         if let Some(evidence) = &review {
+            if evidence.calibration_revision != self.calibration_revision {
+                return Err("review calibration_revision does not match snapshot".into());
+            }
             if evidence
                 .images
                 .values()

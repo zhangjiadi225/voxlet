@@ -22,6 +22,10 @@ class VoxletReactNativeModule : Module() {
       VoxletNativeBridge.isAvailable
     }
 
+    Constant("runtimeCapabilitiesJson") {
+      VoxletNativeBridge.capabilitiesJson()
+    }
+
     AsyncFunction("compileExec") { requestJson: String ->
       if (!VoxletNativeBridge.isAvailable) {
         return@AsyncFunction """{"ok":false,"error":"Voxlet native library unavailable on this Android ABI"}"""
@@ -31,6 +35,11 @@ class VoxletReactNativeModule : Module() {
 
     View(VoxletExpoView::class) {
       Events("onEvent", "onFailure")
+
+      // Expo dispatches view functions on the UI thread, serialized with frame callbacks.
+      AsyncFunction("inspectJson") { view: VoxletExpoView, uri: String, reloadKey: String, request: String ->
+        view.inspectJson(uri, reloadKey, request)
+      }
 
       Prop("bundleUri") { view: VoxletExpoView, uri: String ->
         view.setBundleUri(uri)
@@ -117,12 +126,19 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
     voxletView?.setPixelUpscale(upscale)
   }
 
+  fun inspectJson(uri: String, reloadKey: String, request: String): String {
+    if (loadedUri.isEmpty() || uri != loadedUri || reloadKey != loadedReloadKey ||
+      uri != pendingUri || reloadKey != pendingReloadKey) {
+      return """{"ok":false,"reason":"staleSample"}"""
+    }
+    return voxletView?.inspectJson(request) ?: """{"ok":false,"reason":"noScene"}"""
+  }
+
   private fun reloadIfNeeded() {
     val uri = pendingUri
     if (uri.isEmpty()) return
     if (uri == loadedUri && pendingReloadKey == loadedReloadKey) return
-    loadedUri = uri
-    loadedReloadKey = pendingReloadKey
+    loadedUri = ""
     val cleanUri = uri.substringBefore('?')
     try {
       val bytes = when {
@@ -130,7 +146,10 @@ class VoxletExpoView(context: Context, appContext: AppContext) : ExpoView(contex
         cleanUri.startsWith("/") -> File(cleanUri).readBytes()
         else -> context.assets.open(if (cleanUri.endsWith(".vxc")) cleanUri else "$cleanUri.vxc").use { it.readBytes() }
       }
-      voxletView?.loadVxcBytes(bytes)
+      if (voxletView?.loadVxcBytes(bytes) == true) {
+        loadedUri = uri
+        loadedReloadKey = pendingReloadKey
+      }
     } catch (e: Throwable) {
       post { onFailure(mapOf("message" to (e.message ?: "Failed to load .vxc bundle"))) }
     }
