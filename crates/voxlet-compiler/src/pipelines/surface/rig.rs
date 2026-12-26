@@ -106,7 +106,7 @@ impl SurfaceModel {
                 anchors: node.anchors.clone(),
                 rest_origin: origin.to_array(),
             };
-            let samples = node
+            let mut samples = node
                 .sample(
                     self.spacing,
                     [0.5; 2],
@@ -123,6 +123,7 @@ impl SurfaceModel {
                 )
                 .map_err(|e| format!("{part}: {e}"))?;
             if !samples.points.is_empty() {
+                samples.rank_tiers()?;
                 remaining -= samples.points.len();
                 let sid = format!("{id}.{part}");
                 let (asset, order) = pack_oriented(

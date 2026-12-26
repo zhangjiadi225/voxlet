@@ -191,20 +191,10 @@ impl Document {
 
     /// Publish the index last. A partial build can add representations of this same revision.
     pub fn build(&self, out: &Path, only: Option<&str>) -> Result<EntityBuildReport, String> {
-        let index = local_path(out, "entity-build.json").map_err(|e| e.to_string())?;
-        let previous = if index.exists() {
-            let data: serde_json::Value = storage::read_json(&index).map_err(|e| e.to_string())?;
-            if data.get("repository").is_some() {
-                return Err(
-                    "versioned entity directory: use entity edit or a new output directory".into(),
-                );
-            }
-            only.and_then(|_| serde_json::from_value(data).ok())
-        } else {
-            None
-        };
-        let report = self.materialize(out, only, previous.as_ref())?;
-        storage::write_json(&index, &report).map_err(|e| e.to_string())?;
+        let output = super::directory::BuildDirectory::open(out)?;
+        let previous = only.and(output.previous.as_ref());
+        let report = self.materialize(out, only, previous)?;
+        output.publish(&report)?;
         Ok(report)
     }
 

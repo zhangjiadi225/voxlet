@@ -103,3 +103,63 @@ fn intermediate_swing_blocks_the_opening_and_an_off_center_fit_can_be_repaired()
     assert_eq!(passage["feasible"], true);
     assert!(passage["suggested_shift"][0].as_f64().unwrap() < -0.3);
 }
+
+#[test]
+fn visibility_uses_composited_alpha_but_keeps_source_contributors() {
+    use voxlet_authoring::guard::Policy;
+    let doc: Document=serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"swatches","parts":{"inks":{"role":"ink"},"wash":{"role":"overlay"}},
+        "representations":{"front":{"kind":"pixels","canvas":[8,8],
+        "palette":{"a":"#ffffff01","b":"#ffffff7f","c":"#ffffff80","d":"#ffffffff","e":"#ffffff60"},
+        "layers":[{"part":"inks","offset":[1,2],"frames":[[".abcde"]]},
+                  {"part":"wash","offset":[1,2],"frames":[[".....e"]]}]}}
+    })).unwrap();
+    let policy: Policy = serde_json::from_value(json!({"rules":{
+        "ink":{"rep":"front","kind":"visible","action":"__rest","part":"inks","min_pixels":4},
+        "overlay":{"rep":"front","kind":"visible","action":"__rest","part":"wash","min_pixels":1}
+    }}))
+    .unwrap();
+    let report = policy.inspect(&doc).unwrap();
+    assert_eq!(report.checks["ink"].evidence["visible"], 3);
+    assert_eq!(report.checks["overlay"].evidence["visible"], 1);
+    assert!(!report.passed());
+    let scene = assemble(doc, "front", json!({"card":{"asset":"item"}}));
+    let result = scene
+        .inspect(
+            &serde_json::from_value(json!({"probes":{
+                "ink":{"kind":"visibility","actor":"card","part":"inks"}
+            }}))
+            .unwrap(),
+        )
+        .unwrap();
+    let ink = &result["samples"][0]["probes"]["ink"];
+    assert_eq!(ink["visible_in_frame"], 3);
+    assert_eq!(ink["visible_in_scene"], 3);
+    assert_eq!(ink["below_alpha_cutoff"], 2);
+}
+
+#[test]
+fn world_rays_include_off_camera_actors() {
+    let doc = serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"stage","parts":{"board":{"role":"plate"}},
+        "representations":{"solid":{"kind":"surface","spacing":1,"nodes":{
+            "board":{"patches":{"surface":{"material":{"rgb":[1,2,3]},"shape":{"kind":"plane","size":[5,5]}}}}
+        }}}
+    })).unwrap();
+    let scene = assemble(
+        doc,
+        "solid",
+        json!({"left":{"asset":"item"},"other":{"asset":"item","position":[20,0,0]},"far":{"asset":"item","position":[1000,0,0]}}),
+    );
+    let result = scene
+        .inspect(
+            &serde_json::from_value(json!({"probes":{
+                "wall":{"kind":"ray","origin":[1000,0,10],"direction":[0,0,-1]}
+            }}))
+            .unwrap(),
+        )
+        .unwrap();
+    for frame in result["samples"].as_array().unwrap() {
+        assert_eq!(frame["probes"]["wall"]["hit"]["actor"], "far");
+    }
+}

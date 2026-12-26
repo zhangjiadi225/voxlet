@@ -21,7 +21,7 @@ use crate::types::{
 pub const DEFAULT_MAX_SURFEL_POINTS_PER_FRAME: u32 = 650_000;
 
 // The format selector rounds up. Limit the table to tiers that actually fit the share.
-// Below the first tier, use the format's uncalibrated prefix rule to keep the actor visible.
+// Below the first tier the shader distributes draws across that tier's spatial order.
 fn bounded_lod(levels: &[SurfelLodLevel], total: u32, cap: u32) -> (u32, f32) {
     if cap == 0 {
         return (0, 1.0);
@@ -782,7 +782,10 @@ impl SurfelRendererState {
                     active_count as f32,
                     if use_ewa { 0.58 } else { 0.72 },
                     world_per_pixel,
-                    inst.uniform_scale,
+                    asset
+                        .lod_levels
+                        .first()
+                        .map_or(asset.point_count, |l| l.count) as f32,
                 ],
             };
             queue.write_buffer(&self.draw_ubufs[i], 0, bytemuck::bytes_of(&uniform));

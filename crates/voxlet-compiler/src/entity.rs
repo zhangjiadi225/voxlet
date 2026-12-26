@@ -26,6 +26,8 @@ use crate::pipelines::sprite::{
 };
 use crate::recipe::compile_scene_file;
 
+mod directory;
+pub use directory::lock_entity_directory;
 mod document;
 mod edit;
 pub use edit::{Change, Edit};
@@ -327,6 +329,11 @@ pub fn compile_entity_manifest(
         });
     }
     let manifest = load_entity_manifest(manifest_path)?;
+    let output_error = |message| CompileError::Io {
+        path: out_dir.display().to_string(),
+        message,
+    };
+    let output = directory::BuildDirectory::open(out_dir).map_err(output_error)?;
     let base_dir = manifest_path.parent().unwrap_or(Path::new("."));
     let reps_dir = out_dir.join("reps");
     let work_dir = out_dir.join("work");
@@ -706,16 +713,7 @@ pub fn compile_entity_manifest(
         representations: compiled,
     };
 
-    let report_path = out_dir.join("entity-build.json");
-    let report_text = serde_json::to_string_pretty(&report).map_err(|e| CompileError::Json {
-        path: report_path.display().to_string(),
-        message: e.to_string(),
-    })?;
-    fs::write(&report_path, report_text).map_err(|e| CompileError::Io {
-        path: report_path.display().to_string(),
-        message: e.to_string(),
-    })?;
-
+    output.publish(&report).map_err(output_error)?;
     Ok(report)
 }
 

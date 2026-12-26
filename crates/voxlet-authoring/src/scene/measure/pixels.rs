@@ -1,5 +1,5 @@
 use super::{Frame, SourceMap};
-use crate::playback::pixel_frame;
+use crate::playback::{pixel_frame, DecodedPixels};
 use glam::{Vec2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -19,14 +19,13 @@ impl Card {
     pub(super) fn point(&self, p: Vec2) -> Vec3 {
         self.corner + self.x * p.x + self.y * p.y
     }
-    fn opaque(&self, px: Vec2, rgba: &[u8]) -> bool {
+    fn opaque(&self, px: Vec2, pixels: &DecodedPixels) -> bool {
         if px.min_element() < 0. || px.x >= self.width as f32 || px.y >= self.height as f32 {
             return false;
         }
-        let index = px.y as usize * self.width + px.x as usize;
-        rgba[index * 4 + 3] >= 128
+        pixels.opaque(px.x as usize, px.y as usize)
     }
-    fn depth(&self, p: Vec3, forward: Vec3, rgba: &[u8]) -> Option<f32> {
+    fn depth(&self, p: Vec3, forward: Vec3, pixels: &DecodedPixels) -> Option<f32> {
         let normal = self.x.cross(self.y);
         let d = (self.corner - p).dot(normal) / forward.dot(normal);
         let local = p + forward * d - self.corner;
@@ -34,7 +33,7 @@ impl Card {
             local.dot(self.x) / self.x.length_squared(),
             local.dot(self.y) / self.y.length_squared(),
         );
-        self.opaque(px, rgba).then_some(d)
+        self.opaque(px, pixels).then_some(d)
     }
 }
 
@@ -93,7 +92,7 @@ impl Frame<'_> {
         if !self.observed.frame.surfel_instances.is_empty() {
             return Err("mixed geometry needs a rendered visibility comparison".into());
         }
-        let (fi, map, rgba) = pixel_frame(&self.scene.world, frames, self.observed, pose)?;
+        let (fi, map, pixels) = pixel_frame(&self.scene.world, frames, self.observed, pose)?;
         let target = self.card(pose)?;
         let region = map.parts.get(part).ok_or("missing part")?;
         let mut others = vec![];
@@ -108,37 +107,33 @@ impl Frame<'_> {
             others.push((&other.actor_id, self.card(other)?, pixels));
         }
         let mut by_actor = BTreeMap::<&str, usize>::new();
-        let (mut visible, mut clipped, mut transparent, mut ties) = (0, 0, 0, 0);
-        for &[row, start, end] in &region.runs {
-            for col in start..end {
-                let cell = Vec2::new(f32::from(col) + 0.5, f32::from(row) + 0.5);
-                if !target.opaque(cell, &rgba) {
-                    transparent += 1;
-                    continue;
-                }
-                let p = target.point(cell);
-                let screen = self.screen(p);
-                if screen.min_element() < 0. || screen.cmpge(self.size).any() {
-                    clipped += 1;
-                    continue;
-                }
-                let front = others
-                    .iter()
-                    .filter_map(|(id, card, pixels)| {
-                        card.depth(p, self.forward, pixels).map(|t| (id, t))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                match front {
-                    Some((id, t)) if t < -1e-4 => *by_actor.entry(id).or_default() += 1,
-                    Some((_, t)) if t.abs() <= 1e-4 => ties += 1,
-                    _ => visible += 1,
-                }
+        let (mut visible, mut clipped, mut ties) = (0, 0, 0);
+        let mut in_frame = 0u32;
+        for (col, row) in pixels.visible_cells(&region.runs) {
+            in_frame += 1;
+            let cell = Vec2::new(f32::from(col) + 0.5, f32::from(row) + 0.5);
+            let p = target.point(cell);
+            let screen = self.screen(p);
+            if screen.min_element() < 0. || screen.cmpge(self.size).any() {
+                clipped += 1;
+                continue;
+            }
+            let front = others
+                .iter()
+                .filter_map(|(id, card, pixels)| {
+                    card.depth(p, self.forward, pixels).map(|t| (id, t))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match front {
+                Some((id, t)) if t < -1e-4 => *by_actor.entry(id).or_default() += 1,
+                Some((_, t)) if t.abs() <= 1e-4 => ties += 1,
+                _ => visible += 1,
             }
         }
         Ok(
             json!({"method":"projected_source_centers","actor":actor,"part":part,"frame":fi,
-            "visible_in_frame":region.visible,"visible_in_scene":visible,"within_actor":region.occluded_by,
-            "blocked_by_actor":by_actor,"offscreen":clipped,"below_alpha_cutoff":transparent,"ambiguous_depth":ties}),
+            "source_contributors":region.visible,"visible_in_frame":in_frame,"visible_in_scene":visible,"within_actor":region.occluded_by,
+            "blocked_by_actor":by_actor,"offscreen":clipped,"below_alpha_cutoff":region.visible.checked_sub(in_frame).ok_or("inconsistent source contributor count")?,"ambiguous_depth":ties}),
         )
     }
 }

@@ -2,7 +2,7 @@ use super::Review;
 use crate::guard::Report;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
 };
 use voxlet_compiler::media::storage;
@@ -18,19 +18,7 @@ pub(super) fn read<T: DeserializeOwned>(file: &Path) -> Result<T, String> {
     storage::read_json(file).map_err(|e| e.to_string())
 }
 
-pub(super) fn lock(root: &Path) -> Result<File, String> {
-    fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let f = File::options()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path(root, ".authoring.lock")?)
-        .map_err(|e| e.to_string())?;
-    f.try_lock()
-        .map_err(|e| format!("cannot acquire entity write lock: {e}"))?;
-    Ok(f)
-}
+pub(super) use voxlet_compiler::entity::lock_entity_directory as lock;
 
 fn record_path(root: &Path, id: &str) -> Result<PathBuf, String> {
     if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
