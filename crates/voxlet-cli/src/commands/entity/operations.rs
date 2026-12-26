@@ -59,6 +59,9 @@ pub fn dispatch(
         if request["mode"] == "compose" {
             return super::scene::compose(path, request);
         }
+        if request["mode"] == "split" {
+            return super::split::create(path, request);
+        }
         if request["mode"] == "adopt" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]

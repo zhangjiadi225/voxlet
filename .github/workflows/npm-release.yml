@@ -26,7 +26,11 @@ jobs:
           targets: wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Install wasm-bindgen-cli
-        run: cargo install --locked wasm-bindgen-cli --version 0.2.100
+        run: |
+          WASM_BINDGEN_VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          test -n "$WASM_BINDGEN_VERSION"
+          echo "Installing wasm-bindgen-cli $WASM_BINDGEN_VERSION (matching Cargo.lock)"
+          cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         id: setup-ndk
@@ -37,7 +41,7 @@ jobs:
       - name: Build Android JNI libs
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: cargo xtask package-android
+        run: cargo xtask package-android --skip-aar
       - uses: actions/upload-artifact@v4
         with:
           name: web-wasm
@@ -47,21 +51,33 @@ jobs:
           name: native-android
           path: packages/native/android/prebuilt/
 
-  build-ios:
-    name: Build iOS VoxletKit.xcframework
+  build-apple:
+    name: Build iOS XCFramework & macOS CLI
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Build iOS XCFramework
         run: cargo xtask package-ios
+      - name: Build CLI (darwin-arm64)
+        run: cargo xtask package-cli --target aarch64-apple-darwin
+      - name: Build CLI (darwin-x64)
+        run: cargo xtask package-cli --target x86_64-apple-darwin
       - uses: actions/upload-artifact@v4
         with:
           name: native-ios
           path: packages/native/ios/prebuilt/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-darwin-arm64
+          path: packages/cli-platforms/darwin-arm64/bin/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-darwin-x64
+          path: packages/cli-platforms/darwin-x64/bin/
 
   build-cli:
     name: Build CLI (${{ matrix.pkg_dir }})
@@ -69,12 +85,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-            pkg_dir: darwin-arm64
-          - os: macos-13
-            target: x86_64-apple-darwin
-            pkg_dir: darwin-x64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             pkg_dir: linux-arm64
@@ -103,7 +113,7 @@ jobs:
 
   publish:
     name: Pack & Publish npm Packages
-    needs: [build-web-and-android, build-ios, build-cli]
+    needs: [build-web-and-android, build-apple, build-cli]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,10 +163,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
       - name: Verify npm tarballs (dry-run)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: pnpm run pack:npm
       - name: Publish packages to npm
         if: ${{ github.event_name == 'push' || !inputs.dry_run }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm run publish:npm --provenance
+        run: node scripts/npm-publish.mjs --provenance

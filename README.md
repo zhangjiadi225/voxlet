@@ -24,6 +24,8 @@
 
 Build editable 2D pixel layers and 3D particle surfaces from [one entity](./examples/authoring/inspector/entity.json). Named parts, pivots and anchors carry intent across representations. An agent can inspect decoded motion, measure a particular pose, try a bounded repair and reuse the result in another scene. [Run the workflow and inspect the evidence](./docs/AUTHORING.md).
 
+[Import aligned RGBA layers](./docs/AUTHORING.md#split-one-editable-target) from external tools as editable particles. A mask, image coordinate or named particle selects a target for the same surface editor. Voxlet keeps estimated backing separate for human review.
+
 ```sh
 cargo build -p voxlet-cli
 node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --render

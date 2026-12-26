@@ -8,11 +8,21 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use voxlet_compiler::{entity::Document, pipelines::sprite::regions};
+use voxlet_compiler::{
+    entity::Document,
+    pipelines::{image::LayerInput, sprite::regions},
+};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    Split {
+        entity_id: String,
+        #[serde(default)]
+        license: String,
+        size: [u32; 2],
+        input: LayerInput,
+    },
     Regions {
         size: [u32; 2],
         rgba_hex: String,
@@ -77,6 +87,18 @@ impl Output {
 impl Request {
     pub fn run(self) -> Result<Output, String> {
         match self {
+            Self::Split {
+                entity_id,
+                license,
+                size,
+                input,
+            } => {
+                let split = input.from_hex(entity_id, license, size)?;
+                Ok(Output::report(
+                    json!({"canvas":split.canvas,"source_point_counts":split.source_point_counts(),
+                    "partial_alpha":split.partial_alpha,"candidate":split.candidate}),
+                ))
+            }
             Self::Regions {
                 size,
                 rgba_hex,

@@ -43,6 +43,47 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports actual playback packets per representation and can export joint tracks as a pattern. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+## Split one editable target
+
+An agent picks the part to change. Voxlet moves the selected source points into an editable child, estimates exposed material from neighboring particles where possible and leaves the result for human review. Imported images and generated particles use the same surface editor.
+
+### Import external layers or a mask
+
+Run segmentation separately. The CLI and `voxlet_entity_edit` accept `mode: "split"` with an `entity_id` and one `input` below in a fresh project. File paths resolve from the working directory. All planes must share one canvas.
+
+| Input | How Voxlet uses it |
+| --- | --- |
+| `{"kind":"layers","layers":["rear.png","front.png"],"max_edge":256}` | Import complete RGBA planes, for example from [Qwen-Image-Layered](https://huggingface.co/Qwen/Qwen-Image-Layered), back to front. Keep covered samples. Skip empty planes and preserve input indices as `layer0`, `layer1`, etc. Each layer is already editable. Omit `max_edge` for native resolution or set it to downsample all planes on the same nearest-neighbor grid. |
+| `{"kind":"mask","image":"source.png","mask":"selected.png"}` | A mask such as an exported [SAM 2](https://github.com/facebookresearch/sam2) selection gives exact point IDs, including disconnected regions. The source supplies the colors. Default `luma` selects pixels with brightness and alpha both at least 128. Set `"channel":"alpha"` to use opacity alone. |
+| `{"kind":"image","image":"source.png","seed":[45,44]}` | Convert one plane, then split from `p45_44` using the native particle neighborhood. Coordinates start at zero at the top left. Optional `tolerance` controls color distance. Both seed and mask inputs accept a `pivot` in canvas coordinates. |
+
+The project stores one particle representation, `dots`. Each nontransparent pixel becomes a named disc `pX_Y` on the layer's `ink` patch. Disc area approximates opacity. Check `partial_alpha` for the number of affected samples. Use [regions](#turning-a-drawing-into-editable-parts) for exact 2D pixel editing and sprite sheets.
+
+The portable equivalent `{"op":"split","entity_id":"sample","size":[2,1],"input":{"kind":"image","image":"102030fff05020ff","seed":[1,0]}}` takes row-major RRGGBBAA hex for every plane. Both interfaces report `canvas`, `partial_alpha` and `source_point_counts` by part and patch. The portable host stores the returned `candidate` and manages approval.
+
+### Edit the particles
+
+This example imports a single plane, then selects and animates a region in one trial. For an already separated layer, animate its part directly. For [generated points](../examples/authoring/vessel/points.mjs), start with `mode: "create"` and the v2 document. Use `pick` for the representation's `part`, `patch` and `point_id` and pass the last value as `seed`.
+
+```sh
+V=target/debug/voxlet
+P=target/library/split-example
+"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png"]}}'
+REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).active_revision')
+"$V" entity edit "$P" --request '{
+  "mode":"trial","operation_id":"rotate","base_revision":"'"$REV"'",
+  "changes":[{"rep":"dots","ops":[
+    {"op":"split","part":"layer0","patch":"ink","seed":"p45_44"},
+    {"op":"animate","part":"target","action":"rotate","beats_ms":[0,400,800],"angles_deg":[0,30,0]}
+  ]}]}'
+"$V" entity query "$P" --draft rotate --request '{"op":"render","action":"rotate","times_ms":[0,400],"detail":"full"}'
+```
+
+- `split` requires one surface representation and an unlocked, rigid part with named visible points. A `seed` grows through [surface neighbors](#editing-a-thin-particle-surface) within Euclidean RGB distance `tolerance` of the seed (0–442, default 32). Set a positive `radius` for a graph distance limit in model units. This allows all colors unless `tolerance` is also given. Alternatively, supply exact `ids` on the same facing side and omit `seed`, `radius` and `tolerance`.
+- The child `target` inherits the parent transform, point names and applicable strokes. The default pivot is the selected centroid. A trial can override `pivot` in parent-local 3D coordinates. Use a fresh `new_part` to split again, even on the new child. Subsequent edits only need the stored particle source.
+- Where a boundary exists, Voxlet propagates neighboring material inward and places backing one point radius behind the selection. A nearby backing surface in the same node takes precedence. Inferred samples live in a separate `<new_part>_inferred` patch on the parent. Isolated selections may have no backing.
+- `describe` counts source points, including erased ones. Use `source` and `pick` to inspect actual visibility. Move the child aside in a draft and review the exposed area. Estimates can miss hidden patterns. The default import policy requires visual review for [acceptance](#repair-acceptance-and-recovery). The original revision stays active until acceptance.
+
 ## Turning a drawing into editable parts
 
 Start from a PNG or a row-major sheet. A numbered map is optional. It writes side-by-side evidence under `reviews/` beside the input, so copy read-only inputs to a workspace first.
@@ -183,7 +224,7 @@ Set `cast.acceptance` to an inspection to require it before saving. All expectat
 ## Interfaces
 
 - CLI and MCP share the same requests. Use `voxlet schema entity-query` and `voxlet schema entity-edit`, or MCP tools `voxlet_entity_query` and `voxlet_entity_edit` with `{path, request}`. Queries can also specify `draft`. The `author-entity` prompt describes the workflow. Project paths are local to the server.
-- [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `regions`, `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
+- [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `split`, `regions`, `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
 - [Web](../packages/web/src/authoring.ts) uses `authorEntity(initializedModule, request)` with `web-compiler`. Returned files are byte arrays. [React Native](../packages/react-native/src/compiler.ts) uses `await authorEntity(request, outputDir)` with `native-compiler`. Give exports a fresh directory. The embedded tool `voxlet_author_entity` uses an `output_id` under the host's own root. Both use [the same typed request](../packages/protocol/src/authoring.ts). Playback-only builds can omit the compiler.
 
 ## Upgraded asset catalog
