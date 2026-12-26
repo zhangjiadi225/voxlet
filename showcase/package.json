@@ -1,0 +1,10 @@
+{
+  "name": "@voxlet/showcase",
+  "private": true,
+  "version": "0.2.0",
+  "license": "SEE LICENSE IN NOTICE.md",
+  "description": "Non-commercial third-party showcase packs, scenes, and factory benchmark demos (strictly separated from MIT core crates, packages, and examples)",
+  "scripts": {
+    "factory:bench": "bash factory/run-factory-bench.sh"
+  }
+}

@@ -50,35 +50,35 @@ For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `
 
 Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabled build (`web-compiler` or `native-compiler`). These operations return files and evidence. The host saves revisions and manages approval. Playback-only builds can remain lean.
 
-Check and benchmark existing official examples:
+Check and benchmark showcase demos:
 ```bash
-./target/release/voxlet check examples/packs/deepseek-whale/pack.json
-./target/release/voxlet check examples/scenes/deepseek-whale-stage/scene.json
-./target/release/voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
+./target/release/voxlet check showcase/packs/deepseek-whale/pack.json
+./target/release/voxlet check showcase/scenes/deepseek-whale-stage/scene.json
+./target/release/voxlet build showcase/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
 ./target/release/voxlet inspect target/qingming.vxc --json
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
-./target/release/voxlet batch examples/factory/.cache/manifest.json --out examples/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
+./target/release/voxlet batch showcase/factory/.cache/manifest.json --out showcase/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
 ```
 
 See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 subcommands and flags.
 
-## 2. Launch & Deploy VOXLET STUDIO (`apps/studio`)
+## 2. Launch & Deploy VOXLET STUDIO (`apps/studio` Independent Package)
 
 ```bash
 # Build Studio WASM (includes Pixel Lab in-browser compiler via --with-compiler)
-pnpm run build:wasm:studio
+pnpm --filter @voxlet/studio run build:wasm
 
-# Compiles official .vxc bundles into apps/studio/public/ and starts Vite
-pnpm run playground
+# Compiles showcase/example .vxc bundles into apps/studio/public/ and starts Vite
+pnpm --filter @voxlet/studio run playground
 
 # Or compile bundles only (CI / headless check)
-bash apps/studio/scripts/prepare-playground.sh --build-only
+pnpm --filter @voxlet/studio run prepare:assets
 
 # Build with VITE_BASE_PATH=/voxlet/ and publish trimmed dist/ to origin/gh-pages
-pnpm run deploy:pages
+pnpm --filter @voxlet/studio run deploy:pages
 ```
 
-> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm run build:wasm:studio` adds `--features web-compiler` into a separate `apps/studio/wasm/` directory for Studio's in-browser Pixel Lab conversion without bloating `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
 ## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 

@@ -13,30 +13,30 @@ fn repo_root() -> PathBuf {
 }
 
 const UPGRADED_CATALOG: &[&str] = &[
-    "voxbot",
-    "shanhai/baize",
-    "shanhai/bifang",
-    "shanhai/danfeng",
-    "shanhai/dijiang",
-    "shanhai/feifei",
-    "shanhai/feiyi",
-    "shanhai/huodou",
-    "shanhai/jiuwei",
-    "shanhai/kun",
-    "shanhai/yinglong",
-    "deepseek-whale",
+    "examples/authoring/voxbot",
+    "examples/authoring/shanhai/baize",
+    "examples/authoring/shanhai/bifang",
+    "examples/authoring/shanhai/danfeng",
+    "examples/authoring/shanhai/dijiang",
+    "examples/authoring/shanhai/feifei",
+    "examples/authoring/shanhai/feiyi",
+    "examples/authoring/shanhai/huodou",
+    "examples/authoring/shanhai/jiuwei",
+    "examples/authoring/shanhai/kun",
+    "examples/authoring/shanhai/yinglong",
+    "showcase/authoring/deepseek-whale",
 ];
 
 #[test]
 fn upgraded_authoring_v2_catalog_validates_and_passes_all_policies() {
-    let base = repo_root().join("examples/authoring");
+    let root = repo_root();
 
     // Non-commercial third-party showcase keeps per-directory NOTICE.md.
-    assert!(base.join("deepseek-whale/NOTICE.md").is_file());
+    assert!(root.join("showcase/authoring/deepseek-whale/NOTICE.md").is_file());
 
     let mut total_rules = 0usize;
     for rel in UPGRADED_CATALOG {
-        let dir = base.join(rel);
+        let dir = root.join(rel);
         let doc_raw = fs::read_to_string(dir.join("entity.json"))
             .unwrap_or_else(|e| panic!("failed reading {rel}/entity.json: {e}"));
         let doc: Document = serde_json::from_str(&doc_raw)

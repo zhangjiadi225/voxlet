@@ -6,18 +6,16 @@
   "type": "module",
   "scripts": {
     "build:wasm": "cargo xtask package-web",
-    "build:wasm:studio": "cargo xtask package-web --with-compiler",
     "build:ios": "cargo xtask package-ios",
     "build:android": "cargo xtask package-android",
     "build:cli": "cargo xtask package-cli",
-    "build:ts": "pnpm -r --filter '@voxlet/*' --filter '@voxlet/studio' build",
+    "build:ts": "pnpm -r --filter './packages/*' build",
+    "build:apps": "pnpm -r --filter './apps/*' build",
     "package:npm": "cargo xtask package-npm && pnpm run build:ts",
     "pack:npm": "node scripts/npm-publish.mjs --dry-run",
     "publish:npm": "node scripts/npm-publish.mjs",
     "test:rust": "cargo test --workspace",
     "check": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm run build:ts",
-    "dev": "pnpm --filter @voxlet/studio dev",
-    "playground": "bash apps/studio/scripts/prepare-playground.sh",
-    "deploy:pages": "bash apps/studio/scripts/deploy-pages.sh"
+    "check:all": "pnpm run check && pnpm run build:apps"
   }
 }

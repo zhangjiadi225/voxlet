@@ -18,16 +18,6 @@ for required in \
   "$DIST_DIR/index.html" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
-  "$DIST_DIR/factory/factory-report.json" \
-  "$DIST_DIR/factory/bundles/nailong_3d.vxc" \
-  "$DIST_DIR/factory/bundles/car_concept_3d.vxc" \
-  "$DIST_DIR/factory/bundles/claude_pet.vxc" \
-  "$DIST_DIR/factory/bundles/gemini_pet.vxc" \
-  "$DIST_DIR/factory/bundles/qwen_pet.vxc" \
-  "$DIST_DIR/factory/bundles/gpt_pet.vxc" \
-  "$DIST_DIR/factory/bundles/kimi_pet.vxc" \
-  "$DIST_DIR/factory/bundles/glm_pet.vxc" \
-  "$DIST_DIR/factory/bundles/grok_pet.vxc" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
   "$DIST_DIR/voxbot-turntable-stage.vxc" \
   "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
@@ -38,9 +28,26 @@ for required in \
     exit 1
   fi
 done
+if [[ -s "$DIST_DIR/factory/factory-report.json" ]]; then
+  for opt in \
+    "$DIST_DIR/factory/bundles/nailong_3d.vxc" \
+    "$DIST_DIR/factory/bundles/car_concept_3d.vxc" \
+    "$DIST_DIR/factory/bundles/claude_pet.vxc" \
+    "$DIST_DIR/factory/bundles/gemini_pet.vxc" \
+    "$DIST_DIR/factory/bundles/qwen_pet.vxc" \
+    "$DIST_DIR/factory/bundles/gpt_pet.vxc" \
+    "$DIST_DIR/factory/bundles/kimi_pet.vxc"; do
+    if [[ ! -s "$opt" ]]; then
+      echo "error: factory-report.json is present but missing bundle: $opt" >&2
+      exit 1
+    fi
+  done
+else
+  echo "Note: optional showcase/factory/out bundles not staged (run 'bash showcase/factory/run-factory-bench.sh' first to include them)."
+fi
 for sym in convertImageToVxc convertMeshToVxc convertMeshToSurfelVxc; do
   if ! grep -q "export function ${sym}(" "$DIST_DIR/voxlet-wasm/voxlet_ffi.js"; then
-    echo "error: $DIST_DIR/voxlet-wasm/voxlet_ffi.js is missing Studio compiler export '${sym}' (slim render-only WASM detected). Run 'pnpm run build:wasm:studio' before deploying Pages." >&2
+    echo "error: $DIST_DIR/voxlet-wasm/voxlet_ffi.js is missing Studio compiler export '${sym}' (slim render-only WASM detected). Run 'pnpm --filter @voxlet/studio run build:wasm' before deploying Pages." >&2
     exit 1
   fi
 done

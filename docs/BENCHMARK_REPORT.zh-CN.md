@@ -34,7 +34,7 @@
 
 ## 3. 批量资产工厂流水线基准（`voxlet batch`，9 个全明星 AAA 资产）
 
-通过 `./examples/factory/run-factory-bench.sh` 在 **Apple M4**（`macOS 26.6.2`，`rustc 1.100.1 --release`，原生 Metal 后端）上实测，混合 **6 个 128 帧 2D 动画精灵表**（`hunmer/aboutme-pets`，`output_fps: 10`）与 **3 个 `320³` AAA PBR 3D 主角模型**（超跑 / 3D 奶龙 / 3D 大肥鱼 VRM，Cook-Torrance GGX + 清漆 + 三点影棚布光 + 程序化软箱 IBL + 平滑半球缝隙 AO + ACES Filmic 色调映射）：
+通过 `./showcase/factory/run-factory-bench.sh` 在 **Apple M4**（`macOS 26.6.2`，`rustc 1.100.1 --release`，原生 Metal 后端）上实测，混合 **6 个 128 帧 2D 动画精灵表**（`hunmer/aboutme-pets`，`output_fps: 10`）与 **3 个 `320³` AAA PBR 3D 主角模型**（超跑 / 3D 奶龙 / 3D 大肥鱼 VRM，Cook-Torrance GGX + 清漆 + 三点影棚布光 + 程序化软箱 IBL + 平滑半球缝隙 AO + ACES Filmic 色调映射）：
 
 - **多核 CPU 加速比**：**`11,629.4 ms`（单核，`0.77 assets/s`）→ `2,424.6 ms`（9 线程，`3.71 assets/s`）= `4.80×`**。
 - **GPU QA `3×3` 质检拼图**（9 张 `480×480` + 拼接）：**`1,249.4 ms`**。
@@ -67,8 +67,8 @@
 
 ```bash
 cargo build --release -p voxlet-cli
-./examples/factory/run-factory-bench.sh
-./target/release/voxlet build examples/scenes/deepseek-whale-stage/scene.json --out target/deepseek-whale-stage.vxc
+./showcase/factory/run-factory-bench.sh
+./target/release/voxlet build showcase/scenes/deepseek-whale-stage/scene.json --out target/deepseek-whale-stage.vxc
 ./target/release/voxlet bench target/deepseek-whale-stage.vxc --actors 1 --frames 200 --width 520 --height 520 --upscale 1
 ./target/release/voxlet bench target/qa-sphere/test_planet.vxc --actors 1 --frames 150 --width 520 --height 520 --upscale 1
 ./target/release/voxlet bench target/qingming.vxc --actors 68 --frames 150 --width 1920 --height 1080 --upscale 2

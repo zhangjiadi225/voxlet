@@ -1,5 +1,5 @@
 //! Cross-platform packaging automation for pure-npm zero-download distribution:
-//! - `cargo xtask package-web [--with-compiler]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only) or `apps/studio/wasm` (`--with-compiler` for Studio Pixel Lab)
+//! - `cargo xtask package-web [--with-compiler] [--out-dir <dir>]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only) or `--out-dir` (`--with-compiler` defaults to `target/wasm-compiler`)
 //! - `cargo xtask package-ios [--render-only]`     -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`, includes on-device `native-compiler` by default)
 //! - `cargo xtask package-android [--render-only] [--skip-aar]` -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt` (includes `native-compiler` by default)
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
@@ -252,7 +252,7 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn package_web(with_compiler: bool) -> Result<(), String> {
+fn package_web(with_compiler: bool, out_dir_arg: Option<String>) -> Result<(), String> {
     let root = repo_root();
     let mut cmd = Command::new("cargo");
     cmd.current_dir(&root).args([
@@ -269,11 +269,14 @@ fn package_web(with_compiler: bool) -> Result<(), String> {
     run(&mut cmd)?;
 
     let wasm_in = root.join("target/wasm32-unknown-unknown/release/voxlet_ffi.wasm");
-    // Keep slim render-only `@voxlet/web/wasm` strictly separate from Studio's `--with-compiler` build.
-    let out_dir = if with_compiler {
-        root.join("apps/studio/wasm")
-    } else {
-        root.join("packages/web/wasm")
+    // Keep slim render-only `@voxlet/web/wasm` strictly separate from `--with-compiler` outputs.
+    let out_dir = match out_dir_arg {
+        Some(dir) => {
+            let p = PathBuf::from(dir);
+            if p.is_absolute() { p } else { root.join(p) }
+        }
+        None if with_compiler => root.join("target/wasm-compiler"),
+        None => root.join("packages/web/wasm"),
     };
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
@@ -544,7 +547,7 @@ fn package_npm() -> Result<(), String> {
     built.push("licenses");
 
     if target_installed("wasm32-unknown-unknown") {
-        package_web(false)?;
+        package_web(false, None)?;
         built.push("web (render-only wasm)");
     } else {
         skipped.push("web (missing wasm32-unknown-unknown target)");
@@ -612,10 +615,21 @@ fn main() {
         }
         "package-web" => {
             let mut with_compiler = false;
+            let mut out_dir = None;
             let mut unknown = None;
-            for flag in args {
+            while let Some(flag) = args.next() {
                 if flag == "--with-compiler" {
                     with_compiler = true;
+                } else if flag == "--out-dir" {
+                    match args.next() {
+                        Some(dir) => out_dir = Some(dir),
+                        None => {
+                            unknown = Some("--out-dir (missing path)".into());
+                            break;
+                        }
+                    }
+                } else if let Some(dir) = flag.strip_prefix("--out-dir=") {
+                    out_dir = Some(dir.to_string());
                 } else {
                     unknown = Some(flag);
                     break;
@@ -623,9 +637,9 @@ fn main() {
             }
             match unknown {
                 Some(flag) => Err(format!(
-                    "unknown package-web flag '{flag}' (expected --with-compiler)"
+                    "unknown package-web flag '{flag}' (expected --with-compiler or --out-dir <dir>)"
                 )),
-                None => package_web(with_compiler),
+                None => package_web(with_compiler, out_dir),
             }
         }
         "package-cli" => {
@@ -642,7 +656,7 @@ fn main() {
         "sync-licenses" => sync_licenses(),
         "package-npm" => package_npm(),
         _ => Err(
-            "Usage: cargo xtask <package-ios | package-android | package-web [--with-compiler] | package-cli [--target T] | sync-licenses | package-npm>"
+            "Usage: cargo xtask <package-ios | package-android | package-web [--with-compiler] [--out-dir <dir>] | package-cli [--target T] | sync-licenses | package-npm>"
                 .into(),
         ),
     };

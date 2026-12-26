@@ -29,22 +29,22 @@ rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
   "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-stack-stage.vxc"
 rm -rf "$PUB_DIR/wasm"
 
-if [[ -s "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" ]]; then
+if [[ -s "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" ]]; then
   echo "Using full 480f Indexed-Delta deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
-  cp "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" "$PUB_DIR/deepseek-whale-stage.vxc"
+  cp "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" "$PUB_DIR/deepseek-whale-stage.vxc"
 else
   echo "Compiling deepseek-whale-stage.vxc (128f Indexed-Delta) -> $PUB_DIR/ ..."
-  "$BIN" build "$REPO_ROOT/examples/scenes/deepseek-whale-stage/scene.json" \
+  "$BIN" build "$REPO_ROOT/showcase/scenes/deepseek-whale-stage/scene.json" \
     --out "$PUB_DIR/deepseek-whale-stage.vxc"
 fi
 
-if [[ -s "$REPO_ROOT/examples/factory/out/factory-report.json" ]]; then
+if [[ -s "$REPO_ROOT/showcase/factory/out/factory-report.json" ]]; then
   echo "Syncing factory Surfel 3D & sprite bundles -> $PUB_DIR/factory/ ..."
   rm -rf "$PUB_DIR/factory"
   mkdir -p "$PUB_DIR/factory/bundles" "$PUB_DIR/factory/qa"
-  cp "$REPO_ROOT/examples/factory/out/factory-report.json" "$PUB_DIR/factory/factory-report.json"
-  cp -f "$REPO_ROOT/examples/factory/out/bundles/"*.vxc "$PUB_DIR/factory/bundles/" 2>/dev/null || true
-  cp -f "$REPO_ROOT/examples/factory/out/qa/"*.png "$PUB_DIR/factory/qa/" 2>/dev/null || true
+  cp "$REPO_ROOT/showcase/factory/out/factory-report.json" "$PUB_DIR/factory/factory-report.json"
+  cp -f "$REPO_ROOT/showcase/factory/out/bundles/"*.vxc "$PUB_DIR/factory/bundles/" 2>/dev/null || true
+  cp -f "$REPO_ROOT/showcase/factory/out/qa/"*.png "$PUB_DIR/factory/qa/" 2>/dev/null || true
 fi
 
 echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
@@ -92,7 +92,7 @@ if [[ "$missing_video" -eq 1 ]]; then
 fi
 
 if [[ ! -f "$STUDIO_DIR/wasm/voxlet_ffi.js" && ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
-  echo "Note: Studio WASM not found. Run 'pnpm run build:wasm:studio' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for slim render-only)."
+  echo "Note: Studio WASM not found. Run 'pnpm --filter @voxlet/studio run build:wasm' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for slim render-only)."
 fi
 
 if [[ "$BUILD_ONLY" -eq 1 ]]; then

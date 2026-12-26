@@ -5,8 +5,12 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "build:wasm": "cargo xtask package-web --with-compiler --out-dir apps/studio/wasm",
+    "prepare:assets": "bash scripts/prepare-playground.sh --build-only",
+    "playground": "bash scripts/prepare-playground.sh",
     "dev": "vite",
-    "build": "tsc -b && vite build"
+    "build": "tsc -b && vite build",
+    "deploy:pages": "bash scripts/deploy-pages.sh"
   },
   "dependencies": {
     "@voxlet/web": "workspace:*",

@@ -378,7 +378,7 @@ Character and mascot asset families also ship editable v2 sources (`entity.json`
 
 - `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
 - `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.
-- `examples/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
+- `showcase/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
 
 Verify all 12 upgraded entities, portable library discovery, and cross-entity scene composition in one command:
 
