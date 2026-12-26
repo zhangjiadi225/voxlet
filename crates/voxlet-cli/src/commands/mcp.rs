@@ -1825,7 +1825,7 @@ mod tests {
     #[test]
     fn mcp_actor_place_and_camera_frame_object() {
         let scene_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/scenes/deepseek-whale-stage/scene.json");
+            .join("../../showcase/scenes/deepseek-whale-stage/scene.json");
         if !scene_path.exists() {
             return;
         }
@@ -1991,7 +1991,7 @@ mod tests {
     #[test]
     fn mcp_load_graph_update_and_validate() {
         let scene_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/scenes/deepseek-whale-stage/scene.json");
+            .join("../../showcase/scenes/deepseek-whale-stage/scene.json");
         if !scene_path.exists() {
             return;
         }

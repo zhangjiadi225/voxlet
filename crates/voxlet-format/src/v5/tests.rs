@@ -174,28 +174,35 @@ fn rig() -> RigTemplate {
 }
 
 #[test]
-fn repository_legacy_bundles_decode_and_reencode_without_writing_fixtures() {
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/factory/out/bundles");
-    let mut totals = [[0usize; 2]; 2];
+fn legacy_v3_and_v4_bundles_decode_and_reencode_to_v5() {
     let limits = VoxletLimits::default();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|x| x.to_str()) != Some("vxc") {
-            continue;
-        }
-        let bytes = std::fs::read(&path).unwrap();
+
+    let mut v3_world = world();
+    v3_world.cards.push(moving(32, 24, 30));
+    v3_world.rigs.push(rig());
+    let v3_bytes = v3_world.encode_vxc_v4().unwrap();
+    assert_eq!(
+        u16::from_le_bytes(v3_bytes[4..6].try_into().unwrap()),
+        VXC_SCHEMA_VERSION_V3
+    );
+
+    let mut v4_world = world();
+    v4_world.surfels.push(shell(180, false));
+    v4_world.rigs.push(rig());
+    let v4_bytes = v4_world.encode_vxc_v4().unwrap();
+    assert_eq!(
+        u16::from_le_bytes(v4_bytes[4..6].try_into().unwrap()),
+        VXC_SCHEMA_VERSION_V4
+    );
+
+    for (label, bytes, expected_ver) in [
+        ("synthetic-v3", v3_bytes, VXC_SCHEMA_VERSION_V3),
+        ("synthetic-v4", v4_bytes, VXC_SCHEMA_VERSION_V4),
+    ] {
         let version = u16::from_le_bytes(bytes[4..6].try_into().unwrap());
+        assert_eq!(version, expected_ver, "{label}");
         let b = VoxletWorldBundle::decode_vxc(&bytes, &limits).unwrap();
-        let start = Instant::now();
         let v5 = b.encode_vxc().unwrap();
-        eprintln!(
-            "{:?} v{version} {} -> {} bytes ({:?})",
-            path.file_name().unwrap(),
-            bytes.len(),
-            v5.len(),
-            start.elapsed()
-        );
         let decoded = VoxletWorldBundle::decode_vxc(&v5, &limits).unwrap();
         assert_eq!(decoded.surfels, b.surfels);
         assert_eq!(
@@ -206,14 +213,7 @@ fn repository_legacy_bundles_decode_and_reencode_without_writing_fixtures() {
             serialize(&decoded.bricks).unwrap(),
             serialize(&b.bricks).unwrap()
         );
-        if (3..=4).contains(&version) {
-            let total = &mut totals[(version - 3) as usize];
-            total[0] += bytes.len();
-            total[1] += v5.len();
-        }
     }
-    assert!(totals.iter().all(|sizes| sizes[0] != 0));
-    eprintln!("factory [legacy,v5] by version v3/v4 {totals:?}");
 }
 
 #[test]

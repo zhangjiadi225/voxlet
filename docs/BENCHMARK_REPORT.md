@@ -34,7 +34,7 @@
 
 ## 3. Asset Factory Batch Pipeline Benchmark (`voxlet batch`, 9 All-Star AAA Assets)
 
-End-to-end stress test executed via `./examples/factory/run-factory-bench.sh` on **Apple M4** (`macOS 26.6.2`, `rustc 1.100.1 --release`, native Metal backend), mixing **6× 128-frame animated 2D spritesheets** (`hunmer/aboutme-pets`, `output_fps: 10` → `3.2s` silky cadence) and **3× `320³` AAA PBR 3D hero models** (**Concept Supercar**, **3D 奶龙 / Nailong**, **3D 大肥鱼 / DeepSeek-chan VRM**) with **Cook-Torrance GGX + clearcoat + 3-point studio lighting + procedural softbox IBL + smooth crevice AO + ACES filmic tone mapping**, 3D skeletal animations (`hero_idle`, `turntable`, `inspect_tilt`), and 4 camera presets:
+End-to-end stress test executed via `./showcase/factory/run-factory-bench.sh` on **Apple M4** (`macOS 26.6.2`, `rustc 1.100.1 --release`, native Metal backend), mixing **6× 128-frame animated 2D spritesheets** (`hunmer/aboutme-pets`, `output_fps: 10` → `3.2s` silky cadence) and **3× `320³` AAA PBR 3D hero models** (**Concept Supercar**, **3D 奶龙 / Nailong**, **3D 大肥鱼 / DeepSeek-chan VRM**) with **Cook-Torrance GGX + clearcoat + 3-point studio lighting + procedural softbox IBL + smooth crevice AO + ACES filmic tone mapping**, 3D skeletal animations (`hero_idle`, `turntable`, `inspect_tilt`), and 4 camera presets:
 
 - **Multi-Core CPU Speedup**: **`11,629.4 ms` (`1t`, `0.77 assets/s`) → `2,424.6 ms` (`9t`, `3.71 assets/s`) = `4.80×` speedup**.
 - **Headless Metal GPU QA + 3×3 Contact Sheet** (all 9 × `480×480` renders + stitch): **`1,249.4 ms`** total.
@@ -69,8 +69,8 @@ Replacing intra-clip discrete 11k-quad morphing with GPU premultiplied-alpha dua
 
 ```bash
 cargo build --release -p voxlet-cli
-./examples/factory/run-factory-bench.sh
-./target/release/voxlet build examples/scenes/deepseek-whale-stage/scene.json --out target/deepseek-whale-stage.vxc
+./showcase/factory/run-factory-bench.sh
+./target/release/voxlet build showcase/scenes/deepseek-whale-stage/scene.json --out target/deepseek-whale-stage.vxc
 ./target/release/voxlet bench target/deepseek-whale-stage.vxc --actors 1 --frames 200 --width 520 --height 520 --upscale 1
 ./target/release/voxlet bench target/qa-sphere/test_planet.vxc --actors 1 --frames 150 --width 520 --height 520 --upscale 1
 ./target/release/voxlet bench target/qingming.vxc --actors 68 --frames 150 --width 1920 --height 1080 --upscale 2

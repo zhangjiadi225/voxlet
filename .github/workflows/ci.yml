@@ -24,11 +24,11 @@ jobs:
       - run: cargo test -p voxlet-ffi --features native-compiler
       - name: Check slim render-only WASM build
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown
-      - name: Check Studio web-compiler WASM build
+      - name: Check web-compiler WASM feature
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
 
-  typescript:
-    name: TypeScript & Studio Build
+  sdk:
+    name: TypeScript Core SDK Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,3 +41,18 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
+
+  apps:
+    name: Independent Apps Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:ts && pnpm run build:apps

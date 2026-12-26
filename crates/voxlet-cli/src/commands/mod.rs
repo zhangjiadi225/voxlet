@@ -122,7 +122,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         usage: "build <scene.json> --out <bundle.vxc> [--json]",
         summary: "Compile and validate a scene recipe into a compressed .vxc v5 bundle",
         examples: &[
-            "voxlet build examples/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc --json",
+            "voxlet build showcase/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc --json",
         ],
         run: build::run,
     },
@@ -199,7 +199,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         examples: &[
             "voxlet check target/pet.vxc --json",
-            "voxlet check examples/scenes/qingming-rainbow-bridge/scene.json --strict-spatial",
+            "voxlet check showcase/scenes/qingming-rainbow-bridge/scene.json --strict-spatial",
         ],
         run: check::run,
     },
@@ -221,7 +221,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait) with draw-path & VRAM telemetry",
         examples: &[
             "voxlet bench target/pet.vxc --frames 60 --json",
-            "voxlet bench examples/scenes/qingming-rainbow-bridge/scene.json --actors 820 --frames 60",
+            "voxlet bench showcase/scenes/qingming-rainbow-bridge/scene.json --actors 820 --frames 60",
         ],
         run: bench::run,
     },

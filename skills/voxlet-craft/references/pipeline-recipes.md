@@ -116,7 +116,7 @@ Resolution guidelines:
 
 ## Pipeline D — Macro Worlds & Living Scroll Choreography
 
-Reference example: [`examples/packs/song-bianjing/`](../../../examples/packs/song-bianjing/) + [`examples/scenes/qingming-rainbow-bridge/scene.json`](../../../examples/scenes/qingming-rainbow-bridge/scene.json).
+Reference example: [`showcase/packs/song-bianjing/`](../../../showcase/packs/song-bianjing/) + [`showcase/scenes/qingming-rainbow-bridge/scene.json`](../../../showcase/scenes/qingming-rainbow-bridge/scene.json).
 
 Key authoring pattern:
 1. Keep reusable bricks, cards, palettes, and rigs inside `examples/packs/<theme>/pack.json`.

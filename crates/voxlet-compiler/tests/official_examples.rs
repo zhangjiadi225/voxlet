@@ -140,7 +140,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     let limits = VoxletLimits::default();
 
     // 1. Validate standalone `song-bianjing` Asset Pack (`pack.json` -> `.vxpack` v2 roundtrip)
-    let pack_path = root.join("examples/packs/song-bianjing/pack.json");
+    let pack_path = root.join("showcase/packs/song-bianjing/pack.json");
     let pack = load_asset_pack(&pack_path, &limits).expect("load song-bianjing pack.json");
     let pack_report = validate_asset_pack(&pack, &limits);
     assert!(
@@ -159,7 +159,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     assert_eq!(decoded_pack.rigs.len(), pack.rigs.len());
 
     // 2. Validate flagship `qingming-rainbow-bridge/scene.json`
-    let qingming_path = root.join("examples/scenes/qingming-rainbow-bridge/scene.json");
+    let qingming_path = root.join("showcase/scenes/qingming-rainbow-bridge/scene.json");
     let qingming = compile_scene_file(&qingming_path, &limits).expect("compile qingming scene");
     let qm_report = validate_world_bundle(&qingming, &limits);
     assert!(
@@ -185,7 +185,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     assert_eq!(decoded_vxc.actors.len(), 68);
 
     // 3. Validate second showcase scene `waterside-tavern/scene.json` reusing the same Asset Pack
-    let tavern_path = root.join("examples/scenes/waterside-tavern/scene.json");
+    let tavern_path = root.join("showcase/scenes/waterside-tavern/scene.json");
     let tavern = compile_scene_file(&tavern_path, &limits).expect("compile waterside-tavern scene");
     let tavern_report = validate_world_bundle(&tavern, &limits);
     assert!(
@@ -196,7 +196,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     assert_eq!(tavern.actors.len(), 4);
 
     // 4. Validate `deepseek-whale` true-color RGBA8 sprite pack & stage scene if present
-    let ds_pack_path = root.join("examples/packs/deepseek-whale/pack.json");
+    let ds_pack_path = root.join("showcase/packs/deepseek-whale/pack.json");
     if ds_pack_path.exists() {
         let ds_pack = load_asset_pack(&ds_pack_path, &limits).expect("load deepseek-whale pack");
         let ds_rep = validate_asset_pack(&ds_pack, &limits);
@@ -205,7 +205,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
         assert_eq!(ds_pack.cards[0].frame_count(), 128);
         assert_eq!(ds_pack.rigs[0].clips.len(), 4);
 
-        let ds_scene_path = root.join("examples/scenes/deepseek-whale-stage/scene.json");
+        let ds_scene_path = root.join("showcase/scenes/deepseek-whale-stage/scene.json");
         let ds_scene = compile_scene_file(&ds_scene_path, &limits).expect("compile ds stage");
         let ds_scene_rep = validate_world_bundle(&ds_scene, &limits);
         assert!(

@@ -13,6 +13,7 @@ if (option && option !== '--render') {
 }
 const render = option === '--render';
 const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '../..');
 mkdirSync(parent, { recursive: true });
 const work = mkdtempSync(join(resolve(parent), 'catalog-'));
 const lib = join(work, 'library');
@@ -22,30 +23,29 @@ const run = (...args) =>
   execFileSync(exe, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 const CATALOG = [
-  'voxbot',
-  'shanhai/baize',
-  'shanhai/bifang',
-  'shanhai/danfeng',
-  'shanhai/dijiang',
-  'shanhai/feifei',
-  'shanhai/feiyi',
-  'shanhai/huodou',
-  'shanhai/jiuwei',
-  'shanhai/kun',
-  'shanhai/yinglong',
-  'deepseek-whale',
+  { key: 'voxbot', rel: 'examples/authoring/voxbot' },
+  { key: 'shanhai__baize', rel: 'examples/authoring/shanhai/baize' },
+  { key: 'shanhai__bifang', rel: 'examples/authoring/shanhai/bifang' },
+  { key: 'shanhai__danfeng', rel: 'examples/authoring/shanhai/danfeng' },
+  { key: 'shanhai__dijiang', rel: 'examples/authoring/shanhai/dijiang' },
+  { key: 'shanhai__feifei', rel: 'examples/authoring/shanhai/feifei' },
+  { key: 'shanhai__feiyi', rel: 'examples/authoring/shanhai/feiyi' },
+  { key: 'shanhai__huodou', rel: 'examples/authoring/shanhai/huodou' },
+  { key: 'shanhai__jiuwei', rel: 'examples/authoring/shanhai/jiuwei' },
+  { key: 'shanhai__kun', rel: 'examples/authoring/shanhai/kun' },
+  { key: 'shanhai__yinglong', rel: 'examples/authoring/shanhai/yinglong' },
+  { key: 'deepseek-whale', rel: 'showcase/authoring/deepseek-whale' },
 ];
 
 let totalChecks = 0;
 let totalReps = 0;
 const summary = [];
 
-for (const rel of CATALOG) {
-  const srcDir = join(here, rel);
+for (const { key, rel } of CATALOG) {
+  const srcDir = join(repoRoot, rel);
   const source = join(srcDir, 'entity.json');
   const policy = join(srcDir, 'checks.json');
   assert(existsSync(source) && existsSync(policy), `missing entity.json/checks.json in ${rel}`);
-  const key = rel.replaceAll('/', '__');
   const out = join(lib, key);
   run('entity', 'build', source, '--out', out, '--checks', policy);
 
@@ -63,7 +63,7 @@ for (const rel of CATALOG) {
     run('check', vxc);
     run('check', pack);
     totalReps += 1;
-    if (render && (rel === 'voxbot' || rel === 'shanhai/jiuwei' || rel === 'deepseek-whale')) {
+    if (render && (key === 'voxbot' || key === 'shanhai__jiuwei' || key === 'deepseek-whale')) {
       const qaDir = join(work, 'qa', `${key}_${rep}`);
       const qaArgs = ['render-qa', vxc, '--out', qaDir, '--width', '512', '--height', '512', '--upscale', '1', '--gif-frames', '0'];
       qaArgs.push(item.kind === 'surface' ? '--diag-views' : '--sprite-qa');

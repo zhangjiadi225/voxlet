@@ -196,7 +196,7 @@ export function WebStage() {
 }
 ```
 
-> `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled slim render-only `@voxlet/web/wasm` module automatically (~435 KiB gzip). Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)` using `pnpm run build:wasm:studio`).
+> `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled slim render-only `@voxlet/web/wasm` module automatically (~435 KiB gzip). Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)` using `pnpm --filter @voxlet/studio run build:wasm`).
 > `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes.
 
 ## 5. Sandbox Guardrails (`VoxletLimits`)
@@ -212,8 +212,8 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 ## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
 ```bash
-cargo xtask package-web                 # -> slim render-only packages/web/wasm/* (~435 KiB gzip)
-cargo xtask package-web --with-compiler # -> Studio WASM with Pixel Lab compiler exports
+cargo xtask package-web                                      # -> slim render-only packages/web/wasm/* (~435 KiB gzip)
+cargo xtask package-web --with-compiler --out-dir apps/studio/wasm  # -> Studio WASM with Pixel Lab compiler exports
 cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler by default; pass --render-only for render-only)
 cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler by default; pass --render-only for render-only)
 cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]

@@ -10,7 +10,7 @@ const shanhaiMediaDir = path.resolve(__dirname, '../../examples/packs/shanhai-de
 const studioWasmDir = path.resolve(__dirname, 'wasm');
 const webWasmDir = path.resolve(__dirname, '../../packages/web/wasm');
 const wasmDir = fs.existsSync(path.join(studioWasmDir, 'voxlet_ffi.js')) ? studioWasmDir : webWasmDir;
-const factoryOutDir = path.resolve(__dirname, '../../examples/factory/out');
+const factoryOutDir = path.resolve(__dirname, '../../showcase/factory/out');
 const videoShowcaseDir = process.env.VOXLET_VIDEO_SHOWCASE_DIR
   ? path.resolve(process.env.VOXLET_VIDEO_SHOWCASE_DIR)
   : path.resolve(__dirname, 'public/video-showcase');

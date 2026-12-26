@@ -2,7 +2,7 @@
 
 按[实施方案](./plan.md)执行。**P0（第一批 A–F）已完成 19/19 项实现及[开发环境验收](./p0-acceptance.md)。** 每组的验收点保留为后续验证和回退依据。G–K 仍为后续工作。
 
-[使用示例](../docs/AUTHORING.md#independent-motion-keys)覆盖从插键到会话保存。主要新增文件包括[独立轨道](../crates/voxlet-compiler/src/entity/tracks.rs)、[插改删操作](../crates/voxlet-compiler/src/entity/tracks/edit.rs)、[采样时间](../crates/voxlet-authoring/src/playback/sampling.rs)、[姿态查询](../crates/voxlet-ffi/src/runtime/pose.rs)、[工作台检视](../apps/studio/src/features/timeline/useActorInspection.ts)和[姿态面板](../apps/studio/src/features/timeline/ActorPosePanel.tsx)。
+[使用示例](../AUTHORING.md#independent-motion-keys)覆盖从插键到会话保存。主要新增文件包括[独立轨道](../../crates/voxlet-compiler/src/entity/tracks.rs)、[插改删操作](../../crates/voxlet-compiler/src/entity/tracks/edit.rs)、[采样时间](../../crates/voxlet-authoring/src/playback/sampling.rs)、[姿态查询](../../crates/voxlet-ffi/src/runtime/pose.rs)、[工作台检视](../../apps/studio/src/features/timeline/useActorInspection.ts)和[姿态面板](../../apps/studio/src/features/timeline/ActorPosePanel.tsx)。
 
 下文的编译器、创作、模拟、格式、渲染、跨端分别指 `crates/voxlet-{compiler,authoring,sim,format,gpu,ffi}/src/` 下对应目录。协议指 `packages/protocol/src/`，工作台指 `apps/studio/src/`。测试文件相对所属模块的根目录。未实施项中标为“新增”的文件名是建议位置。
 
