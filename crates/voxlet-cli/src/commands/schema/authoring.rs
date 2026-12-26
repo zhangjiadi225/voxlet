@@ -67,7 +67,7 @@ fn region_options() -> Value {
 }
 
 pub(crate) fn query_schema() -> Value {
-    json!({"type":"object","required":["op"],"properties":{
+    let mut schema = json!({"type":"object","required":["op"],"properties":{
         "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "options":region_options(),
         "map":{"type":"object","description":"For regions, optionally draw an indexed preview beside the source under reviews/. Choose zero-based frame and optional list of region ids."},
@@ -86,7 +86,9 @@ pub(crate) fn query_schema() -> Value {
         "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},"size":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
-    }})
+    }});
+    schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render. Inspect image.capture.allocations for actual counts."});
+    schema
 }
 fn edit_operation() -> Value {
     json!({"type":"object","required":["op","part"],"properties":{

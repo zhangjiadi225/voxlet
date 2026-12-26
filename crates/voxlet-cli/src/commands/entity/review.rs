@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path, time::Instant};
 use voxlet_authoring::{
     playback::Replay,
-    repository::{load_product, ImageProof, Review},
+    repository::{load_product, Allocation, Capture, ImageProof, Review},
     scene::Scene,
 };
 use voxlet_compiler::{
@@ -29,6 +29,7 @@ pub(super) struct Render {
     views_deg: Vec<[f32; 2]>,
     size: [u32; 2],
     detail: Option<Detail>,
+    particle_budget: Option<u32>,
     /// Additional leave-one-part-out comparison on rigid or skinned particle draws.
     compare_part: Option<String>,
 }
@@ -42,6 +43,7 @@ impl Default for Render {
             views_deg: vec![],
             size: [640, 520],
             detail: None,
+            particle_budget: None,
             compare_part: None,
         }
     }
@@ -53,13 +55,14 @@ pub(super) fn save(
     width: u32,
     height: u32,
     rgba: &[u8],
+    capture: Option<Capture>,
 ) -> Result<ImageProof, String> {
     let mut bytes = Vec::new();
     PngEncoder::new(&mut bytes)
         .write_image(rgba, width, height, ExtendedColorType::Rgba8)
         .map_err(|e| e.to_string())?;
     let image_id = format!("{:016x}", fnv1a_64(&bytes));
-    let path = format!("reviews/{artifact}/{image_id}.png");
+    let path = ImageProof::file_path(artifact, &image_id, capture.as_ref())?;
     let p = storage::local_path(root, &path).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(p.parent().ok_or("no image directory")?).map_err(|e| e.to_string())?;
     // A repeated frame must never overwrite a previously reviewed image.
@@ -80,6 +83,49 @@ pub(super) fn save(
         artifact: artifact.into(),
         path,
         image_id,
+        capture,
+    })
+}
+
+fn capture(
+    world: &VoxletWorldBundle,
+    frame: &voxlet_sim::SimFrameSnapshot,
+    pose: &voxlet_sim::observation::ActorPose,
+    size: [u32; 2],
+    detail: Option<Detail>,
+    rendered: &voxlet_gpu::InspectedFrame,
+) -> Result<Capture, String> {
+    let camera = &frame.camera;
+    let allocations = rendered
+        .allocations
+        .iter()
+        .map(|draw| {
+            let i = &frame.surfel_instances[draw.index];
+            let asset = &world.surfels[i.surfel_index as usize];
+            Allocation {
+                actor: world.actors[i.actor_index as usize].id.clone(),
+                asset: asset.id.clone(),
+                total: asset.point_count() as u32,
+                desired: draw.desired,
+                drawn: draw.count,
+                radius_multiplier: draw.radius_mul,
+                compute: draw.compute,
+                point_list: draw.point_list,
+            }
+        })
+        .collect();
+    Ok(Capture {
+        actor: pose.actor_id.clone(),
+        requested_clip: pose.requested.clone(),
+        actual_clip: pose.resolved.clone().ok_or("unresolved action")?,
+        time_ms: frame.time_ms,
+        view_rad: [camera.yaw_rad, camera.pitch_rad],
+        target: camera.target.to_array(),
+        ortho_height: camera.ortho_height_voxels,
+        size,
+        detail,
+        budget: rendered.budget,
+        allocations,
     })
 }
 
@@ -164,6 +210,8 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
         compare_part: Option<String>,
         #[serde(default)]
         detail: Option<Detail>,
+        #[serde(default)]
+        particle_budget: Option<u32>,
     }
     let req: Compare = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let [w, h] = req.size;
@@ -194,27 +242,28 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     replay.sim.camera = camera;
     let observed = replay.at(req.time_ms)?;
     let pose = observed.actor(&req.actor)?;
-    let mut without = observed.frame.clone();
-    if idx.is_none() {
-        without.card_instances.drain(pose.cards.clone());
-    }
-    without.surfel_instances.retain(|draw| {
-        draw.actor_index as usize != pose.actor_index || idx.is_some_and(|i| i != draw.surfel_index)
-    });
-    if without.surfel_instances.len() == observed.frame.surfel_instances.len()
-        && without.card_instances.len() == observed.frame.card_instances.len()
-    {
-        return Err("missing target draw in this pose".into());
-    }
     let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
     renderer.upload_bundle(bundle);
-    let (actual, stats) = renderer
-        .render_rgba8_frame(bundle, &observed.frame, w, h)
+    if let Some(limit) = req.particle_budget {
+        renderer.set_max_surfel_points_per_frame(limit);
+    }
+    let inspection = renderer
+        .inspect_frame(bundle, &observed.frame, req.size, Some((pose, idx)))
         .map_err(|e| e.to_string())?;
-    let (reference, _) = renderer
-        .render_rgba8_frame(bundle, &without, w, h)
-        .map_err(|e| e.to_string())?;
+    let proof = capture(
+        bundle,
+        &observed.frame,
+        pose,
+        req.size,
+        req.detail,
+        &inspection,
+    )?;
+    let (reference, other) = inspection.reference.ok_or("missing reference frame")?;
+    let actual = inspection.rgba;
     let mut result = difference(&actual, &reference);
+    result["without_particles"] = json!(other.active_surfels);
+    result["requested_clip"] = json!(pose.requested);
+    result["fixed_particle_plan"] = json!(true);
     result["op"] = json!(req.op);
     result["actor"] = json!(req.actor);
     result["actual_clip"] = json!(pose.resolved);
@@ -222,10 +271,10 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     result["camera"] = json!(req.camera);
     result["size"] = json!(req.size);
     result["detail"] = json!(req.detail);
-    result["particles"] = json!(stats.active_surfels);
+    result["particles"] = json!(inspection.stats.active_surfels);
     result["without_part"] = json!(req.compare_part);
-    result["image"] = json!(save(root, &artifact, w, h, &actual)?);
-    result["reference"] = json!(save(root, &artifact, w, h, &reference)?);
+    result["image"] = json!(save(root, &artifact, w, h, &actual, Some(proof))?);
+    result["reference"] = json!(save(root, &artifact, w, h, &reference, None)?);
     Ok(result)
 }
 
@@ -243,6 +292,9 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
         return Err("expected increasing times, finite views and dimensions in 16..4096".into());
     }
     let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
+    if let Some(limit) = req.particle_budget {
+        renderer.set_max_surfel_points_per_frame(limit);
+    }
     let mut images = BTreeMap::new();
     let mut evidence = vec![];
     let reps = if req.reps.is_empty() {
@@ -281,32 +333,36 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
             }
             replay.play(actor, &req.action)?;
             for &time in &req.times_ms {
-                let mut observed = replay.at(time)?;
+                let observed = replay.at(time)?;
                 let pose = observed.actor(actor)?;
-                let clip = pose.resolved.clone();
+                let clip = &pose.resolved;
+                let frame = &observed.frame;
                 let t = Instant::now();
-                let (rgba, stats) = renderer
-                    .render_rgba8_frame(bundle, &observed.frame, width, height)
+                let inspection = renderer
+                    .inspect_frame(
+                        bundle,
+                        frame,
+                        req.size,
+                        isolate.map(|idx| (pose, Some(idx))),
+                    )
                     .map_err(|e| e.to_string())?;
                 let elapsed = t.elapsed().as_secs_f64() * 1000.;
-                let proof = save(root, artifact, width, height, &rgba)?;
-                let frame = &mut observed.frame;
-                let comparison = if let Some(idx) = isolate {
-                    frame.surfel_instances.retain(|s| s.surfel_index != idx);
-                    let (without, _) = renderer
-                        .render_rgba8_frame(bundle, frame, width, height)
-                        .map_err(|e| e.to_string())?;
-                    let mut diff = difference(&rgba, &without);
+                let info = capture(bundle, frame, pose, req.size, req.detail, &inspection)?;
+                let proof = save(root, artifact, width, height, &inspection.rgba, Some(info))?;
+                let comparison = if let Some((without, other)) = inspection.reference {
+                    let mut diff = difference(&inspection.rgba, &without);
+                    diff["without_particles"] = json!(other.active_surfels);
+                    diff["fixed_particle_plan"] = json!(true);
                     diff["without"] = json!(req.compare_part);
-                    diff["reference"] = json!(save(root, artifact, width, height, &without)?);
+                    diff["reference"] = json!(save(root, artifact, width, height, &without, None)?);
                     Some(diff)
                 } else {
                     None
                 };
                 evidence.push(json!({"rep":key,"time_ms":frame.time_ms,"actor":actor,"actual_clip":clip,
                     "yaw":frame.camera.yaw_rad,"pitch":frame.camera.pitch_rad,"target":frame.camera.target,"size":req.size,
-                    "ortho_height":frame.camera.ortho_height_voxels,"detail":req.detail,"particles":stats.active_surfels,
-                    "render_ms":elapsed,"image":proof,"comparison":comparison}));
+                    "ortho_height":frame.camera.ortho_height_voxels,"detail":req.detail,"particles":inspection.stats.active_surfels,
+                    "render_ms":elapsed,"includes_comparison":comparison.is_some(),"image":proof,"comparison":comparison}));
                 frames.push(proof);
             }
         }

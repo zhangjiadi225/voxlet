@@ -295,7 +295,7 @@ impl Query {
                     let frame = replay.at(t)?;
                     let pose = frame.actor(&actor)?;
                     let location = locate(&p.bundle, &p.locations, &frame, pose, marker)?;
-                    samples.push(json!({"time_ms":frame.frame.time_ms,"clip":pose.resolved,"progress":pose.progress,"location":location}));
+                    samples.push(json!({"time_ms":frame.frame.time_ms,"requested_clip":pose.requested,"clip":pose.resolved,"progress":pose.progress,"location":location}));
                 }
                 json!({"actor":actor,"marker":marker,"samples":samples})
             }

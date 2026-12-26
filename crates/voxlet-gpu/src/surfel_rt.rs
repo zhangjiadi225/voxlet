@@ -45,13 +45,7 @@ fn reserve_scratch(used: &mut usize, count: u32, limit: usize) -> bool {
     true
 }
 
-struct VisibleSurfel {
-    index: usize,
-    count: u32,
-    radius_mul: f32,
-    point_list: bool,
-    compute: bool,
-}
+use crate::review::{DrawPass, SurfelAllocation};
 
 pub(crate) struct GpuSurfelAsset {
     pub points_buf: wgpu::Buffer,
@@ -572,22 +566,13 @@ impl SurfelRendererState {
         (k, r_mul)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_draws(
+    fn plan_draws(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        surfel_draw_bgl: &wgpu::BindGroupLayout,
-        surfel_compute_bgl: &wgpu::BindGroupLayout,
-        surfel_pre_bgl: &wgpu::BindGroupLayout,
+        limits: &wgpu::Limits,
         snapshot: &SimFrameSnapshot,
         frustum: &FrustumBasis,
-    ) -> (Vec<PreparedSurfelDraw>, usize) {
-        if snapshot.surfel_instances.is_empty() || self.assets.is_empty() {
-            return (Vec::new(), 0);
-        }
-
-        let world_per_pixel = frustum.uniform.cam_forward[3].max(1e-4);
+        world_per_pixel: f32,
+    ) -> (Vec<SurfelAllocation>, usize) {
         let mut visible = Vec::with_capacity(snapshot.surfel_instances.len());
         let mut desired_total = 0u64;
         for (index, inst) in snapshot.surfel_instances.iter().enumerate() {
@@ -614,8 +599,9 @@ impl SurfelRendererState {
                 snapshot.shatter_amount,
             );
             desired_total += u64::from(count);
-            visible.push(VisibleSurfel {
+            visible.push(SurfelAllocation {
                 index,
+                desired: count,
                 count,
                 radius_mul,
                 point_list: false,
@@ -628,8 +614,7 @@ impl SurfelRendererState {
 
         // Plan all dispatches before creating bindings. Growing scratch mid-frame would
         // leave earlier dispatches pointing at a different output buffer.
-        let limits = device.limits();
-        let limit = scratch_limit(&limits);
+        let limit = scratch_limit(limits);
         let mut scratch = 0usize;
         let budget = u64::from(self.max_points_per_frame);
         let intact = snapshot.shatter_amount <= 0.001;
@@ -654,6 +639,49 @@ impl SurfelRendererState {
                 && reserve_scratch(&mut scratch, v.count, limit);
         }
 
+        (visible, scratch)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_draws(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surfel_draw_bgl: &wgpu::BindGroupLayout,
+        surfel_compute_bgl: &wgpu::BindGroupLayout,
+        surfel_pre_bgl: &wgpu::BindGroupLayout,
+        snapshot: &SimFrameSnapshot,
+        frustum: &FrustumBasis,
+        pass: DrawPass<'_>,
+    ) -> (Vec<PreparedSurfelDraw>, usize) {
+        if snapshot.surfel_instances.is_empty() || self.assets.is_empty() {
+            return (Vec::new(), 0);
+        }
+
+        let world_per_pixel = frustum.uniform.cam_forward[3].max(1e-4);
+        let intact = snapshot.shatter_amount <= 0.001;
+        let (visible, scratch) = match pass {
+            DrawPass::Reference { plan, .. } => {
+                let scratch = plan
+                    .iter()
+                    .filter(|d| d.compute)
+                    .map(|d| d.count as usize)
+                    .sum();
+                (plan, scratch)
+            }
+            pass => {
+                let (draws, scratch) =
+                    self.plan_draws(&device.limits(), snapshot, frustum, world_per_pixel);
+                if let DrawPass::Capture(out) = pass {
+                    out.extend_from_slice(&draws);
+                }
+                (draws, scratch)
+            }
+        };
+        if visible.is_empty() {
+            return (Vec::new(), 0);
+        }
+
         // Upload all skinning affine matrices once for this frame.
         let mat_count = snapshot.surfel_skin_matrices.len().max(1);
         if mat_count > self.skin_mats_cap {
@@ -676,7 +704,10 @@ impl SurfelRendererState {
             );
         }
         if scratch > self.pretransformed_cap {
-            self.pretransformed_cap = scratch.next_power_of_two().max(4096).min(limit);
+            self.pretransformed_cap = scratch
+                .next_power_of_two()
+                .max(4096)
+                .min(scratch_limit(&device.limits()));
             self.pretransformed_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("voxlet-surfel-pretransformed"),
                 size: (self.pretransformed_cap * std::mem::size_of::<PretransformedSurfelGpu>())

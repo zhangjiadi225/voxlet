@@ -19,6 +19,9 @@ pub(crate) mod overlay;
 mod particle_emitter;
 mod pipelines;
 mod readback;
+mod review;
+use review::DrawPass;
+pub use review::{InspectedFrame, SurfelAllocation};
 pub mod surfel_rt;
 pub mod types;
 
@@ -1187,6 +1190,25 @@ impl VoxletGpuRenderer {
         output_w: u32,
         output_h: u32,
     ) -> RenderStats {
+        self.draw_view(
+            bundle,
+            snapshot,
+            output_view,
+            output_w,
+            output_h,
+            DrawPass::Playback,
+        )
+    }
+
+    fn draw_view(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        output_view: &wgpu::TextureView,
+        output_w: u32,
+        output_h: u32,
+        pass: DrawPass<'_>,
+    ) -> RenderStats {
         if let Some(u) = snapshot.pixel_upscale_override {
             self.set_pixel_upscale(u);
         }
@@ -1360,7 +1382,11 @@ impl VoxletGpuRenderer {
             }
 
             gpu_cards.reserve(snapshot.card_instances.len());
-            for ci in &snapshot.card_instances {
+            for (i, ci) in snapshot.card_instances.iter().enumerate() {
+                if matches!(&pass,DrawPass::Reference{actor,part:None,..} if actor.cards.contains(&i))
+                {
+                    continue;
+                }
                 let rel = ci.anchor_world - frustum.snapped_target;
                 let bound_r = ci.size_voxels.max_element() + 8.0;
                 if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
@@ -1520,6 +1546,7 @@ impl VoxletGpuRenderer {
                 &self.surfel_pre_bgl,
                 snapshot,
                 &frustum,
+                pass,
             );
             surfel_draws = draws;
             active_surfels_count = active_cnt;
@@ -2023,6 +2050,17 @@ impl VoxletGpuRenderer {
         width: u32,
         height: u32,
     ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        self.read_frame(bundle, snapshot, width, height, DrawPass::Playback)
+    }
+
+    fn read_frame(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        width: u32,
+        height: u32,
+        pass: DrawPass<'_>,
+    ) -> Result<(Vec<u8>, RenderStats), GpuError> {
         let out_tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("voxlet-headless-out-tex"),
             size: wgpu::Extent3d {
@@ -2038,7 +2076,7 @@ impl VoxletGpuRenderer {
             view_formats: &[],
         });
         let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let stats = self.render_to_view(bundle, snapshot, &out_view, width, height);
+        let stats = self.draw_view(bundle, snapshot, &out_view, width, height, pass);
         let rgba = readback_texture_rgba8(&self.device, &self.queue, &out_tex, width, height)?;
         Ok((rgba, stats))
     }

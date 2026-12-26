@@ -139,6 +139,11 @@ impl Rule {
                 .map(|a| a.beats_ms.as_slice())
                 .ok_or_else(|| format!("missing action {action}"))
         };
+        let sampled = |action: &str, beat| {
+            doc.actions
+                .get(action)
+                .map_or(beat, |a| a.sampled_beat(beat))
+        };
         let model = || match &doc.representations[&self.rep] {
             Representation::Surface(m) => Ok(m),
             _ => Err("requires surface particles"),
@@ -172,7 +177,8 @@ impl Rule {
                 let m = at(moving)?;
                 let r = at(reference)?;
                 let delta = Vec3::from(r.position) - Vec3::from(m.position);
-                let mut edits = angle_edits(doc, action, *beat, search)?;
+                let sampled_beat = sampled(action, *beat);
+                let mut edits = angle_edits(doc, action, sampled_beat, search)?;
                 if *align {
                     let SourceMap::Pixels { frames } = &product.locations else {
                         return Err("shift repair needs pixel layers".into());
@@ -180,7 +186,7 @@ impl Rule {
                     let map = frames
                         .get(m.frame.ok_or("missing frame")?)
                         .ok_or("missing frame map")?;
-                    if map.action != *action || map.beat != *beat {
+                    if map.action != *action || map.beat != sampled_beat {
                         return Err("unexpected displayed action or beat".into());
                     }
                     let mut shift = delta.truncate();
@@ -201,7 +207,7 @@ impl Rule {
                         part: moving.part.clone(),
                         change: Change::ShiftLayer {
                             action: action.clone(),
-                            beat: *beat,
+                            beat: sampled_beat,
                             delta_px: shift.to_array(),
                         },
                     });
@@ -210,7 +216,7 @@ impl Rule {
                     "anchor_gap",
                     &moving.part,
                     delta.length() - nonnegative(*tolerance)?,
-                    json!({"time_ms":t,"beat":beat,"distance":delta.length(),"units":m.units,"from":m,"to":r}),
+                    json!({"time_ms":t,"beat":beat,"sampled_beat":sampled_beat,"clip":pose.resolved,"distance":delta.length(),"units":m.units,"from":m,"to":r}),
                     edits,
                 )
             }
@@ -346,8 +352,9 @@ impl Rule {
                     let visible = p.visible_pixels.ok_or("missing visible count")?;
                     if visible < worst {
                         worst = visible;
-                        let r = &frames[p.frame.ok_or("missing card frame")?].parts[part];
-                        evidence = json!({"time_ms":t,"visible":visible,"clipped":r.clipped,"occluded_by":r.occluded_by});
+                        let map = &frames[p.frame.ok_or("missing card frame")?];
+                        let r = &map.parts[part];
+                        evidence = json!({"time_ms":t,"visible":visible,"clip":frame.actor(actor)?.resolved,"sampled_beat":map.beat,"clipped":r.clipped,"occluded_by":r.occluded_by});
                     }
                 }
                 test(
@@ -397,12 +404,13 @@ impl Rule {
                     }
                 }
                 let (distance, beat) = closest;
-                let edits = angle_edits(doc, action, beat, search)?;
+                let sampled_beat = sampled(action, beat);
+                let edits = angle_edits(doc, action, sampled_beat, search)?;
                 test(
                     "marker_separation",
                     &a.part,
                     nonnegative(*minimum)? - distance,
-                    json!({"time_ms":times[beat],"beat":beat,"minimum_sampled":distance,"other":b}),
+                    json!({"time_ms":times[beat],"beat":beat,"sampled_beat":sampled_beat,"clip":action,"minimum_sampled":distance,"other":b}),
                     edits,
                 )
             }

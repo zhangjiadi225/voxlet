@@ -32,7 +32,7 @@ impl SurfaceModel {
                     .iter()
                     .zip(angles)
                     .map(|(&time, degrees)| BoneKeyframe {
-                        t: time as f32 / action.duration_ms() as f32,
+                        t: (f64::from(time) / f64::from(action.duration_ms())) as f32,
                         rotation_quat: Quat::from_axis_angle(axis, degrees.to_radians()).to_array(),
                         easing: EasingKind::Linear,
                         ..Default::default()

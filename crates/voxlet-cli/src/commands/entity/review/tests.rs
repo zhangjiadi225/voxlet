@@ -54,3 +54,40 @@ fn bending_particles_keep_the_sleeve_contiguous_from_behind() {
         }
     }
 }
+
+#[test]
+fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
+    use voxlet_authoring::{guard::Policy, repository::Index};
+    use voxlet_compiler::media::storage::ScratchDir;
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let doc: Document = serde_json::from_str(include_str!(
+        "../../../../../../examples/authoring/flex/entity.json"
+    ))
+    .unwrap();
+    let index = Index::create(tmp.path(), &doc, Policy::default()).unwrap();
+    let mut snapshot = index.current(tmp.path()).unwrap();
+    if matches!(VoxletGpuRenderer::new_headless(1), Err(GpuError::NoAdapter)) {
+        return;
+    }
+    let request = serde_json::from_value(
+        serde_json::json!({"op":"render","action":"turn","times_ms":[300],
+        "size":[160,144],"views_deg":[[157,25]],"particle_budget":501,"detail":"full"}),
+    )
+    .unwrap();
+    let mut response = super::render(tmp.path(), &index.build, request).unwrap();
+    let proof = &response["frames"][0]["image"]["capture"];
+    assert_eq!(proof["actual_clip"], "turn");
+    assert_eq!(proof["budget"], 501);
+    assert_eq!(proof["time_ms"], 300);
+    assert!(proof["allocations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["drawn"].as_u64() < a["desired"].as_u64()));
+    response["review"]["reviewer"] = "fixture".into();
+    snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
+    snapshot.verify(tmp.path()).unwrap();
+    response["review"]["images"]["shell"][0]["capture"]["time_ms"] = 0.into();
+    snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
+    assert!(snapshot.verify(tmp.path()).unwrap_err().contains("capture"));
+}

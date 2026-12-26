@@ -83,31 +83,32 @@ impl MotionGoal {
         let mut events = Vec::new();
         let mut baseline = 0.;
         let mut last_side = 0;
-        let mut on_screen = std::collections::BTreeSet::new();
+        let mut first_pixels = None;
+        let mut pixels_changed = false;
         let mut restored = true;
         for &time in times {
             let frame = replay.at(time)?;
             let pose = frame.actor(actor)?;
             let clip = pose.resolved.as_ref().ok_or("unresolved clip")?;
-            if pose.requested != self.action || pose.transitioning {
-                return Err(format!(
-                    "unexpected clip or transition on {actor} at {time} ms"
-                ));
-            }
-            let moving = locate(
-                &product.bundle,
-                &product.locations,
-                &frame,
-                pose,
-                &self.moving,
-            )?;
-            let reference = locate(
-                &product.bundle,
-                &product.locations,
-                &frame,
-                pose,
-                &self.reference,
-            )?;
+            let (moving, reference) =
+                if let voxlet_compiler::entity::SourceMap::Pixels { frames } = &product.locations {
+                    let pixels = super::pixel_frame(&product.bundle, frames, &frame, pose)?;
+                    let pair = (
+                        pixels.locate(&self.moving)?,
+                        pixels.locate(&self.reference)?,
+                    );
+                    if (start..=end).contains(&time) && !pixels_changed {
+                        if let Some(first) = &first_pixels {
+                            pixels_changed = pixels.changed(first, &self.moving.part)?;
+                        } else {
+                            first_pixels = Some(pixels);
+                        }
+                    }
+                    pair
+                } else {
+                    let at = |m| locate(&product.bundle, &product.locations, &frame, pose, m);
+                    (at(&self.moving)?, at(&self.reference)?)
+                };
             let relative = moving.relative_to(&reference);
             if !relative.is_finite() {
                 return Err("non-finite marker measurement".into());
@@ -119,9 +120,6 @@ impl MotionGoal {
                 ));
             }
             if (start..=end).contains(&time) {
-                if let Some(id) = &moving.image_id {
-                    on_screen.insert(id.clone());
-                }
                 let projection = relative.dot(axis);
                 if time == start {
                     baseline = projection;
@@ -165,8 +163,8 @@ impl MotionGoal {
                 self.cycles
             ));
         }
-        if home.image_id.is_some() && on_screen.len() < 2 {
-            failures.push("displayed pixels stayed still".into());
+        if home.image_id.is_some() && !pixels_changed {
+            failures.push("displayed pixels of the moving part stayed still".into());
         }
         if !restored || error > self.return_tolerance {
             failures.push("final pose differs from rest".into());

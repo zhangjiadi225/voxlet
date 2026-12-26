@@ -86,6 +86,21 @@ impl Action {
         self.beats_ms.last().copied().unwrap_or_default()
     }
 
+    /// A loop's terminal key closes the interpolation interval. At this
+    /// instant playback is already on the first key of the next cycle.
+    pub fn sampled_beat(&self, beat: usize) -> usize {
+        if self.looped && self.beats_ms.len().checked_sub(1) == Some(beat) {
+            0
+        } else {
+            beat
+        }
+    }
+
+    pub(super) fn seam_peer(&self, beat: usize) -> Option<usize> {
+        let last = self.beats_ms.len().checked_sub(1)?;
+        (self.looped && (beat == 0 || beat == last)).then(|| last - beat)
+    }
+
     pub(crate) fn mode(&self) -> LoopMode {
         if self.looped {
             LoopMode::Loop
@@ -184,6 +199,14 @@ impl Document {
                         times.len(),
                         angles.len()
                     ));
+                }
+                if action.looped {
+                    let delta = angles[angles.len() - 1] - angles[0];
+                    if !delta.is_finite() || (delta - 360. * (delta / 360.).round()).abs() > 1e-3 {
+                        return Err(format!(
+                            "{id}/{part}: loop endpoints must agree up to whole turns"
+                        ));
+                    }
                 }
                 for (beat, angle) in angles.iter().enumerate() {
                     if !angle.is_finite() {

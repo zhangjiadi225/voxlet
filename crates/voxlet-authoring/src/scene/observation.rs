@@ -128,7 +128,7 @@ impl Scene {
                             markers.push(frame.observe(actor, marker)?);
                         }
                     }
-                    actors.push(json!({"actor":actor,"asset":spec.asset,"clip":pose.resolved,"clock_ms":pose.clock_ms,
+                    actors.push(json!({"actor":actor,"asset":spec.asset,"requested_clip":pose.requested,"clip":pose.resolved,"transitioning":pose.transitioning,"clock_ms":pose.clock_ms,
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
                         "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
                 }
