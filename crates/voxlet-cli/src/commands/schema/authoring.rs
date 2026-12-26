@@ -8,6 +8,13 @@ pub(super) const SOURCE: SchemaDoc = SchemaDoc {
     schema: source_schema,
     example: source_example,
 };
+pub(super) const TIMED_SOURCE: SchemaDoc = SchemaDoc {
+    kind: "entity-v3",
+    summary: "Independent local-time hinge or surface transform keys, with stable drawing beats",
+    used_by: SOURCE.used_by,
+    schema: timed_source_schema,
+    example: timed_source_example,
+};
 pub(super) const QUERY: SchemaDoc = SchemaDoc {
     kind: "entity-query",
     summary: "Measure decoded geometry, playback, visibility or candidate evidence",
@@ -47,7 +54,7 @@ pub(crate) fn source_schema() -> Value {
             "limits_deg":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}},
         "sockets":{"type":"object","additionalProperties":{"type":"object","required":["parent","options"],
             "properties":{"parent":{"type":"string"},"options":{"type":"object","additionalProperties":{"type":"string"},"description":"Option ID to direct child part ID."},"default":{"type":["string","null"]}}}},
-        "actions":{"type":"object","additionalProperties":{"type":"object","required":["beats_ms"],"properties":{
+        "actions":{"type":"object","additionalProperties":{"type":"object","required":["beats_ms"],"additionalProperties":false,"properties":{
             "beats_ms":{"type":"array","minItems":2,"items":{"type":"integer","minimum":0}},
             "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
         "representations":{"type":"object","additionalProperties":{"oneOf":[
@@ -56,6 +63,48 @@ pub(crate) fn source_schema() -> Value {
         ]}}
     }})
 }
+fn timed_source_example() -> Value {
+    let mut doc = source_example();
+    doc["schema_version"] = json!(3);
+    doc["actions"]["swing"] = json!({
+        "beats_ms":[0,150,300],
+        "tracks":{"bar":{"kind":"angle","keys":[
+            {"ms":0,"deg":0},{"ms":75,"deg":32},{"ms":150,"deg":45},{"ms":300,"deg":0}
+        ]}}
+    });
+    doc
+}
+
+fn motion_key(trs: bool) -> Value {
+    let ms = json!({"type":"integer","minimum":0,"maximum":u32::MAX});
+    if !trs {
+        return json!({"type":"object","required":["ms","deg"],"additionalProperties":false,
+            "properties":{"ms":ms,"deg":{"type":"number"}}});
+    }
+    let vector = |n, items: Value| json!({"type":"array","minItems":n,"maxItems":n,"items":items});
+    json!({"type":"object","required":["ms","translation","rotation_quat","scale"],"additionalProperties":false,
+        "properties":{"ms":ms,
+            "translation":vector(3,json!({"type":"number"})),
+            "rotation_quat":vector(4,json!({"type":"number"})),
+            "scale":vector(3,json!({"type":"number","exclusiveMinimum":0}))}})
+}
+
+fn timed_source_schema() -> Value {
+    let mut schema = source_schema();
+    schema["properties"]["schema_version"] = json!({"const":3});
+    let joint = |kind: &str| {
+        json!({"type":"object","required":["kind","keys"],"additionalProperties":false,
+        "properties":{"kind":{"const":kind},"keys":{"type":"array","minItems":2,"items":motion_key(kind == "trs")}}})
+    };
+    let action = &mut schema["properties"]["actions"]["additionalProperties"];
+    action["properties"]["tracks"] = json!({"type":"object","additionalProperties":joint("angle"),
+        "description":"Shared hinge tracks. Ordered integer milliseconds from zero to the last beat. No overlapping sources."});
+    action["properties"]["representation_tracks"] = json!({"type":"object","additionalProperties":{
+        "type":"object","minProperties":1,"additionalProperties":{"oneOf":[joint("angle"),joint("trs")]}},
+        "description":"Representation then part. TRS keys require a surface, local rest transforms and a unit XYZW quaternion."});
+    schema
+}
+
 fn region_options() -> Value {
     json!({"type":"object","properties":{
         "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom."},
@@ -169,11 +218,13 @@ fn stroke_schema() -> Value {
 
 fn edit_operation() -> Value {
     let mut schema = json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","set_joint","name_pose"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","insert_key","update_key","remove_key","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","set_joint","name_pose"]},
         "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region, exact ids or a probe selection from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
         "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"RGB distance from seed. Defaults to 32, or unrestricted when radius is given."},
         "pose":{"type":"string","description":"Pose name for this part and representation."},
-        "key":{"type":"object","description":"Local pose key with frame, shift and hidden. Changing a name leaves existing clips intact."},
+        "key":{"type":"object","description":"A named layer pose or an independent joint key at ms."},
+        "ms":{"type":"integer","minimum":0,"maximum":u32::MAX},
+        "local":{"type":"boolean","default":false,"description":"Limit the edit to this representation. Required for surface transforms."},
         "binding":{"type":"object","description":"For bind use kind rigid, or kind blend with start and end in part coordinates from parent to child."},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
         "ids":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Exact visible points for split. Omit seed, radius and tolerance."},
@@ -195,6 +246,12 @@ fn edit_operation() -> Value {
     schema["properties"]["axis"] = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"For set_joint, a nonzero local rotation axis."});
     schema["properties"]["limits_deg"] = json!({"type":["array","null"],"minItems":2,"maxItems":2,"items":{"type":"number"},"description":"For set_joint, [min,max] must include zero and the action keys. Null clears limits."});
     schema["allOf"] = json!([
+        {"if":{"properties":{"op":{"enum":["insert_key","update_key"]}}},
+            "then":{"required":["action","key"],"oneOf":[
+                {"properties":{"key":motion_key(false)}},
+                {"required":["local"],"properties":{"local":{"const":true},"key":motion_key(true)}}
+            ]}},
+        {"if":{"properties":{"op":{"const":"remove_key"}}},"then":{"required":["action","ms"]}},
         {"if":{"properties":{"op":{"const":"split"}}},"then":{"required":["patch"],
             "oneOf":[{"required":["seed"]},{"required":["ids"]},{"required":["selection"]}],
             "if":{"anyOf":[{"required":["radius"]},{"required":["tolerance"]}]},"then":{"required":["seed"]}}},
@@ -236,7 +293,7 @@ pub(crate) fn edit_schema() -> Value {
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
         "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
-        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":policy_schema(),"add_goals":policy_schema(),
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","items":edit_operation()}
@@ -250,6 +307,13 @@ fn typed_examples_are_executable() {
     let query: voxlet_authoring::query::Query = serde_json::from_value((QUERY.example)()).unwrap();
     query.run(&doc, &Default::default()).unwrap();
     doc.encode("solid").unwrap();
+    let timed: voxlet_compiler::entity::Document =
+        serde_json::from_value(timed_source_example()).unwrap();
+    timed.encode("solid").unwrap();
+    assert_eq!(
+        doc.dependency("front").unwrap(),
+        timed.dependency("front").unwrap()
+    );
     let _: voxlet_authoring::repository::Command =
         serde_json::from_value((EDIT.example)()).unwrap();
 }

@@ -30,6 +30,12 @@ pub enum HostPacket {
     SeekTimeMs { time_ms: u64 },
     /// Switch a specific actor (or `"*"` for all actors) to a named `MotionClip3D` at runtime.
     PlayActorClip { actor_id: String, clip_id: String },
+    /// Set one actor's unwrapped local clock without moving the scene or any other actor.
+    SeekActorTimeMs {
+        actor_id: String,
+        clip_id: String,
+        time_ms: u64,
+    },
     /// Scrub a specific actor (or `"*"`) directly to a clip progress (`0.0..1.0`) or exact local keyframe index.
     SeekActorClip {
         actor_id: String,
@@ -229,6 +235,14 @@ mod tests {
                     clip_id: "idle".into(),
                 },
                 "playActorClip",
+            ),
+            (
+                HostPacket::SeekActorTimeMs {
+                    actor_id: "a".into(),
+                    clip_id: "idle".into(),
+                    time_ms: 250,
+                },
+                "seekActorTimeMs",
             ),
             (
                 HostPacket::SeekActorClip {

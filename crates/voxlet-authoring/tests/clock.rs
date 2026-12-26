@@ -48,6 +48,35 @@ fn a_hold_changes_only_at_the_key_and_the_loop_wraps_exactly() {
 }
 
 #[test]
+fn an_independent_track_checks_both_sides_of_the_loop_without_extra_drawings() {
+    let source = source();
+    let policy: Policy = serde_json::from_value(json!({"rules":{"lit":{
+        "rep":"card","kind":"visible","action":"turn","part":"led","min_pixels":1
+    }}}))
+    .unwrap();
+    let candidate = source
+        .edited(
+            "card",
+            &[serde_json::from_value(json!({
+                "op":"insert_key","part":"led","action":"turn","key":{"ms":1500,"deg":30}
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    let report = policy.inspect(&candidate).unwrap();
+    let finding = &report.checks["lit"];
+    assert_eq!(finding.status, Status::Pass);
+    let samples = finding.evidence["samples"].as_array().unwrap();
+    let at = |ms| samples.iter().find(|s| s["time_ms"] == ms).unwrap();
+    assert_eq!(at(1)["extra"], true);
+    assert_eq!(at(1500)["sampled_beat"], 0);
+    assert_eq!(at(1500)["source_keys"], json!(["led"]));
+    assert_eq!(at(5999)["sampled_beat"], 2);
+    assert_eq!(at(6000)["sampled_beat"], 0);
+    assert_eq!(at(6000)["beat"], 3);
+}
+
+#[test]
 fn edits_and_repairs_to_either_end_preserve_the_seam_and_winding() {
     let policy: Policy = serde_json::from_value(
         json!({"rules":{"end":{"kind":"join","rep":"card","action":"turn",

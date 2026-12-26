@@ -3,9 +3,6 @@ import type {
   VoxletAgentState,
   VoxletAgentStateMachineSpec,
   VoxletEngineEvent,
-  VoxletFrameParticles,
-  VoxletInspectionMeta,
-  VoxletPlaybackTelemetry,
   VoxletSpeechBubble,
   VoxletStageHandle,
   VoxletStoryboardEvent,
@@ -17,7 +14,7 @@ import { AssetImporterModal } from './features/importer';
 import { InspectorPanel, McpSpatialModal, type CubicBezierCurve } from './features/inspector';
 import type { AgentStateMachinePresetId } from './features/inspector/InspectorPanel';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
-import { TimelineDock, type DockMode } from './features/timeline/TimelineDock';
+import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import { StageViewport } from './features/viewport';
 import {
   BUILTIN_ASSETS,
@@ -224,7 +221,6 @@ export const App: React.FC = () => {
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>(() =>
     defaultInspectorTabForCategory(BUILTIN_ASSETS[0].category)
   );
-  const [cacheEpoch, setCacheEpoch] = useState(1);
   const [dockMode, setDockMode] = useState<DockMode>('frames');
 
   const selectedAsset = useMemo(
@@ -272,14 +268,7 @@ export const App: React.FC = () => {
   const activeClipIdRef = useRef<string>(activeClipId);
   activeClipIdRef.current = activeClipId;
   const [statusText, setStatusText] = useState<string>('initializing wgpu...');
-  const [inspectionMeta, setInspectionMeta] = useState<VoxletInspectionMeta | null>(null);
-  const inspectionMetaRef = useRef<VoxletInspectionMeta | null>(inspectionMeta);
-  inspectionMetaRef.current = inspectionMeta;
   const [socketSelections, setSocketSelections] = useState<Record<string, string | null>>({});
-  const [telemetry, setTelemetry] = useState<VoxletPlaybackTelemetry | null>(null);
-  const [frameParticles, setFrameParticles] = useState<VoxletFrameParticles | null>(null);
-  const particlesCacheRef = useRef<Map<number, VoxletFrameParticles>>(new Map());
-  const lastTelemetryKeyRef = useRef<string>('');
   const [timelineHeight, setTimelineHeight] = useState<number>(172);
 
   // Transition / Morph / Curve / Deformer / Camera state
@@ -324,6 +313,22 @@ export const App: React.FC = () => {
   const [stateMachineActive, setStateMachineActive] = useState<boolean>(false);
   const [localBubble, setLocalBubble] = useState<{ bubble: VoxletSpeechBubble; expiresAt: number } | null>(null);
   const [engineBubble, setEngineBubble] = useState<VoxletSpeechBubble | null>(null);
+  const inspection = useActorInspection({
+    stage: stageRef,
+    live: viewMode === 'live',
+    paused,
+    timelineVisible: dockMode === 'frames' && !exporterOpen,
+    onBubble: setEngineBubble,
+    onClip: (clipId) => {
+      if (clipId === activeClipIdRef.current) return;
+      if (activeClipIdRef.current) setPrevClipId(activeClipIdRef.current);
+      setActiveClipId(clipId);
+    },
+  });
+  const {
+    meta: inspectionMeta, telemetry, frameParticles, cacheEpoch, surfaceView,
+    sync: syncTelemetry, clear: clearInspection, refresh: refreshInspection,
+  } = inspection;
 
   // Storyboard director sequence state
   const [storyboard, setStoryboard] = useState<VoxletStoryboardSequence>(() => ({
@@ -361,6 +366,8 @@ export const App: React.FC = () => {
   const storyboardRafRef = useRef<number | null>(null);
   const lastLookAtAtRef = useRef<number>(0);
   const morphBytesCacheRef = useRef<Map<string, Uint8Array>>(new Map());
+  // Async imports, storyboard morphs and delayed replays share the same selection.
+  const selectionRequestRef = useRef(0);
   const showcaseTimersRef = useRef<number[]>([]);
   const showcaseRafRef = useRef<number | null>(null);
   const showcaseRunIdRef = useRef<number>(0);
@@ -395,7 +402,7 @@ export const App: React.FC = () => {
 
   const activeInspectionClip = useMemo(() => {
     const clips = inspectionMeta?.clips ?? [];
-    return clips.find((c) => c.id === activeClipId) ?? clips[0] ?? null;
+    return clips.find((c) => c.id === activeClipId) ?? null;
   }, [inspectionMeta, activeClipId]);
 
   const animatePlayhead = useCallback((ms: number) => {
@@ -542,6 +549,7 @@ export const App: React.FC = () => {
   );
 
   const stopStoryboard = useCallback(() => {
+    selectionRequestRef.current += 1;
     if (storyboardRafRef.current !== null) {
       cancelAnimationFrame(storyboardRafRef.current);
       storyboardRafRef.current = null;
@@ -580,11 +588,7 @@ export const App: React.FC = () => {
       switch (ev.kind) {
         case 'play_clip': {
           const actorId = ev.actor_id || defaultActor;
-          const prev = activeClipIdRef.current;
-          if (prev && ev.clip_id !== prev) {
-            setPrevClipId(prev);
-          }
-          setActiveClipId(ev.clip_id);
+          if (viewModeRef.current !== 'live') setActiveClipId(ev.clip_id);
           stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: ev.clip_id });
           break;
         }
@@ -630,6 +634,7 @@ export const App: React.FC = () => {
         case 'cross_form_morph': {
           const targetPath = ev.target_bundle_path.trim();
           if (!targetPath) break;
+          const request = ++selectionRequestRef.current;
           const matched = assets.find(
             (a) => a.bundleUrl === targetPath || a.id === targetPath || a.label === targetPath
           );
@@ -647,11 +652,11 @@ export const App: React.FC = () => {
                 morphBytesCacheRef.current.set(url, bytes);
               }
             }
-            if (bytes && bytes.byteLength > 0) {
+            if (request === selectionRequestRef.current && bytes && bytes.byteLength > 0) {
               stageRef.current?.morphToVxcBytes(bytes, ev.duration_ms, ev.style);
             }
           } catch (err) {
-            setStatusText(`morph error: ${(err as Error).message}`);
+            if (request === selectionRequestRef.current) setStatusText(`morph error: ${(err as Error).message}`);
           }
           break;
         }
@@ -716,8 +721,9 @@ export const App: React.FC = () => {
       const dtMs = state.frameIndex === 0 ? 0 : Math.max(0, timeMs - state.lastTimeMs);
       state.lastTimeMs = timeMs;
       state.frameIndex += 1;
-      stageRef.current?.stepDeterministic(dtMs);
+      // Copy the WebGPU texture in the same frame, before the browser presents it.
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      stageRef.current?.stepDeterministic(dtMs);
     },
     [dispatchStoryboardEvent]
   );
@@ -762,7 +768,6 @@ export const App: React.FC = () => {
         'factory-kimi_pet',
         'factory-glm_pet',
         'factory-grok_pet',
-        'voxbot-stack-stage',
         'voxbot-turntable-stage',
       ];
       const rankOf = (id: string) => {
@@ -823,58 +828,6 @@ export const App: React.FC = () => {
     }
   }, [selectedAssetId, viewMode, scheduleThumbnailCapture]);
 
-  const syncTelemetry = useCallback((force = false) => {
-    const t = stageRef.current?.getPlaybackTelemetry();
-    if (t) {
-      const key = `${t.clipId}:${t.localFrameIdx}:${t.globalFrameIdx}:${t.morphActive ? 1 : 0}:${Math.round(t.frameBlend * 100)}:${Math.round(t.progress * 400)}`;
-      if (force || key !== lastTelemetryKeyRef.current) {
-        lastTelemetryKeyRef.current = key;
-        setTelemetry(t);
-      }
-      const metaClips = inspectionMetaRef.current?.clips;
-      if (
-        t.clipId &&
-        t.clipId !== activeClipIdRef.current &&
-        metaClips &&
-        metaClips.some((c) => c.id === t.clipId)
-      ) {
-        if (activeClipIdRef.current) {
-          setPrevClipId(activeClipIdRef.current);
-        }
-        setActiveClipId(t.clipId);
-      }
-    }
-    const bubbles = stageRef.current?.getSpeechBubbles() ?? [];
-    setEngineBubble(bubbles.length > 0 ? bubbles[0] : null);
-  }, []);
-
-  useEffect(() => {
-    if (viewMode !== 'live' || paused) return;
-    const id = window.setInterval(() => syncTelemetry(false), 50);
-    return () => window.clearInterval(id);
-  }, [viewMode, paused, syncTelemetry]);
-
-  useEffect(() => {
-    particlesCacheRef.current.clear();
-    setFrameParticles(null);
-    lastTelemetryKeyRef.current = '';
-  }, [cacheEpoch]);
-
-  useEffect(() => {
-    const gIdx = telemetry?.globalFrameIdx;
-    if (gIdx === undefined || viewMode !== 'live') return;
-    const cached = particlesCacheRef.current.get(gIdx);
-    if (cached) {
-      setFrameParticles(cached);
-      return;
-    }
-    const fetched = stageRef.current?.getFrameParticles(gIdx) ?? null;
-    if (fetched) {
-      particlesCacheRef.current.set(gIdx, fetched);
-      setFrameParticles(fetched);
-    }
-  }, [telemetry?.globalFrameIdx, viewMode, cacheEpoch]);
-
   useEffect(() => {
     const next: Record<string, string | null> = {};
     for (const sock of inspectionMeta?.sockets ?? []) {
@@ -883,33 +836,13 @@ export const App: React.FC = () => {
     setSocketSelections(next);
   }, [inspectionMeta]);
 
-  const refreshInspection = useCallback(() => {
-    const meta = stageRef.current?.getInspectionMeta() ?? null;
-    if (meta) {
-      setInspectionMeta(meta);
-      setCacheEpoch((e) => e + 1);
-      if (meta.clips.length > 0 && !meta.clips.some((c) => c.id === activeClipId)) {
-        setActiveClipId(meta.clips[0].id);
-      }
-    }
-    syncTelemetry(true);
-  }, [activeClipId, syncTelemetry]);
-
-  const handleSelectInspectActor = useCallback(
-    (actorId: string) => {
-      stageRef.current?.setInspectActor(actorId);
-      const nextMeta = stageRef.current?.getInspectionMeta() ?? null;
-      if (nextMeta) {
-        setInspectionMeta(nextMeta);
-        setCacheEpoch((e) => e + 1);
-        if (nextMeta.clips.length > 0) {
-          setActiveClipId(nextMeta.clips[0].id);
-        }
-      }
-      syncTelemetry(true);
-    },
-    [syncTelemetry]
-  );
+  const handleSelectInspectActor = useCallback((actorId: string) => {
+    selectionRequestRef.current += 1;
+    stopShowcase();
+    setPrevClipId('');
+    setActiveClipId('');
+    refreshInspection(actorId);
+  }, [refreshInspection, stopShowcase]);
 
   const handleSetSocketPart = useCallback(
     (socketId: string, partId: string | null) => {
@@ -921,28 +854,31 @@ export const App: React.FC = () => {
         socket_id: socketId,
         part_id: partId,
       });
-      syncTelemetry(true);
+      if (pausedRef.current) stageRef.current?.stepDeterministic(0);
+      syncTelemetry();
     },
     [inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
   );
 
   const triggerClip = useCallback(
     (clipId: string) => {
+      selectionRequestRef.current += 1;
       if (activeShowcaseRef.current === 'actions') {
         stopShowcase();
       }
       const prev = activeClipIdRef.current;
       if (prev && clipId !== prev) setPrevClipId(prev);
-      setActiveClipId(clipId);
+      if (viewModeRef.current !== 'live' || !inspectionMeta) setActiveClipId(clipId);
       setDeformAmount(0);
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
       stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
       stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: clipId });
       if (clipMorph) animatePlayhead(durationMs);
       setClipPickerOpen(false);
-      syncTelemetry(true);
+      if (pausedRef.current) stageRef.current?.stepDeterministic(0);
+      syncTelemetry();
     },
-    [animatePlayhead, clipMorph, durationMs, inspectionMeta?.actorId, selectedAsset.actorId, stopShowcase, syncTelemetry]
+    [animatePlayhead, clipMorph, durationMs, inspectionMeta, selectedAsset.actorId, stopShowcase, syncTelemetry]
   );
 
   const handleTriggerShatter = useCallback(() => {
@@ -965,9 +901,9 @@ export const App: React.FC = () => {
 
   const seekFrame = useCallback(
     (localIdx: number, autoPause = false) => {
+      if (!activeInspectionClip?.frameCount || surfaceView) return;
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
-      const clipId = activeInspectionClip?.id || activeClipId;
-      const maxIdx = Math.max(0, (activeInspectionClip?.frameCount ?? 1) - 1);
+      const maxIdx = activeInspectionClip.frameCount - 1;
       const clamped = Math.max(0, Math.min(maxIdx, localIdx));
       if (autoPause) {
         setPaused(true);
@@ -978,19 +914,51 @@ export const App: React.FC = () => {
       stageRef.current?.sendPacket({
         cmd: 'seekActorClip',
         actor_id: actorId,
-        clip_id: clipId,
+        clip_id: activeInspectionClip.id,
         progress: maxIdx > 0 ? clamped / maxIdx : 0,
         frame_index: clamped,
       });
-      syncTelemetry(true);
+      syncTelemetry();
     },
-    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
+    [activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
   );
+
+  const seekTime = useCallback((timeMs: number) => {
+    const stage = stageRef.current;
+    const ms = Math.round(Math.max(0, timeMs));
+    if (!stage || !inspectionMeta?.actorId || !activeInspectionClip || !Number.isSafeInteger(ms)) return;
+    setPaused(true);
+    stage.sendPacket({ cmd: 'setPaused', paused: true });
+    stage.sendPacket({
+      cmd: 'seekActorTimeMs',
+      actor_id: inspectionMeta.actorId,
+      clip_id: activeInspectionClip.id,
+      time_ms: ms,
+    });
+    // Evaluate the new pose while paused, without advancing any actor or the scene.
+    stage.stepDeterministic(0);
+    syncTelemetry();
+  }, [activeInspectionClip, inspectionMeta?.actorId, syncTelemetry]);
+
+  const stepTrack = useCallback((delta: number) => {
+    if (surfaceView) {
+      const t = stageRef.current?.getPlaybackTelemetry();
+      if (t?.resolvedClipId && t.sampledTimeMs !== undefined && t.actorId === inspectionMeta?.actorId &&
+          t.loadGeneration === inspectionMeta?.loadGeneration) {
+        const mode = activeInspectionClip?.loopMode;
+        const requested = t.requestedTimeMs ?? t.sampledTimeMs;
+        const time = mode === 'Once' || mode === 'Hold' ? Math.min(requested, t.durationMs) : requested;
+        seekTime(time + delta);
+      }
+    } else {
+      seekFrame((telemetry?.localFrameIdx ?? 0) + delta, true);
+    }
+  }, [surfaceView, inspectionMeta, activeInspectionClip, seekFrame, seekTime, telemetry?.localFrameIdx]);
 
   const seekProgress = useCallback(
     (progress: number) => {
+      if (!activeInspectionClip?.frameCount || surfaceView) return;
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
-      const clipId = activeInspectionClip?.id || activeClipId;
       setPaused(true);
       stageRef.current?.sendPacket({ cmd: 'setPaused', paused: true });
       setDeformAmount(0);
@@ -998,13 +966,13 @@ export const App: React.FC = () => {
       stageRef.current?.sendPacket({
         cmd: 'seekActorClip',
         actor_id: actorId,
-        clip_id: clipId,
+        clip_id: activeInspectionClip.id,
         progress: Math.max(0, Math.min(0.9999, progress)),
         frame_index: null,
       });
-      syncTelemetry(true);
+      syncTelemetry();
     },
-    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, syncTelemetry]
+    [activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
   );
 
   const resetCamera = useCallback(() => {
@@ -1028,13 +996,9 @@ export const App: React.FC = () => {
           stageRef.current?.sendPacket({ cmd: 'setPaused', paused: next });
           return next;
         });
-      } else if (e.code === 'ArrowLeft') {
+      } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
         e.preventDefault();
-        seekFrame(Math.max(0, (telemetry?.localFrameIdx ?? 0) - 1), true);
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        const maxIdx = Math.max(0, (activeInspectionClip?.frameCount ?? 1) - 1);
-        seekFrame(Math.min(maxIdx, (telemetry?.localFrameIdx ?? 0) + 1), true);
+        stepTrack(e.code === 'ArrowLeft' ? -1 : 1);
       } else if (e.code === 'KeyW') {
         stageRef.current?.sendPacket({ cmd: 'panCamera', dx: 0, dy: 6 });
       } else if (e.code === 'KeyS') {
@@ -1058,13 +1022,11 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    activeInspectionClip?.frameCount,
     exporterOpen,
     importerOpen,
     mcpModalOpen,
     resetCamera,
-    seekFrame,
-    telemetry?.localFrameIdx,
+    stepTrack,
   ]);
 
   const replayMorph = () => {
@@ -1074,20 +1036,23 @@ export const App: React.FC = () => {
     const altClip = clips.find((c) => c.id !== activeClipId)?.id ?? clips[0]?.id ?? 'idle';
     const a = prevValid ? prevClipId : altClip;
     const b = activeClipId;
+    const request = ++selectionRequestRef.current;
     setPaused(false);
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
     stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
     stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: a });
     setTimeout(() => {
+      if (request !== selectionRequestRef.current) return;
       if (a !== b) setPrevClipId(a);
       setActiveClipId(b);
       stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: b });
       animatePlayhead(durationMs);
-      syncTelemetry(true);
+      syncTelemetry();
     }, 60);
   };
 
   const selectAsset = useCallback((asset: StudioAsset) => {
+    selectionRequestRef.current += 1;
     const hasBundle = Boolean(asset.bundleUrl || asset.bundleBytes);
     const isVideoCompare = asset.category === 'video-particle';
     setSelectedAssetId(asset.id);
@@ -1095,10 +1060,12 @@ export const App: React.FC = () => {
     setFallbackReason(
       hasBundle || isVideoCompare ? null : 'No .vxc bundle attached; showing preview/placeholder.'
     );
-    setInspectionMeta(null);
+    if (asset.id === selectedAssetRef.current.id && hasBundle && viewModeRef.current === 'live') {
+      refreshInspection();
+      return;
+    }
+    clearInspection();
     setSocketSelections({});
-    setTelemetry(null);
-    setFrameParticles(null);
     setSurfelOutlineOverride(null);
     setDeformAmount(0);
     setActiveClipId(asset.clips[0]?.id ?? 'idle');
@@ -1111,10 +1078,7 @@ export const App: React.FC = () => {
     setActivePresetId(
       asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
     );
-    particlesCacheRef.current.clear();
-    lastTelemetryKeyRef.current = '';
-    setCacheEpoch((e) => e + 1);
-  }, []);
+  }, [clearInspection, refreshInspection]);
 
   const handleUserSelectAsset = useCallback(
     (asset: StudioAsset) => {
@@ -1126,11 +1090,11 @@ export const App: React.FC = () => {
 
   const handleImportVxc = async (file: File) => {
     stopShowcase();
+    const request = ++selectionRequestRef.current;
     const bytes = new Uint8Array(await file.arrayBuffer());
     const imported = createImportedVxcAsset(file.name, bytes);
     setAssets((prev) => [...prev, imported]);
-    selectAsset(imported);
-    setTimeout(refreshInspection, 120);
+    if (request === selectionRequestRef.current) selectAsset(imported);
   };
 
   const handleMorphNext = useCallback(() => {
@@ -1244,7 +1208,7 @@ export const App: React.FC = () => {
               clip_id: firstClip,
             });
             animatePlayhead(actionDurMs);
-            syncTelemetry(true);
+            syncTelemetry();
           });
 
           for (let i = 1; i < totalBeats; i++) {
@@ -1271,7 +1235,7 @@ export const App: React.FC = () => {
                 clip_id: next,
               });
               animatePlayhead(actionDurMs);
-              syncTelemetry(true);
+              syncTelemetry();
               setShowcaseCaption(
                 langRef.current === 'zh'
                   ? `动作连播 ${stepNo}/${totalBeats} · ${prev} → ${next} (${actionDurMs} ms)`
@@ -1672,13 +1636,12 @@ export const App: React.FC = () => {
       selectAsset(converted);
       if (vxcBytes) {
         setStatusText(`${name} | converting...`);
-        setTimeout(refreshInspection, 160);
       } else {
         setFallbackReason('WASM converter unavailable; showing pixelized preview.');
         setStatusText(`${name} | preview only`);
       }
     },
-    [refreshInspection, selectAsset, stopShowcase]
+    [selectAsset, stopShowcase]
   );
 
   const handleConvertMesh = useCallback(
@@ -1699,13 +1662,12 @@ export const App: React.FC = () => {
       selectAsset(converted);
       if (vxcBytes) {
         setStatusText(`${name} | 3D baked`);
-        setTimeout(refreshInspection, 160);
       } else {
         setFallbackReason('WASM 3D baker unavailable; copy CLI command from importer.');
         setStatusText(`${name} | CLI required`);
       }
     },
-    [refreshInspection, selectAsset, stopShowcase]
+    [selectAsset, stopShowcase]
   );
 
   const handleEvents = (events: VoxletEngineEvent[]) => {
@@ -1769,19 +1731,19 @@ export const App: React.FC = () => {
   }, [activeClipId, nightBlend, paused, selectedAsset]);
 
   const clipList = useMemo(() => {
-    if (inspectionMeta?.clips && inspectionMeta.clips.length > 0) {
+    if (inspectionMeta) {
       return inspectionMeta.clips.map((c) => ({
         id: c.id,
         label: localizeClipFriendly(c.id, formatClipLabel(c.id), lang),
-        frames: c.frameCount,
+        lengthLabel: surfaceView || !c.frameCount ? `${c.durationMs} ms` : `${c.frameCount}f`,
       }));
     }
     return selectedAsset.clips.map((c) => ({
       id: c.id,
       label: localizeClipFriendly(c.id, c.label, lang),
-      frames: c.frames,
+      lengthLabel: `${c.frames}f`,
     }));
-  }, [inspectionMeta?.clips, lang, selectedAsset.clips]);
+  }, [inspectionMeta, surfaceView, lang, selectedAsset.clips]);
 
   const availableClipIds = useMemo(() => clipList.map((c) => c.id), [clipList]);
   const availablePresetIds = useMemo(() => {
@@ -1940,7 +1902,7 @@ export const App: React.FC = () => {
           fallbackReason={fallbackReason}
           activeClipId={activeClipId}
           telemetry={telemetry}
-          frameParticles={frameParticles}
+          surfaceView={surfaceView && inspectionMeta !== null}
           clips={clipList}
           clipPickerOpen={clipPickerOpen}
           activeShowcase={activeShowcase}
@@ -2101,6 +2063,10 @@ export const App: React.FC = () => {
               actor_id: defaultActorId,
               state: st,
             });
+            if (paused) {
+              stageRef.current?.stepDeterministic(0);
+              syncTelemetry();
+            }
           }}
           onTriggerEmotion={handleTriggerEmotion}
           onSendSpeechBubble={(text) => showSpeechBubble(text, '💬', 2400)}
@@ -2128,6 +2094,11 @@ export const App: React.FC = () => {
         activeClip={activeInspectionClip}
         telemetry={telemetry}
         frameParticles={frameParticles}
+        surfaceView={surfaceView}
+        onSurfaceView={inspection.setSurfaceView}
+        pose={inspection.pose}
+        poseScope={inspection.poseScope}
+        onPoseScope={inspection.setPoseScope}
         paused={paused}
         timeScale={timeScale}
         subframeSmooth={subframeSmooth}
@@ -2147,6 +2118,8 @@ export const App: React.FC = () => {
         }}
         onSeekFrame={seekFrame}
         onSeekProgress={seekProgress}
+        onSeekTime={seekTime}
+        onStep={stepTrack}
         getFrameRgba={getFrameRgba}
         cacheEpoch={cacheEpoch}
         dockMode={dockMode}
@@ -2192,7 +2165,16 @@ export const App: React.FC = () => {
       <VideoExportModal
         open={exporterOpen}
         onClose={() => setExporterOpen(false)}
-        getSourceCanvas={() => stageRef.current?.getCanvasElement() ?? null}
+        renderSourceCanvas={() => {
+          const stage = stageRef.current;
+          // Selection clears inspection until the new bundle reports ready.
+          // The canvas can still contain the previous asset during that gap.
+          if (!stage || !inspectionMeta || viewMode !== 'live') return null;
+          // A presented WebGPU canvas no longer holds the frame visible on screen.
+          // Redraw without advancing the selected actor or replaying the storyboard.
+          stage.stepDeterministic(0);
+          return stage.getCanvasElement();
+        }}
         storyboard={storyboard}
         bundleName={selectedAsset.label || selectedAsset.id}
         transparentBg={transparentBg}

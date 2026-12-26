@@ -21,7 +21,7 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 | **Convert layers to editable particles** | `voxlet entity edit project --request '{"mode":"split","entity_id":"sample","input":{"kind":"layers","layers":["rear.png","front.png"]}}'` | Use a fresh project. Supply aligned back-to-front planes from external tools. For one still, a [mask or seed](../../docs/AUTHORING.md#split-one-editable-target) selects particles during import. Check `source_point_counts` and `partial_alpha`. |
 | **2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
 | **Short video / GIF → pixel sprite** | `voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc walker.vxc --json` *(NOT `voxlet video`)* | `voxlet check walker.vxc --json` + `--sprite-qa` |
-| **2.5D cutout layers / sprite stack** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |
+| **2.5D layered cutouts** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |
 | **3D `.glb` / `.vrm` / `.obj` model** | `voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc --json` *(MCP: `voxlet_convert_asset`)* | `voxlet inspect hero.vxc --summary --json` + `render-qa` |
 | **Need exact `actor_id` / `clip_id` for React/RN** | `voxlet inspect hero.vxc --summary --json` *(MCP resource: `voxlet://scene/summary`)* | Paste `quick_embed.web_tsx` |
 

@@ -30,7 +30,7 @@ type BaseResolution = 540 | 720 | 1080;
 export interface VideoExportModalProps {
   open: boolean;
   onClose: () => void;
-  getSourceCanvas: () => HTMLCanvasElement | null;
+  renderSourceCanvas: () => HTMLCanvasElement | null;
   storyboard: VoxletStoryboardSequence;
   bundleName: string;
   transparentBg: boolean;
@@ -75,7 +75,7 @@ function triggerDownload(blob: Blob, filename: string): void {
 export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   open,
   onClose,
-  getSourceCanvas,
+  renderSourceCanvas,
   storyboard,
   bundleName,
   transparentBg,
@@ -188,9 +188,9 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   if (!open) return null;
 
   const handleRecord = async () => {
-    const canvas = getSourceCanvas();
+    const canvas = renderSourceCanvas();
     if (!canvas) {
-      setErrorMsg('Live WebGPU canvas is unavailable. Switch back to WebGPU mode first.');
+      setErrorMsg('Switch to live WebGPU mode and wait for the selected asset to load before exporting.');
       return;
     }
     setErrorMsg(null);

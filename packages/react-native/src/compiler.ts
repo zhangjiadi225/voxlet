@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import {
   VOXLET_AGENT_TOOLS,
   type VoxletAgentToolDefinition,
+  checkAuthoringCommand,
   uploadAuthoringSource,
   type VoxletSessionCommand,
   type VoxletSessionInput,
@@ -116,7 +117,10 @@ export async function withAuthoringSession<T>(
   });
   try {
     const opened = await uploadAuthoringSource(input, async step => (await send(step)).result);
-    return await use(opened, send);
+    return await use(opened, async (step, outputDir) => {
+      checkAuthoringCommand(opened, step);
+      return send(step, outputDir);
+    });
   } finally {
     await execCompiler({ op: 'close_authoring', session });
   }

@@ -2,6 +2,7 @@
 
 use glam::{Mat3, Quat, Vec3};
 
+#[derive(Debug, Clone, Copy)]
 pub struct TwoBoneIkSolution {
     pub root_pos: Vec3,
     pub mid_pos: Vec3,

@@ -25,7 +25,8 @@ fi
 mkdir -p "$PUB_DIR"
 
 # Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
-rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" "$PUB_DIR/voxbot-3d-stage.vxc"
+rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
+  "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-stack-stage.vxc"
 rm -rf "$PUB_DIR/wasm"
 
 if [[ -s "$REPO_ROOT/examples/factory/out/bundles/deepseek_whale.vxc" ]]; then
@@ -51,10 +52,6 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
   "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \
     --out "$PUB_DIR/shanhai-${creature}.vxc"
 done
-
-echo "Compiling voxbot-stack-stage.vxc (35-slice 2.5D sprite stack) -> $PUB_DIR/ ..."
-"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-stack-stage/scene.json" \
-  --out "$PUB_DIR/voxbot-stack-stage.vxc"
 
 echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \

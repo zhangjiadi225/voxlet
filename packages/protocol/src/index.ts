@@ -61,6 +61,8 @@ export type VoxletHostPacket =
   | { cmd: 'setTimeScale'; scale: number }
   | { cmd: 'seekTimeMs'; time_ms: number }
   | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
+  /** Exact clip time for a single actor. Unlike seekTimeMs this does not reset the scene. */
+  | { cmd: 'seekActorTimeMs'; actor_id: string; clip_id: string; time_ms: number }
   | {
       cmd: 'seekActorClip';
       actor_id: string;
@@ -159,6 +161,7 @@ export type VoxletEngineEvent =
 
 export interface VoxletInspectionClip {
   id: string;
+  loopMode?: 'Loop' | 'Once' | 'Hold' | 'PingPong';
   durationMs: number;
   frameCount: number;
   startFrame: number;
@@ -171,6 +174,20 @@ export interface VoxletActorSummary {
   roleTag: string;
   clipCount: number;
   clips: VoxletInspectionClip[];
+  hasCard?: boolean;
+  surfaces?: VoxletSurfaceSummary[];
+}
+
+/** Stored geometry, independent of the current animation sample. */
+export interface VoxletSurfaceSummary {
+  id: string;
+  pointCount: number;
+  skinned: boolean;
+  rootBoneId: string | null;
+  jointCount: number;
+  vramBytes: number;
+  lodTiers: number;
+  outlineEnabled: boolean;
 }
 
 export interface VoxletSceneStats {
@@ -286,11 +303,17 @@ export interface VoxletSocketMeta {
 
 export interface VoxletInspectionMeta {
   bundleId: string;
+  loadGeneration?: number;
   title: string;
   cardWidth: number;
   cardHeight: number;
   totalFrames: number;
   actorId: string;
+  hasCard?: boolean;
+  surfaces?: VoxletSurfaceSummary[];
+  /** Scene-wide counts: unique stored assets and their uses across all actor instances. */
+  uniquePointCount?: number;
+  instancePointCount?: number;
   clips: VoxletInspectionClip[];
   frameDeltas: number[];
   actors?: VoxletActorSummary[];
@@ -340,6 +363,14 @@ export interface VoxletFrameParticles {
 
 export interface VoxletPlaybackTelemetry {
   actorId: string;
+  loadGeneration?: number;
+  sampleId?: number;
+  requestedClipId?: string;
+  resolvedClipId?: string | null;
+  requestedTimeMs?: number;
+  sampledTimeMs?: number;
+  direction?: 1 | -1;
+  transition?: { fromClipId: string; toClipId: string; weight: number } | null;
   clipId: string;
   durationMs: number;
   progress: number;
@@ -357,6 +388,40 @@ export interface VoxletPlaybackTelemetry {
   particles: VoxletFrameParticles | null;
 }
 
+type PosePosition = [number, number, number];
+
+/** CPU observation of evaluated point centers, independent of camera occlusion. */
+export interface VoxletActorPose {
+  ok: true;
+  actorId: string;
+  loadGeneration: number;
+  sampleId: number;
+  sampledTimeMs: number;
+  /** Empty for all surfaces bound to the actor. */
+  surfaceId: string;
+  transformedPointCount: number;
+  previousTimeMs: number | null;
+  /** World displacement averaged over the returned sample, when comparable. */
+  meanDisplacement: number | null;
+  bounds: [PosePosition, PosePosition] | null;
+  /** Local positions are relative to the actor root. */
+  bones: Array<{ id: string; world: PosePosition; local: PosePosition }>;
+  sockets: Array<{ id: string; world: PosePosition }>;
+  samples: Array<{ surfaceId: string; index: number; world: PosePosition }>;
+  ik: Array<{ id: string; root: PosePosition; mid: PosePosition; end: PosePosition }>;
+}
+
+export type VoxletPoseResult =
+  | VoxletActorPose
+  | {
+      ok: false;
+      reason: 'noScene' | 'unknownActor' | 'noSample' | 'noActiveClip' | 'unknownSurface'
+        | 'invalidBinding' | 'unsupported' | 'staleSample' | 'invalidResponse';
+      actorId?: string;
+      surfaceId?: string;
+      loadGeneration?: number;
+    };
+
 export interface WasmVoxletEngineInstance {
   loadVxc(bytes: Uint8Array): void;
   morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
@@ -367,6 +432,8 @@ export interface WasmVoxletEngineInstance {
   stepDeterministic?(dtMs: number): string | undefined | null;
   getInspectionMetaJson?(): string;
   getPlaybackTelemetryJson?(): string;
+  getActorPoseJson?(actorId: string, surfaceId: string): string;
+  resetPoseComparison?(): void;
   getFrameRgba?(frameIndex: number): Uint8Array;
   getFrameParticlesJson?(frameIndex: number): string;
   setInspectActor?(actorId: string): void;

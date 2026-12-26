@@ -39,7 +39,7 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 >
 > **https://zhangjiadi225.github.io/voxlet/**
 >
-> 内置 **22 个实机交互素材**（`9` 个 2D 高帧率索引增量桌宠/四向立绘、`11` 个 MIT 协议山海经 2.5D 灵兽与切片堆叠、`2` 个 `320³` 刚性 PBR 3D 主角），支持一键演示 **动作连播 / 跨形态变形 / 智能体交互 / HD-2D 夜景**、**像素工坊**动态像素密度调节、**5 轨道分镜时间轴**、浏览器内 **WebCodecs MP4/WebM/PNG 导出** 与 **MCP 空间诊断**。
+> 内置 **21 个交互场景**（`9` 个二维桌宠与四向立绘、`10` 只带分层光效的 MIT 协议山海经灵兽、`2` 个三维模型），支持一键演示 **动作连播 / 跨形态变形 / 智能体交互 / HD-2D 夜景**、**像素工坊**动态像素密度调节、**5 轨道分镜时间轴**、浏览器内 **WebCodecs MP4/WebM/PNG 导出** 与 **MCP 空间诊断**。
 
 ---
 
@@ -47,7 +47,7 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 
 全新简约暗灰四栏 NLE 工作台（右上角内置 `🌐 中文 / EN` 实时语言切换并自动持久化）：
 
-- **左侧素材库**：支持中/英文搜索与 `全部 / 2D / 2.5D / 3D` 分类筛选（`22` 个精选素材），支持拖拽导入 `.png / .webp / .jpg / .glb / .vrm / .vxc`。
+- **左侧素材库**支持中英文搜索、`全部 / 2D / 2.5D / 3D` 分类筛选，以及拖拽导入 `.png / .webp / .jpg / .glb / .vrm / .vxc`。
 - **中间 WebGPU 实时舞台**：`120 FPS` 实时渲染，底部毛玻璃悬浮控制栏支持全素材通用的**粒子炸开（Shatter）**、**归于一点（Singularity）**、**Oklab 跨形态粒子变形**（`流散 / 旋涡 / 重构`，支持 `2D ↔ 2.5D ↔ 3D`）、昼夜切换与镜头控制。
 - **右侧属性面板（动作 / 场景 / 曲线）**：默认展开**动作与平滑衔接**、**模块化挂点（刚性骨骼实时换装）**、**粒子特效**、**跨形象粒子变形**、可折叠**智能体交互**（7 大状态、情绪粒子爆发、语音口型、像素气泡）、**HD-2D 打光/视差/景深**及可拖拽**三次贝塞尔缓动曲线**。
 - **底部 NLE 时间轴与分镜**：播控条、真实逐帧缩略图胶片条、`Indexed-Delta · 256c` 编码标签、**当前帧粒子概览与明细表**，以及支持拖拽调时的 **5 轨道分镜编辑器**（动作 / 变形 / 镜头 / 光影特效 / 智能体）与 **WebCodecs 逐帧零掉帧视频导出**。
@@ -148,7 +148,7 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 
 <sub>
   <b>实机 Metal GPU 质检拼图（<code>./examples/factory/run-factory-bench.sh</code>）</b><br />
-  在线工作台现已收录 8 位 480 帧 2D AI 桌宠（<code>DeepSeek</code>、<code>Claude</code>、<code>Gemini</code>、<code>Qwen</code>、<code>GPT</code>、<code>Kimi</code>、<code>GLM</code>、<code>Grok</code>）、10 只 MIT 山海经 2.5D 灵兽、2 个 MIT VoxBot 2D/2.5D 资产，以及 2 款 <code>320³</code> 刚性 PBR 3D 展示模型（<code>3D 奶龙</code> 与 <code>概念超跑</code>）。
+  工作台收录 8 位 480 帧 2D AI 桌宠（<code>DeepSeek</code>、<code>Claude</code>、<code>Gemini</code>、<code>Qwen</code>、<code>GPT</code>、<code>Kimi</code>、<code>GLM</code>、<code>Grok</code>）、10 只 MIT 山海经 2.5D 灵兽、采用 MIT 协议的 VoxBot 四向立绘，以及 2 款 <code>320³</code> 刚性 PBR 3D 展示模型（<code>3D 奶龙</code> 与 <code>概念超跑</code>）。
 </sub>
 
 </div>
@@ -193,7 +193,7 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
   --id mascot --fps 24 --target-height 160 --pixelize-mode contrast \
   --out-pack target/mascot-pack --out-scene target/mascot-scene
 
-# 3. 2.5D 多图层景深拆解 / 水平切片堆叠
+# 3. 按景深排列二维图层
 ./target/release/voxlet dissect-layers --id diorama \
   --layer bg:back.png:12:0:36:0.01 \
   --layer fg:char.png:0:0:22:0.03 \
@@ -217,7 +217,7 @@ export function DeepSeekCompanion({ state }: { state: 'idle' | 'coding' | 'eat_r
 | :--- | :--- |
 | [`AGENTS.md`](./AGENTS.md) | 仓库目录总图、核心约束与 Skill 路由表 |
 | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) | **使用指南**：CLI 子命令、工作台、MCP、RN/Web/iOS/Android 接入与 `HostPacket` 协议 |
-| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **生产指南**：2D 精灵、24 FPS 视频拆解、2.5D 分层堆叠、3D 稀疏表面烘焙与强制 GPU 视觉质检 |
+| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **生产指南**涵盖 2D 精灵、24 FPS 视频拆解、2.5D 图层景深、3D 稀疏表面烘焙与强制 GPU 视觉质检 |
 
 ---
 

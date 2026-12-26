@@ -5,7 +5,7 @@ Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../
 Check `voxlet <command> --help` for supported output flags and examples.
 
 ## 0. `voxlet schema`
-Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
+Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
 ```bash
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
@@ -51,14 +51,13 @@ voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operati
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for v2 source, policy, review and reuse. `init` creates the earlier manifest.
+See the [authoring workflow](../../../docs/AUTHORING.md) for v2 sources, independent v3 joint keys, policy, review and reuse. `init` creates the earlier manifest.
 
 ## 5. `voxlet dissect-layers`
-Dissects layered cutouts, depth maps, or horizontal sprite stacks into 2.5D animated scenes.
+Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
 ```bash
 voxlet dissect-layers <--layer <name:path:y:z:h[:sway]> ... \
-  | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] \
-  | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> \
+  | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>]> \
   --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]
 ```
 

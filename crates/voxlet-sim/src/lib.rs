@@ -43,7 +43,8 @@ use crate::director::evaluate_director_cues;
 use crate::math::eval_cubic_bezier;
 use crate::packet::{EngineEvent, HostPacket};
 use crate::skeleton::{
-    clip_time, evaluate_compiled_actor_skeleton, frame_blend, rotation_keys, CompiledRig, RigReach,
+    card_keys, clip_time, evaluate_compiled_actor_skeleton, frame_blend, rotation_keys, CompiledRig,
+    RigReach,
 };
 pub use crate::skeleton::{
     mat4_to_affine3x4, quantize_azimuth_sector, select_directional_clip_or_frame,
@@ -128,6 +129,10 @@ pub struct ActorSocketSnapshot {
 pub struct ActorPlaybackState {
     pub actor_id: String,
     pub clip_id: String,
+    pub requested_clip_id: String,
+    pub resolved_clip_id: Option<String>,
+    pub sample: skeleton::ClipSample,
+    pub transition: Option<observation::Transition>,
     pub duration_ms: u32,
     pub progress: f32,
     pub clip_clock_ms: f64,
@@ -167,6 +172,18 @@ struct ActorRuntime {
 }
 
 impl ActorRuntime {
+    fn seek(&mut self, clip_id: &str, clock_ms: f64) {
+        self.transition_from_clip_id = None;
+        self.transition_from_clock_ms = 0.;
+        self.transition_from_frames.clear();
+        self.transition_from_frame = None;
+        self.transition_elapsed_ms = 0.;
+        self.transition_duration_ms = 0.;
+        self.override_clip_id = Some(clip_id.into());
+        self.active_clip_id = clip_id.into();
+        self.clip_clock_ms = clock_ms;
+    }
+
     fn requested_clip(&self) -> &str {
         self.override_clip_id
             .as_deref()
@@ -469,7 +486,7 @@ impl VoxletSimulation {
         let _ = self.try_apply_packet(packet);
     }
 
-    fn try_apply_packet(&mut self, packet: HostPacket) -> Result<(), String> {
+    pub fn try_apply_packet(&mut self, packet: HostPacket) -> Result<(), String> {
         match packet {
             HostPacket::SetNightBlend { value } => {
                 self.night_blend = value.clamp(0.0, 1.0);
@@ -528,52 +545,62 @@ impl VoxletSimulation {
                     self.start_actor_clip_transition(idx, &clip_id);
                 }
             }
+            HostPacket::SeekActorTimeMs {
+                actor_id,
+                clip_id,
+                time_ms,
+            } => {
+                self.seek_actor_time_ms(&actor_id, &clip_id, time_ms)?;
+            }
             HostPacket::SeekActorClip {
                 actor_id,
                 clip_id,
                 progress,
                 frame_index,
             } => {
-                let apply_seek = |st: &mut ActorRuntime,
-                                  bundle: &VoxletWorldBundle,
-                                  rig_lookup: &HashMap<String, usize>| {
-                    let spec = &bundle.actors[st.spec_idx];
-                    st.transition_from_clip_id = None;
-                    st.transition_from_clock_ms = 0.0;
-                    st.transition_from_frames.clear();
-                    st.transition_from_frame = None;
-                    st.transition_elapsed_ms = 0.0;
-                    st.transition_duration_ms = 0.0;
-                    st.override_clip_id = Some(clip_id.clone());
-                    st.active_clip_id = clip_id.clone();
+                let apply_seek =
+                    |st: &mut ActorRuntime,
+                     bundle: &VoxletWorldBundle,
+                     rig_lookup: &HashMap<String, usize>| {
+                        let spec = &bundle.actors[st.spec_idx];
+                        st.seek(&clip_id, 0.);
 
-                    let Some(&ri) = rig_lookup.get(&spec.rig_id) else {
-                        st.clip_clock_ms = 0.0;
-                        return;
-                    };
-                    let rig = &bundle.rigs[ri];
-                    let clip = rig
-                        .clips
-                        .iter()
-                        .find(|c| c.id == clip_id)
-                        .or_else(|| rig.clips.first());
-                    let Some(c) = clip else {
-                        st.clip_clock_ms = 0.0;
-                        return;
-                    };
-                    let dur = (c.duration_ms.max(16)) as f64;
-                    if let Some(fi) = frame_index {
-                        let kfs = c.tracks.first().map(|t| t.keyframes.as_slice()).unwrap_or(&[]);
-                        if !kfs.is_empty() {
-                            let idx = (fi as usize).min(kfs.len() - 1);
-                            st.clip_clock_ms = (kfs[idx].t as f64) * dur;
-                        } else {
+                        let Some(&ri) = rig_lookup.get(&spec.rig_id) else {
                             st.clip_clock_ms = 0.0;
+                            return;
+                        };
+                        let rig = &bundle.rigs[ri];
+                        let clip = rig
+                            .clips
+                            .iter()
+                            .find(|c| c.id == clip_id)
+                            .or_else(|| rig.clips.first());
+                        let Some(c) = clip else {
+                            st.clip_clock_ms = 0.0;
+                            return;
+                        };
+                        let dur = (c.duration_ms.max(16)) as f64;
+                        if let Some(fi) = frame_index {
+                            let kfs = if rig
+                                .bones
+                                .iter()
+                                .any(|b| matches!(b.visual, BoneVisual::PixelCard { .. }))
+                            {
+                                card_keys(rig, c)
+                            } else {
+                                // Retain legacy indexed seeking for non-card callers.
+                                c.tracks.first().map_or(&[][..], |t| t.keyframes.as_slice())
+                            };
+                            if !kfs.is_empty() {
+                                let idx = (fi as usize).min(kfs.len() - 1);
+                                st.clip_clock_ms = (kfs[idx].t as f64) * dur;
+                            } else {
+                                st.clip_clock_ms = 0.0;
+                            }
+                        } else {
+                            st.clip_clock_ms = (progress.clamp(0.0, 0.9999) as f64) * dur;
                         }
-                    } else {
-                        st.clip_clock_ms = (progress.clamp(0.0, 0.9999) as f64) * dur;
-                    }
-                };
+                    };
 
                 if actor_id == "*" {
                     self.bone_previews.clear();
@@ -932,6 +959,13 @@ impl VoxletSimulation {
         }
     }
 
+    fn transition_weight(&self, st: &ActorRuntime) -> f32 {
+        let [p1x, p1y] = self.curve_p1;
+        let [p2x, p2y] = self.curve_p2;
+        let u = st.transition_elapsed_ms / self.effective_transition_duration_ms(st);
+        eval_cubic_bezier(p1x, p1y, p2x, p2y, u.clamp(0., 1.))
+    }
+
     fn apply_agent_state_to_actor(&mut self, idx: usize, state: AgentBehaviorState) {
         if idx >= self.actors.len() {
             return;
@@ -1014,12 +1048,17 @@ impl VoxletSimulation {
                 if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
                     let rig = &self.bundle.rigs[ri];
                     if let Some(ci) = rig.clips.iter().position(|c| c.id == st.active_clip_id) {
-                        let (t, _) = clip_time(&rig.clips[ci], st.clip_clock_ms);
+                        let t = clip_time(&rig.clips[ci], st.clip_clock_ms).progress;
+                        let primary_bone = rig
+                            .bones
+                            .iter()
+                            .position(|b| matches!(b.visual, BoneVisual::PixelCard { .. }))
+                            .unwrap_or(0);
                         for (bi, bone) in rig.bones.iter().enumerate() {
                             let is_card = matches!(bone.visual, BoneVisual::PixelCard { .. });
                             if bi == 0 || is_card {
                                 let pf = frame_blend(self.compiled_rigs[ri].keys(rig, ci, bi), t).0;
-                                if bi == 0 {
+                                if bi == primary_bone {
                                     primary_frame = Some(pf);
                                 }
                                 if is_card {
@@ -1255,77 +1294,84 @@ impl VoxletSimulation {
     }
 
     pub fn actor_playback(&self, actor_id: &str) -> Option<ActorPlaybackState> {
+        self.actor_playback_at(actor_id, None)
+    }
+
+    /// Use the actual evaluated clip when a frame is available, including
+    /// directional variants and temporary director reactions.
+    pub fn actor_playback_at(
+        &self,
+        actor_id: &str,
+        observed: Option<&observation::ObservedFrame>,
+    ) -> Option<ActorPlaybackState> {
         let &idx = self.actor_lookup.get(actor_id)?;
         let st = self.actors.get(idx)?;
         let spec = self.bundle.actors.get(st.spec_idx)?;
         let &ri = self.rig_lookup.get(&spec.rig_id)?;
         let rig = self.bundle.rigs.get(ri)?;
-        let clip_id = st.requested_clip();
-        let ci = rig.clips.iter().position(|c| c.id == clip_id).unwrap_or(0);
-        let clip = rig.clips.get(ci)?;
-        let dur_ms = clip.duration_ms.max(16);
-        let (norm_t, effective_clock) = clip_time(clip, st.clip_clock_ms);
-        let kfs = clip
-            .tracks
-            .first()
-            .map(|t| t.keyframes.as_slice())
-            .unwrap_or(&[]);
-        let frame_count = kfs.len().max(1) as u32;
-        let mut local_frame_idx = 0u32;
-        let mut global_frame_idx = 0u32;
-        let mut prev_frame_idx = 0u32;
-        let mut raw_blend = 0.0f32;
-        if !rig.bones.is_empty() {
-            let (p, _, u) = frame_blend(self.compiled_rigs[ri].keys(rig, ci, 0), norm_t);
-            prev_frame_idx = p;
-            global_frame_idx = p;
-            raw_blend = u;
-            if !kfs.is_empty() {
-                if let Some(i) = kfs.partition_point(|kf| kf.t <= norm_t).checked_sub(1) {
-                    local_frame_idx = i as u32;
-                    global_frame_idx = kfs[i].frame_index as u32;
-                }
-                if local_frame_idx as usize + 1 < kfs.len() {
-                    let cur_t = kfs[local_frame_idx as usize].t;
-                    let next_t = kfs[local_frame_idx as usize + 1].t;
-                    let span = (next_t - cur_t).max(1e-6);
-                    raw_blend = ((norm_t - cur_t) / span).clamp(0.0, 1.0);
-                    prev_frame_idx = kfs[local_frame_idx as usize].frame_index as u32;
-                }
-            }
-        }
-        let morph_active = st.transition_from_clip_id.is_some();
-        let (final_prev, final_blend) = if morph_active {
-            let trans_dur = self.effective_transition_duration_ms(st);
-            let u = (st.transition_elapsed_ms / trans_dur).clamp(0.0, 1.0);
+        let pose = observed.and_then(|o| o.actors.iter().find(|p| p.actor_index == idx));
+        let resolved = match pose {
+            Some(pose) => pose.resolved.as_deref(),
+            None => rig
+                .clips
+                .iter()
+                .find(|c| c.id == st.requested_clip())
+                .map(|c| c.id.as_str()),
+        };
+        let clip = resolved
+            .and_then(|id| rig.clips.iter().find(|c| c.id == id))
+            .or_else(|| rig.clips.first())?;
+        let sample = pose
+            .and_then(|pose| pose.sampled)
+            .unwrap_or_else(|| clip_time(clip, st.clip_clock_ms));
+        let transition = if let Some(pose) = pose {
+            pose.transition.clone()
+        } else {
+            st.transition_from_clip_id.as_ref().map(|from| {
+                observation::Transition::new(from, &clip.id, self.transition_weight(st))
+            })
+        };
+        let keys = card_keys(rig, clip);
+        let local = keys
+            .partition_point(|kf| kf.t <= sample.progress)
+            .saturating_sub(1);
+        let global = keys.get(local).map_or(0, |k| k.frame_index as u32);
+        // Retain the legacy card telemetry between image keys, including
+        // the fraction through a held frame and the reset at an interior key.
+        let (prev, blend) = if let Some(next) = keys.get(local + 1) {
+            let start = keys[local].t;
+            let span = (next.t - start).max(1e-6);
+            (global, ((sample.progress - start) / span).clamp(0., 1.))
+        } else {
+            let (prev, _, blend) = frame_blend(keys, sample.progress);
+            (prev, blend)
+        };
+        let (prev_frame_idx, frame_blend) = if let Some(transition) = &transition {
             (
-                st.transition_from_frame.unwrap_or(prev_frame_idx),
-                eval_cubic_bezier(
-                    self.curve_p1[0],
-                    self.curve_p1[1],
-                    self.curve_p2[0],
-                    self.curve_p2[1],
-                    u,
-                ),
+                st.transition_from_frame.unwrap_or(prev),
+                transition.frame_blend,
             )
         } else if self.subframe_smooth {
-            (prev_frame_idx, raw_blend.clamp(0.0, 1.0))
+            (prev, blend)
         } else {
-            (global_frame_idx, 0.0)
+            (global, 0.)
         };
-
         Some(ActorPlaybackState {
             actor_id: spec.id.clone(),
             clip_id: clip.id.clone(),
-            duration_ms: dur_ms,
-            progress: norm_t.clamp(0.0, 1.0),
-            clip_clock_ms: effective_clock.rem_euclid(dur_ms as f64),
-            local_frame_idx,
-            frame_count,
-            global_frame_idx,
-            prev_frame_idx: final_prev,
-            frame_blend: final_blend,
-            morph_active,
+            requested_clip_id: st.requested_clip().into(),
+            resolved_clip_id: resolved.map(str::to_owned),
+            sample,
+            morph_active: transition.is_some(),
+            transition,
+            duration_ms: clip.duration_ms.max(16),
+            progress: sample.progress,
+            clip_clock_ms: sample.legacy_phase_ms,
+            local_frame_idx: local as u32,
+            frame_count: keys.len() as u32,
+            global_frame_idx: global,
+            prev_frame_idx,
+            frame_blend,
             paused: self.paused,
             time_scale: self.time_scale,
             shatter_amount: self.current_shatter_amount(),
@@ -1363,10 +1409,15 @@ impl VoxletSimulation {
     }
 
     pub fn step(&mut self, dt_ms: f32) -> SimFrameSnapshot {
-        self.advance(dt_ms, None)
+        self.advance(dt_ms, None, false)
     }
 
-    fn advance(&mut self, dt_ms: f32, poses: Option<&mut Vec<ActorPose>>) -> SimFrameSnapshot {
+    fn advance(
+        &mut self,
+        dt_ms: f32,
+        poses: Option<&mut Vec<ActorPose>>,
+        include_offscreen: bool,
+    ) -> SimFrameSnapshot {
         let mut elapsed_ms = 0.0;
         if !self.paused && dt_ms > 0.0 {
             elapsed_ms = dt_ms * self.time_scale;
@@ -1438,7 +1489,7 @@ impl VoxletSimulation {
                 self.shatter_phase += dt_ms * 0.001;
             }
         }
-        let mut snapshot = self.snapshot_with_poses(poses);
+        let mut snapshot = self.snapshot_with_poses(poses, include_offscreen);
         snapshot.dt_sec = elapsed_ms * 0.001;
         snapshot
     }
@@ -1607,10 +1658,14 @@ impl VoxletSimulation {
     }
 
     pub fn evaluate_snapshot(&mut self) -> SimFrameSnapshot {
-        self.snapshot_with_poses(None)
+        self.snapshot_with_poses(None, false)
     }
 
-    fn snapshot_with_poses(&mut self, mut poses: Option<&mut Vec<ActorPose>>) -> SimFrameSnapshot {
+    fn snapshot_with_poses(
+        &mut self,
+        mut poses: Option<&mut Vec<ActorPose>>,
+        include_offscreen: bool,
+    ) -> SimFrameSnapshot {
         let positions: Vec<Vec3> = self.actors.iter().map(|a| a.position).collect();
         let dir_frame = evaluate_director_cues(
             &self.bundle.director_cues,
@@ -1671,7 +1726,7 @@ impl VoxletSimulation {
         let shatter_amount = self.current_shatter_amount();
         // A world observation can query actors outside this camera. Ordinary
         // playback still omits distant draws and the GPU keeps its own frustum.
-        let cull_visuals = poses.is_none() && self.actors.len() > 2 && shatter_amount <= 0.001;
+        let cull_visuals = !include_offscreen && self.actors.len() > 2 && shatter_amount <= 0.001;
         let (target, right, up, _, _, _) = self.camera.ortho_basis(1.0);
         let height = self.camera.ortho_height_voxels.max(16.0);
         let wind = Vec2::from_array(self.bundle.environment.wind_direction);
@@ -1697,15 +1752,11 @@ impl VoxletSimulation {
                     (st.requested_clip(), st.yaw)
                 };
 
-            let [p1x, p1y] = self.curve_p1;
-            let [p2x, p2y] = self.curve_p2;
-            let trans_dur = self.effective_transition_duration_ms(st);
             let cross_fade = st.transition_from_clip_id.as_deref().map(|prev_clip_id| {
-                let u = (st.transition_elapsed_ms / trans_dur).clamp(0.0, 1.0);
                 ClipCrossFade {
                     prev_clip_id,
                     prev_clock_ms: st.transition_from_clock_ms,
-                    weight: eval_cubic_bezier(p1x, p1y, p2x, p2y, u),
+                    weight: self.transition_weight(st),
                     prev_frames: &st.transition_from_frames,
                     arc_strength: self.morph_arc_strength,
                 }

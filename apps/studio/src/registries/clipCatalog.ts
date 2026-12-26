@@ -24,7 +24,6 @@ export const CLIP_FRIENDLY_LABELS: Record<string, string> = {
   celebrate: 'Celebrate',
   error: 'Alert',
   sleep: 'Sleep',
-  idle_turntable: '360° Stack Spin',
   hero_idle: 'Hero Idle',
   inspect_tilt: 'Inspect Tilt',
 };

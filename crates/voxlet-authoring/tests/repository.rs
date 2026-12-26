@@ -32,6 +32,158 @@ fn propose(base: &str, id: &str, x: i32) -> Command {
 }
 
 #[test]
+fn timed_edits_preserve_legacy_identity_discard_replay_history_and_pinned_casts() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let project = tmp.path().join("flag");
+    let root = project.as_path();
+    let doc = source();
+    let base = doc.revision().unwrap();
+    // This is the canonical v2 source hash, including its original field order.
+    assert_eq!(base, "728f17d6024abfbe");
+    Index::create(root, &doc, Policy::default()).unwrap();
+    let read = || {
+        Index::open(root)
+            .unwrap()
+            .current(root)
+            .unwrap()
+            .source(root)
+            .unwrap()
+    };
+    let cast =
+        |revision: &str| {
+            serde_json::from_value::<voxlet_authoring::scene::Cast>(json!({
+            "id":"flags","assets":{"flag":{"rep":"small","directory":"flag","revision":revision}},
+            "actors":{"sail":{"asset":"flag"}}
+        })).unwrap().resolve(tmp.path())
+        };
+    let insert = |id| {
+        cmd(
+            &base,
+            id,
+            json!({"mode":"trial","changes":[{"rep":"small","ops":[
+                {"op":"insert_key","part":"flag","action":"wind","key":{"ms":50,"deg":3}}
+            ]}]}),
+        )
+    };
+    let draft = Index::apply(root, &insert("discarded")).unwrap();
+    let next = draft.candidate_revision;
+    assert!(cast(&next).is_err());
+    Index::apply(root, &cmd(&base, "discarded", json!({"mode":"discard"}))).unwrap();
+    assert_eq!(read().revision().unwrap(), base);
+    for op in ["apply", "other"] {
+        let draft = Index::apply(root, &insert(op)).unwrap();
+        assert!(draft.eligible);
+        assert_eq!(draft.candidate_revision, next);
+    }
+    let accept = |op| {
+        cmd(
+            &base,
+            op,
+            json!({"mode":"accept","candidate_revision":next}),
+        )
+    };
+    let changed = Index::open(root).unwrap().draft(root, "apply").unwrap();
+    assert_eq!(changed.build.schema_version, 3);
+    let path = root.join(&changed.build.representations["small"].vxc_path);
+    let saved = fs::read(&path).unwrap();
+    fs::write(&path, b"broken").unwrap();
+    assert!(Index::apply(root, &accept("apply")).is_err());
+    fs::write(&path, saved).unwrap();
+    assert_eq!(read().schema_version, 2);
+    for _ in 0..2 {
+        Index::apply(root, &accept("apply")).unwrap();
+        assert_eq!(read().revision().unwrap(), next);
+        assert_eq!(Index::open(root).unwrap().repository.history.len(), 2);
+    }
+    assert!(Index::apply(root, &accept("other")).is_err());
+    assert_eq!(cast(&base).unwrap().stage.sources["flag"].revision, base);
+    Index::apply(
+        root,
+        &cmd(&next, "undo", json!({"mode":"restore","revision":base})),
+    )
+    .unwrap();
+    assert_eq!(read().revision().unwrap(), base);
+    assert_eq!(read().schema_version, 2);
+    assert_eq!(Index::open(root).unwrap().repository.history.len(), 3);
+    assert!(Index::apply(root, &accept("other")).is_err());
+    assert_eq!(cast(&next).unwrap().stage.sources["flag"].revision, next);
+}
+
+#[test]
+fn a_blocked_v2_source_can_be_restored_only_with_its_original_point_blocks() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let mut value = serde_json::to_value(source()).unwrap();
+    let points: std::collections::BTreeMap<_, _> = (0..1025)
+        .map(|i| {
+            (
+                format!("p{i}"),
+                json!({"pos":[i%32,i/32,0],"normal":[0,0,1],"radius":0.75}),
+            )
+        })
+        .collect();
+    value["representations"]["solid"] = json!({"kind":"surface","spacing":1,"nodes":{
+        "flag":{"axis":[0,1,0],"patches":{
+            "face":{"shape":{"kind":"points","points":points},"material":{"rgb":[220,180,90]}}
+        }}
+    }});
+    let old: Document = serde_json::from_value(value).unwrap();
+    let base = old.revision().unwrap();
+    Index::create(root, &old, Policy::default()).unwrap();
+    let manifest = |revision: &str| {
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(root.join(format!("sources/{revision}.json"))).unwrap(),
+        )
+        .unwrap()
+    };
+    let original = manifest(&base);
+    assert_eq!(original["source_chunks"], 1);
+    assert_eq!(original["schema_version"], 2);
+    assert_eq!(original["revision"], base);
+    let draft = Index::apply(
+        root,
+        &cmd(
+            &base,
+            "key",
+            json!({
+                "mode":"trial","changes":[{"rep":"solid","ops":[
+                    {"op":"insert_key","part":"flag","action":"wind","key":{"ms":50,"deg":3}}
+                ]}]
+            }),
+        ),
+    )
+    .unwrap();
+    let next = draft.candidate_revision;
+    let updated = manifest(&next);
+    assert_eq!(updated["schema_version"], 3);
+    assert_eq!(updated["source"]["schema_version"], 3);
+    assert_eq!(updated["groups"], original["groups"]);
+    let accept = cmd(
+        &base,
+        "key",
+        json!({"mode":"accept","candidate_revision":next}),
+    );
+    let block = original["groups"][0]["blocks"][0].as_str().unwrap();
+    let path = root.join(format!("sources/blocks/{block}.json"));
+    let bytes = fs::read(&path).unwrap();
+    fs::write(&path, b"{}").unwrap();
+    assert!(Index::apply(root, &accept).is_err());
+    assert_eq!(Index::open(root).unwrap().repository.history.len(), 1);
+    fs::write(&path, bytes).unwrap();
+    Index::apply(root, &accept).unwrap();
+    let restore = cmd(&next, "restore", json!({"mode":"restore","revision":base}));
+    Index::apply(root, &restore).unwrap();
+    let restored = Index::open(root)
+        .unwrap()
+        .current(root)
+        .unwrap()
+        .source(root)
+        .unwrap();
+    assert_eq!(restored.schema_version, 2);
+    assert_eq!(restored.revision().unwrap(), base);
+}
+
+#[test]
 fn restart_stale_writers_operation_replay_and_restore() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();

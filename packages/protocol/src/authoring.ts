@@ -97,8 +97,35 @@ export interface VoxletPixelLayers {
   }>;
 }
 
-export interface VoxletEntitySource {
-  schema_version: 2;
+/** Times are local integer milliseconds. The drawing clock is never expanded by inserting a key. */
+export type VoxletAngleKey = { ms: number; deg: number };
+export type VoxletTrsKey = {
+  ms: number;
+  translation: XYZ;
+  /** Unit quaternion in x, y, z, w order, relative to rest. */
+  rotation_quat: [number, number, number, number];
+  scale: XYZ;
+};
+export type VoxletAngleTrack = { kind: 'angle'; keys: VoxletAngleKey[] };
+export type VoxletJointTrack = VoxletAngleTrack | { kind: 'trs'; keys: VoxletTrsKey[] };
+export interface VoxletAction {
+  beats_ms: number[];
+  angles_deg?: Record<string, number[]>;
+  looped?: boolean;
+}
+export interface VoxletTimedAction extends VoxletAction {
+  tracks?: Record<string, VoxletAngleTrack>;
+  representation_tracks?: Record<string, Record<string, VoxletJointTrack>>;
+}
+export interface VoxletAuthorCapabilities {
+  source_versions: number[];
+  key_ops: string[];
+  track_kinds: string[];
+}
+export type VoxletEntitySource = (
+  | { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> }
+  | { schema_version: 3; actions?: Record<string, VoxletTimedAction> }
+) & {
   entity_id: string;
   display_name?: string;
   tags?: string[];
@@ -113,13 +140,8 @@ export interface VoxletEntitySource {
   }>;
   /** The option value is a direct child ID. Its offset is parent-local. */
   sockets?: Record<string, { parent: string; options: Record<string, string>; default?: string | null }>;
-  actions?: Record<string, {
-    beats_ms: number[];
-    angles_deg?: Record<string, number[]>;
-    looped?: boolean;
-  }>;
   representations: Record<string, VoxletPixelLayers | VoxletParticleSurface>;
-}
+};
 
 type Detail = 'coarse' | 'full';
 type Target = { part: string; patch: string };
@@ -277,7 +299,13 @@ export type VoxletJointEdit = {
   | { pivot_point: Target & { point_id: string }; pivot?: never }
 );
 
+export type VoxletKeyEdit =
+  | { op: 'insert_key' | 'update_key'; action: string; local?: boolean; key: VoxletAngleKey }
+  | { op: 'insert_key' | 'update_key'; action: string; local: true; key: VoxletTrsKey }
+  | { op: 'remove_key'; action: string; local?: boolean; ms: number };
+
 export type VoxletAuthorEdit = { part: string } & (
+  | VoxletKeyEdit
   | VoxletSurfaceSplit
   | VoxletJointEdit
   | ({ op: 'angle'; degrees: number } & Beat)
@@ -382,9 +410,21 @@ export interface VoxletBuildWork {
   reused_surface_parts: Record<string, string[]>;
   /** Static surface layout retained while updating motion tracks. */
   updated_surface_tracks?: string[];
+  reused_surface_clips?: Record<string, string[]>;
+}
+
+export interface VoxletMotionSampleTime {
+  time_ms: number;
+  beat?: number | null;
+  sampled_beat: number;
+  source_keys: string[];
+  extra: boolean;
 }
 
 export interface VoxletAuthorResult extends Fields {
+  schema_version?: 2 | 3;
+  candidate_schema_version?: 2 | 3 | null;
+  capabilities?: VoxletAuthorCapabilities;
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;
   partial_alpha?: number;
@@ -401,6 +441,8 @@ export interface VoxletAuthorResult extends Fields {
     configured: boolean;
     stop: string;
     tracks: Array<{
+      samples?: VoxletMotionSampleTime[];
+      supplemental_checks?: Record<string, Fields>;
       rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
     }>;
     /** Keyed by the edited joint ID. */

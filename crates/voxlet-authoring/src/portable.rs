@@ -1,7 +1,6 @@
 //! Portable authoring for app sandboxes and workers. A host owns durable
 //! versions and review. The protocol never accepts a host filesystem path.
 mod session;
-pub use session::{Session, SessionCommand};
 use crate::{
     guard::{Mutation, Policy, Trial},
     query::Query,
@@ -9,11 +8,22 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+pub use session::{Session, SessionCommand};
 use std::collections::BTreeMap;
 use voxlet_compiler::{
-    entity::Document,
+    entity::{Document, AUTHORING_VERSION, TRACK_VERSION},
     pipelines::{image::LayerInput, sprite::regions},
 };
+
+/// Exported by the binary executing the edits, so a host can distinguish an
+/// older compiler from a v2 source opened by a newer compiler.
+pub fn capabilities() -> Value {
+    json!({
+        "source_versions": [AUTHORING_VERSION, TRACK_VERSION],
+        "key_ops": ["insert_key", "update_key", "remove_key"],
+        "track_kinds": ["angle", "trs"],
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]

@@ -1,5 +1,5 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Action, Document, JointEdit, Lock, Representation, SourceMap, REST};
+use super::{Action, Document, JointEdit, Lock, PoseKey, Representation, SourceMap, REST};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{
@@ -73,6 +73,25 @@ pub enum Change {
         beat: usize,
         degrees: f32,
     },
+    /// Shared hinge keys or a key local to this mutation's representation.
+    InsertKey {
+        action: String,
+        #[serde(default)]
+        local: bool,
+        key: PoseKey,
+    },
+    UpdateKey {
+        action: String,
+        #[serde(default)]
+        local: bool,
+        key: PoseKey,
+    },
+    RemoveKey {
+        action: String,
+        #[serde(default)]
+        local: bool,
+        ms: u32,
+    },
     AddPoint {
         patch: String,
         point_id: String,
@@ -108,6 +127,17 @@ pub enum Change {
 }
 
 impl Change {
+    pub(crate) fn track_action(&self) -> Option<&str> {
+        match self {
+            Self::Angle { action, .. }
+            | Self::Animate { action, .. }
+            | Self::InsertKey { action, .. }
+            | Self::UpdateKey { action, .. }
+            | Self::RemoveKey { action, .. } => Some(action),
+            _ => None,
+        }
+    }
+
     pub fn field(&self) -> Lock {
         match self {
             Self::PaintPixel { .. }
@@ -124,6 +154,9 @@ impl Change {
             | Self::Bind { .. }
             | Self::SetJoint(_)
             | Self::Angle { .. }
+            | Self::InsertKey { .. }
+            | Self::UpdateKey { .. }
+            | Self::RemoveKey { .. }
             | Self::ShiftLayer { .. }
             | Self::Animate { .. } => Lock::Motion,
             _ => Lock::Shape,
@@ -275,10 +308,7 @@ impl Document {
         let next = self.apply_batch([(key, ops)], None)?;
         // Validate the complete candidate before it can escape, including all
         // representations touched by a shared track.
-        if ops
-            .iter()
-            .any(|op| matches!(op.change, Change::Angle { .. } | Change::Animate { .. }))
-        {
+        if ops.iter().any(|op| op.change.track_action().is_some()) {
             for name in next.representations.keys() {
                 next.compile(name)?;
             }
@@ -314,6 +344,9 @@ impl Document {
             return Err(format!("unknown representation {key}"));
         };
         match &edit.change {
+            Change::InsertKey { .. } | Change::UpdateKey { .. } | Change::RemoveKey { .. } => {
+                self.edit_track(key, part, &edit.change)?;
+            }
             Change::SetJoint(joint) => joint.apply(self, key, part)?,
             Change::Split(split) => {
                 if !locks.is_empty() {
@@ -358,14 +391,14 @@ impl Document {
                     .entry(action.clone())
                     .or_insert_with(|| Action {
                         beats_ms: beats_ms.clone(),
-                        angles_deg: Default::default(),
                         looped: *looped,
+                        ..Action::default()
                     });
                 if clip.beats_ms != *beats_ms || clip.looped != *looped {
                     return Err(format!("{action}: conflicting action clock"));
                 }
                 if let Some(angles) = angles_deg {
-                    if clip.angles_deg.contains_key(part) {
+                    if clip.angles_deg.contains_key(part) || clip.has_independent_track(part) {
                         return Err(format!("{action}/{part}: angle track already exists"));
                     }
                     clip.angles_deg.insert(part.clone(), angles.clone());
@@ -384,6 +417,11 @@ impl Document {
                 degrees,
             } => {
                 let clip = self.actions.get_mut(action).ok_or("missing action")?;
+                if clip.has_independent_track(part) {
+                    return Err(format!(
+                        "{action}/{part}: use update_key or insert_key in milliseconds"
+                    ));
+                }
                 let peer = clip.seam_peer(*beat);
                 let track = clip
                     .angles_deg

@@ -4,7 +4,7 @@ import { BORDER, COLORS, IconClose, IconFilm, SANS, useI18n } from '../../shared
 export interface ClipPickerItem {
   id: string;
   label: string;
-  frames: number;
+  lengthLabel: string;
 }
 
 export interface ClipPickerPopoverProps {
@@ -143,7 +143,7 @@ export const ClipPickerPopover: React.FC<ClipPickerPopoverProps> = ({
                   marginLeft: 8,
                 }}
               >
-                {clip.frames}f
+                {clip.lengthLabel}
               </span>
             </button>
           );

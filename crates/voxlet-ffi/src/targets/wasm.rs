@@ -159,6 +159,16 @@ impl WasmVoxletEngine {
         self.runtime.playback_telemetry_json()
     }
 
+    #[wasm_bindgen(js_name = getActorPoseJson)]
+    pub fn get_actor_pose_json(&mut self, actor_id: &str, surface_id: &str) -> String {
+        self.runtime.actor_pose_json(actor_id, surface_id)
+    }
+
+    #[wasm_bindgen(js_name = resetPoseComparison)]
+    pub fn reset_pose_comparison(&mut self) {
+        self.runtime.reset_pose_comparison();
+    }
+
     #[wasm_bindgen(js_name = getFrameRgba)]
     pub fn get_frame_rgba(&self, frame_index: u32) -> Vec<u8> {
         self.runtime.frame_rgba_bytes(frame_index)

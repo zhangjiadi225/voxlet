@@ -84,8 +84,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "dissect-layers",
         category: "craft",
-        usage: "dissect-layers <--layer <name:path:y:z:h[:sway]> ... | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>] | --stack-slices <a.png,b.png,...> [--slice-spacing 1.0 --world-width 20.0]> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map --json]",
-        summary: "Dissect layered cutouts, depth maps, or sprite stacks into 2.5D animated scenes",
+        usage: "dissect-layers <--layer <name:path:y:z:h[:sway]> ... | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>]> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map --json]",
+        summary: "Create animated cutouts from image layers or a single image with optional depth mapping",
         examples: &[
             "voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc target/diorama.vxc --json",
             "voxlet dissect-layers --layer bg:bg.png:12:0:36:0.01 --layer fg:fg.png:0:0:22:0.03 --out-vxc target/scene.vxc",
@@ -171,7 +171,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",

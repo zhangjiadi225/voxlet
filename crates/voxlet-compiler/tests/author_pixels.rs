@@ -260,3 +260,43 @@ fn check_sparse_drawings(layers: usize, beats: usize) {
         .unwrap_err()
         .contains("budget"));
 }
+
+#[test]
+fn off_beat_angle_does_not_invalidate_held_art_or_legacy_serialization() {
+    use voxlet_compiler::entity::Edit;
+    let doc = layered();
+    let rev = doc.revision().unwrap();
+    let raw = serde_json::to_vec(&doc).unwrap();
+    assert_eq!(
+        serde_json::to_string(&doc.actions["fold"]).unwrap(),
+        r#"{"beats_ms":[0,180,490],"angles_deg":{"arm":[0.0,90.0,0.0]},"looped":false}"#
+    );
+    assert_eq!(
+        Document::decode_source(&raw, Some(&rev), |_| panic!())
+            .unwrap()
+            .revision()
+            .unwrap(),
+        rev
+    );
+    let edit: Edit = serde_json::from_value(json!({
+        "op":"insert_key","part":"arm","action":"fold","key":{"ms":99,"deg":-30}
+    }))
+    .unwrap();
+    let next = doc.edited("icon", &[edit]).unwrap();
+    let before = doc.encode("icon").unwrap();
+    let after = next.encode("icon").unwrap();
+    assert!(
+        before.preview == after.preview
+            && before.pack == after.pack
+            && before.locations == after.locations
+    );
+    // Removing the original 180ms key changes the drawing at that beat by interpolation.
+    let remove: Edit = serde_json::from_value(json!({
+        "op":"remove_key","part":"arm","action":"fold","ms":180
+    }))
+    .unwrap();
+    let changed = next.edited("icon", &[remove]).unwrap();
+    let updated = changed.encode("icon").unwrap();
+    assert!(updated.locations != after.locations);
+    assert_eq!(updated.report.frames, after.report.frames);
+}

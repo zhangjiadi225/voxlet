@@ -57,9 +57,20 @@ pub fn project(root: &Path) -> MediaResult<VideoProject> {
     Ok(p)
 }
 
+pub struct ProjectLock(File);
+
+impl Drop for ProjectLock {
+    fn drop(&mut self) {
+        // A concurrent process spawn may briefly duplicate this handle. On
+        // Unix closing our copy alone leaves the lock held until the last copy
+        // closes, making the next command spuriously report a busy project.
+        let _ = self.0.unlock();
+    }
+}
+
 /// The manifest itself is atomically replaced. Lock a stable sibling across
 /// revision checks and writes, including while a background extraction runs.
-pub fn project_lock(root: &Path) -> MediaResult<File> {
+pub fn project_lock(root: &Path) -> MediaResult<ProjectLock> {
     File::open(local_path(root, "project.json")?)?;
     fs::create_dir_all(local_path(root, "work")?)?;
     let lock = File::options()
@@ -68,9 +79,11 @@ pub fn project_lock(root: &Path) -> MediaResult<File> {
         .read(true)
         .write(true)
         .open(local_path(root, "work/project.lock")?)?;
-    lock.try_lock()
-        .map_err(|_| "project has an active writer")?;
-    Ok(lock)
+    match lock.try_lock() {
+        Ok(()) => Ok(ProjectLock(lock)),
+        Err(fs::TryLockError::WouldBlock) => Err("project has an active writer".into()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 pub fn annotate(
@@ -179,4 +192,33 @@ pub fn all_tracks(root: &Path) -> MediaResult<PromoteOptions> {
         }
     }
     Ok(PromoteOptions { slices })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voxlet_compiler::media::storage::ScratchDir;
+
+    #[test]
+    fn a_duplicated_handle_cannot_extend_a_completed_project_write() {
+        let project = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let root = project.path();
+        fs::write(root.join("project.json"), b"{}").unwrap();
+        let writer = project_lock(root).unwrap();
+        // Model another thread spawning a child while the lock is held.
+        let inherited = writer.0.try_clone().unwrap();
+        let assert_busy = || {
+            assert!(matches!(
+                project_lock(root),
+                Err(e) if e.to_string() == "project has an active writer"
+            ));
+        };
+        assert_busy();
+        drop(writer);
+        let next = project_lock(root).unwrap();
+        drop(inherited);
+        assert_busy();
+        drop(next);
+        project_lock(root).unwrap();
+    }
 }

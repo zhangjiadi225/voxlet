@@ -27,7 +27,7 @@ pub use chroma::{remove_background_floodfill, run_matting_sidecar, tight_alpha_b
 pub use dissect::{dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack};
 pub use layers::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_layers_to_pack,
-    dissect_sprite_stack_to_pack, export_layer_normal_maps, run_depth_sidecar,
+    export_layer_normal_maps, run_depth_sidecar,
 };
 pub use manifest::{parse_clip_specs, parse_sprite_manifest, subsample_frames};
 pub use normal_map::generate_sprite_normal_map;
@@ -419,81 +419,6 @@ mod tests {
         // Front layer needs no dilation into closer planes; core rows should be ~20px
         assert!(layers[2].1.height() <= 21);
 
-        let _ = fs::remove_dir_all(&tmp);
-    }
-
-    #[test]
-    fn dissect_sprite_stack_emits_valid_multibone_bundle() {
-        use crate::recipe::compile_scene_file;
-        use crate::validator::validate_world_bundle;
-        use voxlet_format::{BoneVisual, CardFacing, VoxletLimits};
-
-        let tmp = std::env::temp_dir().join("voxlet-sprite-stack-test");
-        let _ = fs::remove_dir_all(&tmp);
-        fs::create_dir_all(&tmp).unwrap();
-
-        let colors = [
-            Rgba([200, 70, 60, 255]),
-            Rgba([70, 190, 90, 255]),
-            Rgba([70, 110, 230, 255]),
-        ];
-        let mut slice_paths = Vec::new();
-        for (i, &col) in colors.iter().enumerate() {
-            let mut img = RgbaImage::from_pixel(32, 32, Rgba([0, 0, 0, 0]));
-            let inset = 4 + (i as u32 * 2);
-            for y in inset..(32 - inset) {
-                for x in inset..(32 - inset) {
-                    img.put_pixel(x, y, col);
-                }
-            }
-            let p = tmp.join(format!("s{i}.png"));
-            img.save(&p).unwrap();
-            slice_paths.push(p);
-        }
-
-        let out_pack = tmp.join("pack");
-        let out_scene = tmp.join("scene");
-        dissect_sprite_stack_to_pack("cake", &slice_paths, 1.5, 16.0, &out_pack, &out_scene, 0.0)
-            .unwrap();
-
-        for i in 0..3 {
-            assert!(out_pack.join(format!("cards/slice_{i:02}.png")).is_file());
-        }
-
-        let limits = VoxletLimits::default();
-        let bundle = compile_scene_file(&out_scene.join("scene.json"), &limits).unwrap();
-        let rep = validate_world_bundle(&bundle, &limits);
-        assert!(rep.is_valid(), "validation errors: {:?}", rep.errors);
-
-        assert_eq!(bundle.cards.len(), 3);
-        for card in &bundle.cards {
-            assert_eq!(card.facing, CardFacing::FixedPlane);
-            assert_eq!(card.width, 24);
-            assert_eq!(card.height, 24);
-        }
-
-        assert_eq!(bundle.rigs.len(), 1);
-        let rig = &bundle.rigs[0];
-        assert_eq!(rig.bones.len(), 4);
-        assert_eq!(rig.bones[0].id, "stack_root");
-        assert_eq!(rig.bones[0].parent_index, None);
-        assert!(matches!(rig.bones[0].visual, BoneVisual::Empty));
-
-        let expected_q = glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-        for i in 0..3 {
-            let bone = &rig.bones[i + 1];
-            assert_eq!(bone.id, format!("slice_{i:02}"));
-            assert_eq!(bone.parent_index, Some(0));
-            assert!((bone.rest_offset[2] - i as f32 * 1.5).abs() < 1e-4);
-            let q = glam::Quat::from_array(bone.rest_rotation_quat);
-            assert!(q.dot(expected_q).abs() > 0.999);
-            assert!(matches!(bone.visual, BoneVisual::PixelCard { .. }));
-        }
-
-        assert_eq!(rig.clips.len(), 1);
-        assert_eq!(rig.clips[0].id, "idle_turntable");
-        assert_eq!(rig.clips[0].tracks.len(), 1);
-        assert_eq!(rig.clips[0].tracks[0].bone_id, "stack_root");
         let _ = fs::remove_dir_all(&tmp);
     }
 

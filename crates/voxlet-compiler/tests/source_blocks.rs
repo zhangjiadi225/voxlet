@@ -121,3 +121,59 @@ fn missing_unrelated_or_misdirected_chunks_never_become_editable() {
         .is_err()
     );
 }
+
+#[test]
+fn timed_sources_round_trip_in_blocks_without_upgrading_existing_projects() {
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = scratch.path();
+    let legacy = root.join("legacy.json");
+    fs::write(&legacy, br#"{"schema_version":1,"entity_id":"old"}"#).unwrap();
+    assert!(load_document(&legacy).unwrap().is_none());
+    fs::write(&legacy, br#"{"schema_version":77}"#).unwrap();
+    assert!(load_document(&legacy).is_err());
+
+    let old = plate();
+    let old_id = old.revision().unwrap();
+    old.build(root, None).unwrap();
+    let mut next = old.clone();
+    next.schema_version = 3;
+    next.actions.insert(
+        "bob".into(),
+        serde_json::from_value(json!({
+            "beats_ms":[0,1000],"representation_tracks":{"cloud":{"face":{
+                "kind":"trs","keys":[
+                    {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+                    {"ms":500,"translation":[0,0,3],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+                    {"ms":1000,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+                ]
+            }}}
+        }))
+        .unwrap(),
+    );
+    let count = || fs::read_dir(root.join("sources/blocks")).unwrap().count();
+    let before = count();
+    assert_eq!(next.build(root, None).unwrap().schema_version, 3);
+    assert_eq!(before, count());
+    let rev = next.revision().unwrap();
+    assert_eq!(
+        Document::read_source(root, &rev)
+            .unwrap()
+            .revision()
+            .unwrap(),
+        rev
+    );
+    assert_eq!(
+        Document::read_source(root, &old_id).unwrap().schema_version,
+        2
+    );
+    let raw = fs::read(root.join(format!("sources/{rev}.json"))).unwrap();
+    let mut manifest: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(manifest["source_chunks"], 1);
+    manifest["schema_version"] = json!(2);
+    assert!(
+        Document::decode_source(&serde_json::to_vec(&manifest).unwrap(), None, |_| panic!(
+            "reject before reading blocks"
+        ))
+        .is_err()
+    );
+}

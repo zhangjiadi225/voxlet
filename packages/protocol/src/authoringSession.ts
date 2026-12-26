@@ -1,4 +1,4 @@
-import type { VoxletAuthorPolicy, VoxletAuthorResult, VoxletEntitySource } from './authoring.js';
+import type { VoxletAuthorPolicy, VoxletAuthorResult, VoxletEntitySource, VoxletSessionCommand } from './authoring.js';
 
 export interface VoxletSessionInput {
   source: VoxletEntitySource | string | {
@@ -15,6 +15,25 @@ export type VoxletSessionStart =
   | { op: 'open'; revision?: string; policy?: VoxletAuthorPolicy };
 
 export type VoxletSessionOpened = VoxletAuthorResult & { revision: string };
+
+/** Old compiler modules still accept legacy edits. Never expand an unsupported
+ * millisecond edit into a destructive rewrite of the source beats. */
+export function checkAuthoringCommand(opened: VoxletSessionOpened, step: VoxletSessionCommand): void {
+  if (step.op !== 'trial') return;
+  const caps = opened.capabilities;
+  for (const change of step.changes) {
+    for (const edit of change.ops) {
+      if (edit.op !== 'insert_key' && edit.op !== 'update_key' && edit.op !== 'remove_key') continue;
+      if (!caps?.source_versions.includes(3) || !caps.key_ops.includes(edit.op)) {
+        throw new Error(`Update the Voxlet compiler to use ${edit.op} (entity v3)`);
+      }
+      if (edit.op !== 'remove_key') {
+        const kind = 'deg' in edit.key ? 'angle' : 'trs';
+        if (!caps.track_kinds.includes(kind)) throw new Error(`Unsupported Voxlet track ${kind}`);
+      }
+    }
+  }
+}
 
 /** Upload once, in order. Only the small manifest is parsed on the JS side.
  * The compiler verifies content IDs, the reconstructed revision and policy. */

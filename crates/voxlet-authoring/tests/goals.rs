@@ -129,6 +129,95 @@ fn empty_goals_can_save_work_without_approving_it() {
         .iter()
         .all(|v| v.playback_error.is_none() && !v.uncovered.is_empty()));
 }
+
+#[test]
+fn an_inherited_key_needs_a_goal_that_observes_the_affected_time_and_representation() {
+    use voxlet_authoring::query::Query;
+    let mut source = source();
+    source.actions.insert(
+        "lift".into(),
+        serde_json::from_value(json!({
+            "beats_ms":[0,100,200,300,400],"angles_deg":{"arm":[0,0,0,0,0]}
+        }))
+        .unwrap(),
+    );
+    let fixed = json!({"rep":"model","kind":"separation","action":"lift","beat":3,
+        "a":{"part":"arm"},"b":{"part":"tip"},"minimum":1});
+    let mut policy: Policy = serde_json::from_value(json!({"rules":{"end":fixed}})).unwrap();
+    let changes = serde_json::from_value::<Vec<_>>(json!([{"rep":"model","ops":[{
+        "op":"insert_key","action":"lift","part":"arm","key":{"ms":250,"deg":24}
+    }]}]))
+    .unwrap();
+    let trial = policy.trial(&source, &changes).unwrap();
+    assert_eq!(trial.stop, "missing_action_goals");
+    assert_eq!(trial.tracks.len(), 1);
+    assert!(trial.tracks[0].uncovered.contains("arm"));
+    let rule = json!({"rep":"model","kind":"separation","action":"lift",
+        "a":{"part":"tip"},"b":{"part":"arm"},"minimum":1});
+    policy
+        .rules
+        .insert("clearance".into(), serde_json::from_value(rule).unwrap());
+    let trial = policy.trial(&source, &changes).unwrap();
+    assert!(trial.eligible);
+    assert_eq!(trial.tracks[0].rep, "model");
+    assert_eq!(
+        trial.before.artifacts["card"],
+        trial.after.artifacts["card"]
+    );
+    let query = |request| {
+        serde_json::from_value::<Query>(request)
+            .unwrap()
+            .run(&trial.candidate, &policy)
+            .unwrap()["evidence"]
+            .clone()
+    };
+    let trace = query(json!({"op":"trace","rep":"model","action":"lift",
+        "marker":{"part":"tip"},"times_ms":[225,250,300]}));
+    let samples = &trace["samples"];
+    assert_eq!(samples[0]["extra"], true);
+    assert_eq!(samples[1]["extra"], false);
+    assert_eq!(samples[1]["source_keys"], json!(["arm"]));
+    assert_eq!(samples[1]["sampled_beat"], 2);
+    assert!(samples[1].get("beat").is_none());
+    assert_eq!(samples[2]["beat"], 3);
+    let action = query(json!({"op":"action","action":"lift"}));
+    assert!(action["source"]["tracks"]["arm"].is_object());
+    assert!(action.get("pattern").is_none() && action["transfer_blocked"].is_string());
+
+    // 237 disappears from the schedule after deletion. Confirmation must
+    // explicitly observe it without adding history-dependent report samples.
+    let inserted = trial
+        .candidate
+        .edited(
+            "model",
+            &[serde_json::from_value(json!({
+                "op":"insert_key","action":"lift","part":"arm","key":{"ms":237,"deg":18}
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    let deleted = policy
+        .trial(
+            &inserted,
+            &[serde_json::from_value(json!({
+                "rep":"model","ops":[{"op":"remove_key","action":"lift","part":"arm","ms":237}]
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    assert!(deleted.eligible);
+    assert_eq!(deleted.after.revision, trial.after.revision);
+    assert_eq!(
+        deleted.after.checks["clearance"].evidence,
+        trial.after.checks["clearance"].evidence
+    );
+    let extra = &deleted.tracks[0].supplemental_checks["clearance"];
+    assert!(extra.evidence["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["time_ms"] == 237));
+}
 #[test]
 fn ordinary_exports_can_be_adopted_and_approval_is_action_scoped() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();

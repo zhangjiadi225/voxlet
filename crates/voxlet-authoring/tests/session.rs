@@ -55,6 +55,128 @@ fn shift(base: &str, x: i32) -> Value {
 }
 
 #[test]
+fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_asset() {
+    let source = include_str!("../../../examples/authoring/inspector/entity.json");
+    let mut policy: Value = serde_json::from_str(include_str!(
+        "../../../examples/authoring/inspector/checks.json"
+    ))
+    .unwrap();
+    // The portable session cannot approve images. Keep all numerical checks.
+    policy["visual_review"] = json!(false);
+    let open = |text: &str| {
+        let mut session = Session::default();
+        step(
+            &mut session,
+            json!({"op":"append","sequence":0,"text":text}),
+        )
+        .unwrap();
+        let output = step(&mut session, json!({"op":"open","policy":policy})).unwrap();
+        (session, output.result)
+    };
+    let (mut session, opened) = open(source);
+    assert_eq!(opened["schema_version"], 2);
+    assert_eq!(
+        opened["capabilities"],
+        json!({
+            "source_versions":[2,3],"key_ops":["insert_key","update_key","remove_key"],
+            "track_kinds":["angle","trs"]
+        })
+    );
+    let base = &opened["revision"];
+    let trial = json!({"op":"trial","base_revision":base,"changes":[{"rep":"solid","ops":[{
+        "op":"insert_key","part":"forearm.r","action":"wave.r","key":{"ms":250,"deg":24}
+    }]}]});
+    let first = step(&mut session, trial.clone()).unwrap().result;
+    let revision = &first["candidate_revision"];
+    assert_eq!(first["candidate_schema_version"], 3);
+    assert_eq!(
+        first["trial"]["eligible"], true,
+        "{}",
+        first["trial"]["stop"]
+    );
+    let work = &first["trial"]["work"];
+    assert_eq!(work["reused_representations"], json!(["front"]));
+    assert_eq!(work["updated_surface_tracks"], json!(["solid"]));
+    let checks = &first["trial"]["after"]["checks"];
+    assert_eq!(checks["wrist"]["evidence"]["time_ms"], 300);
+    for name in ["solid_motion", "front_motion"] {
+        let samples = checks[name]["evidence"]["samples"].as_array().unwrap();
+        let sample = samples.iter().find(|s| s["time_ms"] == 250).unwrap();
+        assert_eq!(sample["source_keys"], json!(["forearm.r"]));
+        assert_eq!(sample["sampled_beat"], 2);
+        if name == "front_motion" {
+            assert_eq!(sample["moving"]["frame"], 3);
+        }
+    }
+    let export = json!({"op":"export","revision":revision});
+    let draft = step(&mut session, export.clone()).unwrap();
+    let bytes = &draft.files[&format!("sources/{}.json", revision.as_str().unwrap())];
+    let doc: Document = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(
+        doc.actions["wave.r"].tracks["forearm.r"].times().count(),
+        14
+    );
+    assert_eq!(doc.actions["wave.r"].angles_deg["upper.r"].len(), 13);
+    assert_eq!(draft.files, doc.archive(None).unwrap().files);
+    step(
+        &mut session,
+        json!({"op":"discard","candidate_revision":revision}),
+    )
+    .unwrap();
+    assert!(step(&mut session, export.clone()).is_err());
+    assert_eq!(
+        step(&mut session, trial).unwrap().result["candidate_revision"],
+        *revision
+    );
+    let confirm = json!({"op":"accept","base_revision":base,"candidate_revision":revision});
+    let accepted = step(&mut session, confirm.clone()).unwrap().result;
+    assert_eq!(accepted["schema_version"], 3);
+    assert_eq!(accepted["checks"]["checks"], *checks);
+    assert!(step(&mut session, confirm).is_err());
+    let overwrite = json!({"op":"trial","base_revision":revision,"changes":[{"rep":"solid","ops":[{
+        "op":"angle","part":"forearm.r","action":"wave.r","beat":3,"degrees":20
+    }]}]});
+    assert!(step(&mut session, overwrite).is_err());
+    assert_eq!(
+        step(&mut session, export.clone()).unwrap().files,
+        draft.files
+    );
+    let (mut reopened, restored) = open(std::str::from_utf8(bytes).unwrap());
+    assert_eq!(restored["checks"], accepted["checks"]);
+    assert_eq!(step(&mut reopened, export).unwrap().files, draft.files);
+}
+
+#[test]
+fn a_timed_edit_cannot_skip_goals_and_mixed_geometry_forces_a_rebuild() {
+    let (mut session, base) = start(false);
+    let mut trial = json!({"op":"trial","base_revision":base,"changes":[{"rep":"solid","ops":[{
+        "op":"insert_key","local":true,"action":"wind","part":"flag","key":{"ms":50,"deg":3}
+    }]}]});
+    let blocked = step(&mut session, trial.clone()).unwrap().result;
+    assert_eq!(blocked["trial"]["stop"], "missing_action_goals");
+    step(
+        &mut session,
+        json!({"op":"discard","candidate_revision":blocked["candidate_revision"]}),
+    )
+    .unwrap();
+    trial["changes"][0]["ops"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "op":"move_patch","part":"flag","patch":"front","delta":[0.25,0,0]
+        }));
+    let changed = step(&mut session, trial).unwrap().result;
+    let work = &changed["trial"]["work"];
+    assert!(work.get("updated_surface_tracks").is_none());
+    assert_eq!(work["rebuilt_surface_parts"]["solid"], json!(["flag"]));
+    let revision = changed["candidate_revision"].as_str().unwrap();
+    let archive = step(&mut session, json!({"op":"export","revision":revision})).unwrap();
+    let doc: Document =
+        serde_json::from_slice(&archive.files[&format!("sources/{revision}.json")]).unwrap();
+    assert_eq!(archive.files, doc.archive(None).unwrap().files);
+}
+
+#[test]
 fn rejects_stale_steps_replays_and_exports_the_exact_accepted_generation() {
     let (mut s, base) = start(false);
     assert!(step(&mut s, shift("stale", 2)).is_err());
@@ -138,6 +260,30 @@ fn session_checks_belong_to_a_single_revision_and_policy() {
 #[test]
 fn review_cannot_be_bypassed_and_session_scene_checks_pin_the_source() {
     let (mut s, base) = start(true);
+    let timed = step(
+        &mut s,
+        json!({"op":"trial","base_revision":base,
+            "changes":[{"rep":"small","ops":[{
+                "op":"insert_key","local":true,"action":"wind","part":"flag","key":{"ms":50,"deg":2}
+            }]}]
+        }),
+    )
+    .unwrap()
+    .result;
+    let timed_revision = &timed["candidate_revision"];
+    assert_eq!(timed["trial"]["eligible"], true);
+    assert_eq!(timed["candidate_schema_version"], 3);
+    assert!(step(
+        &mut s,
+        json!({"op":"accept","base_revision":base,
+        "candidate_revision":timed_revision})
+    )
+    .is_err());
+    step(
+        &mut s,
+        json!({"op":"discard","candidate_revision":timed_revision}),
+    )
+    .unwrap();
     let changed = step(&mut s, shift(&base, 1)).unwrap().result;
     let rev = &changed["candidate_revision"];
     assert_eq!(changed["trial"]["eligible"], true);
@@ -217,6 +363,13 @@ fn a_split_reuses_the_covered_layer_and_reopens_with_independent_point_owners() 
     .unwrap();
     let export = json!({"op":"export","revision":revision});
     let saved = step(&mut session, export.clone()).unwrap().files;
+    let manifest: Value =
+        serde_json::from_slice(&saved[&format!("sources/{}.json", revision.as_str().unwrap())])
+            .unwrap();
+    assert_eq!(manifest["schema_version"], 2);
+    assert_eq!(manifest["source"]["schema_version"], 2);
+    assert_eq!(manifest["revision"], *revision);
+    assert_eq!(manifest["source_chunks"], 1);
     drop(session);
 
     let mut restored = Session::default();

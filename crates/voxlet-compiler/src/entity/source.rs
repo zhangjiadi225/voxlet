@@ -1,9 +1,9 @@
 //! Large editable point tables live in immutable blocks next to the revision.
-//! A standalone drawing or small surface remains a readable v2 document.
-use super::{Document, Representation, AUTHORING_VERSION};
+//! A standalone drawing or small surface remains a standalone editable document.
+use super::{supports_authoring_version, Document, Representation};
 use crate::{
     media::storage::{self, content_hash, local_path},
-    pipelines::surface::{Shape, OrientedPoint},
+    pipelines::surface::{OrientedPoint, Shape},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -129,7 +129,7 @@ impl Document {
             }
         }
         let manifest = Manifest {
-            schema_version: AUTHORING_VERSION,
+            schema_version: self.schema_version,
             source_chunks: BLOCK_VERSION,
             revision: revision.into(),
             source,
@@ -184,11 +184,12 @@ impl Document {
                     return Err("source revision mismatch".into());
                 }
             }
+            doc.validate()?;
             return Ok(doc);
         }
         let mut manifest: Manifest = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        if manifest.schema_version != AUTHORING_VERSION
-            || manifest.source.schema_version != AUTHORING_VERSION
+        if !supports_authoring_version(manifest.schema_version)
+            || manifest.source.schema_version != manifest.schema_version
             || manifest.source_chunks != BLOCK_VERSION
             || manifest.groups.is_empty()
             || expected.is_some_and(|id| id != manifest.revision)
@@ -236,6 +237,7 @@ impl Document {
         if manifest.source.revision()? != manifest.revision {
             return Err("source revision mismatch".into());
         }
+        manifest.source.validate()?;
         Ok(manifest.source)
     }
 }

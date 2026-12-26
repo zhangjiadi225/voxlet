@@ -90,7 +90,6 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'factory-car_concept_3d': '概念超跑 · 空壳粒子',
   'factory-deepseek_whale_3d': '3D 鲸鱼娘 · 动捕粒子',
   'factory-deepseek_chibi_3d': 'Q版大肥鱼 · 16 动作粒子',
-  'voxbot-stack-stage': 'VoxBot 堆叠 · 2.5D 切片',
   'voxbot-turntable-stage': 'VoxBot 四向 · 旋转立绘',
   'shanhai-jiuwei': '#01 九尾小灵狐',
   'shanhai-bifang': '#02 毕方幼鸟',
@@ -150,7 +149,6 @@ const CLIP_ZH_LABELS: Record<string, string> = {
   celebrate: '庆祝',
   error: '告警',
   sleep: '休眠',
-  idle_turntable: '360° 堆叠旋转',
   hero_idle: '主待机',
   inspect_tilt: '检视倾斜',
 };

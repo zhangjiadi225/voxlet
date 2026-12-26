@@ -67,6 +67,9 @@ fn axis(doc: &Document, joint: &str) -> Result<Option<Vec3>, String> {
 impl Pattern {
     fn read(doc: &Document, name: &str, policy: &Policy) -> Result<Self, String> {
         let action = doc.actions.get(name).ok_or("missing source action")?;
+        if !action.tracks.is_empty() || !action.representation_tracks.is_empty() {
+            return Err("the beat-based pattern cannot transfer independent joint tracks".into());
+        }
         let poses = poses::read(doc, name)?;
         let ids: BTreeSet<_> = action.angles_deg.keys().chain(poses.keys()).collect();
         if ids.is_empty() {
@@ -289,7 +292,7 @@ impl Pattern {
             "pixel_only_parts":pixel_only_parts,
             "candidate_revision":candidate.revision()?,"requires_playback_check":true,
         "goal_scope":crate::guard::track_scope(doc,&changes).into_iter().flat_map(|((rep,action),parts)|
-                    parts.into_iter().map(move |part|json!({"action":action,"part":part,"rep":rep}))).collect::<Vec<_>>()}),
+                    parts.into_keys().map(move |part|json!({"action":action,"part":part,"rep":rep}))).collect::<Vec<_>>()}),
         )
     }
 }
@@ -297,12 +300,25 @@ impl Pattern {
 /// List authored tracks and the nearest shared hinge for each action.
 /// Per-layer shifts and visibility live on their own representation.
 pub(super) fn parts(doc: &Document, selected: &[&str]) -> Result<Value, String> {
+    type Drivers<'a> = BTreeMap<&'a str, &'a str>;
     let mut direct = BTreeMap::<&str, BTreeSet<&str>>::new();
-    let mut pivots = BTreeMap::<&str, BTreeMap<&str, &str>>::new();
+    let mut pivots = BTreeMap::<&str, Drivers<'_>>::new();
+    let mut local = BTreeMap::<&str, BTreeMap<&str, Drivers<'_>>>::new();
     for (name, clip) in &doc.actions {
-        for id in clip.angles_deg.keys() {
+        for id in clip.angles_deg.keys().chain(clip.tracks.keys()) {
             direct.entry(id).or_default().insert(name);
             pivots.entry(id).or_default().insert(name, id);
+        }
+        for (rep, tracks) in &clip.representation_tracks {
+            for id in tracks.keys() {
+                direct.entry(id).or_default().insert(name);
+                local
+                    .entry(id)
+                    .or_default()
+                    .entry(rep)
+                    .or_default()
+                    .insert(name, id);
+            }
         }
     }
     for rep in doc.representations.values() {
@@ -325,12 +341,25 @@ pub(super) fn parts(doc: &Document, selected: &[&str]) -> Result<Value, String> 
             .and_then(|p| pivots.get(p))
             .cloned()
             .unwrap_or_default();
+        let mut drivers = part
+            .parent
+            .as_deref()
+            .and_then(|p| local.get(p))
+            .cloned()
+            .unwrap_or_default();
+        for (rep, tracks) in local.remove(id).unwrap_or_default() {
+            drivers.entry(rep).or_default().extend(tracks);
+        }
         if selected.contains(id) {
-            parts.insert(
-                id.into(),
-                json!({"source":part,"driven_by":direct.remove(id).unwrap_or_default(),
-                "inherited_pivots":inherited}),
-            );
+            let mut info = json!({"source":part,"driven_by":direct.remove(id).unwrap_or_default(),
+                "inherited_pivots":inherited});
+            if !drivers.is_empty() {
+                info["representation_drivers"] = json!(drivers);
+            }
+            parts.insert(id.into(), info);
+        }
+        if !drivers.is_empty() {
+            local.insert(id, drivers);
         }
         inherited.extend(pivots.remove(id).unwrap_or_default());
         pivots.insert(id, inherited);
@@ -388,6 +417,11 @@ pub(super) fn inspect<P: std::borrow::Borrow<Product>>(
         .filter(|(_, r)| r.test.action() == name)
         .collect();
     let mut answer = json!({"action":name,"representations":reps,"source_goals":scoped});
+    if let Some(action) = doc.actions.get(name) {
+        if !action.tracks.is_empty() || !action.representation_tracks.is_empty() {
+            answer["source"] = json!(action);
+        }
+    }
     match Pattern::read(doc, name, policy) {
         Ok(recipe) => answer["pattern"] = json!(recipe),
         Err(e) => answer["transfer_blocked"] = json!(e),

@@ -1,7 +1,7 @@
 //! Cross-platform compiler boundary. Source identities stay out of positional runtime codecs.
 mod incremental;
-pub use incremental::{BuildWork, Compilation};
 pub(crate) use incremental::PartReuse;
+pub use incremental::{BuildWork, Compilation};
 
 /// Compiler semantics and map layout. Keep archived source IDs independent.
 const COMPILER_VERSION: u32 = 1;
@@ -81,14 +81,38 @@ impl Document {
             .representations
             .get(key)
             .ok_or("missing representation")?;
+        // Project v3 onto only this view's inputs. Preserve the exact legacy
+        // fingerprint for views with unchanged drawing or rig data.
+        let effective;
+        let actions = if self.schema_version == AUTHORING_VERSION {
+            &self.actions
+        } else {
+            self.validate()?;
+            effective = self
+                .actions
+                .iter()
+                .map(|(id, clip)| {
+                    (
+                        id.clone(),
+                        clip.effective(key, matches!(rep, Representation::Pixels(_))),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            &effective
+        };
+        let version = if actions.values().any(|a| !a.tracks.is_empty()) {
+            super::TRACK_VERSION
+        } else {
+            AUTHORING_VERSION
+        };
         let mut bytes = serde_json::to_vec(&(
-            self.schema_version,
+            version,
             &self.entity_id,
             &self.display_name,
             &self.license,
             &self.tags,
             &self.parts,
-            &self.actions,
+            actions,
             key,
             rep,
         ))
@@ -112,11 +136,11 @@ impl Document {
         let id = format!("{}_{}", self.entity_id, key);
         let (mut bundle, locations) = match rep {
             Representation::Surface(model) => {
-                let (world, parts) = model.compile(self, &id, previous)?;
+                let (world, parts) = model.compile(self, key, &id, previous)?;
                 (world, SourceMap::Surface { parts })
             }
             Representation::Pixels(art) => {
-                let (world, frames) = art.compile(self, &id)?;
+                let (world, frames) = art.compile(self, key, &id)?;
                 (world, SourceMap::Pixels { frames })
             }
         };
@@ -338,7 +362,7 @@ impl Document {
         representations: BTreeMap<String, CompiledRepresentation>,
     ) -> EntityBuildReport {
         EntityBuildReport {
-            schema_version: AUTHORING_VERSION,
+            schema_version: self.schema_version,
             entity_id: self.entity_id.clone(),
             display_name: self.display_name.clone(),
             license: self.license.clone(),
@@ -355,7 +379,10 @@ impl Document {
 
 impl Encoded {
     pub fn read(root: &Path, rep: &CompiledRepresentation) -> Result<Self, String> {
-        let a = rep.asset.as_ref().ok_or("missing v2 metadata")?;
+        let a = rep
+            .asset
+            .as_ref()
+            .ok_or("missing editable asset metadata")?;
         let read = |p: &str| {
             fs::read(local_path(root, p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
         };

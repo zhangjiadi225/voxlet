@@ -12,13 +12,22 @@ impl VoxletSimulation {
     /// Preflight strict packet inputs before applying a batch. Existing commands
     /// retain their permissive fallbacks for unknown actors and clip IDs.
     pub fn validate_packet(&self, packet: &HostPacket) -> Result<(), String> {
-        if let HostPacket::SetBonePreview {
-            actor_id,
-            bone_id,
-            rotation_quat,
-        } = packet
-        {
-            self.preview_target(actor_id, bone_id, *rotation_quat)?;
+        match packet {
+            HostPacket::SetBonePreview {
+                actor_id,
+                bone_id,
+                rotation_quat,
+            } => {
+                self.preview_target(actor_id, bone_id, *rotation_quat)?;
+            }
+            HostPacket::SeekActorTimeMs {
+                actor_id,
+                clip_id,
+                time_ms,
+            } => {
+                self.seek_target(actor_id, clip_id, *time_ms)?;
+            }
+            _ => {}
         }
         Ok(())
     }

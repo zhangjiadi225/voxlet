@@ -12,8 +12,11 @@ use voxlet_sim::{
 
 mod motion;
 pub(crate) mod particle;
+mod sampling;
 pub use motion::{MotionGoal, MotionReport, Sample};
 pub use particle::Particle;
+pub(crate) use sampling::Schedule;
+pub use sampling::{SampleOrigin, SampleTime};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

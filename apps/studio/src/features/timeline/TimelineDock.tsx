@@ -4,6 +4,7 @@ import type {
   VoxletInspectionClip,
   VoxletInspectionMeta,
   VoxletPlaybackTelemetry,
+  VoxletPoseResult,
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
@@ -18,10 +19,12 @@ import {
   IconStepForward,
   SANS,
   SegmentedControl,
+  Slider,
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
 import { StoryboardEditor } from './StoryboardEditor';
+import { ActorPosePanel } from './ActorPosePanel';
 
 export type DockMode = 'frames' | 'storyboard';
 type ParticleTab = 'summary' | 'grid';
@@ -40,6 +43,41 @@ function formatTimecode(ms: number): string {
   const ss = totalSec % 60;
   const cc = Math.floor((clamped % 1000) / 10);
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(cc).padStart(2, '0')}`;
+}
+
+function TimeInput({ currentMs, durationMs, disabled, onSeek }: {
+  currentMs: number;
+  durationMs: number;
+  disabled: boolean;
+  onSeek: (ms: number) => void;
+}) {
+  const { tr } = useI18n();
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <>
+      <input
+        type="number"
+        className="vx-input vx-num"
+        aria-label={tr('Seek to milliseconds', '定位到毫秒')}
+        min={0}
+        step={1}
+        disabled={disabled}
+        value={draft ?? (disabled ? '' : Math.round(currentMs))}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={() => {
+          if (draft && !disabled) onSeek(Number(draft));
+          setDraft(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') setDraft(null);
+        }}
+        style={{ width: 76, height: 24, fontSize: 11, textAlign: 'right' }}
+      />
+      <span style={{ color: COLORS.textTertiary }}> / {durationMs} ms</span>
+    </>
+  );
 }
 
 function rgbaToDataUrl(
@@ -69,6 +107,11 @@ export interface TimelineDockProps {
   activeClip: VoxletInspectionClip | null;
   telemetry: VoxletPlaybackTelemetry | null;
   frameParticles: VoxletFrameParticles | null;
+  surfaceView: boolean;
+  onSurfaceView: (surface: boolean) => void;
+  pose: VoxletPoseResult | null;
+  poseScope: string | null;
+  onPoseScope: (surfaceId: string | null) => void;
   paused: boolean;
   timeScale: number;
   subframeSmooth: boolean;
@@ -79,6 +122,8 @@ export interface TimelineDockProps {
   onSetTimeScale: (scale: number) => void;
   onSeekFrame: (localIdx: number, autoPause?: boolean) => void;
   onSeekProgress: (progress: number) => void;
+  onSeekTime: (timeMs: number) => void;
+  onStep: (delta: number) => void;
   getFrameRgba: (globalFrameIdx: number) => Uint8Array | null;
   cacheEpoch: number;
   dockMode: DockMode;
@@ -106,6 +151,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   activeClip,
   telemetry,
   frameParticles,
+  surfaceView,
+  onSurfaceView,
+  pose,
+  poseScope,
+  onPoseScope,
   paused,
   timeScale,
   subframeSmooth,
@@ -116,6 +166,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onSetTimeScale,
   onSeekFrame,
   onSeekProgress,
+  onSeekTime,
+  onStep,
   getFrameRgba,
   cacheEpoch,
   dockMode,
@@ -135,7 +187,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const { lang, tr } = useI18n();
   const [particleTab, setParticleTab] = useState<ParticleTab>('summary');
   const [zoom, setZoom] = useState<ZoomKey>('M');
-  const [thumbUrls, setThumbUrls] = useState<Record<number, string>>({});
+  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const thumbCacheRef = useRef<Map<string, string>>(new Map());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stripScrollRef = useRef<HTMLDivElement | null>(null);
@@ -151,14 +203,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     () => activeClip?.keyframeIndices ?? [],
     [activeClip?.id, activeClip?.keyframeIndices]
   );
-  const frameCount = Math.max(keyframeIndices.length, 1);
-  const totalTrackW = frameCount * stepW - cellGap;
+  const frameCount = keyframeIndices.length;
+  const totalTrackW = Math.max(0, frameCount * stepW - cellGap);
 
   const localFrameIdx = telemetry?.localFrameIdx ?? 0;
-  const globalFrameIdx = keyframeIndices[localFrameIdx] ?? telemetry?.globalFrameIdx ?? 0;
+  const globalFrameIdx = telemetry?.globalFrameIdx ?? keyframeIndices[localFrameIdx] ?? 0;
   const durationMs = activeClip?.durationMs ?? telemetry?.durationMs ?? 0;
   const progress = Math.max(0, Math.min(1, telemetry?.progress ?? 0));
-  const currentMs = telemetry?.clipClockMs ?? progress * durationMs;
+  const currentMs = telemetry?.sampledTimeMs ?? telemetry?.clipClockMs ?? progress * durationMs;
+  const canSeek = Boolean(activeClip && telemetry && (
+    surfaceView ? telemetry.sampledTimeMs !== undefined && telemetry.resolvedClipId : frameCount > 0
+  ));
 
   useEffect(() => {
     thumbCacheRef.current.clear();
@@ -166,12 +221,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   }, [cacheEpoch]);
 
   useEffect(() => {
-    if (!meta || !activeClip || !meta.cardWidth || !meta.cardHeight) return;
+    if (dockMode !== 'frames' || surfaceView || !meta || !activeClip || !meta.cardWidth || !meta.cardHeight) return;
     if (!scratchCanvasRef.current) {
       scratchCanvasRef.current = document.createElement('canvas');
     }
     const canvas = scratchCanvasRef.current;
-    const nextUpdates: Record<number, string> = {};
+    const nextUpdates: Record<string, string> = {};
     let changed = false;
 
     // Decode in storage order while preserving the clip's playback and display order.
@@ -188,8 +243,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           }
         }
       }
-      if (url && thumbUrls[gIdx] !== url) {
-        nextUpdates[gIdx] = url;
+      if (url && thumbUrls[key] !== url) {
+        nextUpdates[key] = url;
         changed = true;
       }
     }
@@ -198,7 +253,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
       setThumbUrls((prev) => ({ ...prev, ...nextUpdates }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta?.bundleId, activeClip?.id, cacheEpoch]);
+  }, [meta?.bundleId, activeClip?.id, cacheEpoch, surfaceView, dockMode]);
 
   useEffect(() => {
     const scroller = stripScrollRef.current;
@@ -233,7 +288,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
   const particles = frameParticles ?? telemetry?.particles ?? null;
   const playheadX = Math.max(0, Math.min(totalTrackW, progress * totalTrackW));
-  const is3dVoxel = selectedAsset?.category === '3d-voxel';
   const resolvedCardCodec = cardCodec ?? meta?.cardCodec;
   const resolvedPaletteColors = cardPaletteColors ?? meta?.cardPaletteColors;
 
@@ -289,6 +343,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           background: COLORS.bgPanel,
           gap: 10,
           flexShrink: 0,
+          overflowX: 'auto',
+          whiteSpace: 'nowrap',
         }}
       >
         {/* Left: Transport Buttons + Timecode */}
@@ -296,16 +352,18 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <button
             type="button"
             className="vx-transport-btn"
-            title={tr('First Frame', '跳到首帧')}
-            onClick={() => onSeekFrame(0, true)}
+            title={surfaceView ? tr('Go to start', '跳到起点') : tr('First Frame', '跳到首帧')}
+            disabled={!canSeek}
+            onClick={() => surfaceView ? onSeekTime(0) : onSeekFrame(0, true)}
           >
             <IconSkipStart size={13} />
           </button>
           <button
             type="button"
             className="vx-transport-btn"
-            title={tr('Previous Frame (←)', '上一帧 (←)')}
-            onClick={() => onSeekFrame(Math.max(0, localFrameIdx - 1), true)}
+            title={surfaceView ? tr('Back 1 ms (←)', '后退 1 毫秒 (←)') : tr('Previous Frame (←)', '上一帧 (←)')}
+            disabled={!canSeek}
+            onClick={() => onStep(-1)}
           >
             <IconStepBack size={13} />
           </button>
@@ -327,16 +385,18 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <button
             type="button"
             className="vx-transport-btn"
-            title={tr('Next Frame (→)', '下一帧 (→)')}
-            onClick={() => onSeekFrame(Math.min(frameCount - 1, localFrameIdx + 1), true)}
+            title={surfaceView ? tr('Forward 1 ms (→)', '前进 1 毫秒 (→)') : tr('Next Frame (→)', '下一帧 (→)')}
+            disabled={!canSeek}
+            onClick={() => onStep(1)}
           >
             <IconStepForward size={13} />
           </button>
           <button
             type="button"
             className="vx-transport-btn"
-            title={tr('Last Frame', '跳到末帧')}
-            onClick={() => onSeekFrame(frameCount - 1, true)}
+            title={surfaceView ? tr('Seek to duration', '定位到动作时长') : tr('Last Frame', '跳到末帧')}
+            disabled={!canSeek}
+            onClick={() => surfaceView ? onSeekTime(durationMs) : onSeekFrame(frameCount - 1, true)}
           >
             <IconSkipEnd size={13} />
           </button>
@@ -347,8 +407,14 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           />
 
           <span className="vx-num" style={{ fontSize: 11.5, color: COLORS.textPrimary }}>
-            {formatTimecode(currentMs)}
-            <span style={{ color: COLORS.textTertiary }}> / {formatTimecode(durationMs)}</span>
+            {surfaceView ? (
+              <TimeInput key={`${cacheEpoch}:${activeClip?.id}`} currentMs={currentMs} durationMs={durationMs} disabled={!canSeek} onSeek={onSeekTime} />
+            ) : (
+              <>
+                {formatTimecode(currentMs)}
+                <span style={{ color: COLORS.textTertiary }}> / {formatTimecode(durationMs)}</span>
+              </>
+            )}
           </span>
 
           <span
@@ -363,8 +429,14 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               fontSize: 10.5,
             }}
           >
-            F{String(localFrameIdx).padStart(2, '0')}/{frameCount}
-            <span style={{ color: COLORS.textTertiary }}> · #{String(globalFrameIdx).padStart(3, '0')}</span>
+            {surfaceView ? (
+              telemetry ? `${telemetry.direction === -1 ? '←' : '→'} ${Math.round(progress * 100)}%` : '—'
+            ) : frameCount > 0 ? (
+              <>
+                F{String(localFrameIdx).padStart(2, '0')}/{frameCount}
+                <span style={{ color: COLORS.textTertiary }}> · #{String(globalFrameIdx).padStart(3, '0')}</span>
+              </>
+            ) : '—'}
           </span>
 
           {meta?.actors && meta.actors.length > 1 && (
@@ -397,6 +469,18 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               </label>
             </>
           )}
+          {meta?.hasCard && !!meta.surfaces?.length && (
+            <SegmentedControl<'image' | 'surface'>
+              size="xs"
+              ariaLabel={tr('Inspection target', '检视对象')}
+              value={surfaceView ? 'surface' : 'image'}
+              onChange={(value) => onSurfaceView(value === 'surface')}
+              options={[
+                { value: 'image', label: tr('Image', '图像') },
+                { value: 'surface', label: tr('Surface', '表面') },
+              ]}
+            />
+          )}
         </div>
 
         {/* Right: Speed, View Switcher, Zoom & Particle Tab */}
@@ -419,12 +503,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             value={dockMode}
             onChange={onChangeDockMode}
             options={[
-              { value: 'frames', label: tr('Frames', '逐帧') },
+              { value: 'frames', label: surfaceView ? tr('Time', '时间') : tr('Frames', '逐帧') },
               { value: 'storyboard', label: tr('Storyboard', '分镜') },
             ]}
           />
 
-          {dockMode === 'frames' && !is3dVoxel && (
+          {dockMode === 'frames' && !surfaceView && (
             <>
               <SegmentedControl<ZoomKey>
                 size="xs"
@@ -467,7 +551,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           onPlay={onPlayStoryboard}
           onStop={onStopStoryboard}
         />
-      ) : is3dVoxel ? (
+      ) : !meta ? (
+        <div style={{ padding: 16, fontSize: 11, color: COLORS.textTertiary }}>
+          {tr('Live scene data unavailable', '暂无实时场景数据')}
+        </div>
+      ) : surfaceView ? (
         <div
           style={{
             flex: 1,
@@ -501,7 +589,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Voxel Stage', '3D 体素舞台')}
+                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
               </span>
               <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
                 {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
@@ -529,139 +617,39 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               </span>
             </div>
 
-            {/* Interactive 3D Progress Scrubber */}
-            <div
-              onPointerDown={(e) => {
-                scrubbingRef.current = true;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const r = e.currentTarget.getBoundingClientRect();
-                onSeekProgress(Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(r.width, 1))));
-              }}
-              onPointerMove={(e) => {
-                if (!scrubbingRef.current) return;
-                const r = e.currentTarget.getBoundingClientRect();
-                onSeekProgress(Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(r.width, 1))));
-              }}
-              onPointerUp={(e) => {
-                if (scrubbingRef.current) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                  scrubbingRef.current = false;
-                }
-              }}
-              style={{
-                position: 'relative',
-                height: 30,
-                borderRadius: 8,
-                background: COLORS.bgCard,
-                border: BORDER,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0 12px',
-                fontSize: 11,
-                color: COLORS.textSecondary,
-                cursor: 'ew-resize',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: `${Math.round(progress * 100)}%`,
-                  background: COLORS.accentSoft,
-                  borderRight: `2px solid ${COLORS.accent}`,
-                  pointerEvents: 'none',
-                }}
-              />
-              <span style={{ position: 'relative', zIndex: 1, color: COLORS.textPrimary }}>
-                {selectedAsset?.isMacroScene
-                  ? tr('Scene Timeline · Scrub to preview choreography', '场景时间轴 · 拖动预览编排')
-                  : tr(
-                      `Action Track · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s loop`,
-                      `动作轨道 · ${activeClip?.id ?? 'hero_idle'} · ${(durationMs / 1000).toFixed(1)}s 循环`
-                    )}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
+              <span style={{ color: COLORS.textPrimary }}>
+                {!telemetry
+                  ? tr('No playback data for this actor', '所选角色暂无播放数据')
+                  : telemetry.sampledTimeMs === undefined
+                    ? tr('This engine does not support timed seeking', '当前引擎不支持按毫秒定位')
+                    : !telemetry.resolvedClipId
+                      ? tr('No active clip', '当前没有可采样动作')
+                      : `${telemetry.actorId} · ${telemetry.resolvedClipId} · ${Math.round(telemetry.sampledTimeMs)} ms`}
               </span>
-              <span className="vx-num" style={{ position: 'relative', zIndex: 1, fontSize: 10.5, color: COLORS.textTertiary }}>
-                {tr('Drag to orbit · Right-drag to pan · R reset', '左键旋转 · 右键平移 · R 重置视角')}
+              <span className="vx-num" style={{ color: COLORS.textSecondary }}>
+                {telemetry?.transition
+                  ? `${telemetry.transition.fromClipId} → ${telemetry.transition.toClipId} · ${Math.round(telemetry.transition.weight * 100)}%`
+                  : telemetry?.requestedTimeMs !== undefined
+                    ? `${tr('Requested', '请求')} ${telemetry.requestedClipId} · ${Math.round(telemetry.requestedTimeMs)} ms`
+                    : null}
               </span>
             </div>
+            <Slider
+              min={0}
+              max={durationMs}
+              step={1}
+              disabled={!canSeek}
+              value={Math.round(currentMs)}
+              ariaLabel={tr('Actor clip time in milliseconds', '角色动作时间（毫秒）')}
+              onChange={onSeekTime}
+            />
           </div>
-
-          <div
-            style={{
-              borderLeft: BORDER,
-              background: COLORS.bgPanel,
-              padding: '8px 12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              minHeight: 0,
-              overflowY: 'auto',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textSecondary }}>
-                {tr('3D Telemetry', '3D 实时遥测')}
-              </span>
-              {selectedAsset?.benchFps ? (
-                <span className="vx-num" style={{ fontSize: 10, color: COLORS.green }}>
-                  M4 Metal {selectedAsset.benchFps.toFixed(0)} FPS
-                </span>
-              ) : null}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-              {[
-                [tr('Actors', '角色'), meta?.sceneStats ? meta.sceneStats.actors.toLocaleString() : '—'],
-                [tr('Bricks', '体素砖'), meta?.sceneStats ? meta.sceneStats.bricks.toLocaleString() : '—'],
-                [tr('Chunks', '区块'), meta?.sceneStats ? meta.sceneStats.chunks.toLocaleString() : '—'],
-                [
-                  selectedAsset?.voxels ? tr('Voxels', '体素数') : tr('Clips', '动作'),
-                  selectedAsset?.voxels
-                    ? selectedAsset.voxels.toLocaleString()
-                    : meta
-                      ? `${meta.clips.length} · ${meta.totalFrames}f`
-                      : '—',
-                ],
-                [
-                  typeof selectedAsset?.occupancyPct === 'number'
-                    ? tr('Occupancy', '体素占比')
-                    : tr('Cards', '精灵卡'),
-                  typeof selectedAsset?.occupancyPct === 'number'
-                    ? `${selectedAsset.occupancyPct.toFixed(1)}%`
-                    : meta?.sceneStats
-                      ? meta.sceneStats.cards.toLocaleString()
-                      : '—',
-                ],
-                [
-                  tr('Bundle', '包体积'),
-                  meta?.sceneStats && meta.sceneStats.bundleBytes > 0
-                    ? `${(meta.sceneStats.bundleBytes / 1024).toFixed(1)} KB`
-                    : selectedAsset?.vxcKb
-                      ? `${selectedAsset.vxcKb.toFixed(1)} KB`
-                      : '—',
-                ],
-              ].map(([label, val]) => (
-                <div
-                  key={label}
-                  style={{
-                    background: COLORS.bgCard,
-                    border: BORDER,
-                    borderRadius: 7,
-                    padding: '4px 7px',
-                  }}
-                >
-                  <div style={{ fontSize: 9, color: COLORS.textTertiary }}>{label}</div>
-                  <div className="vx-num" style={{ fontSize: 11, color: COLORS.textPrimary, fontWeight: 600, marginTop: 1 }}>
-                    {val}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <ActorPosePanel meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />
+        </div>
+      ) : !frameCount ? (
+        <div style={{ padding: 16, fontSize: 11, color: COLORS.textTertiary }}>
+          {tr('This clip has no image keys', '当前动作没有图像关键帧')}
         </div>
       ) : (
         <div
@@ -772,7 +760,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               >
                 {keyframeIndices.map((gIdx, i) => {
                   const isActive = i === localFrameIdx;
-                  const url = thumbUrls[gIdx];
+                  const url = thumbUrls[`${cacheEpoch}:${gIdx}`];
                   const delta = meta?.frameDeltas[gIdx] ?? 0;
                   const barRatio = Math.max(0.08, Math.min(1, delta / maxDeltaInClip));
                   const thumbH = Math.max(24, Math.round((cellW - 6) * 0.86));

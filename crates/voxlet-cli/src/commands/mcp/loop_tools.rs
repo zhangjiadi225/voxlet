@@ -855,8 +855,8 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
                 .filter(|v| !v.trim().is_empty())
                 .ok_or("missing authoring goal")?;
             format!(
-                "Work toward {goal}. Read voxlet://schemas/entity-v2, voxlet://schemas/entity-query and voxlet://schemas/entity-edit.\n\
-                 1. Use voxlet_entity_query with find and describe in the library or create a project with voxlet_entity_edit, a v2 source and fixed policy. Keep actor-relative side, named parts, locks, local pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
+                "Work toward {goal}. Read voxlet://schemas/entity-v2 or voxlet://schemas/entity-v3 for independent motion, voxlet://schemas/entity-query and voxlet://schemas/entity-edit.\n\
+                 1. Use voxlet_entity_query with find and describe in the library or create a project with voxlet_entity_edit, a v2 or v3 source and fixed policy. Keep actor-relative side, named parts, locks, local pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
                  Convert ordered RGBA layers with mode split, entity_id and input kind=layers. An external mask or single seed can select a target during import. For posed particles use probe_region with the preview revision, camera, time and size. Inspect the map and ambiguous pixels. Use a single group selection in draw for local changes or split for independent motion. Check inferred patches. Use set_joint to correct a rigid pivot or parent and recheck affected actions.\n\
                  2. Check action for actual play packets or a reusable joint pattern. Trial changes with add_goals for every target in goal_scope against the current base_revision using a new operation_id. Inspect the draft using that ID. Run checks, trace and render at multiple beats and views. Unknown results need more evidence.\n\
                  3. Try bounded repair when allowed. A successful tool call can still return a failed candidate. Review the images and compare the original goals before an explicit accept. Never invent a reviewer.\n\

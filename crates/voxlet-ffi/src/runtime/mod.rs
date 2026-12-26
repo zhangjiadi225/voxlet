@@ -2,6 +2,7 @@
 pub mod compiler;
 mod media;
 mod particles;
+mod pose;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,9 +15,11 @@ use voxlet_format::{
 use voxlet_gpu::morph::extract_snapshot_morph_points;
 use voxlet_gpu::{GpuError, VoxletGpuRenderer};
 use voxlet_sim::packet::HostPacket;
+use voxlet_sim::{observation::ObservedFrame, skeleton::card_keys};
 use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
 
 use self::particles::{compute_frame_particles, compute_surfel_particles, count_frame_pixel_delta};
+use self::pose::{PoseComparison, SurfaceCatalog};
 
 pub struct EmbeddedSurfaceState {
     pub instance: wgpu::Instance,
@@ -64,6 +67,10 @@ pub struct VoxletEngineRuntime {
     card_accessor: Mutex<Option<IndexedDeltaAccessor>>,
     frame_deltas: Vec<u32>,
     particle_cache: HashMap<u32, Value>,
+    load_generation: u64,
+    surfaces: SurfaceCatalog,
+    observed: Option<ObservedFrame>,
+    comparison: Option<PoseComparison>,
     last_bundle_bytes: usize,
     inspect_actor_id: Option<String>,
     pending_packets: Vec<HostPacket>,
@@ -73,16 +80,16 @@ fn serialize_rig_clips(rig: &RigTemplate) -> Vec<Value> {
     rig.clips
         .iter()
         .map(|c| {
-            let keyframe_indices: Vec<u32> = c
-                .tracks
-                .first()
-                .map(|t| t.keyframes.iter().map(|k| k.frame_index as u32).collect())
-                .unwrap_or_default();
+            let keyframe_indices: Vec<_> = card_keys(rig, c)
+                .iter()
+                .map(|k| k.frame_index as u32)
+                .collect();
             let start_frame = keyframe_indices.first().copied().unwrap_or(0);
             json!({
                 "id": c.id,
                 "durationMs": c.duration_ms,
-                "frameCount": keyframe_indices.len().max(1),
+                "loopMode": c.mode,
+                "frameCount": keyframe_indices.len(),
                 "startFrame": start_frame,
                 "keyframeIndices": keyframe_indices,
             })
@@ -106,6 +113,10 @@ impl VoxletEngineRuntime {
             card_accessor: Mutex::new(None),
             frame_deltas: Vec::new(),
             particle_cache: HashMap::new(),
+            load_generation: 0,
+            surfaces: SurfaceCatalog::default(),
+            observed: None,
+            comparison: None,
             last_bundle_bytes: 0,
             inspect_actor_id: None,
             pending_packets: Vec::new(),
@@ -116,52 +127,56 @@ impl VoxletEngineRuntime {
         &self,
         bundle: &'a VoxletWorldBundle,
     ) -> Option<&'a SceneActorSpec> {
-        self.inspect_actor_id
-            .as_deref()
-            .and_then(|id| bundle.actors.iter().find(|actor| actor.id == id))
-            .or_else(|| bundle.actors.first())
+        match &self.inspect_actor_id {
+            Some(id) => bundle.actors.iter().find(|actor| actor.id == *id),
+            None => bundle.actors.first(),
+        }
     }
 
     fn resolve_inspected_rig<'a>(&self, bundle: &'a VoxletWorldBundle) -> Option<&'a RigTemplate> {
-        self.resolve_inspected_actor(bundle)
-            .and_then(|actor| bundle.rigs.iter().find(|rig| rig.id == actor.rig_id))
-            .or_else(|| bundle.rigs.first())
+        if bundle.actors.is_empty() && self.inspect_actor_id.is_none() {
+            return bundle.rigs.first();
+        }
+        let actor = self.resolve_inspected_actor(bundle)?;
+        bundle.rigs.iter().find(|rig| rig.id == actor.rig_id)
     }
 
     pub fn resolve_inspected_card<'a>(
         &self,
         bundle: &'a VoxletWorldBundle,
     ) -> Option<&'a PixelCardAsset> {
-        self.resolve_inspected_actor(bundle)
-            .and_then(|actor| bundle.rigs.iter().find(|rig| rig.id == actor.rig_id))
-            .and_then(|rig| {
-                rig.bones.iter().find_map(|bone| match &bone.visual {
-                    BoneVisual::PixelCard { card_id, .. } => {
-                        bundle.cards.iter().find(|card| card.id == *card_id)
-                    }
-                    _ => None,
-                })
+        if bundle.actors.is_empty() && self.inspect_actor_id.is_none() {
+            return bundle.cards.first();
+        }
+        self.resolve_inspected_rig(bundle)?
+            .bones
+            .iter()
+            .find_map(|bone| match &bone.visual {
+                BoneVisual::PixelCard { card_id, .. } => {
+                    bundle.cards.iter().find(|c| c.id == *card_id)
+                }
+                _ => None,
             })
-            .or_else(|| bundle.cards.first())
     }
 
     pub fn resolve_inspected_surfel<'a>(
         &self,
         bundle: &'a VoxletWorldBundle,
     ) -> Option<&'a SurfelAsset> {
-        self.resolve_inspected_actor(bundle)
-            .and_then(|actor| {
-                bundle
-                    .surfel_bindings
-                    .iter()
-                    .find(|binding| binding.rig_id == actor.rig_id)
-            })
-            .and_then(|binding| bundle.surfels.iter().find(|s| s.id == binding.surfel_id))
-            .or_else(|| bundle.surfels.first())
+        if bundle.actors.is_empty() && self.inspect_actor_id.is_none() {
+            return bundle.surfels.first();
+        }
+        let actor = self.resolve_inspected_actor(bundle)?;
+        let binding = bundle
+            .surfel_bindings
+            .iter()
+            .find(|b| b.rig_id == actor.rig_id)?;
+        bundle.surfels.iter().find(|s| s.id == binding.surfel_id)
     }
 
     fn refresh_inspection(&mut self) {
         self.particle_cache.clear();
+        self.reset_pose_comparison();
         self.card_accessor = Mutex::new(None);
         self.frame_deltas.clear();
         let Some(sim) = &self.sim else { return };
@@ -195,8 +210,8 @@ impl VoxletEngineRuntime {
         };
         if let Some(rig) = self.resolve_inspected_rig(&sim.bundle) {
             // Each clip defines its own sequence of predecessors, including repeats and jumps.
-            for track in rig.clips.iter().filter_map(|clip| clip.tracks.first()) {
-                for pair in track.keyframes.windows(2) {
+            for clip in &rig.clips {
+                for pair in card_keys(rig, clip).windows(2) {
                     compare(pair[0].frame_index as usize, pair[1].frame_index as usize);
                 }
             }
@@ -241,6 +256,9 @@ impl VoxletEngineRuntime {
         let bundle =
             VoxletWorldBundle::decode_vxc(bytes, &self.limits).map_err(|e| e.to_string())?;
         upload(self, &bundle).map_err(|e| e.to_string())?;
+        self.load_generation = self.load_generation.wrapping_add(1);
+        self.surfaces = SurfaceCatalog::new(&bundle);
+        self.observed = None;
         self.last_bundle_bytes = bytes.len();
         if self
             .inspect_actor_id
@@ -317,13 +335,13 @@ impl VoxletEngineRuntime {
             }
 
             let dur = duration_ms.clamp(80.0, 4000.0);
-            let dst_snap = new_sim.evaluate_snapshot();
+            let dst_snap = &self.observed.insert(new_sim.evaluate_rendered()).frame;
             if let (Some(gpu), Some((src_snap, endpoint))) = (&mut self.gpu, source) {
                 let started = endpoint.is_some_and(|src| {
                     gpu.renderer.begin_surfel_cross_form_morph(
                         src,
                         &new_sim.bundle,
-                        &dst_snap,
+                        dst_snap,
                         dur,
                         style,
                     )
@@ -335,7 +353,7 @@ impl VoxletEngineRuntime {
                         gpu.renderer.begin_cross_form_morph(
                             &points,
                             &new_sim.bundle,
-                            &dst_snap,
+                            dst_snap,
                             dur,
                             style,
                         );
@@ -367,24 +385,26 @@ impl VoxletEngineRuntime {
                 )
             })
             .unwrap_or((0, 0, 0, "none", 0));
-        let clips: Vec<Value> = self
-            .resolve_inspected_rig(bundle)
-            .map(serialize_rig_clips)
-            .unwrap_or_default();
+        let rig = self.resolve_inspected_rig(bundle);
+        let clips = rig.map(serialize_rig_clips).unwrap_or_default();
+        let surfaces = rig.map_or(&[][..], |r| self.surfaces.for_rig(&r.id));
         let actors: Vec<Value> = bundle
             .actors
             .iter()
             .map(|actor| {
-                let actor_clips: Vec<Value> = bundle
-                    .rigs
-                    .iter()
-                    .find(|rig| rig.id == actor.rig_id)
-                    .map(serialize_rig_clips)
-                    .unwrap_or_default();
+                let actor_rig = bundle.rigs.iter().find(|rig| rig.id == actor.rig_id);
+                let actor_clips = actor_rig.map(serialize_rig_clips).unwrap_or_default();
+                let has_card = actor_rig.is_some_and(|r| {
+                    r.bones
+                        .iter()
+                        .any(|b| matches!(b.visual, BoneVisual::PixelCard { .. }))
+                });
                 json!({
                     "id": actor.id,
                     "rigId": actor.rig_id,
                     "roleTag": actor.role_tag,
+                    "hasCard": has_card,
+                    "surfaces": self.surfaces.for_rig(&actor.rig_id),
                     "clipCount": actor_clips.len(),
                     "clips": actor_clips,
                 })
@@ -420,6 +440,11 @@ impl VoxletEngineRuntime {
 
         json!({
             "bundleId": bundle.meta.id,
+            "loadGeneration": self.load_generation,
+            "hasCard": total_frames > 0,
+            "surfaces": surfaces,
+            "uniquePointCount": surfel_points,
+            "instancePointCount": self.surfaces.instance_points,
             "title": bundle.meta.title,
             "cardWidth": card_w,
             "cardHeight": card_h,
@@ -460,20 +485,25 @@ impl VoxletEngineRuntime {
     }
 
     pub fn frame_particles_json(&mut self, frame_index: u32) -> String {
-        if let Some(cached) = self.particle_cache.get(&frame_index) {
-            return cached.to_string();
-        }
         let Some(sim) = &self.sim else {
             return "null".to_string();
         };
         let Some(card) = self.resolve_inspected_card(&sim.bundle) else {
             if let Some(surfel) = self.resolve_inspected_surfel(&sim.bundle) {
+                // Compatibility: the legacy cloud histogram describes the
+                // bound asset, independent of the requested drawing index.
+                if let Some(cached) = self.particle_cache.get(&0) {
+                    return cached.to_string();
+                }
                 let computed = compute_surfel_particles(surfel);
-                self.particle_cache.insert(frame_index, computed.clone());
+                self.particle_cache.insert(0, computed.clone());
                 return computed.to_string();
             }
             return "null".to_string();
         };
+        if let Some(cached) = self.particle_cache.get(&frame_index) {
+            return cached.to_string();
+        }
         let delta = self
             .frame_deltas
             .get(frame_index as usize)
@@ -548,18 +578,30 @@ impl VoxletEngineRuntime {
         let Some(sim) = &self.sim else {
             return "{}".to_string();
         };
-        let pb = self
-            .inspect_actor_id
-            .as_deref()
-            .and_then(|id| sim.actor_playback(id))
-            .or_else(|| sim.primary_actor_playback());
-        let Some(pb) = pb else {
+        let Some(actor) = self.resolve_inspected_actor(&sim.bundle) else {
+            return "{}".to_string();
+        };
+        let observed = self
+            .observed
+            .as_ref()
+            .filter(|sample| sample.actors.iter().any(|p| p.actor_id == actor.id));
+        let Some(pb) = sim.actor_playback_at(&actor.id, observed) else {
             return "{}".to_string();
         };
 
         json!({
+            "loadGeneration": self.load_generation,
+            "sampleId": observed.map_or(0, |sample| sample.frame.frame_id),
             "actorId": pb.actor_id,
             "clipId": pb.clip_id,
+            "requestedClipId": pb.requested_clip_id,
+            "resolvedClipId": pb.resolved_clip_id,
+            "requestedTimeMs": pb.sample.requested_ms,
+            "sampledTimeMs": pb.sample.sampled_ms,
+            "direction": pb.sample.direction,
+            "transition": pb.transition.map(|t| json!({
+                "fromClipId": t.from_clip_id, "toClipId": t.to_clip_id, "weight": t.weight,
+            })),
             "durationMs": pb.duration_ms,
             "progress": pb.progress,
             "clipClockMs": pb.clip_clock_ms,
@@ -586,16 +628,62 @@ impl VoxletEngineRuntime {
                 Err(_) => {} // A world can coexist with an independent media timeline.
             }
         }
+        let packet = serde_json::from_str::<HostPacket>(json_packet).map_err(|e| e.to_string())?;
         let Some(sim) = &mut self.sim else {
-            let packet =
-                serde_json::from_str::<HostPacket>(json_packet).map_err(|e| e.to_string())?;
+            if matches!(packet, HostPacket::SeekActorTimeMs { .. }) {
+                return Err("an exact seek requires a loaded scene".into());
+            }
             if self.pending_packets.len() >= 64 {
                 self.pending_packets.remove(0);
             }
             self.pending_packets.push(packet);
             return Ok(());
         };
-        sim.receive_packet_json(json_packet)
+        let invalidate = match &packet {
+            HostPacket::SeekTimeMs { .. }
+            | HostPacket::SetAgentStateMachine { .. }
+            | HostPacket::SetTransitionConfig { .. }
+            | HostPacket::SetSecondaryMotion { .. } => Some("*".to_owned()),
+            HostPacket::SeekActorTimeMs { actor_id, .. }
+            | HostPacket::SeekActorClip { actor_id, .. }
+            | HostPacket::PlayActorClip { actor_id, .. }
+            | HostPacket::SetBonePreview { actor_id, .. }
+            | HostPacket::SetAgentState { actor_id, .. }
+            | HostPacket::SetSocketPart { actor_id, .. } => Some(actor_id.clone()),
+            _ => None,
+        };
+        // The renderer owns the cross-asset effect. Pausing mid-switch must
+        // still allow an explicit seek to show the target scene in full.
+        let seek = matches!(
+            packet,
+            HostPacket::SeekTimeMs { .. }
+                | HostPacket::SeekActorTimeMs { .. }
+                | HostPacket::SeekActorClip { .. }
+        );
+        sim.try_apply_packet(packet)?;
+        if let Some(target) = invalidate {
+            if let Some(gpu) = self.gpu.as_mut().filter(|_| seek) {
+                // Legacy frame seeks silently ignore an unknown actor.
+                if gpu.renderer.is_cross_form_morph_active()
+                    && (target == "*" || sim.bundle.actors.iter().any(|a| a.id == target))
+                {
+                    gpu.renderer.cancel_cross_form_morph();
+                }
+            }
+            if let Some(observed) = &mut self.observed {
+                observed
+                    .actors
+                    .retain(|p| target != "*" && p.actor_id != target);
+            }
+            if self
+                .comparison
+                .as_ref()
+                .is_some_and(|c| target == "*" || c.actor_id == target)
+            {
+                self.reset_pose_comparison();
+            }
+        }
+        Ok(())
     }
 
     pub fn attach_surface(
@@ -685,7 +773,7 @@ impl VoxletEngineRuntime {
         let Some(sim) = &mut self.sim else {
             return Ok(());
         };
-        let snap = sim.step(dt_ms);
+        let sample = self.observed.insert(sim.step_rendered(dt_ms));
         let Some(gpu) = &mut self.gpu else {
             return Ok(());
         };
@@ -697,22 +785,23 @@ impl VoxletEngineRuntime {
                 sim.morph_arc_strength,
             );
         }
-        gpu.render_snapshot(&sim.bundle, &snap)
+        gpu.render_snapshot(&sim.bundle, &sample.frame)
     }
 
     pub fn step_deterministic(&mut self, dt_ms: f32) -> Result<String, String> {
         let Some(sim) = &mut self.sim else {
             return Ok("[]".to_string());
         };
-        let snapshot = if dt_ms > 0.0 {
+        let observed = if dt_ms > 0.0 {
             let was_paused = sim.paused;
             sim.paused = false;
-            let snap = sim.step(dt_ms);
+            let snap = sim.step_rendered(dt_ms);
             sim.paused = was_paused;
             snap
         } else {
-            sim.evaluate_snapshot()
+            sim.evaluate_rendered()
         };
+        let sample = self.observed.insert(observed);
         if let Some(gpu) = &mut self.gpu {
             if dt_ms > 0.0 {
                 gpu.renderer.advance_cross_form_morph(
@@ -722,7 +811,7 @@ impl VoxletEngineRuntime {
                     sim.morph_arc_strength,
                 );
             }
-            gpu.render_snapshot(&sim.bundle, &snapshot)?;
+            gpu.render_snapshot(&sim.bundle, &sample.frame)?;
         }
         Ok(self.drain_events_json().unwrap_or_else(|| "[]".to_string()))
     }

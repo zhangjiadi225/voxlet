@@ -88,8 +88,12 @@ const base = mcp(repairs, { mode: 'create', source: broken, policy }).revision;
 const id = 'fix-1';
 const command = { mode: 'repair', operation_id: id, base_revision: base, budget: 8 };
 const proposal = mcp(repairs, command);
-assert.deepEqual(cli(repairs, command), proposal);
+// The second process reuses the stored trial without building a new generation.
+assert.ok(proposal.work);
+assert.deepEqual(proposal.trial_work, proposal.work);
+assert.deepEqual(cli(repairs, command), { ...proposal, work: null });
 const trial = cli(repairs, { op: 'trial', operation_id: id });
+assert.deepEqual(trial.work, proposal.trial_work);
 assert.deepEqual(Object.keys(trial.before.checks).filter(k => trial.before.checks[k].status === 'fail'),
   ['axle', 'swing', 'wrist']);
 assert(trial.eligible && trial.attempts.length <= command.budget);

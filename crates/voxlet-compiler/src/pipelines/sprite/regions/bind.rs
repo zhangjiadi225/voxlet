@@ -83,7 +83,7 @@ impl Confirmation {
                 Action {
                     beats_ms: clip.edges_ms.clone(),
                     looped: clip.looped,
-                    angles_deg: BTreeMap::new(),
+                    ..Action::default()
                 },
             );
         } else if count != 1 {

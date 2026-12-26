@@ -252,13 +252,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (agentShowcaseActive) setAgentOpen(true);
   }, [agentShowcaseActive]);
 
-  const isMorphBlending = Boolean(telemetry?.morphActive);
-  const blendPct = Math.round(Math.max(0, Math.min(1, telemetry?.frameBlend ?? 0)) * 100);
+  const transition = telemetry?.transition;
+  const isMorphBlending = Boolean(transition ?? telemetry?.morphActive);
+  const blendPct = Math.round(Math.max(0, Math.min(1, transition?.weight ?? telemetry?.frameBlend ?? 0)) * 100);
   const hasTransitioned = Boolean(prevClipId && prevClipId !== activeClipId);
-  const blendToClip = isMorphBlending && telemetry?.clipId ? telemetry.clipId : activeClipId;
-  const blendFromClip = hasTransitioned
-    ? prevClipId
-    : clips.find((c) => c.id !== blendToClip)?.id ?? 'prev';
+  const blendToClip = transition?.toClipId ?? telemetry?.resolvedClipId ?? activeClipId;
+  const blendFromClip = transition?.fromClipId ?? (hasTransitioned ? prevClipId : '—');
 
   const pixelGridValue: 'auto' | 1 | 2 | 4 | null = !pixelUpscaleOverridden
     ? 'auto'
@@ -351,7 +350,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                   {clips.map((clip) => {
                     const active = activeClipId === clip.id;
-                    const outgoing = isMorphBlending && prevClipId === clip.id && !active;
+                    const outgoing = isMorphBlending && blendFromClip === clip.id && !active;
                     return (
                       <button
                         key={clip.id}
@@ -359,7 +358,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         className="vx-pill"
                         data-active={active ? 'true' : 'false'}
                         onClick={() => onSelectClip(clip.id)}
-                        title={`${clip.label} (${clip.frames}f)`}
+                        title={`${clip.label} (${clip.lengthLabel})`}
                         style={{
                           borderStyle: outgoing ? 'dashed' : 'solid',
                           borderColor: outgoing ? COLORS.accentBorder : undefined,

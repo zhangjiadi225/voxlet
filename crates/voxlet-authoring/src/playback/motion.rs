@@ -1,7 +1,7 @@
-use super::{locate, Location, Marker, Product, Replay};
+use super::{locate, Location, Marker, Product, Replay, SampleOrigin, Schedule};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use voxlet_compiler::entity::REST;
+use voxlet_compiler::entity::{Document, REST};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +20,8 @@ pub struct MotionGoal {
 #[derive(Debug, Serialize)]
 pub struct Sample {
     pub time_ms: u32,
+    #[serde(flatten)]
+    pub origin: Option<SampleOrigin>,
     pub clip: String,
     pub progress: f32,
     pub relative: [f32; 3],
@@ -37,6 +39,34 @@ pub struct MotionReport {
 }
 
 impl MotionGoal {
+    pub(crate) fn measure_action(
+        &self,
+        doc: &Document,
+        rep: &str,
+        product: &Product,
+        actor: &str,
+        extra: &[u32],
+    ) -> Result<MotionReport, String> {
+        let schedule = Schedule::new(
+            doc,
+            rep,
+            &self.action,
+            [self.moving.part.as_str(), self.reference.part.as_str()],
+        )?;
+        let mut result = self.measure(product, actor, &schedule.times(&self.window_ms, extra)?)?;
+        for sample in &mut result.samples {
+            let at = schedule.at(sample.time_ms);
+            if let voxlet_compiler::entity::SourceMap::Pixels { frames } = &product.locations {
+                at.check_drawing(
+                    &self.action,
+                    &frames[sample.moving.frame.ok_or("missing card frame")?],
+                )?;
+            }
+            sample.origin = Some(at.origin);
+        }
+        Ok(result)
+    }
+
     /// Evaluate real draws at the supplied times. This is sampled evidence, not
     /// an assertion about every instant between keys.
     pub fn measure(
@@ -144,6 +174,7 @@ impl MotionGoal {
             restored = home.image_id == moving.image_id;
             samples.push(Sample {
                 time_ms: time,
+                origin: None,
                 clip: clip.clone(),
                 progress: pose.progress,
                 relative: relative.to_array(),

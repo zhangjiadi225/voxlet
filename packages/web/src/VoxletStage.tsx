@@ -8,6 +8,7 @@ import {
   type VoxletHostPacket,
   type VoxletInspectionMeta,
   type VoxletPlaybackTelemetry,
+  type VoxletPoseResult,
   type VoxletSpeechBubble,
   type WasmVoxletEngineInstance,
   type WasmVoxletModule,
@@ -33,6 +34,8 @@ export interface VoxletStageHandle {
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
+  getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
+  resetPoseComparison: () => void;
   getFrameRgba: (frameIndex: number) => Uint8Array | null;
   getFrameParticles: (frameIndex: number) => VoxletFrameParticles | null;
   setInspectActor: (actorId: string) => void;
@@ -76,6 +79,11 @@ export interface VoxletStageProps {
   fallback?: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
+}
+
+// wasm-bindgen also throws string values for rejected runtime requests.
+function engineMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>(
@@ -131,6 +139,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const hasLoadedOnceRef = useRef(false);
     const lastLoadedUrlRef = useRef<string | undefined>(undefined);
     const lastLoadedBytesRef = useRef<Uint8Array | null | undefined>(undefined);
+    const sourceRef = useRef({ bundleUrl, bundleBytes });
+    sourceRef.current = { bundleUrl, bundleBytes };
+    const pendingLoadRef = useRef<AbortController | null>(null);
 
     const flushPendingPackets = (engine: WasmVoxletEngineInstance) => {
       if (pendingPacketsRef.current.length === 0) return;
@@ -139,13 +150,17 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         try {
           engine.sendPacket(encodeVoxletPacket(pkt));
         } catch (err) {
-          onErrorRef.current?.((err as Error).message);
+          onErrorRef.current?.(engineMessage(err));
         }
       }
     };
 
     const sendPacket = (pkt: VoxletHostPacket) => {
       const engine = engineRef.current;
+      if (pkt.cmd === 'seekActorTimeMs' && pendingLoadRef.current) {
+        onErrorRef.current?.('An exact seek requires a loaded scene');
+        return;
+      }
       if (!engine) {
         if (pendingPacketsRef.current.length >= 256) {
           pendingPacketsRef.current.shift();
@@ -156,7 +171,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       try {
         engine.sendPacket(encodeVoxletPacket(pkt));
       } catch (err) {
-        onErrorRef.current?.((err as Error).message);
+        onErrorRef.current?.(engineMessage(err));
       }
     };
 
@@ -166,17 +181,51 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     };
 
-    const loadOrMorph = (engine: WasmVoxletEngineInstance, bytes: Uint8Array) => {
-      if (hasLoadedOnceRef.current && morphOnSwitchRef.current && engine.morphToVxc) {
-        engine.morphToVxc(
-          bytes,
-          morphDurationMsRef.current ?? 650,
-          morphStyleRef.current ?? 0
-        );
-      } else {
-        engine.loadVxc(bytes);
-      }
+    const finishLoad = (engine: WasmVoxletEngineInstance, bytes?: Uint8Array | null, url?: string) => {
+      pendingLoadRef.current?.abort();
+      pendingLoadRef.current = null;
+      setInitError(null);
       hasLoadedOnceRef.current = true;
+      lastLoadedUrlRef.current = bytes ? undefined : url;
+      lastLoadedBytesRef.current = bytes;
+      flushPendingPackets(engine);
+    };
+
+    // A slow initial URL must not replace a later prop change or direct import.
+    const loadSource = async (engine: WasmVoxletEngineInstance) => {
+      const replacedPending = pendingLoadRef.current !== null;
+      pendingLoadRef.current?.abort();
+      const request = new AbortController();
+      pendingLoadRef.current = request;
+      const { bundleUrl: url, bundleBytes: bytes } = sourceRef.current;
+      const superseded = () => request.signal.aborted || engineRef.current !== engine ||
+        sourceRef.current.bundleBytes !== bytes || sourceRef.current.bundleUrl !== url;
+      try {
+        let data = bytes;
+        if (!data && url && (replacedPending || url !== lastLoadedUrlRef.current)) {
+          const response = await fetch(url, { signal: request.signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status} loading ${url}`);
+          data = new Uint8Array(await response.arrayBuffer());
+        }
+        if (superseded()) return;
+        if (data && (replacedPending || data !== lastLoadedBytesRef.current)) {
+          if (hasLoadedOnceRef.current && morphOnSwitchRef.current && engine.morphToVxc) {
+            engine.morphToVxc(data, morphDurationMsRef.current, morphStyleRef.current);
+          } else {
+            engine.loadVxc(data);
+          }
+          finishLoad(engine, bytes, url);
+        } else {
+          flushPendingPackets(engine);
+        }
+      } catch (err) {
+        if (superseded()) return;
+        const message = engineMessage(err);
+        setInitError(message);
+        onErrorRef.current?.(message);
+      } finally {
+        if (pendingLoadRef.current === request) pendingLoadRef.current = null;
+      }
     };
 
     useImperativeHandle(ref, () => ({
@@ -184,12 +233,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       sendPackets,
       loadVxcBytes: (bytes: Uint8Array) => {
         try {
-          engineRef.current?.loadVxc(bytes);
-          hasLoadedOnceRef.current = true;
-          lastLoadedBytesRef.current = bytes;
-          lastLoadedUrlRef.current = undefined;
+          const engine = engineRef.current;
+          if (!engine) return;
+          engine.loadVxc(bytes);
+          finishLoad(engine, bytes);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
         }
       },
       morphToVxcBytes: (bytes: Uint8Array, durationMs?: number, style?: number) => {
@@ -205,11 +254,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           } else {
             engine.loadVxc(bytes);
           }
-          hasLoadedOnceRef.current = true;
-          lastLoadedBytesRef.current = bytes;
-          lastLoadedUrlRef.current = undefined;
+          finishLoad(engine, bytes);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
         }
       },
       setPixelUpscale: (upscale: number) => {
@@ -217,7 +264,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           engineRef.current?.setPixelUpscale?.(upscale);
           sendPacket({ cmd: 'setPixelUpscale', upscale });
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
         }
       },
       authorEntity: (request: VoxletAuthorRequest) => {
@@ -235,7 +282,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         try {
           return fn(imageBytes, configJson);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
           return null;
         }
       },
@@ -245,7 +292,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         try {
           return fn(glbBytes, id, resolution);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
           return null;
         }
       },
@@ -261,11 +308,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         try {
           return fn(glbBytes, id, resolution, outlineEnabled, retargetPresets);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
           return null;
         }
       },
       getInspectionMeta: () => {
+        if (pendingLoadRef.current) return null;
         const raw = engineRef.current?.getInspectionMetaJson?.();
         if (!raw || raw === '{}') return null;
         try {
@@ -275,6 +323,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getPlaybackTelemetry: () => {
+        if (pendingLoadRef.current) return null;
         const raw = engineRef.current?.getPlaybackTelemetryJson?.();
         if (!raw || raw === '{}') return null;
         try {
@@ -283,7 +332,24 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           return null;
         }
       },
+      getActorPose: (actorId: string, surfaceId = ''): VoxletPoseResult => {
+        const engine = engineRef.current;
+        if (!engine || pendingLoadRef.current) return { ok: false, reason: 'noScene' };
+        if (!engine.getActorPoseJson) return { ok: false, reason: 'unsupported' };
+        try {
+          const pose = JSON.parse(engine.getActorPoseJson(actorId, surfaceId)) as VoxletPoseResult;
+          if (typeof pose.ok !== 'boolean') return { ok: false, reason: 'invalidResponse' };
+          if (pose.ok && (pose.actorId !== actorId || pose.surfaceId !== surfaceId)) {
+            return { ok: false, reason: 'staleSample' };
+          }
+          return pose;
+        } catch {
+          return { ok: false, reason: 'invalidResponse' };
+        }
+      },
+      resetPoseComparison: () => engineRef.current?.resetPoseComparison?.(),
       getFrameRgba: (frameIndex: number) => {
+        if (pendingLoadRef.current) return null;
         try {
           return engineRef.current?.getFrameRgba?.(frameIndex) ?? null;
         } catch {
@@ -291,6 +357,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getFrameParticles: (frameIndex: number) => {
+        if (pendingLoadRef.current) return null;
         const raw = engineRef.current?.getFrameParticlesJson?.(frameIndex);
         if (!raw || raw === 'null') return null;
         try {
@@ -303,7 +370,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         try {
           engineRef.current?.setInspectActor?.(actorId);
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
         }
       },
       pickActorAt: (ndcX: number, ndcY: number, aspect: number) => {
@@ -340,7 +407,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             if (parsed.length > 0) onEventsRef.current(parsed);
           }
         } catch (err) {
-          onError?.((err as Error).message);
+          onError?.(engineMessage(err));
         }
       },
     }));
@@ -401,26 +468,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           setInitError(null);
           engineRef.current = engine;
 
-          if (bundleBytes) {
-            engine.loadVxc(bundleBytes);
-            hasLoadedOnceRef.current = true;
-            lastLoadedBytesRef.current = bundleBytes;
-            lastLoadedUrlRef.current = undefined;
-          } else if (bundleUrl) {
-            const resp = await fetch(bundleUrl);
-            if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${bundleUrl}`);
-            const buf = new Uint8Array(await resp.arrayBuffer());
-            if (!cancelled) {
-              engine.loadVxc(buf);
-              hasLoadedOnceRef.current = true;
-              lastLoadedUrlRef.current = bundleUrl;
-              lastLoadedBytesRef.current = null;
-            }
-          }
-
-          if (!cancelled) {
-            flushPendingPackets(engine);
-          }
+          await loadSource(engine);
+          if (cancelled) return;
 
           let lastMs = performance.now();
           let fpsAccum = 0;
@@ -428,7 +477,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
           const tick = (nowMs: number) => {
             if (cancelled) return;
-            if (renderLoopPausedRef.current) {
+            if (renderLoopPausedRef.current || pendingLoadRef.current) {
               lastMs = nowMs;
               rafId = requestAnimationFrame(tick);
               return;
@@ -477,7 +526,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
                 }
               }
             } catch (err) {
-              onErrorRef.current?.((err as Error).message);
+              onErrorRef.current?.(engineMessage(err));
               return;
             }
             rafId = requestAnimationFrame(tick);
@@ -485,7 +534,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           rafId = requestAnimationFrame(tick);
         } catch (err) {
           if (!cancelled) {
-            const message = (err as Error).message || 'Voxlet WebGPU initialization failed';
+            const message = engineMessage(err) || 'Voxlet WebGPU initialization failed';
             setInitError(message);
             onErrorRef.current?.(message);
           }
@@ -494,6 +543,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
       return () => {
         cancelled = true;
+        pendingLoadRef.current?.abort();
+        pendingLoadRef.current = null;
         renderLoopPausedRef.current = false;
         if (rafId) cancelAnimationFrame(rafId);
         engineRef.current?.free?.();
@@ -505,42 +556,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     }, []);
 
     useEffect(() => {
-      if (!bundleBytes || !engineRef.current) return;
-      if (bundleBytes === lastLoadedBytesRef.current) return;
-      try {
-        loadOrMorph(engineRef.current, bundleBytes);
-        lastLoadedBytesRef.current = bundleBytes;
-        lastLoadedUrlRef.current = undefined;
-      } catch (err) {
-        onError?.((err as Error).message);
-      }
-    }, [bundleBytes]);
-
-    useEffect(() => {
-      if (!bundleUrl || bundleBytes || !engineRef.current) return;
-      if (bundleUrl === lastLoadedUrlRef.current) return;
-      let cancelled = false;
-      (async () => {
-        try {
-          const resp = await fetch(bundleUrl);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${bundleUrl}`);
-          const buf = new Uint8Array(await resp.arrayBuffer());
-          if (!cancelled && engineRef.current) {
-            loadOrMorph(engineRef.current, buf);
-            lastLoadedUrlRef.current = bundleUrl;
-            lastLoadedBytesRef.current = null;
-          }
-        } catch (err) {
-          if (!cancelled) {
-            const message = (err as Error).message || 'Voxlet WebGPU initialization failed';
-            setInitError(message);
-            onErrorRef.current?.(message);
-          }
-        }
-      })();
-      return () => {
-        cancelled = true;
-      };
+      if (engineRef.current) void loadSource(engineRef.current);
     }, [bundleUrl, bundleBytes]);
 
     useEffect(() => {

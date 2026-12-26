@@ -32,6 +32,7 @@ export type VoxletHostPacket =
   | { cmd: 'setPaused'; paused: boolean }
   | { cmd: 'setTimeScale'; scale: number }
   | { cmd: 'seekTimeMs'; time_ms: number }
+  | { cmd: 'seekActorTimeMs'; actor_id: string; clip_id: string; time_ms: number }
   | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
   | {
       cmd: 'seekActorClip';

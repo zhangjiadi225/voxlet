@@ -119,6 +119,9 @@ impl Index {
                 let mut draft = index.draft(root, id)?;
                 let policy = index.policy_for(&draft)?;
                 policy.preserves(&active_policy)?;
+                // A fresh replay can rebuild a damaged original from its source.
+                // Verify the recorded base too before extending that history.
+                current.verify(root)?;
                 let audit = index.trial_result(root, id)?;
                 let ops: Vec<Mutation> = serde_json::from_value(audit["mutations"].clone())
                     .map_err(|e| e.to_string())?;
