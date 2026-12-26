@@ -58,7 +58,7 @@ pub(crate) fn query_schema() -> Value {
     json!({"type":"object","required":["op"],"properties":{
         "op":{"enum":["describe","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
-        "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, support) for a saved scene."},
+        "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, separation, support) for a saved scene."},
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
         "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
         "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg and optional parent and axis requirements."},

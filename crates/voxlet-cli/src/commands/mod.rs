@@ -109,6 +109,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         usage: entity::USAGE,
         summary: "Build, query and edit pixel and surface entities, including L0-L4 manifests and storyboards",
         examples: &[
+            "voxlet entity build examples/authoring/inspector/entity.json --out target/inspector --checks examples/authoring/inspector/checks.json",
             "voxlet entity init hero --out hero/entity.json --anchor hero.png",
             "voxlet entity build hero/entity.json --out target/hero --qa",
             "voxlet entity query target/inspector",
@@ -170,10 +171,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",
+            "voxlet schema entity-v2 --example > entity.json",
             "voxlet schema pixel-grid --example > sprite.json",
             "voxlet schema storyboard --example > reel.json",
         ],
@@ -238,7 +240,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "mcp",
         category: "export",
         usage: "mcp",
-        summary: "Run native stdio JSON-RPC 2.0 MCP server (24 tools + scene/schema resources + workflow prompts)",
+        summary: "Run native stdio JSON-RPC 2.0 MCP server with entity tools, scene/schema resources and workflows",
         examples: &[
             "voxlet mcp",
             "npx -y @voxlet/cli mcp",
@@ -260,6 +262,7 @@ pub fn print_usage() {
         }
     }
     eprintln!("\nQuick Decision Tree:");
+    eprintln!("  Editable 2D / particles -> voxlet schema entity-v2 --example > entity.json && voxlet entity build entity.json --out project");
     eprintln!("  Zero-image pixel sprite -> voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc");
     eprintln!("  2D spritesheet / video  -> voxlet dissect-sprite ... --out-vxc pet.vxc  |  voxlet dissect-video ... --auto-loop --out-vxc pet.vxc");
     eprintln!("  3D .glb / .vrm / .obj   -> voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc");

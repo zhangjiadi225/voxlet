@@ -172,6 +172,25 @@ impl Frame<'_> {
         Ok([lo, hi])
     }
 
+    /// Axis-aligned bounds include the entire transformed disc, not just its center.
+    fn bounds(&self, subject: &Subject) -> Result<(Vec3, Vec3), String> {
+        let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        self.discs(Some(subject), |d| {
+            let radius = Vec3::new(d.u.x.hypot(d.v.x), d.u.y.hypot(d.v.y), d.u.z.hypot(d.v.z));
+            lo = lo.min(d.center - radius);
+            hi = hi.max(d.center + radius);
+        })?;
+        Ok((lo, hi))
+    }
+
+    /// Box separation proves a lower bound. Overlapping boxes alone cannot
+    /// distinguish interpenetration from a part inside a hollow opening.
+    pub(super) fn separation(&self, first: &Subject, second: &Subject) -> Result<Vec3, String> {
+        let (a, b) = self.bounds(first)?;
+        let (c, d) = self.bounds(second)?;
+        Ok((a - d).max(c - b).max(Vec3::ZERO))
+    }
+
     /// A support line can find contact above a penetrating foot. Only an
     /// upward-facing sheet counts. Picking uses the nearest forward intersection.
     pub(super) fn ray(

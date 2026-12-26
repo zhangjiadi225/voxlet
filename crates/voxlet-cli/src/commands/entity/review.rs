@@ -81,13 +81,39 @@ fn save(
     })
 }
 
-fn changed_pixels(rgba: &[u8], other: &[u8]) -> usize {
-    rgba.as_chunks::<4>()
+/// Keep exact RGBA8 differences and their magnitude. Independent runs on
+/// the same GPU can differ by one code value at a few splatted pixels.
+fn difference(actual: &[u8], other: &[u8]) -> Value {
+    debug_assert_eq!(actual.len(), other.len());
+    debug_assert_eq!(actual.len() % 4, 0);
+    let mut changed = 0usize;
+    let mut above_one = 0usize;
+    let mut peak = 0u8;
+    for (a, b) in actual
+        .as_chunks::<4>()
         .0
         .iter()
         .zip(other.as_chunks::<4>().0)
-        .filter(|(a, b)| a != b)
-        .count()
+    {
+        let delta = (0..4)
+            .map(|i| a[i].abs_diff(b[i]))
+            .max()
+            .unwrap_or_default();
+        changed += usize::from(delta > 0);
+        above_one += usize::from(delta > 1);
+        peak = peak.max(delta);
+    }
+    json!({"changed_pixels":changed,"above_one_level_pixels":above_one,"max_channel_delta":peak})
+}
+
+#[test]
+fn frame_comparison_distinguishes_a_single_level_from_a_visible_change() {
+    let reference = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+    let actual = [0, 0, 0, 255, 0, 1, 0, 255, 0, 0, 6, 252];
+    assert_eq!(
+        difference(&actual, &reference),
+        json!({"changed_pixels":2,"above_one_level_pixels":1,"max_channel_delta":6})
+    );
 }
 
 fn force_detail(bundle: &mut VoxletWorldBundle, detail: Option<Detail>) -> Result<(), String> {
@@ -186,12 +212,19 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     let (reference, _) = renderer
         .render_rgba8_frame(bundle, &without, w, h)
         .map_err(|e| e.to_string())?;
-    Ok(
-        json!({"op":req.op,"actor":req.actor,"actual_clip":pose.resolved,"time_ms":observed.frame.time_ms,"camera":req.camera,
-        "size":req.size,"detail":req.detail,"particles":stats.active_surfels,"without_part":req.compare_part,
-        "changed_pixels":changed_pixels(&actual,&reference),"image":save(root,&artifact,w,h,&actual)?,
-        "reference":save(root,&artifact,w,h,&reference)?}),
-    )
+    let mut result = difference(&actual, &reference);
+    result["op"] = json!(req.op);
+    result["actor"] = json!(req.actor);
+    result["actual_clip"] = json!(pose.resolved);
+    result["time_ms"] = json!(observed.frame.time_ms);
+    result["camera"] = json!(req.camera);
+    result["size"] = json!(req.size);
+    result["detail"] = json!(req.detail);
+    result["particles"] = json!(stats.active_surfels);
+    result["without_part"] = json!(req.compare_part);
+    result["image"] = json!(save(root, &artifact, w, h, &actual)?);
+    result["reference"] = json!(save(root, &artifact, w, h, &reference)?);
+    Ok(result)
 }
 
 pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Result<Value, String> {
@@ -261,10 +294,10 @@ pub(super) fn render(root: &Path, build: &EntityBuildReport, req: Render) -> Res
                     let (without, _) = renderer
                         .render_rgba8_frame(bundle, frame, width, height)
                         .map_err(|e| e.to_string())?;
-                    let changed = changed_pixels(&rgba, &without);
-                    Some(
-                        json!({"without":req.compare_part,"changed_pixels":changed,"reference":save(root,artifact,width,height,&without)?}),
-                    )
+                    let mut diff = difference(&rgba, &without);
+                    diff["without"] = json!(req.compare_part);
+                    diff["reference"] = json!(save(root, artifact, width, height, &without)?);
+                    Some(diff)
                 } else {
                     None
                 };

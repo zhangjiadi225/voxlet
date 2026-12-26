@@ -1,6 +1,6 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — all 18 CLI subcommands, native MCP server (25 tools + schema resources + prompts), interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI and entity authoring, native MCP tools, schema resources and prompts, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
@@ -18,7 +18,7 @@ Voxlet combines **5 rendering primitives** inside an independently addressable *
 4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated v5 GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
 5. **Choreography, Persistent Particles & Native Media**: Spline patrol actors, 7-state Pixel Agent runtime, opt-in GPU Compute Ping-Pong persistent particle emitter (`setParticleEmitter` / `spawnParticleBurst`), native-resolution `.vxasset`/`.vxvideo` Gaussian/aligned particle renderer, water reflection, and camera tours.
 
-## 1. Build & Run the CLI (18 Registered Commands, Universal `--help` & `--json`)
+## 1. Build & Run the CLI
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -44,7 +44,9 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Native MCP exposes **25 tools** (new/load/save scene with runtime state persistence, place/update/remove actor, import pack with automatic palette remapping, frame camera with aspect & headroom, send any of 31 `HostPacket`s, craft L0 pixel sprites, convert image/spritesheet/GLB/VRM/OBJ, render view/6-view/labeled contact strip, Sprite QA + filmstrip PNG, session-synced video render, plus 8 native video curation tools), **resources** (`voxlet://scene/graph`, `voxlet://scene/summary`, `voxlet://schemas/*`), and **3 workflow prompts** (`craft-pixel-sprite`, `compose-3d-stage`, `integrate-into-app`).
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Use the path visible to the server. Pass a draft ID only for a query.
+
+Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabled build (`web-compiler` or `native-compiler`). These operations return files and evidence. The host saves revisions and manages approval. Playback-only builds can remain lean.
 
 Check and benchmark existing official examples:
 ```bash

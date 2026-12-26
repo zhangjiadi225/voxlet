@@ -200,3 +200,50 @@ fn moved_library_uses_relative_paths_and_distinguishes_playback_from_editable_so
     .unwrap();
     assert!(q.scan(tmp.path()).unwrap().matches.is_empty());
 }
+
+#[test]
+fn restoring_an_unfinished_source_keeps_its_unmet_checks() {
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let mut doc = source();
+    doc.actions.clear();
+    let base = doc.revision().unwrap();
+    let policy = serde_json::from_value(json!({"rules":{"visible":{
+       "kind":"visible","rep":"small","action":"wind","part":"flag","min_pixels":1
+    }}}))
+    .unwrap();
+    let initial = Index::create(root, &doc, policy).unwrap();
+    assert!(!initial.current(root).unwrap().report.passed());
+    let trial = cmd(
+        &base,
+        "animate",
+        json!({"mode":"trial","changes":[{"rep":"small","ops":[{
+           "op":"animate","action":"wind","part":"flag","beats_ms":[0,100,200],"angles_deg":[0,5,0]
+        }]}]}),
+    );
+    let draft = Index::apply(root, &trial).unwrap();
+    assert!(draft.eligible);
+    let fixed = draft.candidate_revision;
+    Index::apply(
+        root,
+        &cmd(
+            &base,
+            "animate",
+            json!({"mode":"accept","candidate_revision":fixed}),
+        ),
+    )
+    .unwrap();
+    let prior = Index::apply(
+        root,
+        &cmd(&fixed, "undo", json!({"mode":"restore","revision":base})),
+    )
+    .unwrap();
+    assert_eq!(prior.state, State::Restored);
+    assert!(!prior.eligible);
+    let redo = Index::apply(
+        root,
+        &cmd(&base, "redo", json!({"mode":"restore","revision":fixed})),
+    )
+    .unwrap();
+    assert!(redo.eligible);
+}

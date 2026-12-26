@@ -38,6 +38,11 @@ pub enum Probe {
         subject: Subject,
         axis: [f32; 3],
     },
+    Separation {
+        first: Subject,
+        second: Subject,
+        margin: f32,
+    },
     Passage {
         body: Subject,
         first: Subject,
@@ -161,6 +166,22 @@ impl<'a> Frame<'a> {
             Probe::Span { subject, axis } => Ok(
                 json!({"span":self.span(subject,unit(*axis)?)?,"units":"world","detail":self.detail}),
             ),
+            Probe::Separation {
+                first,
+                second,
+                margin,
+            } => {
+                let margin = nonnegative(*margin)?;
+                let axes = self.separation(first, second)?;
+                let lower = axes.length();
+                let proved = lower > 0. && lower >= margin;
+                Ok(
+                    json!({"method":"posed_disc_bounds","units":"world","detail":self.detail,
+                    "status":if proved {"pass"} else {"unknown"},
+                    "axis_gaps":axes.to_array(),"lower_bound":lower,"required_margin":margin,
+                    "reason":(!proved).then_some("bounding boxes cannot establish this separation")}),
+                )
+            }
             Probe::Passage {
                 body,
                 first,
