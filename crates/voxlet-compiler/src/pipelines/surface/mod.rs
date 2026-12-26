@@ -8,6 +8,8 @@ mod neighborhood;
 pub use neighborhood::Neighbor;
 mod sculpt;
 pub use sculpt::Tool;
+mod split;
+pub use split::SurfaceSplit;
 pub mod probes;
 mod rig;
 mod skin;
@@ -181,6 +183,17 @@ fn positive(value: f32) -> Result<f32, String> {
 }
 
 impl Node {
+    /// Includes erased points, which remain addressable in the source.
+    pub fn source_point_counts(&self) -> BTreeMap<&str, usize> {
+        self.patches
+            .iter()
+            .filter_map(|(name, patch)| match &patch.shape {
+                Shape::Points { points } => Some((name.as_str(), points.len())),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn axis(&self) -> Result<Vec3, String> {
         unit(self.axis.ok_or("animated part requires a hinge axis")?)
     }

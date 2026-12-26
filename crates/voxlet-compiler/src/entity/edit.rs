@@ -2,7 +2,9 @@
 use super::{Action, Document, Lock, Representation, SourceMap, REST};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
-use crate::pipelines::surface::{Effect, JointBinding, OrientedPoint, Patch, Shape, Stroke, Tool};
+use crate::pipelines::surface::{
+    Effect, JointBinding, OrientedPoint, Patch, Shape, Stroke, SurfaceSplit, Tool,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +81,8 @@ pub enum Change {
         radius: f32,
         tool: Tool,
     },
+    /// Extract named points or a connected neighborhood and complete the exposed surface.
+    Split(SurfaceSplit),
     MovePatch {
         patch: String,
         delta: [f32; 3],
@@ -174,6 +178,27 @@ impl Document {
             return Err(format!("unknown representation {key}"));
         };
         match &edit.change {
+            Change::Split(split) => {
+                if !locks.is_empty() {
+                    return Err(format!(
+                        "{part}: splitting requires unlocked color, shape and motion"
+                    ));
+                }
+                if self.representations.len() != 1 {
+                    return Err("split needs a single surface representation, other views have no confirmed point correspondence".into());
+                }
+                if self.parts.contains_key(&split.new_part) {
+                    return Err(format!("part already exists: {}", split.new_part));
+                }
+                let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
+                    return Err("expected surface".into());
+                };
+                model.split(part, split)?;
+                self.parts.insert(
+                    split.new_part.clone(),
+                    super::Part::layer("target", Some(part.clone())),
+                );
+            }
             Change::NamePose {
                 pose,
                 key: pose_key,
