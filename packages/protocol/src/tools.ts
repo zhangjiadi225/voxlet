@@ -313,11 +313,11 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
               type: 'object',
               required: ['schema_version', 'entity_id', 'parts', 'representations'],
               properties: {
-                schema_version: { type: 'integer', enum: [2] },
+                schema_version: { type: 'integer', enum: [2, 3] },
                 entity_id: { type: 'string' },
                 parts: { type: 'object', description: 'Map part keys to role, parent, side, limits_deg and locked fields.' },
                 sockets: { type: 'object', description: 'Named sockets with option parts and a default. Actors may inherit, select or remove equipment.' },
-                actions: { type: 'object', description: 'Map action IDs to beats_ms and per-part angles_deg.' },
+                actions: { type: 'object', description: 'Use beats_ms and angles_deg. Entity v3 also supports tracks by part and representation_tracks by representation and part. Each angle or trs track has ordered keys from zero to the last beat.' },
                 representations: {
                   type: 'object',
                   description: 'Map keys to pixels (canvas, palette, layers with part, offset and frames) or surface (spacing, nodes with patches, shape and material).',
@@ -334,10 +334,10 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             changes: {
               type: 'array',
               items: { type: 'object' },
-              description: 'Trial batches with rep and ops targeting named parts. On a single surface use split with part, patch and one of selection, exact ids or seed with optional radius and tolerance. Optional new_part and parent-local pivot. Reuse a confirmed probe_region group.selection at its revision in split or draw with stroke.region {kind:"selection",selection}. Use set_joint on a rigid subtree to edit parent, axis, limits_deg or pivot (coordinates or pivot_point {part,patch,point_id}). Review trial.joint_impacts. Use animate for new tracks and angle for existing beats.',
+              description: 'Trial batches with rep and ops targeting named parts. On a single surface use split with part, patch and one of selection, exact ids or seed with optional radius and tolerance. Optional new_part and parent-local pivot. Reuse a confirmed probe_region group.selection at its revision in split or draw with stroke.region {kind:"selection",selection}. Use set_joint on a rigid subtree to edit parent, axis, limits_deg or pivot (coordinates or pivot_point {part,patch,point_id}). Review trial.joint_impacts. Use animate for new tracks and angle for existing beats. For independent keys use insert_key/update_key with part, action and key {ms,deg}, or local:true with key {ms,translation,rotation_quat,scale} on a surface. Use remove_key with ms. This creates an entity v3 candidate.',
             },
             budget: { type: 'integer', minimum: 0, maximum: 65535 },
-            sources: { type: 'object', description: 'For scene, map cast directory keys to v2 documents.' },
+            sources: { type: 'object', description: 'For scene, map cast directory keys to v2 or v3 documents.' },
             cast: { type: 'object', description: 'Scene id, assets, actors with equipment, camera presets, environment and acceptance checks.' },
             perform: { type: 'object', description: 'Apply an action once to a selection by id or leftmost.' },
             inspection: { type: 'object', description: 'Scene views, times_ms, viewport, markers, named probes and expected results in expect. A probe with kind probe_region takes region, optional subject {actor,part?,patch?} and details. Inspect missed and ambiguous pixels before choosing a group.' },
@@ -370,5 +370,5 @@ export const VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT = [
   '2. For user photos or generated artwork/spritesheets, call `voxlet_convert_image` (pass `grid` + `clips` for animated sheets).',
   '3. The pixel and image tools can output both a live `.vxc` bundle and a transparent `poster.png` thumbnail (use `poster.png` for list cells and Reduce Motion fallback; mount `<VoxletView>` only for active detail/mirror views).',
   '4. Always read `summary.actors[0].id` and `summary.actors[0].clips` from the tool response (or call `voxlet_inspect_bundle`) before calling `voxlet_send_packet` — never guess `actor_id` or `clip_id`.',
-  '5. For a reusable entity, call voxlet_author_entity with a schema_version 2 source and query its real parts and actions. Build exports contain scenes, packs and editable maps. A trial leaves the original intact.',
+  '5. For a reusable entity, call voxlet_author_entity with a schema_version 2 or 3 source and query its real parts and actions. Build exports contain scenes, packs and editable maps. A trial leaves the original intact.',
 ].join('\n');

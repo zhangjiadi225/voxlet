@@ -228,24 +228,74 @@ fn directional_clip(rig: &RigTemplate, clip_id: &str, rel: f32) -> Option<usize>
     family("", "dir_", "dir", "")
 }
 
-pub(crate) fn clip_time(clip: &MotionClip3D, clock_ms: f64) -> (f32, f64) {
-    let dur = (clip.duration_ms.max(16)) as f64;
-    let effective_clock = if clip.art_tick_hz > 0 {
-        let step_ms = 1000.0 / (clip.art_tick_hz as f64);
-        (clock_ms / step_ms).floor() * step_ms
+/// One sampling decision for the pose, telemetry, and observations. The requested
+/// clock remains unwrapped so the next tick preserves loop and return phases.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipSample {
+    pub requested_ms: f64,
+    pub sampled_ms: f64,
+    pub progress: f32,
+    pub direction: i8,
+    /// Older hosts expect a phase modulo duration, even for Once and PingPong.
+    pub(crate) legacy_phase_ms: f64,
+    segment_start_ms: f64,
+}
+
+impl ClipSample {
+    /// Motion deltas are meaningful only within one uninterrupted leg.
+    pub fn follows(self, previous: Self) -> bool {
+        self.requested_ms > previous.requested_ms
+            && self.segment_start_ms == previous.segment_start_ms
+            && self.direction == previous.direction
+            && (self.sampled_ms - previous.sampled_ms) * f64::from(self.direction) > 0.
+    }
+}
+
+pub fn clip_time(clip: &MotionClip3D, clock_ms: f64) -> ClipSample {
+    let dur = f64::from(clip.duration_ms.max(16));
+    let effective = if clip.art_tick_hz > 0 {
+        let step = 1000. / f64::from(clip.art_tick_hz);
+        (clock_ms / step).floor() * step
     } else {
         clock_ms
     };
-
-    let progress = match clip.mode {
-        LoopMode::Loop => (effective_clock.rem_euclid(dur) / dur) as f32,
-        LoopMode::PingPong => {
-            let cyc = effective_clock.rem_euclid(dur * 2.0) / dur;
-            (if cyc <= 1.0 { cyc } else { 2.0 - cyc }) as f32
-        }
-        LoopMode::Once | LoopMode::Hold => (effective_clock / dur).clamp(0.0, 1.0) as f32,
+    let legacy_phase_ms = effective.rem_euclid(dur);
+    // Preserve the original absolute art ticks. If the last tick predates a
+    // seam, hold that seam until the next tick rather than jumping back.
+    let segment_start_ms = match clip.mode {
+        LoopMode::Once | LoopMode::Hold => 0.,
+        _ => (clock_ms / dur).floor() * dur,
     };
-    (progress, effective_clock)
+    let phase = if effective < segment_start_ms {
+        0.
+    } else {
+        legacy_phase_ms
+    };
+    let (sampled_ms, direction) = match clip.mode {
+        LoopMode::Loop => (phase, 1),
+        LoopMode::PingPong if clock_ms.rem_euclid(2. * dur) >= dur => (dur - phase, -1),
+        LoopMode::PingPong => (phase, 1),
+        LoopMode::Once | LoopMode::Hold if clock_ms >= dur => (dur, 1),
+        LoopMode::Once | LoopMode::Hold => (effective.clamp(0., dur), 1),
+    };
+    ClipSample {
+        requested_ms: clock_ms,
+        sampled_ms,
+        progress: (sampled_ms / dur) as f32,
+        direction,
+        legacy_phase_ms,
+        segment_start_ms,
+    }
+}
+
+/// A drawing index belongs to the inspected card's bone. Pose-only tracks
+/// have no image sequence, even when they contain many transform keys.
+pub fn card_keys<'a>(rig: &RigTemplate, clip: &'a MotionClip3D) -> &'a [BoneKeyframe] {
+    rig.bones
+        .iter()
+        .find(|b| matches!(b.visual, BoneVisual::PixelCard { .. }))
+        .and_then(|b| clip.tracks.iter().find(|t| t.bone_id == b.id))
+        .map_or(&[], |track| track.keyframes.as_slice())
 }
 
 // At an exact interior key, the old linear scan selected the interval ending there.
@@ -275,7 +325,7 @@ pub fn sample_bone_track(clip: &MotionClip3D, bone_id: &str, clock_ms: f64) -> B
     let Some(track) = clip.tracks.iter().find(|t| t.bone_id == bone_id) else {
         return BoneKeyframe::default();
     };
-    let (t, _) = clip_time(clip, clock_ms);
+    let t = clip_time(clip, clock_ms).progress;
     sample_pose(key_interval(&track.keyframes, t), t)
 }
 
@@ -320,7 +370,7 @@ pub fn sample_bone_frame_blend(clip: &MotionClip3D, bone_id: &str, clock_ms: f64
     let Some(track) = clip.tracks.iter().find(|t| t.bone_id == bone_id) else {
         return (0, 0, 0.0);
     };
-    frame_blend(&track.keyframes, clip_time(clip, clock_ms).0)
+    frame_blend(&track.keyframes, clip_time(clip, clock_ms).progress)
 }
 
 pub(crate) fn frame_blend(kfs: &[BoneKeyframe], t: f32) -> (u32, u32, f32) {
@@ -695,10 +745,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         let directional = directional_clip(rig, id, rel);
         let resolved = directional.or_else(|| rig.clips.iter().position(|c| c.id == id));
         let index = resolved.unwrap_or(0);
-        let time = rig
-            .clips
-            .get(index)
-            .map_or(0.0, |clip| clip_time(clip, clock).0);
+        let time = rig.clips.get(index).map(|clip| clip_time(clip, clock));
         (
             index,
             time,
@@ -706,10 +753,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             resolved,
         )
     };
-    let (clip, time, hold, resolved) = resolve(clip_id, clip_clock_ms);
+    let (clip, sampled, hold, resolved) = resolve(clip_id, clip_clock_ms);
+    let time = sampled.map_or(0., |sample| sample.progress);
     let prev_clip = cross_fade
         .as_ref()
-        .map(|cf| resolve(cf.prev_clip_id, cf.prev_clock_ms));
+        .map(|cf| {
+            let (index, sample, _, _) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
+            (index, sample.map_or(0., |t| t.progress))
+        });
     let keys = |ci, bi| {
         if rig.clips.is_empty() {
             &[][..]
@@ -738,11 +789,12 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     let mut bone_world_mats = Vec::with_capacity(rig.bones.len());
     let mut bone_world_rots = Vec::with_capacity(rig.bones.len());
     let mut bone_world_scales = Vec::with_capacity(rig.bones.len());
+    let mut ik = Vec::new();
 
     for (bi, bone) in rig.bones.iter().enumerate() {
         let current = key_interval(keys(clip, bi), time);
         let cur_sample = sample_pose(current, time);
-        let sample = if let (Some(cf), Some((pc, prev_time, _, _))) = (cross_fade.as_ref(), prev_clip)
+        let sample = if let (Some(cf), Some((pc, prev_time))) = (cross_fade.as_ref(), prev_clip)
         {
             let prev_sample = sample_pose(key_interval(keys(pc, bi), prev_time), prev_time);
             let w = cf.weight.clamp(0.0, 1.0);
@@ -882,7 +934,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let (prev_fi, next_fi, frame_blend, arc_strength, is_cross_clip_morph) =
                     if let Some(cf) = cross_fade.as_ref() {
                         let pf = cf.prev_frames.get(&bone.id).copied().unwrap_or_else(|| {
-                            prev_clip.map_or(cur_prev_fi, |(pc, prev_time, _, _)| {
+                            prev_clip.map_or(cur_prev_fi, |(pc, prev_time)| {
                                 frame_blend(keys(pc, bi), prev_time).0
                             })
                         });
@@ -942,6 +994,9 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     ik_spec.lower_len * spec.scale,
                     pole_world,
                 );
+                if observations.is_some() {
+                    ik.push((bi, sol));
+                }
 
                 if let Some(&ub_idx) = brick_lookup.get(&ik_spec.upper_brick_id) {
                     let ub = &bricks[ub_idx];
@@ -990,13 +1045,19 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         }
     }
 
+    let mut sockets = Vec::new();
     for (si, socket) in rig.sockets.iter().enumerate() {
-        let (Some(part), Some(bone_idx)) = (socket_parts[si], compiled.socket_bones[si]) else {
+        let Some(bone_idx) = compiled.socket_bones[si] else {
+            continue;
+        };
+        let s_pos = bone_world_mats[bone_idx].transform_point3(Vec3::from_array(socket.local_offset));
+        if observations.is_some() {
+            sockets.push((si, s_pos));
+        }
+        let Some(part) = socket_parts[si] else {
             continue;
         };
         let part_opt = &socket.allowed_parts[part];
-
-        let bone_pos = bone_world_mats[bone_idx].w_axis.truncate();
         let bone_rot = bone_world_rots[bone_idx];
         let bone_scale = bone_world_scales[bone_idx];
 
@@ -1007,7 +1068,6 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             Quat::IDENTITY
         };
         let s_rot = (bone_rot * local_rot).normalize();
-        let s_pos = bone_pos + bone_rot * (Vec3::from_array(socket.local_offset) * bone_scale);
         let s_scale = bone_scale * Vec3::from_array(socket.local_scale);
 
         match &part_opt.visual {
@@ -1207,7 +1267,18 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             resolved: resolved.map(|i| rig.clips[i].id.clone()),
             progress: time,
             clock_ms: clip_clock_ms,
+            sampled,
+            transition: cross_fade.as_ref().and_then(|cf| {
+                let (prev, _) = prev_clip?;
+                Some(crate::observation::Transition::new(
+                    &rig.clips.get(prev)?.id,
+                    &rig.clips.get(clip)?.id,
+                    cf.weight,
+                ))
+            }),
             transitioning: cross_fade.is_some(),
+            sockets,
+            ik,
             root: actor_root_mat,
             bones: bone_world_mats,
             bricks: starts.0..out_bricks.len(),
@@ -1477,6 +1548,208 @@ mod tests {
     }
 
     #[test]
+    fn clock_preserves_endpoints_return_direction_and_art_cadence() {
+        let mut clip = MotionClip3D {
+            id: "idle".into(),
+            duration_ms: 1200,
+            art_tick_hz: 0,
+            mode: LoopMode::Once,
+            tracks: vec![],
+        };
+        for mode in [LoopMode::Once, LoopMode::Hold] {
+            clip.mode = mode;
+            for ms in [1200., 1300.] {
+                let sample = clip_time(&clip, ms);
+                assert_eq!(sample.requested_ms, ms);
+                assert_eq!(sample.sampled_ms, 1200.);
+                assert_eq!(sample.progress, 1.);
+            }
+        }
+        clip.mode = LoopMode::Loop;
+        assert_eq!(clip_time(&clip, 1200.).sampled_ms, 0.);
+        clip.mode = LoopMode::PingPong;
+        assert_eq!(clip_time(&clip, 1200.).sampled_ms, 1200.);
+        let back = clip_time(&clip, 1300.);
+        assert_eq!(back.sampled_ms, 1100.);
+        assert_eq!(back.direction, -1);
+        clip.art_tick_hz = 4;
+        assert_eq!(clip_time(&clip, 249.).sampled_ms, 0.);
+        assert_eq!(clip_time(&clip, 250.).sampled_ms, 250.);
+        assert_eq!(clip_time(&clip, 1201.).sampled_ms, 1200.);
+        assert_eq!(clip_time(&clip, 1450.).sampled_ms, 1150.);
+        assert_eq!(clip_time(&clip, 2400.).sampled_ms, 0.);
+        clip.mode = LoopMode::Loop;
+        assert_eq!(clip_time(&clip, 1201.).sampled_ms, 0.);
+        assert_eq!(clip_time(&clip, 1250.).sampled_ms, 50.);
+        assert!(!clip_time(&clip, 2700.).follows(clip_time(&clip, 1250.)));
+    }
+
+    #[test]
+    fn exact_seek_validates_before_mutating_and_does_not_depend_on_track_order() {
+        let mut world = directional_bundle();
+        let mut other = world.actors[0].clone();
+        other.id = "other".into();
+        world.actors.push(other);
+        let rig = &mut world.rigs[0];
+        let mut child = rig.bones[0].clone();
+        child.id = "child".into();
+        child.parent_index = Some(0);
+        child.visual = BoneVisual::Empty;
+        rig.bones.push(child);
+        rig.bones[0].visual = BoneVisual::Empty;
+        let clip = &mut rig.clips[0];
+        clip.duration_ms = 1200;
+        clip.mode = LoopMode::Once;
+        clip.tracks[0].keyframes.clear();
+        clip.tracks.push(BoneTrack {
+            bone_id: "child".into(),
+            keyframes: vec![
+                BoneKeyframe::default(),
+                BoneKeyframe {
+                    t: 1.,
+                    translation: [12., 0., 0.],
+                    easing: EasingKind::Linear,
+                    ..Default::default()
+                },
+            ],
+        });
+        for order in 0..3 {
+            let mut copy = world.clone();
+            let tracks = &mut copy.rigs[0].clips[0].tracks;
+            if order == 1 {
+                tracks.reverse();
+            } else if order == 2 {
+                tracks.clear();
+            }
+            let mut sim = VoxletSimulation::new(copy);
+            sim.apply_packet(HostPacket::SetPaused { paused: true });
+            let seek = |id: &str| HostPacket::SeekActorTimeMs {
+                actor_id: id.into(),
+                clip_id: "idle".into(),
+                time_ms: 250,
+            };
+            sim.try_apply_packet(seek("hero")).unwrap();
+            assert!(sim.validate_packet(&seek("missing")).is_err());
+            assert!(sim.try_apply_packet(seek("*")).is_err());
+            assert!(sim.seek_actor_time_ms("hero", "missing", 0).is_err());
+            let observed = sim.step_observed(0.);
+            let state = sim.actor_playback_at("hero", Some(&observed)).unwrap();
+            assert_eq!(state.clip_clock_ms, 250.);
+            assert_eq!(state.frame_count, 0);
+            assert_eq!(state.progress, 250. / 1200.);
+            assert_eq!(observed.actor("other").unwrap().clock_ms, 0.);
+            assert_eq!(observed.frame.time_ms, 0);
+            let x = observed.actor("hero").unwrap().bones[1].w_axis.x;
+            assert!((x - if order == 2 { 0. } else { 2.5 }).abs() < 1e-5);
+            sim.seek_actor_time_ms("hero", "idle", 1200).unwrap();
+            let end = sim.actor_playback("hero").unwrap();
+            assert_eq!(end.clip_clock_ms, 0.);
+            assert_eq!(end.sample.sampled_ms, 1200.);
+        }
+    }
+
+    #[test]
+    fn observed_point_blends_the_draws_joint_palette_after_inverse_bind() {
+        let mut world = directional_bundle();
+        let rig = &mut world.rigs[0];
+        let mut child = rig.bones[0].clone();
+        child.id = "child".into();
+        child.parent_index = Some(0);
+        child.rest_offset = [4., 0., 0.];
+        child.visual = BoneVisual::Empty;
+        rig.bones.push(child);
+        let mut surface = panel();
+        surface.skin = Some(voxlet_format::SurfelSkinStream {
+            joint_palette: vec![0, 1],
+            influences: vec![[
+                u32::from_le_bytes([0, 1, 0, 0]),
+                u32::from_le_bytes([85, 170, 0, 0]),
+            ]],
+            extended_joints: vec![],
+            bone_weighted_centroids: vec![],
+            bone_local_bounds: vec![],
+        });
+        world.surfels.push(surface);
+        world.surfel_bindings.push(SurfelRigBinding {
+            rig_id: rig.id.clone(),
+            surfel_id: "panel".into(),
+            root_bone_id: None,
+            inverse_bind_matrices: vec![
+                Mat4::IDENTITY.to_cols_array(),
+                Mat4::from_translation(-Vec3::X).to_cols_array(),
+            ],
+        });
+        let mut sim = VoxletSimulation::new(world);
+        let sample = sim.evaluate_rendered();
+        let draw = sample.actor("hero").unwrap().surfels.start;
+        let world = sample.world_point(&sim.bundle, draw, 0).unwrap();
+        assert!(world.distance(2. * Vec3::X) < 1e-5);
+        assert_eq!(sample.world_point(&sim.bundle, draw, 1), None);
+    }
+
+    #[test]
+    fn observed_anchors_and_ik_follow_blended_and_previewed_transforms() {
+        use voxlet_format::{RigSocketSpec, TwoBoneIkSpec};
+        let mut world = directional_bundle();
+        let mut rig = make_rig_with_clips(&["idle", "reach"], false);
+        rig.bones[0].rest_offset = [1., 0., 0.];
+        rig.bones[0].visual = BoneVisual::IkLimb(TwoBoneIkSpec {
+            upper_len: 2.,
+            lower_len: 2.,
+            rest_target: [2., 0., 0.],
+            pole_hint: [0., 1., 0.],
+            upper_brick_id: "upper".into(),
+            lower_brick_id: "lower".into(),
+        });
+        let key = &mut rig.clips[1].tracks[0].keyframes[0];
+        key.translation = [4., 0., 0.];
+        key.scale = [2., 1., 1.];
+        key.ik_target_delta = [1., 0., 0.];
+        rig.sockets.push(RigSocketSpec {
+            id: "grip".into(),
+            label: "Grip".into(),
+            bone_id: "root".into(),
+            category: String::new(),
+            local_offset: [1., 0., 0.],
+            local_rotation_quat: Quat::IDENTITY.to_array(),
+            local_scale: [1.; 3],
+            default_part_id: None,
+            allowed_parts: vec![],
+            hides_bones: vec![],
+        });
+        world.rigs[0] = rig;
+        let mut sim = VoxletSimulation::new(world);
+        sim.apply_packet(HostPacket::PlayActorClip {
+            actor_id: "hero".into(),
+            clip_id: "reach".into(),
+        });
+        let blended = sim.step_observed(120.);
+        let pose = blended.actor("hero").unwrap();
+        let t = pose.transition.as_ref().unwrap();
+        assert_eq!(t.from_clip_id, "idle");
+        assert_eq!(t.to_clip_id, "reach");
+        assert!(t.weight > 0. && t.weight < 1.);
+        let root = 1. + 4. * t.weight;
+        assert!((pose.sockets[0].1.x - root - 1. - t.weight).abs() < 1e-5);
+        assert!((pose.ik[0].1.end_pos.x - root - 2. - t.weight).abs() < 1e-5);
+        sim.apply_packet(HostPacket::SetBonePreview {
+            actor_id: "hero".into(),
+            bone_id: "root".into(),
+            rotation_quat: Some([0., 0., 1., 0.]),
+        });
+        let preview = sim.evaluate_rendered();
+        let pose = preview.actor("hero").unwrap();
+        assert!((pose.sockets[0].1.x - root + 1. + t.weight).abs() < 1e-5);
+        assert!((pose.ik[0].1.end_pos.x - root + 2. + t.weight).abs() < 1e-5);
+        assert_eq!(pose.clock_ms, 120.);
+        sim.seek_actor_time_ms("hero", "reach", 500).unwrap();
+        let settled = sim.evaluate_rendered();
+        let pose = settled.actor("hero").unwrap();
+        assert!(pose.transition.is_none());
+        assert_eq!(pose.sockets[0].1.x, 7.);
+    }
+
+    #[test]
     fn paused_preview_updates_only_one_actor_and_its_child_draw() {
         let mut world = directional_bundle();
         let mut other = world.actors[0].clone();
@@ -1603,6 +1876,9 @@ mod tests {
             before.actor("hero").unwrap().resolved.as_deref(),
             Some("move")
         );
+        let status = sim.actor_playback_at("hero", Some(&before)).unwrap();
+        assert_eq!(status.requested_clip_id, "idle");
+        assert_eq!(status.resolved_clip_id.as_deref(), Some("move"));
         sim.apply_packet(HostPacket::SetBonePreview {
             actor_id: "hero".into(),
             bone_id: "root".into(),

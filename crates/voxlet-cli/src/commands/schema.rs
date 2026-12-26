@@ -4,7 +4,7 @@
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
 mod authoring;
-pub(crate) use authoring::{query_schema, edit_schema};
+pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
 
 pub struct SchemaDoc {
@@ -45,6 +45,7 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
         example: entity_example,
     },
     authoring::SOURCE,
+    authoring::TIMED_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
     SchemaDoc {
@@ -117,7 +118,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             println!("Available Voxlet schemas (pass `voxlet schema <kind> --example` for copy-paste JSON):");
             for s in SCHEMA_KINDS {
-                println!("  {:15} {}\n                  used by: {}", s.kind, s.summary, s.used_by);
+                println!(
+                    "  {:15} {}\n                  used by: {}",
+                    s.kind, s.summary, s.used_by
+                );
             }
         }
         return Ok(());
@@ -126,7 +130,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let k = kind.unwrap();
     let doc = lookup(&k).ok_or_else(|| {
         let names: Vec<&str> = SCHEMA_KINDS.iter().map(|s| s.kind).collect();
-        format!("unknown schema kind '{k}' (expected one of: {})", names.join(", "))
+        format!(
+            "unknown schema kind '{k}' (expected one of: {})",
+            names.join(", ")
+        )
     })?;
 
     if example_only && schema_only {
@@ -440,45 +447,42 @@ fn storyboard_example() -> Value {
 }
 
 fn host_packet_schema() -> Value {
-    json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "VoxletHostPacket",
-        "type": "object",
-        "required": ["cmd"],
-        "properties": {
-            "cmd": {
-                "enum": [
-                    "setNightBlend", "panCamera", "zoomCamera", "orbitCamera",
-                    "selectPreset", "setTourPlaying", "setPaused", "setTimeScale",
-                    "seekTimeMs", "playActorClip", "seekActorClip", "setBonePreview",
-                    "setParticleEmitter", "spawnParticleBurst",
-                    "setShatter", "triggerShatter", "setImplode", "triggerImplode",
-                    "setPixelUpscale", "setTransitionConfig",
-                    "setAgentState", "setLookAt", "setAudioLevel", "setSpeechBubble",
-                    "setRenderStyle", "setSecondaryMotion", "pointerInteract",
-                    "setAgentStateMachine", "setEmotion", "setAgentParam",
-                    "setSocketPart", "setSurfelStyle"
-                ]
-            }
-        },
-        "commands": {
-            "setNightBlend": { "value": "number 0..1" },
-            "panCamera": { "dx": "number", "dy": "number" },
-            "zoomCamera": { "factor": "number (>0)" },
-            "orbitCamera": { "dyaw": "number (rad)", "dpitch": "number (rad)" },
-            "selectPreset": { "id": "string (preset id)" },
-            "setTourPlaying": { "playing": "boolean" },
-            "setPaused": { "paused": "boolean" },
-            "setTimeScale": { "scale": "number" },
-            "seekTimeMs": { "time_ms": "integer >= 0" },
-            "playActorClip": { "actor_id": "string ('*' for all)", "clip_id": "string" },
-            "seekActorClip": { "actor_id": "string", "clip_id": "string", "progress": "number 0..1", "frame_index": "optional integer|null" },
-            "setBonePreview": {
+    let commands = [
+        ("setNightBlend", json!({ "value": "number 0..1" })),
+        ("panCamera", json!({ "dx": "number", "dy": "number" })),
+        ("zoomCamera", json!({ "factor": "number (>0)" })),
+        (
+            "orbitCamera",
+            json!({ "dyaw": "number (rad)", "dpitch": "number (rad)" }),
+        ),
+        ("selectPreset", json!({ "id": "string (preset id)" })),
+        ("setTourPlaying", json!({ "playing": "boolean" })),
+        ("setPaused", json!({ "paused": "boolean" })),
+        ("setTimeScale", json!({ "scale": "number" })),
+        ("seekTimeMs", json!({ "time_ms": "integer >= 0" })),
+        (
+            "playActorClip",
+            json!({ "actor_id": "string ('*' for all)", "clip_id": "string" }),
+        ),
+        (
+            "seekActorClip",
+            json!({ "actor_id": "string", "clip_id": "string", "progress": "number 0..1", "frame_index": "optional integer|null" }),
+        ),
+        (
+            "seekActorTimeMs",
+            json!({ "actor_id": "single actor ID", "clip_id": "string", "time_ms": "integer >= 0, local clip time" }),
+        ),
+        (
+            "setBonePreview",
+            json!({
                 "actor_id": "one actor ID, no wildcard",
                 "bone_id": "bone on that actor's rig",
                 "rotation_quat": "finite nonzero [x,y,z,w] in parent coordinates including rest rotation, or null to clear this bone. One preview per actor. Play and seek clear it."
-            },
-            "setParticleEmitter": {
+            }),
+        ),
+        (
+            "setParticleEmitter",
+            json!({
                 "enabled": "boolean",
                 "rate": "number (particles/sec)",
                 "origin": "[x, y, z] world position",
@@ -492,8 +496,11 @@ fn host_packet_schema() -> Value {
                 "emissive": "number (>= 0)",
                 "drag": "number (>= 0)",
                 "bounce": "number (0..1 ground restitution)"
-            },
-            "spawnParticleBurst": {
+            }),
+        ),
+        (
+            "spawnParticleBurst",
+            json!({
                 "count": "integer >= 1",
                 "origin": "[x, y, z] world position",
                 "speed": "number (world units/sec)",
@@ -506,26 +513,77 @@ fn host_packet_schema() -> Value {
                 "emissive": "number (>= 0)",
                 "drag": "number (>= 0)",
                 "bounce": "number (0..1 ground restitution)"
-            },
-            "setShatter": { "amount": "number 0..1" },
-            "triggerShatter": {},
-            "setImplode": { "amount": "number 0..1" },
-            "triggerImplode": {},
-            "setPixelUpscale": { "upscale": "integer 1..8" },
-            "setTransitionConfig": { "p1x": "number", "p1y": "number", "p2x": "number", "p2y": "number", "duration_ms": "number", "subframe_smooth": "boolean", "clip_morph": "boolean", "arc_strength": "number" },
-            "setAgentState": { "actor_id": "string", "state": "idle|thinking|coding|talking|celebrate|error|sleeping" },
-            "setLookAt": { "actor_id": "string", "x": "number -1..1", "y": "number -1..1" },
-            "setAudioLevel": { "actor_id": "string", "level": "number 0..1" },
-            "setSpeechBubble": { "actor_id": "string", "text": "string", "emoji": "optional string|null", "duration_ms": "integer" },
-            "setRenderStyle": { "transparent_bg": "boolean", "parallax_strength": "number", "dof_strength": "number", "sprite_lighting": "number" },
-            "setSecondaryMotion": { "enabled": "boolean", "breathing_amp": "number", "sway_amp": "number" },
-            "pointerInteract": { "actor_id": "string", "dx": "number", "dy": "number", "impulse": "boolean" },
-            "setAgentStateMachine": { "spec": "{ default_state, rules: [{ state, clip_id, transition_ms, motion_boost }], secondary_motion: { breathing_amp, breathing_hz, sway_amp_rad, sway_hz, squash_strength, blink_interval_ms } }" },
-            "setEmotion": { "actor_id": "string", "emotion": "string", "intensity": "number 0..1" },
-            "setAgentParam": { "actor_id": "string", "name": "string", "value": "number" },
-            "setSocketPart": { "actor_id": "string", "socket_id": "string", "part_id": "string|null" },
-            "setSurfelStyle": { "outline": "optional boolean|null", "lod_bias": "number", "use_compute_skin": "boolean" }
+            }),
+        ),
+        ("setShatter", json!({ "amount": "number 0..1" })),
+        ("triggerShatter", json!({})),
+        ("setImplode", json!({ "amount": "number 0..1" })),
+        ("triggerImplode", json!({})),
+        ("setPixelUpscale", json!({ "upscale": "integer 1..8" })),
+        (
+            "setTransitionConfig",
+            json!({ "p1x": "number", "p1y": "number", "p2x": "number", "p2y": "number", "duration_ms": "number", "subframe_smooth": "boolean", "clip_morph": "boolean", "arc_strength": "number" }),
+        ),
+        (
+            "setAgentState",
+            json!({ "actor_id": "string", "state": "idle|thinking|coding|talking|celebrate|error|sleeping" }),
+        ),
+        (
+            "setLookAt",
+            json!({ "actor_id": "string", "x": "number -1..1", "y": "number -1..1" }),
+        ),
+        (
+            "setAudioLevel",
+            json!({ "actor_id": "string", "level": "number 0..1" }),
+        ),
+        (
+            "setSpeechBubble",
+            json!({ "actor_id": "string", "text": "string", "emoji": "optional string|null", "duration_ms": "integer" }),
+        ),
+        (
+            "setRenderStyle",
+            json!({ "transparent_bg": "boolean", "parallax_strength": "number", "dof_strength": "number", "sprite_lighting": "number" }),
+        ),
+        (
+            "setSecondaryMotion",
+            json!({ "enabled": "boolean", "breathing_amp": "number", "sway_amp": "number" }),
+        ),
+        (
+            "pointerInteract",
+            json!({ "actor_id": "string", "dx": "number", "dy": "number", "impulse": "boolean" }),
+        ),
+        (
+            "setAgentStateMachine",
+            json!({ "spec": "{ default_state, rules: [{ state, clip_id, transition_ms, motion_boost }], secondary_motion: { breathing_amp, breathing_hz, sway_amp_rad, sway_hz, squash_strength, blink_interval_ms } }" }),
+        ),
+        (
+            "setEmotion",
+            json!({ "actor_id": "string", "emotion": "string", "intensity": "number 0..1" }),
+        ),
+        (
+            "setAgentParam",
+            json!({ "actor_id": "string", "name": "string", "value": "number" }),
+        ),
+        (
+            "setSocketPart",
+            json!({ "actor_id": "string", "socket_id": "string", "part_id": "string|null" }),
+        ),
+        (
+            "setSurfelStyle",
+            json!({ "outline": "optional boolean|null", "lod_bias": "number", "use_compute_skin": "boolean" }),
+        ),
+    ];
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "VoxletHostPacket",
+        "type": "object",
+        "required": ["cmd"],
+        "properties": {
+            "cmd": {
+                "enum": commands.iter().map(|(name, _)| name).collect::<Vec<_>>()
+            }
         },
+        "commands": commands.into_iter().collect::<std::collections::BTreeMap<_, _>>(),
         "note": "All command fields sit directly on the top-level JSON object alongside 'cmd'. Use `voxlet inspect <bundle.vxc> --summary --json` (or MCP resource `voxlet://scene/summary`) to get exact actor_id, clip_id, socket_id, and preset IDs."
     })
 }
@@ -533,6 +591,7 @@ fn host_packet_schema() -> Value {
 fn host_packet_example() -> Value {
     json!([
         { "cmd": "playActorClip", "actor_id": "*", "clip_id": "idle" },
+        { "cmd": "seekActorTimeMs", "actor_id": "actor", "clip_id": "idle", "time_ms": 250 },
         { "cmd": "setAgentState", "actor_id": "*", "state": "coding" },
         { "cmd": "setSpeechBubble", "actor_id": "*", "text": "Tests passed!", "emoji": "✨", "duration_ms": 4000 },
         { "cmd": "setSocketPart", "actor_id": "*", "socket_id": "head", "part_id": "wizard_hat" },
@@ -614,6 +673,7 @@ mod tests {
         let cmd_docs = hp_schema["commands"].as_object().unwrap();
         assert_eq!(enum_cmds.len(), cmd_docs.len());
         assert!(enum_cmds.iter().any(|cmd| cmd == "setBonePreview"));
+        assert!(enum_cmds.iter().any(|cmd| cmd == "seekActorTimeMs"));
         for cmd in enum_cmds {
             let name = cmd.as_str().unwrap();
             assert!(

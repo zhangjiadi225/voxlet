@@ -1,6 +1,6 @@
 # Editable pixel and particle entities
 
-A v2 entity describes what an object is, which parts belong to it, what can move, and how each part is drawn. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
+An editable v2 or v3 entity describes what an object is, which parts belong to it, what can move, and how each part is drawn. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
 
 ## First run
 
@@ -40,8 +40,47 @@ done
 1. **Identity and intent.** The source owns stable part IDs, actor-relative side, parent links, roles, tags, local pivots and anchors. Locks cover color, shape and motion. Named actions supply beats in milliseconds, joint angles and loop behavior. `describe` explains what drives a selected part. The hand can inherit its motion from the forearm.
 2. **Pixels.** Layers draw back to front. Each has its own pivot, offset from its parent, frames and per-beat overrides. Pixel coordinates start at the top left. The compiler records final ownership runs, source frame and transform, clipping and occlusion. `pixel` looks up a canvas position at a zero-based beat even when two layers have the same color. `paint_pixel` copies the addressed layer frame before editing it. `shift_layer` corrects one beat.
 3. **Particles.** A node carries a local origin and optional joint axis in a Z-up world. Patches generate oriented discs directly from named points, planes, boxes, cylinders or a revolved profile. Only the discs enter this rendering path. It uses the engine's progressive surfel codec and renderer. The mapping from decoded sample to part, patch, section and local coordinates accompanies the artifact. `pick`, `section`, `coverage` and `fit` inspect a representation. Use `draw`, `move_patch`, `add_patch`, `remove_patch` or `resample` for changes within a patch or node.
-4. **Playback.** The decoded rig owns the available clips. `action` reports actual playback packets per representation and can export joint tracks as a pattern. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
+4. **Playback.** The decoded rig owns the available clips. `action` reports playback packets per representation. Beat-aligned actions can also export a pattern. Independent tracks report a transfer restriction to prevent timing loss. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
+
+## Independent motion keys
+
+The v2 drawing clock stays in `beats_ms`. Its last entry defines the duration. Insert an intermediate key on one joint without retiming drawings, layer poses or beat-based rules. Reading a v2 document or editing an existing beat keeps its v2 identity rules. The first independent edit produces a v3 candidate. The active revision changes only after acceptance. Scene and pack codecs are unchanged.
+
+For the inspector above, read the active revision with `entity query "$P" --request '{"op":"history"}'`. Supply that revision in the following request to `entity edit "$P" --request` or the MCP edit tool.
+
+```json
+{
+  "mode": "trial",
+  "operation_id": "wave250",
+  "base_revision": "<active_revision>",
+  "changes": [{
+    "rep": "solid",
+    "ops": [{
+      "op": "insert_key",
+      "action": "wave.r",
+      "part": "forearm.r",
+      "key": { "ms": 250, "deg": 24 }
+    }]
+  }]
+}
+```
+
+Inspect the draft before accepting it. All original times are retained. The right forearm now has 14 keys, the upper arm has 13, and beat 3 still means 300 ms. The front drawing at 250 ms holds beat 2. Its original pack can be reused when every sampled drawing input is identical.
+
+```sh
+"$V" entity query "$P" --draft wave250 --request '{"op":"action","action":"wave.r"}'
+"$V" entity query "$P" --draft wave250 --request '{"op":"trace","rep":"solid","action":"wave.r","marker":{"part":"hand.r","anchor":"tip"},"times_ms":[200,250,300]}'
+```
+
+- `insert_key` requires a new time. `update_key` expects an existing time and the same key shape. `remove_key` takes `ms` at the operation level. A new track starts from identity at both endpoints. Required endpoints cannot be deleted. Editing a loop endpoint updates its peer and preserves whole turns.
+- Shared angles live in `tracks[part]`. A local operation sets `local: true` and uses the batch’s `rep`. It splits an existing shared track into explicit per-view tracks under `representation_tracks[rep][part]`. New local tracks affect only their own view. A joint may have only one applicable source. Use millisecond edits once a channel has been converted. The previous beat-based `angle` operation cannot overwrite it.
+- A legacy angle column with a near-half turn needs special care when another surface uses it. Converting it would add an intermediate rotation to that surface. The compiler rejects an implicit local split in this case. First insert a shared key at the intended midpoint, review the motion on all surfaces, then make the local edit.
+- For a free three-dimensional joint, use a full local transform, e.g. `{"op":"insert_key","part":"hand.r","action":"wave.r","local":true,"key":{"ms":250,"translation":[1,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}}`. Translation adds to the parent-local rest offset. Rotation is a unit quaternion in XYZW order applied after the rest orientation. Scale multiplies the rest scale per axis and must stay positive. Limited joints must stay on their hinge axis. Give near-half turns an intermediate orientation. Hinge tracks get a signed midpoint during encoding for intervals of 179.75° to 180°. Use shared angle keys for winding.
+- Keys use strictly increasing integer milliseconds from zero to duration. The runtime interpolates translations and scales linearly, rotations spherically, and holds the drawing selected at its original beat. Source locks, limits, contact rules and required views still apply. Evidence identifies the authored beat when present, the held drawing, source keys and extra samples. Sampling does not establish continuous clearance.
+- Discover both versions with `voxlet schema entity-v2 --example` and `voxlet schema entity-v3 --example`. The project history and portable session open result report `capabilities`. Read `source_versions`, `key_ops` and `track_kinds` from the executing compiler before offering these edits. Keep the previous source revision when a v2-only editor is still in use.
+
+To inspect a running instance, send `{"cmd":"seekActorTimeMs","actor_id":"mira","clip_id":"wave.r","time_ms":250}`. Use `sampledTimeMs` from playback telemetry for the actual position after looping, reversing or discrete time sampling. On Web, select the actor. During paused editing call `stepDeterministic(0)` after seeking to evaluate the pose without advancing the scene. Use `getActorPose("mira", "")` for all bound surfaces, or pass a single surface ID. Read the pose and telemetry from the same load generation and sample. Bounds cover every transformed point center in the selection before screen effects or occlusion. Mean displacement compares at most 120 corresponding samples. Missing comparisons after seeks or selection changes carry no displacement value.
 
 ## Split one editable target
 
@@ -287,9 +326,9 @@ Set `cast.acceptance` to an inspection to require it before saving. All expectat
 
 A project keeps the complete source identity at `sources/<revision>.json`. Small documents and earlier exports are plain JSON. Large explicit point tables use a manifest with `source_chunks: 1`. Each `groups` entry addresses one representation, part and patch, then lists content IDs in point order. Keep the accompanying `sources/blocks/<id>.json` files with the manifest. The compiler checks each block and the reconstructed document against its revision before opening it. To copy a project, retain all the referenced blocks, including those needed by its history. The full document, preview and pack formats remain independent.
 
-For interactive adjustments, load the saved `.vxc` once. Use `seekActorClip` to scrub an existing clip or [`setBonePreview`](../skills/voxlet-usage/references/host-integration.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
+For interactive adjustments, load the saved `.vxc` once. Use `seekActorTimeMs` for one actor’s exact clip time, `seekActorClip` for legacy frame or progress positioning or [`setBonePreview`](../skills/voxlet-usage/references/host-integration.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
 
-A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch containing only `angle` and `animate` can rebuild surface tracks from the source angles while retaining the rig layout, particles and bindings. Mixed edits check each part. Unchanged particle tiers keep their compressed v5 payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
+A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch of `angle`, `animate`, `insert_key`, `update_key` or `remove_key` edits can rebuild motion while retaining the rig layout, particles and bindings. Multi-action surfaces can reuse unchanged clips from the same in-memory compilation. A cold reopen rebuilds those clips from source to avoid accumulating preview quantization. Mixed edits check each part. Unchanged particle tiers keep their compressed v5 payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
 
 The compiler assembles a standalone preview, decodes the result for evaluation and writes a complete pack. Acceptance independently replays the source mutations. In the CLI, `work.updated_surface_tracks` lists representations updated through the track-only path when present. `work` describes the retained trial generation or the fresh acceptance replay. `trial_work` preserves the original trial's counts. Repeating an already committed command returns no new work. A repair can also explore unsuccessful candidates, listed in `attempts`.
 
@@ -301,19 +340,27 @@ Use `withAuthoringSession(module, input, callback)` on Web or `withAuthoringSess
 
 ```ts
 const input = { source: sourceJson, policy }
-await withAuthoringSession(module, input, async (opened, execute) => {
+const changes = [{ rep: 'solid', ops: [{
+  op: 'insert_key' as const, action: 'wave.r', part: 'forearm.r', key: { ms: 250, deg: 24 }
+}] }]
+const exported = await withAuthoringSession(module, input, async (opened, execute) => {
+  if (!opened.capabilities?.key_ops.includes('insert_key')) throw new Error('Update the compiler')
   const base = opened.revision
   const trial = await execute({ op: 'trial', base_revision: base, changes })
   const candidate = trial.result.candidate_revision
   if (!candidate) return
-  const check = await execute({ op: 'query', revision: candidate, request: { op: 'checks' } })
+  await execute({ op: 'query', revision: candidate, request: { op: 'checks' } })
   if (!trial.result.trial?.eligible || trial.result.requires_visual_review) {
     await execute({ op: 'discard', candidate_revision: candidate })
-    return check.result
+    return
   }
   const accepted = await execute({ op: 'accept', base_revision: base, candidate_revision: candidate })
   return execute({ op: 'export', revision: accepted.result.revision! })
 })
+if (exported) {
+  // Host writes all files, policy and evidence before switching its active pointer.
+  await saveRevisionAtomically(exported.result, exported.files)
+}
 ```
 
 - Supply a source object, a JSON string, or `{ manifest, readBlock }` as `input.source`. The reader returns the unmodified UTF-8 text for each block ID. Pin `input.revision` when reopening. Restore the policy from the host's accepted record. The helper sends ordered chunks of up to 32,768 UTF-16 units without splitting a surrogate pair. The compiler caps staged bytes with `VoxletLimits`.

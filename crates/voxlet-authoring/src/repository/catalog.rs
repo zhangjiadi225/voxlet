@@ -218,7 +218,9 @@ impl Search {
             }
         }
         match Document::read_source(path, &info.revision) {
-            Ok(doc) if doc.entity_id == hit.entity_id => {
+            Ok(doc)
+                if doc.entity_id == hit.entity_id && doc.schema_version == build.schema_version =>
+            {
                 hit.editable = true;
                 hit.declared_actions = doc.actions.into_keys().collect();
             }

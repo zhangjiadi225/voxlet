@@ -1,4 +1,5 @@
 //! Inline, portable authoring input. Neither sources nor selectors depend on frame/point order.
+use super::{supports_authoring_version, JointTrack};
 use crate::media::storage::{check_id, content_hash};
 use crate::pipelines::sprite::parts::PixelArt;
 use serde::{Deserialize, Serialize};
@@ -71,9 +72,9 @@ pub enum Lock {
     Motion,
 }
 
-/// The final beat defines the duration. Tracks contain angles at the beats, in degrees.
+/// The final beat defines duration. Independent keys never change the drawing clock.
 /// Geometry and local joint axes are specific to each representation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub beats_ms: Vec<u32>,
@@ -81,6 +82,10 @@ pub struct Action {
     pub angles_deg: BTreeMap<String, Vec<f32>>,
     #[serde(default)]
     pub looped: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tracks: BTreeMap<String, JointTrack>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub representation_tracks: BTreeMap<String, BTreeMap<String, JointTrack>>,
 }
 
 impl Action {
@@ -111,8 +116,13 @@ impl Action {
         }
     }
 
-    pub(crate) fn angle(&self, part: &str, beat: usize) -> f32 {
-        self.angles_deg.get(part).map_or(0.0, |angles| angles[beat])
+    pub(crate) fn angle(&self, rep: &str, part: &str, beat: usize) -> f32 {
+        if let Some(angles) = self.angles_deg.get(part) {
+            return angles[beat];
+        }
+        self.track(rep, part)
+            .and_then(|track| track.angle_at(self.beats_ms[beat]))
+            .unwrap_or_default()
     }
 }
 
@@ -151,8 +161,11 @@ impl Document {
 
     pub fn validate(&self) -> Result<(), String> {
         let limits = VoxletLimits::default();
-        if self.schema_version != AUTHORING_VERSION {
-            return Err(format!("expected schema_version {AUTHORING_VERSION}"));
+        if !supports_authoring_version(self.schema_version) {
+            return Err(format!(
+                "unsupported entity schema_version {}",
+                self.schema_version
+            ));
         }
         if self.parts.is_empty()
             || self.parts.len() > u16::MAX as usize
@@ -180,6 +193,7 @@ impl Document {
             }
         }
         let mut beats = 1usize;
+        let mut extra_keys = 0usize;
         for (id, action) in &self.actions {
             let times = &action.beats_ms;
             if id == REST
@@ -191,6 +205,7 @@ impl Document {
                 return Err(format!("{id}: reserved name or invalid action clock"));
             }
             beats = beats.saturating_add(times.len());
+            extra_keys = extra_keys.saturating_add(self.validate_tracks(id, action)?);
             for (part, angles) in &action.angles_deg {
                 let joint = self
                     .parts
@@ -224,7 +239,10 @@ impl Document {
             }
         }
         if beats > u16::MAX as usize
-            || beats.saturating_mul(self.parts.len()) > limits.max_uncompressed_bytes / 128
+            || beats
+                .saturating_mul(self.parts.len())
+                .saturating_add(extra_keys)
+                > limits.max_uncompressed_bytes / 128
         {
             return Err("motion data exceeds the frame or memory budget".into());
         }

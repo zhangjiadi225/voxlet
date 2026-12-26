@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 use voxlet_format::SurfelAsset;
 
+pub(super) const MAX_SURFACE_SAMPLES: usize = 120;
+
 pub(crate) fn compute_surfel_particles(asset: &SurfelAsset) -> Value {
     let active_count = asset.point_count();
     if active_count == 0 {
@@ -33,7 +35,7 @@ pub(crate) fn compute_surfel_particles(asset: &SurfelAsset) -> Value {
     let width = span_x.ceil().max(1.0) as usize;
     let height = span_z.ceil().max(1.0) as usize;
 
-    let max_samples = 120usize;
+    let max_samples = MAX_SURFACE_SAMPLES;
     let sample_n = active_count.min(max_samples);
     let stride = if active_count > max_samples {
         active_count as f64 / max_samples as f64

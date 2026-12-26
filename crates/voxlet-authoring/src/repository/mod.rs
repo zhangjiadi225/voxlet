@@ -1,8 +1,8 @@
 //! A portable entity directory. The only mutable publication point is
 //! entity-build.json. All paths inside records are relative to the directory.
 pub mod catalog;
-mod files;
 mod evidence;
+mod files;
 pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
 mod transaction;
@@ -172,7 +172,11 @@ impl Index {
             {
                 return Err("stale export revision".into());
             }
-            Document::read_source(source, revision)?
+            let doc = Document::read_source(source, revision)?;
+            if doc.schema_version != build.schema_version || doc.entity_id != build.entity_id {
+                return Err("export and source identities disagree".into());
+            }
+            doc
         } else {
             files::read(&files::path(source, "entity.json")?)?
         };
@@ -238,7 +242,8 @@ impl Snapshot {
 
     pub fn source(&self, root: &Path) -> Result<Document, String> {
         let doc = Document::read_source(root, &self.report.revision)?;
-        if doc.entity_id != self.build.entity_id {
+        if doc.entity_id != self.build.entity_id || doc.schema_version != self.build.schema_version
+        {
             return Err("source revision mismatch".into());
         }
         Ok(doc)

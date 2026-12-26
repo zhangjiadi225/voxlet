@@ -37,7 +37,7 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 >
 > **https://zhangjiadi225.github.io/voxlet/**
 >
-> Includes **22 live interactive assets** (`9` 2D high-FPS Indexed-Delta pets & turntables, `11` 2.5D MIT ShanHai VoxDex creatures & sprite stacks, `2` `320³` rigid PBR 3D heroes), one-click **Action Chain / Morph / Agent / HD-2D Night** demos, **Pixel Lab** dynamic pixel density studio, **5-track NLE Storyboard**, **WebCodecs MP4/WebM/PNG export**, and **MCP Spatial Inspector**.
+> Includes **21 interactive scenes** (`9` 2D pets and turntables, `10` MIT-licensed ShanHai VoxDex creatures with layered effects, and `2` 3D models), one-click **Action Chain / Morph / Agent / HD-2D Night** demos, **Pixel Lab** dynamic pixel density studio, **5-track NLE Storyboard**, **WebCodecs MP4/WebM/PNG export**, and **MCP Spatial Inspector**.
 
 ---
 
@@ -45,7 +45,7 @@ node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --r
 
 A clean macOS / NLE-inspired **4-panel WebGPU workstation** supporting instant **English / 简体中文** switching (`🌐 中文 / EN` button in the top-right bar):
 
-- **Left Library**: Searchable (EN + ZH) `All / 2D / 2.5D / 3D` gallery (`22` curated assets) + local `.png / .webp / .jpg / .glb / .vrm / .vxc` import.
+- **Left Library** supports English and Chinese search, `All / 2D / 2.5D / 3D` filters, and local `.png / .webp / .jpg / .glb / .vrm / .vxc` import.
 - **Center Live WebGPU Stage**: `120 FPS` real-time rendering with floating glass dock for universal **Particle Shatter**, **Singularity Implode**, **Oklab Cross-Asset Particle Morph** (`Flow / Vortex / Reform`, `2D ↔ 2.5D ↔ 3D`), Day/Night lighting, and camera orbit/pan.
 - **Right Inspector (`Motion / Scene / Curve`)**: Default-open **Actions & Chaining**, **Modular Sockets** (live rigid bone accessory swap), **Particle VFX**, **Cross-Asset Morph**, collapsible **Agent Interaction** (7 states, emotion bursts, lip-sync, pixel speech bubbles), **HD-2D lighting/parallax/DoF**, and a draggable **Cubic-Bezier Easing Curve**.
 - **Bottom NLE Timeline & Storyboard**: Transport bar, real per-frame filmstrip thumbnails, `Indexed-Delta · 256c` codec indicator, live **Frame Particle Data** (`Summary` & `Detail`), and a **5-track drag-to-retime Storyboard** (`MOTION / MORPH / CAMERA / LOOK/FX / AGENT`) with deterministic **WebCodecs MP4/WebM/PNG** export.
@@ -146,7 +146,7 @@ One manifest drives **multi-core CPU dissection/baking**, **schema & spatial val
 
 <sub>
   <b>Real Metal GPU QA Contact Sheet via <code>./examples/factory/run-factory-bench.sh</code></b><br />
-  Live Studio ships 8 full-480f 2D AI pets (<code>DeepSeek</code>, <code>Claude</code>, <code>Gemini</code>, <code>Qwen</code>, <code>GPT</code>, <code>Kimi</code>, <code>GLM</code>, <code>Grok</code>), 10 MIT ShanHai VoxDex 2.5D creatures, 2 MIT VoxBot 2D/2.5D assets, and 2 <code>320³</code> rigid PBR 3D heroes (<code>3D Nailong</code> &amp; <code>Concept Supercar</code>).
+  Studio includes 8 full-480f 2D AI pets (<code>DeepSeek</code>, <code>Claude</code>, <code>Gemini</code>, <code>Qwen</code>, <code>GPT</code>, <code>Kimi</code>, <code>GLM</code>, <code>Grok</code>), 10 MIT ShanHai VoxDex 2.5D creatures, the MIT-licensed four-direction VoxBot sprite, and 2 <code>320³</code> rigid PBR 3D heroes (<code>3D Nailong</code> &amp; <code>Concept Supercar</code>).
 </sub>
 
 </div>
@@ -191,7 +191,7 @@ Voxlet stores **only the outer surface shell ($O(N^2)$ instead of $O(N^3)$)** in
   --id mascot --fps 24 --target-height 160 --pixelize-mode contrast \
   --out-pack target/mascot-pack --out-scene target/mascot-scene
 
-# 3. Dissect 2.5D layered cutouts or horizontal sprite stacks
+# 3. Arrange 2D cutout layers at different depths
 ./target/release/voxlet dissect-layers --id diorama \
   --layer bg:back.png:12:0:36:0.01 \
   --layer fg:char.png:0:0:22:0.03 \
@@ -215,7 +215,7 @@ Voxlet stores **only the outer surface shell ($O(N^2)$ instead of $O(N^3)$)** in
 | :--- | :--- |
 | [`AGENTS.md`](./AGENTS.md) | Repository directory map, invariants, and skill routing table |
 | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) | **Usage Guide**: CLI subcommands, Studio Playground, MCP, React Native/Web integration, `HostPacket`, packaging |
-| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **Production Guide**: 2D sprites, 24 FPS video dissection, 2.5D stacks/layers, 3D sparse PBR baking, and GPU QA gates |
+| [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) | **Production Guide** for 2D sprites, 24 FPS video dissection, 2.5D layered cutouts, 3D sparse PBR baking, and GPU QA gates |
 
 ---
 

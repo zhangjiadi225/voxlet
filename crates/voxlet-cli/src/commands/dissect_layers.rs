@@ -5,8 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::json;
 use voxlet_compiler::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_layers_to_pack,
-    dissect_sprite_stack_to_pack, export_layer_normal_maps, run_depth_sidecar,
-    run_matting_sidecar, LayerSpec,
+    export_layer_normal_maps, run_depth_sidecar, run_matting_sidecar, LayerSpec,
 };
 
 use super::{compile_scene_dir_to_vxc, TempWorkDir};
@@ -52,9 +51,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut layers: Vec<LayerSpec> = Vec::new();
     let mut matting_cmd: Option<String> = None;
     let mut depth_cmd: Option<String> = None;
-    let mut stack_slices: Vec<PathBuf> = Vec::new();
-    let mut slice_spacing: f32 = 1.0;
-    let mut world_width: f32 = 20.0;
     let mut export_normal_map = false;
 
     let mut i = 0;
@@ -116,42 +112,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         .ok_or("missing --depth-cmd <cmd>")?
                         .to_string(),
                 );
-            }
-            "--stack-slices" => {
-                i += 1;
-                let spec = args
-                    .get(i)
-                    .ok_or("missing --stack-slices <a.png,b.png,...>")?;
-                for raw in spec.split(',') {
-                    let trimmed = raw.trim();
-                    if !trimmed.is_empty() {
-                        stack_slices.push(PathBuf::from(trimmed));
-                    }
-                }
-            }
-            "--slice-spacing" => {
-                i += 1;
-                let v: f32 = args
-                    .get(i)
-                    .ok_or("missing --slice-spacing <f32>")?
-                    .parse()
-                    .map_err(|_| "invalid --slice-spacing")?;
-                if !v.is_finite() || v <= 0.0 {
-                    return Err("--slice-spacing must be a positive finite number".into());
-                }
-                slice_spacing = v;
-            }
-            "--world-width" => {
-                i += 1;
-                let v: f32 = args
-                    .get(i)
-                    .ok_or("missing --world-width <f32>")?
-                    .parse()
-                    .map_err(|_| "invalid --world-width")?;
-                if !v.is_finite() || v <= 0.0 {
-                    return Err("--world-width must be a positive finite number".into());
-                }
-                world_width = v;
             }
             "--export-normal-map" => {
                 export_normal_map = true;
@@ -243,49 +203,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Ok(())
     };
 
-    if !stack_slices.is_empty() {
-        let mut guards: Vec<TempPngGuard> = Vec::new();
-        let mut eff_slices: Vec<PathBuf> = Vec::with_capacity(stack_slices.len());
-        let mut eff_bg_tol = bg_tolerance;
-        if let Some(mcmd) = matting_cmd.as_deref() {
-            let mut all_have_alpha = true;
-            for slice in &stack_slices {
-                let (guard, tol) = preprocess_with_matting(mcmd, slice, bg_tolerance)?;
-                if tol > 0.0 {
-                    all_have_alpha = false;
-                }
-                eff_slices.push(guard.0.clone());
-                guards.push(guard);
-            }
-            if all_have_alpha {
-                eff_bg_tol = 0.0;
-            }
-        } else {
-            eff_slices = stack_slices;
-        }
-
-        dissect_sprite_stack_to_pack(
-            &id,
-            &eff_slices,
-            slice_spacing,
-            world_width,
-            &pack_dir,
-            &scene_dir,
-            eff_bg_tol,
-        )
-        .map_err(|e| e.to_string())?;
-        drop(guards);
-
-        let normal_note = if export_normal_map {
-            let n = export_layer_normal_maps(&pack_dir.join("cards"), 2.0)
-                .map_err(|e| e.to_string())?;
-            format!(" (+ {n} normal maps)")
-        } else {
-            String::new()
-        };
-        return emit_result("sprite-stack", eff_slices.len(), &normal_note);
-    }
-
     if let Some(img_path) = from_image {
         let (matting_guard, eff_bg_tol) = if let Some(mcmd) = matting_cmd.as_deref() {
             let (guard, tol) = preprocess_with_matting(mcmd, &img_path, bg_tolerance)?;
@@ -359,7 +276,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("--depth-cmd requires --from-image <path>".into());
     }
     if layers.is_empty() {
-        return Err("at least one --layer, --from-image, or --stack-slices is required".into());
+        return Err("provide at least one --layer or use --from-image".into());
     }
 
     let mut guards: Vec<TempPngGuard> = Vec::new();

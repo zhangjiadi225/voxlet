@@ -152,7 +152,8 @@ impl Version {
 
     fn summary(&self) -> Output {
         Output::report(
-            json!({"revision":self.build.revision(),"work":self.build.work(),
+            json!({"revision":self.build.revision(),"schema_version":self.source.schema_version,
+            "capabilities":super::capabilities(),"work":self.build.work(),
             "checks":self.report,"policy":self.policy,"requires_visual_review":self.policy.needs_review()}),
         )
     }
@@ -192,11 +193,13 @@ impl Session {
     }
 
     fn stage(&mut self, policy: Policy, (trial, build): (Trial, Compilation)) -> Output {
+        let changed = trial.before.revision != trial.after.revision;
         let output = Output::report(
             json!({"trial":trial, "requires_visual_review":policy.needs_review(),
-            "candidate_revision":(trial.before.revision != trial.after.revision).then_some(&trial.after.revision)}),
+            "candidate_schema_version":changed.then_some(trial.candidate.schema_version),
+            "candidate_revision":changed.then_some(&trial.after.revision)}),
         );
-        if trial.before.revision != trial.after.revision {
+        if changed {
             self.draft = Some(Draft {
                 version: Version {
                     source: trial.candidate,
@@ -312,7 +315,8 @@ impl Session {
                 let v = self.version(&revision)?;
                 let archive = v.build.archive(&v.source)?;
                 Ok(Output {
-                    result: json!({"revision":revision,"policy":v.policy,"checks":v.report,"build":archive.report,
+                    result: json!({"revision":revision,"schema_version":v.source.schema_version,
+                    "capabilities":super::capabilities(),"policy":v.policy,"checks":v.report,"build":archive.report,
                     "requires_visual_review":v.policy.needs_review()}),
                     files: archive.files,
                 })

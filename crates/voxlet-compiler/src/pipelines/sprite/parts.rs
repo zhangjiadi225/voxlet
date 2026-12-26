@@ -311,6 +311,7 @@ impl PixelArt {
     fn pose_key(
         &self,
         doc: &Document,
+        rep: &str,
         action: &str,
         beat: usize,
     ) -> Vec<(usize, bool, [u32; 2], u32)> {
@@ -321,7 +322,7 @@ impl PixelArt {
                 let angle = doc
                     .actions
                     .get(action)
-                    .map_or(0., |a| a.angle(&layer.part, beat));
+                    .map_or(0., |a| a.angle(rep, &layer.part, beat));
                 (
                     k.frame,
                     k.hidden,
@@ -337,11 +338,11 @@ impl PixelArt {
         doc: &Document,
         order: &[usize],
         colors: &Colors,
-        key: (&str, usize, u32),
+        key: (&str, &str, usize, u32),
         inactive: &BTreeSet<String>,
         budget: &mut Budget,
     ) -> Result<(RgbaImage, FrameMap), String> {
-        let (action, beat, time_ms) = key;
+        let (rep, action, beat, time_ms) = key;
         let [w, h] = self.canvas;
         let mut poses = BTreeMap::<&str, Affine2>::new();
         for &i in order {
@@ -355,7 +356,7 @@ impl PixelArt {
             let ang = doc
                 .actions
                 .get(action)
-                .map_or(0.0, |a| a.angle(&layer.part, beat));
+                .map_or(0.0, |a| a.angle(rep, &layer.part, beat));
             let angle = if layer.reverse_angle { -ang } else { ang };
             let pose = parent
                 * Affine2::from_angle_translation(
@@ -441,6 +442,7 @@ impl PixelArt {
     pub(crate) fn compile(
         &self,
         doc: &Document,
+        rep: &str,
         id: &str,
     ) -> Result<(VoxletWorldBundle, Vec<FrameMap>), String> {
         let (colors, order, mut budget) = self.prepare(doc)?;
@@ -460,7 +462,7 @@ impl PixelArt {
             for (beat, &t) in times.iter().enumerate() {
                 if name != REST || beat == 0 {
                     // These are the only per-beat inputs to projection within one drawing.
-                    let pose = self.pose_key(doc, name, beat);
+                    let pose = self.pose_key(doc, rep, name, beat);
                     let (image, map) = if let Some(&(index, cost)) = reused.get(&pose) {
                         budget.charge(cost)?;
                         (
@@ -478,7 +480,7 @@ impl PixelArt {
                             doc,
                             &order,
                             &colors,
-                            (name, beat, t),
+                            (rep, name, beat, t),
                             &inactive,
                             &mut budget,
                         )?;

@@ -656,8 +656,7 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
     assert_eq!(meta_after["sockets"][0]["activePartId"], Value::Null);
 }
 
-#[test]
-fn surfel_bundle_inspection_particles_and_style_packet_work() {
+fn build_surfel_bundle() -> VoxletWorldBundle {
     use voxlet_format::{SurfelAsset, SurfelLodLevel, SurfelRigBinding, UnpackedSurfel};
 
     let bounds_min = [-2.0, -2.0, 0.0];
@@ -729,7 +728,7 @@ fn surfel_bundle_inspection_particles_and_style_packet_work() {
         walk_reference_speed: 10.0,
         sockets: vec![],
     };
-    let bundle = VoxletWorldBundle {
+    VoxletWorldBundle {
         meta: BundleMetadata {
             id: "surfel-rt-test".into(),
             title: "Surfel Runtime Test".into(),
@@ -770,8 +769,12 @@ fn surfel_bundle_inspection_particles_and_style_packet_work() {
         director_cues: vec![],
         camera_presets: vec![CameraPreset::default()],
         scroll_tour: vec![],
-    };
+    }
+}
 
+#[test]
+fn surfel_bundle_inspection_particles_and_style_packet_work() {
+    let bundle = build_surfel_bundle();
     let bytes = bundle.encode_vxc().expect("encode surfel v4 bundle");
     let mut rt = VoxletEngineRuntime::new(64, 1);
     rt.load_vxc_bytes(&bytes).expect("load surfel v4 bundle");
@@ -781,6 +784,9 @@ fn surfel_bundle_inspection_particles_and_style_packet_work() {
     assert_eq!(meta["sceneStats"]["surfelPoints"], 2);
     assert_eq!(meta["sceneStats"]["surfelVramBytes"], 32);
     assert_eq!(meta["sceneStats"]["surfelSkinned"], false);
+    assert_eq!(meta["hasCard"], false);
+    assert_eq!(meta["clips"][0]["frameCount"], 0);
+    assert_eq!(meta["clips"][0]["keyframeIndices"], json!([]));
 
     let particles: Value = serde_json::from_str(&rt.frame_particles_json(0)).unwrap();
     assert_eq!(particles["kind"], "surfel");
@@ -813,6 +819,299 @@ fn surfel_bundle_inspection_particles_and_style_packet_work() {
     assert!(morphed_sim.secondary_motion_enabled);
     assert!((morphed_sim.secondary_motion.breathing_amp - 0.42).abs() < 1e-4);
     assert!((morphed_sim.secondary_motion.sway_amp_rad - 0.05).abs() < 1e-4);
+}
+
+#[test]
+fn actor_milliseconds_and_sampled_points_are_scoped_to_the_evaluated_frame() {
+    let mut world = build_surfel_bundle();
+    let mut hand = world.rigs[0].bones[0].clone();
+    hand.id = "hand".into();
+    hand.parent_index = Some(0);
+    world.rigs[0].bones.push(hand);
+    let mut shell = world.surfels[0].clone();
+    shell.id = "hand_patch".into();
+    world.surfels.push(shell);
+    let mut binding = world.surfel_bindings[0].clone();
+    binding.surfel_id = "hand_patch".into();
+    binding.root_bone_id = Some("hand".into());
+    world.surfel_bindings.push(binding);
+    let clip = &mut world.rigs[0].clips[0];
+    clip.duration_ms = 1200;
+    clip.mode = LoopMode::Once;
+    clip.tracks.push(BoneTrack {
+        bone_id: "hand".into(),
+        keyframes: vec![
+            BoneKeyframe::default(),
+            BoneKeyframe {
+                t: 1.,
+                translation: [12., 0., 0.],
+                easing: voxlet_format::EasingKind::Linear,
+                ..Default::default()
+            },
+        ],
+    });
+    let mut second = world.actors[0].clone();
+    second.id = "echo".into();
+    second.initial_position[0] = 14.;
+    world.actors.push(second);
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    let bytes = world.encode_vxc().unwrap();
+    rt.load_vxc_bytes(&bytes).unwrap();
+    let data = |s: String| serde_json::from_str::<Value>(&s).unwrap();
+    let pose = |rt: &mut VoxletEngineRuntime, id: &str, selection: &str| {
+        data(rt.actor_pose_json(id, selection))
+    };
+    let seek = |rt: &mut VoxletEngineRuntime, actor: &str, ms: u32| {
+        rt.receive_packet(
+            &json!({
+                "cmd": "seekActorTimeMs", "actor_id": actor, "clip_id": "idle", "time_ms": ms
+            })
+            .to_string(),
+        )
+    };
+    let meta = data(rt.inspection_meta_json());
+    assert_eq!(meta["surfaces"].as_array().unwrap().len(), 2);
+    assert_eq!(meta["uniquePointCount"], 4);
+    assert_eq!(meta["instancePointCount"], 8);
+    assert!(seek(&mut rt, "unknown", 100).is_err());
+    rt.receive_packet(r#"{"cmd":"setPaused","paused":true}"#)
+        .unwrap();
+    for (a, b) in [(200, 300), (300, 200)] {
+        seek(&mut rt, "hero_0", a).unwrap();
+        seek(&mut rt, "echo", b).unwrap();
+        assert_eq!(pose(&mut rt, "echo", "")["reason"], "noSample");
+        rt.step_and_render(16.).unwrap();
+        for (actor, ms, origin) in [("hero_0", a, 0.), ("echo", b, 14.)] {
+            rt.set_actor_inspection_target(actor);
+            let status = data(rt.playback_telemetry_json());
+            let now = pose(&mut rt, actor, "hand_patch");
+            assert_eq!(now["ok"], true);
+            assert_eq!(now["sampleId"], status["sampleId"]);
+            assert_eq!(now["loadGeneration"], meta["loadGeneration"]);
+            assert_eq!(now["sampledTimeMs"].as_f64(), Some(ms as f64));
+            assert_eq!(now["transformedPointCount"], 2);
+            assert!(now["previousTimeMs"].is_null());
+            let offset = ms as f64 / 100.;
+            assert!((now["bones"][1]["local"][0].as_f64().unwrap() - offset).abs() < 1e-5);
+            let x = now["samples"][0]["world"][0].as_f64().unwrap();
+            assert!((x - origin - offset).abs() < 1e-4);
+            assert_eq!(pose(&mut rt, actor, "hand_patch"), now);
+            let all = pose(&mut rt, actor, "");
+            assert_eq!(all["transformedPointCount"], 4);
+            assert!(all["meanDisplacement"].is_null());
+        }
+        assert_eq!(rt.sim.as_ref().unwrap().time_ms, 0);
+    }
+    let pending = data(rt.drain_events_json().unwrap());
+    assert_eq!(pending.as_array().unwrap().len(), 1);
+    assert_eq!(pending[0]["event"], "ready");
+    rt.step_deterministic(100.).unwrap();
+    let next = pose(&mut rt, "echo", "");
+    assert_eq!(next["previousTimeMs"].as_f64(), Some(200.));
+    assert!((next["meanDisplacement"].as_f64().unwrap() - 0.5).abs() < 1e-4);
+    assert_eq!(pose(&mut rt, "echo", ""), next);
+    assert!(rt.drain_events_json().is_none());
+    rt.receive_packet(
+        r#"{"cmd":"setBonePreview","actor_id":"echo","bone_id":"hand","rotation_quat":[0,0,1,0]}"#,
+    )
+    .unwrap();
+    assert_eq!(data(rt.playback_telemetry_json())["sampleId"], 0);
+    assert_eq!(pose(&mut rt, "echo", "")["reason"], "noSample");
+    rt.step_deterministic(0.).unwrap();
+    let preview = pose(&mut rt, "echo", "");
+    assert_ne!(preview["sampleId"], next["sampleId"]);
+    assert_eq!(preview["sampledTimeMs"], next["sampledTimeMs"]);
+    assert!(preview["previousTimeMs"].is_null());
+    seek(&mut rt, "echo", 1200).unwrap();
+    assert_eq!(data(rt.playback_telemetry_json())["sampleId"], 0);
+    rt.step_deterministic(0.).unwrap();
+    let end = pose(&mut rt, "echo", "");
+    assert_ne!(end["sampleId"], preview["sampleId"]);
+    assert_eq!(end["sampledTimeMs"].as_f64(), Some(1200.));
+    let telemetry = data(rt.playback_telemetry_json());
+    assert_eq!(telemetry["clipClockMs"].as_f64(), Some(0.));
+    assert_eq!(telemetry["sampledTimeMs"].as_f64(), Some(1200.));
+    assert!(end["previousTimeMs"].is_null());
+    assert_eq!(pose(&mut rt, "echo", "bogus")["reason"], "unknownSurface");
+    assert_eq!(pose(&mut rt, "bogus", "")["reason"], "unknownActor");
+    world.rigs[0].bones[1].rest_offset[0] = 7.;
+    rt.load_vxc_bytes(&world.encode_vxc().unwrap()).unwrap();
+    rt.step_deterministic(0.).unwrap();
+    let reloaded = pose(&mut rt, "echo", "");
+    assert_ne!(reloaded["loadGeneration"], meta["loadGeneration"]);
+    assert!(reloaded["previousTimeMs"].is_null());
+    assert_eq!(reloaded["bones"][1]["local"][0].as_f64(), Some(7.));
+}
+
+#[test]
+fn equal_size_reordered_surfaces_do_not_share_displacement_samples() {
+    let mut world = build_surfel_bundle();
+    let mut second = world.surfels[0].clone();
+    second.id = "other".into();
+    let mut binding = world.surfel_bindings[0].clone();
+    binding.surfel_id = second.id.clone();
+    world.surfels.push(second);
+    world.surfel_bindings.push(binding);
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&world.encode_vxc().unwrap()).unwrap();
+    rt.step_deterministic(0.).unwrap();
+    let before: Value = serde_json::from_str(&rt.actor_pose_json("hero_0", "")).unwrap();
+    assert_eq!(before["transformedPointCount"], 4);
+    rt.step_deterministic(100.).unwrap();
+    rt.observed
+        .as_mut()
+        .unwrap()
+        .frame
+        .surfel_instances
+        .swap(0, 1);
+    let after: Value = serde_json::from_str(&rt.actor_pose_json("hero_0", "")).unwrap();
+    assert_eq!(after["transformedPointCount"], 4);
+    assert_ne!(
+        before["samples"][0]["surfaceId"],
+        after["samples"][0]["surfaceId"]
+    );
+    assert!(after["meanDisplacement"].is_null());
+}
+
+#[cfg(all(feature = "native-compiler", not(target_arch = "wasm32")))]
+#[test]
+fn native_duet_seek_swaps_local_hand_poses_after_reloading_reordered_tracks() {
+    use crate::{
+        voxlet_runtime_load_vxc, voxlet_runtime_send_packet, voxlet_runtime_step_and_render,
+    };
+    use glam::Vec3;
+    use std::ffi::CString;
+    use voxlet_authoring::scene::{Cast, Perform};
+
+    let mut fixture: Value = serde_json::from_str(include_str!(
+        "../../../../examples/authoring/inspector/duet-solid.json"
+    ))
+    .unwrap();
+    let cast: Cast = serde_json::from_value(fixture["cast"].take()).unwrap();
+    let perform: Perform = serde_json::from_value(fixture["perform"].take()).unwrap();
+    let robot = serde_json::from_str(include_str!(
+        "../../../../examples/authoring/inspector/entity.json"
+    ))
+    .unwrap();
+    let mut scene = cast
+        .compile_sources(&[("robot".into(), robot)].into())
+        .unwrap();
+    scene.perform(&perform.selection, &perform.action).unwrap();
+    let mut rt = VoxletEngineRuntime::new(128, 1);
+    let send = |rt: &mut VoxletEngineRuntime, packet: Value| {
+        let packet = CString::new(packet.to_string()).unwrap();
+        // The runtime and all input buffers outlive each synchronous C call.
+        unsafe { voxlet_runtime_send_packet(rt, packet.as_ptr()) }
+    };
+    let seek = |actor: &str, ms: u32| json!({"cmd":"seekActorTimeMs","actor_id":actor,"clip_id":"wave.r","time_ms":ms});
+    let mut reference = None;
+    let mut previous_load = None;
+    for _ in 0..2 {
+        let bytes = scene.world.encode_vxc().unwrap();
+        assert_eq!(
+            unsafe { voxlet_runtime_load_vxc(&mut rt, bytes.as_ptr(), bytes.len()) },
+            0
+        );
+        let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+        let count = meta["uniquePointCount"].as_u64().unwrap();
+        assert!(count > 0);
+        assert_eq!(meta["instancePointCount"], 2 * count);
+        assert_ne!(previous_load.as_ref(), Some(&meta["loadGeneration"]));
+        previous_load = Some(meta["loadGeneration"].clone());
+        assert_eq!(send(&mut rt, json!({"cmd":"setPaused","paused":true})), 0);
+        assert_eq!(send(&mut rt, seek("unknown", 200)), -3);
+        assert!(rt.last_error.as_ref().unwrap().contains("unknown actor"));
+        for (a, b) in [(200, 300), (300, 200)] {
+            assert_eq!(send(&mut rt, seek("mira", a)), 0);
+            assert_eq!(send(&mut rt, seek("echo", b)), 0);
+            assert_eq!(unsafe { voxlet_runtime_step_and_render(&mut rt, 0.) }, 0);
+            let mut positions = [Vec3::ZERO; 2];
+            for (actor, ms) in [("mira", a), ("echo", b)] {
+                let pose: Value = serde_json::from_str(&rt.actor_pose_json(actor, "")).unwrap();
+                assert_eq!(pose["ok"], true, "{pose}");
+                assert_eq!(pose["sampledTimeMs"].as_f64(), Some(f64::from(ms)));
+                assert_eq!(pose["transformedPointCount"], count);
+                assert!(pose["previousTimeMs"].is_null());
+                let local = |id: &str| {
+                    let bone = pose["bones"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|bone| bone["id"] == id)
+                        .unwrap();
+                    Vec3::from_array(serde_json::from_value(bone["local"].clone()).unwrap())
+                };
+                positions[usize::from(ms == 300)] = local("hand.r") - local("body");
+            }
+            assert!(positions[0].distance(positions[1]) > 1.);
+            let expected = reference.get_or_insert(positions);
+            for (actual, target) in positions.iter().zip(expected) {
+                assert!(actual.distance(*target) < 1e-4);
+            }
+            assert_eq!(rt.sim.as_ref().unwrap().time_ms, 0);
+        }
+        let clip = scene.world.rigs[0]
+            .clips
+            .iter_mut()
+            .find(|c| c.id == "wave.r")
+            .unwrap();
+        assert!(clip.tracks.len() >= 2);
+        clip.tracks.swap(0, 1);
+    }
+}
+
+#[test]
+fn mixed_inspection_uses_the_selected_rig_and_the_actual_drawing_track() {
+    let mut world = build_two_actor_bundle();
+    let mut art = build_surfel_bundle();
+    let rig = &mut world.rigs[0];
+    let mut parent = rig.bones[0].clone();
+    parent.id = "root".into();
+    parent.visual = BoneVisual::Empty;
+    rig.bones[0].parent_index = Some(0);
+    rig.bones.insert(0, parent);
+    rig.clips[0].tracks.insert(
+        0,
+        BoneTrack {
+            bone_id: "root".into(),
+            keyframes: vec![BoneKeyframe::default()],
+        },
+    );
+    let mut binding = art.surfel_bindings[0].clone();
+    binding.rig_id = rig.id.clone();
+    world.surfel_bindings.push(binding);
+    world.surfel_bindings.append(&mut art.surfel_bindings);
+    world.surfels.append(&mut art.surfels);
+    world.actors.append(&mut art.actors);
+    world.rigs.append(&mut art.rigs);
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&world.encode_vxc().unwrap()).unwrap();
+    let data = |s: String| serde_json::from_str::<Value>(&s).unwrap();
+    let meta = data(rt.inspection_meta_json());
+    assert_eq!(meta["hasCard"], true);
+    assert_eq!(meta["surfaces"][0]["id"], "hero_shell");
+    assert_eq!(meta["clips"][0]["keyframeIndices"], json!([0, 1]));
+    rt.receive_packet(r#"{"cmd":"seekActorClip","actor_id":"actor_a","clip_id":"idle_a","frame_index":1,"progress":0}"#).unwrap();
+    rt.step_deterministic(0.).unwrap();
+    let telemetry = data(rt.playback_telemetry_json());
+    assert_eq!(telemetry["localFrameIdx"], 1);
+    assert_eq!(telemetry["sampledTimeMs"].as_f64(), Some(400.));
+    assert_eq!(
+        data(rt.actor_pose_json("actor_a", "hero_shell"))["transformedPointCount"],
+        2
+    );
+    rt.set_actor_inspection_target("actor_b");
+    assert_eq!(data(rt.inspection_meta_json())["surfaces"], json!([]));
+    assert_eq!(
+        data(rt.actor_pose_json("actor_b", "hero_shell"))["reason"],
+        "unknownSurface"
+    );
+    rt.set_actor_inspection_target("hero_0");
+    assert!(rt.frame_rgba_bytes(0).is_empty());
+    assert_eq!(data(rt.frame_particles_json(0))["kind"], "surfel");
+    rt.set_actor_inspection_target("nonexistent");
+    assert_eq!(rt.playback_telemetry_json(), "{}");
+    assert_eq!(rt.frame_particles_json(0), "null");
 }
 
 #[test]

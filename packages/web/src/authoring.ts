@@ -1,4 +1,5 @@
 import {
+  checkAuthoringCommand,
   uploadAuthoringSource,
   type VoxletAuthorRequest,
   type VoxletAuthorResult,
@@ -37,7 +38,10 @@ export async function withAuthoringSession<T>(
   const send = (step: object) => readOutput(session.execute(JSON.stringify(step)));
   try {
     const opened = await uploadAuthoringSource(input, step => send(step).result);
-    return await use(opened, send);
+    return await use(opened, step => {
+      checkAuthoringCommand(opened, step);
+      return send(step);
+    });
   } finally {
     session.free();
   }

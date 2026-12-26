@@ -29,7 +29,6 @@ for required in \
   "$DIST_DIR/factory/bundles/glm_pet.vxc" \
   "$DIST_DIR/factory/bundles/grok_pet.vxc" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/voxbot-stack-stage.vxc" \
   "$DIST_DIR/voxbot-turntable-stage.vxc" \
   "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/voxbot-sample.glb" \
@@ -57,6 +56,8 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 
 echo "=== [3/4] Staging static site -> $STAGE_DIR (trimming duplicate bundles) ==="
 cp -R "$DIST_DIR/." "$STAGE_DIR/"
+# A direct deploy can copy a stale public bundle without running prepare-playground.sh.
+rm -f "$STAGE_DIR/voxbot-stack-stage.vxc"
 rm -rf "$STAGE_DIR/wasm" "$STAGE_DIR/voxlet-wasm/voxlet_ffi.wasm" "$STAGE_DIR/factory/bundles/deepseek_whale.vxc" "$STAGE_DIR/video-showcase"
 touch "$STAGE_DIR/.nojekyll"
 du -sh "$STAGE_DIR"

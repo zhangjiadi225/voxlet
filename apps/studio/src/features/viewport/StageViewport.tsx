@@ -2,7 +2,6 @@ import React from 'react';
 import {
   VoxletStage,
   type VoxletEngineEvent,
-  type VoxletFrameParticles,
   type VoxletPlaybackTelemetry,
   type VoxletSpeechBubble,
   type VoxletStageHandle,
@@ -63,7 +62,7 @@ export interface StageViewportProps {
   fallbackReason: string | null;
   activeClipId: string;
   telemetry: VoxletPlaybackTelemetry | null;
-  frameParticles: VoxletFrameParticles | null;
+  surfaceView: boolean;
   clips: ClipPickerItem[];
   clipPickerOpen: boolean;
   activeShowcase: Exclude<ShowcaseId, 'density'> | null;
@@ -105,6 +104,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   tourPlaying,
   fallbackReason,
   activeClipId,
+  telemetry,
+  surfaceView,
   clips,
   clipPickerOpen,
   activeShowcase,
@@ -131,10 +132,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     return <VideoCompareStage asset={selectedAsset} />;
   }
   const showDragToggle =
-    selectedAsset.category === '3d-voxel' ||
+    surfaceView || selectedAsset.category === '3d-voxel' ||
     selectedAsset.category === '2.5d-layer' ||
     selectedAsset.defaultDragMode === 'orbit';
-  const showTourToggle = selectedAsset.category === '3d-voxel' || tourPlaying;
+  const showTourToggle = surfaceView || selectedAsset.category === '3d-voxel' || tourPlaying;
   const morphNames = lang === 'zh' ? MORPH_STYLE_NAMES_ZH : MORPH_STYLE_NAMES_EN;
   const morphStyleLabel = morphNames[morphStyle % morphNames.length] ?? morphNames[0];
   const isLightStage =
@@ -279,6 +280,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             >
               {showcaseCaption}
             </span>
+          </div>
+        )}
+
+        {surfaceView && viewMode === 'live' && !activeShowcase && telemetry?.sampledTimeMs !== undefined && (
+          <div
+            className="vx-glass-dock vx-num"
+            style={{ position: 'absolute', top: 12, left: 14, padding: '4px 10px', fontSize: 11,
+              color: COLORS.textPrimary, pointerEvents: 'none', maxWidth: 'calc(100% - 28px)', overflow: 'hidden' }}
+          >
+            {telemetry.actorId} · {telemetry.resolvedClipId ?? '—'} · {Math.round(telemetry.sampledTimeMs)} ms
           </div>
         )}
 

@@ -1,9 +1,11 @@
 use super::{Check, Finding, Policy, RayExpectation, Report, Rule, Status};
-use crate::playback::{locate, Replay};
+use crate::playback::{locate, Replay, Schedule};
 use glam::{Affine2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use voxlet_compiler::entity::{Change, Document, Edit, Product, Representation, SourceMap};
+use voxlet_compiler::entity::{
+    AngleKey, Change, Document, Edit, PoseKey, Product, Representation, SourceMap,
+};
 
 impl Policy {
     pub(super) fn evaluate<'a>(
@@ -26,22 +28,7 @@ impl Policy {
             }
             let product = get(&rule.rep)
                 .ok_or_else(|| format!("{id}: unknown representation {}", rule.rep))?;
-            let result = rule.evaluate(doc, product);
-            let mut finding = result.unwrap_or_else(|reason| Finding {
-                status: Status::Unknown,
-                code: "insufficient_evidence".into(),
-                subject: rule.rep.clone(),
-                evidence: json!({"reason":reason}),
-                error: None,
-                allowed_edits: vec![],
-                retryable: false,
-            });
-            finding.allowed_edits.retain(|e| {
-                doc.parts
-                    .get(&e.part)
-                    .is_some_and(|p| !p.locked.contains(&e.change.field()))
-            });
-            finding.retryable = !finding.allowed_edits.is_empty();
+            let finding = rule.finding(doc, product, &[]);
             if finding.status == Status::Pass {
                 report
                     .coverage
@@ -54,6 +41,42 @@ impl Policy {
             report.checks.insert(id.clone(), finding);
         }
         Ok(report)
+    }
+}
+
+impl Rule {
+    pub(super) fn finding(&self, doc: &Document, product: &Product, extra: &[u32]) -> Finding {
+        let result = self.evaluate(doc, product, extra);
+        let mut finding = result.unwrap_or_else(|reason| Finding {
+            status: Status::Unknown,
+            code: "insufficient_evidence".into(),
+            subject: self.rep.clone(),
+            evidence: json!({"reason":reason}),
+            error: None,
+            allowed_edits: vec![],
+            retryable: false,
+        });
+        finding.allowed_edits.retain(|e| {
+            doc.parts
+                .get(&e.part)
+                .is_some_and(|p| !p.locked.contains(&e.change.field()))
+        });
+        // Adding a new key at a sampled minimum changes the authored timing.
+        // Only the caller can opt in to that change, never automatic repair.
+        let mut insertions = Vec::new();
+        finding.allowed_edits.retain(|e| {
+            if matches!(e.change, Change::InsertKey { .. }) {
+                insertions.push(e.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if !insertions.is_empty() {
+            finding.evidence["suggested_insertions"] = json!(insertions);
+        }
+        finding.retryable = !finding.allowed_edits.is_empty();
+        finding
     }
 }
 
@@ -92,29 +115,54 @@ fn nonnegative(v: f32) -> Result<f32, String> {
 
 fn angle_edits(
     doc: &Document,
+    rep: &str,
     action: &str,
-    beat: usize,
+    time_ms: u32,
     search: &[super::AngleSearch],
 ) -> Result<Vec<Edit>, String> {
     let mut edits = Vec::new();
     for joint in search {
-        let current = doc
+        let clip = doc
             .actions
             .get(action)
-            .ok_or("rest pose has no adjustable angle track")?
-            .angles_deg
-            .get(&joint.part)
-            .and_then(|v| v.get(beat))
-            .copied()
-            .ok_or("joint has no track at this beat")?;
+            .ok_or("rest pose has no adjustable angle track")?;
+        let ms = if clip.looped && time_ms == clip.duration_ms() {
+            0
+        } else {
+            time_ms
+        };
+        let track = clip.track(rep, &joint.part);
+        let Some(current) = clip.angle_at(rep, &joint.part, ms) else {
+            if track.is_some() {
+                // A TRS track may not be replaced with a single-axis rotation.
+                continue;
+            }
+            return Err("joint has no angle track".into());
+        };
+        let local = clip
+            .representation_tracks
+            .get(rep)
+            .is_some_and(|m| m.contains_key(&joint.part));
+        let beat = clip.beats_ms.binary_search(&ms).ok();
+        let keyed = track.is_some_and(|track| track.times().any(|t| t == ms));
         for &delta in &joint.deltas_deg {
+            let degrees = current + delta;
+            let key = PoseKey::Angle(AngleKey { ms, deg: degrees });
+            let action = action.to_owned();
+            let change = if let (None, Some(beat)) = (track, beat) {
+                Change::Angle {
+                    action,
+                    beat,
+                    degrees,
+                }
+            } else if keyed {
+                Change::UpdateKey { action, local, key }
+            } else {
+                Change::InsertKey { action, local, key }
+            };
             edits.push(Edit {
                 part: joint.part.clone(),
-                change: Change::Angle {
-                    action: action.to_owned(),
-                    beat,
-                    degrees: current + delta,
-                },
+                change,
             });
         }
     }
@@ -155,7 +203,12 @@ fn ray_result(
 }
 
 impl Rule {
-    fn evaluate(&self, doc: &Document, product: &Product) -> Result<Finding, String> {
+    fn evaluate(
+        &self,
+        doc: &Document,
+        product: &Product,
+        extra: &[u32],
+    ) -> Result<Finding, String> {
         let actor = &product
             .bundle
             .actors
@@ -182,7 +235,7 @@ impl Rule {
         };
         match &self.test {
             Check::Motion { goal } => {
-                let result = goal.measure(product, actor, beats(&goal.action)?)?;
+                let result = goal.measure_action(doc, &self.rep, product, actor, extra)?;
                 test(
                     "motion",
                     &goal.moving.part,
@@ -210,7 +263,7 @@ impl Rule {
                 let r = at(reference)?;
                 let delta = Vec3::from(r.position) - Vec3::from(m.position);
                 let sampled_beat = sampled(action, *beat);
-                let mut edits = angle_edits(doc, action, sampled_beat, search)?;
+                let mut edits = angle_edits(doc, &self.rep, action, t, search)?;
                 if *align {
                     let SourceMap::Pixels { frames } = &product.locations else {
                         return Err("shift repair needs pixel layers".into());
@@ -337,7 +390,7 @@ impl Rule {
                             h.rgb,
                         )
                     }),
-                    json!({"space":"world","time_ms":time,"clip":frame.actor(actor)?.resolved,"sampled_beat":sampled(action,*beat),
+                    json!({"space":"world","time_ms":time,"beat":beat,"clip":frame.actor(actor)?.resolved,"sampled_beat":sampled(action,*beat),
                         "origin":origin,"direction":direction,"detail":detail,"expect":expect,"hit":hit}),
                 )
             }
@@ -361,7 +414,7 @@ impl Rule {
                     "visible_edge_contact",
                     first,
                     if pair.is_some() { 0. } else { 1. },
-                    json!({"time_ms":time,"clip":pose.resolved,"sampled_beat":pixels.map.beat,"neighbor":second,"adjacent_cells":pair}),
+                    json!({"time_ms":time,"beat":beat,"clip":pose.resolved,"sampled_beat":pixels.map.beat,"neighbor":second,"adjacent_cells":pair}),
                     vec![],
                 )
             }
@@ -411,7 +464,10 @@ impl Rule {
                 replay.play(actor, action)?;
                 let mut worst = u32::MAX;
                 let mut evidence = Value::Null;
-                for &t in beats(action)? {
+                let schedule = Schedule::new(doc, &self.rep, action, [part.as_str()])?;
+                let times = schedule.samples(extra)?;
+                for sample in &times {
+                    let t = sample.time_ms;
                     let frame = replay.at(t)?;
                     let p = locate(
                         &product.bundle,
@@ -425,13 +481,15 @@ impl Rule {
                         },
                     )?;
                     let visible = p.visible_pixels.ok_or("missing visible count")?;
+                    let map = &frames[p.frame.ok_or("missing card frame")?];
+                    sample.check_drawing(action, map)?;
                     if visible < worst {
                         worst = visible;
-                        let map = &frames[p.frame.ok_or("missing card frame")?];
                         let r = &map.parts[part];
                         evidence = json!({"time_ms":t,"visible":visible,"clip":frame.actor(actor)?.resolved,"sampled_beat":map.beat,"clipped":r.clipped,"occluded_by":r.occluded_by});
                     }
                 }
+                evidence["samples"] = json!(times);
                 test(
                     "visible_pixels",
                     part,
@@ -450,19 +508,16 @@ impl Rule {
             } => {
                 let mut replay = Replay::new(&product.bundle);
                 replay.play(actor, action)?;
-                let times = beats(action)?;
-                let range = if let Some(i) = selected {
-                    if *i >= times.len() {
-                        return Err("missing beat".into());
-                    }
-                    *i..*i + 1
+                let schedule =
+                    Schedule::new(doc, &self.rep, action, [a.part.as_str(), b.part.as_str()])?;
+                let samples = if let Some(i) = selected {
+                    vec![schedule.at(*beats(action)?.get(*i).ok_or("missing beat")?)]
                 } else {
-                    0..times.len()
+                    schedule.samples(extra)?
                 };
                 let mut closest = (f32::INFINITY, 0);
-                for i in range {
-                    let t = times[i];
-                    let frame = replay.at(t)?;
+                for (i, sample) in samples.iter().enumerate() {
+                    let frame = replay.at(sample.time_ms)?;
                     let at = |m| {
                         locate(
                             &product.bundle,
@@ -478,14 +533,19 @@ impl Rule {
                         closest = (distance, i);
                     }
                 }
-                let (distance, beat) = closest;
-                let sampled_beat = sampled(action, beat);
-                let edits = angle_edits(doc, action, sampled_beat, search)?;
+                let (distance, i) = closest;
+                let sample = &samples[i];
+                let edits = angle_edits(doc, &self.rep, action, sample.time_ms, search)?;
+                let mut evidence = json!(sample);
+                evidence["clip"] = json!(action);
+                evidence["minimum_sampled"] = json!(distance);
+                evidence["other"] = json!(b);
+                evidence["samples"] = json!(samples);
                 test(
                     "marker_separation",
                     &a.part,
                     nonnegative(*minimum)? - distance,
-                    json!({"time_ms":times[beat],"beat":beat,"sampled_beat":sampled_beat,"clip":action,"minimum_sampled":distance,"other":b}),
+                    evidence,
                     edits,
                 )
             }

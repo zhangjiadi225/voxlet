@@ -5,14 +5,18 @@ use super::{
     SourceMap, COMPILER_VERSION,
 };
 use crate::{
-    entity::{Change, Edit},
-    media::storage::content_hash,
-    pipelines::surface::PartMap,
+    entity::Edit, media::storage::content_hash, pipelines::surface::PartMap,
     validator::validate_world_bundle,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
-use voxlet_format::{v5::SurfelCache, SurfelAsset, SurfelRigBinding, VoxletLimits, VxcV5Archive};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
+use voxlet_format::{
+    v5::SurfelCache, MotionClip3D, SurfelAsset, SurfelRigBinding, VoxletLimits, VxcV5Archive,
+};
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct BuildWork {
@@ -23,12 +27,17 @@ pub struct BuildWork {
     /// Surface representations where only the motion tracks were reassembled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updated_surface_tracks: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reused_surface_clips: BTreeMap<String, Vec<String>>,
 }
 
 struct Output {
     encoded: Encoded,
     product: Product,
     cache: SurfelCache,
+    // Only retained for multi-clip surfaces. Decoded preview rotations are
+    // quantized and cannot be used as source values in the next asset pack.
+    source_clips: BTreeMap<String, MotionClip3D>,
     parts: BTreeMap<String, u64>,
 }
 
@@ -44,7 +53,7 @@ enum Base<'a> {
     Stored(&'a Path, &'a EntityBuildReport),
     Edited {
         build: &'a Compilation,
-        tracks_only: bool,
+        changed: Option<&'a BTreeSet<&'a str>>,
     },
 }
 
@@ -99,7 +108,13 @@ impl<'a> PartReuse<'a> {
         .then_some(&self.old.encoded.locations)
     }
 
-    fn update_tracks(&self, doc: &Document, key: &str) -> Result<Product, String> {
+    fn update_tracks(
+        &self,
+        doc: &Document,
+        key: &str,
+        changed: &BTreeSet<&str>,
+        work: &mut BuildWork,
+    ) -> Result<Product, String> {
         let Representation::Surface(model) = &doc.representations[key] else {
             return Err("expected particle representation".into());
         };
@@ -107,8 +122,17 @@ impl<'a> PartReuse<'a> {
         let [rig] = product.bundle.rigs.as_mut_slice() else {
             return Err("expected one surface rig".into());
         };
-        // Always derive clips from source angles, never accumulate codec error.
-        rig.clips = model.clips(doc)?;
+        rig.clips = model.clips(doc, key, |id| {
+            if changed.contains(id) {
+                return None;
+            }
+            let clip = self.old.source_clips.get(id)?;
+            work.reused_surface_clips
+                .entry(key.into())
+                .or_default()
+                .push(id.into());
+            Some(clip.clone())
+        })?;
         let report = validate_world_bundle(&product.bundle, &VoxletLimits::default());
         if !report.is_valid() {
             return Err(report.errors.join(", "));
@@ -175,6 +199,9 @@ impl Compilation {
     /// Import the checked bytes of the active version, never a draft referred
     /// to by a caller. Older compiler versions rebuild on the next edit.
     pub fn reopen(doc: &Document, root: &Path, index: &EntityBuildReport) -> Result<Self, String> {
+        if index.schema_version != doc.schema_version || index.entity_id != doc.entity_id {
+            return Err("build index and source identity do not match".into());
+        }
         Self::build(doc, Base::Stored(root, index))
     }
 
@@ -189,16 +216,17 @@ impl Compilation {
         // Only these operations leave every surface node, parent and pivot
         // untouched. A mixed batch goes through the per-part dependency check.
         let changes: Vec<_> = changes.into_iter().collect();
-        let tracks_only = changes
+        let changed: Option<BTreeSet<&str>> = changes
             .iter()
             .flat_map(|(_, edits)| *edits)
-            .all(|edit| matches!(edit.change, Change::Angle { .. } | Change::Animate { .. }));
+            .map(|edit| edit.change.track_action())
+            .collect();
         let candidate = doc.apply_batch(changes, Some(&self.revision))?;
         let result = Self::build(
             &candidate,
             Base::Edited {
                 build: self,
-                tracks_only,
+                changed: changed.as_ref(),
             },
         )?;
         if result.revision == self.revision {
@@ -242,20 +270,18 @@ impl Compilation {
                 work.reused_representations.push(key.clone());
                 continue;
             }
-            let tracks_only = matches!(
-                base,
-                Base::Edited {
-                    tracks_only: true,
-                    ..
-                }
-            ) && matches!(rep, Representation::Surface(_));
+            let changed = match (&base, rep) {
+                (Base::Edited { changed, .. }, Representation::Surface(_)) => *changed,
+                _ => None,
+            };
             let parts = match old {
-                Some(out) if tracks_only => out.parts.clone(),
+                Some(out) if changed.is_some() => out.parts.clone(),
                 _ => part_keys(doc, key)?,
             };
             let from_disk = stored.filter(|(_, r)| {
                 matches(r) && r.asset.as_ref().is_some_and(|a| a.revision == revision)
             });
+            let mut source_clips = BTreeMap::new();
             let (encoded, locations) = if let Some((root, rep)) = from_disk {
                 work.reused_representations.push(key.clone());
                 let encoded = Encoded::read(root, rep)?;
@@ -277,13 +303,20 @@ impl Compilation {
                     };
                     group.entry(key.clone()).or_default().push(name.clone());
                 }
-                let product = match &reuse {
-                    Some(base) if tracks_only => {
+                let product = match (&reuse, changed) {
+                    (Some(base), Some(changed)) => {
                         work.updated_surface_tracks.push(key.clone());
-                        base.update_tracks(doc, key)?
+                        base.update_tracks(doc, key, changed, &mut work)?
                     }
                     _ => doc.compile_with(key, reuse.as_ref())?,
                 };
+                if matches!(rep, Representation::Surface(_)) && doc.actions.len() > 1 {
+                    for clip in &product.bundle.rigs[0].clips {
+                        if doc.actions.contains_key(&clip.id) {
+                            source_clips.insert(clip.id.clone(), clip.clone());
+                        }
+                    }
+                }
                 doc.encode_product(key, revision.clone(), dependency, product, reuse.as_ref())?
             };
             let (bundle, cache) = VxcV5Archive::open(&encoded.preview, &VoxletLimits::default())
@@ -304,6 +337,7 @@ impl Compilation {
                     encoded,
                     product: Product { bundle, locations },
                     cache,
+                    source_clips,
                     parts,
                 }),
             );

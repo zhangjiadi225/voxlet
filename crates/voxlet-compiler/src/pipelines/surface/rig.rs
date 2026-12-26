@@ -1,5 +1,5 @@
 use super::{finite, positive, PartMap, Shape, SurfaceModel};
-use crate::entity::{Document, PartReuse, REST};
+use crate::entity::{Document, JointTrack, PartReuse, REST};
 use crate::pipelines::mesh::pack_oriented;
 use glam::{Quat, Vec3};
 use std::collections::BTreeMap;
@@ -10,7 +10,12 @@ use voxlet_format::{
 };
 
 impl SurfaceModel {
-    pub(crate) fn clips(&self, doc: &Document) -> Result<Vec<MotionClip3D>, String> {
+    pub(crate) fn clips(
+        &self,
+        doc: &Document,
+        rep: &str,
+        mut retained: impl FnMut(&str) -> Option<MotionClip3D>,
+    ) -> Result<Vec<MotionClip3D>, String> {
         let mut clips = vec![MotionClip3D {
             id: REST.into(),
             duration_ms: 1000,
@@ -19,6 +24,10 @@ impl SurfaceModel {
             tracks: Vec::new(),
         }];
         for (id, action) in &doc.actions {
+            if let Some(clip) = retained(id) {
+                clips.push(clip);
+                continue;
+            }
             let mut tracks = Vec::new();
             for (bone, angles) in &action.angles_deg {
                 let axis = self.nodes[bone]
@@ -43,6 +52,56 @@ impl SurfaceModel {
                     keyframes,
                 });
             }
+            for (bone, track) in action.independent(rep) {
+                let time = |ms| crate::entity::tracks::normalized(ms, action.duration_ms());
+                let mut keyframes = Vec::new();
+                match track {
+                    JointTrack::Angle { keys } => {
+                        let axis = self.nodes[bone].axis()?;
+                        let pose = |t, deg: f32| BoneKeyframe {
+                            t,
+                            rotation_quat: Quat::from_axis_angle(axis, deg.to_radians()).to_array(),
+                            easing: EasingKind::Linear,
+                            ..Default::default()
+                        };
+                        for (i, k) in keys.iter().enumerate() {
+                            if i > 0
+                                && crate::entity::tracks::needs_midpoint(keys[i - 1].deg - k.deg)
+                            {
+                                let prev = keys[i - 1];
+                                keyframes.push(pose(
+                                    (time(prev.ms) + time(k.ms)) * 0.5,
+                                    (prev.deg + k.deg) * 0.5,
+                                ));
+                            }
+                            keyframes.push(pose(time(k.ms), k.deg));
+                        }
+                    }
+                    JointTrack::Trs { keys } => {
+                        let mut previous: Option<Quat> = None;
+                        for k in keys {
+                            let mut q = Quat::from_array(k.rotation_quat).normalize();
+                            if previous.is_some_and(|p| p.dot(q) < 0.) {
+                                q = -q;
+                            }
+                            previous = Some(q);
+                            keyframes.push(BoneKeyframe {
+                                t: time(k.ms),
+                                translation: k.translation,
+                                rotation_quat: q.to_array(),
+                                scale: k.scale,
+                                easing: EasingKind::Linear,
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+                tracks.push(BoneTrack {
+                    bone_id: bone.clone(),
+                    keyframes,
+                });
+            }
+            tracks.sort_by(|a, b| a.bone_id.cmp(&b.bone_id));
             clips.push(MotionClip3D {
                 id: id.clone(),
                 duration_ms: action.duration_ms(),
@@ -57,6 +116,7 @@ impl SurfaceModel {
     pub(crate) fn compile(
         &self,
         doc: &Document,
+        rep: &str,
         id: &str,
         reuse: Option<&PartReuse<'_>>,
     ) -> Result<(VoxletWorldBundle, BTreeMap<String, PartMap>), String> {
@@ -180,7 +240,7 @@ impl SurfaceModel {
             id: rig_id.clone(),
             walk_reference_speed: 1.,
             bones,
-            clips: self.clips(doc)?,
+            clips: self.clips(doc, rep, |_| None)?,
             sockets: vec![],
         };
         let actor = SceneActorSpec {

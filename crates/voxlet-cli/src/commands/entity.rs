@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use voxlet_compiler::entity::{load_document, AUTHORING_VERSION};
+use voxlet_compiler::entity::{load_document, supports_authoring_version, ENTITY_SCHEMA_VERSION};
 use voxlet_compiler::{
     compile_entity_manifest, load_entity_manifest, scaffold_entity_manifest, EntityBuildReport,
 };
@@ -28,7 +28,8 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
   voxlet entity edit <directory> --request <JSON | file>
     Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.
-    Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.";
+    Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.
+    Use insert_key, update_key or remove_key in milliseconds for independent v3 joint tracks.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first().map(String::as_str) else {
@@ -137,7 +138,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
         if only_rep.is_some() {
             return Err("a versioned entity needs all representations".into());
         }
-        let source = load_document(&mpath).map_err(|e| e.to_string())?.ok_or("--checks expects a v2 entity")?;
+        let source = load_document(&mpath).map_err(|e| e.to_string())?.ok_or("--checks expects an editable v2 or v3 entity")?;
         let policy = voxlet_compiler::media::storage::read_json(path).map_err(|e| e.to_string())?;
         voxlet_authoring::repository::Index::create(&out, &source, policy)?.build
     } else {
@@ -243,7 +244,10 @@ fn run_inspect(args: &[String]) -> Result<(), String> {
     let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
 
     if let Ok(build_rep) = serde_json::from_str::<EntityBuildReport>(&raw) {
-        if build_rep.schema_version == AUTHORING_VERSION {
+        if build_rep.schema_version != ENTITY_SCHEMA_VERSION && !supports_authoring_version(build_rep.schema_version) {
+            return Err(format!("unsupported entity build schema {}", build_rep.schema_version));
+        }
+        if supports_authoring_version(build_rep.schema_version) {
             for rep in build_rep.representations.values() {
                 rep.verify(p.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
             }

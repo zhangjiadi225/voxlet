@@ -97,7 +97,7 @@ pub fn dispatch(
             let create: Create = serde_json::from_value(request).map_err(|e| e.to_string())?;
             let index = Index::create(path, &create.source, create.policy)?;
             return Ok(
-                json!({"mode":create.mode,"revision":create.source.revision()?,"build":index.build}),
+                json!({"mode":create.mode,"capabilities":voxlet_authoring::portable::capabilities(),"revision":create.source.revision()?,"build":index.build}),
             );
         }
         let command: Command = serde_json::from_value(request).map_err(|e| e.to_string())?;
@@ -109,13 +109,15 @@ pub fn dispatch(
             None
         };
         let current = index.current(path)?;
-        let snapshot = if entry.state == voxlet_authoring::repository::State::Draft {
+        let is_draft = entry.state == voxlet_authoring::repository::State::Draft;
+        let snapshot = if is_draft {
             index.draft(path, &command.operation_id)?
         } else {
             current.clone()
         };
         let policy = index.policy_for(&snapshot)?;
         let mut response = json!({"operation_id":command.operation_id,"entry":entry,
+            "schema_version":current.build.schema_version,"candidate_schema_version":is_draft.then_some(snapshot.build.schema_version),
             "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
             "work":work,"trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
             "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
@@ -169,7 +171,7 @@ pub fn dispatch(
     if op == "history" {
         let index = Index::open(path)?;
         return Ok(
-            json!({"active_revision":index.current(path)?.report.revision,"history":index.repository.history,"operations":index.repository.operations}),
+            json!({"capabilities":voxlet_authoring::portable::capabilities(),"active_revision":index.current(path)?.report.revision,"history":index.repository.history,"operations":index.repository.operations}),
         );
     }
     let root = if path.is_dir() {
@@ -190,7 +192,7 @@ pub fn dispatch(
         }
         let source = load_document(path)
             .map_err(|e| e.to_string())?
-            .ok_or("expected an entity v2 source")?;
+            .ok_or("expected an editable v2 or v3 source")?;
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
         return finish(query.run(&source, &Policy::default())?);
     }
@@ -210,9 +212,12 @@ pub fn dispatch(
         .values()
         .next()
         .and_then(|r| r.asset.as_ref())
-        .ok_or("missing v2 source metadata")?;
+        .ok_or("missing editable source metadata")?;
     let source = Document::read_source(root, &info.revision)
         .map_err(|e| format!("editable source unavailable: {e}"))?;
+    if build.schema_version != source.schema_version || build.entity_id != source.entity_id {
+        return Err("source and build identities disagree".into());
+    }
     let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let mut result = query.with_products(&source, &policy, |key| {
         let Some(rep) = build.representations.get(key) else {
@@ -246,6 +251,14 @@ fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Po
         return Ok((snapshot.build, policy));
     }
     let build: EntityBuildReport = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+    if !super::supports_authoring_version(build.schema_version)
+        && build.schema_version != super::ENTITY_SCHEMA_VERSION
+    {
+        return Err(format!(
+            "unsupported entity build schema {}",
+            build.schema_version
+        ));
+    }
     for rep in build.representations.values() {
         rep.verify(root).map_err(|e| e.to_string())?;
     }

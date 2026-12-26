@@ -4,7 +4,7 @@ mod region;
 mod source;
 use crate::{
     guard::{Policy, Report},
-    playback::{locate, Marker, MotionGoal, Replay},
+    playback::{locate, Marker, MotionGoal, Replay, Schedule},
 };
 pub use action::{Channel, Pattern};
 pub use region::RegionQuery;
@@ -306,8 +306,7 @@ impl Query {
             Self::Motion { rep, goal } => {
                 let p = load(rep)?;
                 let p = p.borrow();
-                let action = doc.actions.get(&goal.action).ok_or("unknown motion goal")?;
-                json!(goal.measure(p, &actor(p)?, &action.beats_ms)?)
+                json!(goal.measure_action(doc, rep, p, &actor(p)?, &[])?)
             }
             Self::Trace {
                 rep,
@@ -320,12 +319,25 @@ impl Query {
                 let actor = actor(p)?;
                 let mut replay = Replay::new(&p.bundle);
                 replay.play(&actor, action)?;
+                let schedule = Schedule::new(doc, rep, action, [marker.part.as_str()])?;
                 let mut samples = vec![];
                 for &t in times_ms {
                     let frame = replay.at(t)?;
                     let pose = frame.actor(&actor)?;
                     let location = locate(&p.bundle, &p.locations, &frame, pose, marker)?;
-                    samples.push(json!({"time_ms":frame.frame.time_ms,"requested_clip":pose.requested,"clip":pose.resolved,"progress":pose.progress,"location":location}));
+                    let at = schedule.at(t);
+                    if let SourceMap::Pixels { frames } = &p.locations {
+                        at.check_drawing(
+                            action,
+                            &frames[location.frame.ok_or("missing card frame")?],
+                        )?;
+                    }
+                    let mut sample = json!(at);
+                    sample["requested_clip"] = json!(pose.requested);
+                    sample["clip"] = json!(pose.resolved);
+                    sample["progress"] = json!(pose.progress);
+                    sample["location"] = json!(location);
+                    samples.push(sample);
                 }
                 json!({"actor":actor,"marker":marker,"samples":samples})
             }

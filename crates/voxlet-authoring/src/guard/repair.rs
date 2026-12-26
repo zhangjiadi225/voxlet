@@ -111,14 +111,14 @@ impl Policy {
     ) -> Result<Trial, String> {
         let after = self.inspect_compilation(&candidate, build)?;
         let joint_impacts = super::readiness::joint_impacts(original, &candidate, changes)?;
-        let tracks = self.tracks(&candidate, build, &after, changes, &joint_impacts);
+        let tracks = self.tracks(&candidate, build, &before, &after, changes, &joint_impacts);
         let configured = !self.rules.is_empty();
         let missing = tracks.iter().any(|t| !t.uncovered.is_empty());
         let eligible = before.revision != after.revision
             && after.satisfied()
-            && tracks.iter().all(|t| t.playback_error.is_none())
+            && tracks.iter().all(super::TrackProof::passed)
             && (!configured || !missing);
-        let stop = if !after.satisfied() || tracks.iter().any(|t| t.playback_error.is_some()) {
+        let stop = if !after.satisfied() || tracks.iter().any(|t| !t.passed()) {
             "rejected"
         } else if !configured {
             "unchecked"
@@ -219,13 +219,30 @@ impl Policy {
             }
             break "no_safe_improvement";
         };
+        // Independent timed repairs have the same coverage requirements as
+        // manual edits, including after a draft is reopened and replayed.
+        let tracks = self.tracks(
+            &candidate,
+            &build,
+            &before,
+            &after,
+            &mutations,
+            &Default::default(),
+        );
+        let stop = if tracks.iter().any(|t| !t.passed()) {
+            "rejected"
+        } else if stop == "passed" && tracks.iter().any(|t| !t.uncovered.is_empty()) {
+            "missing_action_goals"
+        } else {
+            stop
+        };
         Ok((
             Trial {
                 work: build.work().clone(),
                 configured: !self.rules.is_empty(),
-                tracks: vec![],
+                tracks,
                 joint_impacts: Default::default(),
-                eligible: after.passed() && !mutations.is_empty(),
+                eligible: stop == "passed",
                 before,
                 after,
                 candidate,

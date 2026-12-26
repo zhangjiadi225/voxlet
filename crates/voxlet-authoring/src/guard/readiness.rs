@@ -1,10 +1,10 @@
 //! A saved work-in-progress may have no checks. Track the difference between
 //! replaying a clip and meeting a declared goal on the part that changed.
-use super::{Check, Compilation, Mutation, Policy, Report};
-use crate::playback::{pixel_frame, Replay};
+use super::{Check, Compilation, Finding, Mutation, Policy, Report, Status};
+use crate::playback::{pixel_frame, Replay, SampleTime, Schedule};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use voxlet_compiler::entity::{Change, Document, Selector, SourceMap};
+use voxlet_compiler::entity::{Change, Document, Product, Selector, SourceMap};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,8 +24,33 @@ pub struct TrackProof {
     pub action: String,
     pub parts: BTreeSet<String>,
     pub beats_ms: Vec<u32>,
+    pub samples: Vec<SampleTime>,
+    /// Additional checks at edited instants no longer in the source (deletions).
+    /// Keep these on the transaction so a revision's normal report is reproducible.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub supplemental_checks: BTreeMap<String, Finding>,
     pub uncovered: BTreeSet<String>,
     pub playback_error: Option<String>,
+}
+
+impl TrackProof {
+    pub(super) fn passed(&self) -> bool {
+        self.playback_error.is_none()
+            && self
+                .supplemental_checks
+                .values()
+                .all(|f| f.status == Status::Pass)
+    }
+}
+
+impl Finding {
+    fn sampled(&self, ms: u32) -> bool {
+        self.evidence["samples"].as_array().is_some_and(|samples| {
+            samples
+                .binary_search_by_key(&Some(u64::from(ms)), |s| s["time_ms"].as_u64())
+                .is_ok()
+        })
+    }
 }
 
 impl Policy {
@@ -70,7 +95,40 @@ impl Policy {
 }
 
 impl Check {
-    fn covers(&self, doc: &Document, part: &str) -> bool {
+    fn samples_interval(&self) -> bool {
+        matches!(
+            self,
+            Self::Motion { .. } | Self::Visible { .. } | Self::Separation { beat: None, .. }
+        )
+    }
+
+    fn covers(&self, doc: &Document, part: &str, ms: Option<u32>) -> bool {
+        // A check pinned to a drawing cannot approve a different point in
+        // time. Whole-clip checks sample every driving track of their subjects.
+        if let Some(ms) = ms {
+            let beat = match self {
+                Self::Motion { goal } if !(goal.window_ms[0]..=goal.window_ms[1]).contains(&ms) => {
+                    return false
+                }
+                Self::Join { beat, .. }
+                | Self::PixelContact { beat, .. }
+                | Self::PosedRay { beat, .. }
+                | Self::Separation {
+                    beat: Some(beat), ..
+                } => Some(*beat),
+                _ => None,
+            };
+            if let Some(i) = beat {
+                let action = &doc.actions[self.action()];
+                let Some(&time) = action.beats_ms.get(i) else {
+                    return false;
+                };
+                let same_seam = action.looped && time.abs_diff(ms) == action.duration_ms();
+                if time != ms && !same_seam {
+                    return false;
+                }
+            }
+        }
         // Moving a joint also moves the descendants observed by a goal.
         let related = |id: &str| {
             let mut next = Some(id);
@@ -99,27 +157,35 @@ impl Check {
     }
 }
 
+type ChangedParts = BTreeMap<String, BTreeSet<Option<u32>>>;
+
 pub(crate) fn track_scope<'a>(
     doc: &'a Document,
     changes: &'a [Mutation],
-) -> BTreeMap<(&'a str, &'a str), BTreeSet<String>> {
-    let mut tracks = BTreeMap::<(&str, &str), BTreeSet<String>>::new();
+) -> BTreeMap<(&'a str, &'a str), ChangedParts> {
+    let mut tracks = BTreeMap::<(&str, &str), ChangedParts>::new();
     for change in changes {
         for edit in &change.ops {
-            if let Change::Animate {
-                action, angles_deg, ..
-            } = &edit.change
+            let (action, local, time) = match &edit.change {
+                Change::Animate {
+                    action, angles_deg, ..
+                } => (action, angles_deg.is_none(), None),
+                Change::InsertKey { action, local, key }
+                | Change::UpdateKey { action, local, key } => (action, *local, Some(key.ms())),
+                Change::RemoveKey { action, local, ms } => (action, *local, Some(*ms)),
+                _ => continue,
+            };
+            for rep in doc
+                .representations
+                .keys()
+                .filter(|r| !local || *r == &change.rep)
             {
-                for rep in doc
-                    .representations
-                    .keys()
-                    .filter(|r| angles_deg.is_some() || *r == &change.rep)
-                {
-                    tracks
-                        .entry((rep, action))
-                        .or_default()
-                        .insert(edit.part.clone());
-                }
+                tracks
+                    .entry((rep, action))
+                    .or_default()
+                    .entry(edit.part.clone())
+                    .or_default()
+                    .insert(time);
             }
         }
     }
@@ -182,12 +248,7 @@ pub(super) fn joint_impacts(
             let actions = doc
                 .actions
                 .iter()
-                .filter(|(_, action)| {
-                    action
-                        .angles_deg
-                        .keys()
-                        .any(|id| drivers.contains(id.as_str()))
-                })
+                .filter(|(_, action)| drivers.iter().any(|id| action.has_motion(&change.rep, id)))
                 .map(|(name, _)| name.clone())
                 .collect();
             let descendants = doc
@@ -213,21 +274,77 @@ pub(super) fn joint_impacts(
 }
 
 impl Policy {
+    fn check_edited_times(
+        &self,
+        doc: &Document,
+        product: &Product,
+        report: &Report,
+        goals: &[String],
+        parts: &ChangedParts,
+    ) -> (BTreeSet<String>, BTreeMap<String, Finding>) {
+        let mut missing = parts.clone();
+        let mut supplemental = BTreeMap::new();
+        for id in goals {
+            let rule = &self.rules[id];
+            let mut finding = &report.checks[id];
+            let interval = rule.test.samples_interval();
+            if interval {
+                // Removing a key can also remove the only observation at its
+                // time. Repeat each applicable goal, even if a second goal
+                // has already covered this joint.
+                let mut extra = BTreeSet::new();
+                for (part, edited) in parts {
+                    for &ms in edited.iter().flatten() {
+                        if rule.test.covers(doc, part, Some(ms)) && !finding.sampled(ms) {
+                            extra.insert(ms);
+                        }
+                    }
+                }
+                if !extra.is_empty() {
+                    let extra: Vec<_> = extra.into_iter().collect();
+                    supplemental.insert(id.clone(), rule.finding(doc, product, &extra));
+                    finding = &supplemental[id];
+                }
+            }
+            if finding.status == Status::Pass {
+                for (part, times) in &mut missing {
+                    times.retain(|&ms| {
+                        !rule.test.covers(doc, part, ms)
+                            || (interval && ms.is_some_and(|t| !finding.sampled(t)))
+                    });
+                }
+            }
+        }
+        missing.retain(|_, times| !times.is_empty());
+        (missing.into_keys().collect(), supplemental)
+    }
+
     pub(super) fn tracks(
         &self,
         doc: &Document,
         build: &Compilation,
+        before: &Report,
         report: &Report,
         changes: &[Mutation],
         joints: &BTreeMap<String, JointImpact>,
     ) -> Vec<TrackProof> {
         let mut scope = track_scope(doc, changes);
+        // A shared off-beat change may leave the complete pixel representation
+        // byte-identical. All existing policy checks still run on that product.
+        scope.retain(|(rep, _), parts| {
+            if before.artifacts.get(*rep) == report.artifacts.get(*rep) {
+                parts.retain(|_, times| times.contains(&None));
+            }
+            !parts.is_empty()
+        });
         for (part, impact) in joints {
             for action in &impact.actions {
                 scope
                     .entry((&impact.rep, action))
                     .or_default()
-                    .insert(part.clone());
+                    .entry(part.clone())
+                    .or_default()
+                    .insert(None);
             }
         }
         scope
@@ -237,7 +354,11 @@ impl Policy {
                 let product = build
                     .product(rep)
                     .expect("every compiled representation has a decoded product");
-                let verify = || -> Result<(), String> {
+                let mut samples = Vec::new();
+                let mut verify = || -> Result<(), String> {
+                    let schedule = Schedule::new(doc, rep, name, parts.keys().map(String::as_str))?;
+                    let edited: Vec<_> = parts.values().flatten().flatten().copied().collect();
+                    samples = schedule.samples(&edited)?;
                     let actor = &product
                         .bundle
                         .actors
@@ -246,41 +367,36 @@ impl Policy {
                         .id;
                     let mut replay = Replay::new(&product.bundle);
                     replay.play(actor, name)?;
-                    for (i, &ms) in action.beats_ms.iter().enumerate() {
+                    for time in &samples {
+                        let ms = time.time_ms;
                         let frame = replay.at(ms)?;
                         let pose = frame.actor(actor)?;
                         if let SourceMap::Pixels { frames } = &product.locations {
                             let pixels = pixel_frame(&product.bundle, frames, &frame, pose)?;
-                            if pixels.map.action != name
-                                || pixels.map.beat != action.sampled_beat(i)
-                            {
-                                return Err(format!(
-                                    "{name} at {ms} ms: unexpected displayed drawing"
-                                ));
-                            }
+                            time.check_drawing(name, pixels.map)?;
                         } else if pose.surfels.is_empty() {
                             return Err("clip has no particle draws".into());
                         }
                     }
                     Ok(())
                 };
-                let goals = report.coverage.get(rep).and_then(|a| a.get(name));
-                let uncovered = parts
-                    .iter()
-                    .filter(|part| {
-                        !goals.is_some_and(|ids| {
-                            ids.iter().any(|id| self.rules[id].test.covers(doc, part))
-                        })
-                    })
-                    .cloned()
-                    .collect();
+                let playback_error = verify().err();
+                let goals = report
+                    .coverage
+                    .get(rep)
+                    .and_then(|a| a.get(name))
+                    .map_or(&[][..], Vec::as_slice);
+                let (uncovered, supplemental_checks) =
+                    self.check_edited_times(doc, product, report, goals, &parts);
                 TrackProof {
                     rep: rep.into(),
                     action: name.into(),
-                    parts,
+                    parts: parts.into_keys().collect(),
                     beats_ms: action.beats_ms.clone(),
+                    samples,
+                    supplemental_checks,
                     uncovered,
-                    playback_error: verify().err(),
+                    playback_error,
                 }
             })
             .collect()

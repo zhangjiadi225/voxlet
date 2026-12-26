@@ -157,29 +157,6 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   };
 }
 
-const VOXBOT_STACK_ASSET: StudioAsset = {
-  id: 'voxbot-stack-stage',
-  label: 'VoxBot Stack · 2.5D Slices',
-  category: '2.5d-layer',
-  specBadge: '35-slice · 2.5D Stack',
-  bundleUrl: assetUrl('voxbot-stack-stage.vxc'),
-  upscale: 1,
-  actorId: 'voxbot_stack',
-  defaultPreset: 'stack_overview',
-  defaultDragMode: 'orbit',
-  dayImage: assetUrl('media/voxbot-stack-day.png'),
-  nightImage: assetUrl('media/voxbot-stack-night.png'),
-  clips: [
-    {
-      id: 'idle_turntable',
-      label: 'idle_turntable · 360° Stack Spin',
-      frames: 1,
-      previewGif: assetUrl('media/voxbot-stack-day.png'),
-    },
-  ],
-  notice: 'MIT Official · VoxBot 35-Slice 2.5D Sprite Stacking (dissect-layers --stack-slices)',
-};
-
 const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   id: 'voxbot-turntable-stage',
   label: 'VoxBot 4-Dir · Turntable',
@@ -244,7 +221,6 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     defaultPreset: 'sprite_overview',
   },
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
-  VOXBOT_STACK_ASSET,
   VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
 ];

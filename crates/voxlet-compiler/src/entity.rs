@@ -36,12 +36,20 @@ pub use joint::{JointEdit, PivotPoint};
 mod product;
 mod sockets;
 mod source;
+pub(crate) mod tracks;
+pub use tracks::{AngleKey, JointTrack, PoseKey, TrsKey};
 pub use sockets::{select_equipment, Socket, Sockets};
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
 pub use product::{AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap};
 pub(crate) use product::PartReuse;
 
 pub const ENTITY_SCHEMA_VERSION: u32 = 1;
+/// New actions with independent joint keys opt into this source version.
+pub const TRACK_VERSION: u32 = 3;
+
+pub fn supports_authoring_version(version: u32) -> bool {
+    matches!(version, AUTHORING_VERSION | TRACK_VERSION)
+}
 
 fn default_schema_version() -> u32 {
     ENTITY_SCHEMA_VERSION
@@ -222,7 +230,7 @@ pub struct EntityBuildReport {
     pub representations: BTreeMap<String, CompiledRepresentation>,
 }
 
-/// Read a self-contained v2 document, leaving v1 path-based recipes to the original loader.
+/// Read an editable document, leaving v1 path-based recipes to the original loader.
 pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
     #[derive(Deserialize)]
     struct Version {
@@ -251,10 +259,20 @@ pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
             message,
         });
     }
-    if ver.schema_version == Some(AUTHORING_VERSION) {
-        serde_json::from_slice(&raw).map(Some).map_err(error)
-    } else {
-        Ok(None)
+    match ver.schema_version.unwrap_or(ENTITY_SCHEMA_VERSION) {
+        ENTITY_SCHEMA_VERSION => Ok(None),
+        version if supports_authoring_version(version) => {
+            let doc: Document = serde_json::from_slice(&raw).map_err(error)?;
+            doc.validate().map_err(|message| CompileError::Json {
+                path: path.display().to_string(),
+                message,
+            })?;
+            Ok(Some(doc))
+        }
+        version => Err(CompileError::Json {
+            path: path.display().to_string(),
+            message: format!("unsupported entity schema_version {version}"),
+        }),
     }
 }
 

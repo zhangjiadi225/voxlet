@@ -122,3 +122,125 @@ fn hold_boundaries_survive_disabled_interpolation_and_swinging_a_parent_is_insuf
     assert!(!report.passed);
     assert_eq!(report.cycles, 0);
 }
+
+#[test]
+fn sampling_outside_the_declared_motion_window_is_not_evidence_of_a_goal() {
+    use serde_json::json;
+    use voxlet_authoring::guard::Policy;
+    let policy: Policy = serde_json::from_value(json!({"rules":{"wave":{
+        "rep":"solid","kind":"motion","goal":wave("solid")
+    }}}))
+    .unwrap();
+    let outside = serde_json::from_value(json!({"rep":"solid","ops":[{
+        "op":"insert_key","action":"wave.r","part":"forearm.r","local":true,
+        "key":{"ms":50,"deg":1}
+    }]}))
+    .unwrap();
+    let trial = policy.trial(&robot(), &[outside]).unwrap();
+    assert!(trial.after.passed());
+    assert_eq!(trial.stop, "missing_action_goals");
+    assert!(trial.tracks[0].uncovered.contains("forearm.r"));
+}
+
+#[test]
+fn local_trs_follows_the_decoded_pose_through_blending_preview_and_ik() {
+    use glam::Vec3;
+    use serde_json::json;
+    use voxlet_authoring::guard::Policy;
+    use voxlet_format::{BoneVisual, TwoBoneIkSpec};
+    use voxlet_sim::packet::HostPacket;
+
+    let source = robot();
+    let motion = json!({"rep":"solid","ops":[{
+        "op":"insert_key","action":"wave.r","part":"hand.r","local":true,
+        "key":{"ms":250,"translation":[1,2,3],"rotation_quat":[0,0,0,1],"scale":[1,1,2]}
+    }]});
+    let mut clearance = json!({"rep":"solid","kind":"separation","action":"wave.r",
+        "a":{"part":"hand.r","anchor":"tip"},"b":{"part":"forearm.r","anchor":"wrist"},
+        "minimum":1});
+    let policy: Policy = serde_json::from_value(json!({"rules":{"gap":clearance}})).unwrap();
+    let trial = policy
+        .trial(&source, &[serde_json::from_value(motion).unwrap()])
+        .unwrap();
+    assert!(trial.eligible);
+    assert_eq!(trial.tracks.len(), 1);
+    assert_eq!(trial.tracks[0].rep, "solid");
+    assert_eq!(
+        trial.before.artifacts["front"],
+        trial.after.artifacts["front"]
+    );
+    clearance["minimum"] = json!(50);
+    clearance["search"] = json!([{"part":"hand.r","deltas_deg":[-10]}]);
+    let policy: Policy = serde_json::from_value(json!({"rules":{"gap":clearance}})).unwrap();
+    let finding = &policy.inspect(&trial.candidate).unwrap().checks["gap"];
+    assert_eq!(finding.status, voxlet_authoring::guard::Status::Fail);
+    assert!(finding.allowed_edits.is_empty());
+    let mut product = trial.candidate.encode("solid").unwrap().decode().unwrap();
+    let rig = &mut product.bundle.rigs[0];
+    let hand = rig.bones.iter().position(|b| b.id == "hand.r").unwrap();
+    let parent = rig.bones[hand].parent_index.unwrap() as usize;
+    // Attach two observation probes to the decoded joint. The authored
+    // surface and its binding still supply the actual marker measurement.
+    rig.bones[hand].visual = BoneVisual::IkLimb(TwoBoneIkSpec {
+        upper_len: 2.,
+        lower_len: 2.,
+        rest_target: [0., 0., -2.],
+        pole_hint: [0., 1., 0.],
+        upper_brick_id: "upper".into(),
+        lower_brick_id: "lower".into(),
+    });
+    rig.sockets.push(
+        serde_json::from_value(json!({
+            "id":"grip","label":"Grip","bone_id":"hand.r","local_offset":[0,0,-12]
+        }))
+        .unwrap(),
+    );
+    let actor = &product.bundle.actors[0].id;
+    let mut replay = Replay::new(&product.bundle);
+    let marker = wave("solid").moving;
+    let observe = |frame: &voxlet_sim::observation::ObservedFrame| {
+        let pose = frame.actor(actor).unwrap();
+        let tip = locate(&product.bundle, &product.locations, frame, pose, &marker).unwrap();
+        let tip = Vec3::from(tip.position);
+        assert!(tip.distance(pose.sockets[0].1) < 0.001);
+        let (joint, solution) = &pose.ik[0];
+        assert_eq!(*joint, hand);
+        assert!(
+            solution
+                .root_pos
+                .distance(pose.bones[hand].transform_point3(Vec3::ZERO))
+                < 0.001
+        );
+        let expected = solution.root_pos + (tip - solution.root_pos).normalize() * 2.;
+        assert!(solution.end_pos.distance(expected) < 0.001);
+        pose.bones[parent].inverse().transform_point3(tip)
+    };
+    replay.play(actor, REST).unwrap();
+    replay.sim.apply_packet(HostPacket::PlayActorClip {
+        actor_id: actor.clone(),
+        clip_id: "wave.r".into(),
+    });
+    for _ in 0..4 {
+        replay.sim.step(50.);
+    }
+    let blended = replay.sim.step_observed(50.);
+    let pose = blended.actor(actor).unwrap();
+    let w = pose.transition.as_ref().unwrap().weight;
+    assert!(w > 0. && w < 1.);
+    let offset = Vec3::new(w, 2. * w, -18. + 3. * w);
+    assert!(observe(&blended).distance(offset - Vec3::Z * (12. * (1. + w))) < 0.01);
+    replay
+        .sim
+        .try_apply_packet(HostPacket::SetBonePreview {
+            actor_id: actor.clone(),
+            bone_id: "hand.r".into(),
+            rotation_quat: Some([1., 0., 0., 0.]),
+        })
+        .unwrap();
+    let preview = replay.sim.step_observed(0.);
+    assert!(observe(&preview).distance(offset + Vec3::Z * (12. * (1. + w))) < 0.01);
+    replay.sim.seek_actor_time_ms(actor, "wave.r", 250).unwrap();
+    let settled = replay.sim.step_observed(0.);
+    assert!(settled.actor(actor).unwrap().transition.is_none());
+    assert!(observe(&settled).distance(Vec3::new(1., 2., -39.)) < 0.01);
+}

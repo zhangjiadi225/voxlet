@@ -339,7 +339,7 @@ pub(crate) fn render_bundle_video(
         sim.camera = preset.into();
     }
     for pkt in req.initial_packets {
-        sim.apply_packet(pkt);
+        sim.try_apply_packet(pkt)?;
     }
     if let Some(cid) = &req.clip {
         sim.apply_packet(HostPacket::PlayActorClip {

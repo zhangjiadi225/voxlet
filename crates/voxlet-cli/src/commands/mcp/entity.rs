@@ -12,7 +12,7 @@ pub(super) fn definitions() -> [Value; 2] {
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial split or draw with a probed selection, set_joint on rigid parts and other edits with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial split or draw with a probed selection, set_joint on rigid parts or insert_key, update_key and remove_key at local clip times with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
@@ -325,4 +325,75 @@ fn particle_map_and_joint_edits_reopen_at_the_confirmed_revision() {
     assert!(dispatch(false, &path, request, None)
         .unwrap_err()
         .contains("stale"));
+}
+
+#[test]
+fn timed_trial_has_the_same_revision_through_cli_mcp_and_portable_session() {
+    use voxlet_authoring::portable::{Session, SessionCommand};
+    use voxlet_compiler::media::storage::ScratchDir;
+
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let project = scratch.path().join("timed");
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../../examples/authoring/inspector/entity.json"
+    ))
+    .unwrap();
+    let mut policy: Value = serde_json::from_str(include_str!(
+        "../../../../../examples/authoring/inspector/checks.json"
+    ))
+    .unwrap();
+    // Compare numerical checks and revision storage. Image approval is
+    // tested separately and cannot be granted by a portable session.
+    policy["visual_review"] = json!(false);
+    let created = dispatch(
+        true,
+        &project,
+        json!({"mode":"create","source":source,"policy":policy}),
+        None,
+    )
+    .unwrap();
+    let base = &created["revision"];
+    let changes = json!([{"rep":"solid","ops":[
+        {"op":"insert_key","part":"forearm.r","action":"wave.r","key":{"ms":250,"deg":24}}
+    ]}]);
+    let trial =
+        json!({"mode":"trial","operation_id":"insert250","base_revision":base,"changes":changes});
+    let via_mcp = call(NAMES[1], &json!({"path":project,"request":trial}));
+    assert_eq!(via_mcp["isError"], false, "{via_mcp}");
+    let draft: Value =
+        serde_json::from_str(via_mcp["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(draft["schema_version"], 2);
+    assert_eq!(draft["candidate_schema_version"], 3);
+    assert_eq!(draft["active_revision"], *base);
+    let candidate = &draft["entry"]["candidate_revision"];
+    let again = dispatch(true, &project, trial, None).unwrap();
+    assert_eq!(again["entry"]["candidate_revision"], *candidate);
+
+    let mut session = Session::default();
+    let mut send = |request: Value| {
+        let step: SessionCommand = serde_json::from_value(request).unwrap();
+        session.execute(step).unwrap().result
+    };
+    send(json!({"op":"append","sequence":0,"text":source.to_string()}));
+    let opened = send(json!({"op":"open","revision":base,"policy":policy}));
+    assert_eq!(opened["capabilities"], created["capabilities"]);
+    let preview = send(json!({"op":"trial","base_revision":base,"changes":changes}));
+    assert_eq!(preview["candidate_revision"], *candidate);
+    assert_eq!(preview["trial"]["eligible"], true);
+    let confirmed = dispatch(
+        true,
+        &project,
+        json!({"mode":"accept","operation_id":"insert250",
+        "base_revision":base,"candidate_revision":candidate}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(confirmed["active_revision"], *candidate);
+    assert_eq!(confirmed["schema_version"], 3);
+    let accepted = send(json!({"op":"accept","base_revision":base,"candidate_revision":candidate}));
+    let reopened = dispatch(false, &project, json!({"op":"history"}), None).unwrap();
+    assert_eq!(reopened["active_revision"], accepted["revision"]);
+    let bad = json!({"mode":"trial","operation_id":"unknown","base_revision":candidate,
+        "changes":[{"rep":"solid","ops":[{"op":"overwrite_keys","part":"forearm.r"}]}]});
+    assert!(dispatch(true, &project, bad, None).is_err());
 }
