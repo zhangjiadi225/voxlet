@@ -27,6 +27,8 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
+Read exact layers or named patches with `source`. For raw particle surfaces, run `pick` and preview `neighborhood` before `sculpt` or a multi-point `draw`. Preserve the source point ID across insertions. Protect important openings and colors with sampled `ray` checks.
+
 Use `describe`, `action` and `trace` before editing. Check the actual pose at several beats and camera angles. Apply a local `trial` or a bounded `repair` with a fixed policy. Inspect `--draft <id>` using `render` and read `trial` before accepting. Preserve `unknown` when the evidence cannot settle a question. Verify both packs and scenes with `check` and visually review `render-qa` images. A passing script alone does not perform that review.
 
 ## Golden Rules

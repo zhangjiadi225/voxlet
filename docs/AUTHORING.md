@@ -43,6 +43,20 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports actual playback packets per representation and can export joint tracks as a pattern. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+## Editing a thin particle surface
+
+```sh
+node examples/authoring/vessel/exercise.mjs target/debug/voxlet target/qa --render
+```
+
+[The vessel example](../examples/authoring/vessel/exercise.mjs) generates a portable source of individually named points, including two sides of the same wall, an open spout and a handle. It selects the outer wall, raises and smooths the surface, paints a motif and inserts detail. The draft remains pending. Compare the images in `before/` and `decorate/`.
+
+- `{"op":"source","rep":"front","part":"hand.r","frame":0}` returns original glyph rows, palette and layer settings. For a surface, specify `patch` and optionally `point_id`. A point read returns its local values and current material and visibility after strokes.
+- Use `pick` or a scene ray to get a stable `point_id`. A raw point's numeric section may change after insertion. Keep the part and patch together with the ID. Generated surfaces instead use section and UV coordinates.
+- `{"op":"neighborhood","rep":"solid","target":{"part":"cup","patch":"walls"},"seed":"outer.150.36","radius":6}` returns patch-local positions and path distances to visible, similarly oriented neighbors. The graph uses overlapping support and tangent agreement. Its connections are estimates. Separate ambiguous surfaces into different patches. A point set alone cannot prove closure or volume.
+- `sculpt` takes `seed`, `radius` and a `tool`. Use `{"kind":"pull","distance":0.45}` for signed normal motion, `slide` with `delta` for tangential motion, `smooth` with `strength` from 0 to 1, or `refine` with `spacing` and a fresh ID `prefix` for one pass of supported edge insertions. Existing IDs stay intact. `add_point` inserts an explicit oriented sample. `draw` accepts a `points` region containing selected `ids` for paint, erase and restore.
+- A policy `ray` rule checks a decoded rest-pose hit (`target`, optional `point_id` or `rgb`) or a clear ray. Use multiple probes and visual review for openings. `artifacts` returns a verified build manifest for the project or a specified draft. Use its paths to check both exports.
+
 ## Repair, acceptance and recovery
 
 Start with `history` and `checks`. Copy the active revision into `base_revision`, choose a fresh `operation_id` and send `entity edit <project> --request <file>`. The examples below show the request body. Use one operation per ID.

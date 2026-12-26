@@ -1,4 +1,4 @@
-use super::{finite, positive, PartMap, SurfaceModel};
+use super::{finite, positive, PartMap, Shape, SurfaceModel};
 use crate::entity::{Document, REST};
 use crate::pipelines::mesh::pack_oriented;
 use glam::{Quat, Vec3};
@@ -93,6 +93,16 @@ impl SurfaceModel {
                 surfel_id: None,
                 patches: node.patches.keys().cloned().collect(),
                 points: vec![],
+                point_ids: node
+                    .patches
+                    .iter()
+                    .filter_map(|(name, p)| {
+                        let Shape::Points { points } = &p.shape else {
+                            return None;
+                        };
+                        Some((name.clone(), points.keys().cloned().collect()))
+                    })
+                    .collect(),
                 anchors: node.anchors.clone(),
                 rest_origin: origin.to_array(),
             };

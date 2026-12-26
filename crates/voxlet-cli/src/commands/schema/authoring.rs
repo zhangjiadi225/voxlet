@@ -56,10 +56,14 @@ pub(crate) fn source_schema() -> Value {
 }
 pub(crate) fn query_schema() -> Value {
     json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
         "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, separation, support) for a saved scene."},
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
+        "part":{"type":"string"},"frame":{"type":"integer","minimum":0,"description":"Optional source frame index for the named pixel layer."},
+        "patch":{"type":"string","description":"Name of the source patch on a particle node."},"point_id":{"type":"string","description":"A persistent raw point ID within this patch."},
+        "seed":{"type":"string","description":"Named source point on the selected patch."},
+        "radius":{"type":"number","exclusiveMinimum":0,"description":"Distance along compatible oriented neighbors, in local units."},
         "filter":{"type":"object","description":"Find by tags, part selector, license, revision, representations and actions."},
         "pattern":{"type":"object","required":["beats_ms","tracks"],"description":"Optional action pattern. Tracks use target role and side selectors, angles_deg and optional parent and axis requirements."},
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
@@ -70,6 +74,21 @@ pub(crate) fn query_schema() -> Value {
         "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
     }})
 }
+fn edit_operation() -> Value {
+    json!({"type":"object","required":["op","part"],"properties":{
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt"]},
+        "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
+        "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
+        "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},
+            "distance":{"type":"number"},"delta":{"type":"array"},"strength":{"type":"number","minimum":0,"maximum":1},"spacing":{"type":"number"},"prefix":{"type":"string"}}},
+        "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"canvas":{"type":"array"},"glyph":{"type":"string"},
+        "delta_px":{"type":"array"},"degrees":{"type":"number"},"delta":{"type":"array"},"spacing":{"type":"number"},
+        "beats_ms":{"type":"array"},"looped":{"type":"boolean"},"angles_deg":{"type":"array"},"keys":{"type":"array"},
+        "source":{"type":"object","description":"New patch for add_patch."},
+        "stroke":{"type":"object","required":["id","region","effect"],"description":"Select band (section, u, v), point (id), or points (ids). Apply paint with material, erase or restore."}
+    }})
+}
+
 pub(crate) fn edit_schema() -> Value {
     json!({"type":"object","required":["mode"],"properties":{
         "mode":{"enum":["create","trial","repair","accept","discard","restore","compose"]},
@@ -79,9 +98,7 @@ pub(crate) fn edit_schema() -> Value {
         "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":{"type":"object"},
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
         "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
-            "rep":{"type":"string"},"ops":{"type":"array","items":{"type":"object","required":["op","part"],"properties":{
-                "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample"]}
-            }}}
+            "rep":{"type":"string"},"ops":{"type":"array","items":edit_operation()}
         }}}
     }})
 }

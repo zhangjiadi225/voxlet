@@ -1,5 +1,6 @@
 //! The same read protocol runs in the CLI, MCP server and device compilers.
 mod action;
+mod source;
 use crate::{
     guard::Policy,
     playback::{locate, Marker, MotionGoal, Replay},
@@ -21,6 +22,16 @@ pub enum Query {
         selector: Selector,
     },
     Checks,
+    Source {
+        rep: String,
+        part: String,
+        #[serde(default)]
+        frame: Option<usize>,
+        #[serde(default)]
+        patch: Option<String>,
+        #[serde(default)]
+        point_id: Option<String>,
+    },
     Action {
         action: String,
         #[serde(default)]
@@ -45,6 +56,12 @@ pub enum Query {
         normal: [f32; 3],
         #[serde(default)]
         detail: Detail,
+    },
+    Neighborhood {
+        rep: String,
+        target: Target,
+        seed: String,
+        radius: f32,
     },
     Coverage {
         rep: String,
@@ -110,6 +127,30 @@ impl Query {
                 .ok_or("missing preview actor")
         };
         let evidence = match self {
+            Self::Source {
+                rep,
+                part,
+                frame,
+                patch,
+                point_id,
+            } => source::inspect(
+                doc,
+                rep,
+                part,
+                *frame,
+                patch.as_deref(),
+                point_id.as_deref(),
+            )?,
+            Self::Neighborhood {
+                rep,
+                target,
+                seed,
+                radius,
+            } => {
+                let p = model(rep)?.patch(target)?;
+                json!({"method":"oriented_neighbors","target":target,"seed":seed,"radius":radius,
+                    "space":"patch_local","points":p.neighborhood(seed, *radius)?})
+            }
             Self::Action { action, pattern } => {
                 action::inspect(doc, action, pattern.as_ref(), fetch)?
             }

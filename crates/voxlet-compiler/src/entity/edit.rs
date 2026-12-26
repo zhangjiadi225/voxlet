@@ -2,7 +2,7 @@
 use super::{Action, Document, Lock, Representation, SourceMap};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
-use crate::pipelines::surface::{Effect, Patch, Stroke};
+use crate::pipelines::surface::{Effect, OrientedPoint, Patch, Shape, Stroke, Tool};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +45,17 @@ pub enum Change {
         action: String,
         beat: usize,
         degrees: f32,
+    },
+    AddPoint {
+        patch: String,
+        point_id: String,
+        point: OrientedPoint,
+    },
+    Sculpt {
+        patch: String,
+        seed: String,
+        radius: f32,
+        tool: Tool,
     },
     MovePatch {
         patch: String,
@@ -127,7 +138,7 @@ impl Document {
         if locks.contains(&Lock::Color)
             && matches!(
                 edit.change,
-                Change::AddPatch { .. } | Change::RemovePatch { .. }
+                Change::AddPatch { .. } | Change::RemovePatch { .. } | Change::AddPoint { .. }
             )
         {
             return Err(format!("{part}: cannot replace a color-locked patch"));
@@ -273,8 +284,40 @@ impl Document {
                             *v += d;
                         }
                     }
+                    Change::AddPoint {
+                        patch,
+                        point_id,
+                        point,
+                    } => {
+                        let Shape::Points { points } =
+                            &mut patches.get_mut(patch).ok_or("unknown patch")?.shape
+                        else {
+                            return Err("add_point requires an explicit point patch".into());
+                        };
+                        if points.insert(point_id.clone(), point.clone()).is_some() {
+                            return Err(format!("point already exists: {point_id}"));
+                        }
+                    }
+                    Change::Sculpt {
+                        patch,
+                        seed,
+                        radius,
+                        tool,
+                    } => {
+                        patches
+                            .get_mut(patch)
+                            .ok_or("unknown patch")?
+                            .sculpt(seed, *radius, tool)?;
+                    }
                     Change::Resample { patch, spacing } => {
-                        patches.get_mut(patch).ok_or("unknown patch")?.spacing = Some(*spacing)
+                        let patch = patches.get_mut(patch).ok_or("unknown patch")?;
+                        if matches!(patch.shape, Shape::Points { .. }) {
+                            return Err(
+                                "raw points use sculpt with refine instead of parametric spacing"
+                                    .into(),
+                            );
+                        }
+                        patch.spacing = Some(*spacing);
                     }
                     Change::Draw { patch, stroke } => patches
                         .get_mut(patch)

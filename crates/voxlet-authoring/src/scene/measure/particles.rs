@@ -1,7 +1,7 @@
 use super::{Detail, Frame, SourceMap, Subject};
 use glam::{Mat4, Vec3, Vec4};
 use serde::Serialize;
-use voxlet_compiler::pipelines::surface::Address;
+use voxlet_compiler::pipelines::surface::{Address, PartMap};
 use voxlet_format::SurfelAsset;
 
 #[derive(Serialize)]
@@ -12,6 +12,8 @@ pub(super) struct Hit {
     actor: String,
     part: String,
     patch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    point_id: Option<String>,
     section: u32,
     uv: [f32; 2],
     rgb: [u8; 3],
@@ -22,6 +24,7 @@ struct Disc<'a> {
     part: &'a str,
     patch: &'a str,
     address: &'a Address,
+    map: &'a PartMap,
     rgb: [u8; 3],
     center: Vec3,
     u: Vec3,
@@ -146,6 +149,7 @@ impl Frame<'_> {
                         part,
                         patch,
                         address,
+                        map,
                         rgb: point.rgb,
                         center,
                         u,
@@ -228,6 +232,7 @@ impl Frame<'_> {
                 actor: d.actor.into(),
                 part: d.part.into(),
                 patch: d.patch.into(),
+                point_id: d.map.point_id(d.address).map(str::to_owned),
                 section: d.address.section,
                 uv: d.address.uv,
                 rgb: d.rgb,

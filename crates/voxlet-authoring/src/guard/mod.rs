@@ -53,6 +53,13 @@ pub enum Check {
         #[serde(default)]
         detail: Detail,
     },
+    Ray {
+        origin: [f32; 3],
+        direction: [f32; 3],
+        #[serde(default)]
+        detail: Detail,
+        expect: RayExpectation,
+    },
     Coverage {
         target: Target,
         minimum: f32,
@@ -74,6 +81,19 @@ pub enum Check {
         minimum: f32,
         #[serde(default)]
         search: Vec<AngleSearch>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RayExpectation {
+    Clear,
+    Hit {
+        target: Target,
+        #[serde(default)]
+        point_id: Option<String>,
+        #[serde(default)]
+        rgb: Option<[u8; 3]>,
     },
 }
 

@@ -133,6 +133,9 @@ pub fn dispatch(
         path.parent().unwrap_or(Path::new("."))
     };
     let (build, policy) = read_build(root, draft)?;
+    if op == "artifacts" {
+        return Ok(json!({"draft":draft,"build":build}));
+    }
     if op == "render" {
         return super::review::render(
             root,

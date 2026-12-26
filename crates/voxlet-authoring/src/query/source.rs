@@ -1,0 +1,58 @@
+//! Read the exact editable inputs at the current revision, independently of
+//! compression, draw order, and the selected playback frame.
+use serde_json::{json, Value};
+use voxlet_compiler::entity::{Document, Representation};
+
+pub(super) fn inspect(
+    doc: &Document,
+    rep: &str,
+    part: &str,
+    frame: Option<usize>,
+    patch: Option<&str>,
+    point_id: Option<&str>,
+) -> Result<Value, String> {
+    let spec = doc.parts.get(part).ok_or("unknown part")?;
+    let source = match doc
+        .representations
+        .get(rep)
+        .ok_or("unknown representation")?
+    {
+        Representation::Pixels(art) => {
+            if patch.is_some() || point_id.is_some() {
+                return Err("pixel source uses a layer and optional frame index".into());
+            }
+            let (index, layer) = art
+                .layers
+                .iter()
+                .enumerate()
+                .find(|(_, l)| l.part == part)
+                .ok_or("missing source layer")?;
+            let frames = match frame {
+                Some(i) => std::slice::from_ref(layer.frames.get(i).ok_or("unknown source frame")?),
+                None => layer.frames.as_slice(),
+            };
+            json!({"kind":"pixels","canvas":art.canvas,"palette":art.palette,"layer_index":index,
+                "offset":layer.offset,"pivot":layer.pivot,"anchors":layer.anchors,"keys":layer.keys,
+                "reverse_angle":layer.reverse_angle,"frame_count":layer.frames.len(),
+                "first_frame":frame.unwrap_or(0),"frames":frames})
+        }
+        Representation::Surface(model) => {
+            if frame.is_some() {
+                return Err("particle sources are in rest coordinates".into());
+            }
+            let node = model.nodes.get(part).ok_or("missing source node")?;
+            let name = patch.ok_or("specify a patch from describe")?;
+            let p = node.patches.get(name).ok_or("unknown source patch")?;
+            let data = if let Some(id) = point_id {
+                let (sample, visible, material) = p.point(id)?;
+                json!({"point_id":id,"point":sample,"visible":visible,"material":material,
+                    "center":p.center,"rotation_deg":p.rotation_deg})
+            } else {
+                json!(p)
+            };
+            json!({"kind":"surface","offset":node.offset,"axis":node.axis,"anchors":node.anchors,
+                "spacing":p.spacing.unwrap_or(model.spacing),"patch":name,"data":data})
+        }
+    };
+    Ok(json!({"rep":rep,"part":part,"spec":spec,"source":source}))
+}
