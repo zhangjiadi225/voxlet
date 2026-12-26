@@ -2,6 +2,8 @@ import { requireOptionalNativeModule } from 'expo';
 import {
   VOXLET_AGENT_TOOLS,
   type VoxletAgentToolDefinition,
+  type VoxletAuthorRequest,
+  type VoxletAuthorResult,
   type VoxletBundleSummary,
   type VoxletCompileResult,
   type VoxletHostPacket,
@@ -69,6 +71,27 @@ async function execCompiler<T extends { ok: true }>(payload: Record<string, unkn
     throw new Error(parsed.error || 'Voxlet native compiler failed');
   }
   return parsed as T;
+}
+
+export interface VoxletNativeAuthoringOutput {
+  ok: true;
+  op: 'author';
+  out_dir: string | null;
+  files: string[];
+  result: VoxletAuthorResult;
+}
+
+/** Exports go into a fresh host-selected directory. Queries and draft repairs
+ * are stateless and return their observations directly. */
+export function authorEntity(
+  request: VoxletAuthorRequest,
+  outputDir?: string
+): Promise<VoxletNativeAuthoringOutput> {
+  return execCompiler<VoxletNativeAuthoringOutput>({
+    op: 'author',
+    request,
+    out_dir: outputDir ? normalizeFsPath(outputDir) : undefined,
+  });
 }
 
 export interface VoxletCraftPixelOptions {
@@ -239,6 +262,21 @@ export function createVoxletNativeToolExecutor(
     tools: VOXLET_AGENT_TOOLS,
     async execute(toolName, args) {
       switch (toolName) {
+        case 'voxlet_author_entity': {
+          const request = args.request as VoxletAuthorRequest | undefined;
+          if (!request || typeof request !== 'object') {
+            throw new Error('voxlet_author_entity requires a request object');
+          }
+          let outputDir: string | undefined;
+          if (request.op === 'build' || request.op === 'scene') {
+            const id = typeof args.output_id === 'string' ? args.output_id : '';
+            if (!id || id !== sanitizeFileStem(id, '')) {
+              throw new Error('Use a fresh output_id without a path for authoring exports');
+            }
+            outputDir = joinSandboxPath(options.outputDir, id);
+          }
+          return { ...(await authorEntity(request, outputDir)) };
+        }
         case 'voxlet_craft_pixel': {
           const recipe = args.recipe as VoxletPixelGridRecipe | undefined;
           if (!recipe || typeof recipe !== 'object') {
