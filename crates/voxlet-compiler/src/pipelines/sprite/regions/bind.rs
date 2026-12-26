@@ -1,4 +1,4 @@
-use super::super::parts::{Layer, LayerKey, PixelArt};
+use super::super::parts::{Budget, Layer, LayerKey, PixelArt};
 use super::{Analysis, Candidate};
 use crate::entity::{Action, Document, Part, Representation, AUTHORING_VERSION};
 use image::RgbaImage;
@@ -89,7 +89,7 @@ impl Confirmation {
         } else if count != 1 {
             return Err("multiple frames require a confirmed clip clock".into());
         }
-        PixelArt::check_budget(
+        let mut budget = Budget::new(
             analysis.canvas,
             1 + self.clip.as_ref().map_or(0, |c| c.edges_ms.len()),
             self.parts.len(),
@@ -150,7 +150,14 @@ impl Confirmation {
                 Some(id) => Some(*bindings.get(id).ok_or("unknown parent")?),
                 None => None,
             };
-            layers.push(a.layer(parent, analysis, images, &colors, self.clip.as_ref())?);
+            layers.push(a.layer(
+                parent,
+                analysis,
+                images,
+                &colors,
+                self.clip.as_ref(),
+                &mut budget,
+            )?);
         }
         let art = PixelArt {
             canvas: analysis.canvas,
@@ -220,6 +227,7 @@ impl Assignment {
         images: &[RgbaImage],
         palette: &Palette,
         clip: Option<&Clip>,
+        budget: &mut Budget,
     ) -> Result<Layer, String> {
         let regions = |i: usize| {
             self.regions[i]
@@ -250,13 +258,20 @@ impl Assignment {
             .next()
             .ok_or("no visible source colors")?
             .len();
+        // The editable rectangle follows the union relative to the moving pivot.
+        let row_bytes = ((right - left) as usize).saturating_mul(stride);
+        budget.charge(
+            row_bytes
+                .saturating_add(24)
+                .saturating_mul((bottom - top) as usize)
+                .saturating_mul(images.len()),
+        )?;
         let mut frames = Vec::new();
         let mut track = Vec::new();
         let base = offset(0);
         for (i, image) in images.iter().enumerate() {
             let [px, py] = self.pivot(i);
-            let mut rows =
-                vec![".".repeat((right - left) as usize * stride); (bottom - top) as usize];
+            let mut rows = vec![".".repeat(row_bytes); (bottom - top) as usize];
             for region in regions(i) {
                 for (x, y) in region.coords() {
                     let color = image.get_pixel(x.into(), y.into()).0;
