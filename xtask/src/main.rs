@@ -1,7 +1,7 @@
 //! Cross-platform packaging automation for pure-npm zero-download distribution:
 //! - `cargo xtask package-web [--with-compiler]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only) or `apps/studio/wasm` (`--with-compiler` for Studio Pixel Lab)
 //! - `cargo xtask package-ios [--render-only]`     -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`, includes on-device `native-compiler` by default)
-//! - `cargo xtask package-android [--render-only]` -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt` (includes `native-compiler` by default)
+//! - `cargo xtask package-android [--render-only] [--skip-aar]` -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt` (includes `native-compiler` by default)
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
 //! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
@@ -354,7 +354,7 @@ fn discover_android_ndk_bin() -> Option<PathBuf> {
     None
 }
 
-fn package_android(with_compiler: bool) -> Result<(), String> {
+fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
     let root = repo_root();
     let ndk_bin = discover_android_ndk_bin()
         .ok_or("Android NDK not found (set ANDROID_NDK_HOME or install NDK under ANDROID_HOME/ndk)")?;
@@ -446,7 +446,9 @@ fn package_android(with_compiler: bool) -> Result<(), String> {
 
     let android_dir = root.join("native/android");
     let gradlew = android_dir.join("gradlew");
-    let gradle_bin = if gradlew.exists() {
+    let gradle_bin = if skip_aar {
+        None
+    } else if gradlew.exists() {
         Some(gradlew)
     } else if Command::new("gradle").arg("--version").output().is_ok() {
         Some(PathBuf::from("gradle"))
@@ -565,7 +567,7 @@ fn package_npm() -> Result<(), String> {
         && target_installed("aarch64-linux-android")
         && target_installed("x86_64-linux-android")
     {
-        package_android(true)?;
+        package_android(true, false)?;
         built.push("native-android (arm64-v8a + x86_64 + native-compiler)");
     } else {
         skipped.push("native-android (requires Android NDK + android rustup targets)");
@@ -588,8 +590,25 @@ fn main() {
             package_ios(!render_only)
         }
         "package-android" => {
-            let render_only = args.any(|f| f == "--render-only");
-            package_android(!render_only)
+            let mut render_only = false;
+            let mut skip_aar = false;
+            let mut unknown = None;
+            for flag in args {
+                match flag.as_str() {
+                    "--render-only" => render_only = true,
+                    "--skip-aar" => skip_aar = true,
+                    _ => {
+                        unknown = Some(flag);
+                        break;
+                    }
+                }
+            }
+            match unknown {
+                Some(flag) => Err(format!(
+                    "unknown package-android flag '{flag}' (expected --render-only or --skip-aar)"
+                )),
+                None => package_android(!render_only, skip_aar),
+            }
         }
         "package-web" => {
             let mut with_compiler = false;

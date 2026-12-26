@@ -8,6 +8,7 @@ pub(super) mod operations;
 mod regions;
 mod review;
 mod scene;
+mod split;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +26,8 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--qa] [--render-video <out.mp4>]
   voxlet entity inspect <entity.json | entity-build.json> [--json]
   voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
-  voxlet entity edit <directory> --request <JSON | file>";
+  voxlet entity edit <directory> --request <JSON | file>
+    Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first().map(String::as_str) else {
