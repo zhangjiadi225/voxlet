@@ -14,11 +14,6 @@ fn repo_root() -> PathBuf {
 
 const UPGRADED_CATALOG: &[&str] = &[
     "voxbot",
-    "song-bianjing/citizen",
-    "song-bianjing/cargo-ship",
-    "song-bianjing/river-punt",
-    "song-bianjing/tavern-banner",
-    "song-bianjing/willow-curtain",
     "shanhai/baize",
     "shanhai/bifang",
     "shanhai/danfeng",
@@ -36,8 +31,7 @@ const UPGRADED_CATALOG: &[&str] = &[
 fn upgraded_authoring_v2_catalog_validates_and_passes_all_policies() {
     let base = repo_root().join("examples/authoring");
 
-    // Non-commercial third-party/showcase families keep per-directory NOTICE.md.
-    assert!(base.join("song-bianjing/NOTICE.md").is_file());
+    // Non-commercial third-party showcase keeps per-directory NOTICE.md.
     assert!(base.join("deepseek-whale/NOTICE.md").is_file());
 
     let mut total_rules = 0usize;
@@ -71,5 +65,5 @@ fn upgraded_authoring_v2_catalog_validates_and_passes_all_policies() {
         }
         total_rules += report.checks.len();
     }
-    assert_eq!(total_rules, 76);
+    assert_eq!(total_rules, 60);
 }

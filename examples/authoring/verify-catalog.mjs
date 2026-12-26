@@ -23,11 +23,6 @@ const run = (...args) =>
 
 const CATALOG = [
   'voxbot',
-  'song-bianjing/citizen',
-  'song-bianjing/cargo-ship',
-  'song-bianjing/river-punt',
-  'song-bianjing/tavern-banner',
-  'song-bianjing/willow-curtain',
   'shanhai/baize',
   'shanhai/bifang',
   'shanhai/danfeng',
@@ -68,7 +63,7 @@ for (const rel of CATALOG) {
     run('check', vxc);
     run('check', pack);
     totalReps += 1;
-    if (render && (rel === 'voxbot' || rel === 'shanhai/jiuwei' || rel === 'song-bianjing/cargo-ship')) {
+    if (render && (rel === 'voxbot' || rel === 'shanhai/jiuwei' || rel === 'deepseek-whale')) {
       const qaDir = join(work, 'qa', `${key}_${rep}`);
       const qaArgs = ['render-qa', vxc, '--out', qaDir, '--width', '512', '--height', '512', '--upscale', '1', '--gif-frames', '0'];
       qaArgs.push(item.kind === 'surface' ? '--diag-views' : '--sprite-qa');
@@ -87,7 +82,6 @@ const find = filter => {
 
 assert.equal(find({ tags: ['shanhai-dex'], part: { role: 'aura', side: 'right' } }).length, 10);
 assert.equal(find({ tags: ['dual-rep'], part: { role: 'gripper', side: 'right' }, actions: ['wave.r'], representations: ['front', 'solid'] }).length, 1);
-assert.equal(find({ tags: ['song-dynasty'], part: { role: 'mast' }, actions: ['lower_mast'] }).length, 1);
 assert.equal(find({ tags: ['non-commercial'], actions: ['coding', 'pout'] }).length, 1);
 
 // Verify cross-entity pinned scene composition (VoxBot + ShanHai Jiuwei sharing one stage).

@@ -142,14 +142,13 @@ A cast pins source revisions and keeps each actor's pose, phase and equipment in
 
 ## Upgraded asset catalog
 
-All existing repository asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
+Character and mascot asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
 
 - `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
 - `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.
-- `examples/authoring/song-bianjing/{citizen,cargo-ship,river-punt,tavern-banner,willow-curtain}/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): dual-rep articulated Song scholar, Rainbow-Bridge lowering-mast cargo ship, flexible-joint rowing punt, and lossless `regions`-confirmed swaying banners.
 - `examples/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
 
-Verify all 17 upgraded entities, portable library discovery, and cross-entity scene composition in one command:
+Verify all 12 upgraded entities, portable library discovery, and cross-entity scene composition in one command:
 
 ```sh
 node examples/authoring/verify-catalog.mjs target/debug/voxlet target/qa --render
