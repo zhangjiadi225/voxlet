@@ -1,0 +1,138 @@
+use super::{set_action, Scene};
+use crate::playback::{locate, Marker, Replay};
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use voxlet_sim::camera::CameraState;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Selection {
+    Id {
+        actor: String,
+    },
+    Leftmost {
+        camera: String,
+        #[serde(default)]
+        asset: Option<String>,
+    },
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Inspection {
+    pub selection: Option<Selection>,
+    pub times_ms: Vec<u32>,
+    pub markers: Vec<Marker>,
+    pub views: Vec<String>,
+}
+
+impl Scene {
+    pub(crate) fn camera(&self, id: &str) -> Result<CameraState, String> {
+        self.world
+            .camera_presets
+            .iter()
+            .find(|c| c.id == id)
+            .map(CameraState::from)
+            .ok_or_else(|| format!("missing camera {id}"))
+    }
+    /// Screen order is a selection at time zero, never a persistent reference.
+    pub fn select(&self, selection: &Selection) -> Result<String, String> {
+        let actors = &self.stage.cast.actors;
+        match selection {
+            Selection::Id { actor } => actors
+                .get_key_value(actor)
+                .map(|(id, _)| id.clone())
+                .ok_or_else(|| format!("unknown actor {actor}")),
+            Selection::Leftmost { camera, asset } => {
+                let cam = self.camera(camera)?;
+                let (origin, right, ..) = cam.ortho_basis(1.);
+                let mut ranked: Vec<_> = actors
+                    .iter()
+                    .filter(|(_, a)| asset.as_ref().is_none_or(|id| id == &a.asset))
+                    .map(|(id, a)| ((Vec3::from(a.position) - origin).dot(right), id))
+                    .collect();
+                ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (x, id) = ranked.first().ok_or("no matching actor")?;
+                if ranked.get(1).is_some_and(|p| (p.0 - x).abs() < 1e-4) {
+                    return Err("ambiguous horizontal anchor positions, specify an actor ID".into());
+                }
+                Ok((*id).clone())
+            }
+        }
+    }
+
+    pub fn perform(&mut self, selection: &Selection, action: &str) -> Result<String, String> {
+        let id = self.select(selection)?;
+        let entry = self
+            .stage
+            .cast
+            .actors
+            .get_mut(&id)
+            .ok_or("missing cast member")?;
+        let target = self
+            .world
+            .actors
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or("missing actor")?;
+        set_action(&self.world.rigs, target, action, 0)?;
+        entry.action = action.into();
+        entry.phase_ms = 0;
+        Ok(id)
+    }
+
+    pub fn inspect(&self, req: &Inspection) -> Result<Value, String> {
+        let focus = req.selection.as_ref().map(|s| self.select(s)).transpose()?;
+        let mut result = vec![];
+        let views = if req.views.is_empty() {
+            self.world
+                .camera_presets
+                .iter()
+                .map(|c| c.id.clone())
+                .collect()
+        } else {
+            req.views.clone()
+        };
+        let times = if req.times_ms.is_empty() {
+            &[0][..]
+        } else {
+            &req.times_ms
+        };
+        for id in &views {
+            let mut replay = Replay::new(&self.world);
+            replay.sim.camera = self.camera(id)?;
+            for &t in times {
+                let observed = replay.at(t)?;
+                let camera = observed.frame.camera;
+                let (origin, right, up, forward, ..) = camera.ortho_basis(1.);
+                let mut actors = vec![];
+                for (actor, spec) in &self.stage.cast.actors {
+                    if !observed.actors.iter().any(|p| p.actor_id == *actor) {
+                        actors.push(json!({"actor":actor,"asset":spec.asset,"status":"no_visual_evaluation"}));
+                        continue;
+                    }
+                    let pose = observed.actor(actor)?;
+                    let offset = pose.root.transform_point3(Vec3::ZERO) - origin;
+                    let mut markers = vec![];
+                    if focus.as_ref().is_none_or(|f| f == actor) {
+                        let map = self.maps.get(&spec.asset).ok_or("missing source map")?;
+                        for marker in &req.markers {
+                            let location = locate(&self.world, map, &observed, pose, marker)?;
+                            markers.push(json!({"marker":marker,"location":location}));
+                        }
+                    }
+                    actors.push(json!({"actor":actor,"asset":spec.asset,"clip":pose.resolved,"clock_ms":pose.clock_ms,
+                        "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
+                        "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
+                }
+                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors}));
+            }
+        }
+        Ok(
+            json!({"cast":self.stage.cast,"sources":self.stage.sources,"selected":focus,"samples":result,
+            "camera_units":"world, relative to target, right/up/forward","geometry":{"cards":self.world.cards.len(),
+            "particles":self.world.surfels.iter().map(|s|s.point_count()).sum::<usize>(),"bricks":self.world.bricks.len()}}),
+        )
+    }
+}

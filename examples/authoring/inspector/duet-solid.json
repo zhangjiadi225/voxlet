@@ -1,0 +1,64 @@
+{
+  "mode": "compose",
+  "output": "scenes/duet-solid",
+  "cast": {
+    "id": "duet-solid",
+    "assets": {
+      "unit": {
+        "directory": "robot",
+        "rep": "solid"
+      }
+    },
+    "actors": {
+      "mira": {
+        "asset": "unit",
+        "position": [
+          -68,
+          0,
+          0
+        ]
+      },
+      "echo": {
+        "asset": "unit",
+        "position": [
+          68,
+          0,
+          0
+        ]
+      }
+    },
+    "cameras": [
+      {
+        "id": "south",
+        "name": "South",
+        "target": [
+          0,
+          0,
+          72
+        ],
+        "yaw_rad": 0.21,
+        "pitch_rad": 0.2,
+        "ortho_height_voxels": 186
+      },
+      {
+        "id": "north",
+        "name": "North",
+        "target": [
+          0,
+          0,
+          72
+        ],
+        "yaw_rad": 3.141592653589793,
+        "pitch_rad": 0.12,
+        "ortho_height_voxels": 186
+      }
+    ]
+  },
+  "perform": {
+    "selection": {
+      "by": "leftmost",
+      "camera": "south"
+    },
+    "action": "wave.r"
+  }
+}
