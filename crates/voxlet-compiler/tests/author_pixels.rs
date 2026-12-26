@@ -123,3 +123,84 @@ fn paint_only_one_rotated_frame_and_reject_occlusion_and_locks() {
     doc.parts.get_mut("arm").unwrap().locked.insert(Lock::Color);
     assert!(doc.edited("icon", &[paint]).is_err());
 }
+
+#[test]
+fn static_paint_uses_palette_width_and_preserves_existing_held_frames() {
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"dial","parts":{"dial":{"role":"gauge"}},
+        "actions":{"hold":{"beats_ms":[0,300]}},
+        "representations":{"p":{"kind":"pixels","canvas":[4,4],
+            "palette":{"01":"#112233","02":"#aabbccfe"},
+            "layers":[{"part":"dial","offset":[1,1],"frames":[["0101","..02"]]}]}}
+    }))
+    .unwrap();
+    let op = |glyph: &str| {
+        serde_json::from_value(json!({"op":"paint_pixel","part":"dial",
+        "action":REST,"beat":0,"canvas":[2,1],"glyph":glyph}))
+        .unwrap()
+    };
+    assert!(doc.edited("p", &[op(".")]).is_err());
+    let edited = doc.edited("p", &[op("02")]).unwrap();
+    let card = edited
+        .encode("p")
+        .unwrap()
+        .decode()
+        .unwrap()
+        .bundle
+        .cards
+        .remove(0);
+    for (frame, rgba) in [[170, 187, 204, 254], [17, 34, 51, 255], [17, 34, 51, 255]]
+        .iter()
+        .enumerate()
+    {
+        let pixels = card.decode_true_color_frame_rgba(frame).unwrap();
+        assert_eq!(&pixels[24..28], rgba);
+        assert_eq!(&pixels[36..40], &[0, 0, 0, 0]);
+    }
+    let new_action=serde_json::from_value(json!({"op":"animate","part":"dial","action":"turn","beats_ms":[0,120],"angles_deg":[0,10]})).unwrap();
+    let animated = edited.edited("p", &[new_action]).unwrap();
+    let card = animated.compile("p").unwrap().bundle.cards.remove(0);
+    assert_eq!(card.rgba_frames[3], card.rgba_frames[0]);
+    assert_ne!(card.rgba_frames[1], card.rgba_frames[0]);
+    let mut still = doc;
+    still.actions.clear();
+    let recolor = |glyph: &str| {
+        serde_json::from_value(json!({"op":"paint_pixel","part":"dial",
+        "action":REST,"beat":0,"canvas":[2,1],"glyph":glyph,"color":"#2030ee"}))
+        .unwrap()
+    };
+    assert!(still.edited("p", &[recolor("01")]).is_err());
+    let changed = still.edited("p", &[recolor("03")]).unwrap();
+    let card = changed.compile("p").unwrap().bundle.cards.remove(0);
+    assert_eq!(&card.rgba_frames[0][24..28], &[32, 48, 238, 255]);
+    let edited = still.edited("p", &[op("..")]).unwrap();
+    let rep = edited.encode("p").unwrap();
+    assert_eq!(rep.report.clip_ids, [REST]);
+    let pixels = rep.decode().unwrap().bundle.cards[0]
+        .decode_true_color_frame_rgba(0)
+        .unwrap();
+    assert_eq!(&pixels[24..28], &[0; 4]);
+}
+
+#[test]
+fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
+    let doc:Document=serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"lights","parts":{"panel":{"role":"panel"},"cap":{"role":"cover"}},
+        "actions":{"on":{"beats_ms":[0,400]}},
+        "representations":{"front":{"kind":"pixels","canvas":[4,4],"palette":{"x":"#123456"},"layers":[
+            {"part":"panel","offset":[0,1],"frames":[["xxxx"]]},
+            {"part":"cap","offset":[1,1],"frames":[["xx"]]}
+        ]}}
+    })).unwrap();
+    let edit=serde_json::from_value(json!({"op":"recolor_visible","action":"on","beat":0,"part":"panel","from":"x","glyph":"y","color":"#ffb034"})).unwrap();
+    let painted = doc.edited("front", &[edit]).unwrap();
+    let voxlet_compiler::entity::Representation::Pixels(art) = &painted.representations["front"]
+    else {
+        panic!()
+    };
+    let layer = &art.layers[0];
+    let frames = &layer.keys["on"];
+    assert_eq!(layer.frames[frames[0].frame], ["yxxy"]);
+    assert_eq!(layer.frames[frames[1].frame], ["xxxx"]);
+    assert_eq!(art.layers[1].frames[0], ["xx"]);
+}

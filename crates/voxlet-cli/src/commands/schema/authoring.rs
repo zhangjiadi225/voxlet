@@ -54,9 +54,23 @@ pub(crate) fn source_schema() -> Value {
         ]}}
     }})
 }
+fn region_options() -> Value {
+    json!({"type":"object","properties":{
+        "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom."},
+        "group":{"enum":["alpha","rgba"],"description":"Four-connected nontransparent pixels or exact-color components."},
+        "confirm":{"type":"object","required":["source_id","entity_id","rep","parts"],"properties":{
+            "source_id":{"type":"string"},"entity_id":{"type":"string"},"rep":{"type":"string"},
+            "parts":{"type":"array","description":"Ordered parts, each with part, role, optional side and parent, regions (IDs per frame), and optional pivots (canvas positions per frame)."},
+            "clip":{"type":"object","required":["action","edges_ms"],"description":"For multiple frames, name the action and supply one start per frame plus the end time. Optional looped flag."}
+        }}
+    }})
+}
+
 pub(crate) fn query_schema() -> Value {
     json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "options":region_options(),
+        "map":{"type":"object","description":"For regions, optionally draw an indexed preview beside the source under reviews/. Choose zero-based frame and optional list of region ids."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
         "inspection":{"type":"object","description":"Optional selection by id or leftmost camera, markers, views, viewport, detail, times_ms and named probes (visibility, span, ray, passage, separation, support) for a saved scene."},
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
@@ -76,12 +90,12 @@ pub(crate) fn query_schema() -> Value {
 }
 fn edit_operation() -> Value {
     json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt"]},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
         "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},
             "distance":{"type":"number"},"delta":{"type":"array"},"strength":{"type":"number","minimum":0,"maximum":1},"spacing":{"type":"number"},"prefix":{"type":"string"}}},
-        "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"canvas":{"type":"array"},"glyph":{"type":"string"},
+        "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"canvas":{"type":"array"},"glyph":{"type":"string"},"from":{"type":"string","description":"Existing glyph to replace on the visible part only."},"color":{"type":"string","description":"Optionally define a fresh palette key when painting."},
         "delta_px":{"type":"array"},"degrees":{"type":"number"},"delta":{"type":"array"},"spacing":{"type":"number"},
         "beats_ms":{"type":"array"},"looped":{"type":"boolean"},"angles_deg":{"type":"array"},"keys":{"type":"array"},
         "source":{"type":"object","description":"New patch for add_patch."},

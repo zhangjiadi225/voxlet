@@ -43,6 +43,22 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports actual playback packets per representation and can export joint tracks as a pattern. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+## Turning a drawing into editable parts
+
+Start from a PNG or a row-major sheet. A numbered map is optional. It writes side-by-side evidence under `reviews/` beside the input, so copy read-only inputs to a workspace first.
+
+```sh
+mkdir -p target/regions
+cp examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png target/regions/unit.png
+"$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[35,36,45,46,48]}}'
+```
+
+The example has two eyes with the same color and area. Inspect the map and the runs before assigning either. `alpha` (default) groups all four-connected pixels with positive alpha. `rgba` also splits changes of exact color or opacity. Set `grid` to `[columns,rows]` for a sheet. Frames start at zero, region numbers at one. Each run is `[row,start,end_exclusive]` in frame coordinates. `unlabeled` lists numbers that could not fit on the overlay. `previous.kind = unique_translation` requires a unique match of all translated pixel positions and colors in the adjacent frames. Duplicate shapes remain ambiguous and changed or occluded regions can be unknown.
+
+Repeat the same query with `options.confirm`. Supply `source_id` from the scan, `entity_id`, `rep` and a back-to-front `parts` array. Each entry needs a `part` ID, `role` and `regions` (one list of numbers per frame). For example `{"part":"eye.a","role":"eye","parent":"unit","regions":[[35]],"pivots":[[46,45]]}` describes one eye in the image above. Each visible region must be assigned exactly once. An empty frame list for a part leaves its hidden pixels unknown. Specify `side` only with evidence. Optional `pivots` are canvas positions for every frame. For a sheet, also supply `confirm.clip` with `action`, `looped` and `edges_ms` (start of each frame from zero and an exclusive end).
+
+Confirmation rejects stale IDs and checks the decoded card against every visible input pixel. RGB under zero alpha becomes transparent black. Use the returned `candidate` as `source` in a `mode:"create"` request with a check policy. Query `source` for current drawings, historical region assignments and the fixed ASCII `glyph_width`. On stills, edit `action:"__rest",beat:0`. `recolor_visible` changes a single `from` swatch in the selected part's visible runs. `paint_pixel` targets one canvas coordinate. Both accept a palette `glyph` and an optional `color` for a new key. Existing named actions keep their original drawings after a rest edit. Hosts can use `op:"regions"` with `size:[width,height]` and row-major `rgba_hex` (eight RRGGBBAA digits per pixel) through the in-memory interface. The same `options` and assignments apply.
+
 ## Editing a thin particle surface
 
 ```sh

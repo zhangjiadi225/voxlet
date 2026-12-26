@@ -17,6 +17,7 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 | :--- | :--- | :--- |
 | **Reusable, editable parts and motion** | `voxlet entity build entity.json --out library/asset --checks checks.json` | `voxlet entity query library/asset --request '{"op":"checks"}'` and inspect the actual frames |
 | **No image** (8–48px retro pet, icon, Socket prop) | `voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc --json` *(MCP: `voxlet_craft_pixel`)* | `voxlet render-qa pet.vxc --out qa --sprite-qa` *(MCP: `voxlet_sprite_qa`)* |
+| **Unlabelled PNG or sheet → editable parts** | `voxlet entity query sheet.png --request '{"op":"regions","options":{"grid":[4,2],"group":"rgba"},"map":{"frame":0}}'` | Inspect the numbered runs, [confirm ownership](../../docs/AUTHORING.md#turning-a-drawing-into-editable-parts) with the returned `source_id`, and leave hidden colors and ambiguous sides unknown |
 | **2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
 | **Short video / GIF → pixel sprite** | `voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc walker.vxc --json` *(NOT `voxlet video`)* | `voxlet check walker.vxc --json` + `--sprite-qa` |
 | **2.5D cutout layers / sprite stack** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |

@@ -8,11 +8,17 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use voxlet_compiler::entity::Document;
+use voxlet_compiler::{entity::Document, pipelines::sprite::regions};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    Regions {
+        size: [u32; 2],
+        rgba_hex: String,
+        #[serde(default)]
+        options: regions::Options,
+    },
     Build {
         source: Document,
         #[serde(default)]
@@ -69,6 +75,11 @@ impl Output {
 impl Request {
     pub fn run(self) -> Result<Output, String> {
         match self {
+            Self::Regions {
+                size,
+                rgba_hex,
+                options,
+            } => Ok(Output::report(json!(options.from_hex(size, &rgba_hex)?))),
             Self::Build { source, rep } => {
                 let archive = source.archive(rep.as_deref())?;
                 Ok(Output {

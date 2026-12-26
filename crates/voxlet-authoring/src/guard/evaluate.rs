@@ -100,6 +100,9 @@ impl Rule {
             .ok_or("missing preview actor")?
             .id;
         let beats = |action: &str| {
+            if action == voxlet_compiler::entity::REST {
+                return Ok(&[0][..]);
+            }
             doc.actions
                 .get(action)
                 .map(|a| a.beats_ms.as_slice())
@@ -352,7 +355,10 @@ impl Rule {
                 let (distance, beat) = closest;
                 let mut edits = Vec::new();
                 for joint in search {
-                    let current = doc.actions[action]
+                    let current = doc
+                        .actions
+                        .get(action)
+                        .ok_or("rest pose has no adjustable angle track")?
                         .angles_deg
                         .get(&joint.part)
                         .ok_or("joint has no track")?[beat];

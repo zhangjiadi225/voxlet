@@ -1,6 +1,6 @@
 //! Skeleton-aware 2D authoring. Layer order controls compositing; parent order controls motion.
 use super::pack_writer::{build_dissected_world_bundle, PackWriteParams};
-use crate::entity::{Document, REST};
+use crate::entity::{Action, Document, REST};
 use crate::media::{composite_linear, storage::content_hash};
 use glam::{Affine2, Vec2};
 use image::{Rgba, RgbaImage};
@@ -19,6 +19,8 @@ pub struct PixelArt {
     pub layers: Vec<Layer>,
     #[serde(default)]
     pub world_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<super::regions::Origin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +87,29 @@ impl Region {
         })
     }
 
+    pub(crate) fn recolor(&self, rows: &mut [String], from: &str, to: &str) -> Result<(), String> {
+        let inverse = Affine2::from_cols_array(&self.transform).inverse();
+        let mut found = false;
+        for &[y, left, right] in &self.runs {
+            for x in left..right {
+                let local = inverse
+                    .transform_point2(Vec2::new(x as f32 + 0.5, y as f32 + 0.5))
+                    .floor();
+                let start = local.x as usize * from.len();
+                let row = rows.get_mut(local.y as usize).ok_or("bad source row")?;
+                let range = start..start + from.len();
+                if row.get(range.clone()) == Some(from) {
+                    row.replace_range(range, to);
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return Err("source glyph is not visible on this part".into());
+        }
+        Ok(())
+    }
+
     fn cover(&mut self, x: u16, y: u16) {
         self.visible += 1;
         if let Some(last) = self.runs.last_mut() {
@@ -97,9 +122,62 @@ impl Region {
     }
 }
 
-type Colors = BTreeMap<u8, [u8; 4]>;
+impl Layer {
+    /// Frame zero is also the default drawing for future actions. Pin previous
+    /// actions to the old drawing without manufacturing a new clip for a still.
+    pub(crate) fn replace_rest(&mut self, rows: Vec<String>, actions: &BTreeMap<String, Action>) {
+        let prior = std::mem::replace(&mut self.frames[0], rows);
+        let mut used = false;
+        for (name, clip) in actions {
+            let keys = self
+                .keys
+                .entry(name.clone())
+                .or_insert_with(|| vec![LayerKey::default(); clip.beats_ms.len()]);
+            for key in keys.iter_mut().filter(|k| k.frame == 0) {
+                key.frame = self.frames.len();
+                used = true;
+            }
+        }
+        if used {
+            self.frames.push(prior);
+        }
+    }
+
+    fn key(&self, action: &str, beat: usize) -> LayerKey {
+        self.keys
+            .get(action)
+            .map_or_else(LayerKey::default, |keys| keys[beat])
+    }
+}
+
+struct Colors {
+    width: usize,
+    values: BTreeMap<Vec<u8>, [u8; 4]>,
+}
 
 impl PixelArt {
+    /// Original pixel grids use one byte. Fixed-width ASCII keys also represent
+    /// the full palette of a multicolor import without quantization.
+    pub fn glyph_width(&self) -> usize {
+        self.palette.keys().next().map_or(1, String::len)
+    }
+
+    pub(super) fn check_budget(
+        [w, h]: [u16; 2],
+        poses: usize,
+        layers: usize,
+    ) -> Result<(), String> {
+        let pixels = usize::from(w) * usize::from(h);
+        let cost = pixels
+            .saturating_mul(poses)
+            .saturating_mul(layers)
+            .saturating_mul(16);
+        if cost > VoxletLimits::default().max_uncompressed_bytes {
+            return Err("pixel frames and ownership maps exceed the workspace budget".into());
+        }
+        Ok(())
+    }
+
     fn prepare(&self, doc: &Document) -> Result<(Colors, Vec<usize>), String> {
         let [w, h] = self.canvas;
         let height = self.world_height.unwrap_or(h as f32);
@@ -111,20 +189,22 @@ impl PixelArt {
             .values()
             .map(|a| a.beats_ms.len())
             .sum::<usize>();
-        let pixels = usize::from(w) * usize::from(h);
-        let cost = pixels
-            .saturating_mul(poses)
-            .saturating_mul(self.layers.len())
-            .saturating_mul(16);
-        if cost > VoxletLimits::default().max_uncompressed_bytes {
-            return Err("pixel frames and ownership maps exceed the workspace budget".into());
+        Self::check_budget(self.canvas, poses, self.layers.len())?;
+        let width = self.glyph_width();
+        if width == 0 {
+            return Err("empty palette glyph".into());
         }
-        let mut colors = Colors::from([(b'.', [0; 4]), (b' ', [0; 4])]);
+        let mut colors = Colors {
+            width,
+            values: BTreeMap::from([(vec![b'.'; width], [0; 4]), (vec![b' '; width], [0; 4])]),
+        };
         for (glyph, hex) in &self.palette {
-            if glyph.len() != 1 || !hex.is_ascii() {
+            if glyph.len() != width || !glyph.is_ascii() || !hex.is_ascii() {
                 return Err(format!("invalid palette entry {glyph}"));
             }
-            colors.insert(glyph.as_bytes()[0], super::parse_hex_rgba(hex)?);
+            colors
+                .values
+                .insert(glyph.as_bytes().to_vec(), super::parse_hex_rgba(hex)?);
         }
         let mut by_id = BTreeMap::new();
         for (i, layer) in self.layers.iter().enumerate() {
@@ -143,7 +223,11 @@ impl PixelArt {
                         || rows[0].is_empty()
                         || rows.iter().any(|row| {
                             row.len() != rows[0].len()
-                                || row.bytes().any(|v| !colors.contains_key(&v))
+                                || !row.len().is_multiple_of(width)
+                                || row
+                                    .as_bytes()
+                                    .chunks_exact(width)
+                                    .any(|v| !colors.values.contains_key(v))
                         })
                 })
             {
@@ -196,8 +280,13 @@ impl Projection<'_> {
         if p.min_element() < 0.0 {
             return None;
         }
-        let key = self.rows.get(p.y as usize)?.as_bytes().get(p.x as usize)?;
-        let color = colors[key];
+        let start = (p.x as usize).checked_mul(colors.width)?;
+        let key = self
+            .rows
+            .get(p.y as usize)?
+            .as_bytes()
+            .get(start..start.checked_add(colors.width)?)?;
+        let color = colors.values[key];
         (color[3] > 0).then_some(color)
     }
 }
@@ -243,10 +332,7 @@ impl PixelArt {
                 .as_deref()
                 .map(|id| poses[id])
                 .unwrap_or(Affine2::IDENTITY);
-            let k = layer
-                .keys
-                .get(action)
-                .map_or_else(LayerKey::default, |keys| keys[beat]);
+            let k = layer.key(action, beat);
             let ang = doc
                 .actions
                 .get(action)
@@ -264,20 +350,17 @@ impl PixelArt {
         }
         let mut projected = Vec::new();
         for layer in &self.layers {
-            let k = layer
-                .keys
-                .get(action)
-                .map_or_else(LayerKey::default, |keys| keys[beat]);
+            let k = layer.key(action, beat);
             let rows = &layer.frames[k.frame];
             let pose = poses[layer.part.as_str()];
             let transform = pose * Affine2::from_translation(-Vec2::from(layer.pivot));
             let mut clipped = 0;
             if !k.hidden {
                 for (y, row) in rows.iter().enumerate() {
-                    for (x, key) in row.bytes().enumerate() {
+                    for (x, key) in row.as_bytes().chunks_exact(colors.width).enumerate() {
                         let p =
                             transform.transform_point2(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
-                        if colors[&key][3] > 0
+                        if colors.values[key][3] > 0
                             && (p.min_element() < 0.0 || p.x >= w as f32 || p.y >= h as f32)
                         {
                             clipped += 1;
