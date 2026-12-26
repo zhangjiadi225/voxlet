@@ -159,7 +159,7 @@ Check `goal_scope` before submitting the proposed `changes`. Shared angles need 
 
 The last key defines duration. A one-shot action can hold its last drawing. A loop wraps to beat zero exactly at duration. Its first and last layer keys must match and joint angles may differ by whole turns. Editing either endpoint keeps the other synchronized, preserving winding. For a 6000 ms loop, observe 5999 ms and 6000 ms to see both sides of the seam. Held drawings only change at the key. A named preview requires the actual resolved clip and no transition. A directional substitution is insufficient evidence for that named clip. Scene probes expose both the requested and resolved clips.
 
-Use `particle_budget` in `render` or `scene_render` to reproduce a device budget. `image.capture` records the actual action, time, camera, size, budget and each visible draw's requested and submitted counts. A requested detail tier may still be limited by the budget. The omission pass reuses the first pass's allocations, radius multipliers and draw paths. Timing includes both passes when `includes_comparison` is true. New image reviews must carry this playback record. Keep it with the PNG when moving a project.
+Use `particle_budget` in `render` or `scene_render` to reproduce a device budget. `image.capture` records the actual action, time, camera, size, budget and each visible draw's requested and submitted counts. A requested detail tier may still be limited by the budget. When a budget ends between two tiers, `sample_interval: [start, end]` means all points below `start` survived. The remaining slots sample the entire interval up to the exclusive `end`. This preserves the original addresses for skinning. The omission pass reuses the first pass's allocations, intervals, radius multipliers and draw paths. Review uses ordered compute output so scheduling cannot reorder unrelated color blends. Real-time playback keeps parallel visibility compaction. Timing includes both passes when `includes_comparison` is true. New image reviews must carry this playback record. Keep it with the PNG when moving a project.
 
 ## Repair, acceptance and recovery
 
@@ -260,6 +260,10 @@ await withAuthoringSession(module, input, async (opened, execute) => {
 - Each session holds one base and at most one draft. Query either by revision. A trial can add goals. A repair also stages a draft if it changes the source. Discard a failed candidate before retrying. A `scene` step references the current document by a logical `directory` and can assemble many instances. Set `export: true` to return scene files.
 - Acceptance repeats the edits on the confirmed base without using the draft's compiled parts. A failure leaves the base intact. A session never grants visual approval. A project requiring visual review can export the candidate for review and use the project workflow above. An empty policy permits unchecked work only.
 - Export returns the source, maps and playable files plus the policy and report. Persist them together. On React Native pass a **fresh** host-chosen directory as the second argument to `execute` for any step returning files. All session state is released at callback exit, including errors. The low-level equivalents are `createAuthoringSession` / `free` on Web and `start_authoring` / `author_step` / `close_authoring` through the native compiler. Sessions use no renderer or global project paths.
+
+## Reproduce the capacity checks
+
+[Authoring capacity](AUTHORING_CAPACITY.md) covers drawing reuse, failed edits, part reuse, a blocked hand, a reopened scene, and GPU comparisons under the particle budget. It includes the test commands, reference measurements and their limits.
 
 ## Upgraded asset catalog
 

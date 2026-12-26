@@ -12,8 +12,8 @@ struct SurfelDrawUniform {
     bounds_min_rscale: vec4<f32>,   // xyz = bounds_min, w = radius_scale
     bounds_max_lodmul: vec4<f32>,   // xyz = bounds_max, w = lod_radius_multiplier
     centroid_extent: vec4<f32>,     // xyz = live world centroid, w = bounds_radius
-    meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit)
-    active_params: vec4<f32>,       // x = active_count, y = min_px_radius, z = world_per_pixel, w = smallest complete tier count
+    meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit, bit6=EWA)
+    sample_params: vec4<u32>,       // x = active count, yz = refinement interval, w = ordered output offset or UINT_MAX
     weight_ramp: vec4<f32>,         // verified two-joint smoothstep field or zero
 };
 
@@ -150,13 +150,16 @@ fn rotate_around_axis(v: vec3<f32>, axis: vec3<f32>, ang: f32) -> vec3<f32> {
 }
 
 fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
-    // A budget smaller than the coarsest tier cannot take a contiguous
-    // Morton prefix. Stratify over that tier, indexing points and skin alike.
-    let count = u_surfel.active_params.x;
-    let span = u_surfel.active_params.w;
+    // Match Sampling::point on the CPU. Point, skin and tangent data must
+    // all refer to the original packed ID, including on the compute path.
+    let count = u_surfel.sample_params.x;
+    let base = u_surfel.sample_params.y;
+    let end = u_surfel.sample_params.z;
     var pid = lane;
-    if (count < span) {
-        pid = min(u32((f32(lane) + 0.5) * span / count), u32(span) - 1u);
+    if (lane >= base && count < end) {
+        let skipped = end - count;
+        let skip = (f32(lane - base) + 0.5) * f32(skipped) / f32(count - base);
+        pid = lane + min(u32(skip + 0.5), skipped);
     }
     let w = s_surfel_points[pid];
     let qx = f32(w.x & 65535u) / 65535.0;
@@ -273,7 +276,8 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
         return hidden;
     }
 
-    let min_world_r = u_surfel.active_params.y * u_surfel.active_params.z;
+    let use_ewa = (u_surfel.meta_counts.w & 64u) != 0u;
+    let min_world_r = max(u_cam.cam_forward.w, 1e-4) * select(0.72, 0.58, use_ewa);
     if (raw_len_u < min_world_r) {
         tan_u = tan_u * (min_world_r / raw_len_u);
     }
@@ -560,7 +564,7 @@ fn cs_surfel_pretransform(
     workgroupBarrier();
 
     let pid = gid.x;
-    let active_cnt = u32(round(u_surfel.active_params.x));
+    let active_cnt = u_surfel.sample_params.x;
     var visible = false;
     var rec: PretransformedSurfel;
 
@@ -612,6 +616,17 @@ fn cs_surfel_pretransform(
                 );
             }
         }
+    }
+
+    // Stable review order prevents workgroup scheduling from changing
+    // unrelated floating-point blends. A culled lane writes a zero-area
+    // quad, so no prior frame's record can enter this pass.
+    let output_offset = u_surfel.sample_params.w;
+    if (output_offset != 0xffffffffu) {
+        if (pid < active_cnt) {
+            s_pretransformed_out[output_offset + pid] = rec;
+        }
+        return;
     }
 
     var local_idx = 0u;

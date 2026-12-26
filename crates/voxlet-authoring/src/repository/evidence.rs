@@ -22,6 +22,8 @@ pub struct Allocation {
     pub total: u32,
     pub desired: u32,
     pub drawn: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_interval: Option<[u32; 2]>,
     pub radius_multiplier: f32,
     pub compute: bool,
     pub point_list: bool,
@@ -107,9 +109,13 @@ impl Review {
                         || c.size != [pixels.width(), pixels.height()]
                         || c.expected_particle_draws
                             .is_some_and(|count| c.allocations.len() > count)
-                        || c.allocations
-                            .iter()
-                            .any(|d| d.drawn > d.desired || d.desired > d.total)
+                        || c.allocations.iter().any(|d| {
+                            d.drawn > d.desired
+                                || d.desired > d.total
+                                || d.sample_interval.is_some_and(|[start, end]| {
+                                    start >= d.drawn || d.drawn >= end || end > d.desired
+                                })
+                        })
                         || c.allocations
                             .iter()
                             .map(|d| u64::from(d.drawn))

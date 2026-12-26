@@ -283,7 +283,7 @@ pub struct SurfelDrawUniformGpu {
     pub bounds_max_lodmul: [f32; 4],
     pub centroid_extent: [f32; 4],
     pub meta_counts: [u32; 4],
-    pub active_params: [f32; 4],
+    pub sample_params: [u32; 4],
     pub weight_ramp: [f32; 4],
 }
 
