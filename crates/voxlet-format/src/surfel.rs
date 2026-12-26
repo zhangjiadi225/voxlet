@@ -441,12 +441,20 @@ pub(crate) fn unzigzag_u8(z: u8) -> u8 {
     (z >> 1) ^ (0u8.wrapping_sub(z & 1))
 }
 
+// Bincode uses the same length and contents for a byte slice as for a Vec<u8>.
+// Write a whole plane at once instead of visiting every byte twice.
+fn write_planes<S: serde::Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bytes(bytes)
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct WireSurfelSkin {
     joint_palette: Vec<u16>,
     /// 8 contiguous SoA ZigZag-delta byte planes (`j0..j3`, `w0..w3`), length `8 * point_count`.
+    #[serde(serialize_with = "write_planes")]
     influence_planes: Vec<u8>,
     /// Optional 8 contiguous SoA ZigZag-delta byte planes (`ej0..ej3` hi then lo) when >256 joints.
+    #[serde(serialize_with = "write_planes")]
     extended_joint_planes: Vec<u8>,
     bone_weighted_centroids: Vec<[f32; 4]>,
     bone_local_bounds: Vec<([f32; 3], [f32; 3])>,
@@ -465,6 +473,7 @@ pub(crate) struct WireSurfelAsset {
     point_count: u32,
     /// 16 contiguous SoA ZigZag-delta byte planes (`qx/qy/qz/qr` hi, `qx/qy/qz/qr` lo,
     /// `r, g, b, metallic, oct_nx, oct_ny, roughness, emissive`), length `16 * point_count`.
+    #[serde(serialize_with = "write_planes")]
     point_planes: Vec<u8>,
     skin: Option<WireSurfelSkin>,
     lod_levels: Vec<SurfelLodLevel>,
@@ -779,6 +788,27 @@ mod tests {
         let wire = WireSurfelAsset::from_asset(&orig);
         let raw_aos = bincode::serialize(&orig).unwrap();
         let raw_soa = bincode::serialize(&wire).unwrap();
+        // The legacy Vec<u8> serializer must produce identical bytes on re-encode.
+        let skin = wire.skin.as_ref().unwrap();
+        let legacy = (
+            &wire.id,
+            wire.bounds_min,
+            wire.bounds_max,
+            wire.radius_scale,
+            wire.surface_area,
+            wire.point_count,
+            &wire.point_planes,
+            Some((
+                &skin.joint_palette,
+                &skin.influence_planes,
+                &skin.extended_joint_planes,
+                &skin.bone_weighted_centroids,
+                &skin.bone_local_bounds,
+            )),
+            &wire.lod_levels,
+            wire.surface_flags,
+        );
+        assert_eq!(raw_soa, bincode::serialize(&legacy).unwrap());
         let lz4_aos = lz4_flex::compress_prepend_size(&raw_aos);
         let lz4_soa = lz4_flex::compress_prepend_size(&raw_soa);
         assert!(

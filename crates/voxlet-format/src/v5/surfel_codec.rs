@@ -23,6 +23,29 @@ fn end(asset: &SurfelAsset, tier: usize, total: usize) -> usize {
         .map_or(total, |l| l.count as usize)
 }
 
+pub(super) fn header_bytes(a: &SurfelAsset) -> Result<Vec<u8>> {
+    let meta = SurfelAsset {
+        id: a.id.clone(),
+        bounds_min: a.bounds_min,
+        bounds_max: a.bounds_max,
+        radius_scale: a.radius_scale,
+        surface_area: a.surface_area,
+        points: vec![],
+        skin: a.skin.as_ref().map(|s| SurfelSkinStream {
+            joint_palette: s.joint_palette.clone(),
+            influences: vec![],
+            extended_joints: vec![],
+            bone_weighted_centroids: s.bone_weighted_centroids.clone(),
+            bone_local_bounds: s.bone_local_bounds.clone(),
+        }),
+        lod_levels: a.lod_levels.clone(),
+        outline_enabled: a.outline_enabled,
+        double_sided: a.double_sided,
+        unlit_shading: a.unlit_shading,
+    };
+    serialize(&(meta, narrow(a.points.len())?))
+}
+
 pub fn encode(a: &SurfelAsset, tier: usize) -> Result<Vec<u8>> {
     let n = a.points.len();
     let start = if tier == 0 { 0 } else { end(a, tier - 1, n) };
@@ -33,26 +56,7 @@ pub fn encode(a: &SurfelAsset, tier: usize) -> Result<Vec<u8>> {
         .ok_or_else(|| bad("invalid LOD range"))?;
     let mut out = Vec::new();
     if tier == 0 {
-        let meta = SurfelAsset {
-            id: a.id.clone(),
-            bounds_min: a.bounds_min,
-            bounds_max: a.bounds_max,
-            radius_scale: a.radius_scale,
-            surface_area: a.surface_area,
-            points: vec![],
-            skin: a.skin.as_ref().map(|s| SurfelSkinStream {
-                joint_palette: s.joint_palette.clone(),
-                influences: vec![],
-                extended_joints: vec![],
-                bone_weighted_centroids: s.bone_weighted_centroids.clone(),
-                bone_local_bounds: s.bone_local_bounds.clone(),
-            }),
-            lod_levels: a.lod_levels.clone(),
-            outline_enabled: a.outline_enabled,
-            double_sided: a.double_sided,
-            unlit_shading: a.unlit_shading,
-        };
-        let header = serialize(&(meta, narrow(n)?))?;
+        let header = header_bytes(a)?;
         out.extend(narrow(header.len())?.to_le_bytes());
         out.extend(header);
     }

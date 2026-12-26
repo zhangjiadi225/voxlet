@@ -144,3 +144,56 @@ impl Map {
         Ok((out, unlabeled))
     }
 }
+
+/// A diagnostic crop, kept separate from rendered evidence. No unselected
+/// pixels or GPU colors are used to infer membership.
+pub(super) fn particle_map(root: &Path, mut result: Value) -> Result<Value, String> {
+    let revision = result["revision"]
+        .as_str()
+        .ok_or("missing selection revision")?
+        .to_owned();
+    let evidence = &mut result["evidence"];
+    let [x, y, width, height]: [u32; 4] =
+        serde_json::from_value(evidence["rect"].clone()).map_err(|e| e.to_string())?;
+    // The region raster has already bounded the allocation and viewport.
+    let mut image = RgbaImage::new(width, height);
+    let mut paint = |runs: &Value, rgb: [u8; 3]| -> Result<(), String> {
+        for row in runs.as_array().ok_or("missing coverage runs")? {
+            let [py, start, end]: [u32; 3] =
+                serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
+            if py < y || py >= y + height || start < x || end > x + width || start >= end {
+                return Err("invalid region preview bounds".into());
+            }
+            for px in start..end {
+                image.put_pixel(px - x, py - y, Rgba([rgb[0], rgb[1], rgb[2], 255]));
+            }
+        }
+        Ok(())
+    };
+    let missed = [33, 38, 48];
+    let ambiguous = [255, 185, 36];
+    paint(&evidence["missed_runs"], missed)?;
+    paint(&evidence["ambiguous_runs"], ambiguous)?;
+    for (i, group) in evidence["groups"]
+        .as_array_mut()
+        .ok_or("missing groups")?
+        .iter_mut()
+        .enumerate()
+    {
+        // Distinct, stable colors in draw order. The legend lives with each group.
+        let [r, g, b, _] = (i as u32 + 1).wrapping_mul(0x9e3779).to_le_bytes();
+        let rgb = [r, g, b];
+        paint(&group["runs"], rgb)?;
+        group["map_rgb"] = json!(rgb);
+    }
+    evidence["map"] = json!({"missed_rgb":missed, "ambiguous_rgb":ambiguous, "origin":[x,y]});
+    result["image"] = json!(save(
+        root,
+        &format!("region-{revision}"),
+        width,
+        height,
+        image.as_raw(),
+        None
+    )?);
+    Ok(result)
+}

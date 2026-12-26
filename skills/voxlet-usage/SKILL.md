@@ -86,7 +86,7 @@ pnpm run deploy:pages
 - **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'voxbot_hero', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-arm64,linux-x64,win32-x64}`).
 
-See [`references/host-integration.md`](./references/host-integration.md) for all 31 `VoxletHostPacket` commands (plus 5 native `VoxletMediaPacket` commands), `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+See [`references/host-integration.md`](./references/host-integration.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 
 ## 4. Verification Commands
 
@@ -98,4 +98,4 @@ pnpm run check   # clippy -D warnings + cargo test --workspace + pnpm run build:
 ## Reference Files
 
 - [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 18 `voxlet` CLI subcommands (`schema`, `--out-vxc`, `--json`, `inspect --summary`)
-- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, all 36 `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide
+- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide

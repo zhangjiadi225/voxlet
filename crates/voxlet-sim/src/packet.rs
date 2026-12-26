@@ -37,6 +37,15 @@ pub enum HostPacket {
         progress: f32,
         frame_index: Option<u32>,
     },
+    /// Replace one actor's temporary bone orientation in its parent's coordinates.
+    /// The absolute [x, y, z, w] rotation includes the rest orientation. Send
+    /// explicit null for the same bone to return to normal playback.
+    SetBonePreview {
+        actor_id: String,
+        bone_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        rotation_quat: Option<[f32; 4]>,
+    },
     SetParticleEmitter {
         enabled: bool,
         rate: f32,
@@ -229,6 +238,14 @@ mod tests {
                     frame_index: Some(2),
                 },
                 "seekActorClip",
+            ),
+            (
+                HostPacket::SetBonePreview {
+                    actor_id: "a".into(),
+                    bone_id: "root".into(),
+                    rotation_quat: Some([0., 0., 0., 1.]),
+                },
+                "setBonePreview",
             ),
             (
                 HostPacket::SetParticleEmitter {

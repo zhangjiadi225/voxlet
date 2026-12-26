@@ -8,6 +8,8 @@ mod neighborhood;
 pub use neighborhood::Neighbor;
 mod sculpt;
 pub use sculpt::Tool;
+mod selection;
+pub use selection::PointSelection;
 mod split;
 pub use split::SurfaceSplit;
 pub mod probes;
@@ -143,6 +145,25 @@ pub struct PartMap {
 }
 
 impl PartMap {
+    pub(crate) fn same_addresses(&self, other: &Self) -> bool {
+        self.surfel_id == other.surfel_id
+            && self.patches == other.patches
+            && self.point_ids == other.point_ids
+            && self.rest_origin.map(f32::to_bits) == other.rest_origin.map(f32::to_bits)
+            && self.anchors.len() == other.anchors.len()
+            && self
+                .anchors
+                .iter()
+                .zip(&other.anchors)
+                .all(|((k, a), (l, b))| k == l && a.map(f32::to_bits) == b.map(f32::to_bits))
+            && self.points.len() == other.points.len()
+            && self.points.iter().zip(&other.points).all(|(a, b)| {
+                a.patch == b.patch
+                    && a.section == b.section
+                    && a.uv.map(f32::to_bits) == b.uv.map(f32::to_bits)
+            })
+    }
+
     pub fn point_id(&self, address: &Address) -> Option<&str> {
         let patch = self.patches.get(address.patch as usize)?;
         self.point_ids

@@ -120,16 +120,24 @@ fn writer_lock_partial_save_and_altered_dependencies_do_not_publish() {
     let prior = snapshot();
     let index = Index::open(root).unwrap();
     let candidate = index.draft(root, "save").unwrap();
-    fs::write(
-        root.join(&candidate.build.representations["small"].vxc_path),
-        b"broken",
-    )
-    .unwrap();
     let accept = cmd(
         &base,
         "save",
         json!({"mode":"accept","candidate_revision":staged.candidate_revision}),
     );
+    let source_file = sources.join(format!("{}.json", staged.candidate_revision));
+    let original = fs::read(&source_file).unwrap();
+    fs::write(&source_file, serde_json::to_vec(&doc).unwrap()).unwrap();
+    assert!(Index::apply(root, &accept)
+        .unwrap_err()
+        .contains("revision"));
+    assert_eq!(snapshot(), prior);
+    fs::write(&source_file, original).unwrap();
+    fs::write(
+        root.join(&candidate.build.representations["small"].vxc_path),
+        b"broken",
+    )
+    .unwrap();
     assert!(Index::apply(root, &accept).is_err());
     assert_eq!(snapshot(), prior);
     Index::open(root)
@@ -138,6 +146,36 @@ fn writer_lock_partial_save_and_altered_dependencies_do_not_publish() {
         .unwrap()
         .verify(root)
         .unwrap();
+}
+
+#[test]
+fn reopening_for_edit_checks_clip_inventory_even_when_recompiling() {
+    for old_compiler in [false, true] {
+        let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let root = tmp.path();
+        let doc = source();
+        let mut index = Index::create(root, &doc, Policy::default()).unwrap();
+        let mut active = index.current(root).unwrap();
+        // Keep the index and its content-addressed record in sync. Only the
+        // archive can establish that this clip is missing.
+        let rep = active.build.representations.get_mut("small").unwrap();
+        if old_compiler {
+            rep.asset.as_mut().unwrap().compiler_version = 0;
+        }
+        rep.clip_ids.push("absent".into());
+        let record = serde_json::to_vec_pretty(&active).unwrap();
+        let id = format!("{:016x}", voxlet_format::fnv1a_64(&record));
+        fs::write(root.join(format!("records/{id}.json")), record).unwrap();
+        index.repository.history.push(id);
+        index.build = active.build;
+        let file = root.join("entity-build.json");
+        let bytes = serde_json::to_vec_pretty(&index).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        let command = propose(&doc.revision().unwrap(), "edit", 1);
+        let error = Index::apply(root, &command).unwrap_err();
+        assert!(error.contains("clip inventory"), "{error}");
+        assert_eq!(fs::read(file).unwrap(), bytes);
+    }
 }
 
 #[test]

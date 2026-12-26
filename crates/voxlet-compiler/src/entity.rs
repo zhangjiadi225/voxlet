@@ -31,6 +31,8 @@ pub use directory::lock_entity_directory;
 mod document;
 mod edit;
 pub use edit::{Change, Edit};
+mod joint;
+pub use joint::{JointEdit, PivotPoint};
 mod product;
 mod sockets;
 mod source;

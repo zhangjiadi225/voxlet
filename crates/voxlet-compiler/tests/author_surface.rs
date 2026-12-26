@@ -334,6 +334,7 @@ fn part_reuse_keeps_the_cold_bytes_and_respects_compiler_versions() {
     .unwrap();
     let (doc2, updated) = open.edited(&doc, [("solid", edits.as_slice())]).unwrap();
     assert_eq!(updated.work().rebuilt_surface_parts["solid"], ["axle"]);
+    assert!(updated.work().updated_surface_tracks.is_empty());
     assert_eq!(updated.work().reused_surface_parts["solid"], ["rim"]);
     assert_eq!(
         updated.artifacts(),
@@ -349,6 +350,7 @@ fn part_reuse_keeps_the_cold_bytes_and_respects_compiler_versions() {
         .edited(&doc2, [("solid", std::slice::from_ref(&angle))])
         .unwrap();
     assert!(rotated.work().rebuilt_surface_parts.is_empty());
+    assert_eq!(rotated.work().updated_surface_tracks, ["solid"]);
     assert_eq!(
         rotated.work().reused_surface_parts["solid"],
         ["axle", "rim"]
@@ -368,4 +370,46 @@ fn part_reuse_keeps_the_cold_bytes_and_respects_compiler_versions() {
     let invalidated = Compilation::reopen(&doc, root.path(), &index).unwrap();
     assert_eq!(invalidated.work().rebuilt_surface_parts["solid"].len(), 2);
     assert_eq!(invalidated.artifacts(), base.artifacts());
+}
+
+#[test]
+fn track_updates_retain_static_bytes_and_mixed_edits_rebuild_the_changed_part() {
+    use voxlet_compiler::entity::Compilation;
+    let doc = spindle();
+    let base = Compilation::new(&doc).unwrap();
+    let add: Edit = serde_json::from_value(json!({
+        "op":"animate","part":"axle","action":"return","looped":true,
+        "beats_ms":[0,150,300],"angles_deg":[0,31.125,0]
+    }))
+    .unwrap();
+    let (next, updated) = base.edited(&doc, [("solid", &[add][..])]).unwrap();
+    assert_eq!(updated.work().updated_surface_tracks, ["solid"]);
+    let output = updated.archive(&next).unwrap();
+    assert!(output.files == next.archive(None).unwrap().files);
+    let rep = &output.report.representations["solid"];
+    assert_eq!(rep.clip_ids, [REST, "return", "turn"]);
+    let path = &rep.asset.as_ref().unwrap().locations_path;
+    assert!(output.files[path] == doc.encode("solid").unwrap().locations);
+    let original = &base.product("solid").unwrap().bundle;
+    let current = &updated.product("solid").unwrap().bundle;
+    assert_eq!(original.rigs[0].clips.len(), 2);
+    assert_eq!(original.surfels, current.surfels);
+    let edits: Vec<Edit> = serde_json::from_value(json!([
+        {"op":"angle","part":"axle","action":"return","beat":1,"degrees":-19.25},
+        {"op":"draw","part":"axle","patch":"mark","stroke":{
+            "id":"highlight","region":{"kind":"point","id":"dot"},
+            "effect":{"kind":"paint","material":{"rgb":[40,128,160]}}}}
+    ]))
+    .unwrap();
+    let (painted, build) = updated
+        .edited(&next, [("solid", edits.as_slice())])
+        .unwrap();
+    assert!(build.work().updated_surface_tracks.is_empty());
+    assert_eq!(build.work().rebuilt_surface_parts["solid"], ["axle"]);
+    assert_eq!(build.work().reused_surface_parts["solid"], ["rim"]);
+    assert!(build.archive(&painted).unwrap().files == painted.archive(None).unwrap().files);
+    assert_ne!(
+        build.product("solid").unwrap().bundle.surfels,
+        current.surfels
+    );
 }

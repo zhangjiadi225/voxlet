@@ -1,6 +1,7 @@
 //! Scene probes use a single observed pose. Quantized disc and source-pixel
 //! samples answer different questions from GPU coverage and continuous collision.
 mod particles;
+pub use particles::Region;
 mod pixels;
 use super::Scene;
 use crate::playback::{locate, Location, Marker};
@@ -24,6 +25,14 @@ pub struct Subject {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
+    #[serde(rename = "probe_region")]
+    Region {
+        region: Region,
+        #[serde(default)]
+        subject: Option<Subject>,
+        #[serde(default)]
+        details: bool,
+    },
     Visibility {
         actor: String,
         part: String,
@@ -65,7 +74,7 @@ use voxlet_compiler::entity::Product;
 use voxlet_format::VoxletWorldBundle;
 
 /// Entity probes and scene probes evaluate the same decoded oriented discs.
-pub(super) trait MeasureSource {
+pub(crate) trait MeasureSource {
     fn world(&self) -> &VoxletWorldBundle;
     fn check_attachment(&self, _actor: &str, _part: &str) -> Result<(), String> {
         Ok(())
@@ -137,7 +146,7 @@ pub(super) struct Work {
     drawings_decoded: Cell<u64>,
 }
 
-pub(super) struct Frame<'a> {
+pub(crate) struct Frame<'a> {
     pub(super) work: Work,
     geometry: particles::Cache,
     drawings: pixels::Cache<'a>,
@@ -147,12 +156,12 @@ pub(super) struct Frame<'a> {
     up: Vec3,
     forward: Vec3,
     size: Vec2,
-    scale: f32,
+    scale: Vec2,
     detail: Detail,
 }
 
 impl<'a> Frame<'a> {
-    pub(super) fn new(
+    pub(crate) fn new(
         scene: &'a dyn MeasureSource,
         observed: &'a ObservedFrame,
         size: [u32; 2],
@@ -162,7 +171,8 @@ impl<'a> Frame<'a> {
         if size.min_element() <= 0. {
             return Err("expected nonzero viewport".into());
         }
-        let (_, right, up, forward, _, half) = observed.frame.camera.ortho_basis(size.x / size.y);
+        let (_, right, up, forward, half_w, half_h) =
+            observed.frame.camera.ortho_basis(size.x / size.y);
         Ok(Self {
             work: Default::default(),
             geometry: Default::default(),
@@ -173,16 +183,18 @@ impl<'a> Frame<'a> {
             up,
             forward,
             size,
-            scale: size.y / (2. * half),
+            scale: size * 0.5 / Vec2::new(half_w, half_h),
             detail,
         })
     }
     fn map(&self, actor: &str) -> Result<&'a SourceMap, String> {
         self.scene.map(actor)
     }
+    fn screen_vector(&self, offset: Vec3) -> Vec2 {
+        Vec2::new(offset.dot(self.right), -offset.dot(self.up)) * self.scale
+    }
     fn screen(&self, p: Vec3) -> Vec2 {
-        let offset = p - self.observed.frame.camera.target;
-        self.size * 0.5 + Vec2::new(offset.dot(self.right), -offset.dot(self.up)) * self.scale
+        self.size * 0.5 + self.screen_vector(p - self.observed.frame.camera.target)
     }
     fn anchor(&self, actor: &str, marker: &Marker) -> Result<(Location, Vec3), String> {
         self.scene.check_attachment(actor, &marker.part)?;
@@ -205,19 +217,47 @@ impl<'a> Frame<'a> {
             json!({"marker":marker,"location":location,"world":world.to_array(),"screen_px":self.screen(world).to_array()}),
         )
     }
-    pub(super) fn measure(&self, requests: &BTreeMap<String, Probe>) -> BTreeMap<String, Value> {
+    pub(super) fn measure(
+        &self,
+        stage: &super::Stage,
+        requests: &BTreeMap<String, Probe>,
+    ) -> BTreeMap<String, Value> {
         requests
             .iter()
             .map(|(name, probe)| {
                 let result = self
-                    .evaluate(probe)
+                    .evaluate(stage, probe)
                     .unwrap_or_else(|e| json!({"status":"unknown","reason":e}));
                 (name.clone(), result)
             })
             .collect()
     }
-    fn evaluate(&self, probe: &Probe) -> Result<Value, String> {
+    fn evaluate(&self, stage: &super::Stage, probe: &Probe) -> Result<Value, String> {
         match probe {
+            Probe::Region {
+                region,
+                subject,
+                details,
+            } => self.probe_region(region, subject.as_ref(), *details, |actor| {
+                let asset = &stage
+                    .cast
+                    .actors
+                    .get(actor)
+                    .ok_or("missing region actor")?
+                    .asset;
+                let revision = &stage
+                    .sources
+                    .get(asset)
+                    .ok_or("missing region source")?
+                    .revision;
+                let rep = &stage
+                    .cast
+                    .assets
+                    .get(asset)
+                    .ok_or("missing region asset")?
+                    .rep;
+                Ok((revision.as_str(), rep.as_str()))
+            }),
             Probe::Visibility { actor, part } => self.visibility(actor, part),
             Probe::Ray {
                 origin,

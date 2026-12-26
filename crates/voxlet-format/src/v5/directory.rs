@@ -125,20 +125,25 @@ impl Writer {
         } else {
             (VxcChunkCodec::Raw, raw)
         };
-        VxcChunkEntry {
+        let entry = VxcChunkEntry {
             kind,
             codec,
             flags: 0,
             asset_index: narrow(asset)?,
             sub_index: narrow(sub)?,
-            offset: self.file.len() as u64,
+            offset: 0,
             compressed_len: narrow(payload.len())?,
             uncompressed_len,
             checksum: fnv1a_64(raw),
-        }
-        .write(&mut self.directory);
-        self.file.extend_from_slice(payload);
+        };
+        self.append(entry, payload);
         Ok(())
+    }
+
+    pub(super) fn append(&mut self, mut entry: VxcChunkEntry, payload: &[u8]) {
+        entry.offset = self.file.len() as u64;
+        entry.write(&mut self.directory);
+        self.file.extend_from_slice(payload);
     }
 
     pub fn finish(mut self) -> Vec<u8> {
@@ -235,12 +240,12 @@ impl<'a> VxcV5Archive<'a> {
         &self.entries
     }
 
-    pub(super) fn payload(
+    pub(super) fn stored(
         &self,
         kind: VxcChunkKind,
         asset: u32,
         sub: u32,
-    ) -> Result<Cow<'a, [u8]>> {
+    ) -> Result<(VxcChunkEntry, &'a [u8])> {
         let i = self
             .entries
             .binary_search_by_key(&(kind, asset, sub), VxcChunkEntry::key)
@@ -248,6 +253,16 @@ impl<'a> VxcV5Archive<'a> {
         let e = &self.entries[i];
         let offset = e.offset as usize;
         let bytes = &self.bytes[offset..offset + e.compressed_len as usize];
+        Ok((*e, bytes))
+    }
+
+    pub(super) fn payload(
+        &self,
+        kind: VxcChunkKind,
+        asset: u32,
+        sub: u32,
+    ) -> Result<Cow<'a, [u8]>> {
+        let (e, bytes) = self.stored(kind, asset, sub)?;
         let raw = match e.codec {
             VxcChunkCodec::Raw => Cow::Borrowed(bytes),
             VxcChunkCodec::Lz4 => {

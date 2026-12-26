@@ -1,6 +1,6 @@
 use super::{Compilation, Policy, Report, Status};
-use voxlet_compiler::entity::BuildWork;
 use serde::{Deserialize, Serialize};
+use voxlet_compiler::entity::BuildWork;
 use voxlet_compiler::entity::{Document, Edit};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +29,8 @@ pub struct Trial {
     pub eligible: bool,
     pub configured: bool,
     pub tracks: Vec<super::TrackProof>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub joint_impacts: std::collections::BTreeMap<String, super::JointImpact>,
     #[serde(skip)]
     pub candidate: Document,
 }
@@ -58,7 +60,9 @@ impl Policy {
     /// Manual changes still run every frozen check. A failed candidate is inspectable
     /// and cannot be promoted by the repository.
     pub fn trial(&self, original: &Document, changes: &[Mutation]) -> Result<Trial, String> {
-        self.trial_using(original, changes, &Compilation::new(original)?)
+        let base = Compilation::new(original)?;
+        let before = self.inspect_compilation(original, &base)?;
+        self.trial_using(original, changes, &base, before)
             .map(|(trial, _)| trial)
     }
 
@@ -67,16 +71,16 @@ impl Policy {
         original: &Document,
         changes: &[Mutation],
         base: &Compilation,
+        before: Report,
     ) -> Result<(Trial, Compilation), String> {
         if changes.is_empty() {
             return Err("missing changes".into());
         }
-        let before = self.inspect_compilation(original, base)?;
         let (candidate, build) = base.edited(
             original,
             changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
         )?;
-        let trial = self.assess(before, changes, candidate, &build)?;
+        let trial = self.assess(original, before, changes, candidate, &build)?;
         Ok((trial, build))
     }
 
@@ -90,7 +94,7 @@ impl Policy {
             base,
             changes.iter().map(|m| (m.rep.as_str(), m.ops.as_slice())),
         )?;
-        let trial = self.assess(before.clone(), changes, candidate, &build)?;
+        let trial = self.assess(base, before.clone(), changes, candidate, &build)?;
         if !trial.eligible {
             return Err("candidate failed revalidation".into());
         }
@@ -99,13 +103,15 @@ impl Policy {
 
     fn assess(
         &self,
+        original: &Document,
         before: Report,
         changes: &[Mutation],
         candidate: Document,
         build: &Compilation,
     ) -> Result<Trial, String> {
         let after = self.inspect_compilation(&candidate, build)?;
-        let tracks = self.tracks(&candidate, build, &after, changes);
+        let joint_impacts = super::readiness::joint_impacts(original, &candidate, changes)?;
+        let tracks = self.tracks(&candidate, build, &after, changes, &joint_impacts);
         let configured = !self.rules.is_empty();
         let missing = tracks.iter().any(|t| !t.uncovered.is_empty());
         let eligible = before.revision != after.revision
@@ -132,13 +138,16 @@ impl Policy {
             attempts: vec![],
             configured,
             tracks,
+            joint_impacts,
             stop: stop.into(),
             eligible,
         })
     }
 
     pub fn repair(&self, original: &Document, budget: u16) -> Result<Trial, String> {
-        self.repair_using(original, budget, Compilation::new(original)?)
+        let base = Compilation::new(original)?;
+        let before = self.inspect_compilation(original, &base)?;
+        self.repair_using(original, budget, base, before)
             .map(|(t, _)| t)
     }
 
@@ -147,8 +156,8 @@ impl Policy {
         original: &Document,
         budget: u16,
         mut build: Compilation,
+        before: Report,
     ) -> Result<(Trial, Compilation), String> {
-        let before = self.inspect_compilation(original, &build)?;
         let mut after = before.clone();
         let mut candidate = original.clone();
         let mut attempts = vec![];
@@ -215,6 +224,7 @@ impl Policy {
                 work: build.work().clone(),
                 configured: !self.rules.is_empty(),
                 tracks: vec![],
+                joint_impacts: Default::default(),
                 eligible: after.passed() && !mutations.is_empty(),
                 before,
                 after,

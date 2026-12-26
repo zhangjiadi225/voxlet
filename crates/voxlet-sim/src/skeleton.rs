@@ -1393,11 +1393,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn importing_draws_replaces_the_precomputed_skin_fields() {
-        let mut world = directional_bundle();
-        let mut sim = crate::VoxletSimulation::new(world.clone());
-        world.surfels.push(voxlet_format::SurfelAsset {
+    fn panel() -> SurfelAsset {
+        SurfelAsset {
             id: "panel".into(),
             bounds_min: [0.; 3],
             bounds_max: [1.; 3],
@@ -1409,7 +1406,14 @@ mod tests {
             outline_enabled: false,
             double_sided: false,
             unlit_shading: false,
-        });
+        }
+    }
+
+    #[test]
+    fn importing_draws_replaces_the_precomputed_skin_fields() {
+        let mut world = directional_bundle();
+        let mut sim = crate::VoxletSimulation::new(world.clone());
+        world.surfels.push(panel());
         sim.reconcile_members(world);
         assert_eq!(sim.weight_ramps.len(), 1);
         assert_eq!(
@@ -1470,6 +1474,145 @@ mod tests {
             surfels: Vec::new(),
             surfel_bindings: Vec::new(),
         }
+    }
+
+    #[test]
+    fn paused_preview_updates_only_one_actor_and_its_child_draw() {
+        let mut world = directional_bundle();
+        let mut other = world.actors[0].clone();
+        other.id = "other".into();
+        world.actors.push(other);
+        let rig = &mut world.rigs[0];
+        let mut child = rig.bones[0].clone();
+        child.id = "child".into();
+        child.parent_index = Some(0);
+        child.rest_offset = Vec3::X.to_array();
+        child.visual = BoneVisual::Empty;
+        rig.bones.push(child);
+        rig.bones[0].rest_rotation_quat = Quat::from_rotation_z(FRAC_PI_2).to_array();
+        world.surfels.push(panel());
+        world.surfel_bindings.push(SurfelRigBinding {
+            rig_id: rig.id.clone(),
+            surfel_id: "panel".into(),
+            root_bone_id: Some("child".into()),
+            inverse_bind_matrices: vec![],
+        });
+        let original = world.encode_vxc().unwrap();
+        let mut sim = VoxletSimulation::new(world);
+        sim.apply_packet(HostPacket::SetPaused { paused: true });
+        let before = sim.step(0.);
+        let set = |quat| HostPacket::SetBonePreview {
+            actor_id: "hero".into(),
+            bone_id: "root".into(),
+            rotation_quat: quat,
+        };
+        for (rotation, offset) in [([0., 0., 0., 2.], Vec3::X), ([0., 0., 1., 0.], -Vec3::X)] {
+            sim.apply_packet(set(Some(rotation)));
+            let preview = sim.step_observed(10.);
+            let pose = preview.actor("hero").unwrap();
+            assert_eq!(pose.clock_ms, 0.);
+            assert!(pose.bones[1].w_axis.truncate().abs_diff_eq(offset, 1e-5));
+            let matrices = &preview.frame.surfel_skin_matrices;
+            assert_eq!(matrices[0], mat4_to_affine3x4(pose.bones[1]));
+            assert_eq!(matrices[1], before.surfel_skin_matrices[1]);
+            assert_eq!(sim.step(0.).surfel_skin_matrices, *matrices);
+            assert_eq!(sim.bundle.encode_vxc().unwrap(), original);
+        }
+        sim.apply_packet(set(None));
+        assert_eq!(
+            sim.step(0.).surfel_skin_matrices,
+            before.surfel_skin_matrices
+        );
+    }
+
+    #[test]
+    fn bad_previews_do_not_mutate_a_valid_preview_and_replay_clears_it() {
+        let mut world = directional_bundle();
+        world.rigs[0].clips = make_rig_with_clips(&["idle", "move"], false).clips;
+        let mut sim = VoxletSimulation::new(world);
+        let packet = r#"{"cmd":"setBonePreview","actor_id":"hero","bone_id":"root","rotation_quat":[0,0,1,0]}"#;
+        let bone =
+            |sim: &mut VoxletSimulation| sim.step_observed(0.).actor("hero").unwrap().bones[0];
+        let rest = bone(&mut sim);
+        sim.receive_packet_json(packet).unwrap();
+        let preview = bone(&mut sim);
+        assert_ne!(preview, rest);
+        for bad in [
+            packet.replace("hero", "*"),
+            packet.replace("hero", "absent"),
+            packet.replace("root", "absent"),
+            packet.replace("[0,0,1,0]", "[0,0,0,0]"),
+            packet.replace(r#","rotation_quat":[0,0,1,0]"#, ""),
+        ] {
+            assert!(sim.receive_packet_json(&bad).is_err());
+        }
+        sim.apply_packet(HostPacket::SetBonePreview {
+            actor_id: "hero".into(),
+            bone_id: "root".into(),
+            rotation_quat: Some([f32::NAN; 4]),
+        });
+        assert_eq!(bone(&mut sim), preview);
+        sim.receive_packet_json(&packet.replace("[0,0,1,0]", "null"))
+            .unwrap();
+        assert_eq!(bone(&mut sim), rest);
+        for command in [
+            HostPacket::PlayActorClip {
+                actor_id: "hero".into(),
+                clip_id: "move".into(),
+            },
+            HostPacket::SeekActorClip {
+                actor_id: "*".into(),
+                clip_id: "idle".into(),
+                progress: 0.,
+                frame_index: None,
+            },
+            HostPacket::SeekTimeMs { time_ms: 0 },
+        ] {
+            sim.receive_packet_json(packet).unwrap();
+            sim.apply_packet(command);
+            assert_eq!(bone(&mut sim), rest);
+        }
+    }
+
+    #[test]
+    fn preview_survives_a_paused_director_reaction() {
+        use voxlet_format::{DirectorAction, DirectorCueSpec, DirectorTrigger};
+        let mut world = directional_bundle();
+        world.rigs[0].clips = make_rig_with_clips(&["idle", "move"], false).clips;
+        world.director_cues.push(DirectorCueSpec {
+            id: "reaction".into(),
+            name: "Reaction".into(),
+            trigger: DirectorTrigger::TimeWindow {
+                cycle_ms: 1000,
+                start_ms: 0,
+                peak_start_ms: 10,
+                peak_end_ms: 500,
+                end_ms: 800,
+            },
+            actions: vec![DirectorAction::CrowdReaction {
+                role_tag_match: world.actors[0].role_tag.clone(),
+                reaction_clip_id: "move".into(),
+                look_at_actor_id: None,
+            }],
+        });
+        let mut sim = VoxletSimulation::new(world);
+        sim.step(100.);
+        sim.apply_packet(HostPacket::SetPaused { paused: true });
+        let before = sim.step_observed(0.);
+        assert_eq!(
+            before.actor("hero").unwrap().resolved.as_deref(),
+            Some("move")
+        );
+        sim.apply_packet(HostPacket::SetBonePreview {
+            actor_id: "hero".into(),
+            bone_id: "root".into(),
+            rotation_quat: Some([0., 0., 1., 0.]),
+        });
+        let after = sim.step_observed(0.);
+        assert_ne!(
+            before.actor("hero").unwrap().bones[0],
+            after.actor("hero").unwrap().bones[0]
+        );
     }
 
     #[test]

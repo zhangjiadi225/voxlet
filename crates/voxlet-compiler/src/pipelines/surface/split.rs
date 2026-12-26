@@ -19,6 +19,8 @@ pub struct SurfaceSplit {
     /// Exact membership, including disconnected samples, for caller-provided masks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ids: Option<BTreeSet<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Box<super::PointSelection>>,
     /// Parent-local hinge. Defaults to the selection centroid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot: Option<[f32; 3]>,
@@ -131,7 +133,9 @@ impl Patch {
                 ids.retain(|id| keep(id));
                 !ids.is_empty()
             }
-            Region::Band { .. } => unreachable!("validated point strokes"),
+            Region::Selection { .. } | Region::Band { .. } => {
+                unreachable!("validated point strokes")
+            }
         });
     }
 }

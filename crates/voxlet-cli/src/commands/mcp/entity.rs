@@ -7,12 +7,12 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Find a reusable entity or read source layers, points and neighborhoods, inspect decoded pixels, particle surfaces, actual motion, checks, saved scenes, trials or isolated renderings. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Find a reusable entity or read source layers, points and neighborhoods, inspect decoded pixels, probe_region for posed particle selections (map=true for a PNG), actual motion, checks, saved scenes, trials or isolated renderings. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial particle splits and other edits with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial split or draw with a probed selection, set_joint on rigid parts and other edits with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
@@ -35,7 +35,7 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
             let preview = if !edit
                 && matches!(
                     request["op"].as_str(),
-                    Some("render" | "scene_render" | "regions")
+                    Some("render" | "scene_render" | "regions" | "probe_region")
                 ) {
                 let root = if Path::new(path).is_dir() {
                     Path::new(path)
@@ -258,4 +258,71 @@ fn split_rejects_unaligned_inputs_before_writing_a_project() {
             .contains("identical dimensions"));
         assert!(!root.exists());
     }
+}
+
+#[test]
+fn particle_map_and_joint_edits_reopen_at_the_confirmed_revision() {
+    use voxlet_compiler::media::storage::ScratchDir;
+
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("unit");
+    let created = dispatch(true, &path, json!({"mode":"create","source":{
+        "schema_version":2,"entity_id":"unit","parts":{"arm":{"role":"arm"}},
+        "representations":{"dots":{"kind":"surface","spacing":0.5,"nodes":{
+            "arm":{"patches":{"ink":{"material":{"rgb":[8,40,80]},"shape":{"kind":"points","points":{
+                "a":{"pos":[-1,0,0],"normal":[0,-1,0],"radius":0.6},
+                "b":{"pos":[1,0,0],"normal":[0,-1,0],"radius":0.6}
+            }}}}}
+        }}}
+    }}), None).unwrap();
+    let base = &created["revision"];
+    let request = json!({"op":"probe_region","rep":"dots","action":"__rest","time_ms":0,
+        "size":[96,96],"view_deg":[0,0],"revision":base,"map":true,
+        "region":{"kind":"rect","rect":[0,0,96,96]}});
+    let response = call(NAMES[0], &json!({"path":path,"request":request}));
+    assert_eq!(response["isError"], false, "{response}");
+    assert_eq!(response["content"][1]["mimeType"], "image/png");
+    let report: Value =
+        serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+    let group = &report["evidence"]["groups"][0];
+    assert_eq!(group["selection"]["ranges"], json!([["a", "b"]]));
+    let image = image::open(path.join(report["image"]["path"].as_str().unwrap()))
+        .unwrap()
+        .to_rgba8();
+    let [y, x, _]: [u32; 3] = serde_json::from_value(group["runs"][0].clone()).unwrap();
+    assert_eq!(json!(&image.get_pixel(x, y).0[..3]), group["map_rgb"]);
+    let draft = dispatch(true, &path, json!({"mode":"trial","base_revision":base,"operation_id":"paint",
+        "changes":[{"rep":"dots","ops":[
+            {"op":"draw","part":"arm","patch":"ink","stroke":{"id":"paint",
+                "region":{"kind":"selection","selection":group["selection"]},
+                "effect":{"kind":"paint","material":{"rgb":[120,50,10]}}}},
+            {"op":"set_joint","part":"arm","pivot_point":{"part":"arm","patch":"ink","point_id":"a"}}
+        ]}]}), None).unwrap();
+    assert_eq!(draft["active_revision"], *base);
+    assert_eq!(draft["joint_impacts"]["arm"]["actions"], json!([]));
+    let candidate = &draft["entry"]["candidate_revision"];
+    dispatch(
+        true,
+        &path,
+        json!({"mode":"accept","base_revision":base,"operation_id":"paint",
+        "candidate_revision":candidate}),
+        None,
+    )
+    .unwrap();
+    let reopened = dispatch(
+        false,
+        &path,
+        json!({"op":"source","rep":"dots","part":"arm",
+        "patch":"ink","point_id":"b"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(reopened["revision"], *candidate);
+    assert_eq!(
+        reopened["evidence"]["source"]["data"]["material"]["rgb"],
+        json!([120, 50, 10])
+    );
+    assert!(dispatch(false, &path, request, None)
+        .unwrap_err()
+        .contains("stale"));
 }

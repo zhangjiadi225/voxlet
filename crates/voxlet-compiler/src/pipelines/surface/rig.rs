@@ -10,7 +10,7 @@ use voxlet_format::{
 };
 
 impl SurfaceModel {
-    fn clips(&self, doc: &Document) -> Result<Vec<MotionClip3D>, String> {
+    pub(crate) fn clips(&self, doc: &Document) -> Result<Vec<MotionClip3D>, String> {
         let mut clips = vec![MotionClip3D {
             id: REST.into(),
             duration_ms: 1000,

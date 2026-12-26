@@ -17,6 +17,7 @@ pub mod math;
 pub mod media;
 pub mod observation;
 pub mod packet;
+mod preview;
 mod scene_edit;
 pub mod skeleton;
 pub mod spline;
@@ -165,6 +166,14 @@ struct ActorRuntime {
     transition_duration_ms: f32,
 }
 
+impl ActorRuntime {
+    fn requested_clip(&self) -> &str {
+        self.override_clip_id
+            .as_deref()
+            .unwrap_or(&self.active_clip_id)
+    }
+}
+
 pub struct VoxletSimulation {
     pub bundle: VoxletWorldBundle,
     brick_lookup: HashMap<String, usize>,
@@ -176,6 +185,7 @@ pub struct VoxletSimulation {
     spline_lookup: HashMap<String, CompiledSpline>,
     actor_lookup: HashMap<String, usize>,
     actors: Vec<ActorRuntime>,
+    bone_previews: HashMap<usize, preview::BonePreview>,
     pub camera: CameraState,
     camera_goal: Option<CameraState>,
     pub time_ms: u64,
@@ -394,6 +404,7 @@ impl VoxletSimulation {
             spline_lookup,
             actor_lookup,
             actors,
+            bone_previews: HashMap::new(),
             camera: initial_cam,
             camera_goal: None,
             time_ms: 0,
@@ -439,8 +450,7 @@ impl VoxletSimulation {
 
     pub fn receive_packet_json(&mut self, json_str: &str) -> Result<(), String> {
         let pkt: HostPacket = serde_json::from_str(json_str).map_err(|e| e.to_string())?;
-        self.apply_packet(pkt);
-        Ok(())
+        self.try_apply_packet(pkt)
     }
 
     /// Disabling emission leaves already spawned particles alive until expiry.
@@ -455,6 +465,11 @@ impl VoxletSimulation {
     }
 
     pub fn apply_packet(&mut self, packet: HostPacket) {
+        // Preserve the permissive API for typed callers and packets queued before load.
+        let _ = self.try_apply_packet(packet);
+    }
+
+    fn try_apply_packet(&mut self, packet: HostPacket) -> Result<(), String> {
         match packet {
             HostPacket::SetNightBlend { value } => {
                 self.night_blend = value.clamp(0.0, 1.0);
@@ -499,6 +514,7 @@ impl VoxletSimulation {
             }
             HostPacket::PlayActorClip { actor_id, clip_id } => {
                 if actor_id == "*" {
+                    self.bone_previews.clear();
                     for idx in 0..self.actors.len() {
                         if self.actors[idx].active_clip_id != clip_id {
                             self.start_actor_clip_transition(idx, &clip_id);
@@ -560,14 +576,23 @@ impl VoxletSimulation {
                 };
 
                 if actor_id == "*" {
+                    self.bone_previews.clear();
                     for st in &mut self.actors {
                         apply_seek(st, &self.bundle, &self.rig_lookup);
                     }
                 } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
+                    self.bone_previews.remove(&idx);
                     if let Some(st) = self.actors.get_mut(idx) {
                         apply_seek(st, &self.bundle, &self.rig_lookup);
                     }
                 }
+            }
+            HostPacket::SetBonePreview {
+                actor_id,
+                bone_id,
+                rotation_quat,
+            } => {
+                self.set_bone_preview(&actor_id, bone_id, rotation_quat)?;
             }
             HostPacket::SetParticleEmitter {
                 enabled,
@@ -895,6 +920,7 @@ impl VoxletSimulation {
                 }
             }
         }
+        Ok(())
     }
 
     #[inline]
@@ -968,6 +994,7 @@ impl VoxletSimulation {
         let Some(st) = self.actors.get_mut(actor_idx) else {
             return;
         };
+        self.bone_previews.remove(&actor_idx);
         let effective_dur = duration_override_ms
             .filter(|&d| d > 0.0)
             .map(|d| d.clamp(16.0, 5000.0))
@@ -1233,10 +1260,7 @@ impl VoxletSimulation {
         let spec = self.bundle.actors.get(st.spec_idx)?;
         let &ri = self.rig_lookup.get(&spec.rig_id)?;
         let rig = self.bundle.rigs.get(ri)?;
-        let clip_id = st
-            .override_clip_id
-            .as_deref()
-            .unwrap_or(st.active_clip_id.as_str());
+        let clip_id = st.requested_clip();
         let ci = rig.clips.iter().position(|c| c.id == clip_id).unwrap_or(0);
         let clip = rig.clips.get(ci)?;
         let dur_ms = clip.duration_ms.max(16);
@@ -1310,6 +1334,7 @@ impl VoxletSimulation {
     }
 
     pub fn reset_and_seek(&mut self, target_ms: u64) {
+        self.bone_previews.clear();
         let saved_cam = self.camera;
         let saved_night = self.night_blend;
         let saved_tour = self.tour_playing;
@@ -1634,7 +1659,15 @@ impl VoxletSimulation {
             });
         }
 
-        let rotations = rotation_keys(&dir_frame.bone_rot_overrides);
+        let mut rotations = rotation_keys(&dir_frame.bone_rot_overrides);
+        if !self.bone_previews.is_empty() {
+            // A temporary director reaction does not change the requested track.
+            self.bone_previews
+                .retain(|&idx, preview| preview.clip_id == self.actors[idx].requested_clip());
+            for (&idx, preview) in &self.bone_previews {
+                rotations.insert((idx, preview.bone_id.as_str()), (1.0, preview.rotation));
+            }
+        }
         let shatter_amount = self.current_shatter_amount();
         // A world observation can query actors outside this camera. Ordinary
         // playback still omits distant draws and the GPU keeps its own frustum.
@@ -1660,10 +1693,8 @@ impl VoxletSimulation {
                         })
                         .unwrap_or(st.yaw);
                     (react_clip.as_str(), y)
-                } else if let Some(ov_clip) = &st.override_clip_id {
-                    (ov_clip.as_str(), st.yaw)
                 } else {
-                    (st.active_clip_id.as_str(), st.yaw)
+                    (st.requested_clip(), st.yaw)
                 };
 
             let [p1x, p1y] = self.curve_p1;

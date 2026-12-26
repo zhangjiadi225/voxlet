@@ -23,6 +23,10 @@ pub enum Region {
     Point {
         id: String,
     },
+    /// Input only. Edits freeze the resolved point names in the saved stroke.
+    Selection {
+        selection: Box<super::PointSelection>,
+    },
     Points {
         ids: BTreeSet<String>,
     },
@@ -92,6 +96,9 @@ impl Patch {
                         return Err(format!("unresolved source point {id}"));
                     }
                 }
+                Region::Selection { .. } => {
+                    return Err("unresolved selection in source stroke".into())
+                }
                 Region::Points { ids } => {
                     if ids.is_empty()
                         || !matches!(&self.shape, Shape::Points {points} if ids.iter().all(|id| points.contains_key(id)))
@@ -127,6 +134,7 @@ impl Region {
     pub(super) fn contains(&self, section: u32, uv: [f32; 2], point: Option<&str>) -> bool {
         match self {
             Self::Point { id } => point == Some(id.as_str()),
+            Self::Selection { .. } => false,
             Self::Points { ids } => point.is_some_and(|id| ids.contains(id)),
             Self::Band {
                 section: target,

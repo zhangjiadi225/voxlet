@@ -11,6 +11,7 @@ mod brick;
 mod card_blocks;
 mod directory;
 mod rig_codec;
+mod surfel_cache;
 mod surfel_codec;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ pub use directory::{
     VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcV5Archive, ENTRY_SIZE, HEADER_SIZE,
 };
 use serde::{Deserialize, Serialize};
+pub use surfel_cache::SurfelCache;
 use VxcChunkKind::*;
 
 type Result<T> = std::result::Result<T, FormatError>;
@@ -218,6 +220,10 @@ impl VxcV5Manifest {
 }
 
 pub(crate) fn encode(bundle: &VoxletWorldBundle) -> Result<Vec<u8>> {
+    encode_with(bundle, None)
+}
+
+fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Result<Vec<u8>> {
     let manifest = VxcV5Manifest::from_world(bundle)?;
     let mut out = directory::Writer::new(manifest.chunk_count()?)?;
     out.push(Manifest, 0, 0, &serialize(&manifest)?)?;
@@ -239,6 +245,16 @@ pub(crate) fn encode(bundle: &VoxletWorldBundle) -> Result<Vec<u8>> {
         }
     }
     for (i, asset) in bundle.surfels.iter().enumerate() {
+        if let Some(cache) = cache {
+            if let Some(tiers) = cache.get(asset)? {
+                for (entry, payload) in tiers {
+                    let mut entry = *entry;
+                    entry.asset_index = narrow(i)?;
+                    out.append(entry, payload);
+                }
+                continue;
+            }
+        }
         for j in 0..surfel_codec::tier_count(asset) {
             out.push(SurfelLodTier, i, j, &surfel_codec::encode(asset, j)?)?;
         }

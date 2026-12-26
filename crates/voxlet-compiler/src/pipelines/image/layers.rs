@@ -228,6 +228,7 @@ impl LayerInput {
             radius: None,
             seed,
             ids,
+            selection: None,
             tolerance,
             pivot: pivot
                 .map(|[x, y]| [x - w / 2. - node.offset[0], 0., h / 2. - y - node.offset[2]]),

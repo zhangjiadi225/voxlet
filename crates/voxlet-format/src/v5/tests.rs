@@ -287,6 +287,42 @@ fn skin_modes_local_deltas_and_remainder_are_bit_exact() {
 }
 
 #[test]
+fn retained_surfel_tiers_follow_content_across_reorders_and_track_edits() {
+    let mut b = world();
+    b.rigs.push(rig());
+    b.surfels = vec![shell(181, false), shell(220, true)];
+    b.surfels[1].id = "other".into();
+    let mut bytes = b.encode_vxc().unwrap();
+    let limits = VoxletLimits::default();
+    let (_, cache) = VxcV5Archive::open(&bytes, &limits)
+        .unwrap()
+        .decode_reusable()
+        .unwrap();
+    bytes.fill(0);
+    b.rigs[0].clips.pop();
+    b.rigs[0].clips[0].duration_ms += 123;
+    b.surfels.swap(0, 1);
+    for s in &b.surfels {
+        assert_eq!(cache.get(s).unwrap().unwrap().len(), 3);
+    }
+    assert_eq!(cache.encode(&b).unwrap(), b.encode_vxc().unwrap());
+
+    for change in 0..4 {
+        let mut edit = b.clone();
+        let s = &mut edit.surfels[0];
+        match change {
+            0 => s.points[100][3] ^= 1,
+            1 => s.bounds_min[0] = -0.0,
+            2 => s.skin.as_mut().unwrap().influences[50][0] ^= 1,
+            _ => s.skin.as_mut().unwrap().extended_joints[90][0] ^= 1,
+        }
+        assert!(cache.get(s).unwrap().is_none());
+        assert!(cache.get(&edit.surfels[1]).unwrap().is_some());
+        assert_eq!(cache.encode(&edit).unwrap(), edit.encode_vxc().unwrap());
+    }
+}
+
+#[test]
 fn independent_chunks_survive_corrupt_neighbors() {
     let mut b = world();
     b.cards.push(moving(19, 13, 55));
@@ -324,6 +360,7 @@ fn independent_chunks_survive_corrupt_neighbors() {
     assert!(a.decode_rig_clip(0, 0).is_err());
     assert!(a.decode_surfel_up_to_lod(0, 1).is_err());
     assert!(a.decode_full().is_err());
+    assert!(a.decode_reusable().is_err());
     bytes[entries[0].offset as usize] ^= 1;
     let a = VxcV5Archive::open(&bytes, &limits).unwrap();
     assert!(a.decode_manifest().is_err());

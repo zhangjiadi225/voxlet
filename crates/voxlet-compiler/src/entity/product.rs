@@ -130,7 +130,7 @@ impl Document {
     }
 
     pub fn encode(&self, key: &str) -> Result<Encoded, String> {
-        self.encode_with(key, self.revision()?, self.dependency(key)?, None)
+        self.encode_with(key, self.revision()?, self.dependency(key)?)
     }
 
     fn encode_with(
@@ -138,9 +138,22 @@ impl Document {
         key: &str,
         revision: String,
         dependency: String,
-        previous: Option<&PartReuse<'_>>,
     ) -> Result<Encoded, String> {
-        let Product { bundle, locations } = self.compile_with(key, previous)?;
+        let product = self.compile(key)?;
+        self.encode_product(key, revision, dependency, product, None)
+            .map(|(encoded, _)| encoded)
+    }
+
+    // Keep the typed location table that produced the JSON. Only the runtime
+    // bundle has a lossy codec and must be decoded before evaluating a trial.
+    fn encode_product(
+        &self,
+        key: &str,
+        revision: String,
+        dependency: String,
+        Product { bundle, locations }: Product,
+        previous: Option<&PartReuse<'_>>,
+    ) -> Result<(Encoded, SourceMap), String> {
         let limits = VoxletLimits::default();
         let (kind, frames, resolution) = match &locations {
             SourceMap::Surface { .. } => {
@@ -156,10 +169,14 @@ impl Document {
                 )
             }
         };
-        let actor = &bundle.actors[0];
+        let actor = bundle.actors.first().ok_or("missing preview actor")?;
         let actor_id = actor.id.clone();
         let rig_id = actor.rig_id.clone();
-        let preview = bundle.encode_vxc().map_err(|e| e.to_string())?;
+        let preview = match previous {
+            Some(reuse) => reuse.cache().encode(&bundle),
+            None => bundle.encode_vxc(),
+        }
+        .map_err(|e| e.to_string())?;
         let clip_ids = VxcV5Archive::open(&preview, &limits)
             .and_then(|v| v.clip_ids())
             .map_err(|e| e.to_string())?;
@@ -186,8 +203,11 @@ impl Document {
             return Err(checks.errors.join(", "));
         }
         let pack = assets.encode_vxpack().map_err(|e| e.to_string())?;
-        let locations = serde_json::to_vec(&locations).map_err(|e| e.to_string())?;
-        let artifact = artifact_id(&preview, &pack, &locations);
+        let bytes = match previous.and_then(|reuse| reuse.location_bytes(&locations)) {
+            Some(bytes) => bytes.to_vec(),
+            None => serde_json::to_vec(&locations).map_err(|e| e.to_string())?,
+        };
+        let artifact = artifact_id(&preview, &pack, &bytes);
         let root = format!("reps/{artifact}");
         let report = CompiledRepresentation {
             kind: kind.into(),
@@ -211,12 +231,13 @@ impl Document {
                 locations_path: format!("{root}/locations.json"),
             }),
         };
-        Ok(Encoded {
+        let encoded = Encoded {
             preview,
             pack,
-            locations,
+            locations: bytes,
             report,
-        })
+        };
+        Ok((encoded, locations))
     }
 
     /// Publish the index last. A partial build can add representations of this same revision.
@@ -259,7 +280,7 @@ impl Document {
             if only.is_some_and(|v| v != key) {
                 continue;
             }
-            let output = self.encode_with(key, revision.clone(), dependency, None)?;
+            let output = self.encode_with(key, revision.clone(), dependency)?;
             output.publish(out).map_err(|e| e.to_string())?;
             representations.insert(key.clone(), output.report);
         }
@@ -276,7 +297,7 @@ impl Document {
             .representations
             .keys()
             .filter(|k| only.is_none_or(|v| v == *k))
-            .map(|key| self.encode_with(key, revision.clone(), self.dependency(key)?, None));
+            .map(|key| self.encode_with(key, revision.clone(), self.dependency(key)?));
         self.archive_outputs(&revision, outputs)
     }
 
@@ -345,8 +366,7 @@ impl Encoded {
             report: rep.clone(),
         })
     }
-    /// Inspect the same quantized data a host will load, paired with its exact source map.
-    pub fn decode(&self) -> Result<Product, String> {
+    fn verify_identity(&self) -> Result<(), String> {
         let info = self
             .report
             .asset
@@ -355,6 +375,12 @@ impl Encoded {
         if info.artifact != artifact_id(&self.preview, &self.pack, &self.locations) {
             return Err("stale artifact or map".into());
         }
+        Ok(())
+    }
+
+    /// Inspect the same quantized data a host will load, paired with its exact source map.
+    pub fn decode(&self) -> Result<Product, String> {
+        self.verify_identity()?;
         Ok(Product {
             bundle: VoxletWorldBundle::decode_vxc(&self.preview, &VoxletLimits::default())
                 .map_err(|e| e.to_string())?,

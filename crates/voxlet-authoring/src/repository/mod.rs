@@ -10,7 +10,7 @@ mod transaction;
 use crate::guard::{Mutation, Policy, Report};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
-use voxlet_compiler::entity::{Document, EntityBuildReport};
+use voxlet_compiler::entity::{Compilation, Document, EntityBuildReport};
 use voxlet_compiler::media::storage;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -195,7 +195,7 @@ impl Index {
         if files::index_path(root)?.exists() {
             return Err("entity directory already exists".into());
         }
-        let compiled = voxlet_compiler::entity::Compilation::new(doc)?;
+        let compiled = Compilation::new(doc)?;
         let report = policy.inspect_compilation(doc, &compiled)?;
         let build = compiled.materialize(doc, root)?;
         let snapshot = Snapshot {
@@ -245,6 +245,18 @@ impl Snapshot {
     }
 
     pub fn verify(&self, root: &Path) -> Result<(), String> {
+        self.verify_except(root, &[])
+    }
+
+    fn reopen_for_edit(&self, root: &Path, doc: &Document) -> Result<Compilation, String> {
+        let base = Compilation::reopen(doc, root, &self.build)?;
+        // Reopen already checked the bytes and clip inventory of every imported
+        // representation. A rebuild (e.g. compiler upgrade) did not read its old files.
+        self.verify_except(root, &base.work().reused_representations)?;
+        Ok(base)
+    }
+
+    fn verify_except(&self, root: &Path, checked_files: &[String]) -> Result<(), String> {
         if self
             .build
             .representations
@@ -261,7 +273,10 @@ impl Snapshot {
             {
                 return Err(format!("{key}: snapshot does not match the evidence"));
             }
-            rep.verify(root).map_err(|e| e.to_string())?;
+            // Compilation visits representation keys in source map order.
+            if checked_files.binary_search(key).is_err() {
+                rep.verify(root).map_err(|e| e.to_string())?;
+            }
         }
         if let Some(review) = &self.review {
             review.verify(root, &self.report)?;

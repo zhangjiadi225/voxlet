@@ -33,7 +33,7 @@ pub(super) fn store(root: &Path, item: &impl Serialize) -> Result<String, String
             return Err("record changed on disk".into());
         }
     } else {
-        storage::write_json(&p, item).map_err(|e| e.to_string())?;
+        storage::write_bytes(&p, &bytes).map_err(|e| e.to_string())?;
     }
     Ok(id)
 }

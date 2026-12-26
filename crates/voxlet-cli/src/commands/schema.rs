@@ -450,7 +450,7 @@ fn host_packet_schema() -> Value {
                 "enum": [
                     "setNightBlend", "panCamera", "zoomCamera", "orbitCamera",
                     "selectPreset", "setTourPlaying", "setPaused", "setTimeScale",
-                    "seekTimeMs", "playActorClip", "seekActorClip",
+                    "seekTimeMs", "playActorClip", "seekActorClip", "setBonePreview",
                     "setParticleEmitter", "spawnParticleBurst",
                     "setShatter", "triggerShatter", "setImplode", "triggerImplode",
                     "setPixelUpscale", "setTransitionConfig",
@@ -473,6 +473,11 @@ fn host_packet_schema() -> Value {
             "seekTimeMs": { "time_ms": "integer >= 0" },
             "playActorClip": { "actor_id": "string ('*' for all)", "clip_id": "string" },
             "seekActorClip": { "actor_id": "string", "clip_id": "string", "progress": "number 0..1", "frame_index": "optional integer|null" },
+            "setBonePreview": {
+                "actor_id": "one actor ID, no wildcard",
+                "bone_id": "bone on that actor's rig",
+                "rotation_quat": "finite nonzero [x,y,z,w] in parent coordinates including rest rotation, or null to clear this bone. One preview per actor. Play and seek clear it."
+            },
             "setParticleEmitter": {
                 "enabled": "boolean",
                 "rate": "number (particles/sec)",
@@ -607,7 +612,8 @@ mod tests {
         let hp_schema = host_packet_schema();
         let enum_cmds = hp_schema["properties"]["cmd"]["enum"].as_array().unwrap();
         let cmd_docs = hp_schema["commands"].as_object().unwrap();
-        assert_eq!(enum_cmds.len(), 31);
+        assert_eq!(enum_cmds.len(), cmd_docs.len());
+        assert!(enum_cmds.iter().any(|cmd| cmd == "setBonePreview"));
         for cmd in enum_cmds {
             let name = cmd.as_str().unwrap();
             assert!(

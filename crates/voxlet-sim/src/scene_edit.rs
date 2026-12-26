@@ -51,6 +51,7 @@ impl VoxletSimulation {
         self.spline_lookup = next.spline_lookup;
         self.actor_lookup = next.actor_lookup;
         self.actors = next.actors;
+        self.bone_previews.clear();
         self.socket_parts = next.socket_parts;
         self.socket_explicit = next.socket_explicit;
         self.agent_states = next.agent_states;

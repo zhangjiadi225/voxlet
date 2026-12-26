@@ -27,7 +27,8 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity inspect <entity.json | entity-build.json> [--json]
   voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
   voxlet entity edit <directory> --request <JSON | file>
-    Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.";
+    Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.
+    Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first().map(String::as_str) else {

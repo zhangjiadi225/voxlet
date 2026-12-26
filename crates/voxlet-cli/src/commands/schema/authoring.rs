@@ -52,7 +52,7 @@ pub(crate) fn source_schema() -> Value {
             "angles_deg":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"}}},"looped":{"type":"boolean"}}}},
         "representations":{"type":"object","additionalProperties":{"oneOf":[
             {"type":"object","required":["kind","canvas","layers","palette"],"properties":{"kind":{"const":"pixels"},"layers":{"type":"array","items":{"type":"object","required":["part","offset","frames"],"properties":{"poses":{"type":"object","description":"Maps local names to layer keys with frame, shift and hidden. Used for cross-asset animation."}}}}}},
-            {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Optional binding with kind blend, start and end in part coordinates transfers parent influence to the child. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
+            {"type":"object","required":["kind","nodes","spacing"],"properties":{"kind":{"const":"surface"},"spacing":{"type":"number","exclusiveMinimum":0},"nodes":{"type":"object","description":"One node per part. Offset is the rest pivot in parent coordinates. Axis sets the local hinge direction. Optional binding with kind blend, start and end in part coordinates transfers parent influence to the child. Patches carry center, rotation_deg, material and shape (box, plane, cylinder, revolve or points)."}}}
         ]}}
     }})
 }
@@ -68,11 +68,37 @@ fn region_options() -> Value {
     }})
 }
 
+fn probe_region_schema() -> Value {
+    let rect = json!({"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0},
+        "description":"[x,y,width,height] with positive dimensions inside the viewport."});
+    json!({"type":"object","description":"Top-left pixel coordinates. Groups of projected particle hits on named points return a selection for split or draw. Misses and ambiguous pixels are separate.",
+    "oneOf":[
+        {"required":["kind","at"],"additionalProperties":false,"properties":{
+            "kind":{"const":"point"},"at":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}}}},
+        {"required":["kind","rect"],"additionalProperties":false,"properties":{"kind":{"const":"rect"},"rect":rect}},
+        {"required":["kind","rect","rows"],"additionalProperties":false,"properties":{
+            "kind":{"const":"mask"},"rect":rect,"rows":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^[01]+$"},
+                "description":"One binary string per row matching the rectangle. Select at least one pixel with 1."}}}
+    ]})
+}
+
+fn probe_details() -> Value {
+    json!({"type":"boolean","default":false,"description":"Include individual point IDs or generated patch samples with section and UV."})
+}
+
 fn inspection_schema() -> Value {
+    let probe = json!({"type":"object","required":["kind"],"properties":{
+        "kind":{"enum":["visibility","span","ray","passage","separation","support","probe_region"]},
+        "region":probe_region_schema(),"details":probe_details(),
+        "subject":{"type":["object","null"],"required":["actor"],"additionalProperties":false,
+            "description":"Restrict particle geometry to an actor, optionally a part and its patch. Required for probe_region in a mixed scene.",
+            "properties":{"actor":{"type":"string"},"part":{"type":["string","null"]},"patch":{"type":["string","null"]}},
+            "if":{"required":["patch"],"properties":{"patch":{"type":"string"}}},"then":{"required":["part"],"properties":{"part":{"type":"string"}}}}
+    },"if":{"properties":{"kind":{"const":"probe_region"}}},"then":{"required":["region"],"not":{"required":["map"]}}});
     json!({"type":"object","description":"Check every camera and time. Match expectations to probe IDs. A clip expectation only needs actor and action.",
         "properties":{"selection":{"type":"object"},"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
         "times_ms":{"type":"array"},"detail":{"enum":["full","coarse"]},
-        "probes":{"type":"object","additionalProperties":{"type":"object","properties":{"kind":{"enum":["visibility","span","ray","passage","separation","support"]}}}},
+        "probes":{"type":"object","additionalProperties":probe},
         "expect":{"type":"object","additionalProperties":{"type":"object","required":["kind"],"properties":{
             "kind":{"enum":["visible","clear","hit","separated","fits","supported","clip"]},"actor":{"type":"string"},"action":{"type":"string"},
             "part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"},"min_pixels":{"type":"integer","minimum":1}}}}}})
@@ -92,9 +118,9 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","section","coverage","fit","motion","trace","render","scene","scene_render"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render"]},
         "options":region_options(),
-        "map":{"type":"object","description":"For regions, optionally draw an indexed preview beside the source under reviews/. Choose zero-based frame and optional list of region ids."},
+        "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
         "inspection":inspection_schema(),
         "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
@@ -108,23 +134,51 @@ pub(crate) fn query_schema() -> Value {
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
         "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
-        "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},"size":{"type":"array"},
+        "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
     }});
     schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render. Inspect image.capture.allocations for actual counts."});
+    schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels."});
+    schema["properties"]["region"] = probe_region_schema();
+    schema["properties"]["details"] = probe_details();
+    schema["properties"]["revision"] = json!({"type":"string","description":"For probe_region, reject a different source revision."});
+    schema["properties"]["view_deg"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"description":"[yaw,pitch] in degrees for probe_region."});
+    schema["if"] = json!({"properties":{"op":{"const":"probe_region"}}});
+    schema["then"] = json!({"required":["rep","action","time_ms","size","region"],
+        "properties":{"detail":{"default":"full"},"map":{"type":"boolean","default":false}},
+        "if":{"required":["patch"]},"then":{"required":["part"]}});
+    schema["else"] = json!({"properties":{"map":{"type":"object"}}});
     schema
 }
+
+fn point_selection() -> Value {
+    json!({"type":"object","required":["revision","rep","part","patch","count","ranges"],"additionalProperties":false,
+        "description":"Copy groups[].selection from probe_region for the same source revision, representation, part and patch.",
+        "properties":{"revision":{"type":"string"},"rep":{"type":"string"},"part":{"type":"string"},"patch":{"type":"string"},
+            "count":{"type":"integer","minimum":1},
+            "ranges":{"type":"array","minItems":1,"description":"Sorted, disjoint inclusive [first,last] pairs of source point IDs.",
+                "items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}}}}})
+}
+
+fn stroke_schema() -> Value {
+    json!({"type":"object","required":["id","region","effect"],"description":"Select band (section, u, v), point (id), points (ids), or selection from probe_region. Apply paint with material, erase or restore.",
+        "properties":{"region":{"type":"object","required":["kind"],"properties":{
+            "kind":{"enum":["band","point","points","selection"]},"selection":point_selection()},
+            "if":{"properties":{"kind":{"const":"selection"}}},"then":{"required":["selection"]}}}})
+}
+
 fn edit_operation() -> Value {
-    json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","name_pose"]},
-        "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region or exact ids from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
+    let mut schema = json!({"type":"object","required":["op","part"],"properties":{
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","set_joint","name_pose"]},
+        "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region, exact ids or a probe selection from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
         "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"RGB distance from seed. Defaults to 32, or unrestricted when radius is given."},
         "pose":{"type":"string","description":"Pose name for this part and representation."},
         "key":{"type":"object","description":"Local pose key with frame, shift and hidden. Changing a name leaves existing clips intact."},
         "binding":{"type":"object","description":"For bind use kind rigid, or kind blend with start and end in part coordinates from parent to child."},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
         "ids":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Exact visible points for split. Omit seed, radius and tolerance."},
-        "pivot":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Optional split pivot in parent coordinates."},
+        "selection":point_selection(),
+        "pivot":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"For split or set_joint, a rest pivot in the resulting parent's coordinates, or model coordinates for a root."},
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
         "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},
             "distance":{"type":"number"},"delta":{"type":"array"},"strength":{"type":"number","minimum":0,"maximum":1},"spacing":{"type":"number"},"prefix":{"type":"string"}}},
@@ -132,8 +186,25 @@ fn edit_operation() -> Value {
         "delta_px":{"type":"array"},"degrees":{"type":"number"},"delta":{"type":"array"},"spacing":{"type":"number"},
         "beats_ms":{"type":"array"},"looped":{"type":"boolean"},"angles_deg":{"type":"array"},"keys":{"type":"array"},
         "source":{"type":"object","description":"New patch for add_patch."},
-        "stroke":{"type":"object","required":["id","region","effect"],"description":"Select band (section, u, v), point (id), or points (ids). Apply paint with material, erase or restore."}
-    }})
+        "stroke":stroke_schema()
+    }});
+    schema["properties"]["parent"] = json!({"type":["string","null"],"description":"For set_joint, reparent or detach with null. Omitting the pivot preserves its rest position."});
+    schema["properties"]["pivot_point"] = json!({"type":"object","required":["part","patch","point_id"],"additionalProperties":false,
+        "properties":{"part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"}},
+        "description":"For set_joint, use the rest center of a named source point as the pivot."});
+    schema["properties"]["axis"] = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"For set_joint, a nonzero local rotation axis."});
+    schema["properties"]["limits_deg"] = json!({"type":["array","null"],"minItems":2,"maxItems":2,"items":{"type":"number"},"description":"For set_joint, [min,max] must include zero and the action keys. Null clears limits."});
+    schema["allOf"] = json!([
+        {"if":{"properties":{"op":{"const":"split"}}},"then":{"required":["patch"],
+            "oneOf":[{"required":["seed"]},{"required":["ids"]},{"required":["selection"]}],
+            "if":{"anyOf":[{"required":["radius"]},{"required":["tolerance"]}]},"then":{"required":["seed"]}}},
+        {"if":{"properties":{"op":{"const":"draw"}}},"then":{"required":["patch","stroke"]}},
+        {"if":{"properties":{"op":{"const":"set_joint"}}},"then":{
+            "description":"Rebase a rigid joint in a single surface representation. Preserve the resting artwork, children and anchors. Omitted fields stay unchanged.",
+            "anyOf":[{"required":["parent"]},{"required":["pivot"]},{"required":["pivot_point"]},{"required":["axis"]},{"required":["limits_deg"]}],
+            "not":{"required":["pivot","pivot_point"]}}}
+    ]);
+    schema
 }
 
 fn split_input() -> Value {

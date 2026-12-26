@@ -1,11 +1,12 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Action, Document, Lock, Representation, SourceMap, REST};
+use super::{Action, Document, JointEdit, Lock, Representation, SourceMap, REST};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{
-    Effect, JointBinding, OrientedPoint, Patch, Shape, Stroke, SurfaceSplit, Tool,
+    Effect, JointBinding, OrientedPoint, Patch, Region, Shape, Stroke, SurfaceSplit, Tool,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Edit {
@@ -64,6 +65,8 @@ pub enum Change {
     Bind {
         binding: JointBinding,
     },
+    /// Rebase a rigid particle joint without moving its resting artwork.
+    SetJoint(JointEdit),
     /// Changes the shared action, so all representations are rebuilt.
     Angle {
         action: String,
@@ -119,11 +122,102 @@ impl Change {
             } => Lock::Color,
             Self::NamePose { .. }
             | Self::Bind { .. }
+            | Self::SetJoint(_)
             | Self::Angle { .. }
             | Self::ShiftLayer { .. }
             | Self::Animate { .. } => Lock::Motion,
             _ => Lock::Shape,
         }
+    }
+}
+
+// None invalidates a patch. Some(id) only invalidates the original point
+// with that name, e.g. after a partial split followed by an insertion.
+type Replaced<'a> = BTreeSet<(&'a str, &'a str, &'a str, Option<&'a str>)>;
+
+impl Edit {
+    fn selection_source<'a>(
+        &self,
+        doc: &'a Document,
+        key: &str,
+        patch: &str,
+    ) -> Result<&'a Patch, String> {
+        let Some(Representation::Surface(model)) = doc.representations.get(key) else {
+            return Err("selection requires a particle representation".into());
+        };
+        model
+            .nodes
+            .get(&self.part)
+            .and_then(|node| node.patches.get(patch))
+            .ok_or_else(|| "missing selection source".into())
+    }
+
+    /// Expand the immutable source ranges before applying the ordinary split
+    /// or stroke. A saved document never depends on the camera or an ID cache.
+    fn freeze(
+        &self,
+        doc: &Document,
+        current: &Document,
+        key: &str,
+        revision: &mut Option<String>,
+        replaced: &Replaced<'_>,
+    ) -> Result<Option<Self>, String> {
+        let (patch, selection) = match &self.change {
+            Change::Split(split) => {
+                let Some(selection) = &split.selection else {
+                    return Ok(None);
+                };
+                if split.ids.is_some() || split.seed.is_some() {
+                    return Err("selection cannot be combined with ids or seed".into());
+                }
+                (&split.patch, selection)
+            }
+            Change::Draw {
+                patch,
+                stroke:
+                    Stroke {
+                        region: Region::Selection { selection },
+                        ..
+                    },
+            } => (patch, selection),
+            _ => return Ok(None),
+        };
+        if selection.rep != key || selection.part != self.part || &selection.patch != patch {
+            return Err("selection belongs to a different representation, part or patch".into());
+        }
+        if revision.is_none() {
+            *revision = Some(doc.revision()?);
+        }
+        if revision.as_ref() != Some(&selection.revision) {
+            return Err("stale selection revision, probe the current source again".into());
+        }
+        let replaced_at =
+            |id: Option<&str>| replaced.contains(&(key, self.part.as_str(), patch.as_str(), id));
+        if replaced_at(None) {
+            return Err("selection source was replaced in this edit".into());
+        }
+        let ids = selection.resolve(self.selection_source(doc, key, patch)?)?;
+        // Check ownership at this step. A later addition could otherwise
+        // make a stroke targeting a point already split away look valid.
+        let Shape::Points { points } = &self.selection_source(current, key, patch)?.shape else {
+            return Err("selection requires named source particles".into());
+        };
+        if ids
+            .iter()
+            .any(|id| !points.contains_key(id) || replaced_at(Some(id.as_str())))
+        {
+            return Err("selection point was moved or replaced in this edit".into());
+        }
+        let mut edit = self.clone();
+        match &mut edit.change {
+            Change::Split(split) => {
+                split.selection = None;
+                split.ids = Some(ids);
+            }
+            Change::Draw { stroke, .. } => stroke.region = Region::Points { ids },
+            _ => unreachable!(),
+        }
+        Ok(Some(edit))
     }
 }
 
@@ -133,15 +227,44 @@ impl Document {
     pub(super) fn apply_batch<'a>(
         &self,
         groups: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
+        verified_revision: Option<&str>,
     ) -> Result<Self, String> {
         self.validate()?;
         let mut next = self.clone();
+        let mut revision = verified_revision.map(str::to_owned);
+        let mut replaced = Replaced::new();
         for (key, ops) in groups {
             if ops.is_empty() {
                 return Err("empty edit".into());
             }
             for op in ops {
-                next.apply(key, op)?;
+                let frozen = op.freeze(self, &next, key, &mut revision, &replaced)?;
+                next.apply(key, frozen.as_ref().unwrap_or(op))?;
+                // An ID removed and then recreated in this batch has a new identity.
+                let (patch, point) = match &op.change {
+                    Change::AddPoint {
+                        patch, point_id, ..
+                    } => (patch, Some(point_id.as_str())),
+                    Change::RemovePatch { patch }
+                    | Change::AddPatch { patch, .. }
+                    | Change::Sculpt {
+                        patch,
+                        tool: Tool::Refine { .. },
+                        ..
+                    } => (patch, None),
+                    // A full split also removes its source. A subsequent split
+                    // might reuse that name for a freshly inferred backing.
+                    Change::Split(split)
+                        if matches!(
+                            &next.representations[key], Representation::Surface(model)
+                            if !model.nodes[&op.part].patches.contains_key(&split.patch)
+                        ) =>
+                    {
+                        (&split.patch, None)
+                    }
+                    _ => continue,
+                };
+                replaced.insert((key, op.part.as_str(), patch.as_str(), point));
             }
             next.validate()?;
         }
@@ -149,7 +272,7 @@ impl Document {
     }
 
     pub fn edited(&self, key: &str, ops: &[Edit]) -> Result<Self, String> {
-        let next = self.apply_batch([(key, ops)])?;
+        let next = self.apply_batch([(key, ops)], None)?;
         // Validate the complete candidate before it can escape, including all
         // representations touched by a shared track.
         if ops
@@ -191,6 +314,7 @@ impl Document {
             return Err(format!("unknown representation {key}"));
         };
         match &edit.change {
+            Change::SetJoint(joint) => joint.apply(self, key, part)?,
             Change::Split(split) => {
                 if !locks.is_empty() {
                     return Err(format!(

@@ -68,6 +68,14 @@ export type VoxletHostPacket =
       progress: number;
       frame_index?: number | null;
     }
+  /** One preview per actor. Absolute parent-local [x,y,z,w], including rest rotation.
+   * Send null for the same bone to clear. Playback and seek commands clear it too. */
+  | {
+      cmd: 'setBonePreview';
+      actor_id: string;
+      bone_id: string;
+      rotation_quat: [number, number, number, number] | null;
+    }
   | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
   | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
   | { cmd: 'setShatter'; amount: number }
