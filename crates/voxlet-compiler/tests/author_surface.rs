@@ -251,3 +251,64 @@ fn coarse_detail_preserves_the_face_and_thin_overlaid_patch_after_packing() {
         }
     }
 }
+
+#[test]
+fn explicit_tiers_cover_both_walls_and_a_small_detail_and_keep_source_ids() {
+    let mut points = serde_json::Map::new();
+    for y in 0..64 {
+        for x in 0..80 {
+            for sign in [-1, 1] {
+                points.insert(
+                    format!("p{sign}_{y}_{x}"),
+                    json!({
+                        "pos":[x,y,sign as f32 * 0.05],"normal":[0,0,sign],"radius":0.85
+                    }),
+                );
+            }
+        }
+    }
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"panels","parts":{"panel":{"role":"plate"}},
+        "representations":{"space":{"kind":"surface","spacing":1,"nodes":{"panel":{"patches":{
+          "faces":{"material":{"rgb":[24,34,42]},"shape":{"kind":"points","points":points}},
+          "detail":{"material":{"rgb":[255,0,0]},"shape":{"kind":"points","points":{
+            "pin":{"pos":[2,3,0.1],"normal":[0,0,1],"radius":0.02}
+          }}}
+        }}}}}
+    }))
+    .unwrap();
+    let product = doc.encode("space").unwrap().decode().unwrap();
+    let asset = &product.bundle.surfels[0];
+    let SourceMap::Surface { parts } = product.locations else {
+        unreachable!()
+    };
+    let map = &parts["panel"];
+    assert!(asset.lod_levels.len() >= 3);
+    assert!(asset.lod_levels[0].count < 6000);
+    assert_eq!(asset.point_count(), 10241);
+    for tier in &asset.lod_levels {
+        let mut cells = std::collections::BTreeSet::new();
+        let mut pin = false;
+        for (address, &point) in map
+            .points
+            .iter()
+            .zip(&asset.points)
+            .take(tier.count as usize)
+        {
+            let patch = &map.patches[address.patch as usize];
+            let id = &map.point_ids[patch][address.section as usize];
+            let p = asset.unpack_point(point);
+            if id == "pin" {
+                assert_eq!(p.rgb, [255, 0, 0]);
+                pin = true;
+            } else {
+                let sign = if p.normal[2] > 0. { 1 } else { -1 };
+                let [x, y, _] = p.pos.map(|v| v.round() as i32);
+                assert_eq!(id, &format!("p{sign}_{y}_{x}"));
+                cells.insert((x / 8, y / 8, sign));
+            }
+        }
+        assert!(pin);
+        assert_eq!(cells.len(), 160);
+    }
+}

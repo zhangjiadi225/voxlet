@@ -96,12 +96,34 @@ impl Replay {
     }
 }
 
+/// Source contributors survive editing even below the card shader's alpha cutoff.
+pub(crate) struct DecodedPixels {
+    width: usize,
+    rgba: Vec<u8>,
+}
+impl DecodedPixels {
+    pub fn opaque(&self, x: usize, y: usize) -> bool {
+        x < self.width
+            && y < self.rgba.len() / 4 / self.width
+            && self.rgba[(y * self.width + x) * 4 + 3] >= 128
+    }
+
+    pub fn visible_cells<'a>(
+        &'a self,
+        runs: &'a [[u16; 3]],
+    ) -> impl Iterator<Item = (u16, u16)> + 'a {
+        runs.iter()
+            .flat_map(|&[y, start, end]| (start..end).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.opaque(x.into(), y.into()))
+    }
+}
+
 pub(crate) fn pixel_frame<'a>(
     world: &VoxletWorldBundle,
     frames: &'a [FrameMap],
     frame: &ObservedFrame,
     pose: &ActorPose,
-) -> Result<(usize, &'a FrameMap, Vec<u8>), String> {
+) -> Result<(usize, &'a FrameMap, DecodedPixels), String> {
     let cards = frame
         .frame
         .card_instances
@@ -128,7 +150,14 @@ pub(crate) fn pixel_frame<'a>(
     if format!("{:016x}", fnv1a_64(&pixels)) != map.image_id {
         return Err("visible image differs from the ownership map".into());
     }
-    Ok((fi, map, pixels))
+    Ok((
+        fi,
+        map,
+        DecodedPixels {
+            width: card.width.into(),
+            rgba: pixels,
+        },
+    ))
 }
 
 pub fn locate(
@@ -146,7 +175,7 @@ pub fn locate(
     }
     match source {
         SourceMap::Pixels { frames } => {
-            let (fi, map, _) = pixel_frame(world, frames, frame, pose)?;
+            let (fi, map, pixels) = pixel_frame(world, frames, frame, pose)?;
             let region = map
                 .parts
                 .get(part)
@@ -169,7 +198,7 @@ pub fn locate(
             );
             Ok(Location {
                 position: [xy[0], xy[1], 0.],
-                visible_pixels: Some(region.visible),
+                visible_pixels: Some(pixels.visible_cells(&region.runs).count() as u32),
                 frame: Some(fi),
                 image_id: Some(map.image_id.clone()),
                 bound_particles: None,

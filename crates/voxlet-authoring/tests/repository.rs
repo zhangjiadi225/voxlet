@@ -247,3 +247,41 @@ fn restoring_an_unfinished_source_keeps_its_unmet_checks() {
     .unwrap();
     assert!(redo.eligible);
 }
+
+#[test]
+fn ordinary_builds_cannot_reset_a_project_or_race_its_writer() {
+    use voxlet_compiler::entity::compile_entity_manifest;
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = &tmp.path().join("project");
+    let legacy = tmp.path().join("legacy.json");
+    fs::write(&legacy, r#"{"entity_id":"legacy","representations":{"flag":{"kind":"pixel_grid","src":"grid.json"}}}"#).unwrap();
+    fs::write(
+        tmp.path().join("grid.json"),
+        r##"{"id":"flag","palette":{"x":"#ffaa00"},"frames":[["xx","xx"]]}"##,
+    )
+    .unwrap();
+    let doc = source();
+    fs::create_dir(root).unwrap();
+    let lock = fs::File::create(root.join(".authoring.lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(compile_entity_manifest(&legacy, root, None).is_err());
+    assert!(doc.build(root, Some("small")).is_err());
+    assert!(!root.join("reps").exists());
+    drop(lock);
+    Index::create(root, &doc, Policy::default()).unwrap();
+    let draft = Index::apply(root, &propose(&doc.revision().unwrap(), "edit", 1)).unwrap();
+    let original = fs::read(root.join("entity-build.json")).unwrap();
+    assert!(compile_entity_manifest(&legacy, root, None).is_err());
+    assert!(doc.build(root, None).is_err());
+    assert!(!root.join("work").exists());
+    assert_eq!(original, fs::read(root.join("entity-build.json")).unwrap());
+    let index = Index::open(root).unwrap();
+    index.current(root).unwrap().verify(root).unwrap();
+    assert_eq!(
+        index.draft(root, "edit").unwrap().report.revision,
+        draft.candidate_revision
+    );
+    for _ in 0..2 {
+        compile_entity_manifest(&legacy, &tmp.path().join("ordinary"), None).unwrap();
+    }
+}

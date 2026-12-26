@@ -13,7 +13,7 @@ struct SurfelDrawUniform {
     bounds_max_lodmul: vec4<f32>,   // xyz = bounds_max, w = lod_radius_multiplier
     centroid_extent: vec4<f32>,     // xyz = live world centroid, w = bounds_radius
     meta_counts: vec4<u32>,         // x = matrix_offset, y = matrix_count, z = outline_group, w = flags (bit0=skinned, bit1=ext_joints, bit2=outline, bit3=quad, bit4=double_sided, bit5=unlit)
-    active_params: vec4<f32>,       // x = active_count, y = min_px_radius, z = world_per_pixel, w = uniform_scale
+    active_params: vec4<f32>,       // x = active_count, y = min_px_radius, z = world_per_pixel, w = smallest complete tier count
     weight_ramp: vec4<f32>,         // verified two-joint smoothstep field or zero
 };
 
@@ -149,7 +149,15 @@ fn rotate_around_axis(v: vec3<f32>, axis: vec3<f32>, ang: f32) -> vec3<f32> {
     return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
 
-fn eval_surfel_core(pid: u32) -> EvaluatedSurfel {
+fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
+    // A budget smaller than the coarsest tier cannot take a contiguous
+    // Morton prefix. Stratify over that tier, indexing points and skin alike.
+    let count = u_surfel.active_params.x;
+    let span = u_surfel.active_params.w;
+    var pid = lane;
+    if (count < span) {
+        pid = min(u32((f32(lane) + 0.5) * span / count), u32(span) - 1u);
+    }
     let w = s_surfel_points[pid];
     let qx = f32(w.x & 65535u) / 65535.0;
     let qy = f32((w.x >> 16u) & 65535u) / 65535.0;

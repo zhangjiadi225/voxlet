@@ -1683,3 +1683,34 @@ fn oblique_particle_plane_keeps_a_solid_interior_for_both_tangent_orders() {
         }
     }
 }
+
+#[test]
+fn budget_below_one_tier_preserves_both_hemispheres() {
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    // Point IDs run from north to south. Taking the first quarter loses the entire south.
+    let bundle = make_surfel_bundle(skinned_sphere(1024));
+    renderer.upload_bundle(&bundle);
+    renderer.set_max_surfel_points_per_frame(256);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.transparent_bg = true;
+    sim.camera.pitch_rad = 0.;
+    sim.camera.target = glam::Vec3::Z * 10.;
+    sim.camera.ortho_height_voxels = 32.;
+    let mut snap = sim.evaluate_snapshot();
+    for compute in [false, true] {
+        snap.surfel_use_compute = compute;
+        let (rgba, stats) = renderer
+            .render_rgba8_frame(&bundle, &snap, 256, 256)
+            .unwrap();
+        assert_eq!(stats.active_surfels, 256);
+        for rows in [80..118, 138..176] {
+            let covered = rows
+                .flat_map(|y| (100..156).map(move |x| y * 256 + x))
+                .filter(|i| rgba[i * 4 + 3] > 127)
+                .count();
+            assert!(covered > 1400, "compute={compute} covered={covered}");
+        }
+    }
+}

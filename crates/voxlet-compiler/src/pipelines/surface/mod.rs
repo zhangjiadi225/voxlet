@@ -2,6 +2,7 @@
 //! Generation, addressing and material edits never require triangles or a volume.
 mod brush;
 pub use brush::{Effect, Region, Stroke};
+mod detail;
 mod generate;
 mod neighborhood;
 pub use neighborhood::Neighbor;

@@ -47,13 +47,9 @@ pub(crate) fn pack_oriented(
             point.skin_weights = influence.weights;
         }
     }
-    // A global spatial hash can discard all representatives of a small feature.
-    // Subsample each parametric grid in its own coordinates instead. A level
-    // halves the density, so the covering radius grows by sqrt(2) per level.
-    let n = ordered.len();
-    let depth = n.div_ceil(4_000).next_power_of_two().ilog2() as u8;
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(ranks[i].min(depth)));
+    let depth = ranks.iter().copied().max().unwrap_or_default();
+    let mut order: Vec<usize> = (0..ordered.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(ranks[i]));
     let mut levels = vec![];
     let mut counts = vec![];
     for rank in 0..=depth {

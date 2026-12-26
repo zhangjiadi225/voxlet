@@ -1639,7 +1639,9 @@ impl VoxletSimulation {
 
         let rotations = rotation_keys(&dir_frame.bone_rot_overrides);
         let shatter_amount = self.current_shatter_amount();
-        let cull_visuals = self.actors.len() > 2 && shatter_amount <= 0.001;
+        // A world observation can query actors outside this camera. Ordinary
+        // playback still omits distant draws and the GPU keeps its own frustum.
+        let cull_visuals = poses.is_none() && self.actors.len() > 2 && shatter_amount <= 0.001;
         let (target, right, up, _, _, _) = self.camera.ortho_basis(1.0);
         let height = self.camera.ortho_height_voxels.max(16.0);
         let wind = Vec2::from_array(self.bundle.environment.wind_direction);
