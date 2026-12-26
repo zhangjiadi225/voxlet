@@ -172,7 +172,7 @@ impl Index {
             {
                 return Err("stale export revision".into());
             }
-            files::read(&files::path(source, &format!("sources/{revision}.json"))?)?
+            Document::read_source(source, revision)?
         } else {
             files::read(&files::path(source, "entity.json")?)?
         };
@@ -237,9 +237,8 @@ impl Snapshot {
     }
 
     pub fn source(&self, root: &Path) -> Result<Document, String> {
-        let path = files::path(root, &format!("sources/{}.json", self.report.revision))?;
-        let doc: Document = files::read(&path)?;
-        if doc.revision()? != self.report.revision || doc.entity_id != self.build.entity_id {
+        let doc = Document::read_source(root, &self.report.revision)?;
+        if doc.entity_id != self.build.entity_id {
             return Err("source revision mismatch".into());
         }
         Ok(doc)

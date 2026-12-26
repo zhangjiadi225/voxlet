@@ -187,14 +187,8 @@ pub fn dispatch(
         .next()
         .and_then(|r| r.asset.as_ref())
         .ok_or("missing v2 source metadata")?;
-    let source: Document = storage::read_json(
-        &storage::local_path(root, &format!("sources/{}.json", info.revision))
-            .map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| format!("editable source unavailable: {e}"))?;
-    if source.revision()? != info.revision {
-        return Err("stale source".into());
-    }
+    let source = Document::read_source(root, &info.revision)
+        .map_err(|e| format!("editable source unavailable: {e}"))?;
     let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let mut result = query.with_products(&source, &policy, |key| {
         let Some(rep) = build.representations.get(key) else {

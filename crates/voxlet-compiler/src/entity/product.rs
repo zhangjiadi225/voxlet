@@ -266,20 +266,6 @@ impl Document {
         Ok(self.index(representations))
     }
 
-    fn save_source(&self, out: &Path, revision: &str) -> Result<(), String> {
-        let source =
-            local_path(out, &format!("sources/{revision}.json")).map_err(|e| e.to_string())?;
-        if source.exists() {
-            let original: Document = storage::read_json(&source).map_err(|e| e.to_string())?;
-            if original.revision()? != revision {
-                return Err("changed source in immutable revision directory".into());
-            }
-        } else {
-            storage::write_json(&source, self).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
     /// Serialize a fresh, portable build in memory. The relative paths and index
     /// are identical to materialize(), including the editable source revision.
     pub fn archive(&self, only: Option<&str>) -> Result<EntityArchive, String> {
@@ -303,10 +289,10 @@ impl Document {
             return Err("unknown representation".into());
         }
         let report = self.index(representations);
-        files.insert(
-            format!("sources/{}.json", self.revision()?),
-            serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
-        );
+        self.emit_source(&self.revision()?, |name, bytes| {
+            files.insert(name.to_owned(), bytes.to_vec());
+            Ok(())
+        })?;
         files.insert(
             "entity-build.json".into(),
             serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,

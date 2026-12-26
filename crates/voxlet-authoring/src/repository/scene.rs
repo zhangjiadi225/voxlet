@@ -82,7 +82,7 @@ impl Cast {
                     .revision
                     .as_ref()
                     .ok_or("missing pinned revision")?;
-                files::read(&files::path(&root, &format!("sources/{revision}.json"))?)
+                voxlet_compiler::entity::Document::read_source(&root, revision)
             },
         )
     }

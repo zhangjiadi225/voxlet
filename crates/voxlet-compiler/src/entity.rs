@@ -33,6 +33,7 @@ mod edit;
 pub use edit::{Change, Edit};
 mod product;
 mod sockets;
+mod source;
 pub use sockets::{select_equipment, Socket, Sockets};
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
 pub use product::{AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap};
@@ -223,6 +224,7 @@ pub struct EntityBuildReport {
 pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
     #[derive(Deserialize)]
     struct Version {
+        source_chunks: Option<u32>,
         schema_version: Option<u32>,
     }
     let raw = fs::read(path).map_err(|e| CompileError::Io {
@@ -231,7 +233,23 @@ pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
     let error = |e: serde_json::Error| CompileError::Json {
         path: path.display().to_string(), message: e.to_string(),
     };
-    if serde_json::from_slice::<Version>(&raw).map_err(error)?.schema_version == Some(AUTHORING_VERSION) {
+    let ver = serde_json::from_slice::<Version>(&raw).map_err(error)?;
+    if ver.source_chunks.is_some() {
+        return Document::decode_source(&raw, None, |id| {
+            let file = crate::media::storage::local_path(
+                path.parent().unwrap_or(Path::new(".")),
+                &format!("blocks/{id}.json"),
+            )
+            .map_err(|e| e.to_string())?;
+            fs::read(file).map_err(|e| e.to_string())
+        })
+        .map(Some)
+        .map_err(|message| CompileError::Json {
+            path: path.display().to_string(),
+            message,
+        });
+    }
+    if ver.schema_version == Some(AUTHORING_VERSION) {
         serde_json::from_slice(&raw).map(Some).map_err(error)
     } else {
         Ok(None)
