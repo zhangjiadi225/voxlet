@@ -220,7 +220,10 @@ impl DeviationReport {
                 }
             }
         }
-        (count > 0).then(|| sum / count as f32)
+        if count == 0 {
+            return None;
+        }
+        Some(sum / count as f32)
     }
 
     /// Returns `true` if any view has a confirmed occlusion regression.
