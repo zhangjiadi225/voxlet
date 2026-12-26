@@ -107,7 +107,18 @@ export interface VoxletAuthorPolicy {
 type EntityQuery = Fields & {
   op: 'describe' | 'source' | 'neighborhood' | 'checks' | 'action' | 'pixel' | 'pick' | 'section' | 'coverage' | 'fit' | 'motion' | 'trace';
 };
-type Mutation = { rep: string; ops: Array<Fields & { part: string; op: string }> };
+export type VoxletSurfaceSplit = {
+  op: 'split';
+  part: string;
+  patch: string;
+  new_part?: string;
+  /** Parent-local coordinates. Defaults to the selection centroid. */
+  pivot?: XYZ;
+} & (
+  | { seed: string; radius?: number; tolerance?: number; ids?: never }
+  | { ids: string[]; seed?: never; radius?: never; tolerance?: never }
+);
+type Mutation = { rep: string; ops: Array<VoxletSurfaceSplit | (Fields & { part: string; op: string })> };
 type Guarded = { source: VoxletEntitySource; policy: VoxletAuthorPolicy };
 
 export interface VoxletRegionOptions {
@@ -143,7 +154,27 @@ export interface VoxletRegionCandidate {
     | { kind: 'unique_translation'; region: number; delta_px: XY };
 }
 
+/** All planes are row-major RRGGBBAA hex with the request's size. */
+export type VoxletSplitInput =
+  | {
+      kind: 'image';
+      image: string;
+      seed: XY;
+      pivot?: XY;
+      /** RGB distance for connected point selection on the imported surface. */
+      tolerance?: number;
+    }
+  | { kind: 'mask'; image: string; mask: string; channel?: 'luma' | 'alpha'; pivot?: XY }
+  | {
+      kind: 'layers';
+      /** Aligned planes, back to front. */
+      layers: string[];
+      /** Optional longest edge after nearest-neighbor downsampling. */
+      max_edge?: number;
+    };
+
 export type VoxletAuthorRequest =
+  | { op: 'split'; entity_id: string; license?: string; size: XY; input: VoxletSplitInput }
   | { op: 'regions'; size: XY; rgba_hex: string; options?: VoxletRegionOptions }
   | { op: 'build'; source: VoxletEntitySource; rep?: string }
   | { op: 'query'; source: VoxletEntitySource; request: EntityQuery; policy?: VoxletAuthorPolicy }
@@ -163,6 +194,9 @@ export type VoxletAuthorRequest =
     };
 
 export interface VoxletAuthorResult extends Fields {
+  /** Named source point counts by part and patch, including erased points. */
+  source_point_counts?: Record<string, Record<string, number>>;
+  partial_alpha?: number;
   source_id?: string;
   canvas?: XY;
   frames?: Array<{ regions: VoxletRegionCandidate[] }>;

@@ -92,16 +92,7 @@ impl Options {
     /// In-memory apps supply row-major RRGGBBAA without a path or image decoder.
     pub fn from_hex(&self, size: [u32; 2], rgba: &str) -> Result<Analysis, String> {
         self.dimensions(size)?;
-        let [w, h] = size;
-        if rgba.len() != w as usize * h as usize * 8 || !rgba.bytes().all(|v| v.is_ascii_hexdigit())
-        {
-            return Err("expected eight hexadecimal RGBA digits per pixel".into());
-        }
-        let mut image = RgbaImage::new(w, h);
-        for (i, px) in image.pixels_mut().enumerate() {
-            px.0 = super::parse_hex_rgba(&rgba[8 * i..8 * i + 8])?;
-        }
-        self.analyze(&image)
+        self.analyze(&crate::pipelines::image::decode_hex(size, rgba)?)
     }
 
     pub fn analyze(&self, sheet: &RgbaImage) -> Result<Analysis, String> {

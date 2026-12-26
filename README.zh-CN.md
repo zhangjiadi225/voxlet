@@ -24,6 +24,8 @@
 
 [同一份资产源文件](./examples/authoring/inspector/entity.json)记录部件归属、关节、锚点和动作。二维按图层绘制像素，三维直接生成带位置、法线、半径和材质的粒子。智能体可以追查某一帧是谁在动、哪里被遮挡、间隙是否足够，再试改局部并重放检查。保留项目目录，下次会话就能查找、编辑和复用资产。
 
+用外部工具拆好图层，交给 Voxlet [转成可编辑粒子](./docs/AUTHORING.md#split-one-editable-target)。也可以直接给出蒙版、图片坐标或原生粒子编号。两种来源共用一套粒子编辑逻辑，推算的背景单独保存，方便移开部件后检查和修正。
+
 ```sh
 cargo build -p voxlet-cli
 node examples/authoring/inspector/exercise.mjs target/debug/voxlet target/qa --render
