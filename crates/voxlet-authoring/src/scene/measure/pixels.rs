@@ -1,5 +1,6 @@
 use super::{Frame, SourceMap};
-use crate::playback::{pixel_frame, DecodedPixels};
+use crate::playback::{pixel_key, pixel_frame, DecodedPixels, PixelFrame};
+use std::{cell::RefCell, rc::Rc};
 use glam::{Vec2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -37,7 +38,35 @@ impl Card {
     }
 }
 
-impl Frame<'_> {
+pub(super) type Cache<'a> = RefCell<BTreeMap<(usize, usize), Rc<PixelFrame<'a>>>>;
+
+impl<'a> Frame<'a> {
+    pub(super) fn drawing(&self, pose: &ActorPose) -> Result<Rc<PixelFrame<'a>>, String> {
+        let SourceMap::Pixels { frames } = self.map(&pose.actor_id)? else {
+            return Err("expected a pixel actor".into());
+        };
+        let key = pixel_key(self.observed, pose)?;
+        if let Some(frame) = self.drawings.borrow().get(&key) {
+            if frames
+                .get(key.1)
+                .is_none_or(|m| !std::ptr::eq(frame.map, m))
+            {
+                return Err("one card references different ownership maps".into());
+            }
+            return Ok(Rc::clone(frame));
+        }
+        let frame = Rc::new(pixel_frame(
+            self.scene.world(),
+            frames,
+            self.observed,
+            pose,
+        )?);
+        self.drawings.borrow_mut().insert(key, Rc::clone(&frame));
+        self.work
+            .drawings_decoded
+            .set(self.work.drawings_decoded.get() + 1);
+        Ok(frame)
+    }
     pub(super) fn card(&self, pose: &ActorPose) -> Result<Card, String> {
         let [draw] = self
             .observed
@@ -86,17 +115,16 @@ impl Frame<'_> {
 
     pub(super) fn visibility(&self, actor: &str, part: &str) -> Result<Value, String> {
         let pose = self.observed.actor(actor)?;
-        let SourceMap::Pixels { frames } = self.map(actor)? else {
-            return Err("expected a pixel actor".into());
-        };
+
         if !self.observed.frame.surfel_instances.is_empty() {
             return Err("mixed geometry needs a rendered visibility comparison".into());
         }
-        let crate::playback::PixelFrame {
+        let drawing = self.drawing(pose)?;
+        let PixelFrame {
             index: fi,
             map,
             pixels,
-        } = pixel_frame(self.scene.world(), frames, self.observed, pose)?;
+        } = &*drawing;
         let target = self.card(pose)?;
         let region = map.parts.get(part).ok_or("missing part")?;
         let mut others = vec![];
@@ -104,10 +132,10 @@ impl Frame<'_> {
             if other.actor_id == actor {
                 continue;
             }
-            let SourceMap::Pixels { frames } = self.map(&other.actor_id)? else {
+            let SourceMap::Pixels { .. } = self.map(&other.actor_id)? else {
                 continue;
             };
-            let pixels = pixel_frame(self.scene.world(), frames, self.observed, other)?.pixels;
+            let pixels = self.drawing(other)?;
             others.push((&other.actor_id, self.card(other)?, pixels));
         }
         let mut by_actor = BTreeMap::<&str, usize>::new();
@@ -125,7 +153,7 @@ impl Frame<'_> {
             let front = others
                 .iter()
                 .filter_map(|(id, card, pixels)| {
-                    card.depth(p, self.forward, pixels).map(|t| (id, t))
+                    card.depth(p, self.forward, &pixels.pixels).map(|t| (id, t))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             match front {

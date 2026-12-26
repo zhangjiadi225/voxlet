@@ -102,6 +102,19 @@ fn choices_are_per_actor_and_shared_across_reopens_and_action_changes() {
             json!({"tip":null})
         );
         assert_eq!(result["cast"]["actors"]["c"]["equipment"], json!({}));
+        for sample in result["samples"].as_array().unwrap() {
+            if rep == "front" {
+                assert_eq!(sample["work"]["drawings_decoded"], 3);
+            } else {
+                let drawn: u64 = sample["actors"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|a| a["particle_draws"].as_u64().unwrap())
+                    .sum();
+                assert_eq!(sample["work"]["draws_posed"], drawn);
+            }
+        }
         let first = &result["samples"][0]["probes"];
         let last = &result["samples"][1]["probes"];
         if rep == "front" {
