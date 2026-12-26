@@ -270,7 +270,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
   {
     name: 'voxlet_author_entity',
     description:
-      'Convert RGBA layers, a masked image or a seeded image to editable particles. Inspect regions, build an entity, measure a pose, trial a particle split or other edits, repair under fixed rules or stage a reusable cast. Check trial.eligible and review required images before publishing.',
+      'Convert RGBA layers, a masked image or a seeded image to editable particles. Build an entity, inspect posed particles with probe_region, trial a split, paint or adjust joints and motion, repair under fixed rules or stage a reusable cast. Check trial.eligible and review required images before publishing.',
     parameters: {
       type: 'object',
       required: ['request'],
@@ -327,16 +327,20 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             rep: { type: 'string', description: 'Build just this representation.' },
             request: {
               type: 'object',
-              description: 'For query, supply an op and its arguments. Use describe, source, neighborhood, action, checks, pixel, pick, section, coverage, fit, motion or trace.',
+              description: 'Query ops include describe, source, neighborhood, action, checks, pixel, pick, section, coverage, fit, motion, trace and probe_region. For probe_region match the preview rep, action, time_ms, size [w,h] and optional view_deg [yaw,pitch], revision and detail (default full). Use top-left pixels for region {kind:"point",at:[x,y]}, {kind:"rect",rect:[x,y,w,h]} or {kind:"mask",rect,rows} with binary rows. Filter by part and patch. Set details to true for IDs and samples.',
             },
             policy: { type: 'object', description: 'Fixed rules, required views and visual_review for checks, trial and repair.' },
             add_goals: { type: 'object', description: 'Extend the trial policy with required goals from the proposed action. Existing constraints stay in force.' },
-            changes: { type: 'array', items: { type: 'object' }, description: 'Trial batches with rep and ops targeting named parts. Use op split on a single surface, with part, patch and either exact ids or a seed with optional radius and tolerance. Optional new_part and parent-local pivot.' },
+            changes: {
+              type: 'array',
+              items: { type: 'object' },
+              description: 'Trial batches with rep and ops targeting named parts. On a single surface use split with part, patch and one of selection, exact ids or seed with optional radius and tolerance. Optional new_part and parent-local pivot. Reuse a confirmed probe_region group.selection at its revision in split or draw with stroke.region {kind:"selection",selection}. Use set_joint on a rigid subtree to edit parent, axis, limits_deg or pivot (coordinates or pivot_point {part,patch,point_id}). Review trial.joint_impacts. Use animate for new tracks and angle for existing beats.',
+            },
             budget: { type: 'integer', minimum: 0, maximum: 65535 },
             sources: { type: 'object', description: 'For scene, map cast directory keys to v2 documents.' },
             cast: { type: 'object', description: 'Scene id, assets, actors with equipment, camera presets, environment and acceptance checks.' },
             perform: { type: 'object', description: 'Apply an action once to a selection by id or leftmost.' },
-            inspection: { type: 'object', description: 'Scene views, times_ms, markers, named probes and expected results in expect.' },
+            inspection: { type: 'object', description: 'Scene views, times_ms, viewport, markers, named probes and expected results in expect. A probe with kind probe_region takes region, optional subject {actor,part?,patch?} and details. Inspect missed and ambiguous pixels before choosing a group.' },
           },
         },
       },

@@ -77,13 +77,16 @@ impl Index {
         let entry = match &command.request {
             Request::Trial { .. } | Request::Repair { .. } => {
                 let doc = current.source(root)?;
-                current.verify(root)?;
+                let base = current.reopen_for_edit(root, &doc)?;
                 let policy = active_policy;
-                let base =
-                    voxlet_compiler::entity::Compilation::reopen(&doc, root, &current.build)?;
+                let before = policy.inspect_compilation(&doc, &base)?;
                 let (trial, compiled) = match &command.request {
-                    Request::Trial { changes, .. } => policy.trial_using(&doc, changes, &base)?,
-                    Request::Repair { budget } => policy.repair_using(&doc, *budget, base)?,
+                    Request::Trial { changes, .. } => {
+                        policy.trial_using(&doc, changes, &base, before)?
+                    }
+                    Request::Repair { budget } => {
+                        policy.repair_using(&doc, *budget, base, before)?
+                    }
                     _ => unreachable!(),
                 };
                 work = Some(compiled.work().clone());
@@ -125,12 +128,15 @@ impl Index {
                     policy.revalidate(&current.source(root)?, &current.report, &ops)?;
                 work = Some(compiled.work().clone());
                 if replay.revision != entry.candidate_revision
-                    || replay.revision != draft.source(root)?.revision()?
+                    || replay.revision != draft.report.revision
                     || replay.artifacts != draft.report.artifacts
                     || replay.policy_id != draft.report.policy_id
                 {
                     return Err("candidate failed revalidation".into());
                 }
+                // Loading the pinned draft verifies its source (including all blocks)
+                // against exactly the revision that was independently replayed.
+                draft.source(root)?;
                 draft.report = replay;
                 draft.approve(root, &policy, review.clone())?;
                 entry.candidate = files::store(root, &draft)?;

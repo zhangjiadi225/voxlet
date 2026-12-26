@@ -4,10 +4,15 @@ use super::{
     CompiledRepresentation, Document, Encoded, EntityBuildReport, Product, Representation,
     SourceMap, COMPILER_VERSION,
 };
-use crate::{entity::Edit, media::storage::content_hash, pipelines::surface::PartMap};
+use crate::{
+    entity::{Change, Edit},
+    media::storage::content_hash,
+    pipelines::surface::PartMap,
+    validator::validate_world_bundle,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
-use voxlet_format::{SurfelAsset, SurfelRigBinding};
+use voxlet_format::{v5::SurfelCache, SurfelAsset, SurfelRigBinding, VoxletLimits, VxcV5Archive};
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct BuildWork {
@@ -15,11 +20,15 @@ pub struct BuildWork {
     pub reused_representations: Vec<String>,
     pub rebuilt_surface_parts: BTreeMap<String, Vec<String>>,
     pub reused_surface_parts: BTreeMap<String, Vec<String>>,
+    /// Surface representations where only the motion tracks were reassembled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updated_surface_tracks: Vec<String>,
 }
 
 struct Output {
     encoded: Encoded,
     product: Product,
+    cache: SurfelCache,
     parts: BTreeMap<String, u64>,
 }
 
@@ -30,9 +39,19 @@ pub struct Compilation {
     work: BuildWork,
 }
 
+enum Base<'a> {
+    Fresh,
+    Stored(&'a Path, &'a EntityBuildReport),
+    Edited {
+        build: &'a Compilation,
+        tracks_only: bool,
+    },
+}
+
 type ParticleDraw = (SurfelAsset, SurfelRigBinding);
 
 pub(crate) struct PartReuse<'a> {
+    old: &'a Output,
     parts: BTreeMap<&'a str, &'a PartMap>,
     assets: BTreeMap<&'a str, (&'a SurfelAsset, &'a SurfelRigBinding)>,
 }
@@ -58,7 +77,43 @@ impl<'a> PartReuse<'a> {
             .iter()
             .filter_map(|a| Some((a.id.as_str(), (a, *bindings.get(&a.id)?))))
             .collect();
-        Some(Self { parts, assets })
+        Some(Self { old, parts, assets })
+    }
+
+    pub(super) fn cache(&self) -> &SurfelCache {
+        &self.old.cache
+    }
+
+    /// A paint stroke may change material without moving any address. Check the
+    /// resulting map, including point order and signed zeros, before reusing JSON.
+    pub(super) fn location_bytes(&self, locations: &SourceMap) -> Option<&[u8]> {
+        let (SourceMap::Surface { parts: a }, SourceMap::Surface { parts: b }) =
+            (&self.old.product.locations, locations)
+        else {
+            return None;
+        };
+        (a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|((ka, a), (kb, b))| ka == kb && a.same_addresses(b)))
+        .then_some(&self.old.encoded.locations)
+    }
+
+    fn update_tracks(&self, doc: &Document, key: &str) -> Result<Product, String> {
+        let Representation::Surface(model) = &doc.representations[key] else {
+            return Err("expected particle representation".into());
+        };
+        let mut product = self.old.product.clone();
+        let [rig] = product.bundle.rigs.as_mut_slice() else {
+            return Err("expected one surface rig".into());
+        };
+        // Always derive clips from source angles, never accumulate codec error.
+        rig.clips = model.clips(doc)?;
+        let report = validate_world_bundle(&product.bundle, &VoxletLimits::default());
+        if !report.is_valid() {
+            return Err(report.errors.join(", "));
+        }
+        Ok(product)
     }
 
     pub(crate) fn get(
@@ -114,13 +169,13 @@ fn part_keys(doc: &Document, key: &str) -> Result<BTreeMap<String, u64>, String>
 
 impl Compilation {
     pub fn new(doc: &Document) -> Result<Self, String> {
-        Self::build(doc, None, None)
+        Self::build(doc, Base::Fresh)
     }
 
     /// Import the checked bytes of the active version, never a draft referred
     /// to by a caller. Older compiler versions rebuild on the next edit.
     pub fn reopen(doc: &Document, root: &Path, index: &EntityBuildReport) -> Result<Self, String> {
-        Self::build(doc, None, Some((root, index)))
+        Self::build(doc, Base::Stored(root, index))
     }
 
     pub fn edited<'a>(
@@ -131,8 +186,21 @@ impl Compilation {
         if doc.revision()? != self.revision {
             return Err("edits require the compiled base revision".into());
         }
-        let candidate = doc.apply_batch(changes)?;
-        let result = Self::build(&candidate, Some(self), None)?;
+        // Only these operations leave every surface node, parent and pivot
+        // untouched. A mixed batch goes through the per-part dependency check.
+        let changes: Vec<_> = changes.into_iter().collect();
+        let tracks_only = changes
+            .iter()
+            .flat_map(|(_, edits)| *edits)
+            .all(|edit| matches!(edit.change, Change::Angle { .. } | Change::Animate { .. }));
+        let candidate = doc.apply_batch(changes, Some(&self.revision))?;
+        let result = Self::build(
+            &candidate,
+            Base::Edited {
+                build: self,
+                tracks_only,
+            },
+        )?;
         if result.revision == self.revision {
             return Err("edit made no change".into());
         }
@@ -144,23 +212,25 @@ impl Compilation {
         doc: &Document,
         changes: impl IntoIterator<Item = (&'a str, &'a [Edit])>,
     ) -> Result<(Document, Self), String> {
-        let candidate = doc.apply_batch(changes)?;
+        let candidate = doc.apply_batch(changes, None)?;
         let build = Self::new(&candidate)?;
         Ok((candidate, build))
     }
 
-    fn build(
-        doc: &Document,
-        previous: Option<&Self>,
-        stored: Option<(&Path, &EntityBuildReport)>,
-    ) -> Result<Self, String> {
+    fn build(doc: &Document, base: Base<'_>) -> Result<Self, String> {
         doc.validate()?;
         let revision = doc.revision()?;
         let mut outputs = BTreeMap::new();
         let mut work = BuildWork::default();
-        for key in doc.representations.keys() {
+        for (key, rep) in &doc.representations {
             let dependency = doc.dependency(key)?;
-            let old = previous.and_then(|p| p.outputs.get(key));
+            let (old, stored) = match base {
+                Base::Fresh => (None, None),
+                Base::Stored(root, index) => {
+                    (None, index.representations.get(key).map(|r| (root, r)))
+                }
+                Base::Edited { build, .. } => (build.outputs.get(key), None),
+            };
             let matches = |r: &CompiledRepresentation| {
                 r.key == *key
                     && r.asset.as_ref().is_some_and(|a| {
@@ -172,15 +242,27 @@ impl Compilation {
                 work.reused_representations.push(key.clone());
                 continue;
             }
-            let parts = part_keys(doc, key)?;
-            let from_disk = stored
-                .and_then(|(root, index)| index.representations.get(key).map(|r| (root, r)))
-                .filter(|(_, r)| {
-                    matches(r) && r.asset.as_ref().is_some_and(|a| a.revision == revision)
-                });
-            let encoded = if let Some((root, rep)) = from_disk {
+            let tracks_only = matches!(
+                base,
+                Base::Edited {
+                    tracks_only: true,
+                    ..
+                }
+            ) && matches!(rep, Representation::Surface(_));
+            let parts = match old {
+                Some(out) if tracks_only => out.parts.clone(),
+                _ => part_keys(doc, key)?,
+            };
+            let from_disk = stored.filter(|(_, r)| {
+                matches(r) && r.asset.as_ref().is_some_and(|a| a.revision == revision)
+            });
+            let (encoded, locations) = if let Some((root, rep)) = from_disk {
                 work.reused_representations.push(key.clone());
-                Encoded::read(root, rep)?
+                let encoded = Encoded::read(root, rep)?;
+                encoded.verify_identity()?;
+                let locations =
+                    serde_json::from_slice(&encoded.locations).map_err(|e| e.to_string())?;
+                (encoded, locations)
             } else {
                 work.rebuilt_representations.push(key.clone());
                 let reuse = old.and_then(|o| PartReuse::new(o, &parts));
@@ -195,14 +277,33 @@ impl Compilation {
                     };
                     group.entry(key.clone()).or_default().push(name.clone());
                 }
-                doc.encode_with(key, revision.clone(), dependency, reuse.as_ref())?
+                let product = match &reuse {
+                    Some(base) if tracks_only => {
+                        work.updated_surface_tracks.push(key.clone());
+                        base.update_tracks(doc, key)?
+                    }
+                    _ => doc.compile_with(key, reuse.as_ref())?,
+                };
+                doc.encode_product(key, revision.clone(), dependency, product, reuse.as_ref())?
             };
-            let product = encoded.decode()?;
+            let (bundle, cache) = VxcV5Archive::open(&encoded.preview, &VoxletLimits::default())
+                .and_then(|archive| archive.decode_reusable())
+                .map_err(|e| e.to_string())?;
+            if bundle
+                .rigs
+                .iter()
+                .flat_map(|rig| &rig.clips)
+                .map(|clip| &clip.id)
+                .ne(&encoded.report.clip_ids)
+            {
+                return Err("stale clip inventory".into());
+            }
             outputs.insert(
                 key.clone(),
                 Arc::new(Output {
                     encoded,
-                    product,
+                    product: Product { bundle, locations },
+                    cache,
                     parts,
                 }),
             );

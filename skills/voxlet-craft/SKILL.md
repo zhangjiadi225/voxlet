@@ -29,7 +29,11 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
+For a request like “move just the needle”, follow the [particle editing walkthrough](./references/particle-editing.md). Identify what must move and what must stay fixed. Choose membership, pivot, corrections, timing and checks from the artwork and user intent. Voxlet applies the edits and plays the resulting tracks. Inspect both moving and fixed samples before accepting.
+
 Read exact layers or named patches with `source`. For raw particle surfaces, run `pick` and preview `neighborhood` before `sculpt` or a multi-point `draw`. Preserve the source point ID across insertions. Protect important openings and colors with sampled `ray` checks.
+
+If the user points to a moving region, [probe it at the preview time and camera](../../docs/AUTHORING.md#selecting-particles-during-playback). Check ambiguous pixels and copy one confirmed group’s `selection` into `draw` or `split`. Use [`set_joint`](../../docs/AUTHORING.md#adjusting-a-rigid-joint) to fix a rigid pivot or parent. Recheck the listed actions and descendants.
 
 For imported `dots` and native particles, trial `split` on one surface representation with an unlocked rigid part and a named point patch. Pass the picked `part`, `patch` and point ID as `seed`, optionally bounded by `radius`, or give exact `ids`. Edit the child in the same trial. Set a fresh `new_part` for another split. Use `describe` to check counts, move the child aside and show the exposed area to a human reviewer. Inferred points stay in a separate patch on the parent.
 

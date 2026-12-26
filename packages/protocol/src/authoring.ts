@@ -19,10 +19,21 @@ export interface VoxletSurfacePoint {
   material?: VoxletSurfaceMaterial | null;
 }
 
-type Stroke = {
+/** Inclusive ranges in a named patch's sorted source point IDs. */
+export interface VoxletPointSelection {
+  revision: string;
+  rep: string;
+  part: string;
+  patch: string;
+  count: number;
+  ranges: Array<[first: string, last: string]>;
+}
+
+// A draw edit resolves its selection before saving the stroke in the source.
+type Stroke<ExtraRegion = never> = {
   id: string;
   region: { kind: 'band'; section: number; u: XY; v: XY }
-    | { kind: 'point'; id: string } | { kind: 'points'; ids: string[] };
+    | { kind: 'point'; id: string } | { kind: 'points'; ids: string[] } | ExtraRegion;
   effect: { kind: 'paint'; material: VoxletSurfaceMaterial } | { kind: 'erase' | 'restore' };
 };
 
@@ -151,11 +162,43 @@ export interface VoxletAuthorPolicy {
   }>;
 }
 
+type Rect = [x: number, y: number, width: number, height: number];
+type PixelRun = [y: number, start: number, endExclusive: number];
+
+/** Top-left viewport pixels. Binary mask rows cover exactly the given rectangle. */
+export type VoxletProbeRegion =
+  | { kind: 'point'; at: XY }
+  | { kind: 'rect'; rect: Rect }
+  | { kind: 'mask'; rect: Rect; rows: string[] };
+
+export interface VoxletProbeGroup extends Omit<VoxletPointSelection, 'ranges'> {
+  actor: string;
+  bounds: Rect;
+  pixels: number;
+  runs: PixelRun[];
+  /** Reusable only for named point patches at the probed revision. */
+  selection?: VoxletPointSelection;
+  ids?: string[];
+  samples?: Array<{ section: number; uv: XY }>;
+}
+
+type ProbeEvidence = Fields & {
+  groups?: VoxletProbeGroup[];
+  final_color?: 'not_measured';
+  selected_pixels?: number;
+  hit_pixels?: number;
+  missed_pixels?: number;
+  ambiguous_pixels?: number;
+  missed_runs?: PixelRun[];
+  ambiguous_runs?: PixelRun[];
+};
+
 type Selection = { by: 'id'; actor: string } | { by: 'leftmost'; camera: string; asset?: string };
 type Subject = { actor: string; part?: string; patch?: string };
 type Probe =
   | { kind: 'visibility'; actor: string; part: string }
   | ({ kind: 'ray'; subject?: Subject } & Ray)
+  | { kind: 'probe_region'; region: VoxletProbeRegion; subject?: Subject; details?: boolean }
   | { kind: 'span'; subject: Subject; axis: XYZ }
   | { kind: 'separation'; first: Subject; second: Subject; margin: number }
   | { kind: 'passage'; body: Subject; first: Subject; second: Subject; axis: XYZ; margin: number }
@@ -194,6 +237,8 @@ type EntityQuery =
   | { op: 'neighborhood'; rep: string; target: Target; seed: string; radius: number }
   | { op: 'pixel'; rep: string; action: string; beat: number; canvas: XY }
   | ({ op: 'pick'; rep: string; detail?: Detail } & Ray)
+  | { op: 'probe_region'; rep: string; action: string; time_ms: number; size: XY; region: VoxletProbeRegion;
+      revision?: string; view_deg?: XY; detail?: Detail; part?: string; patch?: string; details?: boolean }
   | { op: 'section'; rep: string; origin: XYZ; normal: XYZ; detail?: Detail }
   | { op: 'coverage'; rep: string; target: Target; detail?: Detail }
   | { op: 'fit'; rep: string; ring: Target; shaft: Target; detail?: Detail }
@@ -212,12 +257,29 @@ export type VoxletSurfaceSplit = {
   /** Parent-local coordinates. Defaults to the selection centroid. */
   pivot?: XYZ;
 } & (
-  | { seed: string; radius?: number; tolerance?: number; ids?: never }
-  | { ids: string[]; seed?: never; radius?: never; tolerance?: never }
+  | { seed: string; radius?: number; tolerance?: number; ids?: never; selection?: never }
+  | { ids: string[]; seed?: never; radius?: never; tolerance?: never; selection?: never }
+  | { selection: VoxletPointSelection; seed?: never; radius?: never; tolerance?: never; ids?: never }
+);
+
+/** Keep the resting artwork in place. Omitted fields retain their value. */
+export type VoxletJointEdit = {
+  op: 'set_joint';
+  part: string;
+  /** Null detaches the joint. */
+  parent?: string | null;
+  axis?: XYZ;
+  /** Null clears the limits. */
+  limits_deg?: XY | null;
+} & (
+  /** New parent's rest coordinates, or model coordinates for a root. */
+  | { pivot?: XYZ; pivot_point?: never }
+  | { pivot_point: Target & { point_id: string }; pivot?: never }
 );
 
 export type VoxletAuthorEdit = { part: string } & (
   | VoxletSurfaceSplit
+  | VoxletJointEdit
   | ({ op: 'angle'; degrees: number } & Beat)
   | ({ op: 'shift_layer'; delta_px: XY } & Beat)
   | ({ op: 'paint_pixel'; canvas: XY; glyph: string; color?: string } & Beat)
@@ -226,7 +288,7 @@ export type VoxletAuthorEdit = { part: string } & (
   | { op: 'name_pose'; pose: string; key: VoxletPixelPose }
   | { op: 'bind'; binding: NonNullable<VoxletParticleSurface['nodes'][string]['binding']> }
   | { op: 'move_patch'; patch: string; delta: XYZ }
-  | { op: 'draw'; patch: string; stroke: Stroke }
+  | { op: 'draw'; patch: string; stroke: Stroke<{ kind: 'selection'; selection: VoxletPointSelection }> }
   | { op: 'add_patch'; patch: string; source: VoxletSurfacePatch }
   | { op: 'remove_patch'; patch: string }
   | { op: 'resample'; patch: string; spacing: number }
@@ -318,6 +380,8 @@ export interface VoxletBuildWork {
   reused_representations: string[];
   rebuilt_surface_parts: Record<string, string[]>;
   reused_surface_parts: Record<string, string[]>;
+  /** Static surface layout retained while updating motion tracks. */
+  updated_surface_tracks?: string[];
 }
 
 export interface VoxletAuthorResult extends Fields {
@@ -330,10 +394,18 @@ export interface VoxletAuthorResult extends Fields {
   primary_vxc_path?: string;
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;
-  evidence?: Fields;
-  trial?: Fields & { work: VoxletBuildWork; eligible: boolean; configured: boolean; stop: string; tracks: Array<{
-    rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
-  }> };
+  evidence?: ProbeEvidence;
+  trial?: Fields & {
+    work: VoxletBuildWork;
+    eligible: boolean;
+    configured: boolean;
+    stop: string;
+    tracks: Array<{
+      rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
+    }>;
+    /** Keyed by the edited joint ID. */
+    joint_impacts?: Record<string, { rep: string; descendants: string[]; actions: string[] }>;
+  };
   candidate?: VoxletEntitySource;
   candidate_revision?: string | null;
   work?: VoxletBuildWork;
@@ -344,7 +416,7 @@ export interface VoxletAuthorResult extends Fields {
   requires_visual_review?: boolean;
   scene_id?: string;
   acceptance?: { scene_id: string; assessment: { configured: boolean; passed: boolean; samples: Fields[] } } | null;
-  inspection?: Fields;
+  inspection?: Fields & { samples?: Array<Fields & { probes: Record<string, ProbeEvidence> }> };
 }
 
 export type VoxletSessionCommand =

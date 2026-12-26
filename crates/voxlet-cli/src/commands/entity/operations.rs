@@ -115,12 +115,26 @@ pub fn dispatch(
             current.clone()
         };
         let policy = index.policy_for(&snapshot)?;
-        return Ok(json!({"operation_id":command.operation_id,"entry":entry,
+        let mut response = json!({"operation_id":command.operation_id,"entry":entry,
             "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
             "work":work,"trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
             "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
-            "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()}));
+            "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()});
+        if let Some(impacts) = result.as_ref().and_then(|trial| trial.get("joint_impacts")) {
+            response["joint_impacts"] = impacts.clone();
+        }
+        return Ok(response);
     }
+    let mut request = request;
+    let map = if request["op"] == "probe_region" {
+        match request.as_object_mut().and_then(|q| q.remove("map")) {
+            None => false,
+            Some(Value::Bool(enabled)) => enabled,
+            _ => return Err("probe_region map expects a boolean".into()),
+        }
+    } else {
+        false
+    };
     let op = request["op"].as_str().ok_or("missing query op")?;
     if matches!(op, "scene" | "scene_render") {
         if draft.is_some() {
@@ -158,6 +172,18 @@ pub fn dispatch(
             json!({"active_revision":index.current(path)?.report.revision,"history":index.repository.history,"operations":index.repository.operations}),
         );
     }
+    let root = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(Path::new("."))
+    };
+    let finish = |result| {
+        if map {
+            super::regions::particle_map(root, result)
+        } else {
+            Ok(result)
+        }
+    };
     if path.is_file() && path.file_name().is_none_or(|n| n != "entity-build.json") {
         if draft.is_some() {
             return Err("draft inspection requires a repository directory".into());
@@ -166,13 +192,8 @@ pub fn dispatch(
             .map_err(|e| e.to_string())?
             .ok_or("expected an entity v2 source")?;
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
-        return query.run(&source, &Policy::default());
+        return finish(query.run(&source, &Policy::default())?);
     }
-    let root = if path.is_dir() {
-        path
-    } else {
-        path.parent().unwrap_or(Path::new("."))
-    };
     let (build, policy) = read_build(root, draft)?;
     if op == "artifacts" {
         return Ok(json!({"draft":draft,"build":build}));
@@ -207,7 +228,7 @@ pub fn dispatch(
         )))
     })?;
     result["draft"] = json!(draft);
-    Ok(result)
+    finish(result)
 }
 
 fn read_build(root: &Path, draft: Option<&str>) -> Result<(EntityBuildReport, Policy), String> {

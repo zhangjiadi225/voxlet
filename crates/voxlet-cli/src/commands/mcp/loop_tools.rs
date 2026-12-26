@@ -94,7 +94,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_send_packet",
-            "description": "Send one or more Voxlet HostPacket JSON commands (all 31 commands: setAgentState, setSpeechBubble, setSocketPart, setParticleEmitter, spawnParticleBurst, setShatter, setSurfelStyle, playActorClip, etc.) to the active simulation, with optional step_ms advancement.",
+            "description": "Send one or more Voxlet HostPacket JSON commands (including setBonePreview, setAgentState, setSpeechBubble, setSocketPart, setParticleEmitter, spawnParticleBurst, setShatter, setSurfelStyle and playActorClip) to the active simulation, with optional step_ms advancement.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -528,6 +528,11 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
     };
 
     let applied = parsed.len();
+    for (idx, pkt) in parsed.iter().enumerate() {
+        if let Err(e) = sim.validate_packet(pkt) {
+            return tool_error(format!("invalid HostPacket at index {idx}: {e}"));
+        }
+    }
     for pkt in parsed {
         sim.apply_packet(pkt);
     }
@@ -852,7 +857,7 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
             format!(
                 "Work toward {goal}. Read voxlet://schemas/entity-v2, voxlet://schemas/entity-query and voxlet://schemas/entity-edit.\n\
                  1. Use voxlet_entity_query with find and describe in the library or create a project with voxlet_entity_edit, a v2 source and fixed policy. Keep actor-relative side, named parts, locks, local pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
-                 Convert ordered RGBA layers with mode split, entity_id and input kind=layers. An external mask or single seed can select a target during import. For imported dots or native particles, trial op split with part, patch and a picked seed or exact ids. Inspect the inferred patch before accepting.\n\
+                 Convert ordered RGBA layers with mode split, entity_id and input kind=layers. An external mask or single seed can select a target during import. For posed particles use probe_region with the preview revision, camera, time and size. Inspect the map and ambiguous pixels. Use a single group selection in draw for local changes or split for independent motion. Check inferred patches. Use set_joint to correct a rigid pivot or parent and recheck affected actions.\n\
                  2. Check action for actual play packets or a reusable joint pattern. Trial changes with add_goals for every target in goal_scope against the current base_revision using a new operation_id. Inspect the draft using that ID. Run checks, trace and render at multiple beats and views. Unknown results need more evidence.\n\
                  3. Try bounded repair when allowed. A successful tool call can still return a failed candidate. Review the images and compare the original goals before an explicit accept. Never invent a reviewer.\n\
                  4. Compose pinned instances with per-actor equipment and cast.acceptance. Select leftmost once and keep that actor ID. Inspect scene probes and scene_render from each camera. Confirm the selected motion and the other actors. Report sample times and limits."
@@ -1048,6 +1053,18 @@ mod tests {
         .unwrap();
         assert_eq!(removed["result"]["isError"], false);
         assert_eq!(session.bundle.as_ref().unwrap().actors.len(), 1);
+
+        // Invalid preview targets must not leave the earlier commands applied.
+        let paused = session.sim.as_ref().unwrap().paused;
+        let rejected = super::call_send_packet(
+            &mut session,
+            &json!({"packets":[
+                {"cmd":"setPaused","paused":!paused},
+                {"cmd":"setBonePreview","actor_id":"*","bone_id":"root","rotation_quat":[0,0,0,1]}
+            ]}),
+        );
+        assert_eq!(rejected["isError"], true);
+        assert_eq!(session.sim.as_ref().unwrap().paused, paused);
 
         // 6. Send HostPackets (speech bubble + persistent GPU particle burst)
         let pkt = handle_mcp_request(

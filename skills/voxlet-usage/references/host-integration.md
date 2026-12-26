@@ -3,7 +3,7 @@
 Single source of truth for TS message types: [`packages/protocol/src/index.ts`](../../../packages/protocol/src/index.ts).
 Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crates/voxlet-sim/src/packet.rs).
 
-## 1. `VoxletHostPacket` (31 Commands) & Native `VoxletMediaPacket` (5 Commands)
+## 1. `VoxletHostPacket` & Native `VoxletMediaPacket`
 
 Send lightweight JSON `VoxletHostPacket` commands from JS/Swift/Kotlin to the Rust `wgpu` renderer (`VoxletStage` / `VoxletView` / MCP `voxlet_send_packet`). The 5 `VoxletMediaPacket` commands target the native `.vxasset`/`.vxvideo` media runtime:
 
@@ -39,6 +39,12 @@ export type VoxletHostPacket =
       clip_id: string;
       progress: number;
       frame_index?: number | null;
+    }
+  | {
+      cmd: 'setBonePreview';
+      actor_id: string;
+      bone_id: string;
+      rotation_quat: [number, number, number, number] | null;
     }
   | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
   | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
@@ -103,6 +109,18 @@ export type VoxletMediaPacket =
       mode?: 'layers_linear' | 'source_reference' | 'dense_particle_field';
     };
 ```
+
+### Preview a joint while dragging
+
+Send `setBonePreview` to the loaded simulation for one actor ID and an existing bone. Each update replaces that actor's previous preview on the next frame, even while paused. The finite, nonzero quaternion uses `[x, y, z, w]` order and specifies the absolute orientation in the parent's coordinates, including the rest rotation. It takes precedence over the sampled clip and director rotation for that bone. Other actors sharing the rig keep playing normally.
+
+```json
+{"cmd":"setBonePreview","actor_id":"actor_1","bone_id":"joint_1","rotation_quat":[0,0,0.258819,0.965926]}
+```
+
+Send the same IDs with `"rotation_quat": null` to restore the current playback pose. Playing or seeking a clip also clears the targeted preview. The preview leaves the simulation clock, source, shared tracks and saved bundle untouched. To keep the change, submit the final angle as an authoring edit.
+
+In MCP, seek first, use `voxlet_send_packet` for the preview, then call `voxlet_render_view` without `time_ms` or a time strip. An explicit seek resets the simulation and clears pending previews.
 
 ## 2. `VoxletEngineEvent` Callbacks
 

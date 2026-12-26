@@ -4,7 +4,7 @@ mod evaluate;
 mod repair;
 mod readiness;
 pub(crate) use readiness::track_scope;
-pub use readiness::{RequiredView, TrackProof};
+pub use readiness::{JointImpact, RequiredView, TrackProof};
 
 use crate::playback::{Marker, MotionGoal};
 pub use repair::{Attempt, Mutation, Trial};

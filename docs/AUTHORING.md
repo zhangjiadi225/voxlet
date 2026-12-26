@@ -84,6 +84,62 @@ REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse
 - Where a boundary exists, Voxlet propagates neighboring material inward and places backing one point radius behind the selection. A nearby backing surface in the same node takes precedence. Inferred samples live in a separate `<new_part>_inferred` patch on the parent. Isolated selections may have no backing.
 - `describe` counts source points, including erased ones. Use `source` and `pick` to inspect actual visibility. Move the child aside in a draft and review the exposed area. Estimates can miss hidden patterns. The default import policy requires visual review for [acceptance](#repair-acceptance-and-recovery). The original revision stays active until acceptance.
 
+## Selecting particles during playback
+
+In the [particle editing walkthrough](../skills/voxlet-craft/references/particle-editing.md), the scale and the needle initially share a color. The author chooses which parts should move and where they should hinge. For a local color correction use a stroke directly. Split only when separate ownership is needed.
+
+After accepting the walkthrough's sweep, inspect a matching frame and query its projected particles. When inspecting a pending draft, pass the same `--draft` to both queries and use the draft revision. A draft selection can only be reused for an edit once that revision is the active base.
+
+```sh
+REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).active_revision')
+"$V" entity query "$P" --request '{"op":"render","reps":["dots"],"action":"sweep","times_ms":[250],"views_deg":[[0,0]],"size":[640,520],"detail":"full"}'
+"$V" entity query "$P" --request '{
+  "op":"probe_region","revision":"'"$REV"'","rep":"dots","action":"sweep","time_ms":250,
+  "size":[640,520],"view_deg":[0,0],"detail":"full",
+  "region":{"kind":"rect","rect":[320,180,130,150]},"details":true,"map":true
+}'
+```
+
+Choose the rectangle from the actual preview. The example covers part of the rightward sweep. Coordinates are integer pixels from the top left of the original viewport. A rectangle is `[x,y,width,height]`. A single pixel uses `{"kind":"point","at":[375,245]}`. A cropped mask uses `{"kind":"mask","rect":[374,244,3,2],"rows":["010","111"]}` where each 1 selects a pixel. The region must fit inside the viewport. Match the action, time, dimensions, detail and camera. Omit `view_deg` to use the asset camera. Supplying `revision` catches a stale preview before projection.
+
+- `evidence.groups` separates actors, parts and patches. Each group reports bounds, hit pixels, unique particle count and runs of `[y,x_start,x_end_exclusive]`. `details:true` includes individual point IDs or generated sample addresses. Only named particles get a reusable `selection`. The engine cannot establish the intent or original provenance of a patch from its name.
+- A pixel samples the nearest posed disc at its center. Coplanar samples on the same patch use the closest normalized disc center. Unresolved ties are excluded and listed in `ambiguous_runs`. `missed_runs` gives the empty ranges. A miss alone cannot distinguish missing artwork from an intentional opening. An optional `part` and then `patch` restrict the search **before** testing depth. To examine a hidden surface, compare an unrestricted query with one restricted to the rear part.
+- Native CLI and MCP queries accept `map:true` to save a cropped PNG under `reviews/`. Read `image.path`, `evidence.map` and each group's `map_rgb`. Outside-mask pixels are transparent. Device hosts can draw the same runs. This geometry map excludes shading, blending, postprocessing and GPU allocation decisions. Compare the actual render and its capture allocations when detail or overlap matters. A map cannot satisfy visual review.
+- For a saved scene, put `{"kind":"probe_region","region":{"kind":"point","at":[375,245]}}` in `inspection.probes` under a chosen name. Match `viewport`, `times_ms` and `views`. A `subject` takes an actor ID and optional part and patch. Mixed card or brick scenes require an explicit particle subject. The probe then ignores geometry outside that subject. Use each group's pinned source revision and representation to edit the asset. Other instances sharing that asset retain their original pinned revision until recomposed.
+
+### Reusing a confirmed group
+
+Copy one group's complete `selection` object, keeping the same representation, part and patch. The following operations show two alternatives using a caller-selected group `g`. For split, all selected points must be visible on the same facing side. Omit seed, radius, tolerance and ids.
+
+```js
+const paint = {
+  op: 'draw', part: g.part, patch: g.patch,
+  stroke: { id: 'accent', region: { kind: 'selection', selection: g.selection },
+            effect: { kind: 'paint', material: { rgb: [245, 180, 60] } } }
+}
+const separate = {
+  op: 'split', part: g.part, patch: g.patch, selection: g.selection, new_part: 'piece'
+}
+// Pick one operation and submit it in a trial.
+const changes = [{ rep: g.rep, ops: [paint] }]
+```
+
+A selection stores inclusive ranges in the immutable sorted table of source names. The trial resolves them against the base revision and stores exact point membership in the candidate. Acceptance replays the edit from that base without consulting a camera. Re-probe after a revision change, replacement or refinement. For a fresh child created earlier in the same trial, address its new owner and explicit point IDs. Inspect the candidate and any inferred backing before acceptance.
+
+## Adjusting a rigid joint
+
+A split defaults to the centroid. If the group should turn about a different point, use `set_joint` on the existing part in a trial. For example, on a needle originally split at its centroid, use the plate's hub as the hinge.
+
+```json
+{"op":"set_joint","part":"needle","parent":"plate",
+ "pivot_point":{"part":"plate","patch":"ink","point_id":"hub"},
+ "axis":[0,-1,0],"limits_deg":[-45,45]}
+```
+
+Supply only the fields to change. A numeric `pivot` is a 3D position in the resulting parent's rest frame, or model coordinates for a root. Alternatively `pivot_point` uses the center of a visible named source point at that step in the edit sequence. Omitting both preserves the existing rest pivot. Set `parent:null` to detach or `limits_deg:null` to clear limits. Limits must include zero and all existing keys. The engine compensates patch centers, anchors and direct child offsets to keep the artwork fixed at rest. Existing angle tracks keep their values and may trace different paths.
+
+Use one surface representation and a rigid joint. Changes that would introduce a cycle, cross socket membership, violate a motion lock or affect a blended subtree are rejected. Review `joint_impacts` for affected descendants and actions, including inherited motion lost or gained when changing parents. With configured rules, uncovered affected tracks need goals. With no rules the trial remains unchecked. Compare rest positions and trace the hinge, a moving point and a fixed reference over the action before accepting.
+
 ## Turning a drawing into editable parts
 
 Start from a PNG or a row-major sheet. A numbered map is optional. It writes side-by-side evidence under `reviews/` beside the input, so copy read-only inputs to a workspace first.
@@ -231,7 +287,11 @@ Set `cast.acceptance` to an inspection to require it before saving. All expectat
 
 A project keeps the complete source identity at `sources/<revision>.json`. Small documents and earlier exports are plain JSON. Large explicit point tables use a manifest with `source_chunks: 1`. Each `groups` entry addresses one representation, part and patch, then lists content IDs in point order. Keep the accompanying `sources/blocks/<id>.json` files with the manifest. The compiler checks each block and the reconstructed document against its revision before opening it. To copy a project, retain all the referenced blocks, including those needed by its history. The full document, preview and pack formats remain independent.
 
-A trial evaluates the current checked products and reuses an unchanged representation or particle part when its dependencies, palette indices and compiler version agree. This saves resampling. The changed representation is still assembled, encoded and decoded as a whole. The CLI reports `work` for the resulting trial generation or for the fresh acceptance replay. `trial_work` describes the saved trial even when reading a later operation. Repeating an already committed command returns no new work. A repair may also explore several unsuccessful candidates, listed in `attempts`. Its work summary describes the retained generation.
+For interactive adjustments, load the saved `.vxc` once. Use `seekActorClip` to scrub an existing clip or [`setBonePreview`](../skills/voxlet-usage/references/host-integration.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
+
+A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch containing only `angle` and `animate` can rebuild surface tracks from the source angles while retaining the rig layout, particles and bindings. Mixed edits check each part. Unchanged particle tiers keep their compressed v5 payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
+
+The compiler assembles a standalone preview, decodes the result for evaluation and writes a complete pack. Acceptance independently replays the source mutations. In the CLI, `work.updated_surface_tracks` lists representations updated through the track-only path when present. `work` describes the retained trial generation or the fresh acceptance replay. `trial_work` preserves the original trial's counts. Repeating an already committed command returns no new work. A repair can also explore unsuccessful candidates, listed in `attempts`.
 
 Pixel composition skips empty intervals while keeping blend order, source ownership and distinct beat maps. A scene observation shares decoded drawings and posed particle discs within a camera and time. Inspect `samples[].work` for the number of drawings decoded, draws and particles posed, bounds rejected and individual ray tests. These counts describe execution. They do not establish whether a goal passed.
 

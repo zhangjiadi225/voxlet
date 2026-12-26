@@ -1,15 +1,18 @@
+mod region;
+pub use region::Region;
+
 use super::{Detail, Frame, SourceMap, Subject};
 use crate::playback::particle::{matrices, matrix};
 use glam::Vec3;
+use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     rc::Rc,
 };
+use voxlet_compiler::pipelines::surface::PartMap;
 use voxlet_format::{SurfelAsset, VoxletLimits};
 use voxlet_sim::observation::ActorPose;
-use serde::Serialize;
-use voxlet_compiler::pipelines::surface::PartMap;
 
 #[derive(Serialize)]
 pub(crate) struct Hit {
@@ -106,17 +109,17 @@ struct Cloud {
     patches: BTreeMap<u32, Bounds>,
 }
 
-struct Selection<'a> {
+struct Selection<'a, 'cloud> {
     actor: &'a str,
     part: &'a str,
     map: &'a PartMap,
     double_sided: bool,
-    cloud: &'a Cloud,
+    cloud: &'cloud Cloud,
     patch: Option<u32>,
     bounds: Bounds,
 }
 
-impl Selection<'_> {
+impl Selection<'_, '_> {
     fn samples(&self) -> impl Iterator<Item = &Sample> {
         self.cloud.samples.iter().filter(|s| {
             self.patch
@@ -227,10 +230,10 @@ impl Frame<'_> {
         Ok(cloud)
     }
 
-    fn selections(
-        &self,
+    fn selections<'frame>(
+        &'frame self,
         filter: Option<&Subject>,
-        mut visit: impl FnMut(Selection<'_>),
+        mut visit: impl FnMut(Selection<'frame, '_>),
     ) -> Result<(), String> {
         if filter.is_some_and(|s| s.patch.is_some() && s.part.is_none()) {
             return Err("select a part before its patch".into());

@@ -6,12 +6,12 @@ mod archive;
 mod fittings;
 pub use fittings::Fitting;
 mod measure;
-pub(crate) use measure::posed_hit;
+pub(crate) use measure::{posed_hit, Frame};
 mod observation;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use archive::Archive;
 use glam::Vec3;
-pub use measure::{Probe, Subject};
+pub use measure::{Probe, Region, Subject};
 pub use observation::{Inspection, Selection};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

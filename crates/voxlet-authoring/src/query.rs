@@ -1,11 +1,13 @@
 //! The same read protocol runs in the CLI, MCP server and device compilers.
 mod action;
+mod region;
 mod source;
 use crate::{
-    guard::Policy,
+    guard::{Policy, Report},
     playback::{locate, Marker, MotionGoal, Replay},
 };
 pub use action::{Channel, Pattern};
+pub use region::RegionQuery;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::borrow::Borrow;
@@ -44,6 +46,7 @@ pub enum Query {
         beat: usize,
         canvas: [u16; 2],
     },
+    ProbeRegion(RegionQuery),
     Pick {
         rep: String,
         origin: [f32; 3],
@@ -110,7 +113,7 @@ impl Query {
         fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
     ) -> Result<Value, String> {
         doc.validate()?;
-        self.evaluate(doc, policy, &doc.revision()?, fetch)
+        self.evaluate(doc, policy, &doc.revision()?, None, fetch)
     }
 
     /// Session snapshots have already been checked by Compilation. A query
@@ -120,6 +123,7 @@ impl Query {
         doc: &Document,
         policy: &Policy,
         revision: &str,
+        checked: Option<&Report>,
         fetch: impl Fn(&str) -> Result<Option<(String, P)>, String>,
     ) -> Result<Value, String> {
         let load = |key: &str| {
@@ -153,6 +157,13 @@ impl Query {
                 patch.as_deref(),
                 point_id.as_deref(),
             )?,
+            Self::ProbeRegion(query) => {
+                query.check_revision(revision)?;
+                model(&query.rep)?;
+                let product = load(&query.rep)?;
+                let p = product.borrow();
+                query.inspect(p, actor(p)?, revision)?
+            }
             Self::Neighborhood {
                 rep,
                 target,
@@ -225,7 +236,10 @@ impl Query {
                 json!({"name":doc.display_name,"license":doc.license,"tags":doc.tags,"parts":parts,"representations":reps,"actions":doc.actions,"policy":policy})
             }
             Self::Checks => {
-                let mut report = json!(policy.inspect_products(doc, revision, &fetch)?);
+                let mut report = match checked {
+                    Some(report) => json!(report),
+                    None => json!(policy.inspect_products(doc, revision, &fetch)?),
+                };
                 report["configured"] = json!(!policy.rules.is_empty());
                 report
             }

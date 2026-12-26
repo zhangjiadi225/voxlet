@@ -114,6 +114,28 @@ fn rejects_stale_steps_replays_and_exports_the_exact_accepted_generation() {
 }
 
 #[test]
+fn session_checks_belong_to_a_single_revision_and_policy() {
+    let (mut session, base) = start(false);
+    let checks = |rev: &Value| json!({"op":"query","revision":rev,"request":{"op":"checks"}});
+    let query = checks(&json!(base));
+    let initial = step(&mut session, query.clone()).unwrap().result;
+    let mut change = shift(&base, 1);
+    change["add_goals"] = json!({"rules":{"larger":{
+        "kind":"visible","rep":"small","action":"wind","part":"flag","min_pixels":999
+    }}});
+    let draft = step(&mut session, change).unwrap().result;
+    let trial = &draft["trial"];
+    assert_eq!(trial["eligible"], false);
+    assert_eq!(trial["before"]["checks"]["larger"]["status"], "fail");
+    assert_eq!(trial["before"]["policy_id"], trial["after"]["policy_id"]);
+    let result = step(&mut session, checks(&draft["candidate_revision"]))
+        .unwrap()
+        .result;
+    assert_eq!(result["evidence"]["checks"], trial["after"]["checks"]);
+    assert_eq!(step(&mut session, query).unwrap().result, initial);
+}
+
+#[test]
 fn review_cannot_be_bypassed_and_session_scene_checks_pin_the_source() {
     let (mut s, base) = start(true);
     let changed = step(&mut s, shift(&base, 1)).unwrap().result;

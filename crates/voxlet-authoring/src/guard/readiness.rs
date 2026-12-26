@@ -4,7 +4,7 @@ use super::{Check, Compilation, Mutation, Policy, Report};
 use crate::playback::{pixel_frame, Replay};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use voxlet_compiler::entity::{Change, Document, SourceMap};
+use voxlet_compiler::entity::{Change, Document, Selector, SourceMap};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,6 +126,92 @@ pub(crate) fn track_scope<'a>(
     tracks
 }
 
+/// One record per changed joint, with the dependent parts in the final tree.
+/// Unchanged ancestors above both parents apply the same motion in either pose.
+#[derive(Debug, Serialize)]
+pub struct JointImpact {
+    pub rep: String,
+    pub descendants: BTreeSet<String>,
+    pub actions: BTreeSet<String>,
+}
+
+fn ancestors<'a>(doc: &'a Document, part: &str) -> BTreeSet<&'a str> {
+    let mut parents = BTreeSet::new();
+    let mut next = doc.parts.get(part);
+    while let Some(id) = next.and_then(|part| part.parent.as_deref()) {
+        if !parents.insert(id) {
+            break;
+        }
+        next = doc.parts.get(id);
+    }
+    parents
+}
+
+pub(super) fn joint_impacts(
+    original: &Document,
+    doc: &Document,
+    changes: &[Mutation],
+) -> Result<BTreeMap<String, JointImpact>, String> {
+    let mut impacts = BTreeMap::new();
+    let mut extracted = BTreeMap::new();
+    for change in changes {
+        for edit in &change.ops {
+            if let Change::Split(split) = &edit.change {
+                extracted.insert(split.new_part.as_str(), edit.part.as_str());
+            }
+            if !matches!(&edit.change, Change::SetJoint(_)) || impacts.contains_key(&edit.part) {
+                continue;
+            }
+            let part = edit.part.as_str();
+            // A part created earlier in the trial used to move with the
+            // part it came from, including through nested extractions.
+            let mut source = part;
+            while let Some(parent) = extracted.get(source) {
+                source = parent;
+            }
+            let mut old = ancestors(original, source);
+            if source != part {
+                old.insert(source);
+            }
+            let new = ancestors(doc, part);
+            let drivers: BTreeSet<_> = old
+                .symmetric_difference(&new)
+                .copied()
+                .chain(std::iter::once(part))
+                .collect();
+            let actions = doc
+                .actions
+                .iter()
+                .filter(|(_, action)| {
+                    action
+                        .angles_deg
+                        .keys()
+                        .any(|id| drivers.contains(id.as_str()))
+                })
+                .map(|(name, _)| name.clone())
+                .collect();
+            let descendants = doc
+                .select(&Selector {
+                    under: Some(edit.part.clone()),
+                    ..Default::default()
+                })?
+                .into_iter()
+                .filter(|id| *id != part)
+                .map(str::to_owned)
+                .collect();
+            impacts.insert(
+                edit.part.clone(),
+                JointImpact {
+                    rep: change.rep.clone(),
+                    descendants,
+                    actions,
+                },
+            );
+        }
+    }
+    Ok(impacts)
+}
+
 impl Policy {
     pub(super) fn tracks(
         &self,
@@ -133,8 +219,18 @@ impl Policy {
         build: &Compilation,
         report: &Report,
         changes: &[Mutation],
+        joints: &BTreeMap<String, JointImpact>,
     ) -> Vec<TrackProof> {
-        track_scope(doc, changes)
+        let mut scope = track_scope(doc, changes);
+        for (part, impact) in joints {
+            for action in &impact.actions {
+                scope
+                    .entry((&impact.rep, action))
+                    .or_default()
+                    .insert(part.clone());
+            }
+        }
+        scope
             .into_iter()
             .map(|((rep, name), parts)| {
                 let action = &doc.actions[name];

@@ -1,0 +1,43 @@
+{
+  "mode": "create",
+  "policy": { "visual_review": true },
+  "source": {
+    "schema_version": 2,
+    "entity_id": "dial",
+    "license": "MIT",
+    "parts": { "plate": { "role": "base" } },
+    "representations": {
+      "dots": {
+        "kind": "surface",
+        "spacing": 0.5,
+        "nodes": {
+          "plate": {
+            "patches": {
+              "back": {
+                "center": [0, 0.6, 2],
+                "rotation_deg": [90, 0, 0],
+                "material": { "rgb": [28, 39, 58] },
+                "shape": { "kind": "plane", "size": [9, 7] }
+              },
+              "ink": {
+                "material": { "rgb": [233, 240, 246] },
+                "shape": {
+                  "kind": "points",
+                  "points": {
+                    "hub":   { "pos": [0, 0, 0], "normal": [0, -1, 0], "radius": 0.64 },
+                    "p1":    { "pos": [0, 0, 1], "normal": [0, -1, 0], "radius": 0.55, "material": { "rgb": [245, 99, 60] } },
+                    "p2":    { "pos": [0, 0, 2], "normal": [0, -1, 0], "radius": 0.55, "material": { "rgb": [245, 99, 60] } },
+                    "p3":    { "pos": [0, 0, 3], "normal": [0, -1, 0], "radius": 0.55 },
+                    "tick":  { "pos": [0, 0, 4], "normal": [0, -1, 0], "radius": 0.52 },
+                    "left":  { "pos": [-2.3, 0, 3.28], "normal": [0, -1, 0], "radius": 0.49 },
+                    "right": { "pos": [2.3, 0, 3.28], "normal": [0, -1, 0], "radius": 0.49 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

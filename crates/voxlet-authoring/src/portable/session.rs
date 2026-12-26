@@ -109,12 +109,18 @@ struct Version {
 
 impl Version {
     fn query(&self, request: Query) -> Result<Output, String> {
-        let value = request.evaluate(&self.source, &self.policy, self.build.revision(), |key| {
-            Ok(self
-                .build
-                .product(key)
-                .map(|product| (self.report.artifacts[key].clone(), product)))
-        })?;
+        let value = request.evaluate(
+            &self.source,
+            &self.policy,
+            self.build.revision(),
+            Some(&self.report),
+            |key| {
+                Ok(self
+                    .build
+                    .product(key)
+                    .map(|product| (self.report.artifacts[key].clone(), product)))
+            },
+        )?;
         Ok(Output::report(value))
     }
 
@@ -249,7 +255,14 @@ impl Session {
             } => {
                 let base = self.base(&base_revision)?;
                 let policy = base.policy.extend(&add_goals)?;
-                let result = policy.trial_using(&base.source, &changes, &base.build)?;
+                // Only an immutable in-session version owns both the checked report
+                // and the exact products it measured. New goals need a fresh baseline.
+                let before = if add_goals.rules.is_empty() && !add_goals.needs_review() {
+                    base.report.clone()
+                } else {
+                    policy.inspect_compilation(&base.source, &base.build)?
+                };
+                let result = policy.trial_using(&base.source, &changes, &base.build, before)?;
                 Ok(self.stage(policy, result))
             }
             Repair {
@@ -257,9 +270,12 @@ impl Session {
                 budget,
             } => {
                 let base = self.base(&base_revision)?;
-                let result = base
-                    .policy
-                    .repair_using(&base.source, budget, base.build.clone())?;
+                let result = base.policy.repair_using(
+                    &base.source,
+                    budget,
+                    base.build.clone(),
+                    base.report.clone(),
+                )?;
                 Ok(self.stage(base.policy.clone(), result))
             }
             Discard { candidate_revision } => {
