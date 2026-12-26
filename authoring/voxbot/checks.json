@@ -1,0 +1,139 @@
+{
+  "rules": {
+    "front_wave_motion": {
+      "rep": "front",
+      "kind": "motion",
+      "goal": {
+        "action": "wave.r",
+        "moving": {
+          "part": "hand.r",
+          "anchor": "tip"
+        },
+        "reference": {
+          "part": "arm.r",
+          "anchor": "shoulder"
+        },
+        "window_ms": [
+          200,
+          1000
+        ],
+        "axis": [
+          -0.5,
+          -0.866,
+          0
+        ],
+        "min_excursion": 2.5,
+        "cycles": 2,
+        "return_tolerance": 0.6
+      }
+    },
+    "solid_wave_motion": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "wave.r",
+        "moving": {
+          "part": "hand.r",
+          "anchor": "tip"
+        },
+        "reference": {
+          "part": "arm.r",
+          "anchor": "shoulder"
+        },
+        "window_ms": [
+          200,
+          1000
+        ],
+        "axis": [
+          -0.85,
+          0,
+          0.52
+        ],
+        "min_excursion": 2.2,
+        "cycles": 2,
+        "return_tolerance": 0.5
+      }
+    },
+    "front_wrist_join": {
+      "rep": "front",
+      "kind": "join",
+      "action": "wave.r",
+      "beat": 3,
+      "moving": {
+        "part": "hand.r",
+        "anchor": "wrist"
+      },
+      "reference": {
+        "part": "arm.r",
+        "anchor": "wrist"
+      },
+      "tolerance": 0.5,
+      "align": true
+    },
+    "front_eye_r_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "eye.r",
+      "action": "idle",
+      "min_pixels": 3
+    },
+    "front_eye_l_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "eye.l",
+      "action": "idle",
+      "min_pixels": 3
+    },
+    "solid_head_coverage": {
+      "rep": "solid",
+      "kind": "coverage",
+      "target": {
+        "part": "head",
+        "patch": "casing"
+      },
+      "minimum": 0.98,
+      "detail": "full"
+    },
+    "solid_beacon_ray": {
+      "rep": "solid",
+      "kind": "ray",
+      "origin": [
+        3.8,
+        -30,
+        33.0
+      ],
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "expect": {
+        "kind": "hit",
+        "target": {
+          "part": "antenna",
+          "patch": "beacon"
+        },
+        "rgb": [
+          251,
+          191,
+          36
+        ]
+      }
+    },
+    "solid_wave_clearance": {
+      "rep": "solid",
+      "kind": "separation",
+      "action": "wave.r",
+      "a": {
+        "part": "hand.r",
+        "anchor": "tip"
+      },
+      "b": {
+        "part": "head",
+        "anchor": "center"
+      },
+      "minimum": 10.0
+    }
+  },
+  "visual_review": true
+}

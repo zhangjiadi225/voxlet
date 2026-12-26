@@ -1,0 +1,2234 @@
+{
+  "schema_version": 2,
+  "entity_id": "voxbot",
+  "display_name": "VoxBot \u00b7 Retro CRT Hover Companion",
+  "license": "MIT",
+  "tags": [
+    "official",
+    "robot",
+    "mascot",
+    "retro-crt",
+    "dual-rep",
+    "flexible-joint"
+  ],
+  "parts": {
+    "chassis": {
+      "role": "chassis",
+      "tags": [
+        "retro-shell"
+      ]
+    },
+    "thruster.ring": {
+      "role": "thruster",
+      "parent": "chassis"
+    },
+    "thruster.flame": {
+      "role": "flame",
+      "parent": "thruster.ring",
+      "limits_deg": [
+        -25,
+        25
+      ],
+      "tags": [
+        "emissive",
+        "plasma"
+      ]
+    },
+    "head": {
+      "role": "head",
+      "parent": "chassis",
+      "limits_deg": [
+        -25,
+        25
+      ],
+      "tags": [
+        "crt"
+      ]
+    },
+    "eye.r": {
+      "role": "eye",
+      "side": "right",
+      "parent": "head",
+      "tags": [
+        "emissive",
+        "face"
+      ]
+    },
+    "eye.l": {
+      "role": "eye",
+      "side": "left",
+      "parent": "head",
+      "tags": [
+        "emissive",
+        "face"
+      ]
+    },
+    "mouth": {
+      "role": "mouth",
+      "parent": "head",
+      "tags": [
+        "emissive",
+        "face"
+      ]
+    },
+    "antenna": {
+      "role": "antenna",
+      "parent": "head",
+      "limits_deg": [
+        -60,
+        60
+      ],
+      "locked": [
+        "color"
+      ],
+      "tags": [
+        "beacon"
+      ]
+    },
+    "arm.r": {
+      "role": "upper_arm",
+      "side": "right",
+      "parent": "chassis",
+      "limits_deg": [
+        -155,
+        155
+      ]
+    },
+    "hand.r": {
+      "role": "gripper",
+      "side": "right",
+      "parent": "arm.r",
+      "limits_deg": [
+        -60,
+        60
+      ]
+    },
+    "arm.l": {
+      "role": "upper_arm",
+      "side": "left",
+      "parent": "chassis",
+      "limits_deg": [
+        -155,
+        155
+      ]
+    },
+    "hand.l": {
+      "role": "gripper",
+      "side": "left",
+      "parent": "arm.l",
+      "limits_deg": [
+        -60,
+        60
+      ]
+    }
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [
+        0,
+        400,
+        800,
+        1200,
+        1600
+      ],
+      "looped": true,
+      "angles_deg": {
+        "head": [
+          0,
+          4,
+          0,
+          -4,
+          0
+        ],
+        "antenna": [
+          0,
+          18,
+          0,
+          -18,
+          0
+        ],
+        "arm.l": [
+          0,
+          -8,
+          0,
+          6,
+          0
+        ],
+        "arm.r": [
+          0,
+          8,
+          0,
+          -6,
+          0
+        ],
+        "thruster.flame": [
+          0,
+          6,
+          0,
+          -6,
+          0
+        ]
+      }
+    },
+    "wave.r": {
+      "beats_ms": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800,
+        900,
+        1000,
+        1100,
+        1200
+      ],
+      "looped": false,
+      "angles_deg": {
+        "head": [
+          0,
+          3,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          3,
+          0
+        ],
+        "antenna": [
+          0,
+          8,
+          16,
+          20,
+          12,
+          20,
+          12,
+          20,
+          12,
+          20,
+          16,
+          8,
+          0
+        ],
+        "arm.r": [
+          0,
+          45,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          45,
+          0
+        ],
+        "hand.r": [
+          0,
+          0,
+          0,
+          38,
+          0,
+          -38,
+          0,
+          38,
+          0,
+          -38,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "thinking": {
+      "beats_ms": [
+        0,
+        400,
+        800,
+        1200,
+        1600
+      ],
+      "looped": true,
+      "angles_deg": {
+        "head": [
+          0,
+          -8,
+          -10,
+          -8,
+          0
+        ],
+        "antenna": [
+          0,
+          25,
+          -25,
+          25,
+          0
+        ],
+        "arm.r": [
+          0,
+          28,
+          35,
+          28,
+          0
+        ],
+        "hand.r": [
+          0,
+          15,
+          20,
+          15,
+          0
+        ]
+      }
+    },
+    "celebrate": {
+      "beats_ms": [
+        0,
+        250,
+        500,
+        750,
+        1000
+      ],
+      "looped": true,
+      "angles_deg": {
+        "head": [
+          0,
+          5,
+          0,
+          -5,
+          0
+        ],
+        "arm.l": [
+          0,
+          -85,
+          -70,
+          -85,
+          0
+        ],
+        "arm.r": [
+          0,
+          85,
+          70,
+          85,
+          0
+        ],
+        "hand.l": [
+          0,
+          -24,
+          24,
+          -24,
+          0
+        ],
+        "hand.r": [
+          0,
+          24,
+          -24,
+          24,
+          0
+        ],
+        "thruster.flame": [
+          0,
+          10,
+          -10,
+          10,
+          0
+        ]
+      }
+    },
+    "sleep": {
+      "beats_ms": [
+        0,
+        600,
+        1200,
+        1800
+      ],
+      "looped": true,
+      "angles_deg": {
+        "head": [
+          0,
+          10,
+          12,
+          0
+        ],
+        "arm.l": [
+          0,
+          8,
+          10,
+          0
+        ],
+        "arm.r": [
+          0,
+          -8,
+          -10,
+          0
+        ]
+      }
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [
+        64,
+        56
+      ],
+      "world_height": 34.0,
+      "palette": {
+        "k": "#1c2230",
+        "m": "#121722",
+        "h": "#252c3d",
+        "i": "#5c6b7f",
+        "c": "#94a3b8",
+        "w": "#f8f5ec",
+        "l": "#e9e3d3",
+        "s": "#d0c8b2",
+        "o": "#a49b85",
+        "p": "#706a5c",
+        "b": "#ff884d",
+        "g": "#f25c24",
+        "f": "#b83b0e",
+        "e": "#5ef2ff",
+        "n": "#0ea5e9",
+        "d": "#fbbf24",
+        "q": "#34d399",
+        "r": "#ff4c60",
+        "u": "#fb7185"
+      },
+      "layers": [
+        {
+          "part": "thruster.flame",
+          "offset": [
+            0,
+            3
+          ],
+          "pivot": [
+            4,
+            0
+          ],
+          "anchors": {
+            "tip": [
+              4,
+              4
+            ]
+          },
+          "frames": [
+            [
+              "keeeeeek",
+              ".keeeek.",
+              "..knnk..",
+              "..knnk..",
+              "...kk..."
+            ],
+            [
+              ".eeeeee.",
+              "keeeeeek",
+              ".knnnnk.",
+              "..knnk..",
+              "...kk..."
+            ],
+            [
+              "..eeee..",
+              "..knnk..",
+              "...kk...",
+              "........",
+              "........"
+            ]
+          ],
+          "poses": {
+            "idle": {},
+            "boost": {
+              "frame": 1
+            },
+            "low": {
+              "frame": 2
+            }
+          },
+          "keys": {
+            "idle": [
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {
+                "frame": 1
+              },
+              {}
+            ],
+            "celebrate": [
+              {},
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {}
+            ],
+            "sleep": [
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              }
+            ]
+          }
+        },
+        {
+          "part": "thruster.ring",
+          "offset": [
+            0,
+            4
+          ],
+          "pivot": [
+            9,
+            0
+          ],
+          "anchors": {
+            "nozzle": [
+              9,
+              3
+            ]
+          },
+          "frames": [
+            [
+              "kbbccccheehccccbbk",
+              "kggiiiiheehiiiiggk",
+              "kgghhhhhhhhhhhhggk",
+              ".kkkkkkkkkkkkkkkk."
+            ]
+          ]
+        },
+        {
+          "part": "chassis",
+          "offset": [
+            32,
+            39
+          ],
+          "pivot": [
+            10,
+            4
+          ],
+          "anchors": {
+            "center": [
+              10,
+              4
+            ],
+            "neck": [
+              10,
+              0
+            ],
+            "base": [
+              10,
+              8
+            ]
+          },
+          "frames": [
+            [
+              "kssllllllllllllllssk",
+              "issllppppppppppllssi",
+              "issllphhhhhhccpllssi",
+              "kssllphgghqhhhplgssk",
+              "kssllphhhhhhiiplgssk",
+              "kooooppppppppppgoook",
+              ".kohhhhhhhhhhhhhhok.",
+              "..kooooooooooooook.."
+            ]
+          ]
+        },
+        {
+          "part": "antenna",
+          "offset": [
+            0,
+            -14
+          ],
+          "pivot": [
+            7,
+            6
+          ],
+          "anchors": {
+            "beacon": [
+              10.5,
+              2
+            ]
+          },
+          "frames": [
+            [
+              "..kk..kk...kk.",
+              ".kbbkkcckkkdek",
+              "kfggcccccchhhk",
+              "kfggiiiiiihhhk",
+              ".kggkkcckkhhhk",
+              "..kkkiiiikkkk."
+            ]
+          ]
+        },
+        {
+          "part": "head",
+          "offset": [
+            0,
+            -5
+          ],
+          "pivot": [
+            13,
+            14
+          ],
+          "anchors": {
+            "crown": [
+              13,
+              0
+            ],
+            "center": [
+              13,
+              7
+            ]
+          },
+          "frames": [
+            [
+              "....kkkkkkkiiiikkkkkkk....",
+              "...kwwwwwwwwwwwwwwwwwwk...",
+              "..kwwwwwwwwwwwwwwwwwwwwk..",
+              "..kslhhhhhhhhhhhhhhhhlsk..",
+              "..kslhmmmmmmmmmmmmmmhlsk..",
+              ".kbslmmmmmmmmmmmmmmmmlsbk.",
+              "kcgslmmmmmmmmmmmmmmmmlsgck",
+              "kcgslmmmmmmmmmmmmmmmmlsgck",
+              "kcgslmmmmmmmmmmmmmmmmlsgck",
+              "kcgslmmmmmmmmmmmmmmmmlsgck",
+              ".kgslmmmmmmmmmmmmmmmmlsgk.",
+              "..kslhmmmmmmmmmmmmmmhlsk..",
+              "..kslhhhhhhhhhhhhhhhhlsk..",
+              "..kooooooooooooooooooook..",
+              "...kooooooooooooooooook..."
+            ]
+          ]
+        },
+        {
+          "part": "eye.r",
+          "offset": [
+            -4.5,
+            -7
+          ],
+          "pivot": [
+            1.5,
+            2
+          ],
+          "anchors": {
+            "center": [
+              1.5,
+              2
+            ]
+          },
+          "frames": [
+            [
+              "eee",
+              "eee",
+              "eee",
+              "eee"
+            ],
+            [
+              "...",
+              "...",
+              "eee",
+              "..."
+            ],
+            [
+              ".e.",
+              "e.e",
+              "...",
+              "..."
+            ],
+            [
+              "ddd",
+              "ddd",
+              "...",
+              "..."
+            ],
+            [
+              "...",
+              "...",
+              "nnn",
+              "..."
+            ]
+          ],
+          "poses": {
+            "open": {},
+            "blink": {
+              "frame": 1
+            },
+            "happy": {
+              "frame": 2
+            },
+            "thinking": {
+              "frame": 3
+            },
+            "sleep": {
+              "frame": 4
+            }
+          },
+          "keys": {
+            "idle": [
+              {},
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {}
+            ],
+            "wave.r": [
+              {},
+              {},
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {},
+              {}
+            ],
+            "thinking": [
+              {},
+              {
+                "frame": 3
+              },
+              {
+                "frame": 3
+              },
+              {
+                "frame": 3
+              },
+              {}
+            ],
+            "celebrate": [
+              {},
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {}
+            ],
+            "sleep": [
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              }
+            ]
+          }
+        },
+        {
+          "part": "eye.l",
+          "offset": [
+            4.5,
+            -7
+          ],
+          "pivot": [
+            1.5,
+            2
+          ],
+          "anchors": {
+            "center": [
+              1.5,
+              2
+            ]
+          },
+          "frames": [
+            [
+              "eee",
+              "eee",
+              "eee",
+              "eee"
+            ],
+            [
+              "...",
+              "...",
+              "eee",
+              "..."
+            ],
+            [
+              ".e.",
+              "e.e",
+              "...",
+              "..."
+            ],
+            [
+              "ddd",
+              "ddd",
+              "...",
+              "..."
+            ],
+            [
+              "...",
+              "...",
+              "nnn",
+              "..."
+            ]
+          ],
+          "poses": {
+            "open": {},
+            "blink": {
+              "frame": 1
+            },
+            "happy": {
+              "frame": 2
+            },
+            "thinking": {
+              "frame": 3
+            },
+            "sleep": {
+              "frame": 4
+            }
+          },
+          "keys": {
+            "idle": [
+              {},
+              {},
+              {
+                "frame": 1
+              },
+              {},
+              {}
+            ],
+            "wave.r": [
+              {},
+              {},
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {},
+              {}
+            ],
+            "thinking": [
+              {},
+              {
+                "frame": 3
+              },
+              {
+                "frame": 3
+              },
+              {
+                "frame": 3
+              },
+              {}
+            ],
+            "celebrate": [
+              {},
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {}
+            ],
+            "sleep": [
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              }
+            ]
+          }
+        },
+        {
+          "part": "mouth",
+          "offset": [
+            0,
+            -4
+          ],
+          "pivot": [
+            3,
+            1
+          ],
+          "anchors": {
+            "center": [
+              3,
+              1
+            ]
+          },
+          "frames": [
+            [
+              "n....n",
+              ".eeee."
+            ],
+            [
+              "e....e",
+              "eeeeee"
+            ],
+            [
+              "......",
+              ".dddd."
+            ],
+            [
+              ".eeee.",
+              ".ennn."
+            ],
+            [
+              "......",
+              "..nn.."
+            ]
+          ],
+          "poses": {
+            "smile": {},
+            "happy": {
+              "frame": 1
+            },
+            "thinking": {
+              "frame": 2
+            },
+            "open": {
+              "frame": 3
+            },
+            "sleep": {
+              "frame": 4
+            }
+          },
+          "keys": {
+            "idle": [
+              {},
+              {},
+              {},
+              {},
+              {}
+            ],
+            "wave.r": [
+              {},
+              {},
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 1
+              },
+              {},
+              {}
+            ],
+            "thinking": [
+              {},
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {
+                "frame": 2
+              },
+              {}
+            ],
+            "celebrate": [
+              {},
+              {
+                "frame": 3
+              },
+              {
+                "frame": 1
+              },
+              {
+                "frame": 3
+              },
+              {}
+            ],
+            "sleep": [
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              },
+              {
+                "frame": 4
+              }
+            ]
+          }
+        },
+        {
+          "part": "arm.r",
+          "offset": [
+            -10,
+            -2
+          ],
+          "pivot": [
+            2,
+            2
+          ],
+          "anchors": {
+            "shoulder": [
+              2,
+              2
+            ],
+            "wrist": [
+              0,
+              4
+            ]
+          },
+          "frames": [
+            [
+              ".kk.",
+              "kcck",
+              "kiik",
+              ".kk."
+            ]
+          ]
+        },
+        {
+          "part": "hand.r",
+          "offset": [
+            -2,
+            2
+          ],
+          "pivot": [
+            7,
+            3
+          ],
+          "anchors": {
+            "wrist": [
+              7,
+              3
+            ],
+            "tip": [
+              2,
+              7
+            ]
+          },
+          "frames": [
+            [
+              "..kkkkki",
+              ".kwwwwki",
+              "kwwllwwk",
+              "kssllssk",
+              "kohhhhok",
+              ".khhhhk.",
+              ".khhhhk.",
+              "..kkkk.."
+            ]
+          ]
+        },
+        {
+          "part": "arm.l",
+          "offset": [
+            10,
+            -2
+          ],
+          "pivot": [
+            2,
+            2
+          ],
+          "anchors": {
+            "shoulder": [
+              2,
+              2
+            ],
+            "wrist": [
+              4,
+              4
+            ]
+          },
+          "frames": [
+            [
+              ".kk.",
+              "kcck",
+              "kiik",
+              ".kk."
+            ]
+          ]
+        },
+        {
+          "part": "hand.l",
+          "offset": [
+            2,
+            2
+          ],
+          "pivot": [
+            1,
+            3
+          ],
+          "anchors": {
+            "wrist": [
+              1,
+              3
+            ],
+            "tip": [
+              6,
+              7
+            ]
+          },
+          "frames": [
+            [
+              "ikkkkk..",
+              "ikwwwwk.",
+              "kwwllwwk",
+              "kssllssk",
+              "kohhhhok",
+              ".khhhhk.",
+              ".khhhhk.",
+              "..kkkk.."
+            ]
+          ]
+        }
+      ]
+    },
+    "solid": {
+      "kind": "surface",
+      "spacing": 0.48,
+      "nodes": {
+        "chassis": {
+          "offset": [
+            0,
+            0,
+            12
+          ],
+          "anchors": {
+            "center": [
+              0,
+              0,
+              0
+            ],
+            "neck": [
+              0,
+              0,
+              4.5
+            ],
+            "base": [
+              0,
+              0,
+              -4.5
+            ]
+          },
+          "patches": {
+            "torso": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  233,
+                  227,
+                  211
+                ],
+                "metallic": 0.12,
+                "roughness": 0.58
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  16,
+                  13,
+                  8.5
+                ]
+              }
+            },
+            "panel": {
+              "center": [
+                0,
+                -6.7,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  37,
+                  44,
+                  61
+                ],
+                "metallic": 0.35,
+                "roughness": 0.45
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  10.4,
+                  1.0,
+                  4.6
+                ]
+              }
+            },
+            "led_orange": {
+              "center": [
+                -2.2,
+                -7.3,
+                0.4
+              ],
+              "material": {
+                "rgb": [
+                  255,
+                  136,
+                  77
+                ],
+                "metallic": 0.18,
+                "roughness": 0.42,
+                "emissive": 0.12
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.4,
+                  0.6,
+                  1.2
+                ]
+              }
+            },
+            "led_mint": {
+              "center": [
+                0.8,
+                -7.3,
+                0.4
+              ],
+              "material": {
+                "rgb": [
+                  52,
+                  211,
+                  153
+                ],
+                "metallic": 0.15,
+                "roughness": 0.25,
+                "emissive": 0.88
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  1.4,
+                  0.6,
+                  1.2
+                ]
+              }
+            },
+            "battery": {
+              "center": [
+                0,
+                7.1,
+                0.0
+              ],
+              "material": {
+                "rgb": [
+                  92,
+                  107,
+                  127
+                ],
+                "metallic": 0.55,
+                "roughness": 0.42
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  11.0,
+                  1.8,
+                  6.2
+                ]
+              }
+            }
+          }
+        },
+        "thruster.ring": {
+          "offset": [
+            0,
+            0,
+            -5.8
+          ],
+          "anchors": {
+            "nozzle": [
+              0,
+              0,
+              -1.8
+            ]
+          },
+          "patches": {
+            "collar": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  148,
+                  163,
+                  184
+                ],
+                "metallic": 0.62,
+                "roughness": 0.35
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [
+                    4.2,
+                    -1.6
+                  ],
+                  [
+                    7.2,
+                    -1.6
+                  ],
+                  [
+                    7.8,
+                    0.0
+                  ],
+                  [
+                    7.2,
+                    1.6
+                  ],
+                  [
+                    4.2,
+                    1.6
+                  ],
+                  [
+                    4.2,
+                    -1.6
+                  ]
+                ]
+              }
+            },
+            "pod_r": {
+              "center": [
+                -7.4,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  242,
+                  92,
+                  36
+                ],
+                "metallic": 0.18,
+                "roughness": 0.48
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.4,
+                  4.2,
+                  3.0
+                ]
+              }
+            },
+            "pod_l": {
+              "center": [
+                7.4,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  242,
+                  92,
+                  36
+                ],
+                "metallic": 0.18,
+                "roughness": 0.48
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.4,
+                  4.2,
+                  3.0
+                ]
+              }
+            },
+            "core": {
+              "center": [
+                0,
+                -7.2,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  94,
+                  242,
+                  255
+                ],
+                "metallic": 0.1,
+                "roughness": 0.2,
+                "emissive": 0.96
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.6,
+                  1.0,
+                  2.2
+                ]
+              }
+            }
+          }
+        },
+        "thruster.flame": {
+          "offset": [
+            0,
+            0,
+            -2.0
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "binding": {
+            "kind": "blend",
+            "start": [
+              0,
+              0,
+              0.5
+            ],
+            "end": [
+              0,
+              0,
+              -3.5
+            ]
+          },
+          "anchors": {
+            "tip": [
+              0,
+              0,
+              -4.8
+            ]
+          },
+          "patches": {
+            "plume": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  94,
+                  242,
+                  255
+                ],
+                "metallic": 0.1,
+                "roughness": 0.2,
+                "emissive": 0.96
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [
+                    0.2,
+                    -4.8
+                  ],
+                  [
+                    2.4,
+                    -2.6
+                  ],
+                  [
+                    4.0,
+                    0.2
+                  ],
+                  [
+                    0.2,
+                    0.2
+                  ]
+                ]
+              }
+            }
+          }
+        },
+        "head": {
+          "offset": [
+            0,
+            0,
+            11.4
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "binding": {
+            "kind": "blend",
+            "start": [
+              0,
+              0,
+              -7.8
+            ],
+            "end": [
+              0,
+              0,
+              -5.0
+            ]
+          },
+          "anchors": {
+            "crown": [
+              0,
+              0,
+              6.8
+            ],
+            "center": [
+              0,
+              0,
+              0
+            ]
+          },
+          "patches": {
+            "neck": {
+              "center": [
+                0,
+                0,
+                -6.4
+              ],
+              "material": {
+                "rgb": [
+                  92,
+                  107,
+                  127
+                ],
+                "metallic": 0.55,
+                "roughness": 0.42
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 3.4,
+                "height": 2.8
+              }
+            },
+            "casing": {
+              "center": [
+                0,
+                0,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  248,
+                  245,
+                  236
+                ],
+                "metallic": 0.12,
+                "roughness": 0.52
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  20.0,
+                  16.0,
+                  12.6
+                ]
+              }
+            },
+            "bezel": {
+              "center": [
+                0,
+                -7.9,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  37,
+                  44,
+                  61
+                ],
+                "metallic": 0.35,
+                "roughness": 0.45
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  16.4,
+                  1.0,
+                  9.6
+                ]
+              }
+            },
+            "screen": {
+              "center": [
+                0,
+                -8.5,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  18,
+                  23,
+                  34
+                ],
+                "metallic": 0.25,
+                "roughness": 0.32
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  14.4,
+                  0.6,
+                  8.0
+                ]
+              }
+            },
+            "ear_r": {
+              "center": [
+                -10.6,
+                0,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  242,
+                  92,
+                  36
+                ],
+                "metallic": 0.18,
+                "roughness": 0.48
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  1.8,
+                  6.0,
+                  5.4
+                ]
+              }
+            },
+            "ear_l": {
+              "center": [
+                10.6,
+                0,
+                0.2
+              ],
+              "material": {
+                "rgb": [
+                  242,
+                  92,
+                  36
+                ],
+                "metallic": 0.18,
+                "roughness": 0.48
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  1.8,
+                  6.0,
+                  5.4
+                ]
+              }
+            }
+          }
+        },
+        "eye.r": {
+          "offset": [
+            -3.6,
+            -9.0,
+            1.3
+          ],
+          "anchors": {
+            "center": [
+              0,
+              0,
+              0
+            ]
+          },
+          "patches": {
+            "glow": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  94,
+                  242,
+                  255
+                ],
+                "metallic": 0.1,
+                "roughness": 0.2,
+                "emissive": 0.96
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.8,
+                  0.6,
+                  3.2
+                ]
+              }
+            }
+          }
+        },
+        "eye.l": {
+          "offset": [
+            3.6,
+            -9.0,
+            1.3
+          ],
+          "anchors": {
+            "center": [
+              0,
+              0,
+              0
+            ]
+          },
+          "patches": {
+            "glow": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  94,
+                  242,
+                  255
+                ],
+                "metallic": 0.1,
+                "roughness": 0.2,
+                "emissive": 0.96
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.8,
+                  0.6,
+                  3.2
+                ]
+              }
+            }
+          }
+        },
+        "mouth": {
+          "offset": [
+            0,
+            -9.0,
+            -1.9
+          ],
+          "anchors": {
+            "center": [
+              0,
+              0,
+              0
+            ]
+          },
+          "patches": {
+            "smile": {
+              "center": [
+                0,
+                0,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  14,
+                  165,
+                  233
+                ],
+                "metallic": 0.12,
+                "roughness": 0.25,
+                "emissive": 0.86
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.6,
+                  0.6,
+                  1.0
+                ]
+              }
+            }
+          }
+        },
+        "antenna": {
+          "offset": [
+            0,
+            0,
+            6.6
+          ],
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "anchors": {
+            "beacon": [
+              3.8,
+              0,
+              3.0
+            ]
+          },
+          "patches": {
+            "mast": {
+              "center": [
+                0,
+                0,
+                1.4
+              ],
+              "material": {
+                "rgb": [
+                  92,
+                  107,
+                  127
+                ],
+                "metallic": 0.55,
+                "roughness": 0.42
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 1.3,
+                "height": 2.8
+              }
+            },
+            "bar": {
+              "center": [
+                0,
+                0,
+                3.0
+              ],
+              "rotation_deg": [
+                0,
+                90,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  148,
+                  163,
+                  184
+                ],
+                "metallic": 0.62,
+                "roughness": 0.35
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 1.0,
+                "height": 8.0
+              }
+            },
+            "dish": {
+              "center": [
+                -4.4,
+                0,
+                3.0
+              ],
+              "rotation_deg": [
+                0,
+                90,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  242,
+                  92,
+                  36
+                ],
+                "metallic": 0.18,
+                "roughness": 0.48
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [
+                    0.4,
+                    -1.2
+                  ],
+                  [
+                    2.2,
+                    0.6
+                  ],
+                  [
+                    2.2,
+                    1.2
+                  ],
+                  [
+                    0.4,
+                    1.2
+                  ]
+                ]
+              }
+            },
+            "beacon": {
+              "center": [
+                3.8,
+                0,
+                3.0
+              ],
+              "material": {
+                "rgb": [
+                  251,
+                  191,
+                  36
+                ],
+                "metallic": 0.15,
+                "roughness": 0.22,
+                "emissive": 0.92
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  2.2,
+                  2.2,
+                  2.4
+                ]
+              }
+            }
+          }
+        },
+        "arm.r": {
+          "offset": [
+            -10.0,
+            0,
+            1.2
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "anchors": {
+            "shoulder": [
+              0,
+              0,
+              0
+            ],
+            "wrist": [
+              -2.2,
+              0,
+              -2.0
+            ]
+          },
+          "patches": {
+            "strut": {
+              "center": [
+                -1.1,
+                0,
+                -1.0
+              ],
+              "rotation_deg": [
+                0,
+                45,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  148,
+                  163,
+                  184
+                ],
+                "metallic": 0.62,
+                "roughness": 0.35
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 1.2,
+                "height": 3.4
+              }
+            }
+          }
+        },
+        "hand.r": {
+          "offset": [
+            -2.2,
+            0,
+            -2.0
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "anchors": {
+            "wrist": [
+              0,
+              0,
+              0
+            ],
+            "tip": [
+              -1.4,
+              0,
+              -4.6
+            ]
+          },
+          "patches": {
+            "cuff": {
+              "center": [
+                -1.2,
+                0,
+                -0.8
+              ],
+              "material": {
+                "rgb": [
+                  248,
+                  245,
+                  236
+                ],
+                "metallic": 0.12,
+                "roughness": 0.52
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.4,
+                  4.8,
+                  2.4
+                ]
+              }
+            },
+            "fist": {
+              "center": [
+                -1.4,
+                0,
+                -3.2
+              ],
+              "material": {
+                "rgb": [
+                  37,
+                  44,
+                  61
+                ],
+                "metallic": 0.35,
+                "roughness": 0.45
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.0,
+                  4.4,
+                  2.8
+                ]
+              }
+            }
+          }
+        },
+        "arm.l": {
+          "offset": [
+            10.0,
+            0,
+            1.2
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "anchors": {
+            "shoulder": [
+              0,
+              0,
+              0
+            ],
+            "wrist": [
+              2.2,
+              0,
+              -2.0
+            ]
+          },
+          "patches": {
+            "strut": {
+              "center": [
+                1.1,
+                0,
+                -1.0
+              ],
+              "rotation_deg": [
+                0,
+                -45,
+                0
+              ],
+              "material": {
+                "rgb": [
+                  148,
+                  163,
+                  184
+                ],
+                "metallic": 0.62,
+                "roughness": 0.35
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 1.2,
+                "height": 3.4
+              }
+            }
+          }
+        },
+        "hand.l": {
+          "offset": [
+            2.2,
+            0,
+            -2.0
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "anchors": {
+            "wrist": [
+              0,
+              0,
+              0
+            ],
+            "tip": [
+              1.4,
+              0,
+              -4.6
+            ]
+          },
+          "patches": {
+            "cuff": {
+              "center": [
+                1.2,
+                0,
+                -0.8
+              ],
+              "material": {
+                "rgb": [
+                  248,
+                  245,
+                  236
+                ],
+                "metallic": 0.12,
+                "roughness": 0.52
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.4,
+                  4.8,
+                  2.4
+                ]
+              }
+            },
+            "fist": {
+              "center": [
+                1.4,
+                0,
+                -3.2
+              ],
+              "material": {
+                "rgb": [
+                  37,
+                  44,
+                  61
+                ],
+                "metallic": 0.35,
+                "roughness": 0.45
+              },
+              "shape": {
+                "kind": "box",
+                "size": [
+                  4.0,
+                  4.4,
+                  2.8
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

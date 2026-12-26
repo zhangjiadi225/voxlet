@@ -1,0 +1,67 @@
+{
+  "rules": {
+    "body_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "body",
+      "action": "idle",
+      "min_pixels": 300
+    },
+    "aura_a_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "aura.a",
+      "action": "idle",
+      "min_pixels": 12
+    },
+    "aura_b_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "part": "aura.b",
+      "action": "idle",
+      "min_pixels": 12
+    },
+    "aura_a_float_motion": {
+      "rep": "front",
+      "kind": "motion",
+      "goal": {
+        "action": "idle",
+        "moving": {
+          "part": "aura.a",
+          "anchor": "core"
+        },
+        "reference": {
+          "part": "body",
+          "anchor": "center"
+        },
+        "window_ms": [
+          0,
+          2400
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "min_excursion": 2.5,
+        "cycles": 2,
+        "return_tolerance": 0.4
+      }
+    },
+    "aura_separation": {
+      "rep": "front",
+      "kind": "separation",
+      "action": "celebrate",
+      "a": {
+        "part": "aura.a",
+        "anchor": "core"
+      },
+      "b": {
+        "part": "aura.b",
+        "anchor": "core"
+      },
+      "minimum": 24.0
+    }
+  },
+  "visual_review": true
+}

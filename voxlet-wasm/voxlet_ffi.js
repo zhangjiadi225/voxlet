@@ -1,5 +1,172 @@
 /* @ts-self-types="./voxlet_ffi.d.ts" */
 
+/**
+ * Take the binary files individually and free the handle to discard unused files.
+ */
+export class WasmAuthoringOutput {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmAuthoringOutput.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmAuthoringOutputFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmAuthoringOutputFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmauthoringoutput_free(ptr, 0);
+    }
+    /**
+     * @returns {string[]}
+     */
+    paths() {
+        const ret = wasm.wasmauthoringoutput_paths(this.__wbg_ptr);
+        var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {string}
+     */
+    get resultJson() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.wasmauthoringoutput_resultJson(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @param {string} path
+     * @returns {Uint8Array | undefined}
+     */
+    takeFile(path) {
+        const ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmauthoringoutput_takeFile(this.__wbg_ptr, ptr0, len0);
+        let v2;
+        if (ret[0] !== 0) {
+            v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v2;
+    }
+}
+if (Symbol.dispose) WasmAuthoringOutput.prototype[Symbol.dispose] = WasmAuthoringOutput.prototype.free;
+
+/**
+ * A reusable compiler context. Freeing it drops the upload, active version
+ * and draft. No state is kept in a global table on Web.
+ */
+export class WasmAuthoringSession {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmAuthoringSession.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmAuthoringSessionFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmAuthoringSessionFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmauthoringsession_free(ptr, 0);
+    }
+    /**
+     * @param {string} request_json
+     * @returns {WasmAuthoringOutput}
+     */
+    execute(request_json) {
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmauthoringsession_execute(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return WasmAuthoringOutput.__wrap(ret[0]);
+    }
+}
+if (Symbol.dispose) WasmAuthoringSession.prototype[Symbol.dispose] = WasmAuthoringSession.prototype.free;
+
+/**
+ * In-memory timeline only. The host owns the referenced media and rendering.
+ */
+export class WasmMediaSession {
+    static __wrap(ptr) {
+        const obj = Object.create(WasmMediaSession.prototype);
+        obj.__wbg_ptr = ptr;
+        WasmMediaSessionFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmMediaSessionFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmmediasession_free(ptr, 0);
+    }
+    /**
+     * @returns {string}
+     */
+    planJson() {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.wasmmediasession_planJson(this.__wbg_ptr);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * @param {string} packet_json
+     * @returns {string}
+     */
+    sendPacket(packet_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(packet_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.wasmmediasession_sendPacket(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) WasmMediaSession.prototype[Symbol.dispose] = WasmMediaSession.prototype.free;
+
 export class WasmVoxletEngine {
     static __wrap(ptr) {
         const obj = Object.create(WasmVoxletEngine.prototype);
@@ -25,6 +192,34 @@ export class WasmVoxletEngine {
     static createOnCanvas(canvas, pixel_upscale) {
         const ret = wasm.wasmvoxletengine_createOnCanvas(canvas, pixel_upscale);
         return ret;
+    }
+    /**
+     * @param {string} actor_id
+     * @param {string} surface_id
+     * @returns {string}
+     */
+    getActorPoseJson(actor_id, surface_id) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passStringToWasm0(actor_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(surface_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.wasmvoxletengine_getActorPoseJson(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * @param {number} frame_index
@@ -138,6 +333,9 @@ export class WasmVoxletEngine {
         }
         return v1;
     }
+    resetPoseComparison() {
+        wasm.wasmvoxletengine_resetPoseComparison(this.__wbg_ptr);
+    }
     /**
      * @param {number} width
      * @param {number} height
@@ -212,6 +410,21 @@ export class WasmVoxletEngine {
 if (Symbol.dispose) WasmVoxletEngine.prototype[Symbol.dispose] = WasmVoxletEngine.prototype.free;
 
 /**
+ * Does not require a canvas, GPU, file access or a running engine.
+ * @param {string} request_json
+ * @returns {WasmAuthoringOutput}
+ */
+export function authorEntity(request_json) {
+    const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.authorEntity(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return WasmAuthoringOutput.__wrap(ret[0]);
+}
+
+/**
  * @param {Uint8Array | number[]} image_bytes
  * @param {string} config_json
  * @returns {Uint8Array}
@@ -242,9 +455,10 @@ export function convertImageToVxc(image_bytes, config_json) {
  * @param {string} id
  * @param {number} resolution
  * @param {boolean} outline_enabled
+ * @param {boolean | null} [retarget_presets]
  * @returns {Uint8Array}
  */
-export function convertMeshToSurfelVxc(glb_bytes, id, resolution, outline_enabled) {
+export function convertMeshToSurfelVxc(glb_bytes, id, resolution, outline_enabled, retarget_presets) {
     const val3 = +resolution;
     const val4 = +outline_enabled;
     let ptr0, len0, ptr1, len1;
@@ -258,7 +472,7 @@ export function convertMeshToSurfelVxc(glb_bytes, id, resolution, outline_enable
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.convertMeshToSurfelVxc(ptr0, len0, ptr1, len1, val3, val4);
+    const ret = wasm.convertMeshToSurfelVxc(ptr0, len0, ptr1, len1, val3, val4, isLikeNone(retarget_presets) ? 0xFFFFFF : retarget_presets ? 1 : 0);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -293,6 +507,44 @@ export function convertMeshToVxc(glb_bytes, id, resolution) {
     var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v4;
+}
+
+/**
+ * @param {string} recipe_json
+ * @returns {Uint8Array}
+ */
+export function craftPixelToVxc(recipe_json) {
+    const ptr0 = passStringToWasm0(recipe_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.craftPixelToVxc(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
+ * @returns {WasmAuthoringSession}
+ */
+export function createAuthoringSession() {
+    const ret = wasm.createAuthoringSession();
+    return WasmAuthoringSession.__wrap(ret);
+}
+
+/**
+ * @param {string} manifest_json
+ * @returns {WasmMediaSession}
+ */
+export function createMediaSession(manifest_json) {
+    const ptr0 = passStringToWasm0(manifest_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.createMediaSession(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return WasmMediaSession.__wrap(ret[0]);
 }
 function __wbg_get_imports() {
     const import0 = {
@@ -427,6 +679,14 @@ function __wbg_get_imports() {
             const ret = arg0.finish();
             return ret;
         },
+        __wbg_getBindGroupLayout_976a3d7efb6e473f: function(arg0, arg1) {
+            const ret = arg0.getBindGroupLayout(arg1 >>> 0);
+            return ret;
+        },
+        __wbg_getBindGroupLayout_e89dcfe6160ced16: function(arg0, arg1) {
+            const ret = arg0.getBindGroupLayout(arg1 >>> 0);
+            return ret;
+        },
         __wbg_getContext_1938edb9a972f63d: function() { return handleError(function (arg0, arg1, arg2) {
             const ret = arg0.getContext(getStringFromWasm0(arg1, arg2));
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
@@ -501,6 +761,10 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbg_limits_abc8ed416bd58b7f: function(arg0) {
+            const ret = arg0.limits;
+            return ret;
+        },
+        __wbg_limits_dc905caef01a2dd9: function(arg0) {
             const ret = arg0.limits;
             return ret;
         },
@@ -1291,7 +1555,7 @@ function __wbg_get_imports() {
             arg0.writeTexture(arg1, arg2, arg3, arg4);
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 452, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1049, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___wasm_bindgen_ebeed6771fa8826e___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_ebeed6771fa8826e___JsError___true_);
             return ret;
         },
@@ -1410,6 +1674,15 @@ const __wbindgen_enum_GpuVertexFormat = ["uint8", "uint8x2", "uint8x4", "sint8",
 
 
 const __wbindgen_enum_GpuVertexStepMode = ["vertex", "instance"];
+const WasmAuthoringOutputFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmauthoringoutput_free(ptr, 1));
+const WasmAuthoringSessionFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmauthoringsession_free(ptr, 1));
+const WasmMediaSessionFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmmediasession_free(ptr, 1));
 const WasmVoxletEngineFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmvoxletengine_free(ptr, 1));
@@ -1480,6 +1753,17 @@ function debugString(val) {
         // Per MDN: 'This list of values is exhaustive.'
         // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/typeof#description
     }
+}
+
+function getArrayJsValueFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    const mem = getDataViewMemory0();
+    const result = [];
+    for (let i = ptr; i < ptr + 4 * len; i += 4) {
+        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
+    }
+    wasm.__externref_drop_slice(ptr, len);
+    return result;
 }
 
 function getArrayU32FromWasm0(ptr, len) {

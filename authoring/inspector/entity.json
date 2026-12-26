@@ -1,0 +1,1176 @@
+{
+  "schema_version": 2,
+  "entity_id": "inspector",
+  "display_name": "Beacon · Inspection robot",
+  "license": "MIT",
+  "tags": ["robot", "blue-light", "inspection"],
+  "parts": {
+    "wheel.r": {
+      "role": "wheel",
+      "side": "right",
+      "parent": "body"
+    },
+    "shaft.r": {
+      "role": "axle",
+      "side": "right",
+      "parent": "wheel.r"
+    },
+    "wheel.l": {
+      "role": "wheel",
+      "side": "left",
+      "parent": "body"
+    },
+    "shaft.l": {
+      "role": "axle",
+      "side": "left",
+      "parent": "wheel.l"
+    },
+    "body": {
+      "role": "chassis"
+    },
+    "head": {
+      "role": "sensor",
+      "parent": "body"
+    },
+    "lamp": {
+      "role": "indicator",
+      "parent": "head",
+      "locked": ["color", "shape"],
+      "tags": ["blue"]
+    },
+    "upper.l": {
+      "role": "upper_arm",
+      "side": "left",
+      "parent": "body",
+      "limits_deg": [-160, 160]
+    },
+    "forearm.l": {
+      "role": "forearm",
+      "side": "left",
+      "parent": "upper.l",
+      "limits_deg": [-75, 75]
+    },
+    "hand.l": {
+      "role": "gripper",
+      "side": "left",
+      "parent": "forearm.l"
+    },
+    "upper.r": {
+      "role": "upper_arm",
+      "side": "right",
+      "parent": "body",
+      "limits_deg": [-160, 160]
+    },
+    "forearm.r": {
+      "role": "forearm",
+      "side": "right",
+      "parent": "upper.r",
+      "limits_deg": [-75, 75]
+    },
+    "hand.r": {
+      "role": "gripper",
+      "side": "right",
+      "parent": "forearm.r"
+    },
+    "suspension": {
+      "role": "suspension",
+      "parent": "body"
+    }
+  },
+  "actions": {
+    "wave.r": {
+      "beats_ms": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200],
+      "angles_deg": {
+        "upper.r": [0, 75, 145, 145, 145, 145, 145, 145, 145, 145, 145, 75, 0],
+        "forearm.r": [0, 0, 0, 32, 0, -32, 0, 32, 0, -32, 0, 0, 0]
+      }
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [64, 52],
+      "world_height": 156,
+      "palette": {
+        "n": "#122039",
+        "d": "#293e5c",
+        "m": "#607b9a",
+        "s": "#a2bed2",
+        "w": "#ecf6f6",
+        "b": "#0388ee",
+        "l": "#5ef9ff",
+        "o": "#ff8c23",
+        "h": "#ffcf67"
+      },
+      "layers": [
+        {
+          "part": "suspension",
+          "offset": [0, 11],
+          "pivot": [9, 6],
+          "frames": [
+            ["..nnnnnnnnnnnnnn..", ".nmssssssssssssmn.", ".ndnmnmnmnmnmnndn.", "..nddddddddddddn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..noon......noon..", "..nddn......nddn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nmdn......ndmn..", "..nnnn......nnnn.."]
+          ]
+        },
+        {
+          "part": "wheel.r",
+          "offset": [-7, 20],
+          "pivot": [5, 5],
+          "frames": [
+            ["...nnnn...", "..nddddn..", ".ndmmmmnd.", "ndmdnndmdn", "ndmn..nmdn", "ndmn..nmdn", "ndmdnndmdn", ".ndmmmmnd.", "..nddddn..", "...nnnn..."]
+          ],
+          "anchors": {
+            "foot": [5, 10],
+            "hub": [5, 5]
+          }
+        },
+        {
+          "part": "shaft.r",
+          "offset": [0, 0],
+          "pivot": [2, 2],
+          "frames": [
+            [".mm.", "moom", "moom", ".mm."]
+          ],
+          "anchors": {}
+        },
+        {
+          "part": "wheel.l",
+          "offset": [7, 20],
+          "pivot": [5, 5],
+          "frames": [
+            ["...nnnn...", "..nddddn..", ".ndmmmmnd.", "ndmdnndmdn", "ndmn..nmdn", "ndmn..nmdn", "ndmdnndmdn", ".ndmmmmnd.", "..nddddn..", "...nnnn..."]
+          ],
+          "anchors": {
+            "foot": [5, 10],
+            "hub": [5, 5]
+          }
+        },
+        {
+          "part": "shaft.l",
+          "offset": [0, 0],
+          "pivot": [2, 2],
+          "frames": [
+            [".mm.", "moom", "moom", ".mm."]
+          ],
+          "anchors": {}
+        },
+        {
+          "part": "body",
+          "offset": [32, 27],
+          "pivot": [10, 7],
+          "frames": [
+            ["..nnnnnnnnnnnnnnnn..", ".nwwwwwwwwwwwwwwwwn.", "nwwsssssssssssssswwn", "nwsswwwsssssssssswsn", "nwsnnddnnssssssnswsn", "nwsnnoonnssssssnswsn", "nwsnnnhnnssssssnswsn", "nwsnnddnnssssssnswsn", "nwssssssssssssssswsn", "nwssnnnnnnnnnnnnsssn", "nssnddddddddddddnsdn", "nmmndmnmnmnmnmmndmmn", ".nddnnnnnnnnnnnnddn.", "..nnnmmmmmmmmmmnnn.."]
+          ],
+          "anchors": {
+            "base": [10, 14],
+            "center": [10, 7]
+          }
+        },
+        {
+          "part": "head",
+          "offset": [0, -13],
+          "pivot": [10, 6],
+          "frames": [
+            ["...nnnnnnnnnnnnnn...", "..nwwwwwwwwwwwwwwn..", ".nwwsssssssssssswwn.", "nwssnnnnnnnnnnnnsswn", "nwsnddddddddddddnswn", "nwsndlllddddllldnswn", "nwsndbbbddddbbbdnswn", "nwsnddddddddddddnswn", "nmssnnnnnnnnnnnnssmn", ".nmssssssssssssssmn.", "..ndmmmmmmmmmmmmdn..", "...nnnnnnnnnnnnnn..."]
+          ],
+          "anchors": {}
+        },
+        {
+          "part": "lamp",
+          "offset": [0, -6],
+          "pivot": [3, 4],
+          "frames": [
+            [".nnnn.", "nllbbn", "nbbbbn", "nddddn"]
+          ],
+          "anchors": {
+            "light": [3, 1.5]
+          }
+        },
+        {
+          "part": "upper.l",
+          "offset": [12, -4],
+          "pivot": [2, 2],
+          "frames": [
+            [".nn.", "nohn", "noon", "nddn", "nsmn", "nsmn", "nmmn", ".nn."]
+          ],
+          "anchors": {
+            "elbow": [2, 8]
+          }
+        },
+        {
+          "part": "forearm.l",
+          "offset": [0, 6],
+          "pivot": [2, 1],
+          "frames": [
+            [".nn.", "nddn", "nwwn", "nswn", "nswn", "nsmn", "nddn", ".nn."]
+          ],
+          "anchors": {
+            "wrist": [2, 7]
+          }
+        },
+        {
+          "part": "hand.l",
+          "offset": [0, 6],
+          "pivot": [3, 0],
+          "frames": [
+            [".nnnn.", "ndbbdn", "nwnnwn", "ns..sn", ".n..n."]
+          ],
+          "anchors": {
+            "wrist": [3, 0],
+            "tip": [3, 4]
+          }
+        },
+        {
+          "part": "upper.r",
+          "offset": [-12, -4],
+          "pivot": [2, 2],
+          "frames": [
+            [".nn.", "nohn", "noon", "nddn", "nsmn", "nsmn", "nmmn", ".nn."]
+          ],
+          "anchors": {
+            "elbow": [2, 8]
+          }
+        },
+        {
+          "part": "forearm.r",
+          "offset": [0, 6],
+          "pivot": [2, 1],
+          "frames": [
+            [".nn.", "nddn", "nwwn", "nswn", "nswn", "nsmn", "nddn", ".nn."]
+          ],
+          "anchors": {
+            "wrist": [2, 7]
+          }
+        },
+        {
+          "part": "hand.r",
+          "offset": [0, 6],
+          "pivot": [3, 0],
+          "frames": [
+            [".nnnn.", "ndbbdn", "nwnnwn", "ns..sn", ".n..n."]
+          ],
+          "anchors": {
+            "wrist": [3, 0],
+            "tip": [3, 4]
+          }
+        }
+      ]
+    },
+    "solid": {
+      "kind": "surface",
+      "spacing": 0.83,
+      "nodes": {
+        "wheel.r": {
+          "offset": [-21, 0, -60],
+          "patches": {
+            "rim": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [6, -6],
+                  [15, -6],
+                  [15, 6],
+                  [6, 6],
+                  [6, -6]
+                ]
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "trim": {
+              "center": [0, -6.7, 0],
+              "material": {
+                "rgb": [162, 190, 210],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [10, 0],
+                  [7, 0]
+                ]
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {
+            "foot": [0, 0, -15],
+            "hub": [0, 0, 0]
+          }
+        },
+        "shaft.r": {
+          "offset": [0, 0, 0],
+          "patches": {
+            "pin": {
+              "center": [0.4, 2, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 5,
+                "height": 24
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {}
+        },
+        "wheel.l": {
+          "offset": [21, 0, -60],
+          "patches": {
+            "rim": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [6, -6],
+                  [15, -6],
+                  [15, 6],
+                  [6, 6],
+                  [6, -6]
+                ]
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "trim": {
+              "center": [0, -6.7, 0],
+              "material": {
+                "rgb": [162, 190, 210],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "revolve",
+                "profile": [
+                  [10, 0],
+                  [7, 0]
+                ]
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {
+            "foot": [0, 0, -15],
+            "hub": [0, 0, 0]
+          }
+        },
+        "shaft.l": {
+          "offset": [0, 0, 0],
+          "patches": {
+            "pin": {
+              "center": [0.4, 2, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 5,
+                "height": 24
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {}
+        },
+        "body": {
+          "offset": [0, 0, 75],
+          "patches": {
+            "frame": {
+              "center": [0, 0, 4.5],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [56, 26, 30]
+              }
+            },
+            "band": {
+              "center": [0, 0, -15],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [57, 30, 9]
+              }
+            },
+            "console": {
+              "center": [-12, -15, 5],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [15, 3, 13]
+              }
+            },
+            "status": {
+              "center": [-12, -17, 5],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [8, 2, 5]
+              }
+            },
+            "vent": {
+              "center": [10, -15, 2],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2, 2, 14]
+              }
+            },
+            "neck": {
+              "center": [0, 0, 23],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [27, 16, 8]
+              }
+            },
+            "back": {
+              "center": [0, 15, 3],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [32, 6, 21]
+              }
+            },
+            "stripe": {
+              "center": [0, 19, 6],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [23, 2, 3]
+              }
+            },
+            "slit0": {
+              "center": [-12.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "slit1": {
+              "center": [-7.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "slit2": {
+              "center": [-2.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "slit3": {
+              "center": [2.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "slit4": {
+              "center": [7.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "slit5": {
+              "center": [12.5, -17, -14],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [2.4, 1.5, 5.5]
+              }
+            },
+            "socket.l": {
+              "center": [31, 0, 12],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 9, 9]
+              }
+            },
+            "socket.r": {
+              "center": [-31, 0, 12],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 9, 9]
+              }
+            }
+          },
+          "anchors": {
+            "base": [0, 0, -21],
+            "center": [0, 0, 0]
+          }
+        },
+        "head": {
+          "offset": [0, 0, 39],
+          "patches": {
+            "case": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [57, 29, 31]
+              }
+            },
+            "visor": {
+              "center": [0, -15, 0],
+              "material": {
+                "rgb": [18, 32, 57],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [46, 6, 19]
+              }
+            },
+            "eye1": {
+              "center": [-11, -19, 1],
+              "material": {
+                "rgb": [94, 249, 255],
+                "metallic": 0.14,
+                "roughness": 0.5,
+                "emissive": 0.75
+              },
+              "shape": {
+                "kind": "box",
+                "size": [8, 2, 6]
+              }
+            },
+            "eye2": {
+              "center": [11, -19, 1],
+              "material": {
+                "rgb": [94, 249, 255],
+                "metallic": 0.14,
+                "roughness": 0.5,
+                "emissive": 0.75
+              },
+              "shape": {
+                "kind": "box",
+                "size": [8, 2, 6]
+              }
+            },
+            "port": {
+              "center": [-29, 0, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [5, 16, 14]
+              }
+            },
+            "port2": {
+              "center": [29, 0, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [5, 16, 14]
+              }
+            },
+            "rear": {
+              "center": [0, 15, 2],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [27, 2, 7]
+              }
+            }
+          },
+          "anchors": {}
+        },
+        "lamp": {
+          "offset": [0, 0, 18],
+          "patches": {
+            "base": {
+              "center": [0, 0, -1],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [17, 13, 4]
+              }
+            },
+            "light": {
+              "center": [0, 0, 4],
+              "material": {
+                "rgb": [3, 136, 238],
+                "metallic": 0.14,
+                "roughness": 0.5,
+                "emissive": 0.27
+              },
+              "shape": {
+                "kind": "box",
+                "size": [12, 10, 7]
+              }
+            },
+            "glint": {
+              "center": [-2, -5.2, 6],
+              "material": {
+                "rgb": [94, 249, 255],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [6, 1, 2]
+              }
+            }
+          },
+          "anchors": {
+            "light": [0, 0, 7.5]
+          }
+        },
+        "upper.l": {
+          "offset": [36, 0, 12],
+          "patches": {
+            "joint": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 6,
+                "height": 15
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "arm": {
+              "center": [0, 0, -10],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 10, 15]
+              }
+            },
+            "fastener": {
+              "center": [0, -8, 0],
+              "material": {
+                "rgb": [255, 207, 103],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 2.3,
+                "height": 2
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {
+            "elbow": [0, 0, -18]
+          },
+          "axis": [0, 1, 0]
+        },
+        "forearm.l": {
+          "offset": [0, 0, -18],
+          "patches": {
+            "elbow": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 5.5,
+                "height": 13
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "rail": {
+              "center": [0, 0, -11],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [10, 11, 14]
+              }
+            }
+          },
+          "anchors": {
+            "wrist": [0, 0, -18]
+          },
+          "axis": [0, 1, 0]
+        },
+        "hand.l": {
+          "offset": [0, 0, -18],
+          "patches": {
+            "palm": {
+              "center": [0, 0, -3],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [14, 12, 7]
+              }
+            },
+            "grip1": {
+              "center": [-6, 0, -10],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [4, 10, 9]
+              }
+            },
+            "grip2": {
+              "center": [6, 0, -10],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [4, 10, 9]
+              }
+            },
+            "light": {
+              "center": [0, -7, -3],
+              "material": {
+                "rgb": [3, 136, 238],
+                "metallic": 0.14,
+                "roughness": 0.5,
+                "emissive": 0.27
+              },
+              "shape": {
+                "kind": "box",
+                "size": [7, 2, 4]
+              }
+            }
+          },
+          "anchors": {
+            "wrist": [0, 0, 0],
+            "tip": [0, 0, -12]
+          }
+        },
+        "upper.r": {
+          "offset": [-36, 0, 12],
+          "patches": {
+            "joint": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 6,
+                "height": 15
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "arm": {
+              "center": [0, 0, -10],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 10, 15]
+              }
+            },
+            "fastener": {
+              "center": [0, -8, 0],
+              "material": {
+                "rgb": [255, 207, 103],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 2.3,
+                "height": 2
+              },
+              "rotation_deg": [90, 0, 0]
+            }
+          },
+          "anchors": {
+            "elbow": [0, 0, -18]
+          },
+          "axis": [0, 1, 0]
+        },
+        "forearm.r": {
+          "offset": [0, 0, -18],
+          "patches": {
+            "elbow": {
+              "center": [0, 0, 0],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "cylinder",
+                "radius": 5.5,
+                "height": 13
+              },
+              "rotation_deg": [90, 0, 0]
+            },
+            "rail": {
+              "center": [0, 0, -11],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [10, 11, 14]
+              }
+            }
+          },
+          "anchors": {
+            "wrist": [0, 0, -18]
+          },
+          "axis": [0, 1, 0]
+        },
+        "hand.r": {
+          "offset": [0, 0, -18],
+          "patches": {
+            "palm": {
+              "center": [0, 0, -3],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.52,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [14, 12, 7]
+              }
+            },
+            "grip1": {
+              "center": [-6, 0, -10],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [4, 10, 9]
+              }
+            },
+            "grip2": {
+              "center": [6, 0, -10],
+              "material": {
+                "rgb": [236, 246, 246],
+                "metallic": 0.14,
+                "roughness": 0.5
+              },
+              "shape": {
+                "kind": "box",
+                "size": [4, 10, 9]
+              }
+            },
+            "light": {
+              "center": [0, -7, -3],
+              "material": {
+                "rgb": [3, 136, 238],
+                "metallic": 0.14,
+                "roughness": 0.5,
+                "emissive": 0.27
+              },
+              "shape": {
+                "kind": "box",
+                "size": [7, 2, 4]
+              }
+            }
+          },
+          "anchors": {
+            "wrist": [0, 0, 0],
+            "tip": [0, 0, -12]
+          }
+        },
+        "suspension": {
+          "offset": [0, 0, -33],
+          "patches": {
+            "leg.r": {
+              "center": [-18, 10, -1],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [10, 6, 50]
+              }
+            },
+            "strut.r": {
+              "center": [-18, 0, -12],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [12, 14, 13]
+              }
+            },
+            "clamp.r": {
+              "center": [-18, -6, -12],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 3, 7]
+              }
+            },
+            "leg.l": {
+              "center": [18, 10, -1],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [10, 6, 50]
+              }
+            },
+            "strut.l": {
+              "center": [18, 0, -12],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [12, 14, 13]
+              }
+            },
+            "clamp.l": {
+              "center": [18, -6, -12],
+              "material": {
+                "rgb": [255, 140, 35],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [9, 3, 7]
+              }
+            },
+            "spring": {
+              "center": [0, 0, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [44, 18, 7]
+              }
+            },
+            "plate": {
+              "center": [0, -10, 11],
+              "material": {
+                "rgb": [41, 62, 92],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [27, 5, 8]
+              }
+            },
+            "stripe-2": {
+              "center": [-10, -13, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [3, 1, 4]
+              }
+            },
+            "stripe-1": {
+              "center": [-5, -13, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [3, 1, 4]
+              }
+            },
+            "stripe0": {
+              "center": [0, -13, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [3, 1, 4]
+              }
+            },
+            "stripe1": {
+              "center": [5, -13, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [3, 1, 4]
+              }
+            },
+            "stripe2": {
+              "center": [10, -13, 11],
+              "material": {
+                "rgb": [96, 123, 154],
+                "metallic": 0.26,
+                "roughness": 0.6
+              },
+              "shape": {
+                "kind": "box",
+                "size": [3, 1, 4]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
