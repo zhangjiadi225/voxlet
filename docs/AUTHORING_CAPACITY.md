@@ -13,12 +13,14 @@ CASE=scripts/authoring/axle.json
 OUT=target/capacity
 
 cargo test -p voxlet-compiler --test author_pixels sparse_drawings
+cargo test -p voxlet-authoring --test session a_split_reuses
 node scripts/authoring/clearance.mjs "$V" "$OUT" --render
 node scripts/authoring/coverage.mjs "$V" "$CASE" "$OUT"
 node scripts/authoring/profile.mjs "$BASE" "$V" "$CASE" "$OUT" 4
 ```
 
 - **Drawing ownership.** Both 13 layers × 20 poses and 20 layers × 13 poses use a 256 × 256 canvas. The rest pose counts once. A translucent top layer alternates over occupied cells. Inspect the decoded colors and per-layer addresses even when consecutive uses share one of two images. The old workspace estimate rejected the latter case.
+- **Split and reopen.** The [session regression](../crates/voxlet-authoring/tests/session.rs) imports two aligned layers. A foreground particle and the point behind it share a local ID. Splitting and moving the foreground keeps the covered layer reusable. Reopening the exported manifest and blocks restores both materials and reproduces the same bytes. Erasing the extracted point changes only its new owner.
 - **Transfer and clearance.** The [transfer example](../examples/authoring/inspector/transfer.mjs) remaps a two-pinch wave. [Clearance](../scripts/authoring/clearance.mjs) checks contact on the drawing at beats 3 and 7 and traces the two sides of the open gap on the posed particle model. Moving the right wheel and axle together keeps all 15 previous checks green. The inner ray hits the rim first. The project must refuse acceptance, retain the active revision and reject a new scene requiring a clear path to the finger. Restoring the three original patches recovers the exact revision and all 19 checks. The good scene reopens with its checks intact. These are sampled constraints. Intersections elsewhere or between samples can still occur.
 - **Local rebuilds.** The [included case](../scripts/authoring/axle.json) uses the existing inspector and checks axle clearance on a scratch copy. Moving one pin rebuilds `shaft.r`, reuses 13 other particle parts and the front drawing, then rebuilds all 14 parts independently on acceptance. A failed trial stays inspectable. The final accepted revision and outcomes must agree across binaries, including after restart.
 - **Draw plans.** [Coverage](../scripts/authoring/coverage.mjs) saves the captures and images beside each `scene.vxc`. It verifies the requested action and time, the number of submitted points and the sum left when the lower-left actor is omitted. See `results.json` for the pixel comparisons. Use `voxlet render-qa` and inspect the actual scene before shipping any content.

@@ -148,3 +148,95 @@ fn review_cannot_be_bypassed_and_session_scene_checks_pin_the_source() {
         assert!(step(&mut s, request).is_err());
     }
 }
+
+#[test]
+fn a_split_reuses_the_covered_layer_and_reopens_with_independent_point_owners() {
+    // The rear plane crosses the source-block threshold. The one foreground
+    // point has the same local ID as a covered point of a different material.
+    let mut front = vec!["00000000"; 33 * 33];
+    front[16 * 33 + 16] = "ed1020ff";
+    let import: voxlet_authoring::portable::Request = serde_json::from_value(json!({
+        "op":"split", "entity_id":"layers", "size":[33,33],
+        "input":{"kind":"layers","layers":["123456ff".repeat(33*33), front.concat()]}
+    }))
+    .unwrap();
+    let input = import.run().unwrap().result;
+    let mut session = Session::default();
+    step(
+        &mut session,
+        json!({"op":"append","sequence":0,"text":input["candidate"].to_string()}),
+    )
+    .unwrap();
+    let opened = step(&mut session, json!({"op":"open"})).unwrap().result;
+    let draft = step(
+        &mut session,
+        json!({
+            "op":"trial", "base_revision":opened["revision"], "changes":[{"rep":"dots","ops":[
+                {"op":"split","part":"layer1","patch":"ink","ids":["p16_16"]},
+                {"op":"move_patch","part":"target","patch":"ink","delta":[2,0,0]}
+            ]}]
+        }),
+    )
+    .unwrap()
+    .result;
+    let work = &draft["trial"]["work"];
+    assert_eq!(work["reused_surface_parts"]["dots"], json!(["layer0"]));
+    assert_eq!(
+        work["rebuilt_surface_parts"]["dots"],
+        json!(["layer1", "target"])
+    );
+    let revision = &draft["candidate_revision"];
+    step(
+        &mut session,
+        json!({
+            "op":"accept","base_revision":opened["revision"],"candidate_revision":revision
+        }),
+    )
+    .unwrap();
+    let export = json!({"op":"export","revision":revision});
+    let saved = step(&mut session, export.clone()).unwrap().files;
+    drop(session);
+
+    let mut restored = Session::default();
+    let sources: Vec<_> = saved
+        .iter()
+        .filter(|(name, _)| name.starts_with("sources/"))
+        .collect();
+    assert!(
+        sources.len() >= 3,
+        "expected a manifest and multiple point blocks"
+    );
+    for (sequence, (name, bytes)) in sources.into_iter().enumerate() {
+        let block = name
+            .strip_prefix("sources/blocks/")
+            .map(|s| s.trim_end_matches(".json"));
+        let text = std::str::from_utf8(bytes).unwrap();
+        let chunk = json!({"op":"append","sequence":sequence,"block":block,"text":text});
+        step(&mut restored, chunk).unwrap();
+    }
+    step(&mut restored, json!({"op":"open","revision":revision})).unwrap();
+    assert_eq!(step(&mut restored, export).unwrap().files, saved);
+    let point = |s: &mut Session, rev: &Value, part: &str| {
+        let query = json!({"op":"query","revision":rev,"request":{
+            "op":"source","rep":"dots","part":part,"patch":"ink","point_id":"p16_16"
+        }});
+        step(s, query).unwrap().result["evidence"]["source"]["data"].take()
+    };
+    let rear = point(&mut restored, revision, "layer0");
+    let moved = point(&mut restored, revision, "target");
+    assert_eq!(rear["material"]["rgb"], json!([18, 52, 86]));
+    assert_eq!(moved["material"]["rgb"], json!([237, 16, 32]));
+
+    let erase = json!({"op":"trial","base_revision":revision,"changes":[{"rep":"dots","ops":[{
+        "op":"draw","part":"target","patch":"ink",
+        "stroke":{"id":"erase","region":{"kind":"point","id":"p16_16"},"effect":{"kind":"erase"}}
+    }]}]});
+    let trial = step(&mut restored, erase).unwrap().result;
+    assert_eq!(
+        trial["trial"]["work"]["rebuilt_surface_parts"]["dots"],
+        json!(["target"])
+    );
+    let next = &trial["candidate_revision"];
+    assert_eq!(point(&mut restored, next, "target")["visible"], false);
+    assert_eq!(point(&mut restored, next, "layer0"), rear);
+}

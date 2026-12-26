@@ -116,11 +116,15 @@ pub(crate) fn query_schema() -> Value {
 }
 fn edit_operation() -> Value {
     json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","bind","name_pose"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","name_pose"]},
+        "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region or exact ids from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
+        "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"RGB distance from seed. Defaults to 32, or unrestricted when radius is given."},
         "pose":{"type":"string","description":"Pose name for this part and representation."},
         "key":{"type":"object","description":"Local pose key with frame, shift and hidden. Changing a name leaves existing clips intact."},
         "binding":{"type":"object","description":"For bind use kind rigid, or kind blend with start and end in part coordinates from parent to child."},
         "patch":{"type":"string"},"point_id":{"type":"string"},"point":{"type":"object","required":["pos","normal","radius"]},
+        "ids":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Exact visible points for split. Omit seed, radius and tolerance."},
+        "pivot":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"description":"Optional split pivot in parent coordinates."},
         "seed":{"type":"string"},"radius":{"type":"number","exclusiveMinimum":0},
         "tool":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["pull","slide","smooth","refine"]},
             "distance":{"type":"number"},"delta":{"type":"array"},"strength":{"type":"number","minimum":0,"maximum":1},"spacing":{"type":"number"},"prefix":{"type":"string"}}},
@@ -132,12 +136,34 @@ fn edit_operation() -> Value {
     }})
 }
 
+fn split_input() -> Value {
+    let xy =
+        json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}});
+    let pivot = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+    json!({"type":"object","description":"Local files become a dots surface with layer0, layer1, etc. A seed or mask also runs the native particle split.", "oneOf":[
+        {"required":["kind","image","seed"],"additionalProperties":false,"properties":{
+            "kind":{"const":"image"},"image":{"type":"string"},"seed":xy,"pivot":pivot,
+            "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"Connected particle RGB tolerance, default 32."}
+        }},
+        {"required":["kind","image","mask"],"additionalProperties":false,"properties":{
+            "kind":{"const":"mask"},"image":{"type":"string"},"mask":{"type":"string"},
+            "channel":{"enum":["luma","alpha"],"default":"luma"},"pivot":pivot
+        }},
+        {"required":["kind","layers"],"additionalProperties":false,"properties":{
+            "kind":{"const":"layers"},"layers":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Same-size RGBA files, back to front."},
+            "max_edge":{"type":"integer","minimum":1,"maximum":65535,"description":"Optionally downsample the entire stack to this longest edge using nearest neighbors."}
+        }}
+    ]})
+}
+
 pub(crate) fn edit_schema() -> Value {
     json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","adopt","trial","repair","accept","approve","discard","restore","compose"]},
+        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose"]},
+        "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
+        "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
-        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
+        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
         "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":source_schema(),"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},

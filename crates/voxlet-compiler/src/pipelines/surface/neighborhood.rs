@@ -5,6 +5,11 @@ use glam::Vec3;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
+/// A chord between samples of a smooth sheet is tangent to their mean normal.
+pub(super) fn tangent(edge: Vec3, a: Vec3, b: Vec3, length: f32) -> bool {
+    edge.dot(a + b).abs() <= 0.5 * length
+}
+
 pub(super) struct Sample<'a> {
     pub id: &'a str,
     pub point: &'a OrientedPoint,
@@ -66,7 +71,12 @@ pub(super) struct Neighborhood<'a> {
 
 impl<'a> Neighborhood<'a> {
     pub fn new(patch: &'a Patch, seed: &str, radius: f32) -> Result<Self, String> {
-        positive(radius)?;
+        Self::around(patch, seed, Some(radius))
+    }
+
+    /// An unbounded selection needs adjacency only. Skip the shortest-path search.
+    pub(super) fn around(patch: &'a Patch, seed: &str, limit: Option<f32>) -> Result<Self, String> {
+        let radius = positive(limit.unwrap_or(f32::MAX))?;
         patch.validate_strokes()?;
         let (start, visible, _) = patch.point(seed)?;
         if !visible {
@@ -123,7 +133,10 @@ impl<'a> Neighborhood<'a> {
             grid,
             radius,
         };
-        selected.expand(root.ok_or("missing seed point")?);
+        let root = root.ok_or("missing seed point")?;
+        if limit.is_some() {
+            selected.expand(root);
+        }
         Ok(selected)
     }
 
@@ -138,7 +151,7 @@ impl<'a> Neighborhood<'a> {
             if d <= 0.
                 || d > 2. * a.point.radius.min(b.point.radius)
                 || a.normal.dot(b.normal) < std::f32::consts::FRAC_1_SQRT_2
-                || edge.dot(a.normal + b.normal).abs() > 0.5 * d
+                || !tangent(edge, a.normal, b.normal, d)
             {
                 return None;
             }

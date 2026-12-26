@@ -12,7 +12,7 @@ pub(super) fn definitions() -> [Value; 2] {
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Compose a pinned scene with acceptance checks, create or adopt a local project, stage edits with additional goals, repair, accept, approve, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial particle splits and other edits with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
@@ -165,4 +165,97 @@ fn numbered_raster_map_and_portable_regions_share_the_same_source_and_confirmati
         read["evidence"]["source"]["observed"]["hidden_pixels"],
         "unknown"
     );
+}
+
+#[test]
+fn split_from_a_file_and_inline_pixels_have_identical_editable_revisions() {
+    use image::{Rgba, RgbaImage};
+    use voxlet_authoring::{portable::Request, repository::Index};
+    use voxlet_compiler::{entity::Document, media::storage::ScratchDir};
+
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("input.png");
+    let mut image = RgbaImage::from_pixel(8, 6, Rgba([12, 34, 56, 255]));
+    image.put_pixel(2, 3, Rgba([244, 111, 0, 255]));
+    image.save(&path).unwrap();
+    let project = scratch.path().join("project");
+    let request = json!({"mode":"split","entity_id":"sample","input":{"kind":"image","image":path,"seed":[2,3]}});
+    let response = call(NAMES[1], &json!({"path":project,"request":request}));
+    assert_eq!(response["isError"], false, "{response}");
+    let result: Value =
+        serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(result["visual_review"], true);
+    assert!(result.get("candidate").is_none());
+    let hex: String = image.as_raw().iter().map(|b| format!("{b:02x}")).collect();
+    let inline =
+        serde_json::from_value::<Request>(json!({"op":"split","entity_id":"sample","size":[8,6],
+        "input":{"kind":"image","image":hex,"seed":[2,3]}}))
+        .unwrap()
+        .run()
+        .unwrap()
+        .result;
+    let doc: Document = serde_json::from_value(inline["candidate"].clone()).unwrap();
+    assert_eq!(inline["source_point_counts"], result["source_point_counts"]);
+    assert_eq!(result["source_point_counts"]["target"]["ink"], 1);
+    assert_eq!(doc.revision().unwrap(), result["revision"]);
+    assert!(dispatch(true, &project, request, None).is_err());
+    std::fs::remove_file(&path).unwrap();
+    let from_disk = Index::open(&project)
+        .unwrap()
+        .current(&project)
+        .unwrap()
+        .source(&project)
+        .unwrap();
+    assert_eq!(from_disk.revision().unwrap(), result["revision"]);
+    let read = dispatch(
+        false,
+        &project,
+        json!({"op":"source","rep":"dots","part":"layer0","patch":"target_inferred","point_id":"p2_3"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        read["evidence"]["source"]["data"]["material"]["rgb"],
+        json!([12, 34, 56])
+    );
+    // The persisted particles are sufficient to split and edit a second region.
+    let trial = dispatch(
+        true,
+        &project,
+        json!({"mode":"trial","operation_id":"second","base_revision":result["revision"],
+            "changes":[{"rep":"dots","ops":[
+                {"op":"split","part":"layer0","patch":"ink","seed":"p4_3","radius":0.5,"new_part":"piece"},
+                {"op":"move_patch","part":"piece","patch":"ink","delta":[0,-1,0]}
+            ]}]}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(trial["active_revision"], result["revision"]);
+    assert_eq!(trial["entry"]["eligible"], true);
+    let draft = dispatch(false, &project, json!({"op":"describe"}), Some("second")).unwrap();
+    let nodes = &draft["evidence"]["representations"]["dots"]["sources"];
+    assert_eq!(nodes["piece"]["source_point_counts"]["ink"], 1);
+    assert_eq!(nodes["layer0"]["source_point_counts"]["piece_inferred"], 1);
+}
+
+#[test]
+fn split_rejects_unaligned_inputs_before_writing_a_project() {
+    use image::RgbaImage;
+    use voxlet_compiler::media::storage::ScratchDir;
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("input.png");
+    let other = scratch.path().join("other.png");
+    RgbaImage::new(8, 6).save(&path).unwrap();
+    RgbaImage::new(6, 8).save(&other).unwrap();
+    let root = scratch.path().join("project");
+    for input in [
+        json!({"kind":"mask","image":path,"mask":other}),
+        json!({"kind":"layers","layers":[path,other]}),
+    ] {
+        let request = json!({"mode":"split","entity_id":"sample","input":input});
+        assert!(dispatch(true, &root, request, None)
+            .unwrap_err()
+            .contains("identical dimensions"));
+        assert!(!root.exists());
+    }
 }
