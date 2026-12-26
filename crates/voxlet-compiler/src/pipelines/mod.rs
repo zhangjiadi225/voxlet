@@ -9,6 +9,7 @@ pub mod mesh;
 pub mod pixelize;
 pub mod sprite;
 pub mod video;
+pub mod surface;
 
 pub use media::{run_registered_media_pipeline, MediaPipelineContext, PipelineArtifact};
 
@@ -90,6 +91,11 @@ pub const PIPELINE_REGISTRY: &[PipelineSpec] = &[
         kind: "mesh",
         summary: "3D .glb / .vrm / .obj -> sparse micro-voxel PBR surface shell",
         run: run_mesh_job,
+    },
+    PipelineSpec {
+        kind: "surface",
+        summary: "Entity v2 oriented particles -> bound 3D surface",
+        run: surface::run_job,
     },
     media::IMAGE_HD,
     media::VIDEO_HD,

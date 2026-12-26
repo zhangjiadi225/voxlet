@@ -1,6 +1,9 @@
 //! Exterior shell filtering, area-weighted low-discrepancy sampling, normal-aware blue-noise
 //! pruning, offline hole-coverage calibration, and progressive prefix-LOD ordering for `SurfelAsset`.
 
+mod oriented;
+pub(crate) use oriented::pack_oriented;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{Mat3, Mat4, Quat, Vec3};
@@ -579,13 +582,13 @@ fn build_lod_tier_counts(n: usize) -> Vec<usize> {
 /// strata (coarse -> fine), then sorts each discrete LOD tier slice `[prev_tier..cur_tier)` in
 /// strict 30-bit 3D Morton Z-order for 4x-8x lossless LZ4 compression and GPU cache locality.
 fn order_progressive_lod(
-    mut surfels: Vec<CandidateSurfel>,
+    surfels: &mut [CandidateSurfel],
     base_spacing: f32,
-) -> (Vec<CandidateSurfel>, Vec<usize>) {
+) -> (Vec<usize>, Vec<usize>) {
     let n = surfels.len();
     let tier_counts = build_lod_tier_counts(n);
     if n <= 16 {
-        return (surfels, tier_counts);
+        return ((0..n).collect(), tier_counts);
     }
 
     let mut assigned = vec![false; n];
@@ -650,7 +653,7 @@ fn order_progressive_lod(
 
     let mut bmin = Vec3::splat(f32::INFINITY);
     let mut bmax = Vec3::splat(f32::NEG_INFINITY);
-    for s in &surfels {
+    for s in surfels.iter() {
         bmin = bmin.min(s.bind_pos);
         bmax = bmax.max(s.bind_pos);
     }
@@ -674,14 +677,19 @@ fn order_progressive_lod(
         prev_t = end;
     }
 
-    let mut out = Vec::with_capacity(n);
-    let mut slots: Vec<Option<CandidateSurfel>> = surfels.drain(..).map(Some).collect();
-    for idx in ordered_indices {
-        if let Some(s) = slots[idx].take() {
-            out.push(s);
+    // Apply the permutation in place. Retain destination -> source for provenance.
+    let mut destination = vec![0; n];
+    for (dst, &src) in ordered_indices.iter().enumerate() {
+        destination[src] = dst;
+    }
+    for i in 0..n {
+        while destination[i] != i {
+            let dst = destination[i];
+            surfels.swap(i, dst);
+            destination.swap(i, dst);
         }
     }
-    (out, tier_counts)
+    (ordered_indices, tier_counts)
 }
 
 /// Evaluates offline surface coverage against dense surface probes for a prefix `0..count`
@@ -1286,7 +1294,8 @@ pub fn bake_mesh_to_surfel(
     classify_adaptive_spacings(&mut candidates, spacing, target_n >= 8_000);
     let mut pruned = prune_surfels_blue_noise(candidates, spacing, target_n);
     apply_surfel_crevice_ao(&mut pruned, spacing);
-    let (mut ordered, tier_counts) = order_progressive_lod(pruned, spacing);
+    let mut ordered = pruned;
+    let (_, tier_counts) = order_progressive_lod(&mut ordered, spacing);
     let (lod_levels, coverage_ratio) =
         calibrate_radii_and_build_lods(&mut ordered, &tier_counts, &probes, spacing);
 
@@ -1589,7 +1598,8 @@ pub fn bake_animated_glb_to_surfel(
     classify_adaptive_spacings(&mut candidates, spacing, target_n >= 8_000);
     let mut pruned = prune_surfels_blue_noise(candidates, spacing, target_n);
     apply_surfel_crevice_ao(&mut pruned, spacing);
-    let (mut ordered, tier_counts) = order_progressive_lod(pruned, spacing);
+    let mut ordered = pruned;
+    let (_, tier_counts) = order_progressive_lod(&mut ordered, spacing);
     let (lod_levels, coverage_ratio) =
         calibrate_radii_and_build_lods(&mut ordered, &tier_counts, &probes, spacing);
 

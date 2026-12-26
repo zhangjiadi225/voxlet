@@ -33,6 +33,7 @@ pub(crate) use showroom::{
     build_showroom_stage_bundle_surfel,
 };
 pub use sockets::attach_modular_sockets_to_rig;
+pub(crate) use surfel::pack_oriented;
 pub use surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
 pub use types::{
     AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle, GlbAnimChannel,
