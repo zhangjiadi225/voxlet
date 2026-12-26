@@ -91,3 +91,46 @@ fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
     snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
     assert!(snapshot.verify(tmp.path()).unwrap_err().contains("capture"));
 }
+
+#[test]
+fn approval_checks_the_requested_frame_and_detects_omitted_draws() {
+    use serde_json::json;
+    use voxlet_authoring::repository::Index;
+    use voxlet_compiler::media::storage::ScratchDir;
+    if matches!(VoxletGpuRenderer::new_headless(1), Err(GpuError::NoAdapter)) {
+        return;
+    }
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let doc: Document = serde_json::from_str(include_str!(
+        "../../../../../../examples/authoring/flex/entity.json"
+    ))
+    .unwrap();
+    let policy=serde_json::from_value(json!({
+        "rules":{"clearance":{"rep":"shell","kind":"posed_ray","action":"turn","beat":1,
+            "origin":[40,40,40],"direction":[0,0,-1],"expect":{"kind":"clear"}}},
+        "views":{"joint":{"rep":"shell","action":"turn","time_ms":300,"view_deg":[157,25],"size":[160,144],"full_detail":true}}
+    })).unwrap();
+    let index = Index::create(tmp.path(), &doc, policy).unwrap();
+    let approve = |time: u32, budget: u32| {
+        let request =
+            serde_json::from_value(json!({"op":"render","action":"turn","times_ms":[time],
+            "size":[160,144],"views_deg":[[157,25]],"particle_budget":budget,"detail":"full"}))
+            .unwrap();
+        let mut result = super::render(tmp.path(), &index.build, request).unwrap();
+        result["review"]["reviewer"] = "fixture".into();
+        let cmd = serde_json::from_value(json!({"mode":"approve","operation_id":"review",
+            "base_revision":doc.revision().unwrap(),"review":result["review"]}))
+        .unwrap();
+        Index::apply(tmp.path(), &cmd)
+    };
+    for (t, b) in [(300, 0), (300, 501), (299, 650000)] {
+        assert!(approve(t, b).unwrap_err().contains("missing required view"));
+    }
+    approve(300, 650000).unwrap();
+    let snapshot = Index::open(tmp.path())
+        .unwrap()
+        .current(tmp.path())
+        .unwrap();
+    assert!(snapshot.approved);
+    assert_eq!(snapshot.approved_actions()["shell"], ["turn"]);
+}

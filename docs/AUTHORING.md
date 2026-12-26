@@ -103,6 +103,17 @@ This [example](../examples/authoring/inspector/transfer.mjs) moves a wave with t
 3. Send the ordered `changes` together in one `trial`. The shared angles are written once. Each pixel view resolves its own drawing keys. An ambiguous match, missing pose, incompatible axis, lock or angle outside the target's limits blocks the proposal. Check `candidate_revision` against the planned revision and replay the result.
 4. In the target policy, `join` checks two markers at a required zero-based `beat`. An optional `search` such as `[{"part":"digit.inner","deltas_deg":[30]}]` permits that adjustment to the existing angle at that beat. Use `separation` with a specific `beat` to check the following open pose. Omitting it checks every authored beat. These distances use canvas pixels or model units and do not prove contact between samples.
 
+### Carrying goals across assets
+
+For an action query, `evidence.source_goals` preserves the donor's measurements. The action pattern carries `contacts` as pairs of role and side selectors with a beat. The proposal resolves these to `add_goals.rules` on each target drawing. A `pixel_contact` requires two displayed, four-connected cells on the decoded frame. The report returns the cells it measured.
+
+Check `goal_scope` before submitting the proposed `changes`. Shared angles need coverage in every representation, even though they are written once. Supply the target's own distances and rays. A `posed_ray` uses the played pose at an action beat in world coordinates. A `ray` checks the rest asset. For example, an additional rule on an arm with a tip could be
+
+```json
+{"rep":"model","kind":"posed_ray","action":"lift","beat":1,"origin":[0,3,5],"direction":[0,0,-1],
+ "expect":{"kind":"hit","target":{"part":"tip","patch":"p"}}}
+```
+
 ## Playback identity and sampling
 
 The last key defines duration. A one-shot action can hold its last drawing. A loop wraps to beat zero exactly at duration. Its first and last layer keys must match and joint angles may differ by whole turns. Editing either endpoint keeps the other synchronized, preserving winding. For a 6000 ms loop, observe 5999 ms and 6000 ms to see both sides of the seam. Held drawings only change at the key. A named preview requires the actual resolved clip and no transition. A directional substitution is insufficient evidence for that named clip. Scene probes expose both the requested and resolved clips.
@@ -132,6 +143,22 @@ Use the returned paths and artifact IDs to review the exact draft. For the scrip
 
 `accept` and `discard` use the original operation ID and base. Accept also pins the candidate revision. Replaying the same request is idempotent. A changed base or changed evidence invalidates acceptance. A successful transaction switches the project index after writing its source, artifacts and record. `restore` uses a fresh operation ID, the current base and an earlier `revision`. It restores the recorded checks too, so a restored work-in-progress can still be ineligible.
 
+### Work in progress and approval
+
+`find` reports `transactional` for a verified project and `can_adopt` for an editable ordinary export or source. Run `entity edit` against the library with `{"mode":"adopt","directory":"original","revision":"<revision>","output":"editable"}` to create a separate project. The revision must match the source. The original files remain intact.
+
+An empty policy permits saving work without approval. `trial` then returns `stop: "unchecked"` and the report has no passing verdict. Once rules exist, a newly animated track requires a passing goal on its part or a descendant for each affected representation and action. Inspect `tracks` for uncovered parts or playback errors. A trial can supply `add_goals` with new rule and view IDs. Acceptance replays the edits from the base and saves the extended policy with the version. Restore recovers that version's goals.
+
+Use `{"mode":"approve","base_revision":"<revision>","operation_id":"inspect-1","add_goals":{"rules":{...}}}` to check an existing version without changing its source. `add_goals` is optional when checks are already configured. `policy.views` can require specific captures, for instance `{"joint":{"rep":"shell","action":"turn","time_ms":300,"view_deg":[157,25],"size":[160,144],"full_detail":true}}`. Every required view needs a named review and matching capture. Full detail also checks for completely omitted draws. Visual judgment remains with the reviewer.
+
+Use the `approved` filter with `representations` and `actions` to discover covered clips. A cast asset reference can require `"require_approved":true` for both initial playback and later `perform`. Only a verified project supplies this evidence. In-memory source documents cannot assert approval. The checks cover the named rules on the asset. Add scene checks for a particular combination of equipment, poses and neighbors.
+
+### Per-instance equipment
+
+Declare `sockets` on the source. For example, `{"tip":{"parent":"arm","options":{"light":"lamp","cover":"cap"},"default":"cover"}}` names two existing child parts. The parent-local offsets, motion and descendants belong to the parts. Omit `tip` from an actor's `equipment` to inherit the cover, use `{"tip":null}` to remove it or `{"tip":"light"}` to attach the lamp. A nondefault selection needs the exact editable source at composition time.
+
+The scene keeps the resolved choices per actor. Equal selections share a rig. Each distinct drawing combination has its own composited frames and ownership maps. Particle variants share the same point data and change which draws belong to their rig. A detached subtree cannot establish support. `cast.environment` supplies the scene settings and `cast.cameras` supplies views. Without them the scene frames the cast independently of asset ordering.
+
 ## Scene measurements and their limits
 
 A cast pins source revisions and keeps each actor's pose, phase and equipment independent. A camera-relative selection such as `leftmost` resolves once to an actor ID. Reopening the saved scene uses its recorded sources of geometry and location maps. Changing cameras can change projected order while the actor ID and world distances stay fixed.
@@ -139,6 +166,19 @@ A cast pins source revisions and keeps each actor's pose, phase and equipment in
 - [Pixel probes](../examples/authoring/inspector/inspect-front.json) report projected layer ownership and other-actor occlusion at sampled centers. A flat image cannot establish which hidden part owns a pixel without source evidence.
 - [Particle probes](../examples/authoring/inspector/inspect-solid.json) use posed discs. A ray returns what it hit. Span and passage project extents onto an axis. Support measures a marker against the specified plane or platform. Separation gives a conservative lower bound from disc bounds. Intersecting bounds return `unknown`. The cylindrical fit test has its own assumptions and distinguishes designed clearance from sampled blockage.
 - `scene_render` can omit an actor or a single particle part and compare both GPU frames. Differences include shading. Inspect changed pixels, differences above one channel level and the peak channel delta. Tiny variations can occur between identical renders. Sampling poses or forcing coarse/full detail does not establish continuous collision freedom or visibility on every device.
+
+A scene inspection can include `expect`. Match each key to a probe, or use a standalone `clip` expectation for an actor. Inspect the verdict per view and time. The following fragment checks a moving tip and a stationary neighbor.
+
+```json
+{
+  "views":["front"],"times_ms":[200],
+  "probes":{"grip":{"kind":"ray","origin":[0,3,5],"direction":[0,0,-1]}},
+  "expect":{"grip":{"kind":"hit","actor":"left","part":"tip","patch":"p"},
+            "other":{"kind":"clip","actor":"right","action":"__rest"}}
+}
+```
+
+Set `cast.acceptance` to an inspection to require it before saving. All expectations must pass on the decoded scene at every requested sample. Missing measurements, ambiguous depth at the threshold and inconclusive separation block approval. The saved receipt binds those checks to the cast, scene bytes and maps. Reopening the scene runs them again. A passing set of samples only covers the probes and instants requested.
 
 ## Interfaces
 

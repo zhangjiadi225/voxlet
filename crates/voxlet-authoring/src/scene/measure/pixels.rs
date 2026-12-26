@@ -63,7 +63,7 @@ impl Frame<'_> {
         }
         let card = self
             .scene
-            .world
+            .world()
             .cards
             .get(draw.card_index as usize)
             .ok_or("missing card")?;
@@ -96,7 +96,7 @@ impl Frame<'_> {
             index: fi,
             map,
             pixels,
-        } = pixel_frame(&self.scene.world, frames, self.observed, pose)?;
+        } = pixel_frame(self.scene.world(), frames, self.observed, pose)?;
         let target = self.card(pose)?;
         let region = map.parts.get(part).ok_or("missing part")?;
         let mut others = vec![];
@@ -107,7 +107,7 @@ impl Frame<'_> {
             let SourceMap::Pixels { frames } = self.map(&other.actor_id)? else {
                 continue;
             };
-            let pixels = pixel_frame(&self.scene.world, frames, self.observed, other)?.pixels;
+            let pixels = pixel_frame(self.scene.world(), frames, self.observed, other)?.pixels;
             others.push((&other.actor_id, self.card(other)?, pixels));
         }
         let mut by_actor = BTreeMap::<&str, usize>::new();

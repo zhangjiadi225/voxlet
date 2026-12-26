@@ -34,6 +34,8 @@ pub enum Request {
         source: Document,
         policy: Policy,
         changes: Vec<Mutation>,
+        #[serde(default)]
+        add_goals: Policy,
     },
     Repair {
         source: Document,
@@ -41,7 +43,7 @@ pub enum Request {
         budget: u16,
     },
     Scene {
-        cast: Cast,
+        cast: Box<Cast>,
         /// Keys match the logical `directory` in each cast reference.
         sources: BTreeMap<String, Document>,
         #[serde(default)]
@@ -96,17 +98,21 @@ impl Request {
                 source,
                 policy,
                 changes,
-            } => Ok(Output::draft(
-                policy.trial(&source, &changes)?,
-                policy.visual_review,
-            )),
+                add_goals,
+            } => {
+                let policy = policy.extend(&add_goals)?;
+                Ok(Output::draft(
+                    policy.trial(&source, &changes)?,
+                    policy.needs_review(),
+                ))
+            }
             Self::Repair {
                 source,
                 policy,
                 budget,
             } => Ok(Output::draft(
                 policy.repair(&source, budget)?,
-                policy.visual_review,
+                policy.needs_review(),
             )),
             Self::Scene {
                 cast,
@@ -120,7 +126,7 @@ impl Request {
                     .transpose()?;
                 let archive = scene.encode()?;
                 let observed = archive.decode()?.inspect(&inspection)?;
-                let result = json!({"scene_id":archive.manifest.id, "selected":selected, "inspection":observed});
+                let result = json!({"scene_id":archive.manifest.id, "selected":selected,"acceptance":archive.manifest.acceptance, "inspection":observed});
                 let files = BTreeMap::from([
                     ("scene.vxc".into(), archive.bytes),
                     ("locations.json".into(), archive.maps),

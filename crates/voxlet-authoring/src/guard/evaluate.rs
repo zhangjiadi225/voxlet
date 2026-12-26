@@ -13,6 +13,7 @@ impl Evaluator {
             policy_id: policy.id()?,
             artifacts: BTreeMap::new(),
             checks: BTreeMap::new(),
+            coverage: BTreeMap::new(),
         };
         for key in doc.representations.keys() {
             let dependency = doc.dependency(key)?;
@@ -52,6 +53,15 @@ impl Evaluator {
                     .is_some_and(|p| !p.locked.contains(&e.change.field()))
             });
             finding.retryable = !finding.allowed_edits.is_empty();
+            if finding.status == Status::Pass {
+                report
+                    .coverage
+                    .entry(rule.rep.clone())
+                    .or_default()
+                    .entry(rule.test.action().into())
+                    .or_default()
+                    .push(id.clone());
+            }
             report.checks.insert(id.clone(), finding);
         }
         Ok(report)
@@ -120,6 +130,39 @@ fn angle_edits(
         }
     }
     Ok(edits)
+}
+
+fn ray_result(
+    expect: &RayExpectation,
+    actor: &str,
+    hit: Option<(&str, &str, Option<&str>, [u8; 3])>,
+    evidence: Value,
+) -> Result<Finding, String> {
+    let (subject, pass) = match expect {
+        RayExpectation::Clear => (actor, hit.is_none()),
+        RayExpectation::Hit {
+            target,
+            point_id,
+            rgb,
+        } => {
+            let matches = hit.is_some_and(|(part, patch, id, color)| {
+                part == target.part
+                    && patch == target.patch
+                    && point_id
+                        .as_deref()
+                        .is_none_or(|expected| Some(expected) == id)
+                    && rgb.is_none_or(|c| c == color)
+            });
+            (target.part.as_str(), matches)
+        }
+    };
+    test(
+        "sampled_ray",
+        subject,
+        if pass { 0. } else { 1. },
+        evidence,
+        vec![],
+    )
 }
 
 impl Rule {
@@ -267,29 +310,69 @@ impl Rule {
                 expect,
             } => {
                 let hit = product.pick(*origin, *direction, *detail)?;
-                let (subject, pass) = match expect {
-                    RayExpectation::Clear => (actor.as_str(), hit.is_none()),
-                    RayExpectation::Hit {
-                        target,
-                        point_id,
-                        rgb,
-                    } => {
-                        let matches = hit.as_ref().is_some_and(|h| {
-                            h.part == target.part
-                                && h.patch == target.patch
-                                && point_id
-                                    .as_ref()
-                                    .is_none_or(|id| Some(id) == h.point_id.as_ref())
-                                && rgb.is_none_or(|color| color == h.rgb)
-                        });
-                        (target.part.as_str(), matches)
-                    }
-                };
-                test(
-                    "sampled_ray",
-                    subject,
-                    if pass { 0. } else { 1. },
+                ray_result(
+                    expect,
+                    actor,
+                    hit.as_ref().map(|h| {
+                        (
+                            h.part.as_str(),
+                            h.patch.as_str(),
+                            h.point_id.as_deref(),
+                            h.rgb,
+                        )
+                    }),
                     json!({"space":"model_rest","origin":origin,"direction":direction,"detail":detail,"expect":expect,"hit":hit}),
+                )
+            }
+            Check::PosedRay {
+                action,
+                beat,
+                origin,
+                direction,
+                detail,
+                expect,
+            } => {
+                let time = *beats(action)?.get(*beat).ok_or("missing beat")?;
+                let mut replay = Replay::new(&product.bundle);
+                replay.play(actor, action)?;
+                let frame = replay.at(time)?;
+                let hit = crate::scene::posed_hit(product, &frame, *detail, *origin, *direction)?;
+                ray_result(
+                    expect,
+                    actor,
+                    hit.as_ref().map(|h| {
+                        (
+                            h.part.as_str(),
+                            h.patch.as_str(),
+                            h.point_id.as_deref(),
+                            h.rgb,
+                        )
+                    }),
+                    json!({"space":"world","time_ms":time,"clip":frame.actor(actor)?.resolved,"sampled_beat":sampled(action,*beat),
+                        "origin":origin,"direction":direction,"detail":detail,"expect":expect,"hit":hit}),
+                )
+            }
+            Check::PixelContact {
+                action,
+                beat,
+                first,
+                second,
+            } => {
+                let SourceMap::Pixels { frames } = &product.locations else {
+                    return Err("expected a pixel drawing".into());
+                };
+                let time = *beats(action)?.get(*beat).ok_or("missing beat")?;
+                let mut replay = Replay::new(&product.bundle);
+                replay.play(actor, action)?;
+                let frame = replay.at(time)?;
+                let pose = frame.actor(actor)?;
+                let pixels = crate::playback::pixel_frame(&product.bundle, frames, &frame, pose)?;
+                let pair = pixels.contact(first, second)?;
+                test(
+                    "visible_edge_contact",
+                    first,
+                    if pair.is_some() { 0. } else { 1. },
+                    json!({"time_ms":time,"clip":pose.resolved,"sampled_beat":pixels.map.beat,"neighbor":second,"adjacent_cells":pair}),
                     vec![],
                 )
             }
@@ -332,6 +415,9 @@ impl Rule {
                 let SourceMap::Pixels { frames } = &product.locations else {
                     return Err("pixel visibility requires an ownership map".into());
                 };
+                if *min_pixels == 0 {
+                    return Err("visible requires at least one pixel".into());
+                }
                 let mut replay = Replay::new(&product.bundle);
                 replay.play(actor, action)?;
                 let mut worst = u32::MAX;

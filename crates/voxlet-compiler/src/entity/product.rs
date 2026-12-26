@@ -34,6 +34,8 @@ pub struct AssetDescriptor {
     #[serde(default)]
     pub dependency: String,
     pub parts: BTreeMap<String, Part>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sockets: super::Sockets,
     pub tags: Vec<String>,
     pub actor_id: String,
     pub rig_id: String,
@@ -69,7 +71,7 @@ impl Document {
             .representations
             .get(key)
             .ok_or("missing representation")?;
-        let bytes = serde_json::to_vec(&(
+        let mut bytes = serde_json::to_vec(&(
             self.schema_version,
             &self.entity_id,
             &self.display_name,
@@ -81,6 +83,9 @@ impl Document {
             rep,
         ))
         .map_err(|e| e.to_string())?;
+        if !self.sockets.is_empty() {
+            serde_json::to_writer(&mut bytes, &self.sockets).map_err(|e| e.to_string())?;
+        }
         Ok(format!("{:016x}", content_hash(&bytes)))
     }
 
@@ -174,6 +179,7 @@ impl Document {
                 artifact,
                 dependency,
                 parts: self.parts.clone(),
+                sockets: self.sockets.clone(),
                 tags: self.tags.clone(),
                 actor_id,
                 rig_id,

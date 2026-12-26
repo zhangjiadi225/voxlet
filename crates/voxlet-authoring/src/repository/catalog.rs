@@ -21,6 +21,8 @@ pub struct Search {
     pub actions: Vec<String>,
     pub editable: bool,
     pub reviewed: bool,
+    pub transactional: bool,
+    pub approved: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -35,6 +37,10 @@ pub struct Hit {
     pub declared_actions: Vec<String>,
     pub playable: BTreeMap<String, Vec<String>>,
     pub editable: bool,
+    pub transactional: bool,
+    pub can_adopt: bool,
+    pub sockets: voxlet_compiler::entity::Sockets,
+    pub approved_actions: BTreeMap<String, Vec<String>>,
     pub passed_checks: Vec<String>,
     pub reviewed: bool,
     pub warnings: Vec<String>,
@@ -119,6 +125,8 @@ impl Search {
         doc.validate()?;
         let revision = doc.revision()?;
         if self.reviewed
+            || self.transactional
+            || self.approved
             || !self.actions.is_empty()
             || self
                 .representations
@@ -145,6 +153,10 @@ impl Search {
             declared_actions: doc.actions.into_keys().collect(),
             playable: BTreeMap::new(),
             editable: true,
+            transactional: false,
+            can_adopt: true,
+            sockets: doc.sockets,
+            approved_actions: BTreeMap::new(),
             passed_checks: vec![],
             reviewed: false,
             warnings: vec!["source only".into()],
@@ -184,6 +196,10 @@ impl Search {
             declared_actions: vec![],
             playable: BTreeMap::new(),
             editable: false,
+            transactional: false,
+            can_adopt: false,
+            sockets: info.sockets.clone(),
+            approved_actions: BTreeMap::new(),
             passed_checks: vec![],
             reviewed: false,
             warnings: vec![],
@@ -209,10 +225,13 @@ impl Search {
             }
             _ => hit.warnings.push("missing or stale editable source".into()),
         }
-        if raw.get("repository").is_some() && hit.warnings.is_empty() {
+        let versioned = raw.get("repository").is_some();
+        if versioned && hit.warnings.is_empty() {
             let index: Index = serde_json::from_value(raw).map_err(|e| e.to_string())?;
             let current = index.current(path)?;
             current.verify(path)?;
+            hit.transactional = true;
+            hit.approved_actions = current.approved_actions();
             hit.reviewed = current.review.is_some() && current.report.passed();
             hit.passed_checks = current
                 .report
@@ -222,7 +241,11 @@ impl Search {
                 .map(|(k, _)| k)
                 .collect();
         }
-        if (self.editable && !hit.editable) || (self.reviewed && !hit.reviewed) {
+        hit.can_adopt = hit.editable && !versioned;
+        if (self.editable && !hit.editable)
+            || (self.reviewed && !hit.reviewed)
+            || (self.transactional && !hit.transactional)
+        {
             return Ok(None);
         }
         let targets: Vec<_> = if self.representations.is_empty() {
@@ -231,6 +254,13 @@ impl Search {
             self.representations.iter().collect()
         };
         if targets.into_iter().any(|key| {
+            if self.approved
+                && hit.approved_actions.get(key).is_none_or(|ids| {
+                    ids.is_empty() || self.actions.iter().any(|id| !ids.contains(id))
+                })
+            {
+                return true;
+            }
             hit.playable
                 .get(key)
                 .is_none_or(|clips| self.actions.iter().any(|id| !clips.contains(id)))

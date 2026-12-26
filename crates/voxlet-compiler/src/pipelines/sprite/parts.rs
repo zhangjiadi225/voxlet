@@ -330,10 +330,10 @@ impl PixelArt {
         doc: &Document,
         order: &[usize],
         colors: &Colors,
-        action: &str,
-        beat: usize,
-        time_ms: u32,
+        key: (&str, usize, u32),
+        inactive: &BTreeSet<String>,
     ) -> Result<(RgbaImage, FrameMap), String> {
+        let (action, beat, time_ms) = key;
         let [w, h] = self.canvas;
         let mut poses = BTreeMap::<&str, Affine2>::new();
         for &i in order {
@@ -366,7 +366,8 @@ impl PixelArt {
             let pose = poses[layer.part.as_str()];
             let transform = pose * Affine2::from_translation(-Vec2::from(layer.pivot));
             let mut clipped = 0;
-            if !k.hidden {
+            let hidden = k.hidden || inactive.contains(&layer.part);
+            if !hidden {
                 for (y, row) in rows.iter().enumerate() {
                     for (x, key) in row.as_bytes().chunks_exact(colors.width).enumerate() {
                         let p =
@@ -392,7 +393,7 @@ impl PixelArt {
             projected.push(Projection {
                 layer,
                 rows,
-                hidden: k.hidden,
+                hidden,
                 inverse: transform.inverse(),
                 region: Region {
                     source_frame: k.frame,
@@ -454,6 +455,7 @@ impl PixelArt {
         id: &str,
     ) -> Result<(VoxletWorldBundle, Vec<FrameMap>), String> {
         let (colors, order) = self.prepare(doc)?;
+        let inactive = doc.inactive_parts(&Default::default())?;
         let mut frames = Vec::new();
         let mut maps = Vec::new();
         let mut clips = Vec::new();
@@ -467,7 +469,8 @@ impl PixelArt {
             let mut keyframes = Vec::new();
             for (beat, &t) in times.iter().enumerate() {
                 if name != REST || beat == 0 {
-                    let (image, map) = self.render(doc, &order, &colors, name, beat, t)?;
+                    let (image, map) =
+                        self.render(doc, &order, &colors, (name, beat, t), &inactive)?;
                     frames.push(image);
                     maps.push(map);
                 }

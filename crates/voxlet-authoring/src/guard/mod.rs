@@ -2,6 +2,9 @@
 //! The candidate can change a document but never its evaluator or requirements.
 mod evaluate;
 mod repair;
+mod readiness;
+pub(crate) use readiness::track_scope;
+pub use readiness::{RequiredView, TrackProof};
 
 use crate::playback::{Marker, MotionGoal};
 pub use repair::{Attempt, Mutation, Trial};
@@ -16,7 +19,10 @@ use voxlet_compiler::{
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
+    #[serde(default)]
     pub rules: BTreeMap<String, Rule>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: BTreeMap<String, RequiredView>,
     /// Require image review before publication.
     #[serde(default)]
     pub visual_review: bool,
@@ -61,6 +67,21 @@ pub enum Check {
         #[serde(default)]
         detail: Detail,
         expect: RayExpectation,
+    },
+    PosedRay {
+        action: String,
+        beat: usize,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        #[serde(default)]
+        detail: Detail,
+        expect: RayExpectation,
+    },
+    PixelContact {
+        action: String,
+        beat: usize,
+        first: String,
+        second: String,
     },
     Coverage {
         target: Target,
@@ -135,14 +156,34 @@ pub struct Report {
     pub policy_id: String,
     pub artifacts: BTreeMap<String, String>,
     pub checks: BTreeMap<String, Finding>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub coverage: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 impl Report {
     pub fn passed(&self) -> bool {
+        !self.checks.is_empty() && self.satisfied()
+    }
+    fn satisfied(&self) -> bool {
         self.checks.values().all(|f| f.status == Status::Pass)
     }
 }
 
+impl Check {
+    pub fn action(&self) -> &str {
+        match self {
+            Self::Motion { goal } => &goal.action,
+            Self::Join { action, .. }
+            | Self::Visible { action, .. }
+            | Self::Separation { action, .. }
+            | Self::PixelContact { action, .. }
+            | Self::PosedRay { action, .. } => action,
+            Self::Coverage { .. } | Self::Fit { .. } | Self::Ray { .. } => {
+                voxlet_compiler::entity::REST
+            }
+        }
+    }
+}
 impl Policy {
     pub fn id(&self) -> Result<String, String> {
         let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;

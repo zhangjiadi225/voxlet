@@ -125,6 +125,7 @@ fn capture(
         size,
         detail,
         budget: rendered.budget,
+        expected_particle_draws: Some(frame.surfel_instances.len()),
         allocations,
     })
 }
@@ -223,21 +224,15 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
         "scene-{:016x}",
         fnv1a_64(&serde_json::to_vec(&scene.stage).map_err(|e| e.to_string())?)
     );
-    let instance = scene
-        .stage
-        .cast
-        .actors
-        .get(&req.actor)
-        .ok_or("unknown actor")?;
-    let map = scene.maps.get(&instance.asset).ok_or("missing scene map")?;
+    let map = scene.source_map(&req.actor)?;
     let camera = scene.camera(&req.camera)?;
-    let bundle = &mut scene.world;
-    force_detail(bundle, req.detail)?;
     let idx = req
         .compare_part
         .as_deref()
-        .map(|part| part_index(bundle, map, part))
+        .map(|part| part_index(&scene.world, map, part))
         .transpose()?;
+    let bundle = &mut scene.world;
+    force_detail(bundle, req.detail)?;
     let mut replay = Replay::new(bundle);
     replay.sim.camera = camera;
     let observed = replay.at(req.time_ms)?;

@@ -25,6 +25,8 @@ pub struct Trial {
     pub attempts: Vec<Attempt>,
     pub stop: String,
     pub eligible: bool,
+    pub configured: bool,
+    pub tracks: Vec<super::TrackProof>,
     #[serde(skip)]
     pub candidate: Document,
 }
@@ -64,14 +66,33 @@ impl Policy {
             candidate = candidate.edited(&change.rep, &change.ops)?;
         }
         let after = evaluator.run(&candidate, self)?;
-        let eligible = before.revision != after.revision && after.passed();
+        let tracks = evaluator.tracks(&candidate, self, &after, changes);
+        let configured = !self.rules.is_empty();
+        let missing = tracks.iter().any(|t| !t.uncovered.is_empty());
+        let eligible = before.revision != after.revision
+            && after.satisfied()
+            && tracks.iter().all(|t| t.playback_error.is_none())
+            && (!configured || !missing);
+        let stop = if !after.satisfied() || tracks.iter().any(|t| t.playback_error.is_some()) {
+            "rejected"
+        } else if !configured {
+            "unchecked"
+        } else if missing {
+            "missing_action_goals"
+        } else if eligible {
+            "passed"
+        } else {
+            "unchanged"
+        };
         Ok(Trial {
             before,
             after,
             candidate,
             mutations: changes.to_vec(),
             attempts: vec![],
-            stop: if eligible { "passed" } else { "rejected" }.into(),
+            configured,
+            tracks,
+            stop: stop.into(),
             eligible,
         })
     }
@@ -84,6 +105,9 @@ impl Policy {
         let mut attempts = vec![];
         let mut mutations = vec![];
         let stop = 'search: loop {
+            if self.rules.is_empty() {
+                break "unchecked";
+            }
             if after.passed() {
                 break if mutations.is_empty() {
                     "already_satisfied"
@@ -134,6 +158,8 @@ impl Policy {
             break "no_safe_improvement";
         };
         Ok(Trial {
+            configured: !self.rules.is_empty(),
+            tracks: vec![],
             eligible: after.passed() && !mutations.is_empty(),
             before,
             after,

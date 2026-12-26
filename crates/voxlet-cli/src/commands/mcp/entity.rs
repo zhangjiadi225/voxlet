@@ -12,9 +12,9 @@ pub(super) fn definitions() -> [Value; 2] {
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Compose a pinned scene, create a local entity project or stage, repair, accept, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Compose a pinned scene with acceptance checks, create or adopt a local project, stage edits with additional goals, repair, accept, approve, discard and restore a version. Inspect the draft first. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose."},
+            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
     ]
 }

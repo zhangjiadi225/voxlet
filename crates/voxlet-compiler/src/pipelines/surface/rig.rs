@@ -63,6 +63,7 @@ impl SurfaceModel {
         if self.nodes.keys().ne(doc.parts.keys()) {
             return Err("surface requires one node per part".into());
         }
+        let inactive = doc.inactive_parts(&Default::default())?;
         let rig_id = format!("{id}.rig");
         let mut bones = Vec::new();
         let mut indices = BTreeMap::new();
@@ -122,7 +123,7 @@ impl SurfaceModel {
                     &samples.points,
                 )
                 .map_err(|e| format!("{part}: {e}"))?;
-            if !samples.points.is_empty() {
+            if !samples.points.is_empty() && !inactive.contains(part) {
                 samples.rank_tiers()?;
                 remaining -= samples.points.len();
                 let sid = format!("{id}.{part}");

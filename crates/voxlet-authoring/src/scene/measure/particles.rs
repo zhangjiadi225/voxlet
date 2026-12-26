@@ -5,18 +5,18 @@ use serde::Serialize;
 use voxlet_compiler::pipelines::surface::{Address, PartMap};
 
 #[derive(Serialize)]
-pub(super) struct Hit {
+pub(crate) struct Hit {
     pub position: [f32; 3],
     distance: f32,
     normal: [f32; 3],
     actor: String,
-    part: String,
-    patch: String,
+    pub(crate) part: String,
+    pub(crate) patch: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    point_id: Option<String>,
+    pub(crate) point_id: Option<String>,
     section: u32,
     uv: [f32; 2],
-    rgb: [u8; 3],
+    pub(crate) rgb: [u8; 3],
 }
 
 impl Hit {
@@ -69,7 +69,7 @@ impl Frame<'_> {
             {
                 let asset = self
                     .scene
-                    .world
+                    .world()
                     .surfels
                     .get(draw.surfel_index as usize)
                     .ok_or("missing particle asset")?;

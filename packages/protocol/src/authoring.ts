@@ -12,12 +12,26 @@ export interface VoxletSurfaceMaterial {
   emissive?: number;
 }
 
+export interface VoxletSurfacePoint {
+  pos: XYZ;
+  normal: XYZ;
+  radius: number;
+  material?: VoxletSurfaceMaterial | null;
+}
+
+type Stroke = {
+  id: string;
+  region: { kind: 'band'; section: number; u: XY; v: XY }
+    | { kind: 'point'; id: string } | { kind: 'points'; ids: string[] };
+  effect: { kind: 'paint'; material: VoxletSurfaceMaterial } | { kind: 'erase' | 'restore' };
+};
+
 export interface VoxletSurfacePatch {
   center?: XYZ;
   rotation_deg?: XYZ;
   material: VoxletSurfaceMaterial;
   spacing?: number;
-  strokes?: Fields[];
+  strokes?: Stroke[];
   shape:
     | { kind: 'plane'; size: XY }
     | { kind: 'box'; size: XYZ }
@@ -25,12 +39,7 @@ export interface VoxletSurfacePatch {
     | { kind: 'revolve'; profile: XY[] }
     | {
         kind: 'points';
-        points: Record<string, {
-          pos: XYZ;
-          normal: XYZ;
-          radius: number;
-          material?: VoxletSurfaceMaterial | null;
-        }>;
+        points: Record<string, VoxletSurfacePoint>;
       };
 }
 
@@ -91,6 +100,8 @@ export interface VoxletEntitySource {
     locked?: Array<'color' | 'shape' | 'motion'>;
     limits_deg?: XY | null;
   }>;
+  /** The option value is a direct child ID. Its offset is parent-local. */
+  sockets?: Record<string, { parent: string; options: Record<string, string>; default?: string | null }>;
   actions?: Record<string, {
     beats_ms: number[];
     angles_deg?: Record<string, number[]>;
@@ -99,15 +110,117 @@ export interface VoxletEntitySource {
   representations: Record<string, VoxletPixelLayers | VoxletParticleSurface>;
 }
 
+type Detail = 'coarse' | 'full';
+type Target = { part: string; patch: string };
+type Selector = { id?: string; role?: string; side?: string; tag?: string; under?: string };
+type Search = { part: string; deltas_deg: number[] };
+type Ray = { origin: XYZ; direction: XYZ };
+type RayGoal = { kind: 'clear' } | { kind: 'hit'; target: Target; point_id?: string; rgb?: XYZ };
+
+export type VoxletMarker = {
+  part: string;
+  anchor?: string | null;
+  particle?: ({ kind: 'point'; patch: string; point_id: string }
+    | { kind: 'sample'; patch: string; section: number; uv: XY }) | null;
+};
+
+type MotionGoal = {
+  action: string; moving: VoxletMarker; reference: VoxletMarker; window_ms: XY;
+  axis: XYZ; min_excursion: number; cycles: number; return_tolerance: number;
+};
+
+export type VoxletAuthorRule = { rep: string } & (
+  | { kind: 'visible'; part: string; action: string; min_pixels: number }
+  | { kind: 'motion'; goal: MotionGoal }
+  | { kind: 'join'; moving: VoxletMarker; reference: VoxletMarker; action: string; beat: number;
+      tolerance: number; align?: boolean; search?: Search[] }
+  | { kind: 'separation'; a: VoxletMarker; b: VoxletMarker; action: string; beat?: number;
+      minimum: number; search?: Search[] }
+  | { kind: 'pixel_contact'; first: string; second: string; action: string; beat: number }
+  | ({ kind: 'ray'; expect: RayGoal; detail?: Detail } & Ray)
+  | ({ kind: 'posed_ray'; action: string; beat: number; expect: RayGoal; detail?: Detail } & Ray)
+  | { kind: 'coverage'; target: Target; minimum: number; detail?: Detail; refine?: boolean }
+  | { kind: 'fit'; ring: Target; shaft: Target; min_gap: number; target_gap?: number; detail?: Detail }
+);
+
 export interface VoxletAuthorPolicy {
-  rules: Record<string, Fields & { rep: string; kind: string }>;
+  rules?: Record<string, VoxletAuthorRule>;
   visual_review?: boolean;
+  views?: Record<string, {
+    rep: string; action: string; time_ms: number; view_deg: XY; size: XY; full_detail?: boolean;
+  }>;
 }
 
-type EntityQuery = Fields & {
-  op: 'describe' | 'source' | 'neighborhood' | 'checks' | 'action' | 'pixel' | 'pick' | 'section' | 'coverage' | 'fit' | 'motion' | 'trace';
-};
-type Mutation = { rep: string; ops: Array<Fields & { part: string; op: string }> };
+type Selection = { by: 'id'; actor: string } | { by: 'leftmost'; camera: string; asset?: string };
+type Subject = { actor: string; part?: string; patch?: string };
+type Probe =
+  | { kind: 'visibility'; actor: string; part: string }
+  | ({ kind: 'ray'; subject?: Subject } & Ray)
+  | { kind: 'span'; subject: Subject; axis: XYZ }
+  | { kind: 'separation'; first: Subject; second: Subject; margin: number }
+  | { kind: 'passage'; body: Subject; first: Subject; second: Subject; axis: XYZ; margin: number }
+  | { kind: 'support'; actor: string; feet: VoxletMarker[]; platform?: Subject; floor_z?: number; tolerance: number };
+
+export interface VoxletSceneInspection {
+  selection?: Selection;
+  times_ms?: number[];
+  views?: string[];
+  viewport?: XY;
+  detail?: Detail;
+  markers?: VoxletMarker[];
+  probes?: Record<string, Probe>;
+  expect?: Record<string,
+    | { kind: 'visible'; min_pixels: number }
+    | { kind: 'clear' | 'separated' | 'supported' | 'fits' }
+    | ({ kind: 'hit'; point_id?: string } & Subject)
+    | { kind: 'clip'; actor: string; action: string }>;
+}
+
+export interface VoxletActionPattern {
+  beats_ms: number[];
+  looped?: boolean;
+  tracks: Record<string, {
+    selector: Selector; parent_role?: string | null; parent_track?: string | null;
+    axis?: XYZ | null; angles_deg?: number[]; poses?: string[];
+  }>;
+  contacts?: Array<{ first: Selector; second: Selector; beat: number }>;
+}
+
+type EntityQuery =
+  | { op: 'describe'; selector?: Selector }
+  | { op: 'source'; rep: string; part: string; frame?: number; patch?: string; point_id?: string }
+  | { op: 'checks' }
+  | { op: 'action'; action: string; pattern?: VoxletActionPattern }
+  | { op: 'neighborhood'; rep: string; target: Target; seed: string; radius: number }
+  | { op: 'pixel'; rep: string; action: string; beat: number; canvas: XY }
+  | ({ op: 'pick'; rep: string; detail?: Detail } & Ray)
+  | { op: 'section'; rep: string; origin: XYZ; normal: XYZ; detail?: Detail }
+  | { op: 'coverage'; rep: string; target: Target; detail?: Detail }
+  | { op: 'fit'; rep: string; ring: Target; shaft: Target; detail?: Detail }
+  | { op: 'motion'; rep: string; goal: MotionGoal }
+  | { op: 'trace'; rep: string; marker: VoxletMarker; action: string; times_ms: number[] };
+
+type Tool = { kind: 'pull'; distance: number } | { kind: 'slide'; delta: XYZ }
+  | { kind: 'smooth'; strength: number } | { kind: 'refine'; spacing: number; prefix: string };
+type Beat = { action: string; beat: number };
+
+export type VoxletAuthorEdit = { part: string } & (
+  | ({ op: 'angle'; degrees: number } & Beat)
+  | ({ op: 'shift_layer'; delta_px: XY } & Beat)
+  | ({ op: 'paint_pixel'; canvas: XY; glyph: string; color?: string } & Beat)
+  | ({ op: 'recolor_visible'; from: string; glyph: string; color?: string } & Beat)
+  | { op: 'animate'; action: string; beats_ms: number[]; looped?: boolean; angles_deg?: number[]; keys?: VoxletPixelPose[] }
+  | { op: 'name_pose'; pose: string; key: VoxletPixelPose }
+  | { op: 'bind'; binding: NonNullable<VoxletParticleSurface['nodes'][string]['binding']> }
+  | { op: 'move_patch'; patch: string; delta: XYZ }
+  | { op: 'draw'; patch: string; stroke: Stroke }
+  | { op: 'add_patch'; patch: string; source: VoxletSurfacePatch }
+  | { op: 'remove_patch'; patch: string }
+  | { op: 'resample'; patch: string; spacing: number }
+  | { op: 'add_point'; patch: string; point_id: string; point: VoxletSurfacePoint }
+  | { op: 'sculpt'; patch: string; seed: string; radius: number; tool: Tool }
+);
+type Mutation = { rep: string; ops: VoxletAuthorEdit[] };
 type Guarded = { source: VoxletEntitySource; policy: VoxletAuthorPolicy };
 
 export interface VoxletRegionOptions {
@@ -147,7 +260,7 @@ export type VoxletAuthorRequest =
   | { op: 'regions'; size: XY; rgba_hex: string; options?: VoxletRegionOptions }
   | { op: 'build'; source: VoxletEntitySource; rep?: string }
   | { op: 'query'; source: VoxletEntitySource; request: EntityQuery; policy?: VoxletAuthorPolicy }
-  | (Guarded & { op: 'trial'; changes: Mutation[] })
+  | (Guarded & { op: 'trial'; changes: Mutation[]; add_goals?: VoxletAuthorPolicy })
   | (Guarded & { op: 'repair'; budget: number })
   | {
       op: 'scene';
@@ -155,11 +268,16 @@ export type VoxletAuthorRequest =
       cast: {
         id: string;
         assets: Record<string, { directory: string; rep: string; revision?: string | null }>;
-        actors: Record<string, Fields & { asset: string }>;
-        cameras?: Fields[];
+        actors: Record<string, {
+          asset: string; position?: XYZ; yaw_deg?: number; scale?: number; action?: string;
+          phase_ms?: number; equipment?: Record<string, string | null>;
+        }>;
+        cameras?: Array<{ id: string; name: string; target: XYZ; yaw_rad: number; pitch_rad: number; ortho_height_voxels: number }>;
+        environment?: Fields;
+        acceptance?: VoxletSceneInspection;
       };
-      perform?: { selection: Fields; action: string };
-      inspection?: Fields;
+      perform?: { selection: Selection; action: string };
+      inspection?: VoxletSceneInspection;
     };
 
 export interface VoxletAuthorResult extends Fields {
@@ -170,10 +288,13 @@ export interface VoxletAuthorResult extends Fields {
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;
   evidence?: Fields;
-  trial?: Fields & { eligible: boolean; stop: string };
+  trial?: Fields & { eligible: boolean; configured: boolean; stop: string; tracks: Array<{
+    rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
+  }> };
   candidate?: VoxletEntitySource;
   requires_visual_review?: boolean;
   scene_id?: string;
+  acceptance?: { scene_id: string; assessment: { configured: boolean; passed: boolean; samples: Fields[] } } | null;
   inspection?: Fields;
 }
 
