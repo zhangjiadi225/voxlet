@@ -17,6 +17,7 @@ mod layers;
 mod manifest;
 mod normal_map;
 mod pack_writer;
+pub mod parts;
 mod pixel_grid;
 mod types;
 mod video;

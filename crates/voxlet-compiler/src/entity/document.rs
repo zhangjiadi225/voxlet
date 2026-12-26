@@ -1,0 +1,234 @@
+//! Inline, portable authoring input. Neither sources nor selectors depend on frame/point order.
+use crate::media::storage::{check_id, content_hash};
+use crate::pipelines::sprite::parts::PixelArt;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use voxlet_format::{LoopMode, VoxletLimits};
+
+pub const AUTHORING_VERSION: u32 = 2;
+pub const REST: &str = "__rest";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub schema_version: u32,
+    pub entity_id: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub parts: BTreeMap<String, Part>,
+    #[serde(default)]
+    pub actions: BTreeMap<String, Action>,
+    pub representations: BTreeMap<String, Representation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Representation {
+    Pixels(PixelArt),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub role: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub side: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub locked: BTreeSet<Lock>,
+    #[serde(default)]
+    pub limits_deg: Option<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lock {
+    Color,
+    Shape,
+    Motion,
+}
+
+/// The final beat defines the duration. Tracks contain angles at the beats, in degrees.
+/// Geometry and local joint axes are specific to each representation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub beats_ms: Vec<u32>,
+    #[serde(default)]
+    pub angles_deg: BTreeMap<String, Vec<f32>>,
+    #[serde(default)]
+    pub looped: bool,
+}
+
+impl Action {
+    pub fn duration_ms(&self) -> u32 {
+        self.beats_ms.last().copied().unwrap_or_default()
+    }
+
+    pub(crate) fn mode(&self) -> LoopMode {
+        if self.looped {
+            LoopMode::Loop
+        } else {
+            LoopMode::Once
+        }
+    }
+
+    pub(crate) fn angle(&self, part: &str, beat: usize) -> f32 {
+        self.angles_deg.get(part).map_or(0.0, |angles| angles[beat])
+    }
+}
+
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Selector {
+    pub id: Option<String>,
+    pub role: Option<String>,
+    pub side: Option<String>,
+    pub tag: Option<String>,
+    pub under: Option<String>,
+}
+
+impl Document {
+    /// Content ID for optimistic editing. This is neither an authorization token nor a signature.
+    pub fn revision(&self) -> Result<String, String> {
+        let encoded = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        Ok(format!("{:016x}", content_hash(&encoded)))
+    }
+
+    /// Parents must precede children in Voxlet rigs. Preserve stable lexical order among siblings.
+    pub fn part_order(&self) -> Result<Vec<&str>, String> {
+        let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut order = Vec::new();
+        for (id, part) in &self.parts {
+            if let Some(parent) = &part.parent {
+                if !self.parts.contains_key(parent) {
+                    return Err(format!("{id}: unknown parent {parent}"));
+                }
+                children.entry(parent).or_default().push(id);
+            } else {
+                order.push(id.as_str());
+            }
+        }
+        let mut i = 0;
+        while i < order.len() {
+            if let Some(next) = children.get(order[i]) {
+                order.extend_from_slice(next);
+            }
+            i += 1;
+        }
+        if order.len() != self.parts.len() {
+            return Err("part hierarchy contains a cycle".into());
+        }
+        Ok(order)
+    }
+
+    pub fn select(&self, filter: &Selector) -> Result<Vec<&str>, String> {
+        let mut matches = Vec::new();
+        let mut descendants = BTreeSet::<&str>::new();
+        for id in self.part_order()? {
+            let part = &self.parts[id];
+            if let Some(root) = filter.under.as_deref() {
+                if id != root
+                    && !part
+                        .parent
+                        .as_deref()
+                        .is_some_and(|p| descendants.contains(p))
+                {
+                    continue;
+                }
+                descendants.insert(id);
+            }
+            if filter.id.as_deref().is_none_or(|v| id == v)
+                && filter.role.as_deref().is_none_or(|v| part.role == v)
+                && filter
+                    .side
+                    .as_ref()
+                    .is_none_or(|v| part.side.as_ref() == Some(v))
+                && filter.tag.as_ref().is_none_or(|v| part.tags.contains(v))
+            {
+                matches.push(id);
+            }
+        }
+        Ok(matches)
+    }
+
+    pub fn unique_part(&self, filter: &Selector) -> Result<&str, String> {
+        match self.select(filter)?.as_slice() {
+            [id] => Ok(*id),
+            [] => Err("selection matched no parts".into()),
+            ids => Err(format!("ambiguous selection: {}", ids.join(", "))),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let limits = VoxletLimits::default();
+        if self.schema_version != AUTHORING_VERSION {
+            return Err(format!("expected schema_version {AUTHORING_VERSION}"));
+        }
+        if self.parts.is_empty()
+            || self.parts.len() > u16::MAX as usize
+            || self.representations.is_empty()
+        {
+            return Err("expected 1..65535 parts and at least one representation".into());
+        }
+        for id in std::iter::once(&self.entity_id)
+            .chain(self.parts.keys())
+            .chain(self.actions.keys())
+            .chain(self.representations.keys())
+        {
+            check_id(id).map_err(|e| e.to_string())?;
+        }
+        self.part_order()?;
+        for (id, part) in &self.parts {
+            if part.role.trim().is_empty() {
+                return Err(format!("{id}: missing role"));
+            }
+            if let Some([min, max]) = part.limits_deg {
+                if !min.is_finite() || !max.is_finite() || min > 0.0 || max < 0.0 {
+                    return Err(format!("{id}: joint limits must include the rest angle"));
+                }
+            }
+        }
+        let mut beats = 1usize;
+        for (id, action) in &self.actions {
+            let times = &action.beats_ms;
+            if id == REST
+                || times.len() < 2
+                || times[0] != 0
+                || times.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err(format!("{id}: reserved name or invalid action clock"));
+            }
+            beats = beats.saturating_add(times.len());
+            for (part, angles) in &action.angles_deg {
+                let joint = self
+                    .parts
+                    .get(part)
+                    .ok_or_else(|| format!("{id}: unknown joint {part}"))?;
+                if angles.len() != times.len()
+                    || angles.iter().any(|a| {
+                        !a.is_finite()
+                            || joint.limits_deg.is_some_and(|[lo, hi]| *a < lo || *a > hi)
+                    })
+                {
+                    return Err(format!(
+                        "{id}: invalid samples or limit violation at {part}"
+                    ));
+                }
+            }
+        }
+        if beats > u16::MAX as usize
+            || beats.saturating_mul(self.parts.len()) > limits.max_uncompressed_bytes / 128
+        {
+            return Err("motion data exceeds the frame or memory budget".into());
+        }
+        Ok(())
+    }
+}
