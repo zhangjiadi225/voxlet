@@ -111,6 +111,8 @@ function drawFittedFrame(
 
 /**
  * Record a live WebGPU/2D canvas to WebM via `captureStream` + `MediaRecorder`.
+ * Reads strictly from the renderer `sourceCanvas`, excluding DOM editor overlays
+ * (calibration reference artwork, anchors, and alignment guides).
  */
 export function recordCanvasToWebM(opts: RecordCanvasOptions): Promise<Blob> {
   const { sourceCanvas, width, height, fps, durationMs, transparent, onProgress, signal } = opts;

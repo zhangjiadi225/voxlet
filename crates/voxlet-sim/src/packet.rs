@@ -12,6 +12,13 @@ use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec};
 pub enum HostPacket {
     /// Smoothly or immediately adjust day-to-lantern-night blend (`0.0` day .. `1.0` night).
     SetNightBlend { value: f32 },
+    /// Restore a recorded orthographic camera immediately, cancelling any tour or tween.
+    SetCamera {
+        target: [f32; 3],
+        yaw_rad: f32,
+        pitch_rad: f32,
+        ortho_height_voxels: f32,
+    },
     /// Pan oblique scroll camera in world plane (`dx` along scroll, `dy` across river depth).
     PanCamera { dx: f32, dy: f32 },
     /// Zoom orthographic height (`factor < 1.0` zooms in, `> 1.0` zooms out).
@@ -49,6 +56,15 @@ pub enum HostPacket {
     SetBonePreview {
         actor_id: String,
         bone_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        rotation_quat: Option<[f32; 4]>,
+    },
+    /// Temporarily replace one view-relative bone driver's rotation sample.
+    /// Send explicit null for the same driver and input to restore the authored key.
+    SetViewRotationPreview {
+        actor_id: String,
+        driver_id: String,
+        input_deg: f32,
         #[serde(deserialize_with = "Option::deserialize")]
         rotation_quat: Option<[f32; 4]>,
     },
@@ -152,6 +168,8 @@ pub enum HostPacket {
         name: String,
         value: f32,
     },
+    /// Clear a host parameter override on an actor (or `"*"`), restoring the current track/default value.
+    ClearAgentParam { actor_id: String, name: String },
     /// Attach or detach (`part_id: None`) a modular rigid part/accessory on a named rig socket.
     SetSocketPart {
         actor_id: String,
@@ -172,14 +190,21 @@ pub enum HostPacket {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum MediaPacket {
-    SeekMediaFrame { frame_id: u32 },
+    SeekMediaFrame {
+        frame_id: u32,
+    },
     SetLayerTransform {
         layer_id: String,
         transform_2d: [f32; 6],
         opacity: f32,
     },
-    SetLayerVisible { layer_id: String, visible: bool },
-    SetParticleField { field: ParticleFieldState },
+    SetLayerVisible {
+        layer_id: String,
+        visible: bool,
+    },
+    SetParticleField {
+        field: ParticleFieldState,
+    },
     RestoreReconstruction {
         #[serde(default)]
         mode: ReconstructionMode,
@@ -212,6 +237,15 @@ mod tests {
     fn host_packet_and_event_tags_match_typescript_protocol() {
         let samples = vec![
             (HostPacket::SetNightBlend { value: 0.5 }, "setNightBlend"),
+            (
+                HostPacket::SetCamera {
+                    target: [1.0; 3],
+                    yaw_rad: 0.25,
+                    pitch_rad: 0.5,
+                    ortho_height_voxels: 32.0,
+                },
+                "setCamera",
+            ),
             (HostPacket::PanCamera { dx: 1.0, dy: 2.0 }, "panCamera"),
             (HostPacket::ZoomCamera { factor: 1.0 }, "zoomCamera"),
             (
@@ -225,7 +259,10 @@ mod tests {
                 HostPacket::SelectPreset { id: "hero".into() },
                 "selectPreset",
             ),
-            (HostPacket::SetTourPlaying { playing: true }, "setTourPlaying"),
+            (
+                HostPacket::SetTourPlaying { playing: true },
+                "setTourPlaying",
+            ),
             (HostPacket::SetPaused { paused: false }, "setPaused"),
             (HostPacket::SetTimeScale { scale: 1.0 }, "setTimeScale"),
             (HostPacket::SeekTimeMs { time_ms: 500 }, "seekTimeMs"),
@@ -260,6 +297,15 @@ mod tests {
                     rotation_quat: Some([0., 0., 0., 1.]),
                 },
                 "setBonePreview",
+            ),
+            (
+                HostPacket::SetViewRotationPreview {
+                    actor_id: "a".into(),
+                    driver_id: "turn".into(),
+                    input_deg: 30.,
+                    rotation_quat: None,
+                },
+                "setViewRotationPreview",
             ),
             (
                 HostPacket::SetParticleEmitter {
@@ -313,7 +359,10 @@ mod tests {
                 },
                 "setTransitionConfig",
             ),
-            (HostPacket::SetPixelUpscale { upscale: 2 }, "setPixelUpscale"),
+            (
+                HostPacket::SetPixelUpscale { upscale: 2 },
+                "setPixelUpscale",
+            ),
             (
                 HostPacket::SetAgentState {
                     actor_id: "a".into(),
@@ -394,6 +443,13 @@ mod tests {
                 "setAgentParam",
             ),
             (
+                HostPacket::ClearAgentParam {
+                    actor_id: "a".into(),
+                    name: "energy".into(),
+                },
+                "clearAgentParam",
+            ),
+            (
                 HostPacket::SetSocketPart {
                     actor_id: "a".into(),
                     socket_id: "head_top".into(),
@@ -434,7 +490,10 @@ mod tests {
                 },
                 "directorCueChanged",
             ),
-            (EngineEvent::PresetReached { id: "p".into() }, "presetReached"),
+            (
+                EngineEvent::PresetReached { id: "p".into() },
+                "presetReached",
+            ),
         ];
         for (ev, expected) in events {
             assert!(protocol.contains(&format!("event: '{expected}'")));

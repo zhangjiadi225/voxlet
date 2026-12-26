@@ -115,6 +115,17 @@ impl Scene {
         } else {
             &req.times_ms
         };
+        let screen_regions = req
+            .probes
+            .values()
+            .any(|p| matches!(p, Probe::Region { .. }))
+            && self.world.rigs.iter().any(|rig| {
+                rig.extensions.as_ref().is_some_and(|ext| {
+                    ext.drivers
+                        .iter()
+                        .any(|driver| driver.scope == voxlet_format::RigDriverScope::ViewRelative)
+                })
+            });
         for id in &views {
             let mut replay = Replay::new(&self.world);
             replay.sim.camera = self.camera(id)?;
@@ -138,11 +149,26 @@ impl Scene {
                             markers.push(frame.observe(actor, marker)?);
                         }
                     }
-                    actors.push(json!({"actor":actor,"asset":spec.asset,"requested_clip":pose.requested,"clip":pose.resolved,"transitioning":pose.transitioning,"clock_ms":pose.clock_ms,
+                    let mut sample = json!({"actor":actor,"asset":spec.asset,"requested_clip":pose.requested,"clip":pose.resolved,"transitioning":pose.transitioning,"clock_ms":pose.clock_ms,
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
-                        "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
+                        "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers});
+                    if pose.variant_basis.is_some()
+                        && replay
+                            .sim
+                            .matches_action(pose, &pose.requested, camera.yaw_rad)
+                    {
+                        sample["variant_basis"] = json!(pose.variant_basis);
+                    }
+                    actors.push(sample);
                 }
-                let probes = frame.measure(&self.stage, &req.probes);
+                // Screen selection sees the corrected draws. Contacts, world
+                // rays and marker locations keep the shared physical pose.
+                let projected = screen_regions.then(|| replay.screen_view(&observed, camera));
+                let screen = projected
+                    .as_ref()
+                    .map(|view| Frame::new(self, view, viewport, req.detail))
+                    .transpose()?;
+                let probes = frame.measure(&self.stage, &req.probes, screen.as_ref());
                 result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work}));
             }
         }

@@ -15,9 +15,7 @@ use voxlet_format::{StoryboardEventKind, StoryboardSequence, VoxletLimits};
 use crate::media::{storage::check_id, AnchorMode};
 use crate::pack::CompileError;
 use crate::pipelines::image::{dissect_hd_image, HdImageOptions};
-use crate::pipelines::mesh::{
-    bake_mesh_assets, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
-};
+use crate::pipelines::mesh::{bake_mesh_assets, BakeAnimMode, BakeAnimOptions, MeshRepresentation};
 use crate::pipelines::pixelize::{PixelDownscaleMode, PixelizeConfig};
 use crate::pipelines::sprite::{
     auto_depth_layers_from_image, craft_pixel_grid_to_pack, dissect_layers_to_pack,
@@ -29,7 +27,12 @@ use crate::recipe::compile_scene_file;
 mod directory;
 pub use directory::lock_entity_directory;
 mod document;
+pub mod drivers;
 mod edit;
+pub use drivers::{
+    AppearanceTrack, DirectionVariantMap, DriverInputSpec, DriverSpec, DriverTargetSpec,
+    MaterialKey, ParamKey, ParamSpec, VisibilityKey,
+};
 pub use edit::{Change, Edit};
 mod joint;
 pub use joint::{JointEdit, PivotPoint};
@@ -37,18 +40,25 @@ mod product;
 mod sockets;
 mod source;
 pub(crate) mod tracks;
-pub use tracks::{AngleKey, JointTrack, PoseKey, TrsKey};
-pub use sockets::{select_equipment, Socket, Sockets};
-pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
-pub use product::{AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap};
+pub use document::{
+    Action, ActionProvenance, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION,
+    REST,
+};
 pub(crate) use product::PartReuse;
+pub use product::{
+    AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap,
+};
+pub use sockets::{select_equipment, Socket, Sockets};
+pub use tracks::{AngleKey, JointTrack, PoseKey, TrsKey};
 
 pub const ENTITY_SCHEMA_VERSION: u32 = 1;
 /// New actions with independent joint keys opt into this source version.
 pub const TRACK_VERSION: u32 = 3;
+/// Parameters, drivers, sparse morph targets, and discrete appearance opt into v4.
+pub const DRIVER_VERSION: u32 = 4;
 
 pub fn supports_authoring_version(version: u32) -> bool {
-    matches!(version, AUTHORING_VERSION | TRACK_VERSION)
+    matches!(version, AUTHORING_VERSION | TRACK_VERSION | DRIVER_VERSION)
 }
 
 fn default_schema_version() -> u32 {
@@ -238,10 +248,12 @@ pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
         schema_version: Option<u32>,
     }
     let raw = fs::read(path).map_err(|e| CompileError::Io {
-        path: path.display().to_string(), message: e.to_string(),
+        path: path.display().to_string(),
+        message: e.to_string(),
     })?;
     let error = |e: serde_json::Error| CompileError::Json {
-        path: path.display().to_string(), message: e.to_string(),
+        path: path.display().to_string(),
+        message: e.to_string(),
     };
     let ver = serde_json::from_slice::<Version>(&raw).map_err(error)?;
     if ver.source_chunks.is_some() {
@@ -365,9 +377,12 @@ pub fn compile_entity_manifest(
     only_rep: Option<&str>,
 ) -> Result<EntityBuildReport, CompileError> {
     if let Some(source) = load_document(manifest_path)? {
-        return source.build(out_dir, only_rep).map_err(|message| CompileError::Json {
-            path: manifest_path.display().to_string(), message,
-        });
+        return source
+            .build(out_dir, only_rep)
+            .map_err(|message| CompileError::Json {
+                path: manifest_path.display().to_string(),
+                message,
+            });
     }
     let manifest = load_entity_manifest(manifest_path)?;
     let output_error = |message| CompileError::Io {
@@ -669,7 +684,7 @@ pub fn compile_entity_manifest(
 
         let bytes = bundle.encode_vxc()?;
         drop(bundle);
-        let clip_ids = voxlet_format::VxcV5Archive::open(&bytes, &limits)?.clip_ids()?;
+        let clip_ids = voxlet_format::v6::clip_ids(&bytes, &limits)?;
         let vxc_bytes = bytes.len();
         fs::write(&vxc_path, bytes).map_err(|e| CompileError::Io {
             path: vxc_path.display().to_string(),
@@ -872,8 +887,7 @@ mod tests {
 
         // Verify compiled L1 bundle decodes cleanly as indexed-delta.
         let l1_bytes = fs::read(&report.representations["l1_sprite"].vxc_path).unwrap();
-        let l1_bundle =
-            VoxletWorldBundle::decode_vxc(&l1_bytes, &VoxletLimits::default()).unwrap();
+        let l1_bundle = VoxletWorldBundle::decode_vxc(&l1_bytes, &VoxletLimits::default()).unwrap();
         assert!(l1_bundle.cards[0].is_indexed_palette());
 
         // Verify storyboard @rep_key references resolved to actual compiled .vxc paths.

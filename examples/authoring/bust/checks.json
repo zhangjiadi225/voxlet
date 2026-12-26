@@ -1,0 +1,43 @@
+{
+  "visual_review": true,
+  "rules": {
+    "head_turn_cycle": {
+      "rep": "solid",
+      "kind": "motion",
+      "goal": {
+        "action": "turn_cycle",
+        "moving": {"part":"head","anchor":"nose_tip"},
+        "reference": {"part":"torso"},
+        "window_ms": [0,2400],
+        "axis": [1,0,0],
+        "min_excursion": 3,
+        "cycles": 1,
+        "return_tolerance": 0.05
+      }
+    },
+    "turn_raw_front": {
+      "rep": "solid",
+      "kind": "join",
+      "moving": {"part":"nose_bridge","anchor":"tip"},
+      "reference": {"part":"head","anchor":"nose_tip"},
+      "action": "turn_raw",
+      "beat": 3,
+      "tolerance": 0.05
+    },
+    "turn_helper_control_front": {
+      "rep": "solid",
+      "kind": "join",
+      "moving": {"part":"nose_bridge","anchor":"tip"},
+      "reference": {"part":"head","anchor":"nose_tip"},
+      "action": "turn_helper_control",
+      "beat": 3,
+      "tolerance": 0.05
+    }
+  },
+  "views": {
+    "front_raw": {"rep":"solid","action":"turn_raw","time_ms":900,"view_deg":[0,0],"size":[640,640],"full_detail":true},
+    "front_helper": {"rep":"solid","action":"turn_helper_control","time_ms":900,"view_deg":[0,0],"size":[640,640],"full_detail":true},
+    "right_30_helper": {"rep":"solid","action":"turn_helper_control","time_ms":1200,"view_deg":[0,0],"size":[640,640],"full_detail":true},
+    "left_30_helper": {"rep":"solid","action":"turn_helper_control","time_ms":600,"view_deg":[0,0],"size":[640,640],"full_detail":true}
+  }
+}

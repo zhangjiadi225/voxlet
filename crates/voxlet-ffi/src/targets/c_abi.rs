@@ -1,8 +1,8 @@
 //! C-ABI Exports (iOS `VoxletKit.xcframework` Swift `CAMetalLayer`, macOS, C++).
 
-use std::ffi::{c_char, CStr, CString};
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 use std::ffi::c_void;
+use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 use std::slice;
 
@@ -97,8 +97,9 @@ pub unsafe extern "C" fn voxlet_runtime_attach_metal_layer(
         backends: wgpu::Backends::METAL,
         ..Default::default()
     });
-    let surface_res =
-        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(ca_metal_layer));
+    let surface_res = instance.create_surface_unsafe(
+        wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(ca_metal_layer),
+    );
     let surface = match surface_res {
         Ok(s) => s,
         Err(e) => {
@@ -228,17 +229,95 @@ pub unsafe extern "C" fn voxlet_compiler_exec(request_cstr: *const c_char) -> *m
     };
     let sanitized = response.replace('\0', "");
     CString::new(sanitized)
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"response encoding error"}"#).unwrap())
+        .unwrap_or_else(|_| {
+            CString::new(r#"{"ok":false,"error":"response encoding error"}"#).unwrap()
+        })
         .into_raw()
 }
 
-/// Frees a C string allocated by [`voxlet_compiler_exec`].
+/// Frees a C string allocated by the compiler or runtime JSON APIs.
 ///
 /// # Safety
-/// `ptr` must be null or a pointer previously returned by [`voxlet_compiler_exec`].
+/// `ptr` must be null or an owned pointer returned by this library.
 #[no_mangle]
 pub unsafe extern "C" fn voxlet_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {
         drop(CString::from_raw(ptr));
     }
+}
+
+/// Inspect a completed frame or apply one replay input. Free the returned
+/// string with [`voxlet_string_free`]. A null handle permits only capabilities.
+///
+/// # Safety
+/// The handle must be null or exclusively owned for this call. The input must
+/// be null or a valid null-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_runtime_inspect_json(
+    handle: *mut VoxletEngineRuntime,
+    request: *const c_char,
+) -> *mut c_char {
+    let request = if request.is_null() {
+        ""
+    } else {
+        CStr::from_ptr(request).to_str().unwrap_or_default()
+    };
+    let response = VoxletEngineRuntime::inspect_json(handle.as_mut(), request);
+    CString::new(response)
+        .expect("serialized JSON contains no NUL bytes")
+        .into_raw()
+}
+
+/// Returns a newly allocated JSON string describing runtime capabilities.
+/// Caller must free with [`voxlet_string_free`].
+///
+/// # Safety
+/// `handle` must be a valid `VoxletEngineRuntime*`.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_runtime_capabilities_json(
+    handle: *mut VoxletEngineRuntime,
+) -> *mut c_char {
+    let response = if handle.is_null() {
+        r#"{"ok":false,"error":"null runtime handle"}"#.to_string()
+    } else {
+        (*handle).runtime_capabilities_json()
+    };
+    CString::new(response.replace('\0', ""))
+        .unwrap_or_else(|_| CString::new(r#"{"ok":false}"#).unwrap())
+        .into_raw()
+}
+
+/// Returns a newly allocated JSON string containing the read-only per-view pose evaluation.
+/// Caller must free with [`voxlet_string_free`].
+///
+/// # Safety
+/// `handle` and all C string pointers must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn voxlet_runtime_actor_pose_for_view_json(
+    handle: *mut VoxletEngineRuntime,
+    actor_cstr: *const c_char,
+    surface_cstr: *const c_char,
+    view_cstr: *const c_char,
+) -> *mut c_char {
+    let response = if handle.is_null()
+        || actor_cstr.is_null()
+        || surface_cstr.is_null()
+        || view_cstr.is_null()
+    {
+        r#"{"ok":false,"reason":"invalidResponse"}"#.to_string()
+    } else {
+        match (
+            CStr::from_ptr(actor_cstr).to_str(),
+            CStr::from_ptr(surface_cstr).to_str(),
+            CStr::from_ptr(view_cstr).to_str(),
+        ) {
+            (Ok(actor), Ok(surface), Ok(view)) => {
+                (*handle).actor_pose_for_view_json(actor, surface, view)
+            }
+            _ => r#"{"ok":false,"reason":"invalidResponse"}"#.to_string(),
+        }
+    };
+    CString::new(response.replace('\0', ""))
+        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"reason":"invalidResponse"}"#).unwrap())
+        .into_raw()
 }

@@ -9,9 +9,9 @@ use voxlet_format::{
 };
 
 use super::types::{
-    linear_to_srgb, sample_tex_rgba, srgb_to_linear, AlphaMode, BakeMeshReport, BakedTriangle,
-    GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip, GlbJointSpec,
-    LoadedAnimatedGlb, SkinnedBakedTriangle, VoxelAccum,
+    linear_to_srgb, sample_tex_rgba, srgb_to_linear, AlphaMode, AnimImportReport, BakeMeshReport,
+    BakedTriangle, GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip,
+    GlbJointSpec, LoadedAnimatedGlb, SkinnedBakedTriangle, VoxelAccum,
 };
 
 struct RasterizeParams<'a> {
@@ -35,7 +35,9 @@ fn rasterize_sparse_frame(params: &RasterizeParams<'_>) -> (VoxelBrickFrame, usi
         let steps = (max_edge / 0.35).ceil().clamp(1.0, 512.0) as i32;
         let tex = tri.texture_idx.and_then(|ti| params.textures.get(ti));
         let mr_tex = tri.mr_texture_idx.and_then(|ti| params.textures.get(ti));
-        let em_tex = tri.emissive_texture_idx.and_then(|ti| params.textures.get(ti));
+        let em_tex = tri
+            .emissive_texture_idx
+            .and_then(|ti| params.textures.get(ti));
 
         for i in 0..=steps {
             let u = i as f32 / steps as f32;
@@ -248,10 +250,7 @@ pub(crate) fn compute_joint_world_mats(
     worlds
 }
 
-fn skin_triangles(
-    skinned_tris: &[SkinnedBakedTriangle],
-    skin_mats: &[Mat4],
-) -> Vec<BakedTriangle> {
+fn skin_triangles(skinned_tris: &[SkinnedBakedTriangle], skin_mats: &[Mat4]) -> Vec<BakedTriangle> {
     let mut out = Vec::with_capacity(skinned_tris.len());
     for st in skinned_tris {
         let tri = &st.tri;
@@ -313,13 +312,8 @@ fn sample_channel_value(ch: &GlbAnimChannel, t_sec: f32) -> [f32; 4] {
         return ch.values[last_i];
     }
 
-    let mut idx = 0usize;
-    for i in 0..last_i {
-        if t_sec >= ch.times[i] && t_sec <= ch.times[i + 1] {
-            idx = i;
-            break;
-        }
-    }
+    // glTF STEP is right-continuous, including interior keys.
+    let idx = ch.times.partition_point(|&t| t <= t_sec) - 1;
     if ch.interpolation == GlbAnimInterpolation::Step {
         return ch.values[idx];
     }
@@ -408,7 +402,7 @@ fn tri_dominant_joint(st: &SkinnedBakedTriangle, joint_count: usize) -> usize {
 
 fn safe_scale_ratio(anim: f32, rest: f32) -> f32 {
     if rest.abs() > 1e-5 {
-        (anim / rest).clamp(0.01, 100.0)
+        anim / rest
     } else {
         1.0
     }
@@ -496,19 +490,125 @@ pub(crate) fn is_clip_loop_seamless(tracks: &[BoneTrack]) -> bool {
     true
 }
 
-pub(crate) fn collect_clip_sample_times(anim: &GlbAnimationClip, dur: f32) -> Vec<f32> {
-    let mut sample_times = vec![0.0f32, dur];
+/// Per-bone timestamp collector preserving endpoints, step-jump boundary pairs,
+/// and all original keys without silently subsampling fast motions to 32 uniform points.
+pub(crate) fn collect_bone_candidate_times(
+    anim: &GlbAnimationClip,
+    joint_node_idx: usize,
+    dur: f32,
+) -> Vec<f32> {
+    let mut times = vec![0.0f32, dur];
+
     for ch in &anim.channels {
+        if ch.joint_node_idx != joint_node_idx {
+            continue;
+        }
         for &t in &ch.times {
-            sample_times.push(t.clamp(0.0, dur));
+            let tc = t.clamp(0.0, dur);
+            if ch.interpolation == GlbAnimInterpolation::Step && tc > 0.0 {
+                let mut previous = tc.next_down();
+                while previous > 0.0 && previous / dur >= tc / dur {
+                    previous = previous.next_down();
+                }
+                times.push(previous);
+            }
+            times.push(tc);
         }
     }
-    sample_times.sort_by(|a, b| a.total_cmp(b));
-    sample_times.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
-    if sample_times.len() > 32 {
-        sample_times = (0..32).map(|i| (i as f32 / 31.0) * dur).collect();
+    times.sort_by(|a, b| a.total_cmp(b));
+    times.dedup();
+    times
+}
+
+pub(crate) fn sample_surfel_tracks(
+    joints: &[GlbJointSpec],
+    bone_ids: &[String],
+    node_to_joint: &HashMap<usize, usize>,
+    active_sample_scale: &[Vec3],
+    is_rest_hidden: &[bool],
+    anim: &GlbAnimationClip,
+    scale: f32,
+) -> Vec<BoneTrack> {
+    let dur = anim.duration_sec.max(1.0 / 60.0);
+    // A joint holds only if every channel is stepped. Enumerating the table keeps the
+    // original sorted, deduplicated joint order even for interleaved input channels.
+    let mut easing = vec![None; joints.len()];
+    for channel in &anim.channels {
+        if let Some(&ji) = node_to_joint.get(&channel.joint_node_idx) {
+            let kind = easing[ji].get_or_insert(EasingKind::StepHold);
+            if channel.interpolation != GlbAnimInterpolation::Step {
+                *kind = EasingKind::Linear;
+            }
+        }
     }
-    sample_times
+    let mut params = Vec::new();
+    let mut tracks = Vec::new();
+    for (ji, kind) in easing.iter().copied().enumerate() {
+        let Some(kind) = kind else { continue };
+        let joint = &joints[ji];
+        params.push((
+            ji,
+            Vec3::from_array(joint.rest_translation),
+            Quat::from_array(joint.rest_rotation).normalize().inverse(),
+            active_sample_scale[ji],
+            kind,
+        ));
+        tracks.push(BoneTrack {
+            bone_id: bone_ids[ji].clone(),
+            keyframes: Vec::new(),
+        });
+    }
+    if !tracks.is_empty() {
+        for (&(ji, rest_t, rest_r_inv, ref_s, easing), track) in params.iter().zip(&mut tracks) {
+            let bone_times = collect_bone_candidate_times(anim, joints[ji].node_idx, dur);
+            track.keyframes.reserve(bone_times.len());
+            for t_sec in bone_times {
+                let locals = sample_joint_locals(joints, anim, t_sec);
+                let (at, ar, a_s) = locals[ji];
+                let mut dq = (rest_r_inv * ar).normalize();
+                if let Some(prev) = track.keyframes.last() {
+                    if Quat::from_array(prev.rotation_quat).dot(dq) < 0.0 {
+                        dq = -dq;
+                    }
+                }
+                track.keyframes.push(BoneKeyframe {
+                    t: (t_sec / dur).clamp(0.0, 1.0),
+                    translation: ((at - rest_t) * scale).to_array(),
+                    rotation_quat: dq.to_array(),
+                    scale: [
+                        safe_scale_ratio(a_s.x, ref_s.x),
+                        safe_scale_ratio(a_s.y, ref_s.y),
+                        safe_scale_ratio(a_s.z, ref_s.z),
+                    ],
+                    easing,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    // Keep rest-hidden toggle bones (rest_scale == 0 in glTF) hidden in clips that omit them.
+    for (ji, &hidden) in is_rest_hidden.iter().enumerate() {
+        if hidden && easing[ji].is_none() && active_sample_scale[ji].abs().max_element() > 1e-5 {
+            tracks.push(BoneTrack {
+                bone_id: bone_ids[ji].clone(),
+                keyframes: vec![
+                    BoneKeyframe {
+                        t: 0.0,
+                        scale: [0.0, 0.0, 0.0],
+                        easing: EasingKind::StepHold,
+                        ..Default::default()
+                    },
+                    BoneKeyframe {
+                        t: 1.0,
+                        scale: [0.0, 0.0, 0.0],
+                        easing: EasingKind::StepHold,
+                        ..Default::default()
+                    },
+                ],
+            });
+        }
+    }
+    tracks
 }
 
 /// Mode `Parts`: partitions skinned triangles by dominant joint weight, rasterizes each bone
@@ -594,9 +694,15 @@ pub fn bake_animated_glb_parts(
             let (jmin, jmax) = bbox_of_tris(tris);
             let j_ext = (jmax - jmin).max(Vec3::splat(1e-4));
             let dims = [
-                ((j_ext.x * scale).ceil() as u16).saturating_add(2).clamp(4, 384),
-                ((j_ext.y * scale).ceil() as u16).saturating_add(2).clamp(4, 384),
-                ((j_ext.z * scale).ceil() as u16).saturating_add(2).clamp(4, 384),
+                ((j_ext.x * scale).ceil() as u16)
+                    .saturating_add(2)
+                    .clamp(4, 384),
+                ((j_ext.y * scale).ceil() as u16)
+                    .saturating_add(2)
+                    .clamp(4, 384),
+                ((j_ext.z * scale).ceil() as u16)
+                    .saturating_add(2)
+                    .clamp(4, 384),
             ];
             let orig_vox = (Vec3::ZERO - jmin) * scale + Vec3::splat(1.0);
             let pivot = [
@@ -638,73 +744,38 @@ pub fn bake_animated_glb_parts(
         });
     }
 
-    let node_to_joint: HashMap<usize, usize> = glb
+    let mut clips = Vec::with_capacity(glb.animations.len());
+    let mut anim_reports = Vec::with_capacity(glb.animations.len());
+    let ref_scales: Vec<Vec3> = glb
+        .joints
+        .iter()
+        .map(|j| Vec3::from_array(j.rest_scale))
+        .collect();
+    let node_to_joint = glb
         .joints
         .iter()
         .enumerate()
-        .map(|(ji, j)| (j.node_idx, ji))
+        .map(|(i, joint)| (joint.node_idx, i))
         .collect();
-
-    let mut clips = Vec::with_capacity(glb.animations.len());
     for (ci, anim) in glb.animations.iter().enumerate() {
         let dur = anim.duration_sec.max(1.0 / 60.0);
-        let mut animated_joints: Vec<usize> = anim
-            .channels
-            .iter()
-            .filter_map(|ch| node_to_joint.get(&ch.joint_node_idx).copied())
-            .collect();
-        animated_joints.sort_unstable();
-        animated_joints.dedup();
-
-        // Gather union of channel timestamps, capping dense curves cleanly at 32 samples.
-        let sample_times = collect_clip_sample_times(anim, dur);
-
-        let mut tracks = Vec::with_capacity(animated_joints.len());
-        for ji in animated_joints {
-            let j = &glb.joints[ji];
-            let rest_t = Vec3::from_array(j.rest_translation);
-            let rest_r_inv = Quat::from_array(j.rest_rotation).normalize().inverse();
-            let rest_s = j.rest_scale;
-            let mut keyframes = Vec::with_capacity(sample_times.len());
-            let mut prev_q: Option<Quat> = None;
-            let is_step = anim
-                .channels
-                .iter()
-                .filter(|ch| node_to_joint.get(&ch.joint_node_idx) == Some(&ji))
-                .all(|ch| ch.interpolation == GlbAnimInterpolation::Step);
-
-            for &t_sec in &sample_times {
-                let locals = sample_joint_locals(&glb.joints, anim, t_sec);
-                let (at, ar, a_s) = locals[ji];
-                let mut dq = (rest_r_inv * ar).normalize();
-                if let Some(pq) = prev_q {
-                    if pq.dot(dq) < 0.0 {
-                        dq = -dq;
-                    }
-                }
-                prev_q = Some(dq);
-                keyframes.push(BoneKeyframe {
-                    t: (t_sec / dur).clamp(0.0, 1.0),
-                    translation: ((at - rest_t) * scale).to_array(),
-                    rotation_quat: dq.to_array(),
-                    scale: [
-                        safe_scale_ratio(a_s.x, rest_s[0]),
-                        safe_scale_ratio(a_s.y, rest_s[1]),
-                        safe_scale_ratio(a_s.z, rest_s[2]),
-                    ],
-                    easing: if is_step {
-                        EasingKind::StepHold
-                    } else {
-                        EasingKind::Linear
-                    },
-                    ..Default::default()
-                });
-            }
-            tracks.push(BoneTrack {
-                bone_id: bone_ids[ji].clone(),
-                keyframes,
-            });
-        }
+        let clip_id = sanitize_clip_id(&anim.name, ci);
+        let mut tracks = sample_surfel_tracks(
+            &glb.joints,
+            &bone_ids,
+            &node_to_joint,
+            &ref_scales,
+            &[],
+            anim,
+            scale,
+        );
+        anim_reports.push(super::sampling::adapt(
+            &rig_bones,
+            &mut tracks,
+            anim,
+            &clip_id,
+            scale,
+        ));
 
         let mode = if is_clip_loop_seamless(&tracks) {
             LoopMode::Loop
@@ -712,7 +783,7 @@ pub fn bake_animated_glb_parts(
             LoopMode::Once
         };
         clips.push(MotionClip3D {
-            id: sanitize_clip_id(&anim.name, ci),
+            id: clip_id,
             duration_ms: (dur * 1000.0).round().max(16.0) as u32,
             mode,
             art_tick_hz: 0,
@@ -726,12 +797,19 @@ pub fn bake_animated_glb_parts(
         bones: rig_bones,
         clips,
         sockets: Vec::new(),
+        extensions: None,
     };
 
     let overall_dims = [
-        ((extent.x * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.y * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
+        ((extent.x * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.y * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.z * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
     ];
     let occupancy_ratio = if total_macro_blocks > 0 {
         total_occ_blocks as f32 / total_macro_blocks as f32
@@ -754,6 +832,10 @@ pub fn bake_animated_glb_parts(
         surfel_vram_bytes: 0,
         surfel_lod_tiers: 0,
         surfel_coverage_ratio: 0.0,
+        anim_report: Some(AnimImportReport {
+            clips: anim_reports,
+            unsupported_channels: glb.unsupported_channels.clone(),
+        }),
     };
     (bricks, rig, report)
 }
@@ -826,9 +908,15 @@ pub fn bake_animated_glb_frames(
     let extent = (ubmax - ubmin).max(Vec3::splat(1e-4));
     let scale = (res - 2.0) / extent.max_element();
     let dims = [
-        ((extent.x * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.y * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
+        ((extent.x * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.y * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.z * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
     ];
 
     let mut frames = Vec::with_capacity(posed_frames.len());
@@ -892,6 +980,7 @@ pub fn bake_animated_glb_frames(
         }],
         clips,
         sockets: Vec::new(),
+        extensions: None,
     };
 
     let brick = VoxelBrickAsset {
@@ -902,7 +991,11 @@ pub fn bake_animated_glb_frames(
     };
     let report = BakeMeshReport {
         brick_dims: dims,
-        macro_grid_dims: [dims[0].div_ceil(8), dims[1].div_ceil(8), dims[2].div_ceil(8)],
+        macro_grid_dims: [
+            dims[0].div_ceil(8),
+            dims[1].div_ceil(8),
+            dims[2].div_ceil(8),
+        ],
         occupied_blocks: total_occ,
         total_blocks: total_blk,
         active_voxels: total_active,
@@ -916,6 +1009,7 @@ pub fn bake_animated_glb_frames(
         surfel_vram_bytes: 0,
         surfel_lod_tiers: 0,
         surfel_coverage_ratio: 0.0,
+        anim_report: None,
     };
     (brick, rig, report)
 }

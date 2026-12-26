@@ -46,6 +46,7 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
     },
     authoring::SOURCE,
     authoring::TIMED_SOURCE,
+    authoring::DRIVER_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
     SchemaDoc {
@@ -481,6 +482,15 @@ fn host_packet_schema() -> Value {
             }),
         ),
         (
+            "setViewRotationPreview",
+            json!({
+                "actor_id": "one actor ID, no wildcard",
+                "driver_id": "view-relative bone TRS driver",
+                "input_deg": "azimuth of an existing driver sample",
+                "rotation_quat": "finite nonzero [x,y,z,w] replacing this sample's relative rotation, or null to clear this key. Shares the actor preview slot. Play and seek clear it."
+            }),
+        ),
+        (
             "setParticleEmitter",
             json!({
                 "enabled": "boolean",
@@ -673,6 +683,7 @@ mod tests {
         let cmd_docs = hp_schema["commands"].as_object().unwrap();
         assert_eq!(enum_cmds.len(), cmd_docs.len());
         assert!(enum_cmds.iter().any(|cmd| cmd == "setBonePreview"));
+        assert!(enum_cmds.iter().any(|cmd| cmd == "setViewRotationPreview"));
         assert!(enum_cmds.iter().any(|cmd| cmd == "seekActorTimeMs"));
         for cmd in enum_cmds {
             let name = cmd.as_str().unwrap();

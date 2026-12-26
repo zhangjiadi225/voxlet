@@ -9,22 +9,21 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use image::RgbaImage;
 use voxlet_format::{
-    BoneKeyframe, BoneTrack, BoneVisual, EasingKind, LoopMode, MotionClip3D, RigBoneSpec,
-    RigTemplate, SurfelAsset, SurfelLodLevel, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel,
+    BoneVisual, LoopMode, MotionClip3D, RigBoneSpec, RigTemplate, SurfelAsset, SurfelLodLevel,
+    SurfelRigBinding, SurfelSkinStream, UnpackedSurfel,
 };
 
+use super::super::anim::{
+    bbox_of_tris, compute_joint_world_mats, is_clip_loop_seamless, sample_surfel_tracks,
+    sanitize_clip_id,
+};
+use super::super::types::{
+    linear_to_srgb, sample_triangle_material, AnimImportReport, BakeMeshReport, BakedTriangle,
+    GlbAnimProperty, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh, SkinnedBakedTriangle,
+};
 use super::grid::{
     detect_sharp_triangle_edges, morton3d_normalized, point_to_segment_dist, worker_thread_count,
     FlatSpatialGrid, IntrusiveSpatialGrid,
-};
-use super::super::anim::{
-    bbox_of_tris, collect_clip_sample_times, compute_joint_world_mats, is_clip_loop_seamless,
-    sample_joint_locals, sanitize_clip_id,
-};
-use super::super::types::{
-    linear_to_srgb, sample_triangle_material, BakeMeshReport, BakedTriangle, GlbAnimInterpolation,
-    GlbAnimProperty, GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb, LoadedMesh,
-    SkinnedBakedTriangle,
 };
 
 const MAX_SURFEL_HARD_CAP: usize = 650_000;
@@ -32,6 +31,9 @@ const MIN_SURFEL_TARGET: usize = 256;
 
 #[derive(Clone)]
 struct CandidateSurfel {
+    // Keep the sampling address on the candidate through pruning and LOD permutation.
+    source_triangle: u32,
+    barycentric: [f32; 3],
     /// Scaled rest-pose position used for surface spacing, AO, LOD & coverage verification.
     rest_pos: Vec3,
     /// Scaled bind-pose position stored inside `SurfelAsset.points` (equals `rest_pos` for static).
@@ -92,16 +94,23 @@ fn filter_exterior_triangles(
     let max_ext = extent.max_element();
     let pad = 2i32;
     let dims = [
-        ((extent.x / max_ext) * grid_res as f32).ceil().clamp(4.0, grid_res as f32) as i32 + pad * 2,
-        ((extent.y / max_ext) * grid_res as f32).ceil().clamp(4.0, grid_res as f32) as i32 + pad * 2,
-        ((extent.z / max_ext) * grid_res as f32).ceil().clamp(4.0, grid_res as f32) as i32 + pad * 2,
+        ((extent.x / max_ext) * grid_res as f32)
+            .ceil()
+            .clamp(4.0, grid_res as f32) as i32
+            + pad * 2,
+        ((extent.y / max_ext) * grid_res as f32)
+            .ceil()
+            .clamp(4.0, grid_res as f32) as i32
+            + pad * 2,
+        ((extent.z / max_ext) * grid_res as f32)
+            .ceil()
+            .clamp(4.0, grid_res as f32) as i32
+            + pad * 2,
     ];
     let scale = (grid_res as f32) / max_ext;
     let total = (dims[0] * dims[1] * dims[2]) as usize;
     let mut occ = vec![false; total];
-    let cell_idx = |x: i32, y: i32, z: i32| -> usize {
-        ((z * dims[1] + y) * dims[0] + x) as usize
-    };
+    let cell_idx = |x: i32, y: i32, z: i32| -> usize { ((z * dims[1] + y) * dims[0] + x) as usize };
     let to_cell = |p: Vec3| -> [i32; 3] {
         let q = (p - bmin) * scale + Vec3::splat(pad as f32);
         [
@@ -331,7 +340,8 @@ fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
                     // Keep anime / unlit textures clean and luminous (<= 6% crevice tint);
                     // apply gentle sculpted cavity shading (<= 24%) for PBR models.
                     let strength = if unlit_ref[i] { 0.06 } else { 0.24 };
-                    let cavity_ao = (1.0 - (occ / 3.2).min(1.0) * strength).clamp(1.0 - strength, 1.0);
+                    let cavity_ao =
+                        (1.0 - (occ / 3.2).min(1.0) * strength).clamp(1.0 - strength, 1.0);
                     *dst = 1.0 - (1.0 - cavity_ao) * (1.0 - em_ref[i]);
                 }
             });
@@ -512,7 +522,8 @@ fn prune_surfels_blue_noise(
     });
 
     let max_min_dist = (base_spacing * 1.72 * 0.78).max(1e-3);
-    let mut grid = IntrusiveSpatialGrid::with_capacity(candidates.len().min(max_keep), max_min_dist);
+    let mut grid =
+        IntrusiveSpatialGrid::with_capacity(candidates.len().min(max_keep), max_min_dist);
     let mut kept_pos: Vec<Vec3> = Vec::with_capacity(candidates.len().min(max_keep));
     let mut kept_nrm: Vec<Vec3> = Vec::with_capacity(candidates.len().min(max_keep));
     let mut kept_min_d: Vec<f32> = Vec::with_capacity(candidates.len().min(max_keep));
@@ -559,8 +570,8 @@ fn prune_surfels_blue_noise(
 
 fn build_lod_tier_counts(n: usize) -> Vec<usize> {
     let tier_targets = [
-        4_000usize, 6_000, 9_000, 13_000, 19_000, 28_000, 42_000, 62_000, 92_000, 136_000,
-        200_000, 300_000, n,
+        4_000usize, 6_000, 9_000, 13_000, 19_000, 28_000, 42_000, 62_000, 92_000, 136_000, 200_000,
+        300_000, n,
     ];
     let mut tier_counts = Vec::with_capacity(tier_targets.len());
     for &t in &tier_targets {
@@ -607,9 +618,17 @@ fn order_progressive_lod(
             let p = surfels[i].rest_pos;
             let nrm = surfels[i].rest_norm;
             let oct = if nrm.x.abs() >= nrm.y.abs() && nrm.x.abs() >= nrm.z.abs() {
-                if nrm.x >= 0.0 { 0u8 } else { 1 }
+                if nrm.x >= 0.0 {
+                    0u8
+                } else {
+                    1
+                }
             } else if nrm.y.abs() >= nrm.z.abs() {
-                if nrm.y >= 0.0 { 2 } else { 3 }
+                if nrm.y >= 0.0 {
+                    2
+                } else {
+                    3
+                }
             } else if nrm.z >= 0.0 {
                 4
             } else {
@@ -632,7 +651,8 @@ fn order_progressive_lod(
                 }
             }
         }
-        let mut stratum_list: Vec<usize> = chosen_in_stratum.into_values().map(|(i, _)| i).collect();
+        let mut stratum_list: Vec<usize> =
+            chosen_in_stratum.into_values().map(|(i, _)| i).collect();
         // Deterministic spatial-hash shuffle distributes strata evenly across discrete tier cuts.
         stratum_list.sort_by_key(|&idx| {
             let h = (idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -986,8 +1006,8 @@ fn sample_surface_candidates(
             if se[2] {
                 sharp_edge_dist = sharp_edge_dist.min(point_to_segment_dist(rest_pos, rp2, rp0));
             }
-            let rest_norm = (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2)
-                .normalize_or(rface_n);
+            let rest_norm =
+                (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2).normalize_or(rface_n);
             // Store surfels in scaled rest-pose rig world space so `radius` matches 1:1 with
             // `rig_rest_worlds[gi].inverse()` (avoiding 100x radius/position distortion on
             // cm-exported or rigid-bone-attached armatures like `RobotExpressive.glb`).
@@ -1002,6 +1022,8 @@ fn sample_surface_candidates(
                 .and_then(|tgs| tgs.get(ti).copied())
                 .unwrap_or(0);
             candidates.push(CandidateSurfel {
+                source_triangle: ti as u32,
+                barycentric: [b0, b1, b2],
                 rest_pos,
                 bind_pos,
                 bind_norm,
@@ -1035,8 +1057,8 @@ fn sample_surface_candidates(
                 continue;
             }
             let pos = rp0 * b0 + rp1 * b1 + rp2 * b2;
-            let norm = (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2)
-                .normalize_or(rface_n);
+            let norm =
+                (tri.norm[0] * b0 + tri.norm[1] * b1 + tri.norm[2] * b2).normalize_or(rface_n);
             probes.push(ProbePoint {
                 pos,
                 norm,
@@ -1185,6 +1207,7 @@ fn pack_surfel_asset(
         outline_enabled,
         double_sided,
         unlit_shading,
+        morph_table: None,
     }
 }
 
@@ -1214,15 +1237,11 @@ fn unique_bone_ids_for_surfel(joints: &[GlbJointSpec]) -> Vec<String> {
     out
 }
 
-fn safe_scale_ratio(anim: f32, rest: f32) -> f32 {
-    if rest.abs() > 1e-5 {
-        (anim / rest).clamp(0.01, 100.0)
-    } else {
-        1.0
-    }
-}
-
-fn compute_target_budget(total_area: f32, resolution: u16, max_surfels: Option<usize>) -> (usize, f32) {
+fn compute_target_budget(
+    total_area: f32,
+    resolution: u16,
+    max_surfels: Option<usize>,
+) -> (usize, f32) {
     // At resolution `R`, one voxel is 1.0 unit; target ~1.05 unit surface spacing on hero shells
     // (roughly matching SparseSurfaceVolume density while using 3-4x less VRAM).
     let base_spacing = if resolution <= 64 {
@@ -1237,7 +1256,8 @@ fn compute_target_budget(total_area: f32, resolution: u16, max_surfels: Option<u
         .unwrap_or(MAX_SURFEL_HARD_CAP)
         .clamp(MIN_SURFEL_TARGET, MAX_SURFEL_HARD_CAP);
     let target = area_budget.clamp(MIN_SURFEL_TARGET, cap);
-    let effective_spacing = ((total_area / (target as f32 * 0.866)).sqrt()).max(base_spacing * 0.65);
+    let effective_spacing =
+        ((total_area / (target as f32 * 0.866)).sqrt()).max(base_spacing * 0.65);
     (target, effective_spacing)
 }
 
@@ -1257,9 +1277,15 @@ pub fn bake_mesh_to_surfel(
     let origin_offset = Vec3::new(0.5 * (bmin.x + bmax.x), 0.5 * (bmin.y + bmax.y), bmin.z);
 
     let dims = [
-        ((extent.x * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.y * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
+        ((extent.x * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.y * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.z * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
     ];
 
     let keep_mask = filter_exterior_triangles(&mesh.triangles, bmin, bmax, 48, None);
@@ -1321,7 +1347,11 @@ pub fn bake_mesh_to_surfel(
     );
     let report = BakeMeshReport {
         brick_dims: dims,
-        macro_grid_dims: [dims[0].div_ceil(8), dims[1].div_ceil(8), dims[2].div_ceil(8)],
+        macro_grid_dims: [
+            dims[0].div_ceil(8),
+            dims[1].div_ceil(8),
+            dims[2].div_ceil(8),
+        ],
         occupied_blocks: 0,
         total_blocks: 0,
         active_voxels: asset.point_count(),
@@ -1331,6 +1361,7 @@ pub fn bake_mesh_to_surfel(
         surfel_vram_bytes: asset.estimated_vram_bytes(),
         surfel_lod_tiers: asset.lod_levels.len(),
         surfel_coverage_ratio: coverage_ratio,
+        anim_report: None,
     };
     (asset, report)
 }
@@ -1343,6 +1374,24 @@ pub fn bake_animated_glb_to_surfel(
     max_resolution: u16,
     max_surfels: Option<usize>,
     outline_enabled: bool,
+) -> (SurfelAsset, SurfelRigBinding, RigTemplate, BakeMeshReport) {
+    bake_with_sources(
+        glb,
+        base_id,
+        max_resolution,
+        max_surfels,
+        outline_enabled,
+        None,
+    )
+}
+
+pub(crate) fn bake_with_sources(
+    glb: &LoadedAnimatedGlb,
+    base_id: &str,
+    max_resolution: u16,
+    max_surfels: Option<usize>,
+    outline_enabled: bool,
+    capture: Option<&mut super::super::types::ModelProvenance>,
 ) -> (SurfelAsset, SurfelRigBinding, RigTemplate, BakeMeshReport) {
     let res = max_resolution.clamp(16, 384) as f32;
     let node_to_joint: HashMap<usize, usize> = glb
@@ -1531,9 +1580,15 @@ pub fn bake_animated_glb_to_surfel(
         rest_bmin.z,
     );
     let dims = [
-        ((extent.x * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.y * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
-        ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384),
+        ((extent.x * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.y * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
+        ((extent.z * scale).ceil() as u16)
+            .saturating_add(2)
+            .clamp(8, 384),
     ];
 
     // Conservative 64^3 exterior visibility filter removes completely enclosed hidden interior
@@ -1589,8 +1644,10 @@ pub fn bake_animated_glb_to_surfel(
     } else {
         1.0
     };
-    let target_n = (((base_target_n as f32) * swap_boost).round() as usize)
-        .clamp(MIN_SURFEL_TARGET, max_surfels.unwrap_or(MAX_SURFEL_HARD_CAP));
+    let target_n = (((base_target_n as f32) * swap_boost).round() as usize).clamp(
+        MIN_SURFEL_TARGET,
+        max_surfels.unwrap_or(MAX_SURFEL_HARD_CAP),
+    );
     let (mut candidates, probes, surface_area) = sample_surface_candidates(
         &rest_world_tris,
         Some(&glb.skinned_tris),
@@ -1612,6 +1669,28 @@ pub fn bake_animated_glb_to_surfel(
     let (lod_levels, coverage_ratio) =
         calibrate_radii_and_build_lods(&mut ordered, &tier_counts, &probes, spacing);
 
+    if let Some(model) = capture {
+        model.units_scale = scale;
+        model.origin_offset = origin_offset.to_array();
+        for sample in &ordered {
+            let index = sample.source_triangle as usize;
+            let tri = glb.skinned_tris[index].tri.provenance.unwrap_or(
+                super::super::types::TriangleProvenance {
+                    node_idx: 0,
+                    mesh_idx: 0,
+                    primitive_idx: 0,
+                    triangle_idx: index,
+                    vertex_indices: [index * 3, index * 3 + 1, index * 3 + 2],
+                },
+            );
+            model.samples.push(super::super::types::SurfelSourceSample {
+                tri,
+                barycentric: sample.barycentric,
+                joints: sample.skin_joints,
+                weights: sample.skin_weights,
+            });
+        }
+    }
     // Compact joint palette: map only active joints referenced by sampled surfels.
     let mut used_joints: Vec<u16> = Vec::new();
     let mut joint_remap: HashMap<u16, u16> = HashMap::new();
@@ -1621,7 +1700,8 @@ pub fn bake_animated_glb_to_surfel(
                 s.skin_joints[k] = 0;
                 continue;
             }
-            let global_j = (s.skin_joints[k] as usize).min(glb.joints.len().saturating_sub(1)) as u16;
+            let global_j =
+                (s.skin_joints[k] as usize).min(glb.joints.len().saturating_sub(1)) as u16;
             let local_j = *joint_remap.entry(global_j).or_insert_with(|| {
                 let id = used_joints.len() as u16;
                 used_joints.push(global_j);
@@ -1696,25 +1776,33 @@ pub fn bake_animated_glb_to_surfel(
     );
 
     let mut clips = Vec::with_capacity(glb.animations.len());
+    let mut reports = Vec::new();
     for (ci, anim) in glb.animations.iter().enumerate() {
         let dur = anim.duration_sec.max(1.0 / 60.0);
-        let tracks = sample_surfel_tracks(
+        let mut tracks = sample_surfel_tracks(
             &glb.joints,
             &bone_ids,
             &node_to_joint,
             &active_sample_scale,
             &is_rest_hidden,
             anim,
-            dur,
             scale,
         );
+        let id = sanitize_clip_id(&anim.name, ci);
+        reports.push(super::super::sampling::adapt(
+            &rig_bones,
+            &mut tracks,
+            anim,
+            &id,
+            scale,
+        ));
         let mode = if is_clip_loop_seamless(&tracks) {
             LoopMode::Loop
         } else {
             LoopMode::Once
         };
         clips.push(MotionClip3D {
-            id: sanitize_clip_id(&anim.name, ci),
+            id,
             duration_ms: (dur * 1000.0).round().max(16.0) as u32,
             mode,
             art_tick_hz: 0,
@@ -1729,6 +1817,7 @@ pub fn bake_animated_glb_to_surfel(
         bones: rig_bones,
         clips,
         sockets: Vec::new(),
+        extensions: None,
     };
     let binding = SurfelRigBinding {
         rig_id,
@@ -1739,7 +1828,11 @@ pub fn bake_animated_glb_to_surfel(
 
     let report = BakeMeshReport {
         brick_dims: dims,
-        macro_grid_dims: [dims[0].div_ceil(8), dims[1].div_ceil(8), dims[2].div_ceil(8)],
+        macro_grid_dims: [
+            dims[0].div_ceil(8),
+            dims[1].div_ceil(8),
+            dims[2].div_ceil(8),
+        ],
         occupied_blocks: 0,
         total_blocks: 0,
         active_voxels: asset.point_count(),
@@ -1749,107 +1842,23 @@ pub fn bake_animated_glb_to_surfel(
         surfel_vram_bytes: asset.estimated_vram_bytes(),
         surfel_lod_tiers: asset.lod_levels.len(),
         surfel_coverage_ratio: coverage_ratio,
+        anim_report: Some(AnimImportReport {
+            clips: reports,
+            unsupported_channels: glb.unsupported_channels.clone(),
+        }),
     };
     (asset, binding, rig, report)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sample_surfel_tracks(
-    joints: &[GlbJointSpec],
-    bone_ids: &[String],
-    node_to_joint: &HashMap<usize, usize>,
-    active_sample_scale: &[Vec3],
-    is_rest_hidden: &[bool],
-    anim: &GlbAnimationClip,
-    dur: f32,
-    scale: f32,
-) -> Vec<BoneTrack> {
-    // A joint holds only if every channel is stepped. Enumerating the table keeps the
-    // original sorted, deduplicated joint order even for interleaved input channels.
-    let mut easing = vec![None; joints.len()];
-    for channel in &anim.channels {
-        if let Some(&ji) = node_to_joint.get(&channel.joint_node_idx) {
-            let kind = easing[ji].get_or_insert(EasingKind::StepHold);
-            if channel.interpolation != GlbAnimInterpolation::Step {
-                *kind = EasingKind::Linear;
-            }
-        }
-    }
-    let sample_times = collect_clip_sample_times(anim, dur);
-    let mut params = Vec::new();
-    let mut tracks = Vec::new();
-    for (ji, kind) in easing.iter().copied().enumerate() {
-        let Some(kind) = kind else { continue };
-        let joint = &joints[ji];
-        params.push((
-            ji,
-            Vec3::from_array(joint.rest_translation),
-            Quat::from_array(joint.rest_rotation).normalize().inverse(),
-            active_sample_scale[ji],
-            kind,
-        ));
-        tracks.push(BoneTrack {
-            bone_id: bone_ids[ji].clone(),
-            keyframes: Vec::with_capacity(sample_times.len()),
-        });
-    }
-    if !tracks.is_empty() {
-        for &t_sec in &sample_times {
-            let locals = sample_joint_locals(joints, anim, t_sec);
-            for (&(ji, rest_t, rest_r_inv, ref_s, easing), track) in
-                params.iter().zip(&mut tracks)
-            {
-                let (at, ar, a_s) = locals[ji];
-                let mut dq = (rest_r_inv * ar).normalize();
-                if let Some(prev) = track.keyframes.last() {
-                    if Quat::from_array(prev.rotation_quat).dot(dq) < 0.0 {
-                        dq = -dq;
-                    }
-                }
-                track.keyframes.push(BoneKeyframe {
-                    t: (t_sec / dur).clamp(0.0, 1.0),
-                    translation: ((at - rest_t) * scale).to_array(),
-                    rotation_quat: dq.to_array(),
-                    scale: [
-                        safe_scale_ratio(a_s.x, ref_s.x),
-                        safe_scale_ratio(a_s.y, ref_s.y),
-                        safe_scale_ratio(a_s.z, ref_s.z),
-                    ],
-                    easing,
-                    ..Default::default()
-                });
-            }
-        }
-    }
-    // Keep rest-hidden toggle bones (rest_scale == 0 in glTF) hidden in clips that omit them.
-    for (ji, &hidden) in is_rest_hidden.iter().enumerate() {
-        if hidden && easing[ji].is_none() && !is_near_zero_scale(active_sample_scale[ji]) {
-            tracks.push(BoneTrack {
-                bone_id: bone_ids[ji].clone(),
-                keyframes: vec![
-                    BoneKeyframe {
-                        t: 0.0,
-                        scale: [0.0, 0.0, 0.0],
-                        easing: EasingKind::StepHold,
-                        ..Default::default()
-                    },
-                    BoneKeyframe {
-                        t: 1.0,
-                        scale: [0.0, 0.0, 0.0],
-                        easing: EasingKind::StepHold,
-                        ..Default::default()
-                    },
-                ],
-            });
-        }
-    }
-    tracks
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::super::types::{GlbAnimChannel, GlbAnimProperty};
+    use super::super::super::anim::{collect_bone_candidate_times, sample_joint_locals};
+    use super::super::super::types::{
+        GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip,
+    };
     use super::*;
+    use voxlet_format::{BoneKeyframe, EasingKind};
 
     #[test]
     fn timestamp_first_surfel_tracks_match_per_joint_sampling() {
@@ -1915,16 +1924,15 @@ mod tests {
             &active_scales_with_toggle,
             &is_rest_hidden,
             &anim,
-            2.0,
             1.75,
         );
         assert_eq!(tracks.len(), 3);
         assert_eq!(tracks[2].bone_id, ids[1]);
         assert_eq!(tracks[2].keyframes.len(), 2);
         assert_eq!(tracks[2].keyframes[0].scale, [0.0; 3]);
-        let times = collect_clip_sample_times(&anim, 2.0);
         // Independent joint-major reference, including per-track quaternion continuity.
         for (track, ji) in tracks[..2].iter().zip([0, 2]) {
+            let times = collect_bone_candidate_times(&anim, joints[ji].node_idx, 2.0);
             assert_eq!(track.bone_id, ids[ji]);
             assert_eq!(track.keyframes.len(), times.len());
             let j = &joints[ji];

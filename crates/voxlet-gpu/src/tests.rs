@@ -6,6 +6,8 @@ use voxlet_format::{
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
+mod surface_drivers;
+
 pub(super) fn make_card_test_bundle() -> VoxletWorldBundle {
     let mut rgba = vec![0u8; 16 * 16 * 4];
     for y in 2..14 {
@@ -68,6 +70,7 @@ pub(super) fn make_card_test_bundle() -> VoxletWorldBundle {
             }],
             walk_reference_speed: 12.0,
             sockets: Vec::new(),
+            extensions: None,
         }],
         splines: Vec::new(),
         actors: vec![SceneActorSpec {
@@ -108,9 +111,9 @@ pub(super) fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRender
             eprintln!("skipping headless GPU test: no compatible wgpu adapter available");
             None
         }
-        Err(err) => panic!(
-            "headless wgpu renderer and WGSL shader compilation should succeed: {err:?}"
-        ),
+        Err(err) => {
+            panic!("headless wgpu renderer and WGSL shader compilation should succeed: {err:?}")
+        }
     }
 }
 
@@ -166,12 +169,9 @@ fn voxel_pool_streams_indexed_frames_and_checks_both_padded_limits() {
         max_storage_buffer_binding_size: 1032,
         ..Default::default()
     };
-    let mut upload = VoxletGpuRenderer::prepare_voxel_pool(
-        &bundle,
-        &limits,
-        INDEXED_CARD_RESIDENT_THRESHOLD,
-    )
-    .unwrap();
+    let mut upload =
+        VoxletGpuRenderer::prepare_voxel_pool(&bundle, &limits, INDEXED_CARD_RESIDENT_THRESHOLD)
+            .unwrap();
     assert_eq!(upload.pool_bytes.len(), 1032);
     assert_eq!(&upload.pool_bytes[4..8], &[42, 22, 11, 128]);
     assert_eq!(&upload.pool_bytes[1024..], &[0, 1, 0, 1, 1, 1, 0, 0]);
@@ -210,12 +210,9 @@ fn voxel_pool_streams_indexed_frames_and_checks_both_padded_limits() {
         Err(GpuError::PoolTooLarge { .. })
     ));
     bundle.cards.clear();
-    let empty = VoxletGpuRenderer::prepare_voxel_pool(
-        &bundle,
-        &limits,
-        INDEXED_CARD_RESIDENT_THRESHOLD,
-    )
-    .unwrap();
+    let empty =
+        VoxletGpuRenderer::prepare_voxel_pool(&bundle, &limits, INDEXED_CARD_RESIDENT_THRESHOLD)
+            .unwrap();
     assert_eq!(empty.pool_bytes, [0; 16]);
 }
 
@@ -530,7 +527,11 @@ fn headless_gpu_shaders_ffd_card_and_overlay_render_cleanly() {
 fn ffd_pack_helpers_round_trip_signed_and_unsigned_ranges() {
     let unpack_snorm16 = |bits: u32| -> f32 {
         let v = bits & 65535;
-        let s = if v >= 32768 { v as i32 - 65536 } else { v as i32 };
+        let s = if v >= 32768 {
+            v as i32 - 65536
+        } else {
+            v as i32
+        };
         s as f32 / 32767.0
     };
     for &val in &[-1.0f32, -0.5, 0.0, 0.25, 1.0] {
@@ -705,8 +706,8 @@ fn headless_gpu_sparse_shell_matches_dense_leaf_and_reuses_masks() {
 #[test]
 fn perspective_parallax_brick_dda_renders_non_empty_pixels() {
     use voxlet_format::{
-        encode_octahedral_normal, MaterialKind, MaterialSlot, SparseSurfaceVolume,
-        VoxelBrickAsset, VoxelBrickFrame, WaterRegionSpec,
+        encode_octahedral_normal, MaterialKind, MaterialSlot, SparseSurfaceVolume, VoxelBrickAsset,
+        VoxelBrickFrame, WaterRegionSpec,
     };
 
     let mut palette = MaterialPalette::default();
@@ -783,6 +784,7 @@ fn perspective_parallax_brick_dda_renders_non_empty_pixels() {
         }],
         walk_reference_speed: 10.0,
         sockets: Vec::new(),
+        extensions: None,
     };
 
     let mut env = EnvironmentSpec {
@@ -884,9 +886,7 @@ fn perspective_parallax_brick_dda_renders_non_empty_pixels() {
         .0
         .iter()
         .filter(|px| {
-            px[0].abs_diff(bg[0]) > 4
-                || px[1].abs_diff(bg[1]) > 4
-                || px[2].abs_diff(bg[2]) > 4
+            px[0].abs_diff(bg[0]) > 4 || px[1].abs_diff(bg[1]) > 4 || px[2].abs_diff(bg[2]) > 4
         })
         .count();
     assert!(
@@ -1063,9 +1063,7 @@ fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() 
         .0
         .iter()
         .filter(|px| {
-            px[0].abs_diff(bg[0]) > 4
-                || px[1].abs_diff(bg[1]) > 4
-                || px[2].abs_diff(bg[2]) > 4
+            px[0].abs_diff(bg[0]) > 4 || px[1].abs_diff(bg[1]) > 4 || px[2].abs_diff(bg[2]) > 4
         })
         .count();
     assert!(
@@ -1113,9 +1111,7 @@ fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() 
         .0
         .iter()
         .filter(|px| {
-            px[0].abs_diff(bg[0]) > 4
-                || px[1].abs_diff(bg[1]) > 4
-                || px[2].abs_diff(bg[2]) > 4
+            px[0].abs_diff(bg[0]) > 4 || px[1].abs_diff(bg[1]) > 4 || px[2].abs_diff(bg[2]) > 4
         })
         .count();
     assert!(
@@ -1185,6 +1181,7 @@ fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
         outline_enabled: false,
         double_sided: false,
         unlit_shading: false,
+        morph_table: None,
     }
 }
 
@@ -1238,6 +1235,7 @@ fn make_surfel_bundle(asset: voxlet_format::SurfelAsset) -> VoxletWorldBundle {
                 tracks: Vec::new(),
             }],
             sockets: Vec::new(),
+            extensions: None,
         }],
         splines: Vec::new(),
         actors: vec![SceneActorSpec {
@@ -1323,13 +1321,7 @@ fn headless_gpu_surfel_morph_handles_unequal_skinned_endpoints_in_both_direction
         renderer.try_upload_bundle(&dst.bundle).unwrap();
         let mut dst_snap = dst.evaluate_snapshot();
         dst_snap.transparent_bg = true;
-        assert!(renderer.begin_surfel_cross_form_morph(
-            endpoint,
-            &dst.bundle,
-            &dst_snap,
-            500.0,
-            0
-        ));
+        assert!(renderer.begin_surfel_cross_form_morph(endpoint, &dst.bundle, &dst_snap, 500.0, 0));
         // At 50% both the matched and unmatched surfels contribute to the image.
         assert!(renderer.advance_cross_form_morph(250.0, [0.0; 2], [1.0; 2], 0.0));
         let (rgba, stats) = renderer
@@ -1515,7 +1507,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
             px[0].abs_diff(bg[0]) > 5 || px[1].abs_diff(bg[1]) > 5 || px[2].abs_diff(bg[2]) > 5
         })
         .count();
-    assert!(lit_px > 2500, "expected solid rendered surfel sphere, got {lit_px} px");
+    assert!(
+        lit_px > 2500,
+        "expected solid rendered surfel sphere, got {lit_px} px"
+    );
 
     // 2. P1 Compute pre-transform path renders visibly matching sphere
     let mut compute_snap = snap.clone();
@@ -1532,7 +1527,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
             px[0].abs_diff(bg[0]) > 5 || px[1].abs_diff(bg[1]) > 5 || px[2].abs_diff(bg[2]) > 5
         })
         .count();
-    assert!(comp_px > 2500, "expected compute surfel sphere, got {comp_px} px");
+    assert!(
+        comp_px > 2500,
+        "expected compute surfel sphere, got {comp_px} px"
+    );
 
     // Keep the projected XY position fixed but move the sphere past the near/far planes.
     let (.., forward) = crate::morph::camera_basis_from_state(snap.camera);
@@ -1553,7 +1551,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
     let (rgba_out, _) = renderer
         .render_rgba8_frame(&bundle_a, &outline_snap, 256, 256)
         .expect("outlined surfel render should succeed");
-    assert_ne!(rgba_norm, rgba_out, "1px silhouette outline must visibly change silhouette");
+    assert_ne!(
+        rgba_norm, rgba_out,
+        "1px silhouette outline must visibly change silhouette"
+    );
 
     // 3b. Double-sided + unlit anime EWA path (`mat_kind = 10`) renders cleanly and differs from PBR studio shading
     let mut anime_surfel = surfel.clone();
@@ -1572,7 +1573,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
             px[0].abs_diff(bg[0]) > 5 || px[1].abs_diff(bg[1]) > 5 || px[2].abs_diff(bg[2]) > 5
         })
         .count();
-    assert!(anime_px > 2500, "expected solid anime EWA surfel sphere, got {anime_px} px");
+    assert!(
+        anime_px > 2500,
+        "expected solid anime EWA surfel sphere, got {anime_px} px"
+    );
     assert_ne!(
         rgba_norm, rgba_anime,
         "unlit anime shading must visibly differ from PBR studio shading"
@@ -1587,7 +1591,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
         .render_rgba8_frame(&bundle_a, &shatter_snap, 256, 256)
         .expect("surfel GPU shatter render should succeed");
     assert_eq!(st_shat.active_surfels, st_norm.active_surfels);
-    assert_ne!(rgba_norm, rgba_shat, "GPU surfel shatter must disperse surfels");
+    assert_ne!(
+        rgba_norm, rgba_shat,
+        "GPU surfel shatter must disperse surfels"
+    );
 
     let mut implode_snap = snap.clone();
     implode_snap.shatter_mode = 1;
@@ -1595,7 +1602,10 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
     let (rgba_imp, _) = renderer
         .render_rgba8_frame(&bundle_a, &implode_snap, 256, 256)
         .expect("surfel GPU singularity render should succeed");
-    assert_ne!(rgba_shat, rgba_imp, "singularity collapse must differ from shatter");
+    assert_ne!(
+        rgba_shat, rgba_imp,
+        "singularity collapse must differ from shatter"
+    );
 
     // Point lists bypass compute even when explicitly requested.
     implode_snap.shatter_amount = 0.95;
@@ -1758,6 +1768,62 @@ fn a_budget_between_tiers_keeps_the_base_and_fills_across_the_next_tier() {
             assert!(covered > 1400, "compute={compute} covered={covered}");
         }
     }
+}
+
+#[test]
+fn fixed_surface_sampling_matches_single_tier_reviews_and_restores_automatic_lod() {
+    use voxlet_format::surfel::SurfelDetail;
+
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sphere = skinned_sphere(1024);
+    sphere.lod_levels.insert(
+        0,
+        voxlet_format::SurfelLodLevel {
+            count: 64,
+            radius_multiplier: 2.,
+        },
+    );
+    let bundle = make_surfel_bundle(sphere);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.camera.pitch_rad = 0.;
+    sim.camera.target = glam::Vec3::Z * 10.;
+    sim.camera.ortho_height_voxels = 32.;
+    let snap = sim.evaluate_snapshot();
+    renderer.upload_bundle(&bundle);
+    let before = renderer
+        .inspect_frame(&bundle, &snap, [256, 256], None)
+        .unwrap();
+    assert_eq!(before.stats.active_surfels, 1024);
+    renderer.set_max_surfel_points_per_frame(256);
+    for (tier, expected) in [(SurfelDetail::Coarse, 64), (SurfelDetail::Full, 256)] {
+        renderer.set_surfel_detail(Some(tier));
+        let pinned = renderer
+            .inspect_frame(&bundle, &snap, [256, 256], None)
+            .unwrap();
+        assert_eq!(pinned.stats.active_surfels, expected);
+        // The command-line evidence path loads a copy with only one tier.
+        let mut review = bundle.clone();
+        let levels = &mut review.surfels[0].lod_levels;
+        *levels = vec![*tier.level(levels).unwrap()];
+        renderer.set_surfel_detail(None);
+        renderer.upload_bundle(&review);
+        let reference = renderer
+            .inspect_frame(&review, &snap, [256, 256], None)
+            .unwrap();
+        assert_eq!(
+            pinned.allocations[0].sample_interval,
+            reference.allocations[0].sample_interval
+        );
+        assert!(pinned.rgba == reference.rgba);
+        renderer.upload_bundle(&bundle);
+    }
+    renderer.set_max_surfel_points_per_frame(crate::surfel_rt::DEFAULT_MAX_SURFEL_POINTS_PER_FRAME);
+    let restored = renderer
+        .inspect_frame(&bundle, &snap, [256, 256], None)
+        .unwrap();
+    assert!(before.rgba == restored.rgba);
 }
 
 #[test]

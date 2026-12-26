@@ -9,6 +9,26 @@ use voxlet_format::{LoopMode, VoxletLimits};
 pub const AUTHORING_VERSION: u32 = 2;
 pub const REST: &str = "__rest";
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionProvenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<String>,
+    pub template_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_entity_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_revision: Option<String>,
+    pub binding: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axis_flips: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub translation_scales: BTreeMap<String, f32>,
+    /// Per-target-part serialized digest captured at transfer time to detect local edits on upgrade.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub channel_digests: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
@@ -24,7 +44,18 @@ pub struct Document {
     #[serde(default)]
     pub actions: BTreeMap<String, Action>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub action_provenance: BTreeMap<String, ActionProvenance>,
+    /// Imported sample addresses belong to the editable source, never the runtime rig.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_provenance: Option<crate::pipelines::mesh::ModelProvenance>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sockets: super::Sockets,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, super::ParamSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub drivers: BTreeMap<String, super::DriverSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub direction_variants: BTreeMap<String, super::DirectionVariantMap>,
     pub representations: BTreeMap<String, Representation>,
 }
 
@@ -86,6 +117,12 @@ pub struct Action {
     pub tracks: BTreeMap<String, JointTrack>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub representation_tracks: BTreeMap<String, BTreeMap<String, JointTrack>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub param_tracks: BTreeMap<String, Vec<super::ParamKey>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub morph_tracks: BTreeMap<String, BTreeMap<String, Vec<super::ParamKey>>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub appearance_tracks: BTreeMap<String, BTreeMap<String, super::AppearanceTrack>>,
 }
 
 impl Action {
@@ -143,6 +180,43 @@ impl Document {
         Ok(format!("{:016x}", content_hash(&encoded)))
     }
 
+    /// Freeze the expanded, target-local payload, not the donor's role or frame indices.
+    pub fn transferred_channel_digest(&self, action: &str, part: &str) -> Result<String, String> {
+        let clip = self.actions.get(action).ok_or("missing action")?;
+        let local: BTreeMap<_, _> = clip
+            .representation_tracks
+            .iter()
+            .filter_map(|(rep, tracks)| tracks.get(part).map(|track| (rep, track)))
+            .collect();
+        let layers: BTreeMap<_, _> = self
+            .representations
+            .iter()
+            .filter_map(|(rep, source)| {
+                let Representation::Pixels(art) = source else {
+                    return None;
+                };
+                let keys = art
+                    .layers
+                    .iter()
+                    .find(|l| l.part == part)?
+                    .keys
+                    .get(action)?;
+                Some((rep, keys))
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&(
+            &clip.beats_ms,
+            clip.looped,
+            clip.angles_deg.get(part),
+            clip.tracks.get(part),
+            local,
+            layers,
+            &clip.param_tracks,
+        ))
+        .map_err(|e| e.to_string())?;
+        Ok(format!("{:016x}", content_hash(&bytes)))
+    }
+
     pub fn part_order(&self) -> Result<Vec<&str>, String> {
         Selector::part_order(&self.parts)
     }
@@ -179,6 +253,12 @@ impl Document {
             .chain(self.representations.keys())
         {
             check_id(id).map_err(|e| e.to_string())?;
+        }
+        if let Some(model) = &self.model_provenance {
+            if self.schema_version < super::DRIVER_VERSION {
+                return Err("model provenance requires entity version 4".into());
+            }
+            model.validate()?;
         }
         self.part_order()?;
         self.validate_sockets()?;
@@ -246,6 +326,7 @@ impl Document {
         {
             return Err("motion data exceeds the frame or memory budget".into());
         }
+        self.validate_drivers()?;
         Ok(())
     }
 }

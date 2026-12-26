@@ -100,7 +100,7 @@ fn reject_degenerate_sources_and_excessive_allocations_before_sampling() {
     assert!(doc.compile("solid").is_err());
 }
 
-use voxlet_compiler::entity::{Edit, Representation};
+use voxlet_compiler::entity::{Compilation, Edit, Lock, Representation};
 use voxlet_compiler::pipelines::surface::{
     probes::{Detail, Target},
     SurfaceModel,
@@ -412,4 +412,218 @@ fn track_updates_retain_static_bytes_and_mixed_edits_rebuild_the_changed_part() 
         build.product("solid").unwrap().bundle.surfels,
         current.surfels
     );
+}
+
+#[test]
+fn driver_edits_check_both_owners_and_representation_scope() {
+    let mut doc = spindle();
+    doc.schema_version = voxlet_compiler::entity::DRIVER_VERSION;
+    doc.representations
+        .insert("other".into(), doc.representations["solid"].clone());
+    doc.params.insert(
+        "tilt".into(),
+        serde_json::from_value(json!({
+            "kind":"scalar","default_value":0.0,"min":0.0,"max":1.0
+        }))
+        .unwrap(),
+    );
+    let upsert = |part: &str, target: &str, rep: Option<&str>| -> Edit {
+        serde_json::from_value(json!({
+            "op":"upsert_driver","part":part,"driver_id":"tilt","spec":{
+                "rep":rep,"scope":"actor_pose","input":{"kind":"param","param":"tilt"},
+                "target":{"kind":"bone_angle","part":target,"axis":[0,0,1]},
+                "samples":[{"input":0,"value":{"kind":"scalar","value":0}},
+                           {"input":1,"value":{"kind":"scalar","value":10}}]
+            }
+        }))
+        .unwrap()
+    };
+    let remove = |part: &str| -> Edit {
+        serde_json::from_value(json!({"op":"remove_driver","part":part,"driver_id":"tilt"}))
+            .unwrap()
+    };
+    let shared = doc
+        .edited("solid", &[upsert("axle", "axle", None)])
+        .unwrap();
+    assert!(shared
+        .edited("other", &[remove("axle")])
+        .unwrap()
+        .drivers
+        .is_empty());
+    let mut locked = doc.clone();
+    locked
+        .parts
+        .get_mut("axle")
+        .unwrap()
+        .locked
+        .insert(Lock::Motion);
+    assert_rejected_by_all_edit_paths(
+        &locked,
+        [
+            upsert("rim", "axle", Some("solid")),
+            upsert("axle", "axle", Some("solid")),
+        ],
+    );
+    let mut doc = doc
+        .edited("solid", &[upsert("axle", "axle", Some("solid"))])
+        .unwrap();
+    assert!(doc.edited("solid", &[remove("axle")]).is_ok());
+    assert!(doc.edited("other", &[remove("axle")]).is_err());
+    assert!(doc
+        .edited("other", &[upsert("axle", "axle", Some("other"))])
+        .is_err());
+    assert!(doc
+        .edited("solid", &[upsert("axle", "axle", Some("other"))])
+        .is_err());
+    assert!(doc
+        .edited("solid", &[upsert("axle", "axle", None)])
+        .is_err());
+
+    let change_param: Edit = serde_json::from_value(json!({
+        "op":"upsert_param","part":"rim","name":"tilt",
+        "spec":{"kind":"scalar","default_value":0.6,"min":0.0,"max":1.0}
+    }))
+    .unwrap();
+    let key_param: Edit = serde_json::from_value(json!({
+        "op":"animate","part":"rim","action":"turn","beats_ms":[0,200,600],
+        "angles_deg":[0,0,0],"param_tracks":{"tilt":[{"ms":0,"value":0.6}]}
+    }))
+    .unwrap();
+    for rep in doc.representations.values_mut() {
+        let Representation::Surface(surface) = rep else {
+            unreachable!()
+        };
+        surface.nodes.get_mut("rim").unwrap().axis = Some([0., 0., 1.]);
+    }
+    doc.edited("solid", &[change_param.clone(), key_param.clone()])
+        .unwrap();
+    doc.parts
+        .get_mut("axle")
+        .unwrap()
+        .locked
+        .insert(Lock::Motion);
+    assert_rejected_by_all_edit_paths(
+        &doc,
+        [
+            change_param,
+            key_param,
+            upsert("rim", "rim", Some("solid")),
+            remove("rim"),
+            remove("axle"),
+        ],
+    );
+}
+
+fn assert_rejected_by_all_edit_paths(doc: &Document, edits: impl IntoIterator<Item = Edit>) {
+    let base = Compilation::new(doc).unwrap();
+    for edit in edits {
+        let ops = std::slice::from_ref(&edit);
+        assert!(doc.edited("solid", ops).is_err(), "{edit:?}");
+        assert!(base.edited(doc, [("solid", ops)]).is_err(), "{edit:?}");
+        assert!(
+            Compilation::replay(doc, [("solid", ops)]).is_err(),
+            "{edit:?}"
+        );
+    }
+}
+
+#[test]
+fn morph_edits_cannot_reassign_or_remove_a_locked_owners_target() {
+    let mut doc = spindle();
+    doc.schema_version = voxlet_compiler::entity::DRIVER_VERSION;
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    let mark = model.nodes["axle"].patches["mark"].clone();
+    model
+        .nodes
+        .get_mut("rim")
+        .unwrap()
+        .patches
+        .insert("mark".into(), mark);
+    let mut target = json!({
+        "part":"axle","base_geometry_revision":"initial",
+        "deltas":[{"address":{"kind":"named","patch":"mark","point_id":"dot"},"pos_delta":[0,1,0]}]
+    });
+    model.morph_targets.insert(
+        "tip".into(),
+        serde_json::from_value(target.clone()).unwrap(),
+    );
+    let remove = |part: &str| -> Edit {
+        serde_json::from_value(json!({"op":"remove_morph_target","part":part,"name":"tip"}))
+            .unwrap()
+    };
+    assert!(doc.edited("solid", &[remove("axle")]).is_ok());
+    doc.parts
+        .get_mut("axle")
+        .unwrap()
+        .locked
+        .insert(Lock::Shape);
+    target["base_geometry_revision"] = json!(doc.revision().unwrap());
+    let spoofed = serde_json::from_value(json!({
+        "op":"upsert_morph_target","part":"rim","name":"new_tip","spec":target
+    }))
+    .unwrap();
+    target["part"] = json!("rim");
+    let replace = serde_json::from_value(json!({
+        "op":"upsert_morph_target","part":"rim","name":"tip","spec":target
+    }))
+    .unwrap();
+    assert_rejected_by_all_edit_paths(&doc, [spoofed, replace, remove("rim"), remove("axle")]);
+}
+
+#[test]
+fn sparse_morph_targets_compile_by_stable_point_id_across_lod_reorder() {
+    use voxlet_compiler::entity::DRIVER_VERSION;
+
+    let mut doc = spindle();
+    doc.schema_version = DRIVER_VERSION;
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    model.morph_targets.insert(
+        "tip_shift".into(),
+        serde_json::from_value(json!({
+            "base_geometry_revision": "rev0",
+            "part": "axle",
+            "deltas": [{
+                "address": {"kind":"named","patch":"mark","point_id":"dot"},
+                "pos_delta": [0.0, 0.0, 1.5],
+                "normal_delta": [0.0, 0.0, 0.0],
+                "radius_delta": 0.1
+            }],
+            "critical_points": [{"kind":"named","patch":"mark","point_id":"dot"}]
+        }))
+        .unwrap(),
+    );
+    let stale: Edit = serde_json::from_value(json!({
+        "op":"upsert_morph_target","part":"axle","name":"other",
+        "spec":model.morph_targets["tip_shift"]
+    }))
+    .unwrap();
+    assert!(doc
+        .edited("solid", &[stale])
+        .unwrap_err()
+        .contains("base_geometry_revision"));
+    let encoded = doc.encode("solid").unwrap();
+    assert_eq!(
+        u16::from_le_bytes([encoded.preview[4], encoded.preview[5]]),
+        voxlet_format::VXC_SCHEMA_VERSION_V6
+    );
+    let decoded = encoded.decode().unwrap();
+    let axle = decoded
+        .bundle
+        .surfels
+        .iter()
+        .find(|s| s.id.ends_with(".axle"))
+        .unwrap();
+    let table = axle.morph_table.as_ref().unwrap();
+    assert_eq!(table.targets.len(), 1);
+    assert_eq!(table.targets[0].deltas.len(), 1);
+    let idx = table.targets[0].deltas[0].point_index as usize;
+    let SourceMap::Surface { parts } = &decoded.locations else {
+        panic!()
+    };
+    let addr = &parts["axle"].points[idx];
+    assert_eq!(parts["axle"].point_id(addr), Some("dot"));
 }

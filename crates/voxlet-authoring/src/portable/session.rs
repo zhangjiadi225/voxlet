@@ -2,6 +2,7 @@
 //! nor an approval mechanism. An edit can only replace its named base.
 use super::{Cast, Document, Inspection, Mutation, Output, Perform, Policy, Query, Trial};
 use crate::{
+    calibration::{CalibrationProject, ReferenceImageRef},
     guard::Report,
     scene::{Provenance, Reference, Scene},
 };
@@ -57,6 +58,21 @@ pub enum SessionCommand {
         inspection: Inspection,
         #[serde(default)]
         export: bool,
+    },
+    SaveCalibration {
+        project: CalibrationProject,
+    },
+    RelinkCalibration {
+        view_id: String,
+        image: ReferenceImageRef,
+    },
+    GetCalibration,
+    ProposeCalibration {
+        spec: crate::guard::CalibrationProposalSpec,
+        #[serde(default)]
+        base_deviation: Option<Box<crate::scene::measure::DeviationReport>>,
+        #[serde(default)]
+        candidate_deviation: Option<Box<crate::scene::measure::DeviationReport>>,
     },
 }
 
@@ -124,7 +140,12 @@ impl Version {
         Ok(Output::report(value))
     }
 
-    fn compose(&self, directory: &str, cast: Cast) -> Result<Scene, String> {
+    fn compose(
+        &self,
+        directory: &str,
+        cast: Cast,
+        calibration_revision: Option<&str>,
+    ) -> Result<Scene, String> {
         let check = |r: &Reference| {
             if r.directory != directory {
                 return Err("unknown session source");
@@ -143,6 +164,7 @@ impl Version {
                     parts: doc.parts.clone(),
                     sockets: doc.sockets.clone(),
                     approved_actions: vec![],
+                    calibration_revision: calibration_revision.map(str::to_owned),
                 };
                 Ok((provenance, product.clone()))
             },
@@ -162,7 +184,7 @@ impl Version {
 struct Draft {
     version: Version,
     changes: Vec<Mutation>,
-    eligible: bool,
+    eligibility: Result<(), &'static str>,
 }
 
 #[derive(Default)]
@@ -170,6 +192,7 @@ pub struct Session {
     upload: Upload,
     active: Option<Version>,
     draft: Option<Draft>,
+    calibration: Option<(String, CalibrationProject)>,
 }
 
 impl Session {
@@ -192,6 +215,17 @@ impl Session {
             .or_else(|_| Ok(&self.pending(revision)?.version))
     }
 
+    fn save_calibration(&mut self, project: CalibrationProject) -> Result<String, String> {
+        let id = project.revision_id()?;
+        self.calibration = Some((id.clone(), project));
+        // As in the native project, saving calibration supersedes pending
+        // approvals even when the entity bytes (and its revision) stay the same.
+        if let Some(draft) = &mut self.draft {
+            draft.eligibility = Err("draft superseded by calibration update");
+        }
+        Ok(id)
+    }
+
     fn stage(&mut self, policy: Policy, (trial, build): (Trial, Compilation)) -> Output {
         let changed = trial.before.revision != trial.after.revision;
         let output = Output::report(
@@ -208,7 +242,7 @@ impl Session {
                     build,
                 },
                 changes: trial.mutations,
-                eligible: trial.eligible,
+                eligibility: trial.eligible.then_some(()).ok_or("unmet checks"),
             });
         }
         output
@@ -248,7 +282,7 @@ impl Session {
                 Ok(output)
             }
             Query { revision, request } => self.version(&revision)?.query(request),
-            Trial { .. } | Repair { .. } if self.draft.is_some() => {
+            Trial { .. } | Repair { .. } | ProposeCalibration { .. } if self.draft.is_some() => {
                 Err("accept or discard the current draft first".into())
             }
             Trial {
@@ -293,8 +327,9 @@ impl Session {
                 let base = self.base(&base_revision)?;
                 let draft = self.pending(&candidate_revision)?;
                 let policy = &draft.version.policy;
-                if !draft.eligible || policy.needs_review() {
-                    return Err("unmet checks or external visual review required".into());
+                draft.eligibility?;
+                if policy.needs_review() {
+                    return Err("external visual review required".into());
                 }
                 let (replay, build) =
                     policy.revalidate(&base.source, &base.report, &draft.changes)?;
@@ -329,8 +364,79 @@ impl Session {
                 inspection,
                 export,
             } => {
-                let scene = self.version(&revision)?.compose(&directory, *cast)?;
+                let calibration = self
+                    .calibration
+                    .as_ref()
+                    .filter(|(_, project)| project.entity_revision == revision)
+                    .map(|(id, _)| id.as_str());
+                let scene = self
+                    .version(&revision)?
+                    .compose(&directory, *cast, calibration)?;
                 Output::scene(scene, perform, &inspection, export)
+            }
+            SaveCalibration { project } => {
+                let active = self.active.as_ref().ok_or("no active source opened")?;
+                if project.entity_id != active.source.entity_id
+                    || project.entity_revision != active.build.revision()
+                {
+                    return Err("calibration entity or revision mismatch".into());
+                }
+                let id = self.save_calibration(project)?;
+                Ok(Output::report(json!({"calibration_revision": id})))
+            }
+            RelinkCalibration { view_id, image } => {
+                let (_, existing) = self
+                    .calibration
+                    .as_ref()
+                    .ok_or("no calibration project loaded")?;
+                let next = existing.with_relinked_reference(&view_id, image)?;
+                let id = self.save_calibration(next)?;
+                Ok(Output::report(
+                    json!({"calibration_revision": id, "view_id": view_id}),
+                ))
+            }
+            GetCalibration => {
+                let value = match &self.calibration {
+                    Some((id, project)) => {
+                        json!({"calibration_revision": id, "project": project})
+                    }
+                    None => json!({"calibration_revision": null, "project": null}),
+                };
+                Ok(Output::report(value))
+            }
+            ProposeCalibration {
+                spec,
+                base_deviation,
+                candidate_deviation,
+            } => {
+                let base = self.base(&spec.base_revision)?;
+                let (_, project) = self
+                    .calibration
+                    .as_ref()
+                    .ok_or("no calibration project loaded")?;
+                spec.validate_project(
+                    project,
+                    base_deviation.as_deref(),
+                    candidate_deviation.as_deref(),
+                )?;
+                let (trial, build, audit) = base.policy.propose_calibration_using(
+                    &base.source,
+                    &spec,
+                    &base.build,
+                    base.report.clone(),
+                    base_deviation.as_deref(),
+                    candidate_deviation.as_deref(),
+                )?;
+                let needs_handoff = base.policy.needs_review();
+                let audit = serde_json::to_value(&audit).map_err(|e| e.to_string())?;
+                let mut staged = self.stage(base.policy.clone(), (trial, build));
+                staged.result["calibration_audit"] = audit;
+                staged.result["handoff_required"] = json!(needs_handoff);
+                if needs_handoff {
+                    staged.result["handoff_reason"] =
+                        json!("visual_review_requires_native_project_accept");
+                }
+                Ok(staged)
             }
         }
     }

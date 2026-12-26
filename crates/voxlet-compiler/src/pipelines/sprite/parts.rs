@@ -1,14 +1,16 @@
 //! Skeleton-aware 2D authoring. Layer order controls compositing; parent order controls motion.
 mod raster;
-pub(super) use raster::Budget;
 use super::pack_writer::{build_dissected_world_bundle, PackWriteParams};
 use crate::entity::{Action, Document, REST};
 use crate::media::storage::content_hash;
 use glam::{Affine2, Vec2};
 use image::{Rgba, RgbaImage};
+pub(super) use raster::Budget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use voxlet_format::{BoneKeyframe, BoneTrack, EasingKind, LoopMode, MotionClip3D, VoxletWorldBundle};
+use voxlet_format::{
+    BoneKeyframe, BoneTrack, EasingKind, LoopMode, MotionClip3D, RigExtensions, VoxletWorldBundle,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -533,6 +535,12 @@ impl PixelArt {
         bundle.scroll_tour.clear();
         bundle.meta.description = "Layered RGBA8 entity".into();
         bundle.rigs[0].clips = clips;
+        if !doc.direction_variants.is_empty() {
+            bundle.rigs[0].extensions = Some(RigExtensions {
+                direction_variants: doc.compiled_direction_variants(),
+                ..Default::default()
+            });
+        }
         bundle.actors[0].behavior = voxlet_format::ActorBehavior::Stationary {
             clip_id: REST.into(),
             phase_offset_ms: 0,

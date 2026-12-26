@@ -262,18 +262,25 @@ impl Rule {
                 let m = at(moving)?;
                 let r = at(reference)?;
                 let delta = Vec3::from(r.position) - Vec3::from(m.position);
-                let sampled_beat = sampled(action, *beat);
-                let mut edits = angle_edits(doc, &self.rep, action, t, search)?;
-                if *align {
-                    let SourceMap::Pixels { frames } = &product.locations else {
-                        return Err("shift repair needs pixel layers".into());
-                    };
+                let drawing = if let SourceMap::Pixels { frames } = &product.locations {
                     let map = frames
                         .get(m.frame.ok_or("missing frame")?)
                         .ok_or("missing frame map")?;
-                    if map.action != *action || map.beat != sampled_beat {
-                        return Err("unexpected displayed action or beat".into());
-                    }
+                    let mut at = Schedule::new(doc, &self.rep, action, [])?.at(t);
+                    at.check_pose_drawing(doc, pose, map)?;
+                    Some(map)
+                } else {
+                    None
+                };
+                let sampled_beat = drawing.map_or_else(|| sampled(action, *beat), |map| map.beat);
+                // A variant owns its drawing. Never write its adjustment to the logical clip.
+                let mut edits = if pose.resolved.as_ref() == Some(action) {
+                    angle_edits(doc, &self.rep, action, t, search)?
+                } else {
+                    Vec::new()
+                };
+                if *align {
+                    let map = drawing.ok_or("shift repair needs pixel layers")?;
                     let mut shift = delta.truncate();
                     if let Some(parent) = &doc.parts[&moving.part].parent {
                         let tr = map
@@ -291,7 +298,7 @@ impl Rule {
                     edits.push(Edit {
                         part: moving.part.clone(),
                         change: Change::ShiftLayer {
-                            action: action.clone(),
+                            action: map.action.clone(),
                             beat: sampled_beat,
                             delta_px: shift.to_array(),
                         },
@@ -465,15 +472,16 @@ impl Rule {
                 let mut worst = u32::MAX;
                 let mut evidence = Value::Null;
                 let schedule = Schedule::new(doc, &self.rep, action, [part.as_str()])?;
-                let times = schedule.samples(extra)?;
-                for sample in &times {
+                let mut times = schedule.samples(extra)?;
+                for sample in &mut times {
                     let t = sample.time_ms;
                     let frame = replay.at(t)?;
+                    let pose = frame.actor(actor)?;
                     let p = locate(
                         &product.bundle,
                         &product.locations,
                         &frame,
-                        frame.actor(actor)?,
+                        pose,
                         &crate::playback::Marker {
                             part: part.clone(),
                             anchor: None,
@@ -482,11 +490,11 @@ impl Rule {
                     )?;
                     let visible = p.visible_pixels.ok_or("missing visible count")?;
                     let map = &frames[p.frame.ok_or("missing card frame")?];
-                    sample.check_drawing(action, map)?;
+                    sample.check_pose_drawing(doc, pose, map)?;
                     if visible < worst {
                         worst = visible;
                         let r = &map.parts[part];
-                        evidence = json!({"time_ms":t,"visible":visible,"clip":frame.actor(actor)?.resolved,"sampled_beat":map.beat,"clipped":r.clipped,"occluded_by":r.occluded_by});
+                        evidence = json!({"time_ms":t,"visible":visible,"clip":pose.resolved,"sampled_beat":map.beat,"clipped":r.clipped,"occluded_by":r.occluded_by});
                     }
                 }
                 evidence["samples"] = json!(times);
@@ -510,34 +518,38 @@ impl Rule {
                 replay.play(actor, action)?;
                 let schedule =
                     Schedule::new(doc, &self.rep, action, [a.part.as_str(), b.part.as_str()])?;
-                let samples = if let Some(i) = selected {
+                let mut samples = if let Some(i) = selected {
                     vec![schedule.at(*beats(action)?.get(*i).ok_or("missing beat")?)]
                 } else {
                     schedule.samples(extra)?
                 };
-                let mut closest = (f32::INFINITY, 0);
-                for (i, sample) in samples.iter().enumerate() {
+                let mut closest = (f32::INFINITY, 0, action.clone());
+                for (i, sample) in samples.iter_mut().enumerate() {
                     let frame = replay.at(sample.time_ms)?;
-                    let at = |m| {
-                        locate(
-                            &product.bundle,
-                            &product.locations,
-                            &frame,
-                            frame.actor(actor)?,
-                            m,
-                        )
-                    };
-                    let distance =
-                        Vec3::from(at(a)?.position).distance(Vec3::from(at(b)?.position));
+                    let pose = frame.actor(actor)?;
+                    let at = |m| locate(&product.bundle, &product.locations, &frame, pose, m);
+                    let first = at(a)?;
+                    if let SourceMap::Pixels { frames } = &product.locations {
+                        sample.check_pose_drawing(
+                            doc,
+                            pose,
+                            &frames[first.frame.ok_or("missing frame")?],
+                        )?;
+                    }
+                    let distance = Vec3::from(first.position).distance(Vec3::from(at(b)?.position));
                     if distance < closest.0 {
-                        closest = (distance, i);
+                        closest = (distance, i, pose.resolved.clone().ok_or("unresolved clip")?);
                     }
                 }
-                let (distance, i) = closest;
+                let (distance, i, clip) = closest;
                 let sample = &samples[i];
-                let edits = angle_edits(doc, &self.rep, action, sample.time_ms, search)?;
+                let edits = if clip == *action {
+                    angle_edits(doc, &self.rep, action, sample.time_ms, search)?
+                } else {
+                    Vec::new()
+                };
                 let mut evidence = json!(sample);
-                evidence["clip"] = json!(action);
+                evidence["clip"] = json!(clip);
                 evidence["minimum_sampled"] = json!(distance);
                 evidence["other"] = json!(b);
                 evidence["samples"] = json!(samples);

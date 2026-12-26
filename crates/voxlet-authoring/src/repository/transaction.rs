@@ -97,6 +97,7 @@ impl Index {
                     report: trial.after,
                     review: None,
                     goals: (policy.id()? != index.repository.policy.id()?).then_some(policy),
+                    calibration_revision: current.calibration_revision.clone(),
                     approved: false,
                 };
                 snapshot.verify(root)?;
@@ -123,12 +124,37 @@ impl Index {
                 // Verify the recorded base too before extending that history.
                 current.verify(root)?;
                 let audit = index.trial_result(root, id)?;
+                let source = current.source(root)?;
+                if let Some(calibration) = audit.get("calibration_audit") {
+                    if calibration["proposal"]["mutations"] != audit["mutations"] {
+                        return Err("proposal and replayed operations differ".into());
+                    }
+                    let proof: crate::guard::CalibrationCandidateAudit =
+                        serde_json::from_value(calibration.clone()).map_err(|e| e.to_string())?;
+                    proof.proposal.validate_scope(
+                        &source,
+                        &current.report.revision,
+                        proof.base_deviation.as_ref(),
+                    )?;
+                    let deviation = proof
+                        .candidate_deviation
+                        .ok_or("missing calibration evidence")?;
+                    if deviation.entity_revision != entry.candidate_revision
+                        || draft.calibration_revision.as_ref()
+                            != Some(&deviation.calibration_revision)
+                    {
+                        return Err("stale calibration evidence".into());
+                    }
+                    if let Some(review) = review {
+                        let project = index.calibration(root, &deviation.calibration_revision)?;
+                        review.verify_calibration(root, &project, &deviation)?;
+                    }
+                }
                 let ops: Vec<Mutation> = serde_json::from_value(audit["mutations"].clone())
                     .map_err(|e| e.to_string())?;
                 // Repeat typed edits from the confirmed base to enforce locks and
                 // unchanged goals even across restarts. Ignore any cached verdict.
-                let (replay, compiled) =
-                    policy.revalidate(&current.source(root)?, &current.report, &ops)?;
+                let (replay, compiled) = policy.revalidate(&source, &current.report, &ops)?;
                 work = Some(compiled.work().clone());
                 if replay.revision != entry.candidate_revision
                     || replay.revision != draft.report.revision
@@ -196,6 +222,12 @@ impl Index {
                     return Err("restore policy mismatch".into());
                 }
                 index.build = snapshot.build;
+                if let Some(cal_rev) = &snapshot.calibration_revision {
+                    let _ = files::read_calibration::<super::CalibrationProject>(root, cal_rev)?;
+                    if index.repository.calibration_history.last() != Some(cal_rev) {
+                        index.repository.calibration_history.push(cal_rev.clone());
+                    }
+                }
                 index.repository.history.push(reference.clone());
                 Entry {
                     request_id,
@@ -208,6 +240,118 @@ impl Index {
                     // Restoring it changes the pointer, not its check results.
                     eligible: snapshot.report.passed(),
                     trial: None,
+                }
+            }
+            Request::SaveCalibration { project } => {
+                project.validate()?;
+                if project.entity_id != current.build.entity_id
+                    || project.entity_revision != current.report.revision
+                {
+                    return Err("calibration entity or revision does not match active base".into());
+                }
+                let cal_id = files::store_calibration(root, project)?;
+                index.repository.calibration_history.push(cal_id.clone());
+                let mut snapshot = current;
+                snapshot.calibration_revision = Some(cal_id.clone());
+                snapshot.approved = false;
+                snapshot.review = None;
+                let candidate = files::store(root, &snapshot)?;
+                index.repository.history.push(candidate.clone());
+                Entry {
+                    request_id,
+                    base_revision: command.base_revision.clone(),
+                    generation,
+                    candidate,
+                    candidate_revision: snapshot.report.revision,
+                    state: State::Accepted,
+                    eligible: true,
+                    trial: None,
+                }
+            }
+            Request::RelinkCalibration { view_id, image } => {
+                let (_, existing_cal) = index
+                    .active_calibration(root)?
+                    .ok_or("no calibration project to relink")?;
+                let updated = existing_cal.with_relinked_reference(view_id, image.clone())?;
+                let cal_id = files::store_calibration(root, &updated)?;
+                index.repository.calibration_history.push(cal_id.clone());
+                let mut snapshot = current;
+                snapshot.calibration_revision = Some(cal_id);
+                snapshot.approved = false;
+                snapshot.review = None;
+                let candidate = files::store(root, &snapshot)?;
+                index.repository.history.push(candidate.clone());
+                Entry {
+                    request_id,
+                    base_revision: command.base_revision.clone(),
+                    generation,
+                    candidate,
+                    candidate_revision: snapshot.report.revision,
+                    state: State::Accepted,
+                    eligible: true,
+                    trial: None,
+                }
+            }
+            Request::ProposeCalibration {
+                spec,
+                base_deviation,
+                candidate_deviation,
+            } => {
+                let (_, project) = index
+                    .active_calibration(root)?
+                    .ok_or("proposal requires active calibration")?;
+                if project.entity_id != current.build.entity_id {
+                    return Err("calibration belongs to a different entity".into());
+                }
+                spec.validate_project(
+                    &project,
+                    base_deviation.as_deref(),
+                    candidate_deviation.as_deref(),
+                )?;
+                let doc = current.source(root)?;
+                let base = current.reopen_for_edit(root, &doc)?;
+                let before = active_policy.inspect_compilation(&doc, &base)?;
+                let (trial, compiled, audit) = active_policy.propose_calibration_using(
+                    &doc,
+                    spec,
+                    &base,
+                    before,
+                    base_deviation.as_deref(),
+                    candidate_deviation.as_deref(),
+                )?;
+                work = Some(compiled.work().clone());
+                let trial_id = files::store(
+                    root,
+                    &serde_json::json!({
+                        "trial": trial,
+                        "mutations": trial.mutations,
+                        "stop": trial.stop,
+                        "attempts": trial.attempts,
+                        "work": trial.work,
+                        "tracks": trial.tracks,
+                        "calibration_audit": audit,
+                    }),
+                )?;
+                let build = compiled.materialize(&trial.candidate, root)?;
+                let snapshot = Snapshot {
+                    build,
+                    report: trial.after,
+                    review: None,
+                    goals: (active_policy.id()? != index.repository.policy.id()?)
+                        .then_some(active_policy),
+                    calibration_revision: current.calibration_revision.clone(),
+                    approved: false,
+                };
+                snapshot.verify(root)?;
+                Entry {
+                    request_id,
+                    base_revision: command.base_revision.clone(),
+                    generation,
+                    candidate: files::store(root, &snapshot)?,
+                    candidate_revision: snapshot.report.revision,
+                    state: State::Draft,
+                    eligible: trial.eligible,
+                    trial: Some(trial_id),
                 }
             }
         };

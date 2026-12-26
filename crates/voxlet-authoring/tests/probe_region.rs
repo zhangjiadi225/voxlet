@@ -250,3 +250,50 @@ fn rebasing_keeps_the_tip_at_rest_and_rotates_about_the_corrected_center() {
         assert!((point.distance(*center) - 1.).abs() < 0.01);
     }
 }
+
+#[test]
+fn screen_probe_applies_camera_correction_without_changing_world_trace() {
+    let mut doc = source();
+    let baseline = probe(&doc, json!({"part":"front","time_ms":0})).unwrap();
+    let world = |doc: &Value| {
+        run(json!({"op":"query","source":doc,"request":{
+            "op":"trace","rep":"dots","action":"turn","times_ms":[0],
+            "marker":{"part":"front","particle":{"kind":"point","patch":"ink","point_id":"pin"}}
+        }}))
+        .unwrap()["evidence"]["samples"][0]["location"]["position"]
+            .clone()
+    };
+    let before = world(&doc);
+    doc["schema_version"] = json!(4);
+    doc["drivers"] = json!({"correct":{
+        "rep":"dots","scope":"view_relative",
+        "input":{"kind":"view_azimuth_deg","reference_bone":"back",
+            "front_axis":[0,-1,0],"right_axis":[1,0,0],"transition_deg":5},
+        "target":{"kind":"bone_trs","part":"front"},
+        "samples":([-30,0,30].map(|angle|json!({"input":angle,"value":{
+            "kind":"trs","translation":[if angle==0 {2} else {0},0,0],
+            "scale":[1,1,1],"rotation_quat":[0,0,0,1]}})))
+    }});
+    let shifted = probe(&doc, json!({"part":"front","time_ms":0})).unwrap();
+    let x = |v: &Value| v["evidence"]["groups"][0]["bounds"][0].as_u64().unwrap();
+    assert!(x(&shifted) > x(&baseline));
+    assert_eq!(world(&doc), before);
+
+    let scene = |doc: &Value| {
+        run(json!({"op":"scene","sources":{"unit":doc},
+        "cast":{"id":"one","assets":{"item":{"directory":"unit","rep":"dots"}},
+            "actors":{"a":{"asset":"item","position":[0,0,0],"action":"turn"}},
+            "cameras":[{"id":"view","name":"View","target":[0,0,0],"yaw_rad":0,"pitch_rad":0,"ortho_height_voxels":16}]},
+        "inspection":{"viewport":[160,160],"probes":{
+            "ray":{"kind":"ray","origin":[2,-5,0],"direction":[0,1,0]},
+            "box":{"kind":"probe_region","subject":{"actor":"a","part":"front"},
+                   "region":{"kind":"rect","rect":[0,0,160,160]}}}}
+    })).unwrap()["inspection"]["samples"][0]["probes"].clone()
+    };
+    let original = scene(&source());
+    let corrected = scene(&doc);
+    assert_eq!(original["ray"]["hit"]["part"], "front");
+    assert_eq!(original["ray"], corrected["ray"]);
+    let bounds = |v: &Value| v["box"]["groups"][0]["bounds"][0].as_u64().unwrap();
+    assert!(bounds(&corrected) > bounds(&original));
+}

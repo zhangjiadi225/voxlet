@@ -54,10 +54,28 @@ export interface VoxletSurfacePatch {
       };
 }
 
+export type VoxletMorphPointAddress =
+  | { kind: 'named'; patch: string; point_id: string }
+  | { kind: 'generated'; patch: string; section: number; uv: XY };
+
+export interface VoxletMorphTarget {
+  base_geometry_revision: string;
+  part: string;
+  deltas: Array<{
+    address: VoxletMorphPointAddress;
+    pos_delta: XYZ;
+    normal_delta?: XYZ | null;
+    radius_delta?: number;
+  }>;
+  critical_points?: VoxletMorphPointAddress[];
+}
+
 export interface VoxletParticleSurface {
   kind: 'surface';
   spacing: number;
   double_sided?: boolean;
+  morph_targets?: Record<string, VoxletMorphTarget>;
+  materials?: Record<string, VoxletSurfaceMaterial>;
   nodes: Record<string, {
     offset?: XYZ;
     axis?: XYZ | null;
@@ -117,6 +135,59 @@ export interface VoxletTimedAction extends VoxletAction {
   tracks?: Record<string, VoxletAngleTrack>;
   representation_tracks?: Record<string, Record<string, VoxletJointTrack>>;
 }
+
+export interface VoxletParamSpec {
+  kind: 'scalar' | 'bool' | 'discrete';
+  unit?: string;
+  default_value: number;
+  min: number;
+  max: number;
+  allow_action?: boolean;
+  allow_host?: boolean;
+}
+
+export interface VoxletDriverSpec {
+  scope: 'actor_pose' | 'actor_shared' | 'view_relative';
+  rep?: string | null;
+  input:
+    | { kind: 'param'; param: string }
+    | { kind: 'view_azimuth_deg'; reference_bone: string; front_axis: XYZ; right_axis: XYZ;
+        zero_offset_deg?: number; transition_deg?: number };
+  target:
+    | { kind: 'bone_angle'; part: string; axis: XYZ }
+    | { kind: 'bone_trs' | 'part_visibility' | 'part_material'; part: string }
+    | { kind: 'morph_weight'; part: string; target: string };
+  combine?: { kind: 'exclusive' } | { kind: 'additive'; order: number; clamp?: XY | null };
+  samples: Array<{
+    input: number;
+    value:
+      | { kind: 'scalar'; value: number }
+      | ({ kind: 'trs' } & Omit<VoxletTrsKey, 'ms'>)
+      | { kind: 'bool'; value: boolean }
+      | { kind: 'material_index'; index: number };
+  }>;
+}
+
+type ScalarTracks = Record<string, Array<{ ms: number; value: number }>>;
+export interface VoxletAppearanceTrack {
+  visibility?: Array<{ ms: number; visible: boolean }>;
+  material?: Array<{ ms: number; material_id: string }>;
+}
+export interface VoxletDrivenAction extends VoxletTimedAction {
+  param_tracks?: ScalarTracks;
+  morph_tracks?: Record<string, ScalarTracks>;
+  appearance_tracks?: Record<string, Record<string, VoxletAppearanceTrack>>;
+}
+export interface VoxletActionProvenance {
+  template_id?: string | null;
+  template_version: number;
+  source_entity_id?: string | null;
+  source_revision?: string | null;
+  binding: Record<string, string>;
+  axis_flips?: string[];
+  translation_scales?: Record<string, number>;
+  channel_digests?: Record<string, string>;
+}
 export interface VoxletAuthorCapabilities {
   source_versions: number[];
   key_ops: string[];
@@ -125,8 +196,16 @@ export interface VoxletAuthorCapabilities {
 export type VoxletEntitySource = (
   | { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> }
   | { schema_version: 3; actions?: Record<string, VoxletTimedAction> }
+  | {
+      schema_version: 4;
+      actions?: Record<string, VoxletDrivenAction>;
+      params?: Record<string, VoxletParamSpec>;
+      drivers?: Record<string, VoxletDriverSpec>;
+      direction_variants?: Record<string, { sectors: number; variants: Record<string, string> }>;
+    }
 ) & {
   entity_id: string;
+  action_provenance?: Record<string, VoxletActionProvenance>;
   display_name?: string;
   tags?: string[];
   license?: string;
@@ -312,7 +391,16 @@ export type VoxletAuthorEdit = { part: string } & (
   | ({ op: 'shift_layer'; delta_px: XY } & Beat)
   | ({ op: 'paint_pixel'; canvas: XY; glyph: string; color?: string } & Beat)
   | ({ op: 'recolor_visible'; from: string; glyph: string; color?: string } & Beat)
-  | { op: 'animate'; action: string; beats_ms: number[]; looped?: boolean; angles_deg?: number[]; keys?: VoxletPixelPose[] }
+  | { op: 'animate'; action: string; beats_ms: number[]; looped?: boolean; angles_deg?: number[];
+      track?: VoxletJointTrack; local?: boolean; replace_digest?: string; param_tracks?: ScalarTracks;
+      keys?: VoxletPixelPose[] }
+  | { op: 'upsert_param'; name: string; spec: VoxletParamSpec }
+  | { op: 'upsert_driver'; driver_id: string; spec: VoxletDriverSpec }
+  | { op: 'remove_driver'; driver_id: string }
+  | { op: 'upsert_morph_target'; name: string; spec: VoxletMorphTarget }
+  | { op: 'remove_morph_target'; name: string }
+  | { op: 'set_appearance_track'; action: string; track: VoxletAppearanceTrack }
+  | { op: 'set_action_provenance'; action: string; provenance: VoxletActionProvenance }
   | { op: 'name_pose'; pose: string; key: VoxletPixelPose }
   | { op: 'bind'; binding: NonNullable<VoxletParticleSurface['nodes'][string]['binding']> }
   | { op: 'move_patch'; patch: string; delta: XYZ }
@@ -422,8 +510,8 @@ export interface VoxletMotionSampleTime {
 }
 
 export interface VoxletAuthorResult extends Fields {
-  schema_version?: 2 | 3;
-  candidate_schema_version?: 2 | 3 | null;
+  schema_version?: 2 | 3 | 4;
+  candidate_schema_version?: 2 | 3 | 4 | null;
   capabilities?: VoxletAuthorCapabilities;
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;
@@ -468,6 +556,15 @@ export type VoxletSessionCommand =
   | { op: 'accept'; base_revision: string; candidate_revision: string }
   | { op: 'discard'; candidate_revision: string }
   | { op: 'export'; revision: string }
+  | { op: 'get_calibration' }
+  | { op: 'save_calibration'; project: Record<string, unknown> }
+  | { op: 'relink_calibration'; view_id: string; image: Record<string, unknown> }
+  | {
+      op: 'propose_calibration';
+      spec: Record<string, unknown>;
+      base_deviation?: Record<string, unknown>;
+      candidate_deviation?: Record<string, unknown>;
+    }
   | (Omit<Extract<VoxletAuthorRequest, { op: 'scene' }>, 'sources'> & {
       revision: string; directory: string; export?: boolean;
     });

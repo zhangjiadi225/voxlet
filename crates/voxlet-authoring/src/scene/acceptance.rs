@@ -74,7 +74,7 @@ impl Expect {
                 Some(
                     !pose["transitioning"].as_bool()?
                         && pose["requested_clip"] == *action
-                        && pose["clip"] == *action,
+                        && (pose["clip"] == *action || pose["variant_basis"].is_string()),
                 )
             }
         }

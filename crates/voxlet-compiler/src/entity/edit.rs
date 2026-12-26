@@ -1,18 +1,30 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
-use super::{Action, Document, JointEdit, Lock, PoseKey, Representation, SourceMap, REST};
+use super::{
+    Action, Document, DriverInputSpec, DriverSpec, JointEdit, Lock, PoseKey, Representation,
+    SourceMap, REST,
+};
 use crate::pipelines::sprite::parse_hex_rgba;
 use crate::pipelines::sprite::parts::{Layer, LayerKey};
 use crate::pipelines::surface::{
     Effect, JointBinding, OrientedPoint, Patch, Region, Shape, Stroke, SurfaceSplit, Tool,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Edit {
     pub part: String,
     #[serde(flatten)]
     pub change: Change,
+}
+
+// A driver ID is document-wide. Both sides of a replacement must belong to
+// the part whose motion lock was checked and to the selected representation.
+fn check_driver_owner(driver: &DriverSpec, rep: &str, part: &str) -> Result<(), String> {
+    if driver.target.part() != part || driver.rep.as_deref().is_some_and(|r| r != rep) {
+        return Err(format!("driver does not belong to {rep}/{part}"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,7 +71,49 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         angles_deg: Option<Vec<f32>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<super::JointTrack>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        local: bool,
+        /// Only a confirmed template transfer can opt in to replacing this channel.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replace_digest: Option<String>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        param_tracks: BTreeMap<String, Vec<super::ParamKey>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         keys: Option<Vec<LayerKey>>,
+    },
+    /// Record provenance for a transferred action without referencing an external library.
+    SetActionProvenance {
+        action: String,
+        provenance: super::ActionProvenance,
+    },
+    /// Upsert a declared rig parameter (auto-upgrades document to v4).
+    UpsertParam {
+        name: String,
+        spec: super::ParamSpec,
+    },
+    /// Upsert a parameter or view-relative driver (auto-upgrades document to v4).
+    UpsertDriver {
+        driver_id: String,
+        spec: super::DriverSpec,
+    },
+    /// Remove a declared driver by ID.
+    RemoveDriver {
+        driver_id: String,
+    },
+    /// Upsert a named sparse morph target on a surface representation (auto-upgrades to v4).
+    UpsertMorphTarget {
+        name: String,
+        spec: crate::pipelines::surface::MorphTargetSpec,
+    },
+    /// Remove a named sparse morph target.
+    RemoveMorphTarget {
+        name: String,
+    },
+    /// Set StepHold discrete visibility/material appearance track on a surface part.
+    SetAppearanceTrack {
+        action: String,
+        track: super::AppearanceTrack,
     },
     /// Update the influence of this surface node's parent.
     Bind {
@@ -134,6 +188,13 @@ impl Change {
             | Self::InsertKey { action, .. }
             | Self::UpdateKey { action, .. }
             | Self::RemoveKey { action, .. } => Some(action),
+            Self::SetActionProvenance { .. }
+            | Self::UpsertParam { .. }
+            | Self::UpsertDriver { .. }
+            | Self::RemoveDriver { .. }
+            | Self::UpsertMorphTarget { .. }
+            | Self::RemoveMorphTarget { .. }
+            | Self::SetAppearanceTrack { .. } => None,
             _ => None,
         }
     }
@@ -158,7 +219,13 @@ impl Change {
             | Self::UpdateKey { .. }
             | Self::RemoveKey { .. }
             | Self::ShiftLayer { .. }
-            | Self::Animate { .. } => Lock::Motion,
+            | Self::Animate { .. }
+            | Self::SetActionProvenance { .. }
+            | Self::UpsertParam { .. }
+            | Self::UpsertDriver { .. }
+            | Self::RemoveDriver { .. }
+            | Self::SetAppearanceTrack { .. } => Lock::Motion,
+            Self::UpsertMorphTarget { .. } | Self::RemoveMorphTarget { .. } => Lock::Shape,
             _ => Lock::Shape,
         }
     }
@@ -271,6 +338,35 @@ impl Document {
                 return Err("empty edit".into());
             }
             for op in ops {
+                if let Change::Animate {
+                    action,
+                    replace_digest: Some(expected),
+                    ..
+                } = &op.change
+                {
+                    let stored = self
+                        .action_provenance
+                        .get(action)
+                        .and_then(|p| p.channel_digests.get(&op.part));
+                    if stored != Some(expected)
+                        || self.transferred_channel_digest(action, &op.part)? != *expected
+                    {
+                        return Err(format!(
+                            "{action}/{}: stale or locally edited transfer",
+                            op.part
+                        ));
+                    }
+                }
+                if let Change::UpsertMorphTarget { spec, .. } = &op.change {
+                    if revision.is_none() {
+                        revision = Some(self.revision()?);
+                    }
+                    if revision.as_deref() != Some(spec.base_geometry_revision.as_str()) {
+                        return Err(
+                            "stale morph base_geometry_revision, select points again".into()
+                        );
+                    }
+                }
                 let frozen = op.freeze(self, &next, key, &mut revision, &replaced)?;
                 next.apply(key, frozen.as_ref().unwrap_or(op))?;
                 // An ID removed and then recreated in this batch has a new identity.
@@ -319,6 +415,23 @@ impl Document {
             return Err("edit made no change".into());
         }
         Ok(next)
+    }
+
+    // Parameters and their action tracks are shared by every consuming driver.
+    fn check_param_motion(&self, name: &str) -> Result<(), String> {
+        for driver in self.drivers.values() {
+            if matches!(&driver.input, DriverInputSpec::Param { param } if param == name) {
+                let part = driver.target.part();
+                if self
+                    .parts
+                    .get(part)
+                    .is_some_and(|p| p.locked.contains(&Lock::Motion))
+                {
+                    return Err(format!("{part}: motion driven by '{name}' is locked"));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn apply(&mut self, key: &str, edit: &Edit) -> Result<(), String> {
@@ -376,15 +489,139 @@ impl Document {
                 let layer = self.pixel_layer(key, part)?;
                 layer.poses.insert(pose.clone(), *pose_key);
             }
+            Change::SetActionProvenance { action, provenance } => {
+                if !self.actions.contains_key(action) {
+                    return Err(format!("{action}: missing action for provenance"));
+                }
+                if provenance.binding.is_empty()
+                    || !provenance.binding.values().any(|p| p == part)
+                    || provenance.binding.values().collect::<BTreeSet<_>>().len()
+                        != provenance.binding.len()
+                    || provenance.binding.values().any(|p| {
+                        !self.parts.contains_key(p)
+                            || self.parts[p].locked.contains(&Lock::Motion)
+                            || provenance.channel_digests.get(p)
+                                != self.transferred_channel_digest(action, p).ok().as_ref()
+                    })
+                {
+                    return Err(format!(
+                        "{action}: invalid or stale transferred channel provenance"
+                    ));
+                }
+                self.action_provenance
+                    .insert(action.clone(), provenance.clone());
+            }
+            Change::UpsertParam { name, spec } => {
+                if self.params.get(name) != Some(spec) {
+                    self.check_param_motion(name)?;
+                }
+                if self.schema_version < super::DRIVER_VERSION {
+                    self.schema_version = super::DRIVER_VERSION;
+                }
+                self.params.insert(name.clone(), spec.clone());
+            }
+            Change::UpsertDriver { driver_id, spec } => {
+                check_driver_owner(spec, key, part)?;
+                if let Some(old) = self.drivers.get(driver_id) {
+                    check_driver_owner(old, key, part)?;
+                    if old.rep != spec.rep {
+                        return Err(format!(
+                            "driver '{driver_id}' cannot change representation scope"
+                        ));
+                    }
+                }
+                if self.schema_version < super::DRIVER_VERSION {
+                    self.schema_version = super::DRIVER_VERSION;
+                }
+                self.drivers.insert(driver_id.clone(), spec.clone());
+            }
+            Change::RemoveDriver { driver_id } => {
+                let old = self
+                    .drivers
+                    .get(driver_id)
+                    .ok_or_else(|| format!("unknown driver '{driver_id}'"))?;
+                check_driver_owner(old, key, part)?;
+                self.drivers.remove(driver_id);
+            }
+            Change::UpsertMorphTarget { name, spec } => {
+                if self.schema_version < super::DRIVER_VERSION {
+                    self.schema_version = super::DRIVER_VERSION;
+                }
+                let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
+                    return Err("morph targets require a surface representation".into());
+                };
+                if spec.part != *part {
+                    return Err(format!(
+                        "morph target '{name}' part '{}' does not match edit target '{part}'",
+                        spec.part
+                    ));
+                }
+                if model
+                    .morph_targets
+                    .get(name)
+                    .is_some_and(|old| old.part != *part)
+                {
+                    return Err(format!("morph target '{name}' does not belong to '{part}'"));
+                }
+                spec.validate(model, name)?;
+                model.morph_targets.insert(name.clone(), spec.clone());
+            }
+            Change::RemoveMorphTarget { name } => {
+                let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
+                    return Err("morph targets require a surface representation".into());
+                };
+                let old = model
+                    .morph_targets
+                    .get(name)
+                    .ok_or_else(|| format!("unknown morph target '{name}'"))?;
+                if old.part != *part {
+                    return Err(format!("morph target '{name}' does not belong to '{part}'"));
+                }
+                model.morph_targets.remove(name);
+            }
+            Change::SetAppearanceTrack { action, track } => {
+                if self.schema_version < super::DRIVER_VERSION {
+                    self.schema_version = super::DRIVER_VERSION;
+                }
+                let clip = self
+                    .actions
+                    .get_mut(action)
+                    .ok_or_else(|| format!("{action}: missing action for appearance track"))?;
+                clip.appearance_tracks
+                    .entry(key.to_owned())
+                    .or_default()
+                    .insert(part.clone(), track.clone());
+            }
             Change::Animate {
                 action,
                 beats_ms,
                 looped,
                 angles_deg,
+                track,
+                local,
+                replace_digest,
+                param_tracks,
                 keys,
             } => {
-                if angles_deg.is_none() && keys.is_none() {
-                    return Err(format!("{part}: supply angles_deg or layer keys"));
+                if angles_deg.is_none() && track.is_none() && keys.is_none() {
+                    return Err(format!("{part}: supply angles_deg, track, or layer keys"));
+                }
+                if angles_deg.is_some() && track.is_some() {
+                    return Err(format!(
+                        "{action}/{part}: supply either angles_deg or independent track, not both"
+                    ));
+                }
+                if *local && track.is_none() {
+                    return Err(format!("{part}: local requires an independent track"));
+                }
+                for name in param_tracks.keys() {
+                    self.check_param_motion(name)?;
+                }
+                if !param_tracks.is_empty() {
+                    self.schema_version = self.schema_version.max(super::DRIVER_VERSION);
+                }
+                if track.is_some() && self.schema_version < super::TRACK_VERSION {
+                    self.schema_version = super::TRACK_VERSION;
                 }
                 let clip = self
                     .actions
@@ -397,15 +634,53 @@ impl Document {
                 if clip.beats_ms != *beats_ms || clip.looped != *looped {
                     return Err(format!("{action}: conflicting action clock"));
                 }
+                let replacing = replace_digest.is_some();
+                if replacing && (angles_deg.is_some() || track.is_some()) {
+                    clip.angles_deg.remove(part);
+                    clip.tracks.remove(part);
+                    if let Some(map) = clip.representation_tracks.get_mut(key) {
+                        map.remove(part);
+                    }
+                    clip.representation_tracks
+                        .retain(|_, tracks| !tracks.is_empty());
+                }
+                for (param, sequence) in param_tracks {
+                    if !replacing && clip.param_tracks.contains_key(param) {
+                        return Err(format!("{action}/{param}: parameter track already exists"));
+                    }
+                    clip.param_tracks.insert(param.clone(), sequence.clone());
+                }
                 if let Some(angles) = angles_deg {
                     if clip.angles_deg.contains_key(part) || clip.has_independent_track(part) {
                         return Err(format!("{action}/{part}: angle track already exists"));
                     }
                     clip.angles_deg.insert(part.clone(), angles.clone());
                 }
+                if let Some(independent) = track {
+                    if clip.angles_deg.contains_key(part)
+                        || clip.tracks.contains_key(part)
+                        || clip
+                            .representation_tracks
+                            .iter()
+                            .any(|(rep, map)| (!local || rep == key) && map.contains_key(part))
+                    {
+                        return Err(format!("{action}/{part}: track already exists"));
+                    }
+                    match independent {
+                        super::JointTrack::Angle { .. } if !*local => {
+                            clip.tracks.insert(part.clone(), independent.clone());
+                        }
+                        _ => {
+                            clip.representation_tracks
+                                .entry(key.to_owned())
+                                .or_default()
+                                .insert(part.clone(), independent.clone());
+                        }
+                    }
+                }
                 if let Some(keys) = keys {
                     let layer = self.pixel_layer(key, part)?;
-                    if layer.keys.contains_key(action) {
+                    if !replacing && layer.keys.contains_key(action) {
                         return Err(format!("{action}/{part}: layer track already exists"));
                     }
                     layer.keys.insert(action.clone(), keys.clone());

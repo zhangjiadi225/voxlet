@@ -28,27 +28,30 @@ impl Cast {
             |reference| {
                 let root = files::path(library, &reference.directory)?;
                 let raw: serde_json::Value = files::read(&files::index_path(&root)?)?;
-                let (build, approved_actions) = if raw.get("repository").is_some() {
-                    let index: Index = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-                    let snapshot = if let Some(id) = &reference.revision {
-                        index.at_revision(&root, id)?
+                let (build, approved_actions, calibration_revision) =
+                    if raw.get("repository").is_some() {
+                        let index: Index =
+                            serde_json::from_value(raw).map_err(|e| e.to_string())?;
+                        let snapshot = if let Some(id) = &reference.revision {
+                            index.at_revision(&root, id)?
+                        } else {
+                            let current = index.current(&root)?;
+                            current.verify(&root)?;
+                            current
+                        };
+                        let actions = snapshot
+                            .approved_actions()
+                            .remove(&reference.rep)
+                            .unwrap_or_default();
+                        (snapshot.build, actions, snapshot.calibration_revision)
                     } else {
-                        let current = index.current(&root)?;
-                        current.verify(&root)?;
-                        current
+                        (
+                            serde_json::from_value::<EntityBuildReport>(raw)
+                                .map_err(|e| e.to_string())?,
+                            vec![],
+                            None,
+                        )
                     };
-                    let actions = snapshot
-                        .approved_actions()
-                        .remove(&reference.rep)
-                        .unwrap_or_default();
-                    (snapshot.build, actions)
-                } else {
-                    (
-                        serde_json::from_value::<EntityBuildReport>(raw)
-                            .map_err(|e| e.to_string())?,
-                        vec![],
-                    )
-                };
                 let rep = build.representations.get(&reference.rep).ok_or_else(|| {
                     format!("missing {} in {}", reference.rep, reference.directory)
                 })?;
@@ -72,6 +75,7 @@ impl Cast {
                         parts: a.parts.clone(),
                         sockets: a.sockets.clone(),
                         approved_actions,
+                        calibration_revision,
                     },
                     product,
                 ))

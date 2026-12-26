@@ -53,7 +53,7 @@ impl RegionQuery {
             replay.sim.camera.pitch_rad = pitch.to_radians();
         }
         replay.play(&actor, &self.action)?;
-        let observed = replay.at(self.time_ms)?;
+        let observed = replay.at_view(self.time_ms)?;
         let pose = observed.actor(&actor)?;
         let subject = Subject {
             actor,
@@ -73,5 +73,50 @@ impl RegionQuery {
             "target": camera.target.to_array(), "ortho_height": camera.ortho_height_voxels
         });
         Ok(evidence)
+    }
+}
+
+/// Share posed geometry across all landmark and occlusion probes. The caller
+/// supplies the same simulation snapshot used to render the calibration image.
+pub struct CalibrationFrame<'a> {
+    frame: Frame<'a>,
+    actor: &'a str,
+    revision: &'a str,
+    rep: &'a str,
+}
+
+impl<'a> CalibrationFrame<'a> {
+    pub fn new(
+        product: &'a Product,
+        observed: &'a voxlet_sim::observation::ObservedFrame,
+        actor: &'a str,
+        revision: &'a str,
+        rep: &'a str,
+        size: [u32; 2],
+        detail: Detail,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            frame: Frame::new(product, observed, size, detail)?,
+            actor,
+            revision,
+            rep,
+        })
+    }
+
+    pub fn project(&self, marker: &crate::playback::Marker) -> Result<[f32; 2], String> {
+        let observation = self.frame.observe(self.actor, marker)?;
+        serde_json::from_value(observation["screen_px"].clone()).map_err(|e| e.to_string())
+    }
+
+    pub fn at(&self, at: [u32; 2], part: Option<&str>) -> Result<Value, String> {
+        let subject = Subject {
+            actor: self.actor.into(),
+            part: part.map(String::from),
+            patch: None,
+        };
+        self.frame
+            .probe_region(&Region::Point { at }, Some(&subject), true, |_| {
+                Ok((self.revision, self.rep))
+            })
     }
 }

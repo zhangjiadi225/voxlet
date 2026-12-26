@@ -168,8 +168,16 @@ pub(crate) fn track_scope<'a>(
         for edit in &change.ops {
             let (action, local, time) = match &edit.change {
                 Change::Animate {
-                    action, angles_deg, ..
-                } => (action, angles_deg.is_none(), None),
+                    action,
+                    angles_deg,
+                    track,
+                    local,
+                    ..
+                } => (
+                    action,
+                    *local || (angles_deg.is_none() && track.is_none()),
+                    None,
+                ),
                 Change::InsertKey { action, local, key }
                 | Change::UpdateKey { action, local, key } => (action, *local, Some(key.ms())),
                 Change::RemoveKey { action, local, ms } => (action, *local, Some(*ms)),
@@ -367,13 +375,13 @@ impl Policy {
                         .id;
                     let mut replay = Replay::new(&product.bundle);
                     replay.play(actor, name)?;
-                    for time in &samples {
+                    for time in &mut samples {
                         let ms = time.time_ms;
                         let frame = replay.at(ms)?;
                         let pose = frame.actor(actor)?;
                         if let SourceMap::Pixels { frames } = &product.locations {
                             let pixels = pixel_frame(&product.bundle, frames, &frame, pose)?;
-                            time.check_drawing(name, pixels.map)?;
+                            time.check_pose_drawing(doc, pose, pixels.map)?;
                         } else if pose.surfels.is_empty() {
                             return Err("clip has no particle draws".into());
                         }

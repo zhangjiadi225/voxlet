@@ -36,9 +36,15 @@ pub fn bake_mesh_to_sparse_brick(
     let max_ext = extent.max_element();
     let scale = (res - 2.0) / max_ext;
 
-    let dims_x = ((extent.x * scale).ceil() as u16).saturating_add(2).clamp(8, 384);
-    let dims_y = ((extent.y * scale).ceil() as u16).saturating_add(2).clamp(8, 384);
-    let dims_z = ((extent.z * scale).ceil() as u16).saturating_add(2).clamp(8, 384);
+    let dims_x = ((extent.x * scale).ceil() as u16)
+        .saturating_add(2)
+        .clamp(8, 384);
+    let dims_y = ((extent.y * scale).ceil() as u16)
+        .saturating_add(2)
+        .clamp(8, 384);
+    let dims_z = ((extent.z * scale).ceil() as u16)
+        .saturating_add(2)
+        .clamp(8, 384);
 
     let mut accum: HashMap<(u16, u16, u16), VoxelAccum> = HashMap::new();
 
@@ -53,7 +59,9 @@ pub fn bake_mesh_to_sparse_brick(
         let steps = (max_edge / 0.35).ceil().clamp(1.0, 512.0) as i32;
         let tex = tri.texture_idx.and_then(|ti| mesh.textures.get(ti));
         let mr_tex = tri.mr_texture_idx.and_then(|ti| mesh.textures.get(ti));
-        let em_tex = tri.emissive_texture_idx.and_then(|ti| mesh.textures.get(ti));
+        let em_tex = tri
+            .emissive_texture_idx
+            .and_then(|ti| mesh.textures.get(ti));
 
         for i in 0..=steps {
             let u = i as f32 / steps as f32;
@@ -62,8 +70,7 @@ pub fn bake_mesh_to_sparse_brick(
                 let v = j as f32 / steps as f32;
                 let w = 1.0 - u - v;
                 let p = p0 * w + p1 * u + p2 * v;
-                let n = (tri.norm[0] * w + tri.norm[1] * u + tri.norm[2] * v)
-                    .normalize_or(Vec3::Z);
+                let n = (tri.norm[0] * w + tri.norm[1] * u + tri.norm[2] * v).normalize_or(Vec3::Z);
                 let uv = tri.uv[0] * w + tri.uv[1] * u + tri.uv[2] * v;
                 let v_gltf = 1.0 - uv.y;
                 let uv_t = Vec2::new(
@@ -176,7 +183,12 @@ pub fn bake_mesh_to_sparse_brick(
             for dx in -1i32..=1 {
                 let man = dx.abs() + dy.abs() + dz.abs();
                 if (1..=2).contains(&man) {
-                    ao_offsets.push((dx, dy, dz, Vec3::new(dx as f32, dy as f32, dz as f32).normalize()));
+                    ao_offsets.push((
+                        dx,
+                        dy,
+                        dz,
+                        Vec3::new(dx as f32, dy as f32, dz as f32).normalize(),
+                    ));
                 }
             }
         }
@@ -263,6 +275,7 @@ pub fn bake_mesh_to_sparse_brick(
         surfel_vram_bytes: 0,
         surfel_lod_tiers: 0,
         surfel_coverage_ratio: 0.0,
+        anim_report: None,
     };
 
     let brick = VoxelBrickAsset {

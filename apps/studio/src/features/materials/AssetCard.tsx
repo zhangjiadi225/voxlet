@@ -63,6 +63,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
               width: '100%',
               height: '100%',
               objectFit: asset.category === 'video-particle' ? 'cover' : 'contain',
+              transform: asset.coverScale ? 'scale(' + asset.coverScale + ')' : undefined,
               imageRendering:
                 asset.category === '3d-voxel' || asset.category === 'video-particle'
                   ? 'auto'
@@ -157,6 +158,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             width: '100%',
             height: '100%',
             objectFit: 'contain',
+            transform: asset.coverScale ? 'scale(' + asset.coverScale + ')' : undefined,
             imageRendering: asset.category !== '3d-voxel' ? 'pixelated' : 'auto',
           }}
         />

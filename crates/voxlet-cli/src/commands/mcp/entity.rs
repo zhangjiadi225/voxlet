@@ -7,12 +7,12 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Find a reusable entity or read source layers, points and neighborhoods, inspect decoded pixels, probe_region for posed particle selections (map=true for a PNG), actual motion, checks, saved scenes, trials or isolated renderings. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
                 "draft":{"type":"string","description":"Optional pending operation ID."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create or adopt a project, convert RGBA layers or a masked or seeded image to editable particles, or compose a pinned scene with acceptance checks. Trial split or draw with a probed selection, set_joint on rigid parts or insert_key, update_key and remove_key at local clip times with additional goals. Inspect drafts before repair, acceptance or approval. Discard drafts or restore a version. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
@@ -30,6 +30,25 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
     let edit = name == NAMES[1];
     let request = &args["request"];
     let draft = args.get("draft").and_then(Value::as_str);
+    // Only the stored operation identifies a calibration proposal. An accept request
+    // carries no proposal fields and must never be able to opt itself out of review.
+    if edit && request["mode"] == "accept" {
+        let Some(id) = request["operation_id"].as_str() else {
+            return tool_error("missing operation_id");
+        };
+        let root = Path::new(path);
+        match voxlet_authoring::repository::Index::open(root)
+            .and_then(|index| index.trial_result(root, id))
+        {
+            Ok(trial) if trial.get("calibration_audit").is_some() => {
+                return tool_error(
+                    "calibration proposals require human acceptance through the CLI",
+                );
+            }
+            Err(error) => return tool_error(error),
+            _ => {}
+        }
+    }
     match dispatch(edit, Path::new(path), request.clone(), draft) {
         Ok(payload) => {
             let preview = if !edit
@@ -61,6 +80,130 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
         }
         Err(e) => tool_error(e),
     }
+}
+
+#[test]
+fn calibration_proposals_share_the_cli_contract_but_require_human_acceptance() {
+    use voxlet_compiler::media::storage::ScratchDir;
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("project");
+    let mcp = |edit: bool, request: &Value| {
+        let result = call(
+            NAMES[usize::from(edit)],
+            &json!({"path":path,"request":request}),
+        );
+        let text = result["content"][0]["text"].as_str().unwrap();
+        if result["isError"] == true {
+            Err(text.to_owned())
+        } else {
+            Ok(serde_json::from_str::<Value>(text).unwrap())
+        }
+    };
+    let [query, edit] = definitions();
+    let schema = &edit["inputSchema"]["properties"]["request"];
+    assert_eq!(schema, &crate::commands::schema::edit_schema());
+    assert_eq!(
+        query["inputSchema"]["properties"]["request"],
+        crate::commands::schema::query_schema()
+    );
+    assert_eq!(
+        schema["properties"]["spec"]["properties"]["max_budget"]["maximum"],
+        u16::MAX
+    );
+    let source = (crate::commands::schema::lookup("entity-v2")
+        .unwrap()
+        .example)();
+    let created = dispatch(true, &path, json!({"mode":"create","source":source}), None).unwrap();
+    let base = &created["revision"];
+    let view = |id: &str, role: &str, yaw: i32| {
+        // The validation view must come from an independent reference.
+        let image = if role == "fit" {
+            "0123456789abcdef"
+        } else {
+            "fedcba9876543210"
+        };
+        json!({
+            "view_id":id,"role":role,"yaw_deg":yaw,"time_ms":150,
+            "camera":{"target":[0,0,0],"yaw_deg":yaw,"pitch_deg":0,"ortho_height":10,"size":[64,64]},
+            "render":{"lighting":"studio","shading":"raw","outline":false,"detail":"full","lod_bias":1,"particle_budget":200},
+            "reference":{"content_id":image,"natural_size":[64,64],"crop_rect":[0,0,64,64],"license_scope":"test"},
+            "anchors":[{"id":"tip","role":"validation","image_px":[30,30],"canvas_px":[30,30]}]
+        })
+    };
+    let saved = mcp(
+        true,
+        &json!({"mode":"save_calibration","operation_id":"save","base_revision":base,
+        "project":{"entity_id":source["entity_id"],"entity_revision":base,"schema_version":1,
+          "views":{"front":view("front","fit",0),"side":view("side","holdout",45)}}}),
+    )
+    .unwrap();
+    let calibration = &saved["calibration_revision"];
+    assert!(calibration.is_string());
+    let history = || dispatch(false, &path, json!({"op":"history"}), None).unwrap();
+    assert_eq!(history()["calibration_revision"], *calibration);
+    let mut proposal = json!({"mode":"propose_calibration","operation_id":"fit","base_revision":base,
+        "spec":{"base_revision":base,"calibration_revision":calibration,
+            "allowed_reps":["front"],"allowed_parts":["bar"],"allowed_ops":["shift_layer"],
+            "reason":"align tip","expected_improvement":"lower tip error","max_budget":1,
+            "mutations":[{"rep":"front","ops":[{"op":"shift_layer","part":"bar","action":"swing","beat":1,"delta_px":[1,0]}]}]}});
+    for (key, value) in [
+        ("allowed_parts", json!(["other"])),
+        ("allowed_reps", json!(["solid"])),
+        ("allowed_ops", json!(["angle"])),
+        ("base_revision", json!("old")),
+        ("calibration_revision", json!("old")),
+        ("max_budget", json!(0)),
+        (
+            "ai_audit",
+            json!({"model":"test","input_revision":base,"calls":1,"retries":1,"duration_ms":5}),
+        ),
+    ] {
+        let mut bad = proposal.clone();
+        bad["spec"][key] = value;
+        assert_eq!(
+            mcp(true, &bad).unwrap_err(),
+            dispatch(true, &path, bad, None).unwrap_err()
+        );
+    }
+    for key in ["project", "review", "candidate_revision"] {
+        let mut bad = proposal.clone();
+        bad[key] = json!({});
+        assert!(mcp(true, &bad).is_err());
+    }
+    assert_eq!(history()["operations"].as_object().unwrap().len(), 1);
+    let draft = mcp(true, &proposal).unwrap();
+    assert_eq!(draft["stop"], "insufficient_evidence");
+    assert_eq!(draft["entry"]["eligible"], false);
+    let candidate = &draft["entry"]["candidate_revision"];
+    let replay = dispatch(true, &path, proposal.clone(), None).unwrap();
+    assert_eq!(replay["entry"]["candidate_revision"], *candidate);
+    assert_eq!(history()["active_revision"], *base);
+    // Synthetic evidence exercises the review gate independently of GPU availability.
+    let report = |revision: &Value, delta: u32| {
+        let measured = |id: &str, role: &str| {
+            json!({
+                "view_id":id,"role":role,"contour_iou":0.9,"occlusion_checks":[],"unknown_items":[],
+                "anchor_errors":[{"anchor_id":"tip","px_error":delta,"px_delta":[delta,0],"frame_ratio":delta as f32/64.,"visible":true}]
+            })
+        };
+        json!({"entity_revision":revision,"calibration_revision":calibration,"rep":"front","action":"swing",
+            "time_ms":150,"fitting_mode":false,"point_budget":200,
+            "views":[measured("front","fit"),measured("side","holdout")]})
+    };
+    proposal["operation_id"] = json!("verify");
+    proposal["base_deviation"] = report(base, 5);
+    proposal["candidate_deviation"] = report(candidate, 1);
+    let confirmed = dispatch(true, &path, proposal.clone(), None).unwrap();
+    assert_eq!(confirmed["entry"]["eligible"], true);
+    let audit = mcp(false, &json!({"op":"trial","operation_id":"verify"})).unwrap();
+    assert_eq!(audit["calibration_audit"], confirmed["calibration_audit"]);
+    let accept = json!({"mode":"accept","operation_id":"verify","base_revision":base,"candidate_revision":candidate});
+    assert!(mcp(true, &accept).unwrap_err().contains("human acceptance"));
+    assert_eq!(history()["active_revision"], *base);
+    let accepted = dispatch(true, &path, accept, None).unwrap();
+    assert_eq!(accepted["active_revision"], *candidate);
+    proposal["operation_id"] = json!("stale");
+    assert!(mcp(true, &proposal).unwrap_err().contains("stale"));
 }
 
 #[test]

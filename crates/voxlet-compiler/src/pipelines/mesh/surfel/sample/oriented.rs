@@ -23,6 +23,8 @@ pub(crate) fn pack_oriented(
     let mut ordered: Vec<_> = points
         .iter()
         .map(|p| CandidateSurfel {
+            source_triangle: 0,
+            barycentric: [0.; 3],
             rest_pos: Vec3::from(p.pos),
             bind_pos: Vec3::from(p.pos),
             rest_norm: Vec3::from(p.normal),

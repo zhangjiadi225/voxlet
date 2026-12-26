@@ -4,14 +4,13 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use voxlet_format::{
     ActorBehavior, BoneKeyframe, BoneTrack, BoneVisual, BundleMetadata, CameraKeyframe,
-    CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode, MotionClip3D,
-    PixelCardAsset, PointLightSpec, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode,
-    VoxelBrickAsset,
+    CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode, MotionClip3D, PixelCardAsset,
+    PointLightSpec, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode, VoxelBrickAsset,
 };
 
 use super::contrast::{pixelize_rgba_image, PixelizeConfig};
 use crate::importers::ImportError;
-use crate::pack::{CompileError};
+use crate::pack::CompileError;
 use crate::pipelines::mesh::{
     bake_animated_glb_parts, bake_animated_glb_to_surfel, bake_mesh_to_sparse_brick,
     bake_mesh_to_surfel, build_showroom_from_parts, build_showroom_from_surfel,
@@ -267,6 +266,7 @@ pub fn convert_image_bytes_to_vxc(
         }],
         clips: vec![idle_clip, happy_clip, thinking_clip],
         sockets: Vec::new(),
+        extensions: None,
     };
 
     let target_z = card_h * 0.48;

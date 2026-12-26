@@ -14,9 +14,7 @@ use std::{
     path::Path,
     sync::Arc,
 };
-use voxlet_format::{
-    v5::SurfelCache, MotionClip3D, SurfelAsset, SurfelRigBinding, VoxletLimits, VxcV5Archive,
-};
+use voxlet_format::{v5::SurfelCache, MotionClip3D, SurfelAsset, SurfelRigBinding, VoxletLimits};
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct BuildWork {
@@ -173,7 +171,7 @@ fn part_keys(doc: &Document, key: &str) -> Result<BTreeMap<String, u64>, String>
         let node = model.nodes.get(part).ok_or("incomplete particle source")?;
         let parent = doc.parts[part].parent.as_deref().map(|p| indices[p]);
         indices.insert(part, i);
-        let bytes = serde_json::to_vec(&(
+        let mut bytes = serde_json::to_vec(&(
             COMPILER_VERSION,
             &doc.entity_id,
             key,
@@ -186,6 +184,17 @@ fn part_keys(doc: &Document, key: &str) -> Result<BTreeMap<String, u64>, String>
             node,
         ))
         .map_err(|e| e.to_string())?;
+        if doc.schema_version >= crate::entity::DRIVER_VERSION {
+            let part_morphs: BTreeMap<_, _> = model
+                .morph_targets
+                .iter()
+                .filter(|(_, m)| m.part == part)
+                .collect();
+            if !part_morphs.is_empty() || !model.materials.is_empty() {
+                serde_json::to_writer(&mut bytes, &(&part_morphs, &model.materials))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         keys.insert(part.to_owned(), content_hash(&bytes));
     }
     Ok(keys)
@@ -271,7 +280,14 @@ impl Compilation {
                 continue;
             }
             let changed = match (&base, rep) {
-                (Base::Edited { changed, .. }, Representation::Surface(_)) => *changed,
+                // v4 action edits may also add parameter tracks or change the
+                // owning part of a discrete appearance channel. Rebuild the rig,
+                // retaining the independent geometry draws through PartReuse.
+                (Base::Edited { changed, .. }, Representation::Surface(_))
+                    if doc.schema_version < crate::entity::DRIVER_VERSION =>
+                {
+                    *changed
+                }
                 _ => None,
             };
             let parts = match old {
@@ -319,9 +335,9 @@ impl Compilation {
                 }
                 doc.encode_product(key, revision.clone(), dependency, product, reuse.as_ref())?
             };
-            let (bundle, cache) = VxcV5Archive::open(&encoded.preview, &VoxletLimits::default())
-                .and_then(|archive| archive.decode_reusable())
-                .map_err(|e| e.to_string())?;
+            let (bundle, cache) =
+                voxlet_format::v6::decode_reusable(&encoded.preview, &VoxletLimits::default())
+                    .map_err(|e| e.to_string())?;
             if bundle
                 .rigs
                 .iter()

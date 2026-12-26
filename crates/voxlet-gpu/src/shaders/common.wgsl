@@ -18,7 +18,7 @@ struct CameraUniform {
     effect_params: vec4<f32>,   // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
     morph_anchor_yaw: vec4<f32>,
     morph_size_pivot: vec4<f32>,
-    morph_wind_pitch: vec4<f32>,
+    surface_options: vec4<f32>, // x = display raw surface albedo
     morph_params: vec4<f32>,    // card morph: [blend, arc, px_sz, facing]; particle morph: [t_eased, arc, style, per_particle_blend_flag]
     hd2d_params: vec4<f32>,     // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
 };

@@ -74,7 +74,7 @@ fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
         "size":[160,144],"views_deg":[[157,25]],"particle_budget":501,"detail":"full"}),
     )
     .unwrap();
-    let mut response = super::render(tmp.path(), &index.build, request).unwrap();
+    let mut response = super::render(tmp.path(), &index.build, None, request).unwrap();
     let proof = &response["frames"][0]["image"]["capture"];
     assert_eq!(proof["actual_clip"], "turn");
     assert_eq!(proof["budget"], 501);
@@ -89,6 +89,12 @@ fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
     response["review"]["reviewer"] = "fixture".into();
     snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
     snapshot.verify(tmp.path()).unwrap();
+    let mut stale = snapshot.clone();
+    stale.calibration_revision = Some("0123456789abcdef".into());
+    assert!(stale.verify(tmp.path()).is_err());
+    stale.review.as_mut().unwrap().calibration_revision = stale.calibration_revision.clone();
+    // Relabeling the review without a matching captured PNG is not enough.
+    assert!(stale.verify(tmp.path()).is_err());
     response["review"]["images"]["shell"][0]["capture"]["time_ms"] = 0.into();
     snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
     assert!(snapshot.verify(tmp.path()).unwrap_err().contains("capture"));
@@ -118,7 +124,7 @@ fn approval_checks_the_requested_frame_and_detects_omitted_draws() {
             serde_json::from_value(json!({"op":"render","action":"turn","times_ms":[time],
             "size":[160,144],"views_deg":[[157,25]],"particle_budget":budget,"detail":"full"}))
             .unwrap();
-        let mut result = super::render(tmp.path(), &index.build, request).unwrap();
+        let mut result = super::render(tmp.path(), &index.build, None, request).unwrap();
         result["review"]["reviewer"] = "fixture".into();
         let cmd = serde_json::from_value(json!({"mode":"approve","operation_id":"review",
             "base_revision":doc.revision().unwrap(),"review":result["review"]}))

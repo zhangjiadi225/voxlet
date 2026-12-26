@@ -76,8 +76,7 @@ pub fn depth_map_layers_from_image(
         } else if depth_img.dimensions() == (orig_w, orig_h) {
             image::imageops::crop_imm(depth_img, x0, y0, cw, ch).to_image()
         } else {
-            let resized =
-                image::imageops::resize(depth_img, orig_w, orig_h, FilterType::Triangle);
+            let resized = image::imageops::resize(depth_img, orig_w, orig_h, FilterType::Triangle);
             image::imageops::crop_imm(&resized, x0, y0, cw, ch).to_image()
         };
         (art_crop, depth_crop)
@@ -118,8 +117,8 @@ pub fn depth_map_layers_from_image(
 
         let mut thresholds = Vec::with_capacity(n - 1);
         for k in 1..n {
-            let idx = ((k * opaque_depths.len()).saturating_sub(1) / n)
-                .min(opaque_depths.len() - 1);
+            let idx =
+                ((k * opaque_depths.len()).saturating_sub(1) / n).min(opaque_depths.len() - 1);
             thresholds.push(opaque_depths[idx]);
         }
 
@@ -323,8 +322,8 @@ pub fn auto_depth_layers_from_image(
             for x in 0..w {
                 let p = cropped.get_pixel(x, y);
                 if p[3] >= 16 {
-                    lum_sum += (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32)
-                        / 255.0;
+                    lum_sum +=
+                        (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
                     count += 1.0;
                 }
             }
@@ -367,8 +366,8 @@ pub fn auto_depth_layers_from_image(
                     if p[3] == 0 {
                         continue;
                     }
-                    let lum = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32)
-                        / 255.0;
+                    let lum =
+                        (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
                     let alpha_f = ramp * (0.65 + 0.35 * lum);
                     let a = (p[3] as f32 * alpha_f).round().clamp(0.0, 255.0) as u8;
                     band_img.put_pixel(x, local_y, Rgba([p[0], p[1], p[2], a]));
@@ -560,6 +559,7 @@ pub fn dissect_layers_to_pack(
             },
         ],
         sockets: Vec::new(),
+        extensions: None,
     };
 
     let rig_rel = format!("rigs/{rig_id}.rig.json");
@@ -601,7 +601,11 @@ pub fn dissect_layers_to_pack(
             author: "voxlet dissect-layers".into(),
             license: "MIT".into(),
             description: format!("{} depth-ordered RGBA8 2.5D cutout layers.", layers.len()),
-            tags: vec!["2.5d-layers".into(), "true-color".into(), "dissected".into()],
+            tags: vec![
+                "2.5d-layers".into(),
+                "true-color".into(),
+                "dissected".into(),
+            ],
         },
         palette: None,
         bricks: vec![],
@@ -621,7 +625,10 @@ pub fn dissect_layers_to_pack(
         message: e.to_string(),
     })?;
 
-    let rel_pack = match (fs::canonicalize(out_scene_dir), fs::canonicalize(&pack_path)) {
+    let rel_pack = match (
+        fs::canonicalize(out_scene_dir),
+        fs::canonicalize(&pack_path),
+    ) {
         (Ok(sc), Ok(pk)) => {
             relative_path_between(&sc, &pk).unwrap_or_else(|| pk.display().to_string())
         }
@@ -735,4 +742,3 @@ pub fn export_layer_normal_maps(cards_dir: &Path, strength: f32) -> Result<usize
 
     Ok(count)
 }
-

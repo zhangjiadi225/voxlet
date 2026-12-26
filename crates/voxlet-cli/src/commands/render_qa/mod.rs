@@ -1,3 +1,4 @@
+mod calibration;
 mod sprite_qa;
 
 pub(crate) use sprite_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
@@ -38,6 +39,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut implode_gif: bool = false;
     let mut diag_views: bool = false;
     let mut sprite_qa: bool = false;
+    let mut dual_view: bool = false;
+    let mut calibration_compare: Option<PathBuf> = None;
+    let mut shading_mode: Option<String> = None;
+    let mut outline_override: Option<bool> = None;
+    let mut lod_bias: Option<f32> = None;
     let mut override_clip: Option<String> = None;
     let mut override_preset: Option<String> = None;
 
@@ -54,11 +60,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--clip" => {
                 i += 1;
-                override_clip = Some(
-                    args.get(i)
-                        .ok_or("missing --clip <clip_id>")?
-                        .to_string(),
-                );
+                override_clip = Some(args.get(i).ok_or("missing --clip <clip_id>")?.to_string());
             }
             "--layer" => {
                 i += 1;
@@ -160,6 +162,45 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--sprite-qa" => {
                 sprite_qa = true;
             }
+            "--dual-view" => {
+                dual_view = true;
+            }
+            "--calibration-compare" => {
+                i += 1;
+                calibration_compare = Some(PathBuf::from(
+                    args.get(i)
+                        .ok_or("missing --calibration-compare <manifest.json>")?,
+                ));
+            }
+            "--shading" => {
+                i += 1;
+                let mode = args.get(i).ok_or("missing --shading <raw|anime>")?;
+                if mode != "raw" && mode != "anime" {
+                    return Err(format!("invalid --shading '{mode}' (expected raw|anime)"));
+                }
+                shading_mode = Some(mode.clone());
+            }
+            "--outline" => {
+                i += 1;
+                let flag = args.get(i).ok_or("missing --outline <on|off>")?;
+                outline_override = Some(match flag.as_str() {
+                    "on" | "true" | "1" => true,
+                    "off" | "false" | "0" => false,
+                    _ => return Err(format!("invalid --outline '{flag}' (expected on|off)")),
+                });
+            }
+            "--lod-bias" => {
+                i += 1;
+                let v: f32 = args
+                    .get(i)
+                    .ok_or("missing --lod-bias <f32>")?
+                    .parse()
+                    .map_err(|_| "invalid --lod-bias")?;
+                if !v.is_finite() || !(0.25..=2.0).contains(&v) {
+                    return Err("--lod-bias must lie in [0.25, 2.0]".into());
+                }
+                lod_bias = Some(v);
+            }
             other if !other.starts_with('-') => {
                 input = Some(other.to_string());
             }
@@ -179,8 +220,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             voxlet_format::media::ReconstructionMode::LayersLinear
         };
-        let metrics =
-            super::video::qa::run_with_mode(path, &out, subject, mode).map_err(|e| e.to_string())?;
+        let metrics = super::video::qa::run_with_mode(path, &out, subject, mode)
+            .map_err(|e| e.to_string())?;
         println!("{metrics}");
         return Ok(());
     }
@@ -189,9 +230,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let t_start = Instant::now();
-    let bundle = load_or_compile_world(&source)?;
+    let study = calibration_compare
+        .as_deref()
+        .map(calibration::Study::read)
+        .transpose()?;
+    if let Some(config) = &study {
+        shading_mode.get_or_insert_with(|| config.frozen_render.shading.clone());
+        outline_override.get_or_insert(config.frozen_render.outline);
+        lod_bias.get_or_insert(config.frozen_render.lod_bias);
+    }
+    let mut bundle = load_or_compile_world(&source)?;
+    if shading_mode.as_deref() == Some("anime") {
+        for asset in &mut bundle.surfels {
+            asset.unlit_shading = true;
+        }
+    }
     let mut renderer =
         VoxletGpuRenderer::new_headless(upscale).map_err(|e| format!("wgpu init error: {e}"))?;
+    renderer.set_raw_surfel_color(shading_mode.as_deref() == Some("raw"));
+    if let Some(config) = &study {
+        renderer.set_max_surfel_points_per_frame(config.frozen_render.particle_budget);
+        renderer.set_surfel_detail(config.frozen_render.detail);
+    }
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
@@ -220,6 +280,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     if let Some(p) = selected_preset {
         sim.camera = p.into();
+    }
+    if outline_override.is_some() || lod_bias.is_some() {
+        sim.apply_packet(HostPacket::SetSurfelStyle {
+            outline: outline_override,
+            lod_bias: lod_bias.unwrap_or(1.),
+            use_compute_skin: false,
+        });
     }
     sim.reset_and_seek(seek_ms);
     let snap_day = sim.evaluate_snapshot();
@@ -279,7 +346,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let gh = gif_height.unwrap_or(400);
         let gif_file = fs::File::create(&gif_path).map_err(|e| e.to_string())?;
         let mut enc = GifEncoder::new_with_speed(gif_file, 10);
-        enc.set_repeat(Repeat::Infinite).map_err(|e| e.to_string())?;
+        enc.set_repeat(Repeat::Infinite)
+            .map_err(|e| e.to_string())?;
 
         sim.apply_packet(HostPacket::SetTourPlaying { playing: tour_gif });
         sim.reset_and_seek(if tour_gif { 0 } else { 1200 });
@@ -298,8 +366,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .render_rgba8_frame(&bundle, &snap, gw, gh)
                 .map_err(|e| e.to_string())?;
             let img = RgbaImage::from_raw(gw, gh, rgba).unwrap();
-            let frame =
-                Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(gif_delay_ms, 1));
+            let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(gif_delay_ms, 1));
             enc.encode_frame(frame).map_err(|e| e.to_string())?;
         }
     }
@@ -310,6 +377,217 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let diag_path = out.join("diag-6views.png");
         diag_img.save(&diag_path).map_err(|e| e.to_string())?;
         extra_paths_msg.push_str(&format!("\n  - {}", diag_path.display()));
+    }
+
+    if let (Some(cal_path), Some(config)) = (&calibration_compare, &study) {
+        let mut cal_sim = VoxletSimulation::new(bundle.clone());
+        config.configure(&mut cal_sim);
+        cal_sim.apply_packet(HostPacket::SetSurfelStyle {
+            outline: outline_override,
+            lod_bias: lod_bias.unwrap_or(1.0),
+            use_compute_skin: false,
+        });
+        let cam_size = config.size();
+        let mut view_reports = Vec::new();
+        let mut prev_frame: Option<Vec<u8>> = None;
+        for entry in &config.views {
+            let vid = &entry.view_id;
+            let role = &entry.role;
+            let time_ms = entry.time_ms;
+            let t_view = Instant::now();
+            calibration::seek(&mut cal_sim, override_clip.as_deref(), time_ms)?;
+            let measured = cal_sim.evaluate_rendered();
+            let actual = measured
+                .actors
+                .first()
+                .and_then(|a| a.sampled)
+                .ok_or("missing calibration sample")?
+                .sampled_ms;
+            let snap = cal_sim.main_view_frame(&measured);
+            let (rgba, stats) = renderer
+                .render_rgba8_frame(&bundle, &snap, cam_size[0], cam_size[1])
+                .map_err(|e| e.to_string())?;
+            let render_ms = t_view.elapsed().as_secs_f64() * 1000.;
+            let round_trip_delta = prev_frame.as_ref().map(|prev| {
+                let changed = rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(prev.as_chunks::<4>().0)
+                    .filter(|(a, b)| (0..4).any(|k| a[k].abs_diff(b[k]) > 1))
+                    .count();
+                changed as f32 / (cam_size[0] * cam_size[1]).max(1) as f32
+            });
+            prev_frame = Some(rgba.clone());
+            let file_name = format!("cal-{vid}.png");
+            let file_path = out.join(&file_name);
+            RgbaImage::from_raw(cam_size[0], cam_size[1], rgba)
+                .ok_or("failed to wrap calibration RGBA image")?
+                .save(&file_path)
+                .map_err(|e| e.to_string())?;
+            view_reports.push(serde_json::json!({
+                "view_id": vid,
+                "role": role,
+                "time_ms": time_ms, "sampled_ms": actual,
+                "image": file_name,
+                "overlay_included": false,
+                "shading": shading_mode.as_deref().unwrap_or("default"),
+                "outline": outline_override,
+                "lod_bias": lod_bias.unwrap_or(1.0),
+                "active_surfels": stats.active_surfels,
+                "frame_ms": render_ms, "clip": override_clip, "camera_target":snap.camera.target.to_array(), "ortho_height":snap.camera.ortho_height_voxels,
+                "step_changed_ratio": round_trip_delta,
+            }));
+        }
+        // Revisit each frozen pose from the opposite direction. Comparing two
+        // adjacent poses measures motion, not same-time temporal stability.
+        for (entry, record) in config.views.iter().zip(&mut view_reports).rev() {
+            calibration::seek(&mut cal_sim, override_clip.as_deref(), entry.time_ms)?;
+            let snap = cal_sim.evaluate_snapshot();
+            let (repeat, _) = renderer
+                .render_rgba8_frame(&bundle, &snap, cam_size[0], cam_size[1])
+                .map_err(|e| e.to_string())?;
+            let saved = image::open(out.join(format!("cal-{}.png", entry.view_id)))
+                .map_err(|e| e.to_string())?
+                .into_rgba8();
+            let changed = saved
+                .pixels()
+                .zip(repeat.as_chunks::<4>().0)
+                .filter(|(a, b)| a.0 != **b)
+                .count();
+            record["round_trip_flicker"] =
+                serde_json::json!(changed as f64 / f64::from(cam_size[0] * cam_size[1]));
+        }
+        let report_path = out.join("calibration-compare-report.json");
+        let report = serde_json::json!({
+            "manifest": cal_path.display().to_string(),
+            "overlay_included": false,
+            "free_view_evidence": false,
+            "views": view_reports,
+        });
+        fs::write(
+            &report_path,
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        extra_paths_msg.push_str(&format!("\n  - {}", report_path.display()));
+    }
+
+    if dual_view {
+        // M4: Step simulation once, derive front and 45-degree side views read-only,
+        // and verify front->side->front == side->front->side order invariance.
+        let mut dv_sim = VoxletSimulation::new(bundle.clone());
+        if let Some(cid) = &override_clip {
+            dv_sim.apply_packet(HostPacket::PlayActorClip {
+                actor_id: "*".into(),
+                clip_id: cid.clone(),
+            });
+        }
+        dv_sim.reset_and_seek(seek_ms);
+        if let Some(config) = &study {
+            config.configure(&mut dv_sim);
+            calibration::seek(&mut dv_sim, override_clip.as_deref(), seek_ms)?;
+        }
+        dv_sim.apply_packet(HostPacket::SetSurfelStyle {
+            outline: outline_override,
+            lod_bias: lod_bias.unwrap_or(1.),
+            use_compute_skin: false,
+        });
+        let t_single = Instant::now();
+        let observed = dv_sim.evaluate_rendered();
+        let single_eval_ms = t_single.elapsed().as_secs_f64() * 1000.0;
+        let front_cam = observed.frame.camera;
+        let side_cam = voxlet_sim::CameraState {
+            yaw_rad: front_cam.yaw_rad + 45f32.to_radians(),
+            ..front_cam
+        };
+        let front_spec = voxlet_sim::ViewSpec {
+            view_id: "view_a_front".into(),
+            camera: front_cam,
+            camera_version: 1,
+            parallax_strength: 0.0,
+            lod_bias: lod_bias.unwrap_or(1.0),
+        };
+        let side_spec = voxlet_sim::ViewSpec {
+            view_id: "view_b_side45".into(),
+            camera: side_cam,
+            camera_version: 2,
+            parallax_strength: 0.0,
+            lod_bias: lod_bias.unwrap_or(1.0),
+        };
+        let t_views = Instant::now();
+        let va1 = dv_sim.evaluate_view(&observed, &front_spec);
+        let first_view_ms = t_views.elapsed().as_secs_f64() * 1000.;
+        let vb1 = dv_sim.evaluate_view(&observed, &side_spec);
+        let both_views_ms = t_views.elapsed().as_secs_f64() * 1000.;
+        let vb2 = dv_sim.evaluate_view(&observed, &side_spec);
+        let va2 = dv_sim.evaluate_view(&observed, &front_spec);
+        let order_invariant = va1.frame_id == vb1.frame_id
+            && va1.actors.len() == va2.actors.len()
+            && va1
+                .actors
+                .iter()
+                .zip(&va2.actors)
+                .all(|(a, b)| a.bones == b.bones)
+            && vb1
+                .actors
+                .iter()
+                .zip(&vb2.actors)
+                .all(|(a, b)| a.bones == b.bones);
+        let t_render_a = Instant::now();
+        let (rgba_a, stats_a) = renderer
+            .render_rgba8_frame(&bundle, &va1.frame, width, height)
+            .map_err(|e| e.to_string())?;
+        let render_a_ms = t_render_a.elapsed().as_secs_f64() * 1000.0;
+        let t_render_b = Instant::now();
+        let (rgba_b, stats_b) = renderer
+            .render_rgba8_frame(&bundle, &vb1.frame, width, height)
+            .map_err(|e| e.to_string())?;
+        let render_b_ms = t_render_b.elapsed().as_secs_f64() * 1000.0;
+
+        let mut pixels_match = true;
+        for (view, expected) in [(&vb2, &rgba_b), (&va2, &rgba_a)] {
+            let (repeat, _) = renderer
+                .render_rgba8_frame(&bundle, &view.frame, width, height)
+                .map_err(|e| e.to_string())?;
+            pixels_match &= &repeat == expected;
+        }
+        let path_a = out.join("dual-view-front.png");
+        let path_b = out.join("dual-view-side45.png");
+        RgbaImage::from_raw(width, height, rgba_a)
+            .ok_or("failed to wrap dual-view front image")?
+            .save(&path_a)
+            .map_err(|e| e.to_string())?;
+        RgbaImage::from_raw(width, height, rgba_b)
+            .ok_or("failed to wrap dual-view side image")?
+            .save(&path_b)
+            .map_err(|e| e.to_string())?;
+        let dv_report_path = out.join("dual-view-report.json");
+        let dv_report = serde_json::json!({
+            "frame_id": observed.frame.frame_id,
+            "order_invariant": order_invariant && pixels_match, "pixels_match":pixels_match,
+            "single_step_eval_ms": single_eval_ms,
+            "one_view_eval_ms": single_eval_ms+first_view_ms,
+            "two_view_eval_ms": single_eval_ms+both_views_ms,
+            "view_a_front": {
+                "image": "dual-view-front.png",
+                "render_ms": render_a_ms,
+                "active_surfels": stats_a.active_surfels,
+                "diagnostics": va1.diagnostics,
+            },
+            "view_b_side45": {
+                "image": "dual-view-side45.png",
+                "render_ms": render_b_ms,
+                "active_surfels": stats_b.active_surfels,
+                "diagnostics": vb1.diagnostics,
+            },
+        });
+        fs::write(
+            &dv_report_path,
+            serde_json::to_string_pretty(&dv_report).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        extra_paths_msg.push_str(&format!("\n  - {}", dv_report_path.display()));
     }
 
     let has_multi_frame_card = bundle
@@ -330,7 +608,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     println!(
-        "GPU QA Render complete in {:.1} ms (virtual pixel grid {}x{}, visible chunks {}/{}, OBB bricks {}, 2.5D cards {}):\n  - {}\n  - {}\n  - {}\n  - {}{}",
+        "GPU QA Render complete in {:.1} ms (virtual pixel grid {}x{}, visible chunks {}/{}, OBB bricks {}, 2.5D cards {}):\n  - {}\n  - {}\n  - {}{}{}",
         t_start.elapsed().as_secs_f64() * 1000.0,
         stats_day.virtual_width,
         stats_day.virtual_height,
@@ -341,7 +619,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         day_path.display(),
         night_path.display(),
         strip_path.display(),
-        gif_path.display(),
+        if gif_frames > 0 { format!("\n  - {}", gif_path.display()) } else { String::new() },
         extra_paths_msg,
     );
     Ok(())
@@ -400,9 +678,15 @@ fn blend_pixel(img: &mut RgbaImage, x: u32, y: u32, color: [u8; 3], alpha: f32) 
     let a = alpha.clamp(0.0, 1.0);
     let inv = 1.0 - a;
     let dst = img.get_pixel(x, y);
-    let r = (dst[0] as f32 * inv + color[0] as f32 * a).round().clamp(0.0, 255.0) as u8;
-    let g = (dst[1] as f32 * inv + color[1] as f32 * a).round().clamp(0.0, 255.0) as u8;
-    let b = (dst[2] as f32 * inv + color[2] as f32 * a).round().clamp(0.0, 255.0) as u8;
+    let r = (dst[0] as f32 * inv + color[0] as f32 * a)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let g = (dst[1] as f32 * inv + color[1] as f32 * a)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    let b = (dst[2] as f32 * inv + color[2] as f32 * a)
+        .round()
+        .clamp(0.0, 255.0) as u8;
     img.put_pixel(x, y, Rgba([r, g, b, 255]));
 }
 
@@ -722,8 +1006,8 @@ pub(crate) fn draw_world_overlay_on_view(
         while z_step * px_per_voxel_z < 13.0 && z_step < 256.0 {
             z_step *= 2.0;
         }
-        let k_min = (((subject_aabb.min[2].min(ground_z) - ground_z) / z_step).floor() as i32)
-            .min(0);
+        let k_min =
+            (((subject_aabb.min[2].min(ground_z) - ground_z) / z_step).floor() as i32).min(0);
         let k_max = (((subject_aabb.max[2] - ground_z) / z_step).ceil() as i32)
             .max(1)
             .min(k_min + 12);
@@ -1067,6 +1351,7 @@ mod tests {
                 tracks: vec![],
             }],
             sockets: Vec::new(),
+            extensions: None,
         };
         let bundle = VoxletWorldBundle {
             meta: BundleMetadata {
@@ -1159,18 +1444,11 @@ mod tests {
         draw_world_overlay_on_view(&mut img, 0, 0, 360, 240, &bundle, &cam, &report);
 
         // Verify green (clean), amber (warning), and red (error) wireframe pixels were rendered
-        let has_green = img
-            .pixels()
-            .any(|p| p[1] > 180 && p[0] < 110 && p[2] < 160);
-        let has_amber = img
-            .pixels()
-            .any(|p| p[0] > 200 && p[1] > 150 && p[2] < 100);
-        let has_red = img
-            .pixels()
-            .any(|p| p[0] > 200 && p[1] < 105 && p[2] < 105);
+        let has_green = img.pixels().any(|p| p[1] > 180 && p[0] < 110 && p[2] < 160);
+        let has_amber = img.pixels().any(|p| p[0] > 200 && p[1] > 150 && p[2] < 100);
+        let has_red = img.pixels().any(|p| p[0] > 200 && p[1] < 105 && p[2] < 105);
         assert!(has_green, "expected green AABB wireframe for clean actor");
         assert!(has_amber, "expected amber AABB wireframe for warning actor");
         assert!(has_red, "expected red AABB wireframe for error actor");
     }
 }
-

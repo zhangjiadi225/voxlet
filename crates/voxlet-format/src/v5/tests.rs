@@ -118,6 +118,7 @@ fn shell(n: usize, extended: bool) -> SurfelAsset {
         outline_enabled: true,
         double_sided: true,
         unlit_shading: true,
+        morph_table: None,
     }
 }
 
@@ -170,6 +171,7 @@ fn rig() -> RigTemplate {
         clips: vec![clip.clone(), clip],
         walk_reference_speed: 0.,
         sockets: vec![],
+        extensions: None,
     }
 }
 

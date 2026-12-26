@@ -83,6 +83,7 @@ fn build_two_actor_bundle() -> VoxletWorldBundle {
         }],
         walk_reference_speed: 10.0,
         sockets: vec![],
+        extensions: None,
     };
 
     let rig_b = RigTemplate {
@@ -149,6 +150,7 @@ fn build_two_actor_bundle() -> VoxletWorldBundle {
         ],
         walk_reference_speed: 10.0,
         sockets: vec![],
+        extensions: None,
     };
 
     VoxletWorldBundle {
@@ -572,6 +574,7 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
                 },
             }],
         }],
+        extensions: None,
     };
 
     let bundle = VoxletWorldBundle {
@@ -614,7 +617,8 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
 
     let bytes = bundle.encode_vxc().expect("encode indexed+socket bundle");
     let mut rt = VoxletEngineRuntime::new(64, 1);
-    rt.load_vxc_bytes(&bytes).expect("load indexed+socket bundle");
+    rt.load_vxc_bytes(&bytes)
+        .expect("load indexed+socket bundle");
 
     assert!(rt.card_accessor.lock().unwrap().is_some());
 
@@ -707,6 +711,7 @@ fn build_surfel_bundle() -> VoxletWorldBundle {
         outline_enabled: false,
         double_sided: false,
         unlit_shading: false,
+        morph_table: None,
     };
     let rig = RigTemplate {
         id: "hero_rig".into(),
@@ -727,6 +732,7 @@ fn build_surfel_bundle() -> VoxletWorldBundle {
         }],
         walk_reference_speed: 10.0,
         sockets: vec![],
+        extensions: None,
     };
     VoxletWorldBundle {
         meta: BundleMetadata {
@@ -1122,7 +1128,9 @@ fn pre_bundle_valid_packets_queue_and_flush_on_load_while_invalid_packets_reject
     let mut rt = VoxletEngineRuntime::new(64, 1);
 
     // Invalid packet still fails immediately before a bundle is loaded.
-    assert!(rt.receive_packet(r#"{"cmd":"nonExistentCommand"}"#).is_err());
+    assert!(rt
+        .receive_packet(r#"{"cmd":"nonExistentCommand"}"#)
+        .is_err());
 
     // Valid HostPackets received before load_vxc_bytes (common in RN prop initialization) queue cleanly.
     rt.receive_packet(r#"{"cmd":"setNightBlend","value":0.75}"#)
@@ -1139,4 +1147,368 @@ fn pre_bundle_valid_packets_queue_and_flush_on_load_while_invalid_packets_reject
     assert!((sim.night_blend - 0.75).abs() < 1e-4);
     assert!(sim.transparent_bg);
     assert_eq!(sim.actor_playback("actor_b").unwrap().clip_id, "wave_b");
+}
+
+#[test]
+fn view_pose_cache_is_order_invariant_and_reports_capabilities() {
+    let bytes = build_two_actor_bundle().encode_vxc().unwrap();
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&bytes).unwrap();
+    rt.step_deterministic(0.0).unwrap();
+
+    let caps: serde_json::Value = serde_json::from_str(&rt.runtime_capabilities_json()).unwrap();
+    assert_eq!(caps["rigDrivers"], true);
+    assert_eq!(caps["sparseMorph"], true);
+    assert_eq!(caps["discreteAppearance"], true);
+    assert_eq!(caps["viewPoseReadback"], true);
+
+    let view_front = r#"{"view_id":"front","camera_version":1,"target":[0,0,0],"yaw_rad":0,"pitch_rad":0,"ortho_height_voxels":40}"#;
+    let view_side = r#"{"view_id":"side","camera_version":2,"target":[0,0,0],"yaw_rad":0.785398,"pitch_rad":0,"ortho_height_voxels":40}"#;
+    let f1: serde_json::Value =
+        serde_json::from_str(&rt.actor_pose_for_view_json("actor_a", "", view_front)).unwrap();
+    let s1: serde_json::Value =
+        serde_json::from_str(&rt.actor_pose_for_view_json("actor_a", "", view_side)).unwrap();
+    let f2: serde_json::Value =
+        serde_json::from_str(&rt.actor_pose_for_view_json("actor_a", "", view_front)).unwrap();
+    assert_eq!(f1["scope"], "view");
+    assert_eq!(s1["scope"], "view");
+    assert_eq!(f1["sampleId"], s1["sampleId"]);
+    assert_eq!(f1["bones"], f2["bones"]);
+
+    // World scope stays isolated from view cache.
+    let w: serde_json::Value = serde_json::from_str(&rt.actor_pose_json("actor_a", "")).unwrap();
+    assert_eq!(w["scope"], "world");
+
+    // SetAgentParam + ClearAgentParam work cleanly via packet protocol.
+    rt.receive_packet(
+        r#"{"cmd":"setAgentParam","actor_id":"actor_a","name":"legacy_x","value":0.0}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        rt.sim.as_ref().unwrap().agent_param("actor_a", "legacy_x"),
+        Some(0.0)
+    );
+    rt.receive_packet(r#"{"cmd":"clearAgentParam","actor_id":"actor_a","name":"legacy_x"}"#)
+        .unwrap();
+    assert_eq!(
+        rt.sim.as_ref().unwrap().agent_param("actor_a", "legacy_x"),
+        None
+    );
+}
+
+fn inspect(rt: &mut VoxletEngineRuntime, request: Value) -> Value {
+    serde_json::from_str(&VoxletEngineRuntime::inspect_json(
+        Some(rt),
+        &request.to_string(),
+    ))
+    .unwrap()
+}
+
+fn two_actor_view_morph_scene() -> Vec<u8> {
+    use voxlet_format::{
+        DirectionVariantSpec, RigDriverCombine, RigDriverInput, RigDriverSample,
+        RigDriverSampleValue, RigDriverScope, RigDriverSpec, RigDriverTarget, RigExtensions,
+        RigParamKind, RigParamSpec, SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget,
+    };
+    let mut bundle = build_surfel_bundle();
+    let mut second = bundle.actors[0].clone();
+    second.id = "echo".into();
+    bundle.actors.push(second);
+    let mut extra = bundle.surfels[0].clone();
+    extra.id = "extra".into();
+    bundle.surfels.push(extra);
+    let mut extra = bundle.surfel_bindings[0].clone();
+    extra.surfel_id = "extra".into();
+    bundle.surfel_bindings.push(extra);
+    let mut side = bundle.rigs[0].clips[0].clone();
+    side.id = "portrait".into();
+    bundle.rigs[0].clips.push(side);
+    bundle.rigs[0].clips[0].mode = LoopMode::PingPong;
+    let driver = |id: &str, scope, input, end: f32, target_index| RigDriverSpec {
+        id: id.into(),
+        scope,
+        input,
+        target: RigDriverTarget::MorphWeight {
+            surfel_index: 0,
+            target_index,
+        },
+        combine: RigDriverCombine::Exclusive,
+        samples: [0., 1.]
+            .map(|value| RigDriverSample {
+                input: value * end,
+                value: RigDriverSampleValue::Scalar { value },
+            })
+            .to_vec(),
+    };
+    bundle.rigs[0].extensions = Some(RigExtensions {
+        params: vec![RigParamSpec {
+            id: "blink".into(),
+            unit: String::new(),
+            kind: RigParamKind::Scalar,
+            min: 0.,
+            max: 1.,
+            default_value: 0.25,
+            allow_host: true,
+            allow_action: true,
+        }],
+        direction_variants: vec![DirectionVariantSpec {
+            logical_clip: "idle".into(),
+            sectors: 4,
+            variants: vec![(3, "portrait".into())],
+        }],
+        drivers: vec![
+            driver(
+                "blink",
+                RigDriverScope::ActorShared,
+                RigDriverInput::Param { param_index: 0 },
+                1.,
+                0,
+            ),
+            driver(
+                "side",
+                RigDriverScope::ViewRelative,
+                RigDriverInput::ViewAzimuthDeg {
+                    reference_bone_index: 0,
+                    front_axis: [0., -1., 0.],
+                    right_axis: [1., 0., 0.],
+                    zero_offset_deg: 0.,
+                    transition_deg: 10.,
+                },
+                90.,
+                1,
+            ),
+        ],
+        ..Default::default()
+    });
+    let target = |name: &str, pos_delta| SurfelMorphTarget {
+        name: name.into(),
+        max_displacement: 2.,
+        deltas: vec![SurfelMorphDelta {
+            point_index: 0,
+            pos_delta,
+            normal_delta: [0.; 3],
+            radius_delta: 0.,
+        }],
+    };
+    bundle.surfels[0].morph_table = Some(SurfelMorphTable {
+        targets: vec![target("blink", [0., 0., 1.]), target("side", [2., 0., 0.])],
+        max_influences_per_point: 2,
+    });
+    bundle.encode_vxc().unwrap()
+}
+
+#[test]
+fn pending_parameter_preserves_all_morph_endpoints_until_next_draw_or_replay() {
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&two_actor_view_morph_scene()).unwrap();
+    rt.step_and_render(0.).unwrap();
+    let capture = |actor: &str| json!({"op":"captureTake","actorId":actor});
+    let before = inspect(&mut rt, capture("hero_0"));
+    let echo = inspect(&mut rt, capture("echo"));
+    assert_eq!(before["ok"], true);
+    assert_eq!(echo["ok"], true);
+    let change = r#"{"cmd":"setAgentParam","actor_id":"hero_0","name":"blink","value":1}"#;
+    rt.receive_packet(change).unwrap();
+    // The same source snapshot used by morph_to_vxc_bytes must include both
+    // actors in their last presented poses even before the next stage tick.
+    let sim = rt.sim.as_ref().unwrap();
+    let draw = sim.main_view_frame(rt.observed.as_ref().unwrap());
+    assert_eq!(draw.surfel_instances.len(), 4);
+    assert_eq!(draw.surfel_morph_weights[0], 0.25);
+    let source =
+        voxlet_gpu::morph::extract_surfel_morph_points_for(&sim.bundle, &draw, 0, "hero_shell", 2);
+    assert_eq!(json!(source[0].pos), before["pose"]["samples"][0]["world"]);
+    for op in ["actorPose", "actorPoseForView", "captureTake"] {
+        assert_eq!(
+            inspect(&mut rt, json!({"op":op,"actorId":"hero_0"}))["reason"],
+            "noSample"
+        );
+    }
+    assert_eq!(inspect(&mut rt, capture("echo")), echo);
+    let mut replay = json!({"op":"replayTake","actorId":"hero_0","take":before["take"]});
+    replay["take"]["variant"] = json!("unknown");
+    assert_eq!(
+        inspect(&mut rt, replay.clone())["reason"],
+        "variantMismatch"
+    );
+    assert_eq!(inspect(&mut rt, capture("hero_0"))["reason"], "noSample");
+    rt.step_deterministic(0.).unwrap();
+    assert_eq!(
+        inspect(&mut rt, capture("hero_0"))["take"]["overrides"]["blink"],
+        1.
+    );
+    rt.receive_packet(change).unwrap();
+    replay["take"] = before["take"].clone();
+    let restored = inspect(&mut rt, replay);
+    assert_eq!(restored["take"], before["take"]);
+    assert_eq!(inspect(&mut rt, capture("hero_0")), restored);
+}
+
+#[test]
+fn take_reopens_with_real_camera_morph_weights_and_independent_actor_inputs() {
+    let bytes = two_actor_view_morph_scene();
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&bytes).unwrap();
+    rt.sim.as_mut().unwrap().secondary_motion_enabled = false;
+    rt.receive_packet(r#"{"cmd":"setCamera","target":[3,0,0],"yaw_rad":1.5707963,"pitch_rad":0,"ortho_height_voxels":42}"#).unwrap();
+    rt.receive_packet(r#"{"cmd":"setAgentParam","actor_id":"hero_0","name":"blink","value":0}"#)
+        .unwrap();
+    rt.receive_packet(r#"{"cmd":"setAgentParam","actor_id":"echo","name":"blink","value":1}"#)
+        .unwrap();
+    rt.receive_packet(
+        r#"{"cmd":"seekActorTimeMs","actor_id":"hero_0","clip_id":"idle","time_ms":1100}"#,
+    )
+    .unwrap();
+    rt.step_and_render(16.25).unwrap();
+    let capture = json!({"op":"captureTake","actorId":"hero_0","surfaceId":"hero_shell"});
+    let first = inspect(&mut rt, capture.clone());
+    assert_eq!(first["ok"], true, "{first}");
+    let take = &first["take"];
+    let pose = &first["pose"];
+    assert_eq!(take["timeMs"], 1116.25);
+    assert_eq!(pose["sampledTimeMs"], 883.75);
+    assert_eq!(take["overrides"]["blink"], 0.);
+    assert_eq!(take["variant"], "portrait");
+    assert_eq!(pose["variantBasis"], "direction_variant:idle:sector_3");
+    assert_eq!(pose["morphWeights"][0]["weight"], 0.);
+    assert!(pose["morphWeights"][1]["weight"].as_f64().unwrap() > 0.99);
+    let view = |rt: &mut VoxletEngineRuntime, actor, surface| {
+        inspect(
+            rt,
+            json!({"op":"actorPoseForView","actorId":actor,"surfaceId":surface}),
+        )
+    };
+    let echo = view(&mut rt, "echo", "hero_shell");
+    assert_eq!(echo["morphWeights"][0]["weight"], 1.);
+    assert_eq!(view(&mut rt, "hero_0", "extra")["morphWeights"], json!([]));
+    let world = inspect(
+        &mut rt,
+        json!({"op":"actorPose","actorId":"hero_0","surfaceId":"hero_shell"}),
+    );
+    assert_eq!(world["morphWeights"][1]["weight"], 0.);
+    let sim = rt.sim.as_ref().unwrap();
+    let draw = sim.main_view_frame(rt.observed.as_ref().unwrap());
+    let start =
+        voxlet_gpu::morph::extract_surfel_morph_points_for(&sim.bundle, &draw, 0, "hero_shell", 2);
+    assert_eq!(json!(start[0].pos), pose["samples"][0]["world"]);
+    rt.receive_packet(r#"{"cmd":"orbitCamera","dyaw":-1,"dpitch":0}"#)
+        .unwrap();
+    assert_eq!(inspect(&mut rt, capture.clone()), first);
+    rt.load_vxc_bytes(&bytes).unwrap();
+    assert_eq!(inspect(&mut rt, capture.clone())["reason"], "noSample");
+    let replay = |rt: &mut VoxletEngineRuntime, take: &Value, surface| {
+        inspect(
+            rt,
+            json!({"op":"replayTake","actorId":"hero_0","surfaceId":surface,"take":take}),
+        )
+    };
+    let after = replay(&mut rt, take, "hero_shell");
+    assert_eq!(after["ok"], true, "{after}");
+    assert_eq!(after["take"], *take);
+    for key in [
+        "samples",
+        "bounds",
+        "camera",
+        "resolvedParams",
+        "morphWeights",
+        "viewDiagnostics",
+        "variantBasis",
+        "sampledTimeMs",
+    ] {
+        assert_eq!(after["pose"][key], pose[key], "{key}");
+    }
+    assert_eq!(
+        view(&mut rt, "echo", "hero_shell")["morphWeights"][0]["weight"],
+        0.25
+    );
+    for (key, bad) in [
+        ("actorId", json!("echo")),
+        ("overrides", json!({"blink":2})),
+        ("overrides", json!({"missing":0})),
+        ("timeMs", json!(-1)),
+        ("clip", json!("missing")),
+        ("variant", json!("idle")),
+    ] {
+        let mut invalid = take.clone();
+        invalid[key] = bad;
+        assert_eq!(replay(&mut rt, &invalid, "")["ok"], false);
+        assert_eq!(inspect(&mut rt, capture.clone()), after);
+    }
+    let mut modified = take.clone();
+    modified["timeMs"] = json!(700.);
+    modified["overrides"] = json!({});
+    modified["camera"]["target"] = json!([1., 2., 3.]);
+    assert_eq!(
+        replay(&mut rt, &modified, "absent")["reason"],
+        "unknownSurface"
+    );
+    rt.step_and_render(0.).unwrap();
+    assert_eq!(inspect(&mut rt, capture)["take"], *take);
+    let cleared = replay(&mut rt, &modified, "hero_shell");
+    assert_eq!(cleared["pose"]["resolvedParams"][0]["source"], "default");
+    assert_eq!(cleared["pose"]["morphWeights"][0]["weight"], 0.25);
+}
+
+#[test]
+fn take_rejects_unsaved_previews_and_capabilities_reflect_the_linked_compiler() {
+    let caps: Value = serde_json::from_str(&VoxletEngineRuntime::inspect_json(
+        None,
+        r#"{"op":"capabilities"}"#,
+    ))
+    .unwrap();
+    assert_eq!(caps["sparseMorphExport"], cfg!(feature = "native-compiler"));
+    assert_eq!(caps["rigDriverExport"], cfg!(feature = "native-compiler"));
+    assert_eq!(caps["replayTake"], true);
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    let mut world = build_two_actor_bundle();
+    let mut alt = world.rigs[0].clips[0].clone();
+    alt.id = "switch".into();
+    world.rigs[0].clips.push(alt);
+    rt.load_vxc_bytes(&world.encode_vxc().unwrap()).unwrap();
+    rt.receive_packet(r#"{"cmd":"setBonePreview","actor_id":"actor_a","bone_id":"body_a","rotation_quat":[0,0,0,1]}"#).unwrap();
+    rt.step_and_render(0.).unwrap();
+    let capture = json!({"op":"captureTake","actorId":"actor_a"});
+    assert_eq!(inspect(&mut rt, capture.clone())["reason"], "previewActive");
+    rt.receive_packet(r#"{"cmd":"playActorClip","actor_id":"actor_a","clip_id":"switch"}"#)
+        .unwrap();
+    rt.step_and_render(24.).unwrap();
+    assert_eq!(inspect(&mut rt, capture)["reason"], "transitionActive");
+    let pose = inspect(
+        &mut rt,
+        json!({"op":"actorPoseForView","actorId":"actor_a"}),
+    );
+    assert_eq!(pose["transition"]["toClipId"], "switch");
+    assert_eq!(
+        inspect(&mut rt, json!({"op":"captureTake","actorId":"actor_b"}))["ok"],
+        true
+    );
+}
+
+#[test]
+fn take_keeps_legacy_directional_playback_but_rejects_inferred_variants() {
+    let mut world = build_surfel_bundle();
+    for direction in ["front", "right", "back", "left"] {
+        let mut clip = world.rigs[0].clips[0].clone();
+        clip.id = format!("idle_{direction}");
+        world.rigs[0].clips.push(clip);
+    }
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&world.encode_vxc().unwrap()).unwrap();
+    rt.step_and_render(0.).unwrap();
+    let read = json!({"op":"actorPoseForView","actorId":"hero_0"});
+    let pose = inspect(&mut rt, read.clone());
+    assert!(pose["resolvedClipId"]
+        .as_str()
+        .unwrap()
+        .starts_with("idle_"));
+    let response = inspect(&mut rt, json!({"op":"captureTake","actorId":"hero_0"}));
+    assert_eq!(response["reason"], "undeclaredVariant");
+    let replay = inspect(
+        &mut rt,
+        json!({"op":"replayTake","actorId":"hero_0","take":{
+            "clip":"idle","timeMs":300,"camera":pose["camera"],"overrides":{},"variant":pose["resolvedClipId"]
+        }}),
+    );
+    assert_eq!(replay["reason"], "undeclaredVariant");
+    assert_eq!(inspect(&mut rt, read), pose);
 }

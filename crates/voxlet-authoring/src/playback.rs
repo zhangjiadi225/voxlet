@@ -103,14 +103,149 @@ impl Replay {
         for (actor, action) in &self.expected {
             let pose = frame.actor(actor)?;
             if pose.transitioning
-                || pose.requested != *action
-                || pose.resolved.as_ref() != Some(action)
+                || !self
+                    .sim
+                    .matches_action(pose, action, frame.frame.camera.yaw_rad)
             {
                 return Err(format!("{actor} at {time_ms} ms: expected {action}, requested {}, resolved {:?}, transition {}", pose.requested, pose.resolved, pose.transitioning));
             }
         }
         Ok(frame)
     }
+
+    /// Derive the draws and actor poses for a screen query without advancing
+    /// playback. World-space checks keep the original camera-independent frame.
+    pub fn screen_view(
+        &self,
+        base: &ObservedFrame,
+        camera: voxlet_sim::CameraState,
+    ) -> ObservedFrame {
+        let view = self.sim.evaluate_view(
+            base,
+            &voxlet_sim::ViewSpec {
+                view_id: base.frame.view_id.clone(),
+                camera,
+                camera_version: base.frame.camera_version,
+                parallax_strength: base.frame.parallax_strength,
+                lod_bias: base.frame.surfel_lod_bias,
+            },
+        );
+        ObservedFrame {
+            frame: view.frame,
+            actors: view.actors,
+        }
+    }
+
+    pub fn at_view(&mut self, time_ms: u32) -> Result<ObservedFrame, String> {
+        let base = self.at(time_ms)?;
+        Ok(self.screen_view(&base, base.frame.camera))
+    }
+
+    /// Replay a complete recording from the bundle's starting state. Commit
+    /// the result only after every event validates so a failed scrub can retry.
+    pub fn replay_inputs_to(
+        &mut self,
+        target_ms: u32,
+        events: &[RecordedInputEvent],
+    ) -> Result<ObservedFrame, String> {
+        use voxlet_sim::packet::HostPacket;
+        let mut next = Self::new(&self.sim.bundle);
+        let mut sorted: Vec<_> = events.iter().filter(|e| e.time_ms <= target_ms).collect();
+        sorted.sort_by_key(|e| (e.time_ms, e.seq));
+        if sorted
+            .windows(2)
+            .any(|p| (p[0].time_ms, p[0].seq) == (p[1].time_ms, p[1].seq))
+        {
+            return Err("duplicate recording event time and sequence".into());
+        }
+        for ev in sorted {
+            if u64::from(ev.time_ms) > next.sim.time_ms {
+                next.at(ev.time_ms)?;
+            }
+            match &ev.kind {
+                RecordedInputKind::SetParam {
+                    actor_id,
+                    name,
+                    value,
+                } => {
+                    next.sim.try_apply_packet(HostPacket::SetAgentParam {
+                        actor_id: actor_id.clone(),
+                        name: name.clone(),
+                        value: *value,
+                    })?;
+                }
+                RecordedInputKind::ClearParam { actor_id, name } => {
+                    next.sim.try_apply_packet(HostPacket::ClearAgentParam {
+                        actor_id: actor_id.clone(),
+                        name: name.clone(),
+                    })?;
+                }
+                RecordedInputKind::PlayClip { actor_id, clip_id } => {
+                    next.play(actor_id, clip_id)?
+                }
+                RecordedInputKind::SeekClip {
+                    actor_id,
+                    clip_id,
+                    time_ms,
+                } => {
+                    next.sim.seek_actor_time_ms(actor_id, clip_id, *time_ms)?;
+                    next.expected.insert(actor_id.clone(), clip_id.clone());
+                }
+                RecordedInputKind::CameraView {
+                    target,
+                    yaw_rad,
+                    pitch_rad,
+                    ortho_height_voxels,
+                } => {
+                    next.sim.try_apply_packet(HostPacket::SetCamera {
+                        target: *target,
+                        yaw_rad: *yaw_rad,
+                        pitch_rad: *pitch_rad,
+                        ortho_height_voxels: *ortho_height_voxels,
+                    })?;
+                }
+            }
+        }
+        let result = next.at_view(target_ms)?;
+        *self = next;
+        Ok(result)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordedInputEvent {
+    pub time_ms: u32,
+    pub seq: u64,
+    pub kind: RecordedInputKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RecordedInputKind {
+    SetParam {
+        actor_id: String,
+        name: String,
+        value: f32,
+    },
+    ClearParam {
+        actor_id: String,
+        name: String,
+    },
+    PlayClip {
+        actor_id: String,
+        clip_id: String,
+    },
+    SeekClip {
+        actor_id: String,
+        clip_id: String,
+        time_ms: u64,
+    },
+    CameraView {
+        target: [f32; 3],
+        yaw_rad: f32,
+        pitch_rad: f32,
+        ortho_height_voxels: f32,
+    },
 }
 
 /// Source contributors survive editing even below the card shader's alpha cutoff.

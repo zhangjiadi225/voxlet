@@ -14,6 +14,8 @@ mod split;
 pub use split::SurfaceSplit;
 pub mod probes;
 mod rig;
+mod shapes;
+pub use shapes::{MorphCompileReport, MorphPointAddress, MorphPointDelta, MorphTargetSpec};
 mod skin;
 pub use skin::JointBinding;
 
@@ -29,6 +31,12 @@ pub struct SurfaceModel {
     pub nodes: BTreeMap<String, Node>,
     #[serde(default)]
     pub double_sided: bool,
+    /// Optional sparse local-space morph targets keyed by target name (I1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub morph_targets: BTreeMap<String, MorphTargetSpec>,
+    /// Optional discrete named material palette for step-held material switching (J3).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, Material>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -178,7 +178,7 @@ impl Document {
                 replace(keys, existing, next, insert).map_err(context)?;
             }
         }
-        self.schema_version = TRACK_VERSION;
+        self.schema_version = self.schema_version.max(TRACK_VERSION);
         Ok(())
     }
 }

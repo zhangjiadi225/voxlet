@@ -159,7 +159,7 @@ fn a_pattern_cannot_guess_a_side_overwrite_a_track_or_bypass_a_limit() {
     vague["pattern"]["tracks"]["forearm.r"]["selector"]["side"] = Value::Null;
     blocked(&doc, vague, "ambiguous");
     let mut reversed = req.clone();
-    reversed["pattern"]["tracks"]["upper.r"]["axis"] = json!([0, -1, 0]);
+    reversed["pattern"]["tracks"]["upper.r"]["axis"] = json!([1, 0, 0]);
     blocked(&doc, reversed, "axis");
     let mut limited = doc.clone();
     limited.parts.get_mut("elbow_joint").unwrap().limits_deg = Some([-1., 1.]);
@@ -197,4 +197,75 @@ fn a_new_layer_sequence_is_playable_but_its_frame_indices_are_local() {
         unreachable!()
     };
     assert_eq!(art.layers[0].keys["flash"][1].frame, 1);
+}
+
+#[test]
+fn mapping_preview_flips_opposite_axis_blocks_ambiguity_and_preserves_local_edits() {
+    let mut donor = source();
+    donor.schema_version = 3;
+    donor.actions.get_mut("wave.r").unwrap().tracks.insert(
+        "forearm.r".into(),
+        voxlet_compiler::entity::JointTrack::Angle {
+            keys: vec![
+                voxlet_compiler::entity::AngleKey { ms: 0, deg: 0.0 },
+                voxlet_compiler::entity::AngleKey { ms: 250, deg: 24.0 },
+                voxlet_compiler::entity::AngleKey { ms: 1200, deg: 0.0 },
+            ],
+        },
+    );
+    donor
+        .actions
+        .get_mut("wave.r")
+        .unwrap()
+        .angles_deg
+        .remove("forearm.r");
+
+    let exported = query(&donor, json!({"op":"action","action":"wave.r"}));
+    assert_eq!(exported["pattern"]["schema_version"], 2);
+    assert!(exported["pattern"]["tracks"]["forearm.r"]["track"].is_object());
+
+    // Opposite axis flips sign while remaining inside limits.
+    let mut flipped = longer_forearm();
+    if let Representation::Surface(model) = flipped.representations.get_mut("solid").unwrap() {
+        let axis = model.nodes.get_mut("elbow_joint").unwrap().axis.unwrap();
+        model.nodes.get_mut("elbow_joint").unwrap().axis = Some(axis.map(|v| -v));
+    }
+    let plan = query(
+        &flipped,
+        json!({"op":"action","action":"wave.r","pattern":exported["pattern"]}),
+    );
+    assert_eq!(plan["can_confirm"], true, "{plan}");
+    assert_eq!(
+        plan["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["target_part"] == "elbow_joint")
+            .unwrap()["axis_adaptation"],
+        "negated_opposite_axis"
+    );
+
+    // Ambiguous duplicate role/side candidate blocks confirmation.
+    let mut ambig = longer_forearm();
+    ambig.parts.insert(
+        "elbow_dup".into(),
+        voxlet_compiler::entity::Part {
+            role: "forearm".into(),
+            parent: Some("upper.r".into()),
+            side: Some("right".into()),
+            tags: vec![],
+            locked: Default::default(),
+            limits_deg: Some([-75.0, 75.0]),
+        },
+    );
+    if let Representation::Surface(model) = ambig.representations.get_mut("solid").unwrap() {
+        let cloned = model.nodes["elbow_joint"].clone();
+        model.nodes.insert("elbow_dup".into(), cloned);
+    }
+    let blocked = query(
+        &ambig,
+        json!({"op":"action","action":"wave.r","pattern":exported["pattern"]}),
+    );
+    assert_eq!(blocked["status"], "blocked");
+    assert_eq!(blocked["can_confirm"], false);
 }

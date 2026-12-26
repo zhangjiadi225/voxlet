@@ -3,8 +3,9 @@ pub mod compiler;
 mod media;
 mod particles;
 mod pose;
+mod take;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -19,7 +20,7 @@ use voxlet_sim::{observation::ObservedFrame, skeleton::card_keys};
 use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
 
 use self::particles::{compute_frame_particles, compute_surfel_particles, count_frame_pixel_delta};
-use self::pose::{PoseComparison, SurfaceCatalog};
+use self::pose::{PoseCacheKey, PoseComparison, SurfaceCatalog};
 
 pub struct EmbeddedSurfaceState {
     pub instance: wgpu::Instance,
@@ -45,13 +46,8 @@ impl EmbeddedSurfaceState {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        self.renderer.render_to_view(
-            bundle,
-            snap,
-            &view,
-            self.config.width,
-            self.config.height,
-        );
+        self.renderer
+            .render_to_view(bundle, snap, &view, self.config.width, self.config.height);
         frame.present();
         Ok(())
     }
@@ -70,7 +66,10 @@ pub struct VoxletEngineRuntime {
     load_generation: u64,
     surfaces: SurfaceCatalog,
     observed: Option<ObservedFrame>,
-    comparison: Option<PoseComparison>,
+    // Invalidate inspection without removing actors from the last presented
+    // frame. Cross-asset morphs still need its complete set of draw ranges.
+    invalidated_actors: HashSet<String>,
+    comparison: HashMap<PoseCacheKey, PoseComparison>,
     last_bundle_bytes: usize,
     inspect_actor_id: Option<String>,
     pending_packets: Vec<HostPacket>,
@@ -116,7 +115,8 @@ impl VoxletEngineRuntime {
             load_generation: 0,
             surfaces: SurfaceCatalog::default(),
             observed: None,
-            comparison: None,
+            invalidated_actors: HashSet::new(),
+            comparison: HashMap::new(),
             last_bundle_bytes: 0,
             inspect_actor_id: None,
             pending_packets: Vec::new(),
@@ -259,6 +259,7 @@ impl VoxletEngineRuntime {
         self.load_generation = self.load_generation.wrapping_add(1);
         self.surfaces = SurfaceCatalog::new(&bundle);
         self.observed = None;
+        self.invalidated_actors.clear();
         self.last_bundle_bytes = bytes.len();
         if self
             .inspect_actor_id
@@ -304,7 +305,12 @@ impl VoxletEngineRuntime {
         let mut source = None;
         let previous = self.replace_bundle(bytes, |rt, bundle| {
             if let (Some(gpu), Some(sim)) = (&rt.gpu, &mut rt.sim) {
-                let snap = sim.evaluate_snapshot();
+                // Morph from the actual presented pose, including its view-relative
+                // corrections. A pending packet may have changed the live camera.
+                let snap = match &rt.observed {
+                    Some(sample) => sim.main_view_frame(sample).into_owned(),
+                    None => sim.evaluate_snapshot(),
+                };
                 let endpoint = if bundle.surfels.is_empty() {
                     None
                 } else {
@@ -335,7 +341,9 @@ impl VoxletEngineRuntime {
             }
 
             let dur = duration_ms.clamp(80.0, 4000.0);
-            let dst_snap = &self.observed.insert(new_sim.evaluate_rendered()).frame;
+            let observed = self.observed.insert(new_sim.evaluate_rendered());
+            let dst = new_sim.main_view_frame(observed);
+            let dst_snap = dst.as_ref();
             if let (Some(gpu), Some((src_snap, endpoint))) = (&mut self.gpu, source) {
                 let started = endpoint.is_some_and(|src| {
                     gpu.renderer.begin_surfel_cross_form_morph(
@@ -346,7 +354,7 @@ impl VoxletEngineRuntime {
                         style,
                     )
                 });
-                // Extended joints or absent bindings can still rule out the dedicated path.
+                // Ambiguous actor or surface selection requires the general path.
                 if !started {
                     let points = extract_snapshot_morph_points(&prev.bundle, &src_snap, 24_000);
                     if !points.is_empty() {
@@ -431,7 +439,11 @@ impl VoxletEngineRuntime {
             .collect();
         let total_scene_frames: u32 = bundle.cards.iter().map(|c| c.frame_count() as u32).sum();
         let surfel_points: usize = bundle.surfels.iter().map(|s| s.point_count()).sum();
-        let surfel_vram_bytes: usize = bundle.surfels.iter().map(|s| s.estimated_vram_bytes()).sum();
+        let surfel_vram_bytes: usize = bundle
+            .surfels
+            .iter()
+            .map(|s| s.estimated_vram_bytes())
+            .sum();
         let surfel_skinned = bundle.surfels.iter().any(|s| s.is_skinned());
         let surfel_outline = self
             .resolve_inspected_surfel(bundle)
@@ -440,6 +452,12 @@ impl VoxletEngineRuntime {
 
         json!({
             "bundleId": bundle.meta.id,
+            "camera": {
+                "target": sim.camera.target.to_array(),
+                "yaw_rad": sim.camera.yaw_rad,
+                "pitch_rad": sim.camera.pitch_rad,
+                "ortho_height_voxels": sim.camera.ortho_height_voxels,
+            },
             "loadGeneration": self.load_generation,
             "hasCard": total_frames > 0,
             "surfaces": surfaces,
@@ -574,6 +592,12 @@ impl VoxletEngineRuntime {
         serde_json::to_string(&enriched).unwrap_or_else(|_| "[]".to_string())
     }
 
+    fn actor_sample(&self, actor_id: &str) -> Option<&ObservedFrame> {
+        self.observed.as_ref().filter(|_| {
+            !self.invalidated_actors.contains("*") && !self.invalidated_actors.contains(actor_id)
+        })
+    }
+
     pub fn playback_telemetry_json(&mut self) -> String {
         let Some(sim) = &self.sim else {
             return "{}".to_string();
@@ -582,8 +606,7 @@ impl VoxletEngineRuntime {
             return "{}".to_string();
         };
         let observed = self
-            .observed
-            .as_ref()
+            .actor_sample(&actor.id)
             .filter(|sample| sample.actors.iter().any(|p| p.actor_id == actor.id));
         let Some(pb) = sim.actor_playback_at(&actor.id, observed) else {
             return "{}".to_string();
@@ -596,6 +619,7 @@ impl VoxletEngineRuntime {
             "clipId": pb.clip_id,
             "requestedClipId": pb.requested_clip_id,
             "resolvedClipId": pb.resolved_clip_id,
+            "clockClipId": pb.clock_clip_id,
             "requestedTimeMs": pb.sample.requested_ms,
             "sampledTimeMs": pb.sample.sampled_ms,
             "direction": pb.sample.direction,
@@ -648,7 +672,10 @@ impl VoxletEngineRuntime {
             | HostPacket::SeekActorClip { actor_id, .. }
             | HostPacket::PlayActorClip { actor_id, .. }
             | HostPacket::SetBonePreview { actor_id, .. }
+            | HostPacket::SetViewRotationPreview { actor_id, .. }
             | HostPacket::SetAgentState { actor_id, .. }
+            | HostPacket::SetAgentParam { actor_id, .. }
+            | HostPacket::ClearAgentParam { actor_id, .. }
             | HostPacket::SetSocketPart { actor_id, .. } => Some(actor_id.clone()),
             _ => None,
         };
@@ -670,17 +697,15 @@ impl VoxletEngineRuntime {
                     gpu.renderer.cancel_cross_form_morph();
                 }
             }
-            if let Some(observed) = &mut self.observed {
-                observed
-                    .actors
-                    .retain(|p| target != "*" && p.actor_id != target);
-            }
-            if self
-                .comparison
-                .as_ref()
-                .is_some_and(|c| target == "*" || c.actor_id == target)
-            {
+            if target == "*" {
                 self.reset_pose_comparison();
+            } else {
+                self.comparison.retain(|k, _| k.actor_id != target);
+            }
+            if self.observed.as_ref().is_some_and(|sample| {
+                target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
+            }) {
+                self.invalidated_actors.insert(target);
             }
         }
         Ok(())
@@ -773,6 +798,7 @@ impl VoxletEngineRuntime {
         let Some(sim) = &mut self.sim else {
             return Ok(());
         };
+        self.invalidated_actors.clear();
         let sample = self.observed.insert(sim.step_rendered(dt_ms));
         let Some(gpu) = &mut self.gpu else {
             return Ok(());
@@ -785,7 +811,7 @@ impl VoxletEngineRuntime {
                 sim.morph_arc_strength,
             );
         }
-        gpu.render_snapshot(&sim.bundle, &sample.frame)
+        gpu.render_snapshot(&sim.bundle, &sim.main_view_frame(sample))
     }
 
     pub fn step_deterministic(&mut self, dt_ms: f32) -> Result<String, String> {
@@ -801,6 +827,7 @@ impl VoxletEngineRuntime {
         } else {
             sim.evaluate_rendered()
         };
+        self.invalidated_actors.clear();
         let sample = self.observed.insert(observed);
         if let Some(gpu) = &mut self.gpu {
             if dt_ms > 0.0 {
@@ -811,7 +838,7 @@ impl VoxletEngineRuntime {
                     sim.morph_arc_strength,
                 );
             }
-            gpu.render_snapshot(&sim.bundle, &sample.frame)?;
+            gpu.render_snapshot(&sim.bundle, &sim.main_view_frame(sample))?;
         }
         Ok(self.drain_events_json().unwrap_or_else(|| "[]".to_string()))
     }

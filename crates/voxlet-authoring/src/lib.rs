@@ -1,5 +1,7 @@
 //! Pure Rust authoring operations shared by the CLI, agent tools and optional device compilers.
 //! The dependency points from authoring into the simulation and compiler, never into a GPU.
+#[path = "repository/calibration.rs"]
+pub mod calibration;
 pub mod guard;
 pub mod playback;
 pub mod portable;

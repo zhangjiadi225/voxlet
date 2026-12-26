@@ -52,6 +52,7 @@ export interface VoxletParticleParams {
  */
 export type VoxletHostPacket =
   | { cmd: 'setNightBlend'; value: number }
+  | ({ cmd: 'setCamera' } & VoxletCamera)
   | { cmd: 'panCamera'; dx: number; dy: number }
   | { cmd: 'zoomCamera'; factor: number }
   | { cmd: 'orbitCamera'; dyaw: number; dpitch: number }
@@ -76,6 +77,15 @@ export type VoxletHostPacket =
       cmd: 'setBonePreview';
       actor_id: string;
       bone_id: string;
+      rotation_quat: [number, number, number, number] | null;
+    }
+  /** Replace a view-relative bone driver's rotation at one authored azimuth key.
+   * Shares the actor's preview slot. Send null for the same key to clear. */
+  | {
+      cmd: 'setViewRotationPreview';
+      actor_id: string;
+      driver_id: string;
+      input_deg: number;
       rotation_quat: [number, number, number, number] | null;
     }
   | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
@@ -118,6 +128,7 @@ export type VoxletHostPacket =
   | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
   | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
   | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
+  | { cmd: 'clearAgentParam'; actor_id: string; name: string }
   | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
   | {
       cmd: 'setSurfelStyle';
@@ -301,7 +312,15 @@ export interface VoxletSocketMeta {
   options: VoxletSocketPartOption[];
 }
 
+export interface VoxletCamera {
+  target: [number, number, number];
+  yaw_rad: number;
+  pitch_rad: number;
+  ortho_height_voxels: number;
+}
+
 export interface VoxletInspectionMeta {
+  camera?: VoxletCamera;
   bundleId: string;
   loadGeneration?: number;
   title: string;
@@ -367,6 +386,8 @@ export interface VoxletPlaybackTelemetry {
   sampleId?: number;
   requestedClipId?: string;
   resolvedClipId?: string | null;
+  /** Clip controlling time and seeks when a directional variant supplies the drawings. */
+  clockClipId?: string | null;
   requestedTimeMs?: number;
   sampledTimeMs?: number;
   direction?: 1 | -1;
@@ -390,6 +411,88 @@ export interface VoxletPlaybackTelemetry {
 
 type PosePosition = [number, number, number];
 
+export interface VoxletParamDiagnostic {
+  param: string;
+  reason: string;
+  rejected_value: number | null;
+}
+
+export interface VoxletResolvedParamValue {
+  id: string;
+  value: number;
+  min?: number;
+  max?: number;
+  allow_host?: boolean;
+  kind?: 'scalar' | 'bool' | 'discrete';
+  source: 'default' | 'action_track' | 'host_override';
+}
+
+export interface VoxletViewPoseRequest extends VoxletCamera {
+  view_id: string;
+  camera_version: number;
+  parallax_strength?: number;
+  lod_bias?: number;
+}
+
+export interface VoxletViewDriverDiag {
+  driver_id: string;
+  reference_bone: string;
+  azimuth_deg: number | null;
+  neighbors: [number, number] | null;
+  blend_weight: number | null;
+  coverage: { kind: 'covered' } | { kind: 'uncovered'; reason: string };
+}
+
+export interface VoxletRuntimeCapabilities {
+  rigDrivers: boolean;
+  sparseMorph: boolean;
+  discreteAppearance: boolean;
+  poseReadback: boolean;
+  viewPoseReadback: boolean;
+  /** Optional to keep older playback-only bridges compatible. Missing means unavailable. */
+  captureTake?: boolean;
+  replayTake?: boolean;
+  rigDriverExport?: boolean;
+  sparseMorphExport?: boolean;
+  bridgeNote?: string;
+}
+
+/** Require a complete round trip on the intended destination before enabling export. */
+export function supportsVoxletExport(
+  target: VoxletRuntimeCapabilities | null | undefined,
+  feature: 'rigDrivers' | 'sparseMorph'
+): boolean {
+  return target?.poseReadback === true && target.viewPoseReadback === true &&
+    target.captureTake === true && target.replayTake === true &&
+    target.rigDrivers === true && target.rigDriverExport === true &&
+    (feature === 'rigDrivers' || (target.sparseMorph === true && target.sparseMorphExport === true));
+}
+
+/** Persisted replay input for one actor. timeMs is the unwrapped clip clock,
+ * including fractional milliseconds, so a loop or reverse leg survives a reload. */
+export interface VoxletTake {
+  clip: string;
+  timeMs: number;
+  camera: VoxletCamera;
+  overrides: Record<string, number>;
+  variant: string | null;
+  actorId?: string;
+  frameTimeMs?: number;
+  lodBias?: number;
+  parallaxStrength?: number;
+  secondaryMotion?: boolean;
+}
+
+export type VoxletTakeResult =
+  | { ok: true; take: VoxletTake; pose: VoxletActorPose }
+  | { ok: false; reason: string };
+
+export type VoxletInspectionRequest =
+  | { op: 'capabilities' }
+  | { op: 'actorPose' | 'captureTake'; actorId: string; surfaceId?: string }
+  | { op: 'actorPoseForView'; actorId: string; surfaceId?: string; view?: VoxletViewPoseRequest }
+  | { op: 'replayTake'; actorId: string; surfaceId?: string; take: VoxletTake };
+
 /** CPU observation of evaluated point centers, independent of camera occlusion. */
 export interface VoxletActorPose {
   ok: true;
@@ -397,6 +500,23 @@ export interface VoxletActorPose {
   loadGeneration: number;
   sampleId: number;
   sampledTimeMs: number;
+  requestedTimeMs?: number;
+  frameTimeMs?: number;
+  requestedClipId?: string;
+  resolvedClipId?: string;
+  camera?: VoxletCamera;
+  transition?: VoxletPlaybackTelemetry['transition'];
+  morphWeights?: Array<{ surfaceId: string; target: string; weight: number }>;
+  scope?: 'world' | 'view';
+  viewId?: string | null;
+  cameraVersion?: number | null;
+  paramVersion?: number;
+  resolvedParams?: VoxletResolvedParamValue[];
+  paramDiagnostics?: VoxletParamDiagnostic[];
+  viewDiagnostics?: VoxletViewDriverDiag[];
+  variantClip?: string | null;
+  variantBasis?: string | null;
+  hiddenBones?: string[];
   /** Empty for all surfaces bound to the actor. */
   surfaceId: string;
   transformedPointCount: number;
@@ -426,6 +546,8 @@ export interface WasmVoxletEngineInstance {
   loadVxc(bytes: Uint8Array): void;
   morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
   setPixelUpscale?(upscale: number): void;
+  setRawSurfelColor?(enabled: boolean): void;
+  setSurfelSampling?(detail?: 'full' | 'coarse', particleBudget?: number): void;
   sendPacket(jsonPacket: string): void;
   resize(width: number, height: number): void;
   stepAndRender(dtMs: number): string | undefined | null;
@@ -433,6 +555,9 @@ export interface WasmVoxletEngineInstance {
   getInspectionMetaJson?(): string;
   getPlaybackTelemetryJson?(): string;
   getActorPoseJson?(actorId: string, surfaceId: string): string;
+  getActorPoseForViewJson?(actorId: string, surfaceId: string, viewJson: string): string;
+  getRuntimeCapabilitiesJson?(): string;
+  inspectJson?(requestJson: string): string;
   resetPoseComparison?(): void;
   getFrameRgba?(frameIndex: number): Uint8Array;
   getFrameParticlesJson?(frameIndex: number): string;

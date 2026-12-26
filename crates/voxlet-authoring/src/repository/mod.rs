@@ -1,8 +1,14 @@
 //! A portable entity directory. The only mutable publication point is
 //! entity-build.json. All paths inside records are relative to the directory.
+pub use crate::calibration;
 pub mod catalog;
 mod evidence;
 mod files;
+pub use calibration::{
+    AnchorRole, CalibrationAnchor, CalibrationEvidenceStatus, CalibrationProject, CalibrationRole,
+    CalibrationView, FrozenCamera, FrozenRenderSettings, LockedTransform, ReferenceImageRef,
+    CALIBRATION_SCHEMA_VERSION,
+};
 pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
 mod transaction;
@@ -26,6 +32,9 @@ pub struct Ledger {
     /// Append-only list of immutable snapshot references. Restoration adds a new entry.
     pub history: Vec<String>,
     pub operations: BTreeMap<String, Entry>,
+    /// Append-only calibration project revision IDs (never stored inside runtime packs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calibration_history: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +45,8 @@ pub struct Snapshot {
     pub review: Option<Review>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goals: Option<Policy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_revision: Option<String>,
     #[serde(default)]
     pub approved: bool,
 }
@@ -86,6 +97,23 @@ pub enum Request {
     Discard,
     Restore {
         revision: String,
+    },
+    /// Save an independent calibration revision without rebuilding playback bundles.
+    SaveCalibration {
+        project: CalibrationProject,
+    },
+    /// Relink a single view's reference image. Playback artifacts stay untouched.
+    RelinkCalibration {
+        view_id: String,
+        image: ReferenceImageRef,
+    },
+    /// Submit a guarded calibration proposal (never auto-accepts; requires human review).
+    ProposeCalibration {
+        spec: crate::guard::CalibrationProposalSpec,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_deviation: Option<Box<crate::scene::measure::DeviationReport>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        candidate_deviation: Option<Box<crate::scene::measure::DeviationReport>>,
     },
 }
 
@@ -148,6 +176,20 @@ impl Index {
         files::record(root, hash)
     }
 
+    pub fn calibration(&self, root: &Path, id: &str) -> Result<CalibrationProject, String> {
+        files::read_calibration(root, id)
+    }
+
+    pub fn active_calibration(
+        &self,
+        root: &Path,
+    ) -> Result<Option<(String, CalibrationProject)>, String> {
+        let Some(id) = self.current(root)?.calibration_revision else {
+            return Ok(None);
+        };
+        Ok(Some((id.clone(), files::read_calibration(root, &id)?)))
+    }
+
     /// Import a source-only directory or an ordinary export into a new
     /// history. The source identity is pinned before any output is written.
     pub fn adopt(
@@ -207,6 +249,7 @@ impl Index {
             report,
             review: None,
             goals: None,
+            calibration_revision: None,
             approved: false,
         };
         snapshot.verify(root)?;
@@ -217,6 +260,7 @@ impl Index {
                 policy,
                 history: vec![id],
                 operations: BTreeMap::new(),
+                calibration_history: Vec::new(),
             },
         };
         index.publish(root)?;
@@ -284,7 +328,10 @@ impl Snapshot {
             }
         }
         if let Some(review) = &self.review {
-            review.verify(root, &self.report)?;
+            if review.calibration_revision != self.calibration_revision {
+                return Err("stored review no longer matches calibration".into());
+            }
+            review.verify(root, self)?;
         }
         Ok(())
     }

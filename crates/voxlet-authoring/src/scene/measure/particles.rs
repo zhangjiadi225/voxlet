@@ -153,6 +153,14 @@ impl Frame<'_> {
             samples: Vec::with_capacity(n),
             ..Default::default()
         };
+        let w_off = draw.morph_weight_offset as usize;
+        let w_end = w_off.saturating_add(draw.morph_weight_count as usize);
+        let morph_weights = self
+            .observed
+            .frame
+            .surfel_morph_weights
+            .get(w_off..w_end)
+            .unwrap_or(&[]);
         for (i, address) in map
             .points
             .get(..n)
@@ -165,11 +173,14 @@ impl Frame<'_> {
             }
             let m = matrix(asset, i, &mats)?;
             let point = asset.unpack_point(asset.points[i]);
-            let local = Vec3::from(point.pos);
+            let (morphed_pos, morphed_norm, morphed_radius) = asset
+                .eval_local_morphed(i, morph_weights)
+                .ok_or("missing morphed point")?;
+            let local = Vec3::from(morphed_pos);
             let center = m.transform_point3(local);
-            let normal = Vec3::from(point.normal);
+            let normal = Vec3::from(morphed_norm);
             let tangent = normal.any_orthonormal_vector();
-            let radius = point.radius * tier.radius_multiplier;
+            let radius = morphed_radius * tier.radius_multiplier;
             let mut u = m.transform_vector3(tangent * radius);
             let mut v = m.transform_vector3(normal.cross(tangent) * radius);
             if draw.weight_ramp != glam::Vec4::ZERO {

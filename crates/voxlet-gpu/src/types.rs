@@ -14,6 +14,10 @@ pub enum GpuError {
     PoolTooLarge { bytes: u64, limit: u64 },
     #[error("GPU buffer map error: {0}")]
     BufferMap(String),
+    #[error(
+        "surface data requires {bytes} bytes, exceeding the device binding limit of {limit} bytes"
+    )]
+    SurfaceTooLarge { bytes: u64, limit: u64 },
     #[error("render inspection: {0}")]
     Inspection(&'static str),
     #[error("media render error: {0}")]
@@ -61,12 +65,12 @@ pub struct CameraUniformGpu {
     pub water_deep: [f32; 4],
     pub water_shallow: [f32; 4],
     pub water_foam: [f32; 4],
-    pub effect_params: [f32; 4],    // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
+    pub effect_params: [f32; 4], // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
     pub morph_anchor_yaw: [f32; 4], // xyz = world anchor, w = yaw
     pub morph_size_pivot: [f32; 4], // xy = size_voxels, zw = pivot_uv
-    pub morph_wind_pitch: [f32; 4], // x = outline_group, y = wind_amp, z = pitch, w = roll
-    pub morph_params: [f32; 4],     // card morph: [frame_blend, arc_strength, pixel_world_sz, facing_code]; particle morph: [t_eased, arc_strength, style_code, per_particle_blend_flag]
-    pub hd2d_params: [f32; 4],      // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
+    pub surface_options: [f32; 4], // x = display raw surface albedo
+    pub morph_params: [f32; 4], // card morph: [frame_blend, arc_strength, pixel_world_sz, facing_code]; particle morph: [t_eased, arc_strength, style_code, per_particle_blend_flag]
+    pub hd2d_params: [f32; 4], // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
 }
 
 #[repr(C)]
@@ -285,6 +289,12 @@ pub struct SurfelDrawUniformGpu {
     pub meta_counts: [u32; 4],
     pub sample_params: [u32; 4],
     pub weight_ramp: [f32; 4],
+    /// `[weights_offset, target_count, point_count, 0]`.
+    pub morph_params: [u32; 4],
+    /// `[r, g, b, active]` linear/unorm RGB override when bit 256 is set in `meta_counts.w`.
+    pub material_override_rgb: [f32; 4],
+    /// `[metallic, roughness, emissive, 0.0]` override when bit 256 is set in `meta_counts.w`.
+    pub material_override_pbr: [f32; 4],
 }
 
 #[repr(C)]
@@ -299,6 +309,12 @@ pub struct SurfelMorphUniformGpu {
     pub matrix_meta: [u32; 4],
     pub morph_meta: [u32; 4],
     pub morph_params: [f32; 4],
+    pub src_info: [u32; 4],
+    pub dst_info: [u32; 4],
+    pub src_rgb: [f32; 4],
+    pub src_pbr: [f32; 4],
+    pub dst_rgb: [f32; 4],
+    pub dst_pbr: [f32; 4],
 }
 
 #[repr(C)]

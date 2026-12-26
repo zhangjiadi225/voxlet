@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use glam::{Mat4, Vec2, Vec3};
 use image::RgbaImage;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum AlphaMode {
@@ -60,6 +61,168 @@ pub struct SkinnedBakedTriangle {
     pub weights: [[f32; 4]; 3],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TriangleProvenance {
+    pub node_idx: usize,
+    pub mesh_idx: usize,
+    pub primitive_idx: usize,
+    pub triangle_idx: usize,
+    pub vertex_indices: [usize; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SurfelSourceSample {
+    pub tri: TriangleProvenance,
+    pub barycentric: [f32; 3],
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
+}
+
+impl SurfelSourceSample {
+    /// Independent of the transient draw order and of the selected material.
+    pub fn point_id(&self) -> String {
+        format!(
+            "n{}_m{}_p{}_t{}_{:08x}_{:08x}",
+            self.tri.node_idx,
+            self.tri.mesh_idx,
+            self.tri.primitive_idx,
+            self.tri.triangle_idx,
+            self.barycentric[1].to_bits(),
+            self.barycentric[2].to_bits()
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelProvenance {
+    pub source_content_id: String,
+    pub units_scale: f32,
+    pub origin_offset: [f32; 3],
+    pub joint_parents: Vec<Option<usize>>,
+    pub coord_transform: String,
+    pub topology_fingerprint: String,
+    pub joint_names: Vec<String>,
+    pub samples: Vec<SurfelSourceSample>,
+}
+
+impl ModelProvenance {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.samples.is_empty()
+            || self.samples.len()
+                > voxlet_format::VoxletLimits::default().max_surfel_points_per_frame
+            || !self.units_scale.is_finite()
+            || self.units_scale <= 0.
+            || !Vec3::from(self.origin_offset).is_finite()
+            || self.joint_names.len() != self.joint_parents.len()
+            || self
+                .joint_parents
+                .iter()
+                .enumerate()
+                .any(|(i, p)| p.is_some_and(|parent| parent >= i))
+            || [&self.source_content_id, &self.topology_fingerprint]
+                .iter()
+                .any(|id| id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("invalid imported mesh origin or skeleton".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for sample in &self.samples {
+            if sample
+                .joints
+                .iter()
+                .zip(sample.weights)
+                .any(|(&j, w)| w > 0. && j as usize >= self.joint_names.len())
+                || [&sample.weights[..], &sample.barycentric[..]]
+                    .iter()
+                    .any(|v| {
+                        v.iter().any(|n| !n.is_finite() || *n < -1e-6)
+                            || (v.iter().sum::<f32>() - 1.).abs() > 1e-4
+                    })
+                || !ids.insert(sample.point_id())
+            {
+                return Err("invalid or duplicate source sample".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopologyDiff {
+    pub same_topology: bool,
+    pub old_sample_count: usize,
+    pub new_sample_count: usize,
+    pub changed_joints: bool,
+    pub reason: Option<String>,
+}
+
+pub fn detect_topology_change(old: &ModelProvenance, new: &ModelProvenance) -> TopologyDiff {
+    let changed_joints =
+        old.joint_names != new.joint_names || old.joint_parents != new.joint_parents;
+    let same_fp = old.topology_fingerprint == new.topology_fingerprint;
+    let same_topology = same_fp && !changed_joints;
+    let reason = if same_topology {
+        None
+    } else if changed_joints {
+        Some("joint hierarchy changed; explicit rebinding required".into())
+    } else {
+        Some("source mesh topology fingerprint changed; explicit rebinding required".into())
+    };
+    TopologyDiff {
+        same_topology,
+        old_sample_count: old.samples.len(),
+        new_sample_count: new.samples.len(),
+        changed_joints,
+        reason,
+    }
+}
+
+/// Error-driven adaptive animation sampling thresholds (H1/H2).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AnimSamplePolicy {
+    pub max_rotation_error_deg: f32,
+    pub max_translation_error_ratio: f32,
+    pub max_scale_error: f32,
+    pub max_effector_world_error_ratio: f32,
+    pub max_keys_per_bone: usize,
+    pub strict_budget: bool,
+}
+
+impl Default for AnimSamplePolicy {
+    fn default() -> Self {
+        Self {
+            max_rotation_error_deg: 0.35,
+            max_translation_error_ratio: 0.002,
+            max_scale_error: 0.005,
+            max_effector_world_error_ratio: 0.003,
+            max_keys_per_bone: 256,
+            strict_budget: false,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnimClipSamplingReport {
+    pub clip_id: String,
+    pub total_keys: usize,
+    pub max_rotation_error_deg: f32,
+    pub max_translation_error: f32,
+    pub max_effector_world_error: f32,
+    pub source_keys: usize,
+    pub probe_count: usize,
+    pub max_scale_error: f32,
+    pub worst_bone: Option<String>,
+    pub worst_time_sec: Option<f32>,
+    pub within_tolerance: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AnimImportReport {
+    pub clips: Vec<AnimClipSamplingReport>,
+    pub unsupported_channels: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct LoadedAnimatedGlb {
     pub base_mesh: LoadedMesh,
@@ -68,6 +231,8 @@ pub struct LoadedAnimatedGlb {
     /// Strictly topologically sorted joint hierarchy (`parent_joint_idx < joint_idx`) in Voxlet Z-up space.
     pub joints: Vec<GlbJointSpec>,
     pub animations: Vec<GlbAnimationClip>,
+    pub source_content_id: String,
+    pub unsupported_channels: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +307,7 @@ pub struct BakedTriangle {
     pub is_glass: bool,
     pub double_sided: bool,
     pub is_unlit: bool,
+    pub provenance: Option<TriangleProvenance>,
 }
 
 #[derive(Debug, Clone)]
@@ -165,6 +331,7 @@ pub struct BakeMeshReport {
     pub surfel_lod_tiers: usize,
     /// Offline verified interior surface coverage ratio (`0.0 ..= 1.0`, `1.0` = zero holes).
     pub surfel_coverage_ratio: f32,
+    pub anim_report: Option<AnimImportReport>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -311,4 +478,3 @@ pub(crate) fn sample_tex_rgba(tex: &RgbaImage, uv: Vec2) -> [f32; 4] {
         p[3] as f32 / 255.0,
     ]
 }
-

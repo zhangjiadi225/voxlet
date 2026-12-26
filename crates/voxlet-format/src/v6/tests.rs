@@ -1,0 +1,269 @@
+use super::*;
+use crate::drivers::{
+    DiscreteAppearanceTrack, RigDriverCombine, RigDriverInput, RigDriverSample,
+    RigDriverSampleValue, RigDriverScope, RigDriverSpec, RigDriverTarget, RigExtensions,
+    RigMaterialEntry, RigParamKind, RigParamSpec,
+};
+use crate::surfel::{SurfelMorphDelta, SurfelMorphTarget};
+use crate::{
+    BoneVisual, BundleMetadata, CameraPreset, EnvironmentSpec, MaterialPalette, RigBoneSpec,
+    SurfelAsset, SurfelLodLevel, UnpackedSurfel, VXC_SCHEMA_VERSION_V5,
+};
+
+fn base_bundle() -> VoxletWorldBundle {
+    let pt = SurfelAsset::pack_point(
+        [-1.0; 3],
+        [1.0; 3],
+        1.0,
+        &UnpackedSurfel {
+            pos: [0.0, 0.0, 0.0],
+            radius: 0.25,
+            rgb: [220, 190, 170],
+            metallic: 0.0,
+            normal: [0.0, -1.0, 0.0],
+            roughness: 0.6,
+            emissive: 0.0,
+        },
+    );
+    VoxletWorldBundle {
+        meta: BundleMetadata {
+            id: "v6_test".into(),
+            title: "v6 test".into(),
+            author: "".into(),
+            description: "".into(),
+        },
+        palette: MaterialPalette::default(),
+        environment: EnvironmentSpec::default(),
+        chunks: vec![],
+        bricks: vec![],
+        cards: vec![],
+        placed_cards: vec![],
+        rigs: vec![crate::RigTemplate {
+            id: "rig0".into(),
+            bones: vec![RigBoneSpec {
+                id: "head".into(),
+                parent_index: None,
+                rest_offset: [0.0; 3],
+                rest_rotation_quat: [0.0, 0.0, 0.0, 1.0],
+                rest_scale: [1.0; 3],
+                visual: BoneVisual::Empty,
+            }],
+            clips: vec![crate::MotionClip3D {
+                id: "idle".into(),
+                duration_ms: 1000,
+                mode: crate::LoopMode::Loop,
+                art_tick_hz: 0,
+                tracks: vec![],
+            }],
+            walk_reference_speed: 1.0,
+            sockets: vec![],
+            extensions: None,
+        }],
+        splines: vec![],
+        actors: vec![],
+        director_cues: vec![],
+        camera_presets: vec![CameraPreset::default()],
+        scroll_tour: vec![],
+        surfels: vec![SurfelAsset {
+            id: "s0".into(),
+            bounds_min: [-1.0; 3],
+            bounds_max: [1.0; 3],
+            radius_scale: 1.0,
+            surface_area: 1.0,
+            points: vec![pt],
+            skin: None,
+            lod_levels: vec![SurfelLodLevel {
+                count: 1,
+                radius_multiplier: 1.0,
+            }],
+            outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
+            morph_table: None,
+        }],
+        surfel_bindings: vec![],
+    }
+}
+
+#[test]
+fn legacy_bundle_stays_v5_and_v6_roundtrips_all_capabilities() {
+    let limits = VoxletLimits::default();
+    let plain = base_bundle();
+    let v5_bytes = plain.encode_vxc().unwrap();
+    assert_eq!(
+        u16::from_le_bytes([v5_bytes[4], v5_bytes[5]]),
+        VXC_SCHEMA_VERSION_V5
+    );
+
+    let mut ext_bundle = plain;
+    ext_bundle.rigs[0].extensions = Some(RigExtensions {
+        params: vec![RigParamSpec {
+            id: "blink".into(),
+            kind: RigParamKind::Scalar,
+            unit: "ratio".into(),
+            default_value: 0.0,
+            min: 0.0,
+            max: 1.0,
+            allow_action: true,
+            allow_host: true,
+        }],
+        drivers: vec![RigDriverSpec {
+            id: "d0".into(),
+            scope: RigDriverScope::ActorShared,
+            input: RigDriverInput::Param { param_index: 0 },
+            target: RigDriverTarget::MorphWeight {
+                surfel_index: 0,
+                target_index: 0,
+            },
+            combine: RigDriverCombine::Exclusive,
+            samples: vec![
+                RigDriverSample {
+                    input: 0.0,
+                    value: RigDriverSampleValue::Scalar { value: 0.0 },
+                },
+                RigDriverSample {
+                    input: 1.0,
+                    value: RigDriverSampleValue::Scalar { value: 1.0 },
+                },
+            ],
+        }],
+        direction_variants: vec![],
+        materials: vec![RigMaterialEntry {
+            id: "glow".into(),
+            rgb: [255, 220, 120],
+            metallic: 0.0,
+            roughness: 0.3,
+            emissive: 0.8,
+        }],
+        clip_extensions: BTreeMap::from([(
+            "idle".into(),
+            ClipExtensions {
+                param_tracks: vec![],
+                morph_tracks: vec![],
+                appearance_tracks: vec![DiscreteAppearanceTrack {
+                    bone_id: "head".into(),
+                    visibility_keys: vec![(0.0, true), (0.5, false)],
+                    material_keys: vec![(0.0, 0)],
+                }],
+            },
+        )]),
+    });
+    ext_bundle.surfels[0].morph_table = Some(SurfelMorphTable {
+        targets: vec![SurfelMorphTarget {
+            name: "blink".into(),
+            max_displacement: 0.2,
+            deltas: vec![SurfelMorphDelta {
+                point_index: 0,
+                pos_delta: [0.0, 0.0, -0.2],
+                normal_delta: [0.0; 3],
+                radius_delta: 0.0,
+            }],
+        }],
+        max_influences_per_point: 4,
+    });
+
+    let encoded = ext_bundle.encode_vxc().unwrap();
+    assert_eq!(
+        u16::from_le_bytes([encoded[4], encoded[5]]),
+        VXC_SCHEMA_VERSION_V6
+    );
+    assert!(VxcV5Archive::open(&encoded, &limits).is_err());
+
+    let decoded = VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
+    assert_eq!(decoded.rigs[0].extensions, ext_bundle.rigs[0].extensions);
+    assert_eq!(
+        decoded.surfels[0].morph_table,
+        ext_bundle.surfels[0].morph_table
+    );
+
+    assert!(ext_bundle.encode_vxc_v4().is_err());
+    assert!(ext_bundle.encode_vxc_v5().is_err());
+    let pack = crate::VoxletAssetPack {
+        meta: crate::AssetPackMeta {
+            id: "test".into(),
+            name: "test".into(),
+            version: "1".into(),
+            author: "test".into(),
+            license: String::new(),
+            description: String::new(),
+            tags: vec![],
+        },
+        palette: None,
+        bricks: vec![],
+        cards: vec![],
+        rigs: ext_bundle.rigs.clone(),
+        surfels: ext_bundle.surfels.clone(),
+        surfel_bindings: vec![],
+    };
+    let bytes = pack.encode_vxpack().unwrap();
+    assert_eq!(bytes[4], 5);
+    let copy = crate::VoxletAssetPack::decode_vxpack(&bytes, &limits).unwrap();
+    assert_eq!(copy.rigs[0].extensions, pack.rigs[0].extensions);
+    assert_eq!(copy.surfels[0].morph_table, pack.surfels[0].morph_table);
+    let tiny = VoxletLimits {
+        max_morph_total_deltas: 0,
+        ..limits
+    };
+    assert!(crate::VoxletAssetPack::decode_vxpack(&bytes, &tiny).is_err());
+    assert!(decode(&encoded, &tiny).is_err());
+    let end = HEADER_SIZE
+        + ENTRY_SIZE * (u32::from_le_bytes(encoded[8..12].try_into().unwrap()) as usize);
+    for offset in [0, 4, 8, 12] {
+        let mut bad = encoded.clone();
+        let last = end - ENTRY_SIZE;
+        match offset {
+            0 => bad.copy_within(last - ENTRY_SIZE..last - ENTRY_SIZE + 12, last),
+            12 => bad.copy_within(last - ENTRY_SIZE + 12..last - ENTRY_SIZE + 20, last + 12),
+            _ => bad[last + offset] = 1,
+        }
+        let checksum = fnv1a_64(&bad[HEADER_SIZE..end]);
+        bad[12..20].copy_from_slice(&checksum.to_le_bytes());
+        assert!(decode(&bad, &limits).is_err(), "offset {offset}");
+    }
+    // Reject unknown capability bit.
+    let mut bad = encoded.clone();
+    bad[7] |= 0x80;
+    assert!(decode(&bad, &limits).is_err());
+}
+
+#[test]
+fn morph_table_rejects_duplicate_and_out_of_range_indices() {
+    let limits = VoxletLimits::default();
+    let bad_oob = SurfelMorphTable {
+        targets: vec![SurfelMorphTarget {
+            name: "oob".into(),
+            max_displacement: 0.1,
+            deltas: vec![SurfelMorphDelta {
+                point_index: 5,
+                pos_delta: [0.1, 0.0, 0.0],
+                normal_delta: [0.0; 3],
+                radius_delta: 0.0,
+            }],
+        }],
+        max_influences_per_point: 4,
+    };
+    assert!(bad_oob.validate(1, &limits).is_err());
+
+    let bad_dup = SurfelMorphTable {
+        targets: vec![SurfelMorphTarget {
+            name: "dup".into(),
+            max_displacement: 0.1,
+            deltas: vec![
+                SurfelMorphDelta {
+                    point_index: 0,
+                    pos_delta: [0.1, 0.0, 0.0],
+                    normal_delta: [0.0; 3],
+                    radius_delta: 0.0,
+                },
+                SurfelMorphDelta {
+                    point_index: 0,
+                    pos_delta: [0.2, 0.0, 0.0],
+                    normal_delta: [0.0; 3],
+                    radius_delta: 0.0,
+                },
+            ],
+        }],
+        max_influences_per_point: 4,
+    };
+    assert!(bad_dup.validate(1, &limits).is_err());
+}

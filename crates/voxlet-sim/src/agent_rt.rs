@@ -27,6 +27,32 @@ pub struct ActiveEmotionBurst {
     pub world_pos: [f32; 3],
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParamDiagnostic {
+    pub param: String,
+    pub reason: String,
+    pub rejected_value: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamValueSource {
+    Default,
+    ActionTrack,
+    HostOverride,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedParamValue {
+    pub id: String,
+    pub value: f32,
+    pub min: f32,
+    pub max: f32,
+    pub allow_host: bool,
+    pub kind: voxlet_format::RigParamKind,
+    pub source: ParamValueSource,
+}
+
 #[derive(Debug, Clone)]
 pub struct ActorAgentState {
     pub state: AgentBehaviorState,
@@ -38,6 +64,9 @@ pub struct ActorAgentState {
     pub emotion_burst_remaining_ms: f32,
     pub emotion_burst_duration_ms: f32,
     pub params: HashMap<String, f32>,
+    pub param_overrides: HashMap<String, f32>,
+    pub param_version: u64,
+    pub param_diagnostics: Vec<ParamDiagnostic>,
     pub motion_boost: f32,
 }
 
@@ -53,6 +82,9 @@ impl Default for ActorAgentState {
             emotion_burst_remaining_ms: 0.0,
             emotion_burst_duration_ms: 0.0,
             params: HashMap::new(),
+            param_overrides: HashMap::new(),
+            param_version: 0,
+            param_diagnostics: Vec::new(),
             motion_boost: 1.0,
         }
     }
@@ -310,6 +342,7 @@ mod tests {
                 .collect(),
             walk_reference_speed: 12.0,
             sockets: Vec::new(),
+            extensions: None,
         }
     }
 
@@ -444,7 +477,10 @@ mod tests {
         assert!(sim.active_speech_bubbles().is_empty());
 
         // Center of view hits pet_0; far corner misses.
-        assert_eq!(sim.pick_actor_at_ndc(0.0, 0.0, 1.0).as_deref(), Some("pet_0"));
+        assert_eq!(
+            sim.pick_actor_at_ndc(0.0, 0.0, 1.0).as_deref(),
+            Some("pet_0")
+        );
         assert_eq!(sim.pick_actor_at_ndc(0.95, 0.95, 1.0), None);
     }
 
@@ -562,7 +598,10 @@ mod tests {
         sim.apply_packet(HostPacket::SetAgentStateMachine { spec: sm });
         assert!(sim.state_machine.is_some());
         assert_eq!(sim.secondary_motion.blink_interval_ms, 1200);
-        assert_eq!(sim.current_agent_state("pet_0"), AgentBehaviorState::Thinking);
+        assert_eq!(
+            sim.current_agent_state("pet_0"),
+            AgentBehaviorState::Thinking
+        );
         assert_eq!(
             sim.actor_playback("pet_0").map(|p| p.clip_id),
             Some("work_typing".into())

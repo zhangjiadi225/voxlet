@@ -15,6 +15,7 @@ pub const VXPACK_MAGIC: [u8; 4] = *b"VXP1";
 pub const VXPACK_SCHEMA_VERSION_V2: u16 = 2;
 pub const VXPACK_SCHEMA_VERSION_V3: u16 = 3;
 pub const VXPACK_SCHEMA_VERSION: u16 = 4;
+pub const VXPACK_SCHEMA_VERSION_V5: u16 = 5;
 
 #[derive(Deserialize)]
 struct LegacyAssetPackV2 {
@@ -141,9 +142,137 @@ pub struct VoxletAssetPack {
     pub surfel_bindings: Vec<SurfelRigBinding>,
 }
 
+#[derive(Serialize)]
+struct AssetPackV5Ref<'a> {
+    required_capabilities: u32,
+    meta: &'a AssetPackMeta,
+    palette: &'a Option<MaterialPalette>,
+    bricks: &'a [VoxelBrickAsset],
+    cards: &'a [PixelCardAsset],
+    rigs: &'a [RigTemplate],
+    surfels: &'a [WireSurfelAsset],
+    surfel_bindings: &'a [SurfelRigBinding],
+    rig_extensions: Vec<Option<crate::drivers::RigExtensions>>,
+    morph_tables: Vec<Option<crate::surfel::SurfelMorphTable>>,
+}
+
+#[derive(Deserialize)]
+struct AssetPackV5Wire {
+    required_capabilities: u32,
+    meta: AssetPackMeta,
+    palette: Option<MaterialPalette>,
+    bricks: Vec<VoxelBrickAsset>,
+    cards: Vec<PixelCardAsset>,
+    rigs: Vec<RigTemplate>,
+    surfels: Vec<WireSurfelAsset>,
+    surfel_bindings: Vec<SurfelRigBinding>,
+    rig_extensions: Vec<Option<crate::drivers::RigExtensions>>,
+    morph_tables: Vec<Option<crate::surfel::SurfelMorphTable>>,
+}
+
+impl AssetPackV5Wire {
+    fn into_pack(self, limits: &VoxletLimits) -> Result<VoxletAssetPack, FormatError> {
+        if (self.required_capabilities & !crate::KNOWN_CAPABILITIES) != 0 {
+            return Err(FormatError::Codec(format!(
+                "unsupported vxpack v5 capability bits: {:#x}",
+                self.required_capabilities
+            )));
+        }
+        if self.rig_extensions.len() != self.rigs.len()
+            || self.morph_tables.len() != self.surfels.len()
+        {
+            return Err(FormatError::Codec(
+                "vxpack v5 extension table length mismatch".into(),
+            ));
+        }
+        let mut rigs = self.rigs;
+        for (rig, ext) in rigs.iter_mut().zip(self.rig_extensions) {
+            if let Some(ref e) = ext {
+                e.validate(rig.bones.len(), limits)?;
+            }
+            rig.extensions = ext;
+        }
+        let mut surfels = Vec::with_capacity(self.surfels.len());
+        for (ws, mt) in self.surfels.into_iter().zip(self.morph_tables) {
+            let mut asset = ws.into_asset()?;
+            if let Some(ref t) = mt {
+                t.validate(asset.point_count(), limits)?;
+            }
+            asset.morph_table = mt;
+            surfels.push(asset);
+        }
+        let pack = VoxletAssetPack {
+            meta: self.meta,
+            palette: self.palette,
+            bricks: self.bricks,
+            cards: self.cards,
+            rigs,
+            surfels,
+            surfel_bindings: self.surfel_bindings,
+        };
+        if self.required_capabilities == 0
+            || self.required_capabilities != pack.required_capabilities()
+        {
+            return Err(FormatError::Codec("vxpack capability mismatch".into()));
+        }
+        crate::drivers::validate_extensions(&pack.rigs, &pack.surfels, limits)?;
+        Ok(pack)
+    }
+}
+
 impl VoxletAssetPack {
+    pub fn required_capabilities(&self) -> u32 {
+        let mut caps = 0u32;
+        for r in &self.rigs {
+            if let Some(ext) = &r.extensions {
+                if ext.has_drivers() {
+                    caps |= crate::CAP_RIG_DRIVERS;
+                }
+                if ext.has_appearance() {
+                    caps |= crate::CAP_DISCRETE_APPEARANCE;
+                }
+            }
+        }
+        if self.surfels.iter().any(|s| s.morph_table.is_some()) {
+            caps |= crate::CAP_SPARSE_MORPH;
+        }
+        caps
+    }
+
     pub fn encode_vxpack(&self) -> Result<Vec<u8>, FormatError> {
-        let (version, raw) = if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
+        let caps = self.required_capabilities();
+        if caps != 0 {
+            crate::drivers::validate_extensions(
+                &self.rigs,
+                &self.surfels,
+                &VoxletLimits::default(),
+            )?;
+        }
+        let (version, raw) = if caps != 0 {
+            let wire_surfels: Vec<WireSurfelAsset> = self
+                .surfels
+                .iter()
+                .map(WireSurfelAsset::from_asset)
+                .collect();
+            let rig_extensions = self.rigs.iter().map(|r| r.extensions.clone()).collect();
+            let morph_tables = self.surfels.iter().map(|s| s.morph_table.clone()).collect();
+            let v5 = AssetPackV5Ref {
+                required_capabilities: caps,
+                meta: &self.meta,
+                palette: &self.palette,
+                bricks: &self.bricks,
+                cards: &self.cards,
+                rigs: &self.rigs,
+                surfels: &wire_surfels,
+                surfel_bindings: &self.surfel_bindings,
+                rig_extensions,
+                morph_tables,
+            };
+            (
+                VXPACK_SCHEMA_VERSION_V5,
+                bincode::serialize(&v5).map_err(|e| FormatError::Codec(e.to_string()))?,
+            )
+        } else if self.surfels.is_empty() && self.surfel_bindings.is_empty() {
             let v3 = AssetPackV3Ref {
                 meta: &self.meta,
                 palette: &self.palette,
@@ -156,8 +285,11 @@ impl VoxletAssetPack {
                 bincode::serialize(&v3).map_err(|e| FormatError::Codec(e.to_string()))?,
             )
         } else {
-            let wire_surfels: Vec<WireSurfelAsset> =
-                self.surfels.iter().map(WireSurfelAsset::from_asset).collect();
+            let wire_surfels: Vec<WireSurfelAsset> = self
+                .surfels
+                .iter()
+                .map(WireSurfelAsset::from_asset)
+                .collect();
             let v4 = AssetPackV4Ref {
                 meta: &self.meta,
                 palette: &self.palette,
@@ -188,7 +320,8 @@ impl VoxletAssetPack {
             return Err(FormatError::InvalidMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VXPACK_SCHEMA_VERSION
+        if version != VXPACK_SCHEMA_VERSION_V5
+            && version != VXPACK_SCHEMA_VERSION
             && version != VXPACK_SCHEMA_VERSION_V3
             && version != VXPACK_SCHEMA_VERSION_V2
         {
@@ -217,7 +350,11 @@ impl VoxletAssetPack {
             });
         }
 
-        let pack: Self = if version == VXPACK_SCHEMA_VERSION {
+        let pack: Self = if version == VXPACK_SCHEMA_VERSION_V5 {
+            let wire: AssetPackV5Wire =
+                bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
+            wire.into_pack(limits)?
+        } else if version == VXPACK_SCHEMA_VERSION {
             let wire: AssetPackV4Wire =
                 bincode::deserialize(&raw).map_err(|e| FormatError::Codec(e.to_string()))?;
             wire.into_pack()?

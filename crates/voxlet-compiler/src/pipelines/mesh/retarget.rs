@@ -7,11 +7,11 @@ use voxlet_format::{
 };
 
 use super::anim::{
-    bbox_of_tris, collect_clip_sample_times, compute_joint_world_mats, is_clip_loop_seamless,
+    bbox_of_tris, collect_bone_candidate_times, compute_joint_world_mats, is_clip_loop_seamless,
     sample_joint_locals, sanitize_clip_id,
 };
 use super::glb::load_animated_glb_file;
-use super::types::{GlbAnimInterpolation, LoadedAnimatedGlb};
+use super::types::{AnimImportReport, GlbAnimInterpolation, LoadedAnimatedGlb};
 use crate::pack::CompileError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -159,7 +159,9 @@ pub fn classify_humanoid_bone(name: &str) -> Option<CanonicalBone> {
         (BoneSide::Left, "upperleg" | "upleg" | "thigh") => Some(CanonicalBone::LeftUpperLeg),
         (BoneSide::Right, "upperleg" | "upleg" | "thigh") => Some(CanonicalBone::RightUpperLeg),
         (BoneSide::Left, "lowerleg" | "leg" | "shin" | "calf") => Some(CanonicalBone::LeftLowerLeg),
-        (BoneSide::Right, "lowerleg" | "leg" | "shin" | "calf") => Some(CanonicalBone::RightLowerLeg),
+        (BoneSide::Right, "lowerleg" | "leg" | "shin" | "calf") => {
+            Some(CanonicalBone::RightLowerLeg)
+        }
 
         _ => None,
     }
@@ -769,6 +771,23 @@ pub fn retarget_glb_animations_to_rig(
     target_rig: &RigTemplate,
     clip_prefix: Option<&str>,
 ) -> Vec<MotionClip3D> {
+    retarget_with_report(
+        source_mesh,
+        target_rig,
+        clip_prefix,
+        &mut AnimImportReport::default(),
+    )
+}
+
+pub fn retarget_with_report(
+    source_mesh: &LoadedAnimatedGlb,
+    target_rig: &RigTemplate,
+    clip_prefix: Option<&str>,
+    report: &mut AnimImportReport,
+) -> Vec<MotionClip3D> {
+    report
+        .unsupported_channels
+        .extend(source_mesh.unsupported_channels.iter().cloned());
     if source_mesh.joints.is_empty()
         || source_mesh.animations.is_empty()
         || target_rig.bones.is_empty()
@@ -933,9 +952,7 @@ pub fn retarget_glb_animations_to_rig(
         .map(|(ji, j)| (j.node_idx, ji))
         .collect();
 
-    let clean_prefix = clip_prefix
-        .map(sanitize_prefix)
-        .filter(|s| !s.is_empty());
+    let clean_prefix = clip_prefix.map(sanitize_prefix).filter(|s| !s.is_empty());
     let mut used_ids: HashSet<String> = target_rig.clips.iter().map(|c| c.id.clone()).collect();
     let mut retargeted_clips = Vec::with_capacity(source_mesh.animations.len());
 
@@ -961,12 +978,6 @@ pub fn retarget_glb_animations_to_rig(
         animated_joints.sort_unstable();
         animated_joints.dedup();
 
-        let sample_times = collect_clip_sample_times(anim, dur);
-        let sampled_poses: Vec<Vec<(Vec3, Quat, Vec3)>> = sample_times
-            .iter()
-            .map(|&t_sec| sample_joint_locals(&source_mesh.joints, anim, t_sec))
-            .collect();
-
         let mut seen_canon: HashSet<CanonicalBone> = HashSet::new();
         let mut tracks: Vec<BoneTrack> = Vec::new();
 
@@ -980,6 +991,9 @@ pub fn retarget_glb_animations_to_rig(
             if !seen_canon.insert(canon) {
                 continue;
             }
+
+            let sample_times =
+                collect_bone_candidate_times(anim, source_mesh.joints[ji].node_idx, dur);
 
             let src_rest_t = src_rest_locals[ji].0;
             let src_rest_r_inv = src_rest_r.inverse();
@@ -998,8 +1012,8 @@ pub fn retarget_glb_animations_to_rig(
             let mut keyframes = Vec::with_capacity(sample_times.len());
             let mut prev_q: Option<Quat> = None;
 
-            for (si, &t_sec) in sample_times.iter().enumerate() {
-                let (at, ar, _) = sampled_poses[si][ji];
+            for &t_sec in &sample_times {
+                let (at, ar, _) = sample_joint_locals(&source_mesh.joints, anim, t_sec)[ji];
 
                 // Character-world delta rotation from source rest pose -> yaw-aligned to target
                 // facing direction -> conjugated into target bone local rest frame so runtime
@@ -1065,6 +1079,13 @@ pub fn retarget_glb_animations_to_rig(
             }
         };
 
+        report.clips.push(super::sampling::adapt(
+            &target_rig.bones,
+            &mut tracks,
+            anim,
+            &clip_id,
+            hip_scale,
+        ));
         let mode = if is_clip_loop_seamless(&tracks) {
             LoopMode::Loop
         } else {
@@ -1090,5 +1111,9 @@ pub fn load_and_retarget_glb_clips(
     target_rig: &RigTemplate,
 ) -> Result<Vec<MotionClip3D>, CompileError> {
     let source_mesh = load_animated_glb_file(path)?;
-    Ok(retarget_glb_animations_to_rig(&source_mesh, target_rig, None))
+    Ok(retarget_glb_animations_to_rig(
+        &source_mesh,
+        target_rig,
+        None,
+    ))
 }

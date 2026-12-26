@@ -17,6 +17,9 @@ pub enum VxcChunkKind {
     CardGop = 4,
     RigClip = 5,
     SurfelLodTier = 6,
+    RigDrivers = 7,
+    SurfelMorphTable = 8,
+    DiscreteAppearance = 9,
 }
 
 #[repr(u8)]

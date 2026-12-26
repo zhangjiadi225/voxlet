@@ -6,8 +6,11 @@ use crate::{
     guard::{Policy, Report},
     playback::{locate, Marker, MotionGoal, Replay, Schedule},
 };
-pub use action::{Channel, Pattern};
-pub use region::RegionQuery;
+pub use action::{
+    AxisAdaptation, Channel, ChannelMapping, MappingConflict, ParamPatternTrack, Pattern,
+    TransferOptions, PATTERN_VERSION_V1, PATTERN_VERSION_V2,
+};
+pub use region::{CalibrationFrame, RegionQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::borrow::Borrow;
@@ -39,6 +42,10 @@ pub enum Query {
         action: String,
         #[serde(default)]
         pattern: Option<Pattern>,
+        #[serde(default)]
+        upgrade: bool,
+        #[serde(default)]
+        transfer_options: Option<TransferOptions>,
     },
     Pixel {
         rep: String,
@@ -174,9 +181,20 @@ impl Query {
                 json!({"method":"oriented_neighbors","target":target,"seed":seed,"radius":radius,
                     "space":"patch_local","points":p.neighborhood(seed, *radius)?})
             }
-            Self::Action { action, pattern } => {
-                action::inspect(doc, action, pattern.as_ref(), policy, fetch)?
-            }
+            Self::Action {
+                action,
+                pattern,
+                upgrade,
+                transfer_options,
+            } => action::inspect(
+                doc,
+                action,
+                pattern.as_ref(),
+                *upgrade,
+                transfer_options.as_ref(),
+                policy,
+                fetch,
+            )?,
             Self::Describe { selector } => {
                 let selected = doc.select(selector)?;
                 let parts = action::parts(doc, &selected)?;
@@ -325,16 +343,20 @@ impl Query {
                     let frame = replay.at(t)?;
                     let pose = frame.actor(&actor)?;
                     let location = locate(&p.bundle, &p.locations, &frame, pose, marker)?;
-                    let at = schedule.at(t);
+                    let mut at = schedule.at(t);
                     if let SourceMap::Pixels { frames } = &p.locations {
-                        at.check_drawing(
-                            action,
+                        at.check_pose_drawing(
+                            doc,
+                            pose,
                             &frames[location.frame.ok_or("missing card frame")?],
                         )?;
                     }
                     let mut sample = json!(at);
                     sample["requested_clip"] = json!(pose.requested);
                     sample["clip"] = json!(pose.resolved);
+                    if let Some(basis) = &pose.variant_basis {
+                        sample["variant_basis"] = json!(basis);
+                    }
                     sample["progress"] = json!(pose.progress);
                     sample["location"] = json!(location);
                     samples.push(sample);

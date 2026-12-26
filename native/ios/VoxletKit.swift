@@ -36,6 +36,12 @@ private func c_voxlet_runtime_send_packet(
 @_silgen_name("voxlet_runtime_step_and_render")
 private func c_voxlet_runtime_step_and_render(_ handle: OpaquePointer?, _ dtMs: Float) -> Int32
 
+@_silgen_name("voxlet_runtime_inspect_json")
+private func c_voxlet_runtime_inspect_json(
+  _ handle: OpaquePointer?,
+  _ request: UnsafePointer<CChar>
+) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("voxlet_runtime_poll_events")
 private func c_voxlet_runtime_poll_events(
   _ handle: OpaquePointer?,
@@ -51,6 +57,22 @@ private func c_voxlet_compiler_exec(_ requestCstr: UnsafePointer<CChar>?) -> Uns
 
 @_silgen_name("voxlet_string_free")
 private func c_voxlet_string_free(_ ptr: UnsafeMutablePointer<CChar>?)
+
+/// A capability query may run before the first view is mounted.
+public enum VoxletRuntime {
+  public static func capabilitiesJson() -> String {
+    inspect(nil, #"{"op":"capabilities"}"#)
+  }
+
+  fileprivate static func inspect(_ handle: OpaquePointer?, _ request: String) -> String {
+    guard !request.utf8.contains(0),
+          let ptr = request.withCString({ c_voxlet_runtime_inspect_json(handle, $0) }) else {
+      return #"{"ok":false,"reason":"invalidResponse"}"#
+    }
+    defer { c_voxlet_string_free(ptr) }
+    return String(cString: ptr)
+  }
+}
 
 /// Thread-safe on-device pure-Rust compiler bridge (safe to invoke from background queues).
 public enum VoxletCompiler {
@@ -87,6 +109,8 @@ public enum VoxletCompiler {
 
   private var runtime: OpaquePointer?
   private var surfaceAttached = false
+  private var bundleLoaded = false
+  private var backgrounded = false
   private var displayLink: CADisplayLink?
   private var lastTimestamp: CFTimeInterval = 0
   private var lastBoundsSize: CGSize = .zero
@@ -160,6 +184,11 @@ public enum VoxletCompiler {
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window == nil {
+      // CADisplayLink retains its target even while paused.
+      displayLink?.invalidate()
+      displayLink = nil
+    }
     syncDisplayLinkState()
   }
 
@@ -199,12 +228,16 @@ public enum VoxletCompiler {
   }
 
   public func loadBundle(at url: URL) throws {
+    bundleLoaded = false
     let data = try Data(contentsOf: url)
     try loadBundle(data: data)
   }
 
   public func loadBundle(data: Data) throws {
-    guard let rt = runtime else { return }
+    bundleLoaded = false
+    guard let rt = runtime else {
+      throw NSError(domain: "VoxletKit", code: -1, userInfo: [NSLocalizedDescriptionKey: "Runtime unavailable"])
+    }
     let rc: Int32 = data.withUnsafeBytes { rawBuf in
       guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return -1 }
       return c_voxlet_runtime_load_vxc(rt, base, data.count)
@@ -214,7 +247,16 @@ public enum VoxletCompiler {
       onError?(msg)
       throw NSError(domain: "VoxletKit", code: Int(rc), userInfo: [NSLocalizedDescriptionKey: msg])
     }
+    bundleLoaded = true
     syncDisplayLinkState()
+  }
+
+  /// Serialize reads and deterministic replay with display-link rendering and bundle replacement.
+  public func inspectJson(_ request: String) -> String {
+    guard let rt = runtime, bundleLoaded, surfaceAttached, window != nil, !backgrounded else {
+      return #"{"ok":false,"reason":"noScene"}"#
+    }
+    return VoxletRuntime.inspect(rt, request)
   }
 
   @discardableResult
@@ -231,7 +273,7 @@ public enum VoxletCompiler {
   }
 
   private func syncDisplayLinkState() {
-    let shouldRun = window != nil && !isHidden && !isPaused
+    let shouldRun = window != nil && !isHidden && !isPaused && !backgrounded
     if shouldRun {
       if displayLink == nil {
         let link = CADisplayLink(target: self, selector: #selector(onDisplayTick(_:)))
@@ -250,11 +292,13 @@ public enum VoxletCompiler {
   }
 
   @objc private func appDidEnterBackground() {
+    backgrounded = true
     displayLink?.isPaused = true
     lastTimestamp = 0
   }
 
   @objc private func appWillEnterForeground() {
+    backgrounded = false
     syncDisplayLinkState()
   }
 

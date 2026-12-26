@@ -241,8 +241,17 @@ pub(super) fn locate(
         }
         if let Some(particle) = &marker.particle {
             let idx = particle.resolve(map)?;
-            let point = asset.unpack_point(asset.points[idx]);
-            position = matrix(asset, idx, &mats)?.transform_point3(Vec3::from(point.pos));
+            let w_off = inst.morph_weight_offset as usize;
+            let w_end = w_off.saturating_add(inst.morph_weight_count as usize);
+            let morph_weights = frame
+                .frame
+                .surfel_morph_weights
+                .get(w_off..w_end)
+                .unwrap_or(&[]);
+            let (local_pos, _, _) = asset
+                .eval_local_morphed(idx, morph_weights)
+                .ok_or("missing morphed point")?;
+            position = matrix(asset, idx, &mats)?.transform_point3(Vec3::from(local_pos));
             influences = Some(weights(asset, idx, rig, part)?);
         }
         count = asset.point_count();

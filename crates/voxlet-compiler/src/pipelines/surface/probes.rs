@@ -8,13 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use voxlet_format::{SurfelAsset, UnpackedSurfel, VoxletLimits};
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Detail {
-    Coarse,
-    #[default]
-    Full,
-}
+pub use voxlet_format::surfel::SurfelDetail as Detail;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,10 +108,7 @@ impl Product {
             {
                 return Err(format!("stale addresses for {part}"));
             }
-            let level = match detail {
-                Detail::Full => asset.lod_levels.last(),
-                Detail::Coarse => asset.lod_levels.first(),
-            };
+            let level = detail.level(&asset.lod_levels);
             let (count, gain) = level.map_or((asset.points.len(), 1.), |l| {
                 (l.count as usize, l.radius_multiplier)
             });

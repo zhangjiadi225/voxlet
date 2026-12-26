@@ -17,9 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use voxlet_format::{
-    AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBundle, VxcV5Archive,
-};
+use voxlet_format::{AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBundle};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -120,6 +118,54 @@ impl Document {
         if !self.sockets.is_empty() {
             serde_json::to_writer(&mut bytes, &self.sockets).map_err(|e| e.to_string())?;
         }
+        if self.schema_version >= super::DRIVER_VERSION {
+            let morph_targets = match rep {
+                Representation::Surface(model) => Some((&model.morph_targets, &model.materials)),
+                Representation::Pixels(_) => None,
+            };
+            let driver_tracks: BTreeMap<_, _> = self
+                .actions
+                .iter()
+                .filter(|(_, a)| {
+                    !a.param_tracks.is_empty()
+                        || a.morph_tracks.contains_key(key)
+                        || a.appearance_tracks.contains_key(key)
+                })
+                .map(|(id, a)| {
+                    (
+                        id,
+                        (
+                            &a.param_tracks,
+                            a.morph_tracks.get(key),
+                            a.appearance_tracks.get(key),
+                        ),
+                    )
+                })
+                .collect();
+            let has_ext = !self.params.is_empty()
+                || !self.drivers.is_empty()
+                || !self.direction_variants.is_empty()
+                || !driver_tracks.is_empty()
+                || morph_targets.is_some_and(|(m, mat)| !m.is_empty() || !mat.is_empty());
+            if has_ext {
+                // Older pixel products hashed the mapping but omitted it from the rig.
+                if matches!(rep, Representation::Pixels(_)) && !self.direction_variants.is_empty() {
+                    bytes.extend_from_slice(b"directional-pixels-v1");
+                }
+                serde_json::to_writer(
+                    &mut bytes,
+                    &(
+                        super::DRIVER_VERSION,
+                        &self.params,
+                        &self.drivers,
+                        &self.direction_variants,
+                        &driver_tracks,
+                        &morph_targets,
+                    ),
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
         Ok(format!("{:016x}", content_hash(&bytes)))
     }
 
@@ -197,13 +243,11 @@ impl Document {
         let actor_id = actor.id.clone();
         let rig_id = actor.rig_id.clone();
         let preview = match previous {
-            Some(reuse) => reuse.cache().encode(&bundle),
+            Some(reuse) => voxlet_format::v6::encode_with_cache(&bundle, Some(reuse.cache())),
             None => bundle.encode_vxc(),
         }
         .map_err(|e| e.to_string())?;
-        let clip_ids = VxcV5Archive::open(&preview, &limits)
-            .and_then(|v| v.clip_ids())
-            .map_err(|e| e.to_string())?;
+        let clip_ids = voxlet_format::v6::clip_ids(&preview, &limits).map_err(|e| e.to_string())?;
 
         let assets = VoxletAssetPack {
             meta: AssetPackMeta {
@@ -449,8 +493,7 @@ impl CompiledRepresentation {
         if actual != asset.artifact {
             return Err(storage::invalid("stale or modified entity output"));
         }
-        let clips = VxcV5Archive::open(&preview, &VoxletLimits::default())
-            .and_then(|v| v.clip_ids())
+        let clips = voxlet_format::v6::clip_ids(&preview, &VoxletLimits::default())
             .map_err(|e| storage::invalid(e.to_string()))?;
         if clips != self.clip_ids {
             return Err(storage::invalid("stale clip inventory"));

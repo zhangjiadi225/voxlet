@@ -299,6 +299,7 @@ pub struct VoxletGpuRenderer {
     scene_bg: wgpu::BindGroup,
     surfel_cam_bg: wgpu::BindGroup,
     surfel_state: SurfelRendererState,
+    raw_surfel_color: bool,
     persistent: Option<Box<particle_emitter::Emitter>>,
 
     brick_inst_buf: wgpu::Buffer,
@@ -637,6 +638,7 @@ impl VoxletGpuRenderer {
             scene_bg,
             surfel_cam_bg,
             surfel_state,
+            raw_surfel_color: false,
             brick_inst_buf,
             brick_inst_cap,
             card_inst_buf,
@@ -662,6 +664,17 @@ impl VoxletGpuRenderer {
     /// Hard cap on active surfel points across all visible actors. Zero disables surfel draws.
     pub fn set_max_surfel_points_per_frame(&mut self, max_points: u32) {
         self.surfel_state.max_points_per_frame = max_points;
+    }
+
+    /// Pin the calibrated tier before allocating the per-frame point budget.
+    /// Passing None restores automatic camera-dependent selection.
+    pub fn set_surfel_detail(&mut self, detail: Option<voxlet_format::surfel::SurfelDetail>) {
+        self.surfel_state.set_fixed_detail(detail);
+    }
+
+    /// Show the resolved albedo of surface particles without material lighting.
+    pub fn set_raw_surfel_color(&mut self, enabled: bool) {
+        self.raw_surfel_color = enabled;
     }
 
     pub fn set_pixel_upscale(&mut self, upscale: u32) {
@@ -695,8 +708,11 @@ impl VoxletGpuRenderer {
                 mapped_at_creation: false,
             });
         }
-        self.queue
-            .write_buffer(&self.particle_morph_buf, 0, bytemuck::cast_slice(&particles));
+        self.queue.write_buffer(
+            &self.particle_morph_buf,
+            0,
+            bytemuck::cast_slice(&particles),
+        );
         self.cross_form_morph = Some(CrossFormMorphRuntime {
             particles_len: particles.len() as u32,
             elapsed_ms: 0.0,
@@ -726,6 +742,23 @@ impl VoxletGpuRenderer {
             .capture_primary_endpoint(bundle, snapshot, self.surfel_morph_target())
     }
 
+    /// Capture a single visible actor/surface pair from the supplied camera's evaluated frame.
+    pub fn capture_surfel_endpoint_for(
+        &self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        actor_index: u32,
+        surface_id: &str,
+    ) -> Option<CapturedSurfelEndpoint> {
+        self.surfel_state.capture_endpoint_for(
+            bundle,
+            snapshot,
+            actor_index,
+            Some(surface_id),
+            self.surfel_morph_target(),
+        )
+    }
+
     pub fn begin_surfel_cross_form_morph(
         &mut self,
         src: CapturedSurfelEndpoint,
@@ -734,12 +767,50 @@ impl VoxletGpuRenderer {
         duration_ms: f32,
         style: u8,
     ) -> bool {
+        let [dst] = dst_snapshot.surfel_instances.as_slice() else {
+            return false;
+        };
+        let Some(surface) = dst_bundle.surfels.get(dst.surfel_index as usize) else {
+            return false;
+        };
+        self.begin_surfel_cross_form_morph_for(
+            src,
+            dst_bundle,
+            dst_snapshot,
+            dst.actor_index,
+            &surface.id,
+            duration_ms,
+            style,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_surfel_cross_form_morph_for(
+        &mut self,
+        src: CapturedSurfelEndpoint,
+        dst_bundle: &VoxletWorldBundle,
+        dst_snapshot: &SimFrameSnapshot,
+        actor_index: u32,
+        surface_id: &str,
+        duration_ms: f32,
+        style: u8,
+    ) -> bool {
+        let Some(draw) = dst_snapshot.surfel_instances.iter().find(|d| {
+            d.actor_index == actor_index
+                && dst_bundle
+                    .surfels
+                    .get(d.surfel_index as usize)
+                    .is_some_and(|s| s.id == surface_id)
+        }) else {
+            return false;
+        };
         self.cross_form_morph = None;
         self.surfel_state.begin_surfel_morph(
             &self.device,
             src,
             dst_bundle,
             dst_snapshot,
+            draw,
             duration_ms,
             style,
             self.surfel_morph_target(),
@@ -1010,6 +1081,25 @@ impl VoxletGpuRenderer {
 
     /// Validate the padded storage binding before publishing offsets or touching GPU state.
     pub fn try_upload_bundle(&mut self, bundle: &VoxletWorldBundle) -> Result<(), GpuError> {
+        let limits = self.device.limits();
+        let limit = limits
+            .max_buffer_size
+            .min(u64::from(limits.max_storage_buffer_binding_size));
+        for asset in &bundle.surfels {
+            let points = asset.points.len() as u64;
+            let morph = asset.morph_table.as_ref().map_or(0, |table| {
+                points * 8
+                    + table
+                        .targets
+                        .iter()
+                        .map(|t| t.deltas.len() as u64 * 32)
+                        .sum::<u64>()
+            });
+            let bytes = (points * 16).max(morph);
+            if bytes > limit {
+                return Err(GpuError::SurfaceTooLarge { bytes, limit });
+            }
+        }
         let VoxelPoolUpload {
             pool_bytes,
             brick_frame_offsets,
@@ -1111,16 +1201,20 @@ impl VoxletGpuRenderer {
             });
 
             if let Some(m) = meshed {
-                let vbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-chunk-vbuf"),
-                    contents: bytemuck::cast_slice(&m.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-                let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("voxlet-chunk-ibuf"),
-                    contents: bytemuck::cast_slice(&m.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+                let vbuf = self
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("voxlet-chunk-vbuf"),
+                        contents: bytemuck::cast_slice(&m.vertices),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    });
+                let ibuf = self
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("voxlet-chunk-ibuf"),
+                        contents: bytemuck::cast_slice(&m.indices),
+                        usage: wgpu::BufferUsages::INDEX,
+                    });
                 self.chunk_meshes.push(GpuChunkMesh {
                     aabb_min: m.aabb_min,
                     aabb_max: m.aabb_max,
@@ -1299,86 +1393,92 @@ impl VoxletGpuRenderer {
             }
 
             if brick_shatter_draw_count == 0 {
-            gpu_bricks.reserve(snapshot.brick_instances.len());
-            for inst in &snapshot.brick_instances {
-                let world_center = inst.world_from_local.w_axis.truncate();
-                let rel = world_center - frustum.snapped_target;
-                let bound_r =
-                    (inst.dims[0].max(inst.dims[1]).max(inst.dims[2]) as f32) * 1.2 + 8.0;
-                if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
-                    || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
-                {
-                    continue;
-                }
-                let Some(frames) = self.brick_frame_offsets.get(inst.brick_index as usize) else {
-                    continue;
-                };
-                if frames.is_empty() {
-                    continue;
-                }
-                let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
-                let w_cols = inst.world_from_local.to_cols_array_2d();
-                let inv_cols = inst.local_from_world.to_cols_array_2d();
-                let pad = if inst.twist_yaw.abs() > 0.01 {
-                    (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
-                } else {
-                    0.25
-                };
-                let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
-                    let g0 = (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
-                    let g1 = f_meta.grid_dims[2] as u32;
-                    (g0, g1, 1.0f32)
-                } else {
-                    let p0 = (inst.remap_pair0[0] as u32)
-                        | ((inst.remap_pair0[1] as u32) << 8)
-                        | ((inst.remap_pair0[2] as u32) << 16)
-                        | ((inst.remap_pair0[3] as u32) << 24);
-                    let p1 = (inst.remap_pair1[0] as u32)
-                        | ((inst.remap_pair1[1] as u32) << 8)
-                        | ((inst.remap_pair1[2] as u32) << 16)
-                        | ((inst.remap_pair1[3] as u32) << 24);
-                    (p0, p1, 0.0f32)
-                };
+                gpu_bricks.reserve(snapshot.brick_instances.len());
+                for inst in &snapshot.brick_instances {
+                    let world_center = inst.world_from_local.w_axis.truncate();
+                    let rel = world_center - frustum.snapped_target;
+                    let bound_r =
+                        (inst.dims[0].max(inst.dims[1]).max(inst.dims[2]) as f32) * 1.2 + 8.0;
+                    if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
+                        || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
+                    {
+                        continue;
+                    }
+                    let Some(frames) = self.brick_frame_offsets.get(inst.brick_index as usize)
+                    else {
+                        continue;
+                    };
+                    if frames.is_empty() {
+                        continue;
+                    }
+                    let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
+                    let w_cols = inst.world_from_local.to_cols_array_2d();
+                    let inv_cols = inst.local_from_world.to_cols_array_2d();
+                    let pad = if inst.twist_yaw.abs() > 0.01 {
+                        (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
+                    } else {
+                        0.25
+                    };
+                    let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
+                        let g0 =
+                            (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
+                        let g1 = f_meta.grid_dims[2] as u32;
+                        (g0, g1, 1.0f32)
+                    } else {
+                        let p0 = (inst.remap_pair0[0] as u32)
+                            | ((inst.remap_pair0[1] as u32) << 8)
+                            | ((inst.remap_pair0[2] as u32) << 16)
+                            | ((inst.remap_pair0[3] as u32) << 24);
+                        let p1 = (inst.remap_pair1[0] as u32)
+                            | ((inst.remap_pair1[1] as u32) << 8)
+                            | ((inst.remap_pair1[2] as u32) << 16)
+                            | ((inst.remap_pair1[3] as u32) << 24);
+                        (p0, p1, 0.0f32)
+                    };
 
-                gpu_bricks.push(BrickInstanceGpu {
-                    w_col0: w_cols[0],
-                    w_col1: w_cols[1],
-                    w_col2: w_cols[2],
-                    w_col3: w_cols[3],
-                    inv_col0: inv_cols[0],
-                    inv_col1: inv_cols[1],
-                    inv_col2: inv_cols[2],
-                    inv_col3: inv_cols[3],
-                    dims_offset: [
-                        inst.dims[0] as u32,
-                        inst.dims[1] as u32,
-                        inst.dims[2] as u32,
-                        f_meta.offset_or_word,
-                    ],
-                    pivot_outline: [
-                        inst.pivot[0],
-                        inst.pivot[1],
-                        inst.pivot[2],
-                        inst.outline_group as f32,
-                    ],
-                    deform_params: [inst.twist_yaw, inst.bend, pad, sparse_flag],
-                    remap_packed: [rp0, rp1],
-                });
-            }
+                    gpu_bricks.push(BrickInstanceGpu {
+                        w_col0: w_cols[0],
+                        w_col1: w_cols[1],
+                        w_col2: w_cols[2],
+                        w_col3: w_cols[3],
+                        inv_col0: inv_cols[0],
+                        inv_col1: inv_cols[1],
+                        inv_col2: inv_cols[2],
+                        inv_col3: inv_cols[3],
+                        dims_offset: [
+                            inst.dims[0] as u32,
+                            inst.dims[1] as u32,
+                            inst.dims[2] as u32,
+                            f_meta.offset_or_word,
+                        ],
+                        pivot_outline: [
+                            inst.pivot[0],
+                            inst.pivot[1],
+                            inst.pivot[2],
+                            inst.outline_group as f32,
+                        ],
+                        deform_params: [inst.twist_yaw, inst.bend, pad, sparse_flag],
+                        remap_packed: [rp0, rp1],
+                    });
+                }
 
-            if gpu_bricks.len() > self.brick_inst_cap {
-                self.brick_inst_cap = gpu_bricks.len().next_power_of_two();
-                self.brick_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("voxlet-brick-inst-buf"),
-                    size: (self.brick_inst_cap * std::mem::size_of::<BrickInstanceGpu>()) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-            }
-            if !gpu_bricks.is_empty() {
-                self.queue
-                    .write_buffer(&self.brick_inst_buf, 0, bytemuck::cast_slice(&gpu_bricks));
-            }
+                if gpu_bricks.len() > self.brick_inst_cap {
+                    self.brick_inst_cap = gpu_bricks.len().next_power_of_two();
+                    self.brick_inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("voxlet-brick-inst-buf"),
+                        size: (self.brick_inst_cap * std::mem::size_of::<BrickInstanceGpu>())
+                            as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                if !gpu_bricks.is_empty() {
+                    self.queue.write_buffer(
+                        &self.brick_inst_buf,
+                        0,
+                        bytemuck::cast_slice(&gpu_bricks),
+                    );
+                }
             }
 
             gpu_cards.reserve(snapshot.card_instances.len());
@@ -1553,6 +1653,7 @@ impl VoxletGpuRenderer {
         }
 
         // Write camera uniform ONCE per frame before command submission.
+        frustum.uniform.surface_options[0] = f32::from(self.raw_surfel_color);
         self.queue
             .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&frustum.uniform));
 
@@ -2050,7 +2151,7 @@ impl VoxletGpuRenderer {
         width: u32,
         height: u32,
     ) -> Result<(Vec<u8>, RenderStats), GpuError> {
-        self.read_frame(bundle, snapshot, width, height, DrawPass::Playback)
+        self.read_frame(bundle, snapshot, width, height, DrawPass::OrderedReadback)
     }
 
     fn read_frame(

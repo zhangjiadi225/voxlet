@@ -373,6 +373,8 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 }
                 final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
             }
+        } else if (u_cam.surface_options.x > 0.5 && center_mat_kind >= 8 && center_mat_kind <= 11) {
+            final_rgb = alb.rgb;
         } else if (center_mat_kind == 8 || center_mat_kind == 9) {
             let metallic = clamp((nao.a - 0.04) / 0.96, 0.0, 1.0);
             final_rgb = shade_pbr_studio(alb.rgb, alb.a, center_normal, metallic, idm.w, wpos);

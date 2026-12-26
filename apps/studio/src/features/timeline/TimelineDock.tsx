@@ -112,6 +112,7 @@ export interface TimelineDockProps {
   pose: VoxletPoseResult | null;
   poseScope: string | null;
   onPoseScope: (surfaceId: string | null) => void;
+  poseTools: Pick<React.ComponentProps<typeof ActorPosePanel>, 'onSetParam' | 'compare' | 'onCompare' | 'comparison'>;
   paused: boolean;
   timeScale: number;
   subframeSmooth: boolean;
@@ -155,7 +156,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onSurfaceView,
   pose,
   poseScope,
-  onPoseScope,
+  onPoseScope, poseTools,
   paused,
   timeScale,
   subframeSmooth,
@@ -645,7 +646,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               onChange={onSeekTime}
             />
           </div>
-          <ActorPosePanel meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />
+          <ActorPosePanel {...poseTools} requestedTimeMs={telemetry?.requestedTimeMs} meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />
         </div>
       ) : !frameCount ? (
         <div style={{ padding: 16, fontSize: 11, color: COLORS.textTertiary }}>

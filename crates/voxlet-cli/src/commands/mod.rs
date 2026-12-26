@@ -40,7 +40,10 @@ pub struct CommandSpec {
 }
 
 const CATEGORIES: &[(&str, &str)] = &[
-    ("craft", "1. Craft & Import Assets (one-step --out-vxc supported across all builders)"),
+    (
+        "craft",
+        "1. Craft & Import Assets (one-step --out-vxc supported across all builders)",
+    ),
     ("compose", "2. Compose Scenes, Packs & Native Media"),
     ("inspect", "3. Schemas, Inspection & Quality Gates"),
     ("export", "4. Video Export & AI Agent Runtime"),
@@ -95,7 +98,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "bake-mesh",
         category: "craft",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 192 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --json]",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 192 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]",
         summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 4-bone skinned Surfel shells",
         examples: &[
             "voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc target/hero.vxc --json",
@@ -274,7 +277,10 @@ pub fn print_command_help(name: &str) -> Result<(), String> {
         .iter()
         .find(|c| c.name == name)
         .ok_or_else(|| format!("unknown command '{name}' (run 'voxlet --help' for usage)"))?;
-    println!("voxlet {}\n\n  {}\n\nUsage:\n  voxlet {}", spec.name, spec.summary, spec.usage);
+    println!(
+        "voxlet {}\n\n  {}\n\nUsage:\n  voxlet {}",
+        spec.name, spec.summary, spec.usage
+    );
     if !spec.examples.is_empty() {
         println!("\nExamples:");
         for ex in spec.examples {
@@ -303,10 +309,8 @@ pub(crate) struct TempWorkDir(pub PathBuf);
 impl TempWorkDir {
     pub fn new(prefix: &str) -> Result<Self, String> {
         let seq = TEMP_WORK_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "voxlet-{prefix}-{}-{seq}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("voxlet-{prefix}-{}-{seq}", std::process::id()));
         fs::create_dir_all(&dir)
             .map_err(|e| format!("failed creating temp workspace '{}': {e}", dir.display()))?;
         Ok(Self(dir))
@@ -396,11 +400,17 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
 
     let packet = bundle.actors.iter().find_map(|actor| {
         let rig = inventory.get(actor.rig_id.as_str())?;
-        let clip = rig.clips.iter().find(|c| c.id == actor.initial_clip_id())
+        let clip = rig
+            .clips
+            .iter()
+            .find(|c| c.id == actor.initial_clip_id())
             .or_else(|| rig.clips.first())?;
         Some(json!({"cmd": "playActorClip", "actor_id": actor.id, "clip_id": clip.id}))
     });
-    let prop = packet.as_ref().map(|p| format!(" packet={{{p}}}")).unwrap_or_default();
+    let prop = packet
+        .as_ref()
+        .map(|p| format!(" packet={{{p}}}"))
+        .unwrap_or_default();
     let bundle_ref = json!(source_path.unwrap_or("/scene.vxc"));
 
     json!({
@@ -478,7 +488,8 @@ mod tests {
     fn summary_never_offers_a_nonexistent_clip() {
         let recipe = serde_json::from_value(serde_json::json!({
             "id": "unit", "palette": {"x":"#112233"}, "frames": [["xx","xx"]]
-        })).unwrap();
+        }))
+        .unwrap();
         let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&recipe).unwrap();
         let mut bundle = VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap();
         let mut unrelated = bundle.rigs[0].clone();

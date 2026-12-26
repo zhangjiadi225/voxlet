@@ -153,15 +153,45 @@ pub struct SceneRecipeSpec {
     pub auto_frame_cameras: Vec<AutoFrameCameraRule>,
 }
 
-fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F)
+fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F) -> usize
 where
     F: Fn(&T) -> &str,
 {
     let target_id = id_fn(&item);
-    if let Some(existing) = list.iter_mut().find(|x| id_fn(x) == target_id) {
-        *existing = item;
+    if let Some(index) = list.iter().position(|x| id_fn(x) == target_id) {
+        list[index] = item;
+        index
     } else {
         list.push(item);
+        list.len() - 1
+    }
+}
+
+/// Unlike the checked import path, overlays can replace an existing named surface.
+/// Capture the actual slot for each local index before inserting the corresponding rigs.
+fn overlay_surfaces(
+    surfels: &mut Vec<SurfelAsset>,
+    rigs: &mut Vec<RigTemplate>,
+    incoming: &[SurfelAsset],
+    templates: &[RigTemplate],
+) {
+    let slots: Vec<_> = incoming
+        .iter()
+        .map(|s| upsert_by_id(surfels, s.clone(), |a| a.id.as_str()))
+        .collect();
+    for mut rig in templates.iter().cloned() {
+        if let Some(ext) = &mut rig.extensions {
+            for driver in &mut ext.drivers {
+                if let voxlet_format::RigDriverTarget::MorphWeight { surfel_index, .. } =
+                    &mut driver.target
+                {
+                    if let Some(slot) = slots.get(usize::from(*surfel_index)) {
+                        *surfel_index = u16::try_from(*slot).unwrap_or(u16::MAX);
+                    }
+                }
+            }
+        }
+        upsert_by_id(rigs, rig, |r| r.id.as_str());
     }
 }
 
@@ -252,12 +282,7 @@ fn assemble(recipe: &SceneRecipeSpec, packs: &[VoxletAssetPack]) -> VoxletWorldB
         for c in &pack.cards {
             upsert_by_id(&mut cards, c.clone(), |x| x.id.as_str());
         }
-        for r in &pack.rigs {
-            upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
-        }
-        for s in &pack.surfels {
-            upsert_by_id(&mut surfels, s.clone(), |x| x.id.as_str());
-        }
+        overlay_surfaces(&mut surfels, &mut rigs, &pack.surfels, &pack.rigs);
         for sb in &pack.surfel_bindings {
             if let Some(existing) = surfel_bindings
                 .iter_mut()
@@ -280,12 +305,12 @@ fn assemble(recipe: &SceneRecipeSpec, packs: &[VoxletAssetPack]) -> VoxletWorldB
     for c in &recipe.extra_cards {
         upsert_by_id(&mut cards, c.clone(), |x| x.id.as_str());
     }
-    for r in &recipe.extra_rigs {
-        upsert_by_id(&mut rigs, r.clone(), |x| x.id.as_str());
-    }
-    for s in &recipe.extra_surfels {
-        upsert_by_id(&mut surfels, s.clone(), |x| x.id.as_str());
-    }
+    overlay_surfaces(
+        &mut surfels,
+        &mut rigs,
+        &recipe.extra_surfels,
+        &recipe.extra_rigs,
+    );
     for sb in &recipe.extra_surfel_bindings {
         if let Some(existing) = surfel_bindings
             .iter_mut()

@@ -11,9 +11,11 @@
 //! - [`showroom`] — Adaptive dark-studio showroom stage, 4 point lights & 3D skeletal clips.
 
 mod anim;
+mod authoring;
 mod glb;
 mod obj;
 mod retarget;
+mod sampling;
 mod showroom;
 mod sockets;
 mod surfel;
@@ -21,11 +23,15 @@ mod types;
 mod voxelize;
 
 pub use anim::{bake_animated_glb_frames, bake_animated_glb_parts};
+pub use authoring::{
+    classify_editable_glb, classify_editable_glb_at, EditableImportClassification,
+    EditableRejectionReason,
+};
 pub use glb::{load_animated_glb_bytes, load_animated_glb_file, load_glb_bytes, load_mesh_file};
 pub use obj::load_obj_mesh;
 pub use retarget::{
     classify_humanoid_bone, generate_retargeted_humanoid_clips, load_and_retarget_glb_clips,
-    retarget_glb_animations_to_rig, CanonicalBone,
+    retarget_glb_animations_to_rig, retarget_with_report, CanonicalBone,
 };
 pub use showroom::{bake_mesh_assets, bake_mesh_file_to_outputs, bake_mesh_file_with_anim_options};
 pub(crate) use showroom::{
@@ -33,12 +39,14 @@ pub(crate) use showroom::{
     build_showroom_stage_bundle_surfel,
 };
 pub use sockets::attach_modular_sockets_to_rig;
-pub(crate) use surfel::{pack_oriented, FlatSpatialGrid, OrientedSkin};
 pub use surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
+pub(crate) use surfel::{pack_oriented, FlatSpatialGrid, OrientedSkin};
 pub use types::{
-    AlphaMode, BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle, GlbAnimChannel,
+    detect_topology_change, AlphaMode, AnimClipSamplingReport, AnimImportReport, AnimSamplePolicy,
+    BakeAnimMode, BakeAnimOptions, BakeMeshReport, BakedTriangle, GlbAnimChannel,
     GlbAnimInterpolation, GlbAnimProperty, GlbAnimationClip, GlbJointSpec, LoadedAnimatedGlb,
-    LoadedMesh, MeshRepresentation, SkinnedBakedTriangle,
+    LoadedMesh, MeshRepresentation, ModelProvenance, SkinnedBakedTriangle, SurfelSourceSample,
+    TopologyDiff, TriangleProvenance,
 };
 pub use voxelize::bake_mesh_to_sparse_brick;
 
@@ -271,6 +279,7 @@ mod tests {
             is_glass: false,
             double_sided: false,
             is_unlit: false,
+            provenance: None,
         };
         let (brick, rep) = bake_mesh_to_sparse_brick(
             &LoadedMesh {
@@ -554,6 +563,7 @@ mod tests {
                 bones,
                 clips,
                 sockets: Vec::new(),
+                extensions: None,
             }],
             splines: Vec::new(),
             actors: Vec::new(),
@@ -624,12 +634,16 @@ mod tests {
         // Skin 1 joints: [node 2 (Body), node 4 (HandL)]
         let mut ibm0_vals = Vec::with_capacity(32);
         ibm0_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
-        ibm0_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array());
+        ibm0_vals.extend_from_slice(
+            &Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array(),
+        );
         let (ibm0_off, ibm0_len) = push_f32s(&mut bin, &ibm0_vals);
 
         let mut ibm1_vals = Vec::with_capacity(32);
         ibm1_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
-        ibm1_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(0.01, -0.01, 0.0)).to_cols_array());
+        ibm1_vals.extend_from_slice(
+            &Mat4::from_translation(Vec3::new(0.01, -0.01, 0.0)).to_cols_array(),
+        );
         let (ibm1_off, ibm1_len) = push_f32s(&mut bin, &ibm1_vals);
 
         // Animation moving Body (node 2) up by +0.005 in armature space (+0.5 world units)
@@ -752,9 +766,15 @@ mod tests {
         // Bake in Parts mode: all 3 visual parts (HandR, HandL, Torso_Rigid) must produce bricks
         // with full world-scale dimensions (not collapsed to 4x4x4).
         let (bricks, rig, report) = bake_animated_glb_parts(&loaded, "robot_unit", 64);
-        assert_eq!(bricks.len(), 3, "expected bricks for skin0 + skin1 + rigid mesh");
+        assert_eq!(
+            bricks.len(),
+            3,
+            "expected bricks for skin0 + skin1 + rigid mesh"
+        );
         assert!(
-            bricks.iter().all(|b| b.dims[0].max(b.dims[1]).max(b.dims[2]) >= 12),
+            bricks
+                .iter()
+                .all(|b| b.dims[0].max(b.dims[1]).max(b.dims[2]) >= 12),
             "expected full-resolution bricks, got dims: {:?}",
             bricks.iter().map(|b| b.dims).collect::<Vec<_>>()
         );
@@ -795,7 +815,10 @@ mod tests {
             bake_mesh_to_surfel(&loaded.base_mesh, "hero_static", 48, Some(2048), false);
         assert!(static_surfel.point_count() >= 64);
         assert!(!static_surfel.is_skinned());
-        assert_eq!(static_surfel.estimated_vram_bytes(), static_surfel.point_count() * 16);
+        assert_eq!(
+            static_surfel.estimated_vram_bytes(),
+            static_surfel.point_count() * 16
+        );
         assert!(!static_surfel.lod_levels.is_empty());
         assert!(static_rep.surfel_coverage_ratio >= 0.80);
 
@@ -835,8 +858,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(li, &gi)| {
-                bone_worlds[gi as usize]
-                    * Mat4::from_cols_array(&binding.inverse_bind_matrices[li])
+                bone_worlds[gi as usize] * Mat4::from_cols_array(&binding.inverse_bind_matrices[li])
             })
             .collect();
         for (pi, &word) in skinned_surfel.points.iter().take(64).enumerate() {
@@ -849,7 +871,10 @@ mod tests {
                     rp += skin_mats[sk.joints[k] as usize].transform_point3(bp) * sk.weights[k];
                 }
             }
-            assert!(rp.z >= -1.0 && rp.z <= 50.0, "skinned rest pos out of bounds: {rp:?}");
+            assert!(
+                rp.z >= -1.0 && rp.z <= 50.0,
+                "skinned rest pos out of bounds: {rp:?}"
+            );
         }
 
         let (_pack, bundle) = build_showroom_from_surfel(
@@ -897,10 +922,8 @@ mod tests {
             &mut bin,
             &[0.008, 0.010, 0.0, 0.014, 0.010, 0.0, 0.011, 0.016, 0.0],
         );
-        let (p2_off, p2_len) = push_f32s(
-            &mut bin,
-            &[-0.02, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.04, 0.0],
-        );
+        let (p2_off, p2_len) =
+            push_f32s(&mut bin, &[-0.02, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.04, 0.0]);
         let (j_off, j_len) = push_u8s(&mut bin, &[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
         let (w_off, w_len) = push_f32s(
             &mut bin,
@@ -908,7 +931,9 @@ mod tests {
         );
         let mut ibm0_vals = Vec::with_capacity(32);
         ibm0_vals.extend_from_slice(&Mat4::IDENTITY.to_cols_array());
-        ibm0_vals.extend_from_slice(&Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array());
+        ibm0_vals.extend_from_slice(
+            &Mat4::from_translation(Vec3::new(-0.01, -0.01, 0.0)).to_cols_array(),
+        );
         let (ibm0_off, ibm0_len) = push_f32s(&mut bin, &ibm0_vals);
         let (t_off, t_len) = push_f32s(&mut bin, &[0.0, 0.5, 1.0]);
         let (tr_off, tr_len) = push_f32s(
@@ -985,8 +1010,8 @@ mod tests {
         }
         let skin = surfel.skin.as_ref().unwrap();
         for (li, &gi) in skin.joint_palette.iter().enumerate() {
-            let sm =
-                bone_worlds[gi as usize] * Mat4::from_cols_array(&binding.inverse_bind_matrices[li]);
+            let sm = bone_worlds[gi as usize]
+                * Mat4::from_cols_array(&binding.inverse_bind_matrices[li]);
             assert!(
                 sm.abs_diff_eq(Mat4::IDENTITY, 1e-3),
                 "bone '{}' rest skin matrix must be identity (got {sm:?})",
@@ -1005,18 +1030,11 @@ mod tests {
             }
             (off, bin.len() - off)
         };
-        let (p_off, p_len) = append_f32s(
-            &mut bin,
-            &[
-                -0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0,
-            ],
-        );
+        let (p_off, p_len) = append_f32s(&mut bin, &[-0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0]);
         // Deep blue linear COLOR_0 on VEC3
         let (c_off, c_len) = append_f32s(
             &mut bin,
-            &[
-                0.02, 0.08, 0.65, 0.02, 0.08, 0.65, 0.02, 0.08, 0.65,
-            ],
+            &[0.02, 0.08, 0.65, 0.02, 0.08, 0.65, 0.02, 0.08, 0.65],
         );
         let (t_off, t_len) = append_f32s(&mut bin, &[0.0, 1.0]);
         let (s_show_off, s_show_len) = append_f32s(&mut bin, &[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
@@ -1104,7 +1122,9 @@ mod tests {
             .iter()
             .position(|&gi| gi as usize == smile_bi)
             .expect("SmileSwap must be bound in surfel joint_palette");
-        assert!(binding.inverse_bind_matrices[smile_li].iter().all(|v| v.is_finite()));
+        assert!(binding.inverse_bind_matrices[smile_li]
+            .iter()
+            .all(|v| v.is_finite()));
 
         // In `idle` (which omitted SmileSwap), SmileSwap must receive a [0,0,0] hide track.
         let idle = rig.clips.iter().find(|c| c.id == "idle").unwrap();

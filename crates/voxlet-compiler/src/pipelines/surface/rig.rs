@@ -1,4 +1,4 @@
-use super::{finite, positive, PartMap, Shape, SurfaceModel};
+use super::{finite, positive, shapes, PartMap, Shape, SurfaceModel};
 use crate::entity::{Document, JointTrack, PartReuse, REST};
 use crate::pipelines::mesh::pack_oriented;
 use glam::{Quat, Vec3};
@@ -131,6 +131,8 @@ impl SurfaceModel {
         let mut parts = BTreeMap::<String, PartMap>::new();
         let mut surfels = Vec::new();
         let mut bindings = Vec::new();
+        let mut surfel_indices = BTreeMap::<&str, u16>::new();
+        let mut morph_target_indices = BTreeMap::<(String, String), u16>::new();
         let limits = VoxletLimits::default();
         let mut remaining = limits.max_surfel_points_per_frame;
         let mut min = Vec3::splat(f32::INFINITY);
@@ -192,7 +194,7 @@ impl SurfaceModel {
                         samples.rank_tiers()?;
 
                         let sid = format!("{id}.{part}");
-                        let (asset, order) = pack_oriented(
+                        let (mut asset, order) = pack_oriented(
                             sid.clone(),
                             &samples.points,
                             &samples.ranks,
@@ -203,6 +205,9 @@ impl SurfaceModel {
                         );
                         map.points = order.into_iter().map(|i| samples.refs[i]).collect();
                         map.surfel_id = Some(sid.clone());
+                        let (morph_table, _morph_reports) =
+                            shapes::compile_part_morph_table(self, part, &map, &asset)?;
+                        asset.morph_table = morph_table;
                         let binding = SurfelRigBinding {
                             rig_id: rig_id.clone(),
                             surfel_id: sid,
@@ -218,7 +223,19 @@ impl SurfaceModel {
                     (map, draw)
                 };
             map.rest_origin = origin.to_array();
-            if let Some((asset, binding)) = draw {
+            if let Some((asset, mut binding)) = draw {
+                if asset.is_skinned() {
+                    // A skin's joint palette is independent of which part owns its appearance.
+                    binding.root_bone_id = doc
+                        .actions
+                        .values()
+                        .any(|a| {
+                            a.appearance_tracks
+                                .get(rep)
+                                .is_some_and(|t| t.contains_key(part))
+                        })
+                        .then(|| part.to_owned());
+                }
                 remaining = remaining
                     .checked_sub(asset.point_count())
                     .ok_or("particle frame budget exceeded")?;
@@ -226,6 +243,14 @@ impl SurfaceModel {
                     .min(origin + Vec3::from(asset.bounds_min) - Vec3::splat(asset.radius_scale));
                 max = max
                     .max(origin + Vec3::from(asset.bounds_max) + Vec3::splat(asset.radius_scale));
+                let s_idx = surfels.len() as u16;
+                surfel_indices.insert(part, s_idx);
+                if let Some(table) = &asset.morph_table {
+                    for (t_idx, target) in table.targets.iter().enumerate() {
+                        morph_target_indices
+                            .insert((part.to_owned(), target.name.clone()), t_idx as u16);
+                    }
+                }
                 surfels.push(asset);
                 bindings.push(binding);
             }
@@ -236,12 +261,15 @@ impl SurfaceModel {
         }
         let extent = positive((max - min).length())?;
         let target = finite(((min + max) * 0.5).to_array())?;
+        let extensions =
+            doc.compile_rig_extensions(rep, &indices, &surfel_indices, &morph_target_indices)?;
         let rig = RigTemplate {
             id: rig_id.clone(),
             walk_reference_speed: 1.,
             bones,
             clips: self.clips(doc, rep, |_| None)?,
             sockets: vec![],
+            extensions,
         };
         let actor = SceneActorSpec {
             id: doc.entity_id.clone(),
