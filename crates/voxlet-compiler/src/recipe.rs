@@ -3,6 +3,11 @@
 //! 100% domain-agnostic: imports reusable Asset Packs (`pack.json` or `.vxpack`), stamps
 //! parameterized CSG world geometry, wires splines, actors, and Director choreography, and outputs `.vxc`.
 
+mod merge;
+mod sockets;
+pub use merge::{Assets, Imported};
+pub use sockets::{bind_equipment, Equipment};
+
 use std::fs;
 use std::path::Path;
 
@@ -183,17 +188,43 @@ pub fn compile_scene_file(
         loaded_packs.push(load_asset_pack(&pack_path, limits)?);
     }
 
-    Ok(compile_recipe_with_packs(&recipe, &loaded_packs))
+    try_compile_recipe_with_packs(&recipe, loaded_packs, limits)
+}
+
+/// Checked path for external files. Keep the first pack's scene palette and
+/// rebase every additional pack before resolving placement and camera rules.
+pub fn try_compile_recipe_with_packs(
+    recipe: &SceneRecipeSpec,
+    packs: Vec<VoxletAssetPack>,
+    limits: &VoxletLimits,
+) -> Result<VoxletWorldBundle, CompileError> {
+    let mut iter = packs.into_iter();
+    let first = iter.next();
+    let mut world = assemble(recipe, first.as_slice());
+    for pack in iter {
+        world = Assets::from(pack)
+            .merge(world, "", limits)
+            .map_err(CompileError::Merge)?
+            .0;
+    }
+    world.validate_limits(limits)?;
+    Ok(resolve(recipe, world))
 }
 
 pub fn compile_recipe(recipe: &SceneRecipeSpec) -> VoxletWorldBundle {
     compile_recipe_with_packs(recipe, &[])
 }
 
+/// Infallible overlay for pre-resolved in-memory data. File importers must
+/// use `try_compile_recipe_with_packs` to surface naming and palette conflicts.
 pub fn compile_recipe_with_packs(
     recipe: &SceneRecipeSpec,
     packs: &[VoxletAssetPack],
 ) -> VoxletWorldBundle {
+    resolve(recipe, assemble(recipe, packs))
+}
+
+fn assemble(recipe: &SceneRecipeSpec, packs: &[VoxletAssetPack]) -> VoxletWorldBundle {
     let mut palette = MaterialPalette {
         name: "default".into(),
         slots: vec![MaterialSlot::default(); 256],
@@ -431,7 +462,7 @@ pub fn compile_recipe_with_packs(
         recipe.camera_presets.clone()
     };
 
-    let mut bundle = VoxletWorldBundle {
+    VoxletWorldBundle {
         meta: recipe.meta.clone(),
         palette,
         environment: recipe.environment.clone(),
@@ -447,8 +478,10 @@ pub fn compile_recipe_with_packs(
         scroll_tour: recipe.scroll_tour.clone(),
         surfels,
         surfel_bindings,
-    };
+    }
+}
 
+fn resolve(recipe: &SceneRecipeSpec, mut bundle: VoxletWorldBundle) -> VoxletWorldBundle {
     resolve_recipe_spatial_rules(
         &mut bundle,
         &recipe.spatial_placements,

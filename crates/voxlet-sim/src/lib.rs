@@ -17,6 +17,7 @@ pub mod math;
 pub mod media;
 pub mod observation;
 pub mod packet;
+mod scene_edit;
 pub mod skeleton;
 pub mod spline;
 
@@ -117,6 +118,8 @@ pub struct ActorSocketSnapshot {
     pub bone_id: String,
     pub category: String,
     pub active_part_id: Option<String>,
+    /// An explicit clear differs from inheriting the template.
+    pub explicit: bool,
     pub options: Vec<(String, String)>,
 }
 
@@ -205,6 +208,7 @@ pub struct VoxletSimulation {
     pub state_machine: Option<AgentStateMachineSpec>,
     agent_states: Vec<ActorAgentState>,
     socket_parts: Vec<Vec<Option<usize>>>,
+    socket_explicit: Vec<Vec<bool>>,
     speech_bubbles: Vec<ActiveSpeechBubble>,
     active_cue_flags: Vec<bool>,
     pending_events: Vec<EngineEvent>,
@@ -415,6 +419,10 @@ impl VoxletSimulation {
             secondary_motion: SecondaryMotionSpec::default(),
             state_machine: None,
             agent_states: vec![ActorAgentState::default(); actor_count],
+            socket_explicit: socket_parts
+                .iter()
+                .map(|parts| vec![false; parts.len()])
+                .collect(),
             socket_parts,
             speech_bubbles: Vec::new(),
             active_cue_flags: vec![false; cue_count],
@@ -876,6 +884,7 @@ impl VoxletSimulation {
                             Some(part)
                         }
                     };
+                    self.socket_explicit[idx][si] = true;
                 }
             }
         }
@@ -1171,6 +1180,7 @@ impl VoxletSimulation {
                     bone_id: s.bone_id.clone(),
                     category: s.category.clone(),
                     active_part_id,
+                    explicit: self.socket_explicit[idx][si],
                     options: s
                         .allowed_parts
                         .iter()
