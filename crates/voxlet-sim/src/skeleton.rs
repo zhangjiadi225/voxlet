@@ -261,8 +261,14 @@ fn key_interval(kfs: &[BoneKeyframe], t: f32) -> Option<(&BoneKeyframe, &BoneKey
     }
     let right = kfs.partition_point(|kf| kf.t < t).clamp(1, kfs.len() - 1);
     let (prev, next) = (&kfs[right - 1], &kfs[right]);
-    let span = (next.t - prev.t).max(1e-6);
-    Some((prev, next, ((t - prev.t) / span).clamp(0.0, 1.0)))
+    // At an interior key select the endpoint. Before it, division rounded
+    // to 1 must not advance a held drawing early, even on a long interval.
+    let u = if t == next.t {
+        1.
+    } else {
+        ((t - prev.t) / (next.t - prev.t)).min(1.0_f32.next_down())
+    };
+    Some((prev, next, u))
 }
 
 pub fn sample_bone_track(clip: &MotionClip3D, bone_id: &str, clock_ms: f64) -> BoneKeyframe {
@@ -300,7 +306,7 @@ fn sample_pose(interval: Option<(&BoneKeyframe, &BoneKeyframe, f32)>, norm_t: f3
         ik_target_delta: Vec3::from_array(prev.ik_target_delta)
             .lerp(Vec3::from_array(next.ik_target_delta), e)
             .to_array(),
-        frame_index: if local_u >= 0.999 {
+        frame_index: if local_u >= 1.0 {
             next.frame_index
         } else {
             prev.frame_index
@@ -324,7 +330,7 @@ pub(crate) fn frame_blend(kfs: &[BoneKeyframe], t: f32) -> (u32, u32, f32) {
 fn interval_frames(interval: Option<(&BoneKeyframe, &BoneKeyframe, f32)>) -> (u32, u32, f32) {
     interval.map_or((0, 0, 0.0), |(a, b, u)| {
         if b.easing == EasingKind::StepHold {
-            if u >= 0.999 {
+            if u >= 1.0 {
                 (a.frame_index as u32, b.frame_index as u32, 1.0)
             } else {
                 let f = a.frame_index as u32;
@@ -1385,6 +1391,33 @@ mod tests {
             select_directional_clip_or_frame(&rig_anim, "walk", Some(&card4), FRAC_PI_2, 0.0),
             ("walk".into(), 0)
         );
+    }
+
+    #[test]
+    fn importing_draws_replaces_the_precomputed_skin_fields() {
+        let mut world = directional_bundle();
+        let mut sim = crate::VoxletSimulation::new(world.clone());
+        world.surfels.push(voxlet_format::SurfelAsset {
+            id: "panel".into(),
+            bounds_min: [0.; 3],
+            bounds_max: [1.; 3],
+            radius_scale: 1.,
+            surface_area: 1.,
+            points: vec![[0; 4]],
+            skin: None,
+            lod_levels: Vec::new(),
+            outline_enabled: false,
+            double_sided: false,
+            unlit_shading: false,
+        });
+        sim.reconcile_members(world);
+        assert_eq!(sim.weight_ramps.len(), 1);
+        assert_eq!(
+            sim.weight_ramps[0],
+            ramp::from_asset(&sim.bundle.surfels[0])
+        );
+        sim.reconcile_members(directional_bundle());
+        assert!(sim.weight_ramps.is_empty());
     }
 
     fn directional_bundle() -> VoxletWorldBundle {

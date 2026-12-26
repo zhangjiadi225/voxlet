@@ -1,5 +1,3 @@
-use super::Review;
-use crate::guard::Report;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
     fs,
@@ -46,33 +44,4 @@ pub(super) fn record<T: DeserializeOwned>(root: &Path, id: &str) -> Result<T, St
         return Err("changed revision record".into());
     }
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
-}
-
-impl Review {
-    pub(super) fn verify(&self, root: &Path, report: &Report) -> Result<(), String> {
-        if self.reviewer.trim().is_empty() || self.images.keys().ne(report.artifacts.keys()) {
-            return Err("need a reviewer and evidence for every representation".into());
-        }
-        for (rep, frames) in &self.images {
-            if frames.is_empty() {
-                return Err(format!("{rep}: missing image evidence"));
-            }
-            for img in frames {
-                let file = path(root, &img.path)?;
-                if img.artifact != report.artifacts[rep]
-                    || !img.path.starts_with(&format!("reviews/{}/", img.artifact))
-                {
-                    return Err(format!("{rep}: image from another artifact"));
-                }
-                let bytes = fs::read(&file).map_err(|e| e.to_string())?;
-                if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-                    || storage::load_rgba8(&file).is_err()
-                    || img.image_id != format!("{:016x}", fnv1a_64(&bytes))
-                {
-                    return Err(format!("{rep}: missing or changed PNG"));
-                }
-            }
-        }
-        Ok(())
-    }
 }

@@ -44,7 +44,8 @@ pub(super) fn inspect(path: &Path, request: Value) -> Result<Value, String> {
             &name,
             preview.width(),
             preview.height(),
-            preview.as_raw()
+            preview.as_raw(),
+            None,
         )?);
         result["unlabeled"] = json!(unlabeled);
     }

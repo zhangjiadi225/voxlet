@@ -45,6 +45,7 @@ impl VoxletSimulation {
         self.brick_lookup = next.brick_lookup;
         self.card_lookup = next.card_lookup;
         self.surfel_lookup = next.surfel_lookup;
+        self.weight_ramps = next.weight_ramps;
         self.rig_lookup = next.rig_lookup;
         self.compiled_rigs = next.compiled_rigs;
         self.spline_lookup = next.spline_lookup;

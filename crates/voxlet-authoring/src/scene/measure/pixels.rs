@@ -92,7 +92,11 @@ impl Frame<'_> {
         if !self.observed.frame.surfel_instances.is_empty() {
             return Err("mixed geometry needs a rendered visibility comparison".into());
         }
-        let (fi, map, pixels) = pixel_frame(&self.scene.world, frames, self.observed, pose)?;
+        let crate::playback::PixelFrame {
+            index: fi,
+            map,
+            pixels,
+        } = pixel_frame(&self.scene.world, frames, self.observed, pose)?;
         let target = self.card(pose)?;
         let region = map.parts.get(part).ok_or("missing part")?;
         let mut others = vec![];
@@ -103,7 +107,7 @@ impl Frame<'_> {
             let SourceMap::Pixels { frames } = self.map(&other.actor_id)? else {
                 continue;
             };
-            let (_, _, pixels) = pixel_frame(&self.scene.world, frames, self.observed, other)?;
+            let pixels = pixel_frame(&self.scene.world, frames, self.observed, other)?.pixels;
             others.push((&other.actor_id, self.card(other)?, pixels));
         }
         let mut by_actor = BTreeMap::<&str, usize>::new();

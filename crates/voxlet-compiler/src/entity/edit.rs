@@ -221,11 +221,16 @@ impl Document {
                 beat,
                 degrees,
             } => {
-                let track = self
-                    .actions
-                    .get_mut(action)
-                    .and_then(|a| a.angles_deg.get_mut(part))
+                let clip = self.actions.get_mut(action).ok_or("missing action")?;
+                let peer = clip.seam_peer(*beat);
+                let track = clip
+                    .angles_deg
+                    .get_mut(part)
                     .ok_or_else(|| format!("missing angle track for {action}/{part}"))?;
+                if let Some(peer) = peer {
+                    let delta = degrees - track.get(*beat).ok_or("unknown beat")?;
+                    *track.get_mut(peer).ok_or("missing loop endpoint")? += delta;
+                }
                 *track.get_mut(*beat).ok_or("unknown beat")? = *degrees;
             }
             Change::PaintPixel {
@@ -332,7 +337,7 @@ impl Document {
                             layer.frames.push(rows);
                             layer.frames.len() - 1
                         });
-                    self.layer_key(key, part, action, *beat)?.frame = index;
+                    self.edit_layer_key(key, part, action, *beat, |key| key.frame = index)?;
                 }
             }
             Change::ShiftLayer {
@@ -340,11 +345,11 @@ impl Document {
                 beat,
                 delta_px,
             } => {
-                let k = self.layer_key(key, part, action, *beat)?;
-                let shift = &mut k.shift;
-                for (s, delta) in shift.iter_mut().zip(delta_px) {
-                    *s += delta;
-                }
+                self.edit_layer_key(key, part, action, *beat, |key| {
+                    for (s, delta) in key.shift.iter_mut().zip(delta_px) {
+                        *s += delta;
+                    }
+                })?;
             }
             change => {
                 let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
@@ -426,19 +431,17 @@ impl Document {
             .ok_or("missing layer".into())
     }
 
-    fn layer_key(
+    fn edit_layer_key(
         &mut self,
         key: &str,
         part: &str,
         action: &str,
         beat: usize,
-    ) -> Result<&mut LayerKey, String> {
-        let count = self
-            .actions
-            .get(action)
-            .ok_or("missing action")?
-            .beats_ms
-            .len();
+        edit: impl FnOnce(&mut LayerKey),
+    ) -> Result<(), String> {
+        let clip = self.actions.get(action).ok_or("missing action")?;
+        let count = clip.beats_ms.len();
+        let peer = clip.seam_peer(beat);
         let layer = self.pixel_layer(key, part)?;
         let keys = layer
             .keys
@@ -447,6 +450,10 @@ impl Document {
         if beat >= keys.len() || keys.len() != count {
             return Err("invalid action beat".into());
         }
-        Ok(&mut keys[beat])
+        edit(&mut keys[beat]);
+        if let Some(peer) = peer {
+            keys[peer] = keys[beat];
+        }
+        Ok(())
     }
 }

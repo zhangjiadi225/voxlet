@@ -14,6 +14,8 @@ pub enum GpuError {
     PoolTooLarge { bytes: u64, limit: u64 },
     #[error("GPU buffer map error: {0}")]
     BufferMap(String),
+    #[error("render inspection: {0}")]
+    Inspection(&'static str),
     #[error("media render error: {0}")]
     Media(String),
 }

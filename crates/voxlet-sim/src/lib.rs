@@ -1257,10 +1257,7 @@ impl VoxletSimulation {
             global_frame_idx = p;
             raw_blend = u;
             if !kfs.is_empty() {
-                if let Some(i) = kfs
-                    .partition_point(|kf| kf.t <= norm_t + 1e-5)
-                    .checked_sub(1)
-                {
+                if let Some(i) = kfs.partition_point(|kf| kf.t <= norm_t).checked_sub(1) {
                     local_frame_idx = i as u32;
                     global_frame_idx = kfs[i].frame_index as u32;
                 }

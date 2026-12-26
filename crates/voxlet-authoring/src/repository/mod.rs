@@ -2,6 +2,8 @@
 //! entity-build.json. All paths inside records are relative to the directory.
 pub mod catalog;
 mod files;
+mod evidence;
+pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
 mod transaction;
 
@@ -32,23 +34,6 @@ pub struct Snapshot {
     pub report: Report,
     #[serde(default)]
     pub review: Option<Review>,
-}
-
-/// The caller attests to looking at these particular renderings. File integrity
-/// can be verified locally. The aesthetic assessment belongs to the reviewer.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Review {
-    pub reviewer: String,
-    pub images: BTreeMap<String, Vec<ImageProof>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImageProof {
-    pub artifact: String,
-    pub path: String,
-    pub image_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

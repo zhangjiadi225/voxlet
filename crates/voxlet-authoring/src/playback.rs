@@ -63,16 +63,20 @@ impl Location {
 
 pub struct Replay {
     pub sim: VoxletSimulation,
+    expected: std::collections::BTreeMap<String, String>,
 }
 
 impl Replay {
     pub fn new(bundle: &VoxletWorldBundle) -> Self {
         Self {
             sim: VoxletSimulation::new(bundle.clone()),
+            expected: Default::default(),
         }
     }
     pub fn play(&mut self, actor: &str, action: &str) -> Result<(), String> {
-        self.sim.start_observation(actor, action)
+        self.sim.start_observation(actor, action)?;
+        self.expected.insert(actor.to_owned(), action.to_owned());
+        Ok(())
     }
     pub fn at(&mut self, time_ms: u32) -> Result<ObservedFrame, String> {
         // A single request cannot ask an untrusted asset to replay billions of ticks.
@@ -92,7 +96,17 @@ impl Replay {
             self.sim.step(50.);
             rest -= 50;
         }
-        Ok(self.sim.step_observed(rest as f32))
+        let frame = self.sim.step_observed(rest as f32);
+        for (actor, action) in &self.expected {
+            let pose = frame.actor(actor)?;
+            if pose.transitioning
+                || pose.requested != *action
+                || pose.resolved.as_ref() != Some(action)
+            {
+                return Err(format!("{actor} at {time_ms} ms: expected {action}, requested {}, resolved {:?}, transition {}", pose.requested, pose.resolved, pose.transitioning));
+            }
+        }
+        Ok(frame)
     }
 }
 
@@ -118,12 +132,78 @@ impl DecodedPixels {
     }
 }
 
+pub(crate) struct PixelFrame<'a> {
+    pub index: usize,
+    pub map: &'a FrameMap,
+    pub pixels: DecodedPixels,
+}
+
+impl PixelFrame<'_> {
+    pub fn locate(&self, marker: &Marker) -> Result<Location, String> {
+        if marker.particle.is_some() {
+            return Err("a particle marker requires a surface".into());
+        }
+        let part = &marker.part;
+        let pixels = &self.pixels;
+        let map = self.map;
+        let region = map
+            .parts
+            .get(part)
+            .ok_or_else(|| format!("missing layer {part}"))?;
+        let xy = match &marker.anchor {
+            Some(id) => region
+                .anchors
+                .get(id)
+                .copied()
+                .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
+            None => region.pivot,
+        };
+        let mat = Affine2::from_cols_array(&region.transform);
+        let axis = |v: Vec2| mat.transform_vector2(v).extend(0.).extend(0.);
+        let basis = Mat4::from_cols(
+            axis(Vec2::X),
+            axis(Vec2::Y),
+            Vec3::Z.extend(0.),
+            Vec3::ZERO.extend(1.),
+        );
+        Ok(Location {
+            position: [xy[0], xy[1], 0.],
+            visible_pixels: Some(pixels.visible_cells(&region.runs).count() as u32),
+            frame: Some(self.index),
+            image_id: Some(map.image_id.clone()),
+            bound_particles: None,
+            influences: None,
+            units: "canvas_px",
+            basis,
+        })
+    }
+
+    /// Compare actual displayed colors at the part's old and new visible cells.
+    /// Motion elsewhere in the picture cannot count as motion of this part.
+    fn changed(&self, other: &Self, part: &str) -> Result<bool, String> {
+        if self.pixels.width != other.pixels.width
+            || self.pixels.rgba.len() != other.pixels.rgba.len()
+        {
+            return Err("pixel dimensions changed during playback".into());
+        }
+        let differs = |x: u16, y: u16| {
+            let i = (usize::from(y) * self.pixels.width + usize::from(x)) * 4;
+            self.pixels.rgba[i..i + 4] != other.pixels.rgba[i..i + 4]
+        };
+        Ok([self, other].iter().any(|f| {
+            f.pixels
+                .visible_cells(&f.map.parts[part].runs)
+                .any(|(x, y)| differs(x, y))
+        }))
+    }
+}
+
 pub(crate) fn pixel_frame<'a>(
     world: &VoxletWorldBundle,
     frames: &'a [FrameMap],
     frame: &ObservedFrame,
     pose: &ActorPose,
-) -> Result<(usize, &'a FrameMap, DecodedPixels), String> {
+) -> Result<PixelFrame<'a>, String> {
     let cards = frame
         .frame
         .card_instances
@@ -150,14 +230,14 @@ pub(crate) fn pixel_frame<'a>(
     if format!("{:016x}", fnv1a_64(&pixels)) != map.image_id {
         return Err("visible image differs from the ownership map".into());
     }
-    Ok((
-        fi,
+    Ok(PixelFrame {
+        index: fi,
         map,
-        DecodedPixels {
+        pixels: DecodedPixels {
             width: card.width.into(),
             rgba: pixels,
         },
-    ))
+    })
 }
 
 pub fn locate(
@@ -168,45 +248,11 @@ pub fn locate(
     marker: &Marker,
 ) -> Result<Location, String> {
     let part = &marker.part;
-    if marker.particle.is_some()
-        && (marker.anchor.is_some() || matches!(source, SourceMap::Pixels { .. }))
-    {
+    if marker.particle.is_some() && marker.anchor.is_some() {
         return Err("a particle marker requires a surface and excludes an anchor".into());
     }
     match source {
-        SourceMap::Pixels { frames } => {
-            let (fi, map, pixels) = pixel_frame(world, frames, frame, pose)?;
-            let region = map
-                .parts
-                .get(part)
-                .ok_or_else(|| format!("missing layer {part}"))?;
-            let xy = match &marker.anchor {
-                Some(id) => region
-                    .anchors
-                    .get(id)
-                    .copied()
-                    .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
-                None => region.pivot,
-            };
-            let mat = Affine2::from_cols_array(&region.transform);
-            let axis = |v: Vec2| mat.transform_vector2(v).extend(0.).extend(0.);
-            let basis = Mat4::from_cols(
-                axis(Vec2::X),
-                axis(Vec2::Y),
-                Vec3::Z.extend(0.),
-                Vec3::ZERO.extend(1.),
-            );
-            Ok(Location {
-                position: [xy[0], xy[1], 0.],
-                visible_pixels: Some(pixels.visible_cells(&region.runs).count() as u32),
-                frame: Some(fi),
-                image_id: Some(map.image_id.clone()),
-                bound_particles: None,
-                influences: None,
-                units: "canvas_px",
-                basis,
-            })
-        }
+        SourceMap::Pixels { frames } => pixel_frame(world, frames, frame, pose)?.locate(marker),
         SourceMap::Surface { parts } => {
             let info = parts
                 .get(part)

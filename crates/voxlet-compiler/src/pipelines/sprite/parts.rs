@@ -251,11 +251,9 @@ impl PixelArt {
                 }
             }
             for (action, keys) in &layer.keys {
-                if doc
-                    .actions
-                    .get(action)
-                    .is_none_or(|a| a.beats_ms.len() != keys.len())
-                    || keys.iter().any(invalid)
+                if doc.actions.get(action).is_none_or(|a| {
+                    a.beats_ms.len() != keys.len() || (a.looped && keys.first() != keys.last())
+                }) || keys.iter().any(invalid)
                 {
                     return Err(format!("{part}: invalid frames for action {action}"));
                 }
@@ -474,7 +472,7 @@ impl PixelArt {
                     maps.push(map);
                 }
                 keyframes.push(BoneKeyframe {
-                    t: t as f32 / duration_ms as f32,
+                    t: (f64::from(t) / f64::from(duration_ms)) as f32,
                     frame_index: (frames.len() - 1) as u16,
                     easing: EasingKind::StepHold,
                     ..Default::default()

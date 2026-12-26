@@ -103,6 +103,12 @@ This [example](../examples/authoring/inspector/transfer.mjs) moves a wave with t
 3. Send the ordered `changes` together in one `trial`. The shared angles are written once. Each pixel view resolves its own drawing keys. An ambiguous match, missing pose, incompatible axis, lock or angle outside the target's limits blocks the proposal. Check `candidate_revision` against the planned revision and replay the result.
 4. In the target policy, `join` checks two markers at a required zero-based `beat`. An optional `search` such as `[{"part":"digit.inner","deltas_deg":[30]}]` permits that adjustment to the existing angle at that beat. Use `separation` with a specific `beat` to check the following open pose. Omitting it checks every authored beat. These distances use canvas pixels or model units and do not prove contact between samples.
 
+## Playback identity and sampling
+
+The last key defines duration. A one-shot action can hold its last drawing. A loop wraps to beat zero exactly at duration. Its first and last layer keys must match and joint angles may differ by whole turns. Editing either endpoint keeps the other synchronized, preserving winding. For a 6000 ms loop, observe 5999 ms and 6000 ms to see both sides of the seam. Held drawings only change at the key. A named preview requires the actual resolved clip and no transition. A directional substitution is insufficient evidence for that named clip. Scene probes expose both the requested and resolved clips.
+
+Use `particle_budget` in `render` or `scene_render` to reproduce a device budget. `image.capture` records the actual action, time, camera, size, budget and each visible draw's requested and submitted counts. A requested detail tier may still be limited by the budget. The omission pass reuses the first pass's allocations, radius multipliers and draw paths. Timing includes both passes when `includes_comparison` is true. New image reviews must carry this playback record. Keep it with the PNG when moving a project.
+
 ## Repair, acceptance and recovery
 
 Start with `history` and `checks`. Copy the active revision into `base_revision`, choose a fresh `operation_id` and send `entity edit <project> --request <file>`. The examples below show the request body. Use one operation per ID.

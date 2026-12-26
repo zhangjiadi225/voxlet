@@ -91,6 +91,12 @@ impl Index {
                 if policy.visual_review && review.is_none() {
                     return Err("image review is pending".into());
                 }
+                if review
+                    .as_ref()
+                    .is_some_and(|r| r.images.values().flatten().any(|p| p.capture.is_none()))
+                {
+                    return Err("new reviews require a playback capture".into());
+                }
                 let mut draft = index.draft(root, id)?;
                 let audit = index.trial_result(root, id)?;
                 let ops: Vec<Mutation> = serde_json::from_value(audit["mutations"].clone())

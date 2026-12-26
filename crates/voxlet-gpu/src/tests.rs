@@ -1398,6 +1398,7 @@ fn headless_gpu_crowd_compacts_once_per_pass_reuses_bindings_and_budgets_visible
             &renderer.surfel_pre_bgl,
             snap,
             &frustum,
+            crate::DrawPass::Playback,
         )
     };
     let (first, count) = prepare(&mut renderer, &snap);
@@ -1712,5 +1713,49 @@ fn budget_below_one_tier_preserves_both_hemispheres() {
                 .count();
             assert!(covered > 1400, "compute={compute} covered={covered}");
         }
+    }
+}
+
+#[test]
+fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut bundle = make_surfel_bundle(skinned_sphere(1024));
+    let mut peer = bundle.actors[0].clone();
+    peer.id = "peer".into();
+    peer.initial_position = [18., 0., 0.];
+    bundle.actors.push(peer);
+    renderer.upload_bundle(&bundle);
+    renderer.set_max_surfel_points_per_frame(501);
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.transparent_bg = true;
+    sim.camera.target = glam::Vec3::new(9., 0., 10.);
+    sim.camera.ortho_height_voxels = 48.;
+    let mut observation = sim.step_observed(0.);
+    for compute in [false, true] {
+        observation.frame.surfel_use_compute = compute;
+        let original = observation.actor("hero").unwrap();
+        let frame = renderer
+            .inspect_frame(
+                &bundle,
+                &observation.frame,
+                [256, 256],
+                Some((original, Some(0))),
+            )
+            .unwrap();
+        assert_eq!(frame.allocations.len(), 2);
+        let peer = frame.allocations[1];
+        assert_eq!(peer.compute, compute);
+        assert_eq!(peer.count, 251);
+        assert!(peer.desired > peer.count);
+        assert_eq!(frame.stats.active_surfels, 501);
+        let (reference, stats) = frame.reference.unwrap();
+        assert_eq!(stats.active_surfels, 251);
+        assert_ne!(reference, frame.rgba);
+        let (_, next) = renderer
+            .render_rgba8_frame(&bundle, &observation.frame, 256, 256)
+            .unwrap();
+        assert_eq!(next.active_surfels, 501);
     }
 }
