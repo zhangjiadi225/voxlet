@@ -1,6 +1,9 @@
 //! WebAssembly `wasm-bindgen` Exports (`@voxlet/web` + `apps/studio`).
 
 #[cfg(feature = "web-compiler")]
+mod authoring;
+
+#[cfg(feature = "web-compiler")]
 use voxlet_compiler::{
     convert_glb_bytes_to_surfel_vxc_with_options, convert_glb_bytes_to_vxc,
     convert_image_bytes_to_vxc, craft_pixel_grid_to_vxc, ImageConvertOptions, PixelGridRecipe,

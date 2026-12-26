@@ -41,6 +41,11 @@ pub struct AssetDescriptor {
     pub locations_path: String,
 }
 
+pub struct EntityArchive {
+    pub report: EntityBuildReport,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
 pub struct Encoded {
     pub preview: Vec<u8>,
     pub pack: Vec<u8>,
@@ -250,7 +255,48 @@ impl Document {
         } else {
             storage::write_json(&source, self).map_err(|e| e.to_string())?;
         }
-        let report = EntityBuildReport {
+        Ok(self.index(representations))
+    }
+
+    /// Serialize a fresh, portable build in memory. The relative paths and index
+    /// are identical to materialize(), including the editable source revision.
+    pub fn archive(&self, only: Option<&str>) -> Result<EntityArchive, String> {
+        self.validate()?;
+        let mut files = BTreeMap::new();
+        let mut representations = BTreeMap::new();
+        for key in self
+            .representations
+            .keys()
+            .filter(|k| only.is_none_or(|v| v == *k))
+        {
+            let encoded = self.encode(key)?;
+            let report = encoded.report;
+            let asset = report.asset.as_ref().ok_or("missing asset identity")?;
+            files.insert(report.vxc_path.clone(), encoded.preview);
+            files.insert(asset.pack_path.clone(), encoded.pack);
+            files.insert(asset.locations_path.clone(), encoded.locations);
+            representations.insert(key.clone(), report);
+        }
+        if representations.is_empty() {
+            return Err("unknown representation".into());
+        }
+        let report = self.index(representations);
+        files.insert(
+            format!("sources/{}.json", self.revision()?),
+            serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
+        );
+        files.insert(
+            "entity-build.json".into(),
+            serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+        );
+        Ok(EntityArchive { report, files })
+    }
+
+    fn index(
+        &self,
+        representations: BTreeMap<String, CompiledRepresentation>,
+    ) -> EntityBuildReport {
+        EntityBuildReport {
             schema_version: AUTHORING_VERSION,
             entity_id: self.entity_id.clone(),
             display_name: self.display_name.clone(),
@@ -262,8 +308,7 @@ impl Document {
                 .next()
                 .map(|rep| rep.vxc_path.clone()),
             representations,
-        };
-        Ok(report)
+        }
     }
 }
 

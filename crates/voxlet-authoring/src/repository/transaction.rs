@@ -13,7 +13,7 @@ impl Index {
             return Err("missing operation_id".into());
         }
         let existing = index.repository.operations.get(id).cloned();
-        let request_id = files::digest(command)?;
+        let request_id = crate::digest(command)?;
         let generation = index.repository.history.len();
         if let Some(entry) = &existing {
             if entry.base_revision != command.base_revision {

@@ -69,9 +69,16 @@ pub(crate) struct GpuSurfelAsset {
     pub lod_levels: Vec<SurfelLodLevel>,
 }
 
+// WebGPU buffers belong to the current JS agent. Retain them across reloads
+// on that agent without requiring cross-thread sharing.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type AssetRef = std::rc::Rc<GpuSurfelAsset>;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type AssetRef = Arc<GpuSurfelAsset>;
+
 /// Snapshot of a live Surfel endpoint retained across bundle reload for zero-resampling PBR morph.
 pub struct CapturedSurfelEndpoint {
-    pub(crate) asset: Arc<GpuSurfelAsset>,
+    pub(crate) asset: AssetRef,
     keys: Vec<u32>,
     pub matrices: Vec<[[f32; 4]; 3]>,
     pub is_skinned: bool,
@@ -81,7 +88,7 @@ pub struct CapturedSurfelEndpoint {
 }
 
 pub(crate) struct SurfelCrossFormMorphRuntime {
-    src: Arc<GpuSurfelAsset>,
+    src: AssetRef,
     pub src_lod_mul: f32,
     pub src_is_skinned: bool,
     pub src_centroid: [f32; 3],
@@ -116,7 +123,7 @@ pub(crate) struct PreparedSurfelDraw {
 }
 
 pub(crate) struct SurfelRendererState {
-    pub assets: Vec<Arc<GpuSurfelAsset>>,
+    pub assets: Vec<AssetRef>,
     pub skin_mats_buf: wgpu::Buffer,
     pub skin_mats_cap: usize,
     pub draw_ubufs: Vec<wgpu::Buffer>,
@@ -221,7 +228,7 @@ impl SurfelRendererState {
                 usage: wgpu::BufferUsages::STORAGE,
             });
 
-            self.assets.push(Arc::new(GpuSurfelAsset {
+            self.assets.push(AssetRef::new(GpuSurfelAsset {
                 points_buf,
                 skin_buf,
                 skin_ext_buf,
@@ -239,7 +246,7 @@ impl SurfelRendererState {
         }
     }
 
-    /// Captures the primary Surfel endpoint (Arc GPU buffers + live matrices) before loading a new bundle.
+    /// Captures the primary Surfel endpoint (shared GPU buffers + live matrices) before loading a new bundle.
     pub fn capture_primary_endpoint(
         &self,
         bundle: &VoxletWorldBundle,
@@ -262,7 +269,7 @@ impl SurfelRendererState {
             .get(m_off..m_off.saturating_add(m_cnt))?
             .to_vec();
         Some(CapturedSurfelEndpoint {
-            asset: Arc::clone(gpu_asset),
+            asset: AssetRef::clone(gpu_asset),
             keys,
             matrices: mats,
             is_skinned: inst.is_skinned,

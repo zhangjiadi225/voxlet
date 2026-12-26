@@ -31,7 +31,7 @@ mod edit;
 pub use edit::{Change, Edit};
 mod product;
 pub use document::{Action, Document, Lock, Part, Representation, Selector, AUTHORING_VERSION, REST};
-pub use product::{AssetDescriptor, Encoded, Product, SourceMap};
+pub use product::{AssetDescriptor, Encoded, EntityArchive, Product, SourceMap};
 
 pub const ENTITY_SCHEMA_VERSION: u32 = 1;
 

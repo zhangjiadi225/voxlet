@@ -5,6 +5,9 @@
 //! app's own writable sandbox and removed automatically via RAII).
 
 #[cfg(feature = "native-compiler")]
+mod authoring;
+
+#[cfg(feature = "native-compiler")]
 mod impl_enabled {
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -64,6 +67,11 @@ mod impl_enabled {
     #[derive(Deserialize)]
     #[serde(tag = "op", rename_all = "snake_case")]
     enum CompilerRequest {
+        Author {
+            request: Box<voxlet_authoring::portable::Request>,
+            #[serde(default)]
+            out_dir: Option<String>,
+        },
         CraftPixel {
             recipe: PixelGridRecipe,
             out_vxc_path: String,
@@ -264,6 +272,9 @@ mod impl_enabled {
     fn run_request(req: CompilerRequest) -> Result<Value, String> {
         let limits = VoxletLimits::default();
         match req {
+            CompilerRequest::Author { request, out_dir } => {
+                super::authoring::execute(*request, out_dir)
+            }
             CompilerRequest::CraftPixel {
                 recipe,
                 out_vxc_path,

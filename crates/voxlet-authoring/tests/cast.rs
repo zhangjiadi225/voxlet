@@ -97,3 +97,69 @@ fn stale_revision_traversal_and_tied_screen_positions_are_explicit_errors() {
         })
         .is_err());
 }
+
+fn portable(request: serde_json::Value) -> Result<voxlet_authoring::portable::Output, String> {
+    serde_json::from_value::<voxlet_authoring::portable::Request>(request)
+        .unwrap()
+        .run()
+}
+
+#[test]
+fn portable_entity_and_scene_files_match_native_publication() {
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = scratch.path();
+    let doc = source();
+    let unit = root.join("unit");
+    let native = doc.build(&unit, None).unwrap();
+    let output = portable(json!({"op":"build","source":doc})).unwrap();
+    assert_eq!(output.result, json!(native));
+    assert_eq!(output.files.len(), 8);
+    for (path, bytes) in output.files {
+        assert_eq!(fs::read(unit.join(&path)).unwrap(), bytes, "{path}");
+    }
+    for rep in ["ink", "solid"] {
+        let inspect = json!({"times_ms":[0,150,300],"selection":{"by":"id","actor":"b"},
+            "markers":[{"part":"lever","anchor":"end"}]});
+        let args = json!({"op":"scene","cast":recipe(rep),"sources":{"unit":doc},
+            "perform":{"selection":{"by":"leftmost","camera":"a"},"action":"swing"},"inspection":inspect});
+        let output = portable(args.clone()).unwrap();
+        assert_eq!(output.result["selected"], "b");
+        let stage = root.join(rep);
+        fs::create_dir(&stage).unwrap();
+        for (name, bytes) in output.files {
+            fs::write(stage.join(name), bytes).unwrap();
+        }
+        let reopened = Scene::open(&stage).unwrap();
+        assert_eq!(
+            reopened
+                .inspect(&serde_json::from_value(inspect).unwrap())
+                .unwrap(),
+            output.result["inspection"]
+        );
+        assert_eq!(
+            reopened.stage.sources["unit"].revision,
+            doc.revision().unwrap()
+        );
+        let mut stale = args;
+        stale["cast"]["assets"]["unit"]["revision"] = json!("stale");
+        assert!(portable(stale).err().unwrap().contains("revision"));
+    }
+}
+
+#[test]
+fn portable_edits_require_policy_and_return_a_separate_inspectable_candidate() {
+    let source = source();
+    let request = json!({"op":"trial","source":source,"policy":{"visual_review":true,"rules":{}},
+        "changes":[{"rep":"ink","ops":[{"op":"shift_layer","part":"lever","action":"swing","beat":1,"delta_px":[1,0]}]}]});
+    let output = portable(request.clone()).unwrap();
+    assert!(output.files.is_empty());
+    assert_eq!(output.result["requires_visual_review"], true);
+    let trial = &output.result["trial"];
+    assert_eq!(trial["before"]["revision"], source.revision().unwrap());
+    let edited: Document = serde_json::from_value(output.result["candidate"].clone()).unwrap();
+    assert_eq!(trial["after"]["revision"], edited.revision().unwrap());
+    assert_ne!(edited.revision().unwrap(), source.revision().unwrap());
+    let mut missing = request;
+    missing.as_object_mut().unwrap().remove("policy");
+    assert!(serde_json::from_value::<voxlet_authoring::portable::Request>(missing).is_err());
+}

@@ -1,14 +1,12 @@
 //! A scene is an independent playback and observation directory. Revision
 //! references are resolved while composing, never while opening a saved take.
 use super::{files, load_product, Index, Snapshot};
-use crate::scene::{Cast, Provenance, Scene, Stage};
-use serde::{Deserialize, Serialize};
+use crate::scene::{Archive, Cast, Provenance, Scene};
 use std::{fs, path::Path};
 use voxlet_compiler::{
     entity::EntityBuildReport,
     media::storage::{self, ScratchDir},
 };
-use voxlet_format::{fnv1a_64, VoxletLimits, VoxletWorldBundle};
 
 impl Index {
     /// Only committed history is reusable. A draft needs explicit acceptance.
@@ -70,53 +68,29 @@ impl Cast {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct Manifest {
-    stage: Stage,
-    id: String,
-}
-
-fn digest(stage: &Stage, world: &[u8], maps: &[u8]) -> Result<String, String> {
-    files::digest(&(stage, fnv1a_64(world), fnv1a_64(maps)))
-}
-
 impl Scene {
     pub fn save(self, root: &Path) -> Result<String, String> {
-        let bytes = self.world.encode_vxc().map_err(|e| e.to_string())?;
-        let maps = serde_json::to_vec(&self.maps).map_err(|e| e.to_string())?;
-        let id = digest(&self.stage, &bytes, &maps)?;
+        let archive = self.encode()?;
         let scratch = ScratchDir::new(root.parent().ok_or("missing output parent")?)
             .map_err(|e| e.to_string())?;
         let out = scratch.path();
-        fs::write(out.join("scene.vxc"), bytes).map_err(|e| e.to_string())?;
-        fs::write(out.join("locations.json"), maps).map_err(|e| e.to_string())?;
-        storage::write_json(
-            &out.join("cast.json"),
-            &Manifest {
-                stage: self.stage,
-                id: id.clone(),
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        fs::write(out.join("scene.vxc"), archive.bytes).map_err(|e| e.to_string())?;
+        fs::write(out.join("locations.json"), archive.maps).map_err(|e| e.to_string())?;
+        storage::write_json(&out.join("cast.json"), &archive.manifest)
+            .map_err(|e| e.to_string())?;
         let decoded = Self::open(out)?;
         decoded.inspect(&Default::default())?;
         scratch.publish(root).map_err(|e| e.to_string())?;
-        Ok(id)
+        Ok(archive.manifest.id)
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
-        let Manifest { stage, id } = files::read(&files::path(root, "cast.json")?)?;
         let read = |p: &str| fs::read(files::path(root, p)?).map_err(|e| e.to_string());
-        let bytes = read("scene.vxc")?;
-        let maps = read("locations.json")?;
-        if id != digest(&stage, &bytes, &maps)? {
-            return Err("stale scene, cast or source map".into());
+        Archive {
+            manifest: files::read(&files::path(root, "cast.json")?)?,
+            bytes: read("scene.vxc")?,
+            maps: read("locations.json")?,
         }
-        Ok(Self {
-            world: VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default())
-                .map_err(|e| e.to_string())?,
-            stage,
-            maps: serde_json::from_slice(&maps).map_err(|e| e.to_string())?,
-        })
+        .decode()
     }
 }

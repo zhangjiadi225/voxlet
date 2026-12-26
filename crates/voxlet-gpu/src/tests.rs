@@ -1472,7 +1472,7 @@ fn headless_gpu_surfel_morph_shares_source_handles_and_selects_viewport_prefix()
     let endpoint = renderer
         .capture_primary_surfel_endpoint(&bundle, &snap)
         .unwrap();
-    assert!(std::sync::Arc::ptr_eq(
+    assert!(crate::surfel_rt::AssetRef::ptr_eq(
         &endpoint.asset,
         &renderer.surfel_state.assets[0]
     ));
