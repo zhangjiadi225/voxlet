@@ -650,7 +650,17 @@ fn order_progressive_lod(
         h ^ (h >> 31)
     });
     ordered_indices.extend(rem);
+    arrange_tiers(surfels, &mut ordered_indices, &tier_counts);
+    (ordered_indices, tier_counts)
+}
 
+/// The importer and the direct surface compiler share the same within-tier codec order.
+fn arrange_tiers(
+    surfels: &mut [CandidateSurfel],
+    ordered_indices: &mut [usize],
+    tier_counts: &[usize],
+) {
+    let n = surfels.len();
     let mut bmin = Vec3::splat(f32::INFINITY);
     let mut bmax = Vec3::splat(f32::NEG_INFINITY);
     for s in surfels.iter() {
@@ -662,7 +672,7 @@ fn order_progressive_lod(
     // Sort each discrete LOD tier slice by 3D Morton Z-order of `bind_pos` so LZ4 SoA delta
     // encoding achieves near-optimal spatial compression without altering any prefix tier's set.
     let mut prev_t = 0usize;
-    for &t in &tier_counts {
+    for &t in tier_counts {
         let end = t.min(ordered_indices.len());
         if end > prev_t + 1 {
             let slice = &mut ordered_indices[prev_t..end];
@@ -689,7 +699,6 @@ fn order_progressive_lod(
             destination.swap(i, dst);
         }
     }
-    (ordered_indices, tier_counts)
 }
 
 /// Evaluates offline surface coverage against dense surface probes for a prefix `0..count`

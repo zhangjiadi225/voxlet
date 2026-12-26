@@ -219,3 +219,35 @@ fn design_gap_decoded_centers_open_space_and_missing_surface_are_distinct() {
         )
         .is_err());
 }
+
+#[test]
+fn coarse_detail_preserves_the_face_and_thin_overlaid_patch_after_packing() {
+    use voxlet_compiler::{
+        entity::Representation,
+        pipelines::surface::probes::{Detail, Target},
+    };
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":2,"entity_id":"panel","parts":{"plate":{"role":"housing"}},
+        "representations":{"solid":{"kind":"surface","spacing":0.83,"nodes":{"plate":{"patches":{
+            "housing":{"material":{"rgb":[255,255,255]},"shape":{"kind":"box","size":[57,31,37]}},
+            "inset":{"center":[0,-15,0],"material":{"rgb":[10,20,30]},"shape":{"kind":"box","size":[45,6,20]}},
+            "trim":{"center":[0,-18.5,3],"material":{"rgb":[180,40,20]},"shape":{"kind":"plane","size":[44,0.5]}}
+        }}}}}
+    })).unwrap();
+    let product = doc.encode("solid").unwrap().decode().unwrap();
+    let tiers = &product.bundle.surfels[0].lod_levels;
+    assert!(tiers[0].count * 2 < tiers.last().unwrap().count);
+    let Representation::Surface(model) = &doc.representations["solid"] else {
+        panic!()
+    };
+    for patch in ["housing", "inset", "trim"] {
+        let target = Target {
+            part: "plate".into(),
+            patch: patch.into(),
+        };
+        for detail in [Detail::Coarse, Detail::Full] {
+            let result = model.coverage(&product, &target, detail).unwrap();
+            assert_eq!(result.missed, 0, "{patch}/{detail:?} {result:?}");
+        }
+    }
+}

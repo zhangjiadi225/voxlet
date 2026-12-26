@@ -1,6 +1,5 @@
 // Pre-Transformed Surfel Draw & 2-Pass EWA Shaders (reads 32B compacted output from `cs_surfel_pretransform`)
 
-const PRE_EWA_SUPPORT_SCALE: f32 = 1.28;
 
 struct PretransformedSurfelIn {
     pos_radius: vec4<f32>,
@@ -115,42 +114,6 @@ fn unpack_pre_surfel(pid: u32) -> UnpackedPreSurfel {
     return out;
 }
 
-fn pre_ewa_corner_world(
-    world_pos: vec3<f32>,
-    tan_u: vec3<f32>,
-    tan_v: vec3<f32>,
-    uv: vec2<f32>,
-) -> vec3<f32> {
-    let su = tan_u * PRE_EWA_SUPPORT_SCALE;
-    let sv = tan_v * PRE_EWA_SUPPORT_SCALE;
-    var corner = world_pos + su * uv.x + sv * uv.y;
-    let cam_r = normalize(u_cam.cam_right.xyz);
-    let cam_u = normalize(u_cam.cam_up.xyz);
-    let min_screen_r = u_cam.cam_forward.w * 0.68;
-    let proj_u = vec2<f32>(dot(su, cam_r), dot(su, cam_u));
-    let proj_v = vec2<f32>(dot(sv, cam_r), dot(sv, cam_u));
-    let len_pu = length(proj_u);
-    let len_pv = length(proj_v);
-    let proj_area = abs(proj_u.x * proj_v.y - proj_u.y * proj_v.x);
-    let proj_major = max(len_pu, len_pv);
-    let proj_minor = proj_area / max(proj_major, 1e-5);
-    if (proj_minor < min_screen_r) {
-        let pad = min_screen_r - proj_minor;
-        let u_is_major = len_pu >= len_pv;
-        let major_2d = select(proj_v, proj_u, u_is_major);
-        let m_len = length(major_2d);
-        let minor_2d = select(
-            vec2<f32>(0.0, 1.0),
-            vec2<f32>(-major_2d.y, major_2d.x) / m_len,
-            m_len > 1e-5,
-        );
-        let minor_world = cam_r * minor_2d.x + cam_u * minor_2d.y;
-        let pad_coord = select(uv.x, uv.y, u_is_major);
-        corner += minor_world * (pad_coord * pad);
-    }
-    return corner;
-}
-
 @vertex
 fn vs_surfel_pretransformed(
     @builtin(vertex_index) corner_id: u32,
@@ -198,7 +161,7 @@ fn vs_surfel_pre_ewa_depth(
 ) -> PreEwaDepthVsOut {
     let s = unpack_pre_surfel(pid);
     let uv = pre_quad_uv(corner_id);
-    let corner_world = pre_ewa_corner_world(s.world_pos, s.tan_u, s.tan_v, uv);
+    let corner_world = ewa_corner_world(s.world_pos, s.tan_u, s.tan_v, uv);
     let cam_f = normalize(u_cam.cam_forward.xyz);
     let eps_world = max(s.eff_radius * 0.56, u_cam.cam_forward.w * 0.30);
     let depth_pos = corner_world + cam_f * eps_world;
@@ -228,7 +191,7 @@ fn vs_surfel_pre_ewa_accum(
 ) -> PreEwaAccumVsOut {
     let s = unpack_pre_surfel(pid);
     let uv = pre_quad_uv(corner_id);
-    let corner_world = pre_ewa_corner_world(s.world_pos, s.tan_u, s.tan_v, uv);
+    let corner_world = ewa_corner_world(s.world_pos, s.tan_u, s.tan_v, uv);
 
     var clip = u_cam.view_proj * vec4<f32>(corner_world, 1.0);
     clip.z = compute_ortho_depth(corner_world) * clip.w;
