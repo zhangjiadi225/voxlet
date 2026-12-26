@@ -1,7 +1,10 @@
 //! Portable oriented-particle construction. Coordinates are part-local, Z up.
 //! Generation, addressing and material edits never require triangles or a volume.
+mod brush;
+pub use brush::{Effect, Region, Stroke};
 mod generate;
 mod rig;
+pub mod probes;
 
 use crate::media::storage::check_id;
 use glam::{EulerRot, Quat, Vec3};
@@ -40,6 +43,10 @@ pub struct Patch {
     pub rotation_deg: [f32; 3],
     pub material: Material,
     pub shape: Shape,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

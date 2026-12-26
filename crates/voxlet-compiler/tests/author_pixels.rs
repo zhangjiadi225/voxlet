@@ -70,3 +70,56 @@ fn portable_artifacts_reject_changed_files_and_invalid_sources() {
     doc.parts.get_mut("base").unwrap().parent = Some("arm".into());
     assert!(doc.part_order().is_err());
 }
+
+#[test]
+fn paint_only_one_rotated_frame_and_reject_occlusion_and_locks() {
+    use voxlet_compiler::entity::{Edit, Lock, Representation};
+    let mut doc = layered();
+    let Representation::Pixels(art) = doc.representations.get_mut("icon").unwrap() else {
+        panic!()
+    };
+    art.palette.insert("w".into(), "#ffffff".into());
+    let op = |part: &str, beat: usize, canvas: [u16; 2]| -> Edit {
+        serde_json::from_value(json!({
+            "op":"paint_pixel","part":part,"action":"fold","beat":beat,"canvas":canvas,"glyph":"w"
+        }))
+        .unwrap()
+    };
+    let before = doc
+        .compile("icon")
+        .unwrap()
+        .bundle
+        .cards
+        .remove(0)
+        .rgba_frames;
+    let paint = op("arm", 1, [2, 5]);
+    let edited = doc.edited("icon", std::slice::from_ref(&paint)).unwrap();
+    let after = edited
+        .compile("icon")
+        .unwrap()
+        .bundle
+        .cards
+        .remove(0)
+        .rgba_frames;
+    let changes: Vec<_> = before
+        .iter()
+        .zip(&after)
+        .enumerate()
+        .flat_map(|(i, (a, b))| {
+            a.chunks(4)
+                .zip(b.chunks(4))
+                .enumerate()
+                .filter(|(_, (x, y))| x != y)
+                .map(move |(j, _)| (i, j))
+        })
+        .collect();
+    assert_eq!(changes, [(2, 5 * 8 + 2)]);
+    assert!(doc.edited("icon", &[op("base", 0, [2, 3])]).is_err());
+    assert!(doc.edited("icon", &[op("arm", 2, [2, 3])]).is_err());
+    doc.parts.get_mut("arm").unwrap().locked.insert(Lock::Shape);
+    let erase=serde_json::from_value(json!({"op":"paint_pixel","part":"arm","action":"fold","beat":1,"canvas":[2,5],"glyph":"."})).unwrap();
+    assert!(doc.edited("icon", &[erase]).is_err());
+    assert!(doc.edited("icon", std::slice::from_ref(&paint)).is_ok());
+    doc.parts.get_mut("arm").unwrap().locked.insert(Lock::Color);
+    assert!(doc.edited("icon", &[paint]).is_err());
+}

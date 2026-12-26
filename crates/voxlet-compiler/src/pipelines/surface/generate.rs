@@ -1,4 +1,4 @@
-use super::{finite, positive, unit, Address, Material, Node, Patch, Shape};
+use super::{finite, positive, unit, Address, Effect, Material, Node, Patch, Shape};
 use crate::media::storage::check_id;
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
@@ -20,13 +20,16 @@ impl Node {
     ) -> Result<Samples, String> {
         positive(spacing)?;
         let mut samples = Samples::default();
+        let mut remaining = limit;
         for (index, (id, patch)) in self.patches.iter().enumerate() {
             check_id(id).map_err(|e| e.to_string())?;
             patch.material.validate()?;
+            patch.validate_strokes()?;
+            let spacing = positive(patch.spacing.unwrap_or(spacing))?;
+            let mut affected = vec![false; patch.strokes.len()];
             finite(patch.rotation_deg)?;
             let rotation = patch.rotation();
             let center = finite(patch.center)?;
-            let mut remaining = limit - samples.points.len();
             let mut reserve = |count: usize| -> Result<(), String> {
                 remaining = remaining
                     .checked_sub(count)
@@ -38,7 +41,22 @@ impl Node {
                            pos: Vec3,
                            normal: Vec3,
                            radius: f32,
-                           m: Material| {
+                           mut m: Material,
+                           point: Option<&str>| {
+                let mut visible = true;
+                for (i, stroke) in patch.strokes.iter().enumerate() {
+                    if stroke.region.contains(section as u32, uv, point) {
+                        affected[i] = true;
+                        match stroke.effect {
+                            Effect::Paint { material } => m = material,
+                            Effect::Erase => visible = false,
+                            Effect::Restore => visible = true,
+                        }
+                    }
+                }
+                if !visible {
+                    return;
+                }
                 samples.points.push(UnpackedSurfel {
                     pos: (center + rotation * pos).to_array(),
                     normal: (rotation * normal).to_array(),
@@ -69,6 +87,7 @@ impl Node {
                             unit(p.normal)?,
                             positive(p.radius)?,
                             mat,
+                            Some(name),
                         );
                         samples.area += PI * p.radius * p.radius;
                     }
@@ -92,6 +111,7 @@ impl Node {
                                     normal,
                                     radius,
                                     patch.material,
+                                    None,
                                 );
                             }
                         }
@@ -127,11 +147,18 @@ impl Node {
                                     normal,
                                     radius,
                                     patch.material,
+                                    None,
                                 );
                             }
                         }
                     }
                 }
+            }
+            if let Some(i) = affected.iter().position(|hit| !*hit) {
+                return Err(format!(
+                    "{}: no samples in stroke {}, increase local density or reselect",
+                    id, patch.strokes[i].id
+                ));
             }
         }
         if !samples.area.is_finite()

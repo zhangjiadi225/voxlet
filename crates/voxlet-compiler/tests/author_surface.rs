@@ -99,3 +99,123 @@ fn reject_degenerate_sources_and_excessive_allocations_before_sampling() {
         .shape = Shape::Plane { size: [2., 0.] };
     assert!(doc.compile("solid").is_err());
 }
+
+use voxlet_compiler::entity::{Edit, Representation};
+use voxlet_compiler::pipelines::surface::{
+    probes::{Detail, Target},
+    SurfaceModel,
+};
+fn surface(doc: &Document) -> &SurfaceModel {
+    let Representation::Surface(model) = &doc.representations["solid"] else {
+        panic!()
+    };
+    model
+}
+fn ring() -> Target {
+    Target {
+        part: "rim".into(),
+        patch: "ring".into(),
+    }
+}
+fn shaft() -> Target {
+    Target {
+        part: "axle".into(),
+        patch: "cylinder".into(),
+    }
+}
+fn draw(section: usize, effect: serde_json::Value) -> Edit {
+    serde_json::from_value(json!({"op":"draw","part":"rim","patch":"ring","stroke":{
+        "id":"band","region":{"kind":"band","section":section,"u":[0,1],"v":[0.25,0.75]},"effect":effect
+    }})).unwrap()
+}
+
+#[test]
+fn pick_and_replay_a_band_with_no_bleed_after_density_change() {
+    let doc = spindle();
+    let edit = draw(1, json!({"kind":"paint","material":{"rgb":[0,32,240]}}));
+    let doc = doc.edited("solid", &[edit]).unwrap();
+    for spacing in [0.33, 0.68] {
+        let resample = serde_json::from_value(
+            json!({"op":"resample","part":"rim","patch":"ring","spacing":spacing}),
+        )
+        .unwrap();
+        let d = doc.edited("solid", &[resample]).unwrap();
+        let packed = d.encode("solid").unwrap().decode().unwrap();
+        let hit = packed
+            .pick([30., 0., 2.], [-1., 0., 0.], Detail::Full)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (&*hit.part, &*hit.patch, hit.section, hit.rgb),
+            ("rim", "ring", 1, [0, 32, 240])
+        );
+        let asset = &packed.bundle.surfels[0];
+        let SourceMap::Surface { parts } = &packed.locations else {
+            panic!()
+        };
+        for (&word, a) in asset.points.iter().zip(&parts["rim"].points) {
+            let should_paint = a.section == 1 && (0.25..=0.75).contains(&a.uv[1]);
+            assert_eq!(asset.unpack_point(word).rgb == [0, 32, 240], should_paint);
+        }
+        assert!(
+            packed
+                .section([0., 0., 2.], [0., 0., 1.], Detail::Full)
+                .unwrap()["rim"]["ring"]
+                > 0
+        );
+    }
+}
+
+#[test]
+fn design_gap_decoded_centers_open_space_and_missing_surface_are_distinct() {
+    let doc = spindle();
+    let product = doc.encode("solid").unwrap().decode().unwrap();
+    let fit = surface(&doc)
+        .fit(&product, &ring(), &shaft(), Detail::Full)
+        .unwrap();
+    assert!((fit.design_gap - 0.2).abs() < 0.0001);
+    assert!((fit.sampled_gap.unwrap() - 0.2).abs() < 0.01);
+    let move_axle=serde_json::from_value(json!({"op":"move_patch","part":"axle","patch":"cylinder","delta":fit.correction(0.6).unwrap()})).unwrap();
+    let corrected = doc.edited("solid", &[move_axle]).unwrap();
+    let product = corrected.encode("solid").unwrap().decode().unwrap();
+    let fit = surface(&corrected)
+        .fit(&product, &ring(), &shaft(), Detail::Full)
+        .unwrap();
+    assert!((fit.design_gap - 0.6).abs() < 0.0001);
+    assert!(fit.sampled_gap.unwrap() > 0.59);
+    assert_eq!(fit.blocked_rays, 0, "{fit:?}");
+    let cover = surface(&corrected)
+        .coverage(&product, &ring(), Detail::Full)
+        .unwrap();
+    assert!(cover.fraction > 0.99, "{cover:?}");
+    let damaged = corrected
+        .edited("solid", &[draw(1, json!({"kind":"erase"}))])
+        .unwrap();
+    let product = damaged.encode("solid").unwrap().decode().unwrap();
+    let missing = surface(&damaged)
+        .coverage(&product, &ring(), Detail::Full)
+        .unwrap();
+    assert!(missing.fraction < cover.fraction - 0.05 && missing.first_miss.is_some());
+    let cap = serde_json::from_value(
+        json!({"op":"add_patch","part":"rim","patch":"plug","source":{
+        "center":[0,0,2],"material":{"rgb":[0,0,0]},"shape":{"kind":"plane","size":[14,14]}}}),
+    )
+    .unwrap();
+    let plugged = corrected.edited("solid", &[cap]).unwrap();
+    let product = plugged.encode("solid").unwrap().decode().unwrap();
+    let fit = surface(&plugged)
+        .fit(&product, &ring(), &shaft(), Detail::Full)
+        .unwrap();
+    assert!(fit.design_gap > 0.59);
+    assert_eq!(fit.blockers["rim/plug"], fit.tested_rays);
+    assert!(surface(&plugged)
+        .coverage(
+            &product,
+            &Target {
+                part: "axle".into(),
+                patch: "mark".into()
+            },
+            Detail::Full
+        )
+        .is_err());
+}
