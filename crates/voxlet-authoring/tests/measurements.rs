@@ -32,6 +32,10 @@ fn same_color_cards_have_separate_ownership_and_occlusion_reverses_with_view() {
     }})).unwrap()).unwrap();
     let a = &result["samples"][0]["probes"];
     let b = &result["samples"][1]["probes"];
+    for sample in result["samples"].as_array().unwrap() {
+        // The two actors share one decoded drawing even when their visible order reverses.
+        assert_eq!(sample["work"]["drawings_decoded"], 1);
+    }
     assert_eq!(a["lamp"]["visible_in_frame"], 16);
     assert_eq!(a["lamp"]["visible_in_scene"], 0);
     assert_eq!(a["lamp"]["blocked_by_actor"]["a"], 16);
@@ -154,12 +158,27 @@ fn world_rays_include_off_camera_actors() {
     let result = scene
         .inspect(
             &serde_json::from_value(json!({"probes":{
-                "wall":{"kind":"ray","origin":[1000,0,10],"direction":[0,0,-1]}
+                "wall":{"kind":"ray","origin":[1000,0,10],"direction":[0,0,-1]},
+                "near":{"kind":"ray","origin":[0,0,10],"direction":[0,0,-1]},
+                "miss":{"kind":"ray","origin":[-20,0,10],"direction":[0,0,-1]},
+                "edge":{"kind":"span","axis":[1,0,0],"subject":{"actor":"far"}},
+                "gap":{"kind":"separation","first":{"actor":"left"},"second":{"actor":"other"},"margin":1},
+                "missing":{"kind":"ray","subject":{"actor":"left","part":"board","patch":"missing"},"origin":[-20,0,10],"direction":[0,0,-1]}
             }}))
             .unwrap(),
         )
         .unwrap();
     for frame in result["samples"].as_array().unwrap() {
         assert_eq!(frame["probes"]["wall"]["hit"]["actor"], "far");
+        assert_eq!(frame["probes"]["near"]["hit"]["actor"], "left");
+        assert_eq!(frame["probes"]["miss"]["hit"], Value::Null);
+        assert_eq!(frame["probes"]["missing"]["status"], "unknown");
+        assert_eq!(frame["probes"]["gap"]["status"], "pass");
+        let work = &frame["work"];
+        assert_eq!(work["draws_posed"], 3);
+        assert_eq!(work["bounds_rejections"], 7);
+        assert!(
+            work["ray_disc_tests"].as_u64().unwrap() < work["particles_posed"].as_u64().unwrap()
+        );
     }
 }

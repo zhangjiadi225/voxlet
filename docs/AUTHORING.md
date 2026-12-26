@@ -227,6 +227,40 @@ Set `cast.acceptance` to an inspection to require it before saving. All expectat
 - [The portable Rust API](../crates/voxlet-authoring/src/portable.rs) accepts in-memory `split`, `regions`, `build`, `query`, `trial`, `repair` and `scene` requests. It returns results and relative files. The caller owns storage, approval, history and presentation. A trial returns a candidate and its evidence. Persisting it is a separate decision.
 - [Web](../packages/web/src/authoring.ts) uses `authorEntity(initializedModule, request)` with `web-compiler`. Returned files are byte arrays. [React Native](../packages/react-native/src/compiler.ts) uses `await authorEntity(request, outputDir)` with `native-compiler`. Give exports a fresh directory. The embedded tool `voxlet_author_entity` uses an `output_id` under the host's own root. Both use [the same typed request](../packages/protocol/src/authoring.ts). Playback-only builds can omit the compiler.
 
+### Repeated edits and large point sets
+
+A project keeps the complete source identity at `sources/<revision>.json`. Small documents and earlier exports are plain JSON. Large explicit point tables use a manifest with `source_chunks: 1`. Each `groups` entry addresses one representation, part and patch, then lists content IDs in point order. Keep the accompanying `sources/blocks/<id>.json` files with the manifest. The compiler checks each block and the reconstructed document against its revision before opening it. To copy a project, retain all the referenced blocks, including those needed by its history. The full document, preview and pack formats remain independent.
+
+A trial evaluates the current checked products and reuses an unchanged representation or particle part when its dependencies, palette indices and compiler version agree. This saves resampling. The changed representation is still assembled, encoded and decoded as a whole. The CLI reports `work` for the resulting trial generation or for the fresh acceptance replay. `trial_work` describes the saved trial even when reading a later operation. Repeating an already committed command returns no new work. A repair may also explore several unsuccessful candidates, listed in `attempts`. Its work summary describes the retained generation.
+
+Pixel composition skips empty intervals while keeping blend order, source ownership and distinct beat maps. A scene observation shares decoded drawings and posed particle discs within a camera and time. Inspect `samples[].work` for the number of drawings decoded, draws and particles posed, bounds rejected and individual ray tests. These counts describe execution. They do not establish whether a goal passed.
+
+### Host-owned editing sessions
+
+Use `withAuthoringSession(module, input, callback)` on Web or `withAuthoringSession(input, callback)` on React Native. Run the Web compiler in a worker for large documents. The callback gets the opened revision and a function for subsequent [typed steps](../packages/protocol/src/authoring.ts). The Web function returns an output immediately and the native function returns a promise, so shared callbacks can await both.
+
+```ts
+const input = { source: sourceJson, policy }
+await withAuthoringSession(module, input, async (opened, execute) => {
+  const base = opened.revision
+  const trial = await execute({ op: 'trial', base_revision: base, changes })
+  const candidate = trial.result.candidate_revision
+  if (!candidate) return
+  const check = await execute({ op: 'query', revision: candidate, request: { op: 'checks' } })
+  if (!trial.result.trial?.eligible || trial.result.requires_visual_review) {
+    await execute({ op: 'discard', candidate_revision: candidate })
+    return check.result
+  }
+  const accepted = await execute({ op: 'accept', base_revision: base, candidate_revision: candidate })
+  return execute({ op: 'export', revision: accepted.result.revision! })
+})
+```
+
+- Supply a source object, a JSON string, or `{ manifest, readBlock }` as `input.source`. The reader returns the unmodified UTF-8 text for each block ID. Pin `input.revision` when reopening. Restore the policy from the host's accepted record. The helper sends ordered chunks of up to 32,768 UTF-16 units without splitting a surrogate pair. The compiler caps staged bytes with `VoxletLimits`.
+- Each session holds one base and at most one draft. Query either by revision. A trial can add goals. A repair also stages a draft if it changes the source. Discard a failed candidate before retrying. A `scene` step references the current document by a logical `directory` and can assemble many instances. Set `export: true` to return scene files.
+- Acceptance repeats the edits on the confirmed base without using the draft's compiled parts. A failure leaves the base intact. A session never grants visual approval. A project requiring visual review can export the candidate for review and use the project workflow above. An empty policy permits unchecked work only.
+- Export returns the source, maps and playable files plus the policy and report. Persist them together. On React Native pass a **fresh** host-chosen directory as the second argument to `execute` for any step returning files. All session state is released at callback exit, including errors. The low-level equivalents are `createAuthoringSession` / `free` on Web and `start_authoring` / `author_step` / `close_authoring` through the native compiler. Sessions use no renderer or global project paths.
+
 ## Upgraded asset catalog
 
 Character and mascot asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:

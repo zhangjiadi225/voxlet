@@ -1,4 +1,13 @@
-import type { VoxletAuthorRequest, VoxletAuthorResult, WasmVoxletModule } from '@voxlet/protocol';
+import {
+  uploadAuthoringSource,
+  type VoxletAuthorRequest,
+  type VoxletAuthorResult,
+  type VoxletSessionCommand,
+  type VoxletSessionInput,
+  type VoxletSessionOpened,
+  type WasmAuthoringOutput,
+  type WasmVoxletModule,
+} from '@voxlet/protocol';
 
 export interface VoxletWebAuthoringOutput {
   result: VoxletAuthorResult;
@@ -14,7 +23,27 @@ export function authorEntity(
   if (!module.authorEntity) {
     throw new Error('Voxlet authoring requires a module built with web-compiler');
   }
-  const output = module.authorEntity(JSON.stringify(request));
+  return readOutput(module.authorEntity(JSON.stringify(request)));
+}
+
+/** The handle and its retained generations live only as long as the callback. */
+export async function withAuthoringSession<T>(
+  module: Pick<WasmVoxletModule, 'createAuthoringSession'>,
+  input: VoxletSessionInput,
+  use: (opened: VoxletSessionOpened, execute: (step: VoxletSessionCommand) => VoxletWebAuthoringOutput) => T | Promise<T>
+): Promise<T> {
+  if (!module.createAuthoringSession) throw new Error('Authoring sessions require web-compiler');
+  const session = module.createAuthoringSession();
+  const send = (step: object) => readOutput(session.execute(JSON.stringify(step)));
+  try {
+    const opened = await uploadAuthoringSource(input, step => send(step).result);
+    return await use(opened, send);
+  } finally {
+    session.free();
+  }
+}
+
+function readOutput(output: WasmAuthoringOutput): VoxletWebAuthoringOutput {
   try {
     const result: VoxletAuthorResult = JSON.parse(output.resultJson);
     const files = new Map<string, Uint8Array>();

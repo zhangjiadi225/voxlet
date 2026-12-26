@@ -7,7 +7,7 @@ use crate::playback::{locate, Location, Marker};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{cell::Cell, collections::BTreeMap};
 use voxlet_compiler::{entity::SourceMap, pipelines::surface::probes::Detail};
 use voxlet_sim::observation::ObservedFrame;
 
@@ -127,7 +127,20 @@ pub(crate) fn posed_hit(
     Frame::new(product, observed, [1, 1], detail)?.ray(None, origin, unit(direction)?, false)
 }
 
+/// Work counters describe this view and time only. They never enter a verdict.
+#[derive(Default, Serialize)]
+pub(super) struct Work {
+    draws_posed: Cell<u64>,
+    particles_posed: Cell<u64>,
+    bounds_rejections: Cell<u64>,
+    ray_disc_tests: Cell<u64>,
+    drawings_decoded: Cell<u64>,
+}
+
 pub(super) struct Frame<'a> {
+    pub(super) work: Work,
+    geometry: particles::Cache,
+    drawings: pixels::Cache<'a>,
     scene: &'a dyn MeasureSource,
     observed: &'a ObservedFrame,
     right: Vec3,
@@ -151,6 +164,9 @@ impl<'a> Frame<'a> {
         }
         let (_, right, up, forward, _, half) = observed.frame.camera.ortho_basis(size.x / size.y);
         Ok(Self {
+            work: Default::default(),
+            geometry: Default::default(),
+            drawings: Default::default(),
             scene,
             observed,
             right,
@@ -161,7 +177,7 @@ impl<'a> Frame<'a> {
             detail,
         })
     }
-    fn map(&self, actor: &str) -> Result<&SourceMap, String> {
+    fn map(&self, actor: &str) -> Result<&'a SourceMap, String> {
         self.scene.map(actor)
     }
     fn screen(&self, p: Vec3) -> Vec2 {
@@ -171,13 +187,10 @@ impl<'a> Frame<'a> {
     fn anchor(&self, actor: &str, marker: &Marker) -> Result<(Location, Vec3), String> {
         self.scene.check_attachment(actor, &marker.part)?;
         let pose = self.observed.actor(actor)?;
-        let location = locate(
-            self.scene.world(),
-            self.map(actor)?,
-            self.observed,
-            pose,
-            marker,
-        )?;
+        let location = match self.map(actor)? {
+            SourceMap::Pixels { .. } => self.drawing(pose)?.locate(marker)?,
+            map => locate(self.scene.world(), map, self.observed, pose, marker)?,
+        };
         let p = Vec3::from(location.position);
         let world = if location.frame.is_some() {
             self.card(pose)?.point(p.truncate())

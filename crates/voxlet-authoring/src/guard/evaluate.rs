@@ -1,42 +1,31 @@
-use super::{Check, Evaluator, Finding, Policy, RayExpectation, Report, Rule, Status};
+use super::{Check, Finding, Policy, RayExpectation, Report, Rule, Status};
 use crate::playback::{locate, Replay};
 use glam::{Affine2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use voxlet_compiler::entity::{Change, Document, Edit, Product, Representation, SourceMap};
 
-impl Evaluator {
-    pub(super) fn run(&mut self, doc: &Document, policy: &Policy) -> Result<Report, String> {
-        doc.validate()?;
+impl Policy {
+    pub(super) fn evaluate<'a>(
+        &self,
+        doc: &Document,
+        revision: String,
+        artifacts: BTreeMap<String, String>,
+        get: impl Fn(&str) -> Option<&'a Product>,
+    ) -> Result<Report, String> {
         let mut report = Report {
-            revision: doc.revision()?,
-            policy_id: policy.id()?,
-            artifacts: BTreeMap::new(),
+            revision,
+            policy_id: self.id()?,
+            artifacts,
             checks: BTreeMap::new(),
             coverage: BTreeMap::new(),
         };
-        for key in doc.representations.keys() {
-            let dependency = doc.dependency(key)?;
-            if self.products.get(key).is_none_or(|v| v.0 != dependency) {
-                let encoded = doc.encode(key)?;
-                let product = encoded.decode()?;
-                let artifact = encoded.report.asset.ok_or("missing artifact")?.artifact;
-                self.products
-                    .insert(key.clone(), (dependency, artifact, product));
-            }
-            report
-                .artifacts
-                .insert(key.clone(), self.products[key].1.clone());
-        }
-        for (id, rule) in &policy.rules {
+        for (id, rule) in &self.rules {
             if id.trim().is_empty() {
                 return Err("empty rule ID".into());
             }
-            let product = &self
-                .products
-                .get(&rule.rep)
-                .ok_or_else(|| format!("{id}: unknown representation {}", rule.rep))?
-                .2;
+            let product = get(&rule.rep)
+                .ok_or_else(|| format!("{id}: unknown representation {}", rule.rep))?;
             let result = rule.evaluate(doc, product);
             let mut finding = result.unwrap_or_else(|reason| Finding {
                 status: Status::Unknown,

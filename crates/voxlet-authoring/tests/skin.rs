@@ -294,3 +294,33 @@ fn the_rest_hit_supplies_a_traceable_marker_without_guessing_a_point_number() {
     assert_eq!(at(1)["influences"].as_object().unwrap().len(), 2);
     assert_eq!(at(0)["position"], at(2)["position"]);
 }
+
+#[test]
+fn changing_a_parent_patch_keeps_the_childs_decoded_skin_identical() {
+    use voxlet_compiler::entity::Compilation;
+    let doc = arm().edited("shell", &[binding("link", 2)]).unwrap();
+    let base = Compilation::new(&doc).unwrap();
+    let op: Edit = serde_json::from_value(
+        json!({"op":"move_patch","part":"fixed","patch":"rim","delta":[0,0,1]}),
+    )
+    .unwrap();
+    let (next, warm) = base
+        .edited(&doc, [("shell", std::slice::from_ref(&op))])
+        .unwrap();
+    assert_eq!(warm.work().reused_surface_parts["shell"], ["link"]);
+    assert_eq!(
+        warm.artifacts(),
+        Compilation::new(&next).unwrap().artifacts()
+    );
+    let (next, bound) = warm
+        .edited(
+            &next,
+            [("shell", std::slice::from_ref(&binding("link", 3)))],
+        )
+        .unwrap();
+    assert_eq!(bound.work().rebuilt_surface_parts["shell"], ["link"]);
+    assert_eq!(
+        bound.artifacts(),
+        Compilation::new(&next).unwrap().artifacts()
+    );
+}

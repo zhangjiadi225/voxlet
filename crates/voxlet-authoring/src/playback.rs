@@ -224,12 +224,7 @@ impl PixelFrame<'_> {
     }
 }
 
-pub(crate) fn pixel_frame<'a>(
-    world: &VoxletWorldBundle,
-    frames: &'a [FrameMap],
-    frame: &ObservedFrame,
-    pose: &ActorPose,
-) -> Result<PixelFrame<'a>, String> {
+pub(crate) fn pixel_key(frame: &ObservedFrame, pose: &ActorPose) -> Result<(usize, usize), String> {
     let cards = frame
         .frame
         .card_instances
@@ -245,11 +240,17 @@ pub(crate) fn pixel_frame<'a>(
     } else {
         return Err("blended frame needs per-pixel attribution".into());
     } as usize;
+    Ok((instance.card_index as usize, fi))
+}
+pub(crate) fn pixel_frame<'a>(
+    world: &VoxletWorldBundle,
+    frames: &'a [FrameMap],
+    frame: &ObservedFrame,
+    pose: &ActorPose,
+) -> Result<PixelFrame<'a>, String> {
+    let (card_index, fi) = pixel_key(frame, pose)?;
     let map = frames.get(fi).ok_or("missing visible frame map")?;
-    let card = world
-        .cards
-        .get(instance.card_index as usize)
-        .ok_or("missing card")?;
+    let card = world.cards.get(card_index).ok_or("missing card")?;
     let pixels = card
         .decode_true_color_frame_rgba(fi)
         .ok_or("missing visible frame")?;

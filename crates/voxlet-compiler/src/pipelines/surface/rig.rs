@@ -1,5 +1,5 @@
 use super::{finite, positive, PartMap, Shape, SurfaceModel};
-use crate::entity::{Document, REST};
+use crate::entity::{Document, PartReuse, REST};
 use crate::pipelines::mesh::pack_oriented;
 use glam::{Quat, Vec3};
 use std::collections::BTreeMap;
@@ -58,6 +58,7 @@ impl SurfaceModel {
         &self,
         doc: &Document,
         id: &str,
+        reuse: Option<&PartReuse<'_>>,
     ) -> Result<(VoxletWorldBundle, BTreeMap<String, PartMap>), String> {
         positive(self.spacing)?;
         if self.nodes.keys().ne(doc.parts.keys()) {
@@ -76,7 +77,6 @@ impl SurfaceModel {
         let mut max = Vec3::splat(f32::NEG_INFINITY);
         for part in doc.part_order()? {
             let node = &self.nodes[part];
-            node.validate().map_err(|e| format!("{part}: {e}"))?;
             let parent = doc.parts[part].parent.as_deref();
             let origin = Vec3::from(node.offset)
                 + parent.map_or(Vec3::ZERO, |p| Vec3::from(parts[p].rest_origin));
@@ -90,67 +90,84 @@ impl SurfaceModel {
                 rest_scale: [1.; 3],
                 visual: BoneVisual::Empty,
             });
-            let mut map = PartMap {
-                surfel_id: None,
-                patches: node.patches.keys().cloned().collect(),
-                points: vec![],
-                point_ids: node
-                    .patches
-                    .iter()
-                    .filter_map(|(name, p)| {
-                        let Shape::Points { points } = &p.shape else {
-                            return None;
+            let (mut map, draw) =
+                if let Some(cached) = reuse.map(|c| c.get(part)).transpose()?.flatten() {
+                    cached
+                } else {
+                    node.validate().map_err(|e| format!("{part}: {e}"))?;
+                    let mut map = PartMap {
+                        surfel_id: None,
+                        patches: node.patches.keys().cloned().collect(),
+                        points: vec![],
+                        point_ids: node
+                            .patches
+                            .iter()
+                            .filter_map(|(name, p)| {
+                                let Shape::Points { points } = &p.shape else {
+                                    return None;
+                                };
+                                Some((name.clone(), points.keys().cloned().collect()))
+                            })
+                            .collect(),
+                        anchors: node.anchors.clone(),
+                        rest_origin: origin.to_array(),
+                    };
+                    let mut samples = node
+                        .sample(
+                            self.spacing,
+                            [0.5; 2],
+                            remaining.min(limits.max_surfel_points_per_asset),
+                        )
+                        .map_err(|e| format!("{part}: {e}"))?;
+                    let skin = node
+                        .binding
+                        .skin(
+                            parent.map(|p| indices[p]),
+                            indices[part],
+                            node.offset,
+                            &samples.points,
+                        )
+                        .map_err(|e| format!("{part}: {e}"))?;
+                    let draw = if !samples.points.is_empty() && !inactive.contains(part) {
+                        samples.rank_tiers()?;
+
+                        let sid = format!("{id}.{part}");
+                        let (asset, order) = pack_oriented(
+                            sid.clone(),
+                            &samples.points,
+                            &samples.ranks,
+                            self.spacing,
+                            samples.area,
+                            self.double_sided,
+                            skin.as_ref(),
+                        );
+                        map.points = order.into_iter().map(|i| samples.refs[i]).collect();
+                        map.surfel_id = Some(sid.clone());
+                        let binding = SurfelRigBinding {
+                            rig_id: rig_id.clone(),
+                            surfel_id: sid,
+                            root_bone_id: skin.is_none().then(|| part.to_owned()),
+                            inverse_bind_matrices: skin
+                                .map(|s| s.inverse_bind.iter().map(|m| m.to_cols_array()).collect())
+                                .unwrap_or_default(),
                         };
-                        Some((name.clone(), points.keys().cloned().collect()))
-                    })
-                    .collect(),
-                anchors: node.anchors.clone(),
-                rest_origin: origin.to_array(),
-            };
-            let mut samples = node
-                .sample(
-                    self.spacing,
-                    [0.5; 2],
-                    remaining.min(limits.max_surfel_points_per_asset),
-                )
-                .map_err(|e| format!("{part}: {e}"))?;
-            let skin = node
-                .binding
-                .skin(
-                    parent.map(|p| indices[p]),
-                    indices[part],
-                    node.offset,
-                    &samples.points,
-                )
-                .map_err(|e| format!("{part}: {e}"))?;
-            if !samples.points.is_empty() && !inactive.contains(part) {
-                samples.rank_tiers()?;
-                remaining -= samples.points.len();
-                let sid = format!("{id}.{part}");
-                let (asset, order) = pack_oriented(
-                    sid.clone(),
-                    &samples.points,
-                    &samples.ranks,
-                    self.spacing,
-                    samples.area,
-                    self.double_sided,
-                    skin.as_ref(),
-                );
-                map.points = order.into_iter().map(|i| samples.refs[i]).collect();
-                map.surfel_id = Some(sid.clone());
+                        Some((asset, binding))
+                    } else {
+                        None
+                    };
+                    (map, draw)
+                };
+            map.rest_origin = origin.to_array();
+            if let Some((asset, binding)) = draw {
+                remaining = remaining
+                    .checked_sub(asset.point_count())
+                    .ok_or("particle frame budget exceeded")?;
                 min = min
                     .min(origin + Vec3::from(asset.bounds_min) - Vec3::splat(asset.radius_scale));
                 max = max
                     .max(origin + Vec3::from(asset.bounds_max) + Vec3::splat(asset.radius_scale));
                 surfels.push(asset);
-                bindings.push(SurfelRigBinding {
-                    rig_id: rig_id.clone(),
-                    surfel_id: sid,
-                    root_bone_id: skin.is_none().then(|| part.to_owned()),
-                    inverse_bind_matrices: skin
-                        .map(|s| s.inverse_bind.iter().map(|m| m.to_cols_array()).collect())
-                        .unwrap_or_default(),
-                });
+                bindings.push(binding);
             }
             parts.insert(part.to_owned(), map);
         }

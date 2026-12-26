@@ -217,9 +217,8 @@ impl Search {
                     .push(format!("{key}: invalid or stale artifacts"));
             }
         }
-        let source = files::path(path, &format!("sources/{}.json", info.revision))?;
-        match files::read::<Document>(&source) {
-            Ok(doc) if doc.revision()? == info.revision && doc.entity_id == hit.entity_id => {
+        match Document::read_source(path, &info.revision) {
+            Ok(doc) if doc.entity_id == hit.entity_id => {
                 hit.editable = true;
                 hit.declared_actions = doc.actions.into_keys().collect();
             }

@@ -300,7 +300,7 @@ export type VoxletAuthorRequest =
       sources: Record<string, VoxletEntitySource>;
       cast: {
         id: string;
-        assets: Record<string, { directory: string; rep: string; revision?: string | null }>;
+        assets: Record<string, { directory: string; rep: string; revision?: string | null; require_approved?: boolean }>;
         actors: Record<string, {
           asset: string; position?: XYZ; yaw_deg?: number; scale?: number; action?: string;
           phase_ms?: number; equipment?: Record<string, string | null>;
@@ -313,6 +313,13 @@ export type VoxletAuthorRequest =
       inspection?: VoxletSceneInspection;
     };
 
+export interface VoxletBuildWork {
+  rebuilt_representations: string[];
+  reused_representations: string[];
+  rebuilt_surface_parts: Record<string, string[]>;
+  reused_surface_parts: Record<string, string[]>;
+}
+
 export interface VoxletAuthorResult extends Fields {
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;
@@ -324,14 +331,36 @@ export interface VoxletAuthorResult extends Fields {
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;
   evidence?: Fields;
-  trial?: Fields & { eligible: boolean; configured: boolean; stop: string; tracks: Array<{
+  trial?: Fields & { work: VoxletBuildWork; eligible: boolean; configured: boolean; stop: string; tracks: Array<{
     rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
   }> };
   candidate?: VoxletEntitySource;
+  candidate_revision?: string | null;
+  work?: VoxletBuildWork;
+  policy?: VoxletAuthorPolicy;
+  checks?: Fields;
+  next_sequence?: number;
+  received_bytes?: number;
   requires_visual_review?: boolean;
   scene_id?: string;
   acceptance?: { scene_id: string; assessment: { configured: boolean; passed: boolean; samples: Fields[] } } | null;
   inspection?: Fields;
+}
+
+export type VoxletSessionCommand =
+  | { op: 'query'; revision: string; request: EntityQuery }
+  | { op: 'trial'; base_revision: string; changes: Mutation[]; add_goals?: VoxletAuthorPolicy }
+  | { op: 'repair'; base_revision: string; budget: number }
+  | { op: 'accept'; base_revision: string; candidate_revision: string }
+  | { op: 'discard'; candidate_revision: string }
+  | { op: 'export'; revision: string }
+  | (Omit<Extract<VoxletAuthorRequest, { op: 'scene' }>, 'sources'> & {
+      revision: string; directory: string; export?: boolean;
+    });
+
+export interface WasmAuthoringSession {
+  execute(requestJson: string): WasmAuthoringOutput;
+  free(): void;
 }
 
 export interface WasmAuthoringOutput {

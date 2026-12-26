@@ -142,7 +142,8 @@ impl Scene {
                         "root":pose.root.transform_point3(Vec3::ZERO).to_array(),"camera_xyz":[offset.dot(right),offset.dot(up),offset.dot(forward)],
                         "cards":pose.cards.len(),"particle_draws":pose.surfels.len(),"markers":markers}));
                 }
-                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":frame.measure(&req.probes)}));
+                let probes = frame.measure(&req.probes);
+                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work}));
             }
         }
         Ok((focus, result))

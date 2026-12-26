@@ -1,4 +1,11 @@
 //! Cross-platform compiler boundary. Source identities stay out of positional runtime codecs.
+mod incremental;
+pub use incremental::{BuildWork, Compilation};
+pub(crate) use incremental::PartReuse;
+
+/// Compiler semantics and map layout. Keep archived source IDs independent.
+const COMPILER_VERSION: u32 = 1;
+
 use super::{
     CompiledRepresentation, Document, EntityBuildReport, Part, Representation, AUTHORING_VERSION,
 };
@@ -14,14 +21,14 @@ use voxlet_format::{
     AssetPackMeta, VoxletAssetPack, VoxletLimits, VoxletWorldBundle, VxcV5Archive,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceMap {
     Pixels { frames: Vec<FrameMap> },
     Surface { parts: BTreeMap<String, PartMap> },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Product {
     pub bundle: VoxletWorldBundle,
     pub locations: SourceMap,
@@ -33,6 +40,8 @@ pub struct AssetDescriptor {
     pub artifact: String,
     #[serde(default)]
     pub dependency: String,
+    #[serde(default)]
+    pub compiler_version: u32,
     pub parts: BTreeMap<String, Part>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sockets: super::Sockets,
@@ -48,6 +57,7 @@ pub struct EntityArchive {
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
+#[derive(Clone)]
 pub struct Encoded {
     pub preview: Vec<u8>,
     pub pack: Vec<u8>,
@@ -90,6 +100,10 @@ impl Document {
     }
 
     pub fn compile(&self, key: &str) -> Result<Product, String> {
+        self.compile_with(key, None)
+    }
+
+    fn compile_with(&self, key: &str, previous: Option<&PartReuse<'_>>) -> Result<Product, String> {
         self.validate()?;
         let rep = self
             .representations
@@ -98,7 +112,7 @@ impl Document {
         let id = format!("{}_{}", self.entity_id, key);
         let (mut bundle, locations) = match rep {
             Representation::Surface(model) => {
-                let (world, parts) = model.compile(self, &id)?;
+                let (world, parts) = model.compile(self, &id, previous)?;
                 (world, SourceMap::Surface { parts })
             }
             Representation::Pixels(art) => {
@@ -116,7 +130,17 @@ impl Document {
     }
 
     pub fn encode(&self, key: &str) -> Result<Encoded, String> {
-        let Product { bundle, locations } = self.compile(key)?;
+        self.encode_with(key, self.revision()?, self.dependency(key)?, None)
+    }
+
+    fn encode_with(
+        &self,
+        key: &str,
+        revision: String,
+        dependency: String,
+        previous: Option<&PartReuse<'_>>,
+    ) -> Result<Encoded, String> {
+        let Product { bundle, locations } = self.compile_with(key, previous)?;
         let limits = VoxletLimits::default();
         let (kind, frames, resolution) = match &locations {
             SourceMap::Surface { .. } => {
@@ -139,8 +163,7 @@ impl Document {
         let clip_ids = VxcV5Archive::open(&preview, &limits)
             .and_then(|v| v.clip_ids())
             .map_err(|e| e.to_string())?;
-        let revision = self.revision()?;
-        let dependency = self.dependency(key)?;
+
         let assets = VoxletAssetPack {
             meta: AssetPackMeta {
                 id: format!("{}_{}", self.entity_id, key),
@@ -178,6 +201,7 @@ impl Document {
                 revision,
                 artifact,
                 dependency,
+                compiler_version: COMPILER_VERSION,
                 parts: self.parts.clone(),
                 sockets: self.sockets.clone(),
                 tags: self.tags.clone(),
@@ -220,11 +244,9 @@ impl Document {
         for key in self.representations.keys() {
             let dependency = self.dependency(key)?;
             if let Some(rep) = previous.and_then(|prev| prev.representations.get(key)) {
-                if rep
-                    .asset
-                    .as_ref()
-                    .is_some_and(|a| a.dependency == dependency)
-                    && rep.verify(out).is_ok()
+                if rep.asset.as_ref().is_some_and(|a| {
+                    a.compiler_version == COMPILER_VERSION && a.dependency == dependency
+                }) && rep.verify(out).is_ok()
                 {
                     let mut reused = rep.clone();
                     if let Some(a) = &mut reused.asset {
@@ -237,20 +259,11 @@ impl Document {
             if only.is_some_and(|v| v != key) {
                 continue;
             }
-            let output = self.encode(key)?;
+            let output = self.encode_with(key, revision.clone(), dependency, None)?;
             output.publish(out).map_err(|e| e.to_string())?;
             representations.insert(key.clone(), output.report);
         }
-        let source =
-            local_path(out, &format!("sources/{revision}.json")).map_err(|e| e.to_string())?;
-        if source.exists() {
-            let original: Document = storage::read_json(&source).map_err(|e| e.to_string())?;
-            if original.revision()? != revision {
-                return Err("changed source in immutable revision directory".into());
-            }
-        } else {
-            storage::write_json(&source, self).map_err(|e| e.to_string())?;
-        }
+        self.save_source(out, &revision)?;
         Ok(self.index(representations))
     }
 
@@ -258,29 +271,40 @@ impl Document {
     /// are identical to materialize(), including the editable source revision.
     pub fn archive(&self, only: Option<&str>) -> Result<EntityArchive, String> {
         self.validate()?;
-        let mut files = BTreeMap::new();
-        let mut representations = BTreeMap::new();
-        for key in self
+        let revision = self.revision()?;
+        let outputs = self
             .representations
             .keys()
             .filter(|k| only.is_none_or(|v| v == *k))
-        {
-            let encoded = self.encode(key)?;
-            let report = encoded.report;
-            let asset = report.asset.as_ref().ok_or("missing asset identity")?;
+            .map(|key| self.encode_with(key, revision.clone(), self.dependency(key)?, None));
+        self.archive_outputs(&revision, outputs)
+    }
+
+    fn archive_outputs(
+        &self,
+        revision: &str,
+        outputs: impl Iterator<Item = Result<Encoded, String>>,
+    ) -> Result<EntityArchive, String> {
+        let mut files = BTreeMap::new();
+        let mut representations = BTreeMap::new();
+        for encoded in outputs {
+            let encoded = encoded?;
+            let mut report = encoded.report;
+            let asset = report.asset.as_mut().ok_or("missing asset identity")?;
+            asset.revision = revision.to_owned();
             files.insert(report.vxc_path.clone(), encoded.preview);
             files.insert(asset.pack_path.clone(), encoded.pack);
             files.insert(asset.locations_path.clone(), encoded.locations);
-            representations.insert(key.clone(), report);
+            representations.insert(report.key.clone(), report);
         }
         if representations.is_empty() {
             return Err("unknown representation".into());
         }
         let report = self.index(representations);
-        files.insert(
-            format!("sources/{}.json", self.revision()?),
-            serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
-        );
+        self.emit_source(revision, |name, bytes| {
+            files.insert(name.to_owned(), bytes.to_vec());
+            Ok(())
+        })?;
         files.insert(
             "entity-build.json".into(),
             serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
@@ -309,6 +333,18 @@ impl Document {
 }
 
 impl Encoded {
+    pub fn read(root: &Path, rep: &CompiledRepresentation) -> Result<Self, String> {
+        let a = rep.asset.as_ref().ok_or("missing v2 metadata")?;
+        let read = |p: &str| {
+            fs::read(local_path(root, p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        };
+        Ok(Self {
+            preview: read(&rep.vxc_path)?,
+            locations: read(&a.locations_path)?,
+            pack: read(&a.pack_path)?,
+            report: rep.clone(),
+        })
+    }
     /// Inspect the same quantized data a host will load, paired with its exact source map.
     pub fn decode(&self) -> Result<Product, String> {
         let info = self

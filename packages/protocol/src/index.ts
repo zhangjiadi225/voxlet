@@ -1,4 +1,4 @@
-import type { WasmAuthoringOutput } from './authoring.js';
+import type { WasmAuthoringOutput, WasmAuthoringSession } from './authoring.js';
 
 export type VoxletAgentState =
   | 'idle'
@@ -369,6 +369,7 @@ export interface WasmVoxletEngineInstance {
 
 export interface WasmVoxletModule {
   authorEntity?(requestJson: string): WasmAuthoringOutput;
+  createAuthoringSession?(): WasmAuthoringSession;
   default?: (wasmUrl?: string | URL) => Promise<unknown>;
   convertImageToVxc?(imageBytes: Uint8Array, configJson: string): Uint8Array;
   convertMeshToVxc?(glbBytes: Uint8Array, id: string, resolution: number): Uint8Array;
@@ -467,6 +468,7 @@ export interface VoxletValidateResult {
 
 export * from './tools.js';
 export * from './authoring.js';
+export * from './authoringSession.js';
 
 export function encodeVoxletPacket(packet: VoxletRuntimePacket): string {
   return JSON.stringify(packet);

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use voxlet_compiler::{
-    entity::{Document, Edit, Product},
+    entity::{Compilation, Document, Edit, Product},
     pipelines::surface::probes::{Detail, Target},
 };
 
@@ -190,30 +190,36 @@ impl Policy {
         Ok(format!("{:016x}", voxlet_format::fnv1a_64(&bytes)))
     }
 
-    pub(crate) fn inspect_products(
+    pub(crate) fn inspect_products<P: std::borrow::Borrow<Product>>(
         &self,
         doc: &Document,
-        fetch: impl Fn(&str) -> Result<Option<(String, Product)>, String>,
+        revision: &str,
+        fetch: impl Fn(&str) -> Result<Option<(String, P)>, String>,
     ) -> Result<Report, String> {
-        let mut evaluator = Evaluator::default();
+        let mut products = BTreeMap::new();
+        let mut artifacts = BTreeMap::new();
         for key in doc.representations.keys() {
             let (id, product) =
                 fetch(key)?.ok_or_else(|| format!("{key} is missing from this build"))?;
-            evaluator
-                .products
-                .insert(key.clone(), (doc.dependency(key)?, id, product));
+            products.insert(key.clone(), product);
+            artifacts.insert(key.clone(), id);
         }
-        evaluator.run(doc, self)
+        self.evaluate(doc, revision.into(), artifacts, |k| {
+            products.get(k).map(|p| p.borrow())
+        })
+    }
+
+    pub(crate) fn inspect_compilation(
+        &self,
+        doc: &Document,
+        build: &Compilation,
+    ) -> Result<Report, String> {
+        self.evaluate(doc, build.revision().into(), build.artifacts(), |k| {
+            build.product(k)
+        })
     }
 
     pub fn inspect(&self, doc: &Document) -> Result<Report, String> {
-        Evaluator::default().run(doc, self)
+        self.inspect_compilation(doc, &Compilation::new(doc)?)
     }
-}
-
-/// Within one search only. Retain one product per representation so successful
-/// and failed trials do not accumulate entire worlds.
-#[derive(Default)]
-struct Evaluator {
-    products: BTreeMap<String, (String, String, Product)>,
 }

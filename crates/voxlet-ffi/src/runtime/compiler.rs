@@ -67,6 +67,15 @@ mod impl_enabled {
     #[derive(Deserialize)]
     #[serde(tag = "op", rename_all = "snake_case")]
     enum CompilerRequest {
+        StartAuthoring,
+        AuthorStep {
+            session: String,
+            request: Box<voxlet_authoring::portable::SessionCommand>,
+            out_dir: Option<String>,
+        },
+        CloseAuthoring {
+            session: String,
+        },
         Author {
             request: Box<voxlet_authoring::portable::Request>,
             #[serde(default)]
@@ -272,6 +281,13 @@ mod impl_enabled {
     fn run_request(req: CompilerRequest) -> Result<Value, String> {
         let limits = VoxletLimits::default();
         match req {
+            CompilerRequest::StartAuthoring => super::authoring::start(),
+            CompilerRequest::AuthorStep {
+                session,
+                request,
+                out_dir,
+            } => super::authoring::step(&session, *request, out_dir),
+            CompilerRequest::CloseAuthoring { session } => super::authoring::close(&session),
             CompilerRequest::Author { request, out_dir } => {
                 super::authoring::execute(*request, out_dir)
             }

@@ -1,12 +1,69 @@
 use serde_json::{json, Value};
-use std::path::Path;
-use voxlet_authoring::portable::Request;
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+use voxlet_authoring::portable::{Output, Request, Session, SessionCommand};
 use voxlet_compiler::media::storage::{local_path, write_bytes, ScratchDir};
+
+// Native hosts already dispatch compiler requests on worker threads. Only
+// hold the table lock for lookup. Independent sessions can compile in parallel.
+type Handle = Arc<Mutex<Option<Session>>>;
+static SESSIONS: Mutex<BTreeMap<String, Handle>> = Mutex::new(BTreeMap::new());
+const LOCK_ERROR: &str = "authoring session unavailable";
+const CLOSED: &str = "unknown or closed authoring session";
+
+pub(super) fn start() -> Result<Value, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
+    SESSIONS
+        .lock()
+        .map_err(|_| LOCK_ERROR)?
+        .insert(id.clone(), Arc::new(Mutex::new(Some(Session::default()))));
+    Ok(json!({"ok":true,"session":id}))
+}
+
+pub(super) fn step(
+    id: &str,
+    command: SessionCommand,
+    out_dir: Option<String>,
+) -> Result<Value, String> {
+    let handle = SESSIONS
+        .lock()
+        .map_err(|_| LOCK_ERROR)?
+        .get(id)
+        .cloned()
+        .ok_or(CLOSED)?;
+    let output = handle
+        .lock()
+        .map_err(|_| LOCK_ERROR)?
+        .as_mut()
+        .ok_or(CLOSED)?
+        .execute(command)?;
+    publish(output, out_dir)
+}
+
+pub(super) fn close(id: &str) -> Result<Value, String> {
+    let handle = SESSIONS
+        .lock()
+        .map_err(|_| LOCK_ERROR)?
+        .remove(id)
+        .ok_or(CLOSED)?;
+    handle.lock().map_err(|_| LOCK_ERROR)?.take();
+    Ok(json!({"ok":true}))
+}
+
+pub(super) fn execute(request: Request, out_dir: Option<String>) -> Result<Value, String> {
+    publish(request.run()?, out_dir)
+}
 
 /// The host chooses a new output directory. Never merge a build into an
 /// existing revision ledger, and never take a destination from the document.
-pub(super) fn execute(request: Request, out_dir: Option<String>) -> Result<Value, String> {
-    let output = request.run()?;
+fn publish(output: Output, out_dir: Option<String>) -> Result<Value, String> {
     let names: Vec<_> = output.files.keys().cloned().collect();
     if !output.files.is_empty() {
         let dir = Path::new(
@@ -31,6 +88,32 @@ mod tests {
     use crate::runtime::compiler::execute_compiler_json;
     use std::fs;
     use voxlet_compiler::entity::EntityBuildReport;
+
+    #[test]
+    fn session_ownership_survives_thread_changes_and_ends_at_close() {
+        fn call(request: Value) -> Value {
+            serde_json::from_str(&execute_compiler_json(&request.to_string())).unwrap()
+        }
+        let start = || call(json!({"op":"start_authoring"}))["session"].clone();
+        let a = start();
+        let b = start();
+        assert_ne!(a, b);
+        let request = json!({"op":"author_step","session":a,"request":{"op":"append","text":"{","sequence":0}});
+        let other = request.clone();
+        let answer = std::thread::spawn(move || call(other)).join().unwrap();
+        assert_eq!(answer["result"]["next_sequence"], 1);
+        assert_eq!(call(request.clone())["ok"], false);
+        let mut separate = request.clone();
+        separate["session"] = b.clone();
+        assert_eq!(call(separate)["ok"], true);
+        for id in [a, b] {
+            assert_eq!(
+                call(json!({"op":"close_authoring","session":id}))["ok"],
+                true
+            );
+        }
+        assert_eq!(call(request)["ok"], false);
+    }
 
     #[test]
     fn native_export_is_reusable_without_replacing_existing_files() {

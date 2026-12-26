@@ -101,7 +101,7 @@ pub fn dispatch(
             );
         }
         let command: Command = serde_json::from_value(request).map_err(|e| e.to_string())?;
-        let entry = Index::apply(path, &command)?;
+        let (entry, work) = Index::apply_with_work(path, &command)?;
         let index = Index::open(path)?;
         let result = if entry.trial.is_some() {
             Some(index.trial_result(path, &command.operation_id)?)
@@ -117,7 +117,7 @@ pub fn dispatch(
         let policy = index.policy_for(&snapshot)?;
         return Ok(json!({"operation_id":command.operation_id,"entry":entry,
             "configured":!policy.rules.is_empty(),"checks_passed":snapshot.report.passed(),"approved_actions":current.approved_actions(),
-            "tracks":result.as_ref().map(|t|&t["tracks"]),
+            "work":work,"trial_work":result.as_ref().map(|t|&t["work"]),"tracks":result.as_ref().map(|t|&t["tracks"]),
             "active_revision":current.report.revision,"stop":result.as_ref().map(|v|&v["stop"]),
             "attempts":result.as_ref().map(|v|&v["attempts"]),"visual_review":policy.needs_review()}));
     }
@@ -190,14 +190,8 @@ pub fn dispatch(
         .next()
         .and_then(|r| r.asset.as_ref())
         .ok_or("missing v2 source metadata")?;
-    let source: Document = storage::read_json(
-        &storage::local_path(root, &format!("sources/{}.json", info.revision))
-            .map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| format!("editable source unavailable: {e}"))?;
-    if source.revision()? != info.revision {
-        return Err("stale source".into());
-    }
+    let source = Document::read_source(root, &info.revision)
+        .map_err(|e| format!("editable source unavailable: {e}"))?;
     let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let mut result = query.with_products(&source, &policy, |key| {
         let Some(rep) = build.representations.get(key) else {

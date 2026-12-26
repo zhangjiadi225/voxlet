@@ -1,15 +1,14 @@
 //! Skeleton-aware 2D authoring. Layer order controls compositing; parent order controls motion.
+mod raster;
+pub(super) use raster::Budget;
 use super::pack_writer::{build_dissected_world_bundle, PackWriteParams};
 use crate::entity::{Action, Document, REST};
-use crate::media::{composite_linear, storage::content_hash};
+use crate::media::storage::content_hash;
 use glam::{Affine2, Vec2};
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use voxlet_format::{
-    media::{BlendMode, ColorSpaceTag},
-    BoneKeyframe, BoneTrack, EasingKind, LoopMode, MotionClip3D, VoxletLimits, VoxletWorldBundle,
-};
+use voxlet_format::{BoneKeyframe, BoneTrack, EasingKind, LoopMode, MotionClip3D, VoxletWorldBundle};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,15 +112,18 @@ impl Region {
         Ok(())
     }
 
-    fn cover(&mut self, x: u16, y: u16) {
+    fn cover(&mut self, x: u16, y: u16, budget: &mut Budget) -> Result<(), String> {
         self.visible += 1;
         if let Some(last) = self.runs.last_mut() {
             if last[0] == y && last[2] == x {
                 last[2] += 1;
-                return;
+                return Ok(());
             }
         }
+        // At most 20 JSON bytes per three-u16 interval including its delimiter.
+        budget.charge(20)?;
         self.runs.push([y, x, x + 1]);
+        Ok(())
     }
 }
 
@@ -170,23 +172,7 @@ impl PixelArt {
         self.palette.keys().next().map_or(1, String::len)
     }
 
-    pub(super) fn check_budget(
-        [w, h]: [u16; 2],
-        poses: usize,
-        layers: usize,
-    ) -> Result<(), String> {
-        let pixels = usize::from(w) * usize::from(h);
-        let cost = pixels
-            .saturating_mul(poses)
-            .saturating_mul(layers)
-            .saturating_mul(16);
-        if cost > VoxletLimits::default().max_uncompressed_bytes {
-            return Err("pixel frames and ownership maps exceed the workspace budget".into());
-        }
-        Ok(())
-    }
-
-    fn prepare(&self, doc: &Document) -> Result<(Colors, Vec<usize>), String> {
+    fn prepare(&self, doc: &Document) -> Result<(Colors, Vec<usize>, Budget), String> {
         let [w, h] = self.canvas;
         let height = self.world_height.unwrap_or(h as f32);
         if w == 0 || h == 0 || !height.is_finite() || height <= 0.0 {
@@ -197,7 +183,7 @@ impl PixelArt {
             .values()
             .map(|a| a.beats_ms.len())
             .sum::<usize>();
-        Self::check_budget(self.canvas, poses, self.layers.len())?;
+        let budget = Budget::new(self.canvas, poses, self.layers.len())?;
         let width = self.glyph_width();
         if width == 0 {
             return Err("empty palette glyph".into());
@@ -269,7 +255,7 @@ impl PixelArt {
                     .ok_or_else(|| format!("{id}: missing layer"))
             })
             .collect::<Result<_, _>>()?;
-        Ok((colors, order))
+        Ok((colors, order, budget))
     }
 }
 
@@ -277,16 +263,13 @@ impl PixelArt {
 struct Projection<'a> {
     layer: &'a Layer,
     rows: &'a [String],
-    hidden: bool,
+    bounds: raster::Bounds,
     inverse: Affine2,
     region: Region,
 }
 
 impl Projection<'_> {
     fn sample(&self, point: Vec2, colors: &Colors) -> Option<[u8; 4]> {
-        if self.hidden {
-            return None;
-        }
         let p = self.inverse.transform_point2(point).floor();
         if p.min_element() < 0.0 {
             return None;
@@ -325,6 +308,30 @@ fn straight_rgba(linear: [f32; 4]) -> Rgba<u8> {
 }
 
 impl PixelArt {
+    fn pose_key(
+        &self,
+        doc: &Document,
+        action: &str,
+        beat: usize,
+    ) -> Vec<(usize, bool, [u32; 2], u32)> {
+        self.layers
+            .iter()
+            .map(|layer| {
+                let k = layer.key(action, beat);
+                let angle = doc
+                    .actions
+                    .get(action)
+                    .map_or(0., |a| a.angle(&layer.part, beat));
+                (
+                    k.frame,
+                    k.hidden,
+                    k.shift.map(f32::to_bits),
+                    angle.to_bits(),
+                )
+            })
+            .collect()
+    }
+
     fn render(
         &self,
         doc: &Document,
@@ -332,6 +339,7 @@ impl PixelArt {
         colors: &Colors,
         key: (&str, usize, u32),
         inactive: &BTreeSet<String>,
+        budget: &mut Budget,
     ) -> Result<(RgbaImage, FrameMap), String> {
         let (action, beat, time_ms) = key;
         let [w, h] = self.canvas;
@@ -366,19 +374,26 @@ impl PixelArt {
             let pose = poses[layer.part.as_str()];
             let transform = pose * Affine2::from_translation(-Vec2::from(layer.pivot));
             let mut clipped = 0;
+            let mut bounds = raster::Bounds::empty(self.canvas);
             let hidden = k.hidden || inactive.contains(&layer.part);
             if !hidden {
                 for (y, row) in rows.iter().enumerate() {
                     for (x, key) in row.as_bytes().chunks_exact(colors.width).enumerate() {
+                        if colors.values[key][3] == 0 {
+                            continue;
+                        }
                         let p =
                             transform.transform_point2(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
-                        if colors.values[key][3] > 0
-                            && (p.min_element() < 0.0 || p.x >= w as f32 || p.y >= h as f32)
-                        {
+                        bounds.include(p, self.canvas);
+                        if p.min_element() < 0.0 || p.x >= w as f32 || p.y >= h as f32 {
                             clipped += 1;
                         }
                     }
                 }
+            }
+            budget.charge(layer.part.len())?;
+            for name in layer.anchors.keys() {
+                budget.charge(name.len() + 64)?;
             }
             let anchors = layer
                 .anchors
@@ -393,7 +408,7 @@ impl PixelArt {
             projected.push(Projection {
                 layer,
                 rows,
-                hidden,
+                bounds,
                 inverse: transform.inverse(),
                 region: Region {
                     source_frame: k.frame,
@@ -409,33 +424,7 @@ impl PixelArt {
             });
         }
         let mut image = RgbaImage::new(w.into(), h.into());
-        let mut hits = Vec::with_capacity(projected.len());
-        for (x, y, px) in image.enumerate_pixels_mut() {
-            hits.clear();
-            let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-            let mut cover: Option<&str> = None;
-            for surface in projected.iter_mut().rev() {
-                if let Some(rgba) = surface.sample(point, colors) {
-                    surface.region.projected += 1;
-                    if let Some(front) = cover {
-                        surface.region.occluded_by.insert(front.to_string());
-                        continue;
-                    }
-                    surface.region.cover(x as u16, y as u16);
-                    hits.push(rgba);
-                    if rgba[3] == 255 {
-                        cover = Some(&surface.layer.part);
-                    }
-                }
-            }
-            *px = match hits.as_slice() {
-                [] => Rgba([0; 4]),
-                [only] => Rgba(*only),
-                _ => straight_rgba(hits.iter().rev().fold([0.0; 4], |dst, src| {
-                    composite_linear(dst, *src, ColorSpaceTag::Srgb, 1.0, BlendMode::Over)
-                })),
-            };
-        }
+        raster::draw(&mut image, &mut projected, colors, budget)?;
         let map = FrameMap {
             action: action.into(),
             beat,
@@ -454,10 +443,11 @@ impl PixelArt {
         doc: &Document,
         id: &str,
     ) -> Result<(VoxletWorldBundle, Vec<FrameMap>), String> {
-        let (colors, order) = self.prepare(doc)?;
+        let (colors, order, mut budget) = self.prepare(doc)?;
+        let mut reused = BTreeMap::<_, (usize, usize)>::new();
         let inactive = doc.inactive_parts(&Default::default())?;
-        let mut frames = Vec::new();
-        let mut maps = Vec::new();
+        let mut frames = Vec::<RgbaImage>::new();
+        let mut maps = Vec::<FrameMap>::new();
         let mut clips = Vec::new();
         let rest = [0, 1000];
         for (name, times, mode) in std::iter::once((REST, rest.as_slice(), LoopMode::Hold)).chain(
@@ -469,8 +459,32 @@ impl PixelArt {
             let mut keyframes = Vec::new();
             for (beat, &t) in times.iter().enumerate() {
                 if name != REST || beat == 0 {
-                    let (image, map) =
-                        self.render(doc, &order, &colors, (name, beat, t), &inactive)?;
+                    // These are the only per-beat inputs to projection within one drawing.
+                    let pose = self.pose_key(doc, name, beat);
+                    let (image, map) = if let Some(&(index, cost)) = reused.get(&pose) {
+                        budget.charge(cost)?;
+                        (
+                            frames[index].clone(),
+                            FrameMap {
+                                action: name.into(),
+                                beat,
+                                time_ms: t,
+                                ..maps[index].clone()
+                            },
+                        )
+                    } else {
+                        let before = budget.remaining();
+                        let result = self.render(
+                            doc,
+                            &order,
+                            &colors,
+                            (name, beat, t),
+                            &inactive,
+                            &mut budget,
+                        )?;
+                        reused.insert(pose, (frames.len(), before - budget.remaining()));
+                        result
+                    };
                     frames.push(image);
                     maps.push(map);
                 }
