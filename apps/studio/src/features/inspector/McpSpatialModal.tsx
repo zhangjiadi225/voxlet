@@ -56,7 +56,7 @@ export const McpSpatialModal: React.FC<McpSpatialModalProps> = ({
   viewMode,
 }) => {
   const { lang, tr } = useI18n();
-  const displayAssetLabel = localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang);
+  const displayAssetLabel = localizeAssetLabel(selectedAsset, lang);
   const [copiedKey, setCopiedKey] = useState<'mcp' | 'react' | null>(null);
 
   useEffect(() => {

@@ -18,6 +18,7 @@ apps/studio/public/*.vxc
 apps/studio/public/wasm/
 apps/studio/public/video-showcase/
 apps/studio/public/factory/
+apps/studio/public/playground/
 apps/desktop-pet/src-tauri/gen/
 showcase/packs/deepseek-whale/.fetched/
 showcase/factory/.cache/

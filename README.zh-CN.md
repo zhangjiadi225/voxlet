@@ -170,7 +170,8 @@ pnpm run build:apps
 # 本地开发。首次运行按 docs/studio/README.md 准备网页引擎
 pnpm --filter @voxlet/studio dev
 
-# 完整演示。脚本准备示例并按需构建发布版命令行工具
+# 完整演示库含长卷和拆件预览，需要 FFmpeg 和可用的图形渲染环境
+# 脚本使用 VOXLET_BIN 指定的工具，默认按需构建开发版命令行工具
 pnpm --filter @voxlet/studio run playground
 
 # 启动桌面宠物开发预览

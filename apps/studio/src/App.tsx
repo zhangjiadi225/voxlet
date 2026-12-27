@@ -34,6 +34,7 @@ import {
   formatClipLabel,
   loadFactoryAssets,
   loadVideoShowcaseAssets,
+  preparedAssets,
   type InspectorTabId,
   type StudioAsset,
 } from './registries';
@@ -95,6 +96,7 @@ export const App: React.FC = () => {
 
   // Asset library state (driven by unified assetRegistry)
   const [assets, setAssets] = useState<StudioAsset[]>(BUILTIN_ASSETS);
+  const [collection, setCollection] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [selectedAssetId, setSelectedAssetId] = useState<string>(BUILTIN_ASSETS[0].id);
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
   const [assetSearch, setAssetSearch] = useState<string>('');
@@ -135,7 +137,7 @@ export const App: React.FC = () => {
       if (!q) return true;
       return (
         a.label.toLowerCase().includes(q) ||
-        localizeAssetLabel(a.id, a.label, 'zh').toLowerCase().includes(q) ||
+        localizeAssetLabel(a, 'zh').toLowerCase().includes(q) ||
         a.specBadge.toLowerCase().includes(q) ||
         a.notice.toLowerCase().includes(q)
       );
@@ -502,6 +504,24 @@ export const App: React.FC = () => {
   }, [calibration.project, syncTelemetry]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch(assetUrl('playground/index.json'), { signal })
+      .then(response => {
+        if (!response.ok) throw Error('Playground collection not prepared');
+        return response.json();
+      })
+      .then(records => {
+        if (signal.aborted) return;
+        const prepared = preparedAssets(records, assetUrl);
+        setAssets(prev => [...prev, ...prepared]);
+        setCollection('ready');
+      })
+      .catch(() => { if (!signal.aborted) setCollection('missing'); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     loadVideoShowcaseAssets().then((videoAssets) => {
       if (videoAssets.length === 0 || cancelled) return;
@@ -819,14 +839,18 @@ export const App: React.FC = () => {
       if (edited) restoredScenes.current.set(previousId, edited);
     }
     savedBoards.current.set(previousId, storyboardRef.current);
-    const board = savedBoards.current.get(asset.id) ?? { ...EMPTY_STORYBOARD, transparent_bg: storyboardRef.current.transparent_bg };
+    // A new scene needs its backdrop even when opened after editing a transparent sprite.
+    const board = savedBoards.current.get(asset.id) ?? {
+      ...EMPTY_STORYBOARD,
+      transparent_bg: asset.isMacroScene ? false : storyboardRef.current.transparent_bg,
+    };
     setPreviousBoard(undefined);
     setStoryboard(board);
     setTransparentBg(board.transparent_bg);
     clearInspection();
     setSurfelOutlineOverride(null);
     setDeformAmount(0);
-    setActiveClipId(asset.clips[0]?.id ?? 'idle');
+    setActiveClipId(asset.startClip ?? asset.clips[0]?.id ?? 'idle');
     setPrevClipId('');
     setPaused(false);
     setTourPlaying(false);
@@ -891,9 +915,9 @@ export const App: React.FC = () => {
 
   const runShowcase = (id: ShowcaseId) => {
     stopStoryboard();
-    if (id === 'density') {
+    if (id === 'density' || id === 'mesh') {
       stopShowcase();
-      setImporterAutoSample('image');
+      setImporterAutoSample(id === 'mesh' ? 'glb' : 'image');
       setImporterOpen(true);
       return;
     }
@@ -1096,6 +1120,8 @@ export const App: React.FC = () => {
           }
         }
         if (!scene) {
+          if (selectedAsset.startClip) stageRef.current?.sendPacket({ cmd: 'playActorClip',
+            actor_id: selectedAsset.actorId, clip_id: selectedAsset.startClip });
           stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: nightBlend });
           stageRef.current?.sendPacket({ cmd: 'setTimeScale', scale: timeScale });
         }
@@ -1150,7 +1176,7 @@ export const App: React.FC = () => {
     () =>
       projectAssets.filter(a => (a.bundleUrl || a.bundleBytes) && !a.hasLiveLayers).map((a) => ({
         id: a.id,
-        title: localizeAssetLabel(a.id, a.label, lang),
+        title: localizeAssetLabel(a, lang),
         bundleUrl: a.bundleUrl,
         primary: a.id === selectedAsset.id,
         localOnly: a.localOnly,
@@ -1178,7 +1204,13 @@ export const App: React.FC = () => {
         fps={fps}
         activeShowcase={activeShowcase}
         onRunShowcase={runShowcase}
-        examples={<ExampleGallery controls={projects} meta={inspectionMeta}
+        examples={<ExampleGallery controls={projects} meta={inspectionMeta} assets={assets} collection={collection}
+          onAsset={asset => {
+            handleUserSelectAsset(asset);
+            setInspectorTab(asset.isMacroScene ? 'stage' : 'motion');
+          }}
+          onDemo={runShowcase}
+          onDrawing={id => { setInspectorTab('create'); void projects.openDrawing(id); }}
           begin={() => { stopShowcase(); stopStoryboard(); }}
           appendAt={storyboard.events.length ? storyboard.duration_ms : undefined}
           apply={(work, at) => { setInspectorTab('create'); void projects.reuse(work, changeBoard, at); }} />}

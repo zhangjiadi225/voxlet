@@ -6,7 +6,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STUDIO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$STUDIO_DIR/../.." && pwd)"
-BIN="$REPO_ROOT/target/release/voxlet"
+BIN="${VOXLET_BIN:-$REPO_ROOT/target/debug/voxlet}"
 PUB_DIR="$STUDIO_DIR/public"
 BUILD_ONLY=0
 
@@ -18,8 +18,12 @@ elif [[ -n "${1:-}" ]]; then
 fi
 
 if [[ ! -x "$BIN" ]]; then
-  echo "Building voxlet CLI (release)..."
-  (cd "$REPO_ROOT" && cargo build --release -p voxlet-cli)
+  if [[ -n "${VOXLET_BIN:-}" ]]; then
+    echo "VOXLET_BIN is not executable: $BIN" >&2
+    exit 1
+  fi
+  echo "Building voxlet CLI (development)..."
+  (cd "$REPO_ROOT" && cargo build --locked -p voxlet-cli)
 fi
 
 mkdir -p "$PUB_DIR"
@@ -60,6 +64,8 @@ echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ 
 echo "Compiling voxbot-3d-stage.vxc (articulated rig with accessories) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-3d-stage/scene.json" \
   --out "$PUB_DIR/voxbot-3d-stage.vxc"
+
+VOXLET_BIN="$BIN" node "$SCRIPT_DIR/prepare-gallery.mjs"
 
 VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
 VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"

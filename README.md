@@ -170,7 +170,8 @@ pnpm run build:apps
 # Develop locally after preparing the WebAssembly module in docs/studio/README.md
 pnpm --filter @voxlet/studio dev
 
-# Full playground. The script prepares demos and builds a release CLI if missing.
+# Full Playground with scene and object previews. Requires FFmpeg and a GPU renderer.
+# Uses VOXLET_BIN or builds the development CLI if missing.
 pnpm --filter @voxlet/studio run playground
 
 # Run Desktop Pet in browser or Tauri dev mode

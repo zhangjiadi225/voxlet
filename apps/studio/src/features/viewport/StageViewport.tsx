@@ -142,9 +142,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 }) => {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const renderSize = calibrationView?.camera.size ?? layerPreview?.size;
-  // Keep the full drawing above the floating controls. Only CSS layout
-  // changes here. The fixed renderSize also drives the PNG output.
-  const availableHeight = layerPreview ? 'calc(100cqh - 72px)' : '100cqh';
+  const frame = renderSize ?? selectedAsset.frame;
+  // Keep drawings and wide compositions above the toolbar without changing
+  // the pixel dimensions used by calibration or PNG exports.
+  const reserveToolbar = layerPreview || (!calibrationView && selectedAsset.frame);
+  const availableHeight = reserveToolbar ? 'calc(100cqh - 72px)' : '100cqh';
   const { lang, tr } = useI18n();
   if (selectedAsset.category === 'video-particle') {
     return <VideoCompareStage asset={selectedAsset} />;
@@ -202,7 +204,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         }}
         style={{
           position: 'relative',
-          containerType: renderSize ? 'size' : undefined,
+          containerType: frame ? 'size' : undefined,
           flex: 1,
           overflow: 'hidden',
           minWidth: 0,
@@ -220,12 +222,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             ref={stageRef}
             wasmModuleLoader={loadStudioWasm}
             renderSize={renderSize}
-            style={renderSize ? {
-              width: `min(100cqw, ${availableHeight} * ${renderSize[0] / renderSize[1]})`,
-              height: `min(${availableHeight}, ${100 * renderSize[1] / renderSize[0]}cqw)`, flexShrink: 0,
-              marginBottom: layerPreview ? 56 : undefined,
-              maxWidth: layerPreview && renderSize[0] / layerPreview.density,
-              maxHeight: layerPreview && renderSize[1] / layerPreview.density,
+            style={frame ? {
+              width: `min(100cqw, ${availableHeight} * ${frame[0] / frame[1]})`,
+              height: `min(${availableHeight}, ${100 * frame[1] / frame[0]}cqw)`, flexShrink: 0,
+              marginBottom: reserveToolbar ? 56 : undefined,
+              maxWidth: layerPreview && frame[0] / layerPreview.density,
+              maxHeight: layerPreview && frame[1] / layerPreview.density,
               imageRendering: layerPreview ? 'auto' : undefined,
             } : undefined}
             interactive={!calibrationView?.locked}

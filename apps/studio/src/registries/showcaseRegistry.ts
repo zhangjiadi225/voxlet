@@ -1,5 +1,47 @@
 export type LiveShowcase = 'actions' | 'morph' | 'agent' | 'hd2d';
-export type ShowcaseId = LiveShowcase | 'density';
+export type ShowcaseId = LiveShowcase | 'density' | 'mesh';
+
+export const SHOWCASE_ITEMS: readonly {
+  id: LiveShowcase;
+  label: string;
+  labelZh: string;
+  title: string;
+  titleZh: string;
+  cover: string;
+}[] = [
+  {
+    id: 'actions',
+    label: 'Action Chain',
+    labelZh: '动作连播',
+    title: 'Preview smooth multi-action Bezier chaining and universal particle VFX',
+    titleZh: '演示多动作平滑衔接与通用粒子炸开/聚拢特效',
+    cover: 'deepseek-whale-stage',
+  },
+  {
+    id: 'morph',
+    label: 'Morph',
+    labelZh: '跨形态变形',
+    title: 'Cross-asset Oklab particle morph between 2.5D and 3D (Flow / Vortex / Reform)',
+    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2.5D ↔ 3D）',
+    cover: 'shanhai-yinglong',
+  },
+  {
+    id: 'agent',
+    label: 'Agent',
+    labelZh: '智能体交互',
+    title: 'Interactive agent state machine, emotion bursts, and lip-sync speech bubbles',
+    titleZh: '演示像素智能体状态机、情绪爆发与口型同步气泡',
+    cover: 'shanhai-jiuwei',
+  },
+  {
+    id: 'hd2d',
+    label: 'HD-2D Night',
+    labelZh: 'HD-2D 夜景',
+    title: 'HD-2D sprite lighting, depth parallax, and day-to-night tour',
+    titleZh: 'HD-2D 精灵光照、景深视差与昼夜光影巡航',
+    cover: 'shanhai-kun',
+  },
+];
 
 /** Example choices belong to Studio. A look is usable only if every binding resolves. */
 export const BOT_LOOKS = [
