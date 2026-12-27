@@ -675,6 +675,29 @@ fn sample_pose(interval: Option<(&BoneKeyframe, &BoneKeyframe, f32)>, norm_t: f3
     }
 }
 
+/// Shared shortest-arc transform blend for base transitions and masked poses.
+/// Image selection, deformation and IK targets remain owned by the base clip.
+fn blended_local_trs(
+    from: &BoneKeyframe,
+    to: &BoneKeyframe,
+    weight: f32,
+) -> ([f32; 3], [f32; 4], [f32; 3]) {
+    let q0 = Quat::from_array(from.rotation_quat).normalize();
+    let mut q1 = Quat::from_array(to.rotation_quat).normalize();
+    if q0.dot(q1) < 0.0 {
+        q1 = -q1;
+    }
+    (
+        Vec3::from_array(from.translation)
+            .lerp(Vec3::from_array(to.translation), weight)
+            .to_array(),
+        q0.slerp(q1, weight).normalize().to_array(),
+        Vec3::from_array(from.scale)
+            .lerp(Vec3::from_array(to.scale), weight)
+            .to_array(),
+    )
+}
+
 /// Samples (previous frame, next frame, local weight) for pixel flow interpolation.
 pub fn sample_bone_frame_blend(
     clip: &MotionClip3D,
@@ -978,6 +1001,7 @@ pub fn evaluate_actor_skeleton(
     let mut discard_morph_weights = Vec::new();
     evaluate_compiled_actor_skeleton(
         actor_idx,
+        actor_idx, // Standalone evaluations have no persistent instance seed.
         spec,
         rig,
         &compiled,
@@ -986,9 +1010,11 @@ pub fn evaluate_actor_skeleton(
         effective_yaw,
         pitch,
         roll,
+        spec.scale,
         actor_scale_mul,
         clip_id,
         clip_clock_ms,
+        None,
         camera_yaw,
         deform,
         &empty_overrides,
@@ -1031,6 +1057,7 @@ pub(crate) fn rotation_keys(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_compiled_actor_skeleton(
     actor_idx: usize,
+    motion_seed: usize,
     spec: &SceneActorSpec,
     rig: &RigTemplate,
     compiled: &CompiledRig,
@@ -1039,9 +1066,11 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     effective_yaw: f32,
     pitch: f32,
     roll: f32,
+    actor_scale: f32,
     actor_scale_mul: Vec3,
     clip_id: &str,
     clip_clock_ms: f64,
+    pose_layer: Option<&std::sync::Arc<crate::animation::BoundPoseLayer>>,
     camera_yaw: f32,
     deform: CardDeformContext,
     param_overrides: &HashMap<String, f32>,
@@ -1070,6 +1099,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
     let starts = (out_bricks.len(), out_cards.len(), out_surfels.len());
+    let wind_phase = motion_seed as f32 * 0.9;
     let rel = wrap_angle(effective_yaw - camera_yaw);
     let mut variant_clip: Option<String> = None;
     let mut variant_basis: Option<String> = None;
@@ -1100,6 +1130,15 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         variant_basis = Some(basis);
     }
     let time = sampled.map_or(0., |sample| sample.progress);
+    // The layer selects a concrete clip independent of camera direction.
+    // Its own cadence and loop mode use the same unwrapped actor clock.
+    let layer_sample = pose_layer
+        .filter(|layer| layer.spec.weight > 0.)
+        .and_then(|layer| {
+            let clip = rig.clips.get(layer.clip)?;
+            (clip.id == layer.spec.clip_id)
+                .then(|| (layer, clip_time(clip, clip_clock_ms).progress))
+        });
     let prev_clip = cross_fade.as_ref().map(|cf| {
         let (index, sample, _, _, variant) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
         (index, sample.map_or(0., |t| t.progress), variant.is_some())
@@ -1200,7 +1239,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     };
 
     let actor_rot = Quat::from_euler(EulerRot::ZYX, effective_yaw, pitch, roll).normalize();
-    let root_scale = Vec3::splat(spec.scale) * actor_scale_mul;
+    let root_scale = Vec3::splat(actor_scale) * actor_scale_mul;
     let actor_root_mat = Mat4::from_scale_rotation_translation(root_scale, actor_rot, world_pos);
 
     let remap0 = [
@@ -1233,38 +1272,38 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         let current = key_interval(keys(clip, bi), time);
         let cur_sample = sample_pose(current, time);
         let mut variant_frame = None;
-        let sample = if let (Some(cf), Some((pc, t, variant))) = (cross_fade.as_ref(), prev_clip) {
-            let prev_sample = sample_pose(key_interval(keys(pc, bi), t), t);
-            // The transition cache only knows the logical clip. The resolved
-            // pose owns the outgoing drawing for this camera, including exact keys.
-            variant_frame = variant.then_some(u32::from(prev_sample.frame_index));
-            let w = cf.weight.clamp(0.0, 1.0);
-            let q0 = Quat::from_array(prev_sample.rotation_quat).normalize();
-            let mut q1 = Quat::from_array(cur_sample.rotation_quat).normalize();
-            if q0.dot(q1) < 0.0 {
-                q1 = -q1;
-            }
-            BoneKeyframe {
-                t: cur_sample.t,
-                translation: Vec3::from_array(prev_sample.translation)
-                    .lerp(Vec3::from_array(cur_sample.translation), w)
-                    .to_array(),
-                rotation_quat: q0.slerp(q1, w).normalize().to_array(),
-                scale: Vec3::from_array(prev_sample.scale)
-                    .lerp(Vec3::from_array(cur_sample.scale), w)
-                    .to_array(),
-                twist_yaw: prev_sample.twist_yaw
-                    + (cur_sample.twist_yaw - prev_sample.twist_yaw) * w,
-                bend: prev_sample.bend + (cur_sample.bend - prev_sample.bend) * w,
-                ik_target_delta: Vec3::from_array(prev_sample.ik_target_delta)
-                    .lerp(Vec3::from_array(cur_sample.ik_target_delta), w)
-                    .to_array(),
-                frame_index: cur_sample.frame_index,
-                easing: cur_sample.easing,
-            }
-        } else {
-            cur_sample
-        };
+        let mut sample =
+            if let (Some(cf), Some((pc, t, variant))) = (cross_fade.as_ref(), prev_clip) {
+                let prev_sample = sample_pose(key_interval(keys(pc, bi), t), t);
+                // The transition cache only knows the logical clip. The resolved
+                // pose owns the outgoing drawing for this camera, including exact keys.
+                variant_frame = variant.then_some(u32::from(prev_sample.frame_index));
+                let w = cf.weight.clamp(0.0, 1.0);
+                let (translation, rotation_quat, scale) =
+                    blended_local_trs(&prev_sample, &cur_sample, w);
+                BoneKeyframe {
+                    t: cur_sample.t,
+                    translation,
+                    rotation_quat,
+                    scale,
+                    twist_yaw: prev_sample.twist_yaw
+                        + (cur_sample.twist_yaw - prev_sample.twist_yaw) * w,
+                    bend: prev_sample.bend + (cur_sample.bend - prev_sample.bend) * w,
+                    ik_target_delta: Vec3::from_array(prev_sample.ik_target_delta)
+                        .lerp(Vec3::from_array(cur_sample.ik_target_delta), w)
+                        .to_array(),
+                    frame_index: cur_sample.frame_index,
+                    easing: cur_sample.easing,
+                }
+            } else {
+                cur_sample
+            };
+
+        if let Some((layer, t)) = layer_sample.filter(|(l, _)| l.affected.get(bi) == Some(&true)) {
+            let overlay = sample_pose(key_interval(keys(layer.clip, bi), t), t);
+            (sample.translation, sample.rotation_quat, sample.scale) =
+                blended_local_trs(&sample, &overlay, layer.spec.weight);
+        }
 
         let rest_rot = Quat::from_array(bone.rest_rotation_quat).normalize();
         let mut local_rot = (rest_rot * Quat::from_array(sample.rotation_quat)).normalize();
@@ -1425,8 +1464,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     (prev_fi + dir_frame_offset).min(max_frame)
                 };
                 let card_scale_xy = Vec2::new(
-                    spec.scale * (actor_scale_mul.x + actor_scale_mul.y) * 0.5,
-                    spec.scale * actor_scale_mul.z,
+                    actor_scale * (actor_scale_mul.x + actor_scale_mul.y) * 0.5,
+                    actor_scale * actor_scale_mul.z,
                 );
                 out_cards.push(EvaluatedCardInstance {
                     anchor_world: bone_world_pos,
@@ -1441,7 +1480,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     morph_arc_strength: arc_strength,
                     is_cross_clip_morph,
                     facing: card.facing,
-                    wind_phase: actor_idx as f32 * 0.9,
+                    wind_phase,
                     wind_amplitude: if matches!(card.facing, CardFacing::HangingBanner) {
                         0.6
                     } else {
@@ -1458,15 +1497,15 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let root_world = bone_world_pos;
                 let local_target = (Vec3::from_array(ik_spec.rest_target)
                     + Vec3::from_array(sample.ik_target_delta))
-                    * spec.scale;
+                    * actor_scale;
                 let target_world = root_world + world_rot * local_target;
                 let pole_world = world_rot * Vec3::from_array(ik_spec.pole_hint);
 
                 let sol = solve_two_bone_ik(
                     root_world,
                     target_world,
-                    ik_spec.upper_len * spec.scale,
-                    ik_spec.lower_len * spec.scale,
+                    ik_spec.upper_len * actor_scale,
+                    ik_spec.lower_len * actor_scale,
                     pole_world,
                 );
                 if observations.is_some() {
@@ -1479,7 +1518,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 if let Some(&ub_idx) = brick_lookup.get(&ik_spec.upper_brick_id) {
                     let ub = &bricks[ub_idx];
                     let u_mat = Mat4::from_scale_rotation_translation(
-                        Vec3::splat(spec.scale),
+                        Vec3::splat(actor_scale),
                         sol.upper_rot,
                         sol.root_pos,
                     );
@@ -1501,7 +1540,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 if let Some(&lb_idx) = brick_lookup.get(&ik_spec.lower_brick_id) {
                     let lb = &bricks[lb_idx];
                     let l_mat = Mat4::from_scale_rotation_translation(
-                        Vec3::splat(spec.scale),
+                        Vec3::splat(actor_scale),
                         sol.lower_rot,
                         sol.mid_pos,
                     );
@@ -1553,19 +1592,16 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         }
     }
     let mut sockets = Vec::new();
+    let mut socket_transforms = Vec::new();
     for (si, socket) in rig.sockets.iter().enumerate() {
         let Some(bone_idx) = compiled.socket_bones[si] else {
             continue;
         };
         let s_pos =
             bone_world_mats[bone_idx].transform_point3(Vec3::from_array(socket.local_offset));
-        if observations.is_some() {
-            sockets.push((si, s_pos));
-        }
-        let Some(part) = socket_parts[si] else {
+        if observations.is_none() && socket_parts[si].is_none() {
             continue;
-        };
-        let part_opt = &socket.allowed_parts[part];
+        }
         let bone_rot = bone_world_rots[bone_idx];
         let bone_scale = bone_world_scales[bone_idx];
 
@@ -1577,7 +1613,15 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         };
         let s_rot = (bone_rot * local_rot).normalize();
         let s_scale = bone_scale * Vec3::from_array(socket.local_scale);
-
+        let s_mat = Mat4::from_scale_rotation_translation(s_scale, s_rot, s_pos);
+        if observations.is_some() {
+            sockets.push((si, s_pos));
+            socket_transforms.push(s_mat);
+        }
+        let Some(part) = socket_parts[si] else {
+            continue;
+        };
+        let part_opt = &socket.allowed_parts[part];
         match &part_opt.visual {
             BoneVisual::Brick {
                 brick_id,
@@ -1589,7 +1633,6 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let brick = &bricks[b_idx];
                 let frame_count = brick.frames.len().max(1);
                 let f_idx = (*default_frame as usize).min(frame_count - 1);
-                let s_mat = Mat4::from_scale_rotation_translation(s_scale, s_rot, s_pos);
                 out_bricks.push(EvaluatedBrickInstance {
                     world_from_local: s_mat,
                     local_from_world: s_mat.inverse(),
@@ -1630,7 +1673,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     morph_arc_strength: 0.0,
                     is_cross_clip_morph: false,
                     facing: card.facing,
-                    wind_phase: actor_idx as f32 * 0.9,
+                    wind_phase,
                     wind_amplitude: if matches!(card.facing, CardFacing::HangingBanner) {
                         0.6
                     } else {
@@ -1753,14 +1796,14 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
 
                 let (bounds_center, bounds_radius) = if w_min.x.is_finite() {
                     let c = (w_min + w_max) * 0.5;
-                    let r = ((w_max - w_min).length() * 0.5 + surfel.radius_scale * spec.scale)
+                    let r = ((w_max - w_min).length() * 0.5 + surfel.radius_scale * actor_scale)
                         .max(1.0);
                     (c, r)
                 } else {
                     let bmin = Vec3::from_array(eff_bmin);
                     let bmax = Vec3::from_array(eff_bmax);
                     let c = actor_root_mat.transform_point3((bmin + bmax) * 0.5);
-                    let r = ((bmax - bmin).length() * 0.5 * spec.scale).max(1.0);
+                    let r = ((bmax - bmin).length() * 0.5 * actor_scale).max(1.0);
                     (c, r)
                 };
                 let world_centroid = if sum_weight > 1e-5 {
@@ -1843,11 +1886,13 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         let view_input = (needs_view && view_values.is_none()).then(|| {
             Box::new(crate::view::ActorViewInput {
                 layer_edits: edits.cloned(),
+                motion_seed,
                 preview_driver: preview_driver.cloned(),
                 world_pos,
                 effective_yaw,
                 pitch,
                 roll,
+                actor_scale,
                 actor_scale_mul,
                 deform,
                 subframe_smooth,
@@ -1871,6 +1916,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         });
         poses.push(crate::observation::ActorPose {
             view_input,
+            pose_layer: pose_layer.cloned(),
+            placement: None,
             effective_yaw,
             actor_index: actor_idx,
             actor_id: spec.id.clone(),
@@ -1890,6 +1937,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             }),
             transitioning: cross_fade.is_some(),
             sockets,
+            socket_transforms,
             ik,
             root: actor_root_mat,
             bones: bone_world_mats,
@@ -2376,6 +2424,38 @@ mod tests {
     }
 
     #[test]
+    fn pose_layer_moves_the_card_without_replacing_its_drawing_or_deformation() {
+        let mut world = directional_bundle();
+        let rig = &mut world.rigs[0];
+        let mut overlay = rig.clips[0].clone();
+        overlay.id = "lift".into();
+        let key = &mut overlay.tracks[0].keyframes[0];
+        key.translation = [0., 0., 8.];
+        key.frame_index = 3;
+        key.bend = 0.75;
+        rig.clips.push(overlay);
+        let mut sim = VoxletSimulation::new(world);
+        sim.secondary_motion_enabled = false;
+        let before = sim.peek_world();
+        sim.try_apply_packet(HostPacket::SetActorPoseLayer {
+            actor_id: "hero".into(),
+            layer: Some(crate::packet::ActorPoseLayer {
+                root_bone_id: "root".into(),
+                clip_id: "lift".into(),
+                weight: 0.5,
+            }),
+        })
+        .unwrap();
+        let after = sim.peek_world();
+        let a = &before.frame.card_instances[0];
+        let b = &after.frame.card_instances[0];
+        assert_eq!(b.anchor_world.z, a.anchor_world.z + 4.);
+        assert_eq!(b.frame_index, a.frame_index);
+        assert_eq!(b.prev_frame_index, a.prev_frame_index);
+        assert_eq!(b.ffd_bend, a.ffd_bend);
+    }
+
+    #[test]
     fn observed_anchors_and_ik_follow_blended_and_previewed_transforms() {
         use voxlet_format::{RigSocketSpec, TwoBoneIkSpec};
         let mut world = directional_bundle();
@@ -2577,6 +2657,79 @@ mod tests {
             before.actor("hero").unwrap().bones[0],
             after.actor("hero").unwrap().bones[0]
         );
+    }
+
+    #[test]
+    fn body_and_socket_wind_follow_the_instance_across_compaction_and_view_replay() {
+        use voxlet_format::{RigSocketSpec, SocketPartOption};
+
+        let mut world = directional_bundle();
+        world.cards[0].facing = CardFacing::HangingBanner;
+        let rig = &mut world.rigs[0];
+        rig.sockets.push(RigSocketSpec {
+            id: "mount".into(),
+            label: "Mount".into(),
+            bone_id: "root".into(),
+            category: String::new(),
+            local_offset: [1., 0., 0.],
+            local_rotation_quat: Quat::IDENTITY.to_array(),
+            local_scale: [1.; 3],
+            default_part_id: Some("banner".into()),
+            allowed_parts: vec![SocketPartOption {
+                id: "banner".into(),
+                label: "Banner".into(),
+                visual: rig.bones[0].visual.clone(),
+            }],
+            hides_bones: Vec::new(),
+        });
+        let mut sim = VoxletSimulation::new(world);
+        for id in ["earlier", "survivor"] {
+            sim.try_apply_packet(HostPacket::SpawnActor {
+                actor_id: id.into(),
+                template_id: "hero".into(),
+                position: [0.; 3],
+                yaw: 0.,
+            })
+            .unwrap();
+        }
+        let phases = |frame: &crate::SimFrameSnapshot, pose: &crate::observation::ActorPose| {
+            let cards = &frame.card_instances[pose.cards.clone()];
+            assert_eq!(cards.len(), 2);
+            [cards[0].wind_phase, cards[1].wind_phase]
+        };
+        let before = sim.peek_world();
+        let expected = phases(&before.frame, before.actor("survivor").unwrap());
+        assert_ne!(
+            expected,
+            phases(&before.frame, before.actor("earlier").unwrap())
+        );
+
+        sim.try_apply_packet(HostPacket::DespawnActor {
+            actor_id: "earlier".into(),
+        })
+        .unwrap();
+        let frozen = sim.peek_world();
+        let survivor = frozen.actor("survivor").unwrap();
+        assert_eq!(survivor.actor_index, 1);
+        assert_eq!(phases(&frozen.frame, survivor), expected);
+
+        // The same roster freshly loaded assigns a different seed to slot 1.
+        // Re-evaluating the frozen directional drawing must use its original seed.
+        let fresh = VoxletSimulation::new(sim.bundle.clone());
+        let view = fresh.evaluate_view(
+            &frozen,
+            &crate::ViewSpec {
+                view_id: "side".into(),
+                camera: crate::CameraState {
+                    yaw_rad: FRAC_PI_2,
+                    ..sim.camera
+                },
+                camera_version: 1,
+                parallax_strength: 0.,
+                lod_bias: 1.,
+            },
+        );
+        assert_eq!(phases(&view.frame, &view.actors[1]), expected);
     }
 
     #[test]

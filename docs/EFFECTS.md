@@ -1,0 +1,199 @@
+# Native effect tracks
+
+A host schedules a named clip once. The Rust renderer binds its tracks to the loaded scene,
+reads the evaluated main-view pose on each submitted frame and projects world positions with
+the same snapped camera as the scene. The GPU draws transparent instances after particles,
+before final composition and nearest-neighbor upscaling. No DOM overlay or pixel readback is
+required. [TypeScript definitions](../packages/protocol/src/effects.ts) and the
+[Rust command schema](../crates/voxlet-gpu/src/effects/timeline.rs) describe the same commands.
+
+## Mounted renderers
+
+The Web stage and React Native view expose `sendEffectCommand(command)` on the mounted handle.
+On React Native await the result and check `ok` before assuming the effect is scheduled.
+The C and JNI inspection request is `{"op":"effect","command":{"op":"clear"}}`.
+Check `effectTimeline` when loading an older binary. Schedule after a scene and GPU surface
+are attached. Replacing the renderer or loading another bundle discards its effect history.
+
+## Web example
+
+Start with a loaded engine and pause automatic stepping before using this manual loop.
+Pick two actors from an observed frame. A missing socket falls back to the actor origin in
+this example. The engine rejects an explicitly named socket if it does not exist.
+
+```ts
+import { sendEffectCommand, stepObserved, type VoxletEffectAnchor } from '@voxlet/web';
+import type { WasmVoxletEngineInstance } from '@voxlet/protocol';
+
+export function playRelay(engine: WasmVoxletEngineInstance) {
+  const { frame, events } = stepObserved(engine, 0);
+  if (!frame) return events; // Retry on a later frame if the surface is being recreated.
+  const [a, b] = frame.actors;
+  if (!a || !b) throw new Error('Load a scene with two visible actors');
+  const tip = a.sockets[0];
+  const source = tip ? { actor: a.id, socket: tip.id } : { actor: a.id };
+  const target: VoxletEffectAnchor = { actor: b.id, offset: [0, 0, 6] };
+  const color = 0x65dcff;
+
+  sendEffectCommand(engine, {
+    op: 'play', id: 'relay', startMs: frame.timeMs,
+    tracks: [
+      { at: source, color, durationMs: 500, fadeOutMs: 100,
+        effect: { kind: 'glow', radius: 12 } },
+      { at: source, color, durationMs: 500,
+        effect: { kind: 'trail', width: 3, historyMs: 140, breakDistance: 8 } },
+      { at: source, color, delayMs: 80, durationMs: 380, fadeInMs: 60,
+        effect: { kind: 'beam', to: target, width: 2, glow: 5 } },
+      { at: target, color, delayMs: 400, durationMs: 240,
+        effect: { kind: 'burst', count: 16, radius: 32, width: 2, seed: 42 } },
+      { at: target, color, delayMs: 400, durationMs: 400,
+        effect: { kind: 'shockwave', radius: 36, width: 3 } },
+    ],
+  });
+  return events;
+}
+```
+
+Resume the normal render loop or call `stepObserved(engine, dtMs)` once per tick. Deliver
+returned events to your application. The regular loop needs no per-frame effect callback.
+
+- Anchors take `{ world: [x, y, z] }`, `{ actor }`, `{ actor, bone }` or `{ actor, socket }`.
+  Both ends of a beam follow the current pose. Under perspective the renderer uses the
+  endpoints' clip-space weights to interpolate depth along beams and trails. A missing pose hides that track and breaks
+  its trail. Removing an actor retires any clip that references it, including beam targets.
+- The observed socket's `position` follows the rendered joint. `logicalPosition` stays
+  on the pre-view contact pose. `worldFromSocket` contains 16 column-major values for
+  the visible attachment's position, rotation and scale, including on empty sockets.
+  For a detach, sample at the event time before unequipping, retain that transform and
+  use a world anchor for an independent effect. The host decides whether to detach.
+- An actor anchor accepts an optional finite `offset: [x, y, z]` in actor-local units.
+  The example aims six local units above the second actor's origin, useful for a single
+  card with no chest socket. The renderer adds `pose.root.transform_vector3(offset)`
+  to the resolved root, bone or socket position each frame. Rotation and scale come from
+  the actor root even when a bone rotates independently. Omitting the offset keeps the
+  exact anchor position. A `world` anchor rejects `offset`.
+- Screen widths and radii use virtual pixels. Ground shadows and `breakDistance` use world
+  units. `color` packs RGB as `0xRRGGBB`. `alpha` defaults to 1. Each point follows linear scene
+  depth even when parallax is active. Depth varies along beam and trail segments. Supply
+  `depth` in [0, 1] to override it, with 0 in front. Effects test scene depth and leave
+  the depth buffer intact.
+- Clips blend in submission order, tracks in array order. A positive beam `glow` adds a
+  soft band on each side. Glow uses local opacity falloff, with no full-frame bloom pass.
+- Tracks run from `startMs + delayMs` inclusive for `durationMs` milliseconds. Durations
+  and delays use integer milliseconds. Each optional linear fade may span at most the
+  duration. Overlapping fades multiply. Burst and shockwave also fade as they expand.
+
+## Projecting a ground shadow
+
+Add this track to the example's array before the luminous tracks. It follows actor `a`
+for the duration of the relay. No per-frame camera query is needed.
+
+```ts
+{
+  at: { actor: a.id }, color: 0x161a2a, alpha: 0.35, durationMs: 800,
+  effect: {
+    kind: 'shadow', width: 7, length: 5, height: 9,
+    light: [0.5, 0.3, -1], groundZ: 0, falloff: 1.5,
+  },
+}
+```
+
+A single world-space ellipse represents the footprint of a vertical caster. `width` is
+the full width across the light ray. `length` runs along the ray and defaults to `width`.
+With overhead light the length axis is world X. `height` extends upward from the anchor
+and defaults to zero. All three dimensions and the receiving plane's `groundZ` are world
+units. `light` points in the direction light travels. It must point down and defaults to
+`[0, 0, -1]`. For example, `[0.5, 0, -1]` shifts the footprint half a unit in X per unit
+of elevation. A caster eight units tall adds four units of length and moves its midpoint
+another two units. `falloff` controls edge softness, with a default exponent of 1.5 and
+zero for a hard edge.
+
+The shader projects the ellipse with the scene camera. It interpolates linear depth across
+the plane with a small bias toward the camera so a coplanar floor receives the shadow.
+Foreground geometry can cover it. The default plane is the environment's `base_ground_z`.
+An anchor below that plane is clamped to the plane for the offset calculation. Set
+`groundZ` explicitly for elevated platforms or lowered floors. The plane extends through
+gaps and transparent areas. It does not follow slopes, stairs, or changes in terrain height.
+The ellipse approximates the caster independently of limb outlines and scene lights.
+
+The existing contact shading on opaque stages stays enabled. An explicit shadow blends on
+top of it, so reduce `alpha` where both overlap. On transparent stages this track can supply
+a visible shadow by itself. Leave `depth` unset to preserve floor occlusion.
+
+## Lifetime and replay
+
+A new `play` with the same ID replaces all tracks in place and resets history. The renderer
+checks every binding, number range and allocation budget first. Invalid input returns an
+error and preserves the previous clip. `{ op: 'cancel', id: 'relay' }` rejects unknown or
+retired IDs. `{ op: 'clear' }` removes all scheduled clips and restores the scene clock.
+Loading a new bundle resets tracks, clock, host primitives and card projections.
+
+Time defaults to the scene's integer milliseconds. For controlled playback send
+`{ op: 'clock', timeMs: 160 }` before stepping. This sets the time for every clip and leaves
+simulation time and poses under host control. Use `timeMs: null` to resume scene time.
+A clip retires on the first sample at or beyond its final end. Replay from a fresh schedule
+after retirement. Identical seeds, camera, times and pose samples reproduce the same tracks.
+Trails use actual world samples reprojected with the current camera. Repeating a timestamp
+replaces its latest sample. Rewinding, losing a pose or exceeding `breakDistance` breaks
+the ribbon. Rebuild history by replaying samples when seeking to an arbitrary point.
+
+Each layer is bounded by the smaller of `VoxletLimits.max_instances_per_frame` and the GPU
+buffer capacity divided by 64 bytes. A clip reserves its worst case across all tracks,
+including delayed tracks. Shadow, glow and shockwave each cost one instance, beam one plus
+one for a halo, burst `count`, and trail `min(historyMs, durationMs)` for a one-millisecond
+sample grid.
+
+## Coordinating with action markers
+
+[Action markers](./ANIMATION.md) report crossings after the step. For a hit at a known
+offset, start the action and queue its effect before stepping. For example, when a
+normal-speed action starts at scene time 1000 ms, set `startMs: 1000` and `delayMs: 300`
+for its 300 ms accent. The first submitted frame at or after 1300 ms will show the
+effect at its current age, provided the track is still active. Cancel or replace the
+named clip if playback is interrupted. An external effect clock needs the corresponding
+offset in its own time domain.
+
+A `clipMarker` event's `at_ms` is the scene time of the crossing. Its `clock_ms` and
+`clip_time_ms` describe the action. A fractional scene start or stride-adjusted patrol
+can yield a fractional `at_ms`. The effect API requires safe integer milliseconds.
+For a reactive effect tied to scene time, `Math.ceil(event.at_ms)` rounds up to avoid an
+early start. `stepObserved` returns the event after presentation, so a new command can
+first affect a subsequent draw. A step that spans a whole short effect can miss every
+visible sample. To guarantee visible feedback after a late notification, choose the
+current frame's `timeMs` as a fresh start and request a zero-delta draw. That choice
+changes the authored timing. A null frame has no submitted pose. Keep its events and
+choose the same timing policy when a later frame becomes available.
+
+The CLI's exact storyboard clock handles the existing storyboard events, including
+particle bursts. A separate export does not inherit live subscriptions, queued tracks,
+or recorded trail samples. To reproduce these tracks in Rust, replay commands and
+poses at the same boundaries and prepare effects before each draw.
+
+## Host primitives and Rust integration
+
+For a custom view-space overlay, fill a reusable `new VoxletEffects(width, height)` with
+`ellipse`, `rect` or `segment`. Call `clear()` before refilling it. Return the batch from
+the optional synchronous `stepObserved` callback or call `batch.submit(engine)` before a
+step. Never re-enter the engine from the callback. This layer draws after scheduled tracks
+for one playback submission only. Omitting the next batch removes it. Live observations using
+the submitted camera can read these layers. Other cameras, independent observations and
+static references omit them.
+
+Rust hosts use `VoxletGpuRenderer::apply_effect_command(&sim.bundle, command)`. Before each
+draw call `prepare_effects(&sim.bundle, snapshot, actors, [width, height])` with the actual
+view from `sim.evaluated_main_view(&sample)`, falling back to the original `step_rendered`
+sample when absent. Invoke `forget_actor_effects(id)` before recycling entity IDs.
+The embedded runtime handles these steps for web clients. `set_view_effects` accepts
+`VIEW_EFFECT_STRIDE` floats per primitive and an empty slice clears that layer.
+
+For fixed planes, `engine.setCardUvProjection?.(cardId, coefficients)` remaps top-left
+texture coordinates for every instance of a card. Supply a `Float32Array` of
+`[a,b,c,d,e,f,g,h]` to sample `[(a*u+b*v+c)/w, (d*u+e*v+f)/w]` with `w = g*u+h*v+1`.
+The denominator must remain positive throughout the unit square. An empty array restores
+the identity transform. The world footprint is unchanged.
+
+While a nonidentity projection is active, that plane stays textured during clip
+changes, shatter and implode. RGBA and indexed colour frames blend at the projected
+coordinates. Other cards keep their particle effects. Clearing the projection restores
+the usual particle transitions. Independent observations and static references always
+use the original texture mapping.

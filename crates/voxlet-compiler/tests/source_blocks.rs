@@ -92,6 +92,11 @@ fn one_point_replaces_one_block_and_both_revisions_reopen() {
         .keys()
         .find(|k| k.starts_with("sources/blocks/"))
         .unwrap();
+    let missing = root.join("detached.json");
+    fs::rename(root.join(key), &missing).unwrap();
+    let error = Document::read_source(root, &rev).unwrap_err();
+    assert!(error.contains(key) && error.contains(&rev), "{error}");
+    fs::rename(missing, root.join(key)).unwrap();
     fs::write(root.join(key), b"{}").unwrap();
     assert!(Document::read_source(root, &rev).is_err());
     assert!(doc.build(root, None).is_err());

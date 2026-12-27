@@ -53,6 +53,12 @@ pub enum Request {
         size: [u32; 2],
         input: LayerInput,
     },
+    SpritePlan {
+        size: [u32; 2],
+        rgba_hex: String,
+        #[serde(default)]
+        options: regions::plan::PlanOptions,
+    },
     Regions {
         size: [u32; 2],
         rgba_hex: String,
@@ -129,6 +135,11 @@ impl Request {
                     "partial_alpha":split.partial_alpha,"candidate":split.candidate}),
                 ))
             }
+            Self::SpritePlan {
+                size,
+                rgba_hex,
+                options,
+            } => Ok(Output::report(json!(options.from_hex(size, &rgba_hex)?))),
             Self::Regions {
                 size,
                 rgba_hex,

@@ -1,13 +1,6 @@
 import type { WasmAuthoringOutput, WasmAuthoringSession } from './authoring.js';
 
-export type VoxletAgentState =
-  | 'idle'
-  | 'thinking'
-  | 'coding'
-  | 'talking'
-  | 'celebrate'
-  | 'error'
-  | 'sleeping';
+import type { VoxletAgentState } from './control.js';
 
 export interface VoxletAgentStateRule {
   state: VoxletAgentState;
@@ -46,6 +39,20 @@ export interface VoxletParticleParams {
   bounce: number;
 }
 
+/** Local transform override on a named joint and its descendants. Shares the actor's clock. */
+export interface VoxletActorPoseLayer {
+  root_bone_id: string;
+  clip_id: string;
+  /** 0 keeps the base pose. 1 replaces the targeted local transforms. */
+  weight: number;
+}
+
+/** Exact time in a logical action, independent of camera and frame cadence. */
+export interface VoxletClipMarker {
+  name: string;
+  time_ms: number;
+}
+
 /**
  * Single Source of Truth for Host <-> Rust Engine (`voxlet_sim::packet`) lightweight messages.
  * Shared across `@voxlet/web`, `@voxlet/react-native`, and `@voxlet/studio`.
@@ -62,8 +69,20 @@ export type VoxletHostPacket =
   | { cmd: 'setTimeScale'; scale: number }
   | { cmd: 'seekTimeMs'; time_ms: number }
   | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
+  /** One layer per actor. Explicit null clears it without restarting playback. */
+  | { cmd: 'setActorPoseLayer'; actor_id: string; layer: VoxletActorPoseLayer | null }
+  /** Null removes this instance's track. An empty track subscribes to completion only. */
+  | { cmd: 'setClipMarkers'; actor_id: string; clip_id: string; markers: VoxletClipMarker[] | null }
+  /** Intermediate clips play one period, then the final clip retains its native loop mode. */
+  | { cmd: 'playActorSequence'; actor_id: string; clips: string[]; priority?: number }
   /** Exact clip time for a single actor. Unlike seekTimeMs this does not reset the scene. */
   | { cmd: 'seekActorTimeMs'; actor_id: string; clip_id: string; time_ms: number }
+  /** Spawn a fresh stationary instance. Does not copy the template's live state. */
+  | { cmd: 'spawnActor'; actor_id: string; template_id: string; position: [number, number, number]; yaw: number }
+  | { cmd: 'despawnActor'; actor_id: string }
+  /** Absolute world position and yaw in radians for one stationary instance. */
+  | { cmd: 'setActorTransform'; actor_id: string; position: [number, number, number]; yaw: number; scale?: number; duration_ms?: number }
+  | { cmd: 'resetActorTransform'; actor_id: string }
   | {
       cmd: 'seekActorClip';
       actor_id: string;
@@ -168,7 +187,28 @@ export type VoxletRuntimePacket = VoxletHostPacket | VoxletMediaPacket;
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
   | { event: 'directorCueChanged'; cue_id: string; active: boolean }
-  | { event: 'presetReached'; id: string };
+  | { event: 'presetReached'; id: string }
+  | {
+      event: 'clipMarker';
+      actor_id: string;
+      clip_id: string;
+      name: string;
+      clip_time_ms: number;
+      clock_ms: number;
+      direction: 1 | -1;
+      sequence_index: number | null;
+      at_ms: number;
+    }
+  | {
+      event: 'clipEnded';
+      actor_id: string;
+      clip_id: string;
+      clock_ms: number;
+      sequence_index: number | null;
+      next_clip_id: string | null;
+      at_ms: number;
+    }
+  | { event: 'animationOverflow' };
 
 export interface VoxletInspectionClip {
   id: string;
@@ -183,6 +223,9 @@ export interface VoxletActorSummary {
   id: string;
   rigId: string;
   roleTag: string;
+  /** True when the host may set an absolute position and yaw. */
+  controllable?: boolean;
+  spawned?: boolean;
   clipCount: number;
   clips: VoxletInspectionClip[];
   hasCard?: boolean;
@@ -469,6 +512,11 @@ export interface VoxletViewDriverDiag {
 }
 
 export interface VoxletRuntimeCapabilities {
+  runtimeActors?: boolean;
+  actorControl?: boolean;
+  animationEvents?: boolean;
+  observedFrames?: boolean;
+  effectTimeline?: boolean;
   rigDrivers: boolean;
   sparseMorph: boolean;
   discreteAppearance: boolean;
@@ -506,6 +554,9 @@ export interface VoxletTake {
   lodBias?: number;
   parallaxStrength?: number;
   secondaryMotion?: boolean;
+  /** Absolute stationary placement at capture. Absent restores the authored root. */
+  placement?: { position: [number, number, number]; yaw: number; scale: number };
+  poseLayer?: VoxletActorPoseLayer;
 }
 
 export type VoxletTakeResult =
@@ -567,6 +618,35 @@ export type VoxletPoseResult =
       loadGeneration?: number;
     };
 
+export type VoxletPoint3 = [number, number, number];
+
+/** Camera matrices and resolved poses of the same submitted frame. */
+export interface VoxletObservedFrame {
+  loadGeneration: number;
+  frameId: number;
+  timeMs: number;
+  projection: number[];
+  inverseProjection: number[];
+  actors: {
+    id: string;
+    position: VoxletPoint3;
+    clip: string | null;
+    progress: number;
+    bones: { id: string; position: VoxletPoint3 }[];
+    sockets: {
+      id: string;
+      /** Visible anchor, after view-dependent joint drivers. */
+      position: VoxletPoint3;
+      /** Contact anchor before view-dependent offsets. */
+      logicalPosition: VoxletPoint3;
+      /** Column-major world transform before applying the attached visual. */
+      worldFromSocket: number[];
+    }[];
+    /** Target frame indices for the submitted cards, including active blends. */
+    cards: number[];
+  }[];
+}
+
 export interface WasmVoxletEngineInstance {
   loadVxc(bytes: Uint8Array): void;
   morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
@@ -577,6 +657,13 @@ export interface WasmVoxletEngineInstance {
   resize(width: number, height: number): void;
   stepAndRender(dtMs: number): string | undefined | null;
   stepDeterministic?(dtMs: number): string | undefined | null;
+  stepObserved?(dtMs: number, compose?: (frameJson: string) => Float32Array): string;
+  setViewEffects?(instances: Float32Array): void;
+  sendEffectCommand?(json: string): void;
+  /** Map a fixed plane's top-left UVs to source UVs. Pass the first eight
+   * row-major entries of a 3x3 homography (last entry = 1), or an empty
+   * array to clear. Shared by instances of the card until bundle replacement. */
+  setCardUvProjection?(cardId: string, coefficients: Float32Array): void;
   getInspectionMetaJson?(): string;
   getLiveLayersJson?(actorId: string): string;
   setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
@@ -620,6 +707,8 @@ export interface VoxletPixelGridClip {
   start_frame: number;
   end_frame_incl: number;
   fps?: number;
+  /** Repeats by default. Set false to hold the last frame after playback. */
+  looped?: boolean;
 }
 
 /** Zero-image L0 pixel sprite recipe compiled in ~2ms offline on mobile/desktop/CLI. */
@@ -694,6 +783,8 @@ export interface VoxletValidateResult {
 }
 
 export * from './tools.js';
+export * from './control.js';
+export * from './effects.js';
 export * from './authoring.js';
 export * from './authoringSession.js';
 

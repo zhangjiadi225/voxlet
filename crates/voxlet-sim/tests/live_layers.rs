@@ -261,6 +261,41 @@ fn invalid_overrides_preserve_existing_edits_and_reset_resamples_the_current_clo
 }
 
 #[test]
+fn live_edits_follow_the_instance_when_the_cast_changes() {
+    use voxlet_sim::packet::HostPacket;
+
+    let mut sim = simulation();
+    let spawn = |id: &str| HostPacket::SpawnActor {
+        actor_id: id.into(),
+        template_id: "a".into(),
+        position: [0.; 3],
+        yaw: 0.,
+    };
+    sim.apply_packet(spawn("first"));
+    sim.apply_packet(spawn("second"));
+    sim.set_layer_override(
+        "second",
+        "hand",
+        Some(LayerOverride {
+            frame: Some(1),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    sim.apply_packet(HostPacket::DespawnActor {
+        actor_id: "first".into(),
+    });
+    sim.apply_packet(spawn("third"));
+    assert_eq!(sim.live_layers("second")[0].frame, 1);
+    assert_eq!(sim.live_layers("third")[0].frame, 0);
+    let mut bundle = sim.bundle.clone();
+    bundle.actors.swap(0, 2);
+    sim.reconcile_members(bundle);
+    assert_eq!(sim.live_layers("second")[0].frame, 1);
+    assert_eq!(sim.live_layers("a")[0].frame, 0);
+}
+
+#[test]
 fn replay_cannot_silently_record_an_unsaved_layer_preview() {
     let mut sim = simulation();
     let first = sim.evaluate_rendered();

@@ -66,6 +66,9 @@ fn persistent_particles_ping_pong_bounce_expire_and_reset() {
         }"#,
     )
     .unwrap();
+    // A pending burst belongs to the next real step, even after repeated peeks.
+    assert!(sim.peek_world().frame.particle_bursts.is_empty());
+    assert!(sim.peek_observed().frame.particle_bursts.is_empty());
     let (born, stats) = render(&mut gpu, &mut sim, 0.);
     assert_eq!(stats.persistent_particles_capacity, CAPACITY);
     assert_ne!(empty, born);
@@ -73,6 +76,21 @@ fn persistent_particles_ping_pong_bounce_expire_and_reset() {
         probe(&gpu),
         ([4, 3, 0, 0], [0., 0., 8.5, 0., 0., 0., 0., 1.])
     );
+    let mut observation = sim.peek_observed().frame;
+    observation.frame_id += 50;
+    observation.dt_sec = 2.;
+    let frozen = probe(&gpu);
+    for (live, expected) in [(true, &born), (false, &empty), (true, &born)] {
+        let (image, _) = gpu
+            .render_observation(&sim.bundle, &observation, [96, 96], 1, live)
+            .unwrap();
+        assert_eq!(&image, expected);
+        assert_eq!(probe(&gpu), frozen);
+    }
+    gpu.render_observation(&sim.bundle, &observation, [96, 96], 3, false)
+        .unwrap();
+    assert_eq!(gpu.pixel_upscale, 1);
+    assert_eq!(probe(&gpu), frozen);
     sim.paused = true;
     assert_eq!(render(&mut gpu, &mut sim, 500.).0, born);
     sim.paused = false;
@@ -274,4 +292,48 @@ fn persistent_shader_layout_matches_buffers_and_auto_bindings() {
         }
     }
     assert_eq!(render.into_iter().collect::<Vec<_>>(), [0, 4]);
+}
+
+#[test]
+fn skipped_draws_age_old_particles_once_and_preserve_new_births() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    gpu.try_upload_bundle(&sim.bundle).unwrap();
+    let burst = |count, lifetime_sec| HostPacket::SpawnParticleBurst {
+        count,
+        lifetime_sec,
+        origin: [0., 0., 4.],
+        speed: 0.,
+        gravity: 0.,
+        spread: 0.,
+        size: 2.,
+        color_rgba: [255; 4],
+        end_color_rgba: [255; 4],
+        emissive: 0.,
+        drag: 0.,
+        bounce: 0.,
+    };
+    let count = |gpu: &VoxletGpuRenderer| {
+        gpu.persistent
+            .as_ref()
+            .map_or(0, |p| p.probe(&gpu.device, &gpu.queue).0[1])
+    };
+    sim.apply_packet(burst(3, 0.02));
+    let first = sim.evaluate_snapshot();
+    gpu.render_rgba8_frame(&sim.bundle, &first, 64, 64).unwrap();
+    assert_eq!(count(&gpu), 3);
+    sim.apply_packet(burst(2, 0.03));
+    let skipped = sim.step(40.);
+    gpu.advance_unpresented_particles(&sim.bundle, &skipped, [64, 64]);
+    assert_eq!(count(&gpu), 2);
+    gpu.advance_unpresented_particles(&sim.bundle, &skipped, [64, 64]);
+    let redraw = sim.evaluate_snapshot();
+    gpu.render_rgba8_frame(&sim.bundle, &redraw, 64, 64)
+        .unwrap();
+    assert_eq!(count(&gpu), 2);
+    let end = sim.step(40.);
+    gpu.advance_unpresented_particles(&sim.bundle, &end, [64, 64]);
+    assert_eq!(count(&gpu), 0);
 }

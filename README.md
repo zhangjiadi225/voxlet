@@ -20,12 +20,16 @@
 
 Voxlet compiles 2D sprites, layered cutouts, videos, and 3D meshes into compact `.vxc` / `.vxpack` bundles and renders them deterministically on **WebGPU, iOS Metal, Android Vulkan, React Native, and headless video export** using a single Rust + `wgpu` runtime.
 
-- **Hybrid Rendering (`voxlet-gpu`)**: Lossless RGBA8 & 256-color Indexed-Delta 2D/2.5D sprites (`StepHold`), 3D `8×8×8` sparse PBR micro-voxel surfaces, 4-bone skinned 3D surfel shells (2-pass EWA splatting), Oklab cross-form particle morphing, and opt-in GPU particle emitters inside an addressable `.vxc` v5 container.
+- **Hybrid Rendering (`voxlet-gpu`)**: Lossless RGBA8 & 256-color Indexed-Delta 2D/2.5D sprites (`StepHold`), 3D `8×8×8` sparse PBR micro-voxel surfaces, 4-bone skinned 3D surfel shells (2-pass EWA splatting), Oklab cross-form particle morphing, and opt-in GPU particle emitters inside an addressable `.vxc` v5/v6 container (with capability-gated v6 extensions for rig/view drivers, sparse morph targets, and discrete appearance), plus an independent native-resolution `.vxvideo` / `.vxasset` media renderer.
 - **Deterministic Asset Compiler (`voxlet-compiler`)**: Clean spritesheets, videos, RGBA layers, ASCII pixel grids, and `.glb` / `.vrm` / `.obj` meshes with automatic matting cleanup, palette locking, anchor alignment, and loop trimming.
-- **Editable Entities (`voxlet-authoring`)**: Author 2D pixel layers and 3D particle surfaces from one versioned `entity.json` (v2/v3) with independent joint tracks, isolated playback evidence, guarded trial edits, and visual approval workflows.
+- **Editable Entities (`voxlet-authoring`)**: Author 2D pixel layers and 3D particle surfaces from one versioned `entity.json` (v2–v4) with independent joint tracks, parameter/view drivers, sparse surface morphs, multi-view calibration, isolated playback evidence, guarded trial edits, and visual approval workflows.
 - **Agent & QA Toolchain (`voxlet-cli`)**: 18 CLI subcommands, native stdio JSON-RPC 2.0 MCP server (`voxlet mcp`), semantic scene inspection (`voxlet inspect`), schema validation (`voxlet check`), headless GPU QA (`voxlet render-qa`), and deterministic video export (`voxlet render-video`).
 
 ---
+
+## Directing actors from source
+
+The [agent runtime guide](docs/AGENT_RUNTIME.md) connects the [two-seat VoxBot example](packages/web/examples/agent-runtime/) to live actor commands, [animation timing](docs/ANIMATION.md), [native effects](docs/EFFECTS.md) and [sprite sheet planning](docs/SPRITE_PLAN.md). It uses a compiler-enabled local web build.
 
 ## Quick Start
 
@@ -103,7 +107,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. Bake textured 3D mesh (.glb / .vrm / .obj) into sparse micro-voxels or surfels
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. Build, query, and edit versioned v2/v3 entities (see docs/AUTHORING.md)
+# 4. Build, query, and edit versioned v2–v4 entities (see docs/AUTHORING.md)
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 
@@ -128,7 +132,7 @@ Core engine code, publishable SDKs, and MIT examples are strictly separated from
 | `packages/` | Publishable npm SDKs (`@voxlet/protocol`, `web`, `react-native`, `cli`, `native-*`, `cli-platforms/*`) | MIT |
 | `native/` | iOS Swift (`VoxletKit.xcframework`) and Android Kotlin/JNI (`voxlet.aar`) wrappers | MIT |
 | `xtask/` | Cross-platform packaging automation (`package-{web,ios,android,cli,npm}`) | MIT |
-| `examples/` | Minimal MIT packs, scenes, and authoring fixtures (`voxbot-*`, `shanhai-dex`, `inspector`, `flex`, `vessel`) | MIT |
+| `examples/` | Minimal MIT packs, scenes, and authoring fixtures (`voxbot-*`, `shanhai-dex`, `inspector`, `flex`, `vessel`, `bust`) | MIT |
 | `apps/studio/` | Independent WebGPU workstation & playground (`@voxlet/studio`) | MIT |
 | `apps/desktop-pet/` | Independent Tauri v2 transparent desktop companion host (`@voxlet/desktop-pet`) | MIT |
 | `showcase/` | Non-commercial third-party demo scenes, packs, and factory benchmarks (see [`showcase/NOTICE.md`](./showcase/NOTICE.md)) | Non-Commercial |

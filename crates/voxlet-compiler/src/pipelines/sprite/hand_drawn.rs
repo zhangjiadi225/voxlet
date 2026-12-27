@@ -136,6 +136,7 @@ pub fn import_hand_drawn_to_pack(
                 start_frame: 0,
                 end_frame_incl: frames.len() - 1,
                 fps: opts.fps,
+                looped: true,
             }],
             world_height_voxels: opts.world_height_voxels,
             detected_bg_rgb: None,

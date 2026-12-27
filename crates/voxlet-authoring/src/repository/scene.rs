@@ -8,6 +8,9 @@ use voxlet_compiler::{
     media::storage::{self, ScratchDir},
 };
 
+mod preview;
+pub use preview::{ScenePreview, SceneView};
+
 impl Index {
     /// Only committed history is reusable. A draft needs explicit acceptance.
     pub fn at_revision(&self, root: &Path, revision: &str) -> Result<Snapshot, String> {
@@ -24,33 +27,46 @@ impl Index {
 
 impl Cast {
     pub fn resolve(self, library: &Path) -> Result<Scene, String> {
+        self.resolve_with_draft(library, None)
+    }
+
+    fn resolve_with_draft(
+        self,
+        library: &Path,
+        mut draft: Option<(&str, Snapshot)>,
+    ) -> Result<Scene, String> {
         self.compile_fitted(
-            |reference| {
+            |alias, reference| {
                 let root = files::path(library, &reference.directory)?;
-                let raw: serde_json::Value = files::read(&files::index_path(&root)?)?;
                 let (build, approved_actions, calibration_revision) =
-                    if raw.get("repository").is_some() {
-                        let index: Index =
-                            serde_json::from_value(raw).map_err(|e| e.to_string())?;
-                        let snapshot = if let Some(id) = &reference.revision {
-                            index.at_revision(&root, id)?
-                        } else {
-                            let current = index.current(&root)?;
-                            current.verify(&root)?;
-                            current
-                        };
-                        let actions = snapshot
-                            .approved_actions()
-                            .remove(&reference.rep)
-                            .unwrap_or_default();
-                        (snapshot.build, actions, snapshot.calibration_revision)
+                    if draft.as_ref().is_some_and(|(target, _)| *target == alias) {
+                        let (_, pending) = draft.take().ok_or("missing preview draft")?;
+                        (pending.build, vec![], pending.calibration_revision)
                     } else {
-                        (
-                            serde_json::from_value::<EntityBuildReport>(raw)
-                                .map_err(|e| e.to_string())?,
-                            vec![],
-                            None,
-                        )
+                        let raw: serde_json::Value = files::read(&files::index_path(&root)?)?;
+                        if raw.get("repository").is_some() {
+                            let index: Index =
+                                serde_json::from_value(raw).map_err(|e| e.to_string())?;
+                            let snapshot = if let Some(id) = &reference.revision {
+                                index.at_revision(&root, id)?
+                            } else {
+                                let current = index.current(&root)?;
+                                current.verify(&root)?;
+                                current
+                            };
+                            let actions = snapshot
+                                .approved_actions()
+                                .remove(&reference.rep)
+                                .unwrap_or_default();
+                            (snapshot.build, actions, snapshot.calibration_revision)
+                        } else {
+                            (
+                                serde_json::from_value::<EntityBuildReport>(raw)
+                                    .map_err(|e| e.to_string())?,
+                                vec![],
+                                None,
+                            )
+                        }
                     };
                 let rep = build.representations.get(&reference.rep).ok_or_else(|| {
                     format!("missing {} in {}", reference.rep, reference.directory)
@@ -109,12 +125,16 @@ impl Scene {
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
+        Ok(Self::open_identified(root)?.0)
+    }
+
+    fn open_identified(root: &Path) -> Result<(Self, String), String> {
         let read = |p: &str| fs::read(files::path(root, p)?).map_err(|e| e.to_string());
-        Archive {
+        let archive = Archive {
             manifest: files::read(&files::path(root, "cast.json")?)?,
             bytes: read("scene.vxc")?,
             maps: read("locations.json")?,
-        }
-        .decode()
+        };
+        Ok((archive.decode()?, archive.manifest.id))
     }
 }

@@ -5,14 +5,15 @@
 
 mod entity;
 mod loop_tools;
+mod placement;
+mod recipe;
+mod render;
 mod video;
 
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
-use image::codecs::png::PngEncoder;
-use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 use serde_json::{json, Value};
 use voxlet_compiler::{
     bake_mesh_assets, convert_glb_bytes_to_vxc_with_representation,
@@ -30,9 +31,7 @@ use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
 use super::load_or_compile_world;
-use super::render_qa::{
-    draw_badge_label, draw_world_overlay_on_view, evaluate_sprite_qa, render_diag_6views_image,
-};
+use super::render_qa::evaluate_sprite_qa;
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const SCENE_GRAPH_URI: &str = "voxlet://scene/graph";
@@ -44,6 +43,40 @@ pub struct McpSession {
     pub renderer: Option<VoxletGpuRenderer>,
     pub source_path: Option<String>,
     media_jobs: video::Jobs,
+    generation: u64,
+}
+
+impl McpSession {
+    // CPU-only tools stay usable without a device. If a renderer already
+    // exists, its upload preflight must succeed before switching worlds.
+    fn upload_if_active(&mut self, bundle: &VoxletWorldBundle) -> Result<(), String> {
+        if let Some(renderer) = &mut self.renderer {
+            renderer
+                .try_upload_bundle(bundle)
+                .map_err(|e| format!("GPU upload failed. The active scene is unchanged. {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn replace_scene(
+        &mut self,
+        bundle: VoxletWorldBundle,
+        source_path: Option<String>,
+    ) -> Result<(), String> {
+        self.upload_if_active(&bundle)?;
+        self.generation = self.generation.wrapping_add(1);
+        self.sim = Some(VoxletSimulation::new(bundle.clone()));
+        self.bundle = Some(bundle);
+        self.source_path = source_path;
+        Ok(())
+    }
+
+    fn load_converted(&mut self, bytes: &[u8], path: &Path) -> Result<(), String> {
+        VoxletWorldBundle::decode_vxc(bytes, &VoxletLimits::default())
+            .map_err(|e| format!("failed decoding compiled .vxc: {e}"))
+            .and_then(|bundle| self.replace_scene(bundle, Some(path.display().to_string())))
+            .map_err(|e| format!("saved '{}' but could not load it. {e}", path.display()))
+    }
 }
 
 pub fn run(_args: &[String]) -> Result<(), String> {
@@ -115,7 +148,7 @@ pub fn handle_mcp_request(session: &mut McpSession, req: &Value) -> Option<Value
                 json!({
                     "uri": SCENE_GRAPH_URI,
                     "name": "Active Voxlet Scene Graph",
-                    "description": "Semantic 3D scene graph, spatial relations, issues, and camera framing report (available once a scene is loaded).",
+                    "description": "Spatial relations, issues and preset framing for the authored scene. For live actor positions, use voxlet_send_packet with observe.",
                     "mimeType": "application/json"
                 }),
             ];
@@ -182,6 +215,14 @@ fn tool_text_ok(payload: Value) -> Value {
     })
 }
 
+fn tool_png_ok(payload: Value, png: &[u8]) -> Value {
+    let mut result = tool_text_ok(payload);
+    if let Some(items) = result["content"].as_array_mut() {
+        items.push(json!({"type":"image","mimeType":"image/png","data":encode_base64(png)}));
+    }
+    result
+}
+
 fn tool_error(message: impl Into<String>) -> Value {
     json!({
         "content": [
@@ -235,7 +276,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_scene_graph",
-            "description": "Inspect the active bundle's semantic 3D scene graph, spatial edges, issues, and camera framing.",
+            "description": "Inspect the active bundle's authored placements, spatial relations, issues and preset framing. Read current placement via voxlet_send_packet with observe.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -298,7 +339,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_actor_update",
-            "description": "Update an actor's position, yaw, scale, or active clip in the active scene bundle and simulation.",
+            "description": "Update an actor's authored position, yaw, scale or active clip in the scene and simulation. Placement edits stop a stationary actor's current move. Omitted fields retain their live values.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -341,7 +382,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_camera_frame_object",
-            "description": "Auto-frame the active simulation camera tightly around one or more actors (or all actors if omitted).",
+            "description": "Frame the live camera around the current placement and scale of selected actors (all by default). Bounds are estimated from the rig before animation offsets.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -373,23 +414,23 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_render_view",
-            "description": "Render the active scene headlessly on GPU (single view, optional world grid/AABB overlay, or 6-view diagnostic sheet) and return stats plus an inline base64 PNG image.",
+            "description": "Read-only PNG of the current pose (omit time) or an isolated replay of the loaded bundle at explicit times. Replay uses the selected clips and camera, excluding live effects, transient parameters and unsaved poses. During a bone or view preview, only the current pose is available. To move playback, send seekTimeMs through voxlet_send_packet.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "width": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output width in pixels (or per-tile width when timestamps_ms is set, clamped to 512)." },
                     "height": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "Output height in pixels (or per-tile height when timestamps_ms is set, clamped to 512)." },
                     "upscale": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Pixel-art integer upscale factor." },
-                    "night_blend": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Day/night blend override." },
-                    "time_ms": { "type": "integer", "minimum": 0, "description": "Deterministic simulation timestamp in ms." },
+                    "night_blend": { "type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Temporary lighting for this image only. To persist, send setNightBlend." },
+                    "time_ms": { "type": "integer", "minimum": 0, "maximum": render::MAX_REPLAY_MS, "description": "Replay timestamp in milliseconds. Omit to inspect the current live pose." },
                     "diag_views": { "type": "boolean", "description": "When true, render the 6-view diagnostic sheet with 3D world grid, Z ticks, and AABB wireframes." },
                     "overlay_grid": { "type": "boolean", "description": "When true, overlay the 3D world coordinate grid, Z ticks, and color-coded actor AABB wireframes on the single rendered view." },
                     "timestamps_ms": {
                         "type": "array",
-                        "items": { "type": "integer", "minimum": 0 },
+                        "items": { "type": "integer", "minimum": 0, "maximum": render::MAX_REPLAY_MS },
                         "minItems": 2,
                         "maxItems": 8,
-                        "description": "Optional list of timestamps in ms to stitch a horizontal multi-moment contact strip PNG in one call."
+                        "description": "Replay each timestamp independently in the requested order and return a labeled PNG strip. Omit time_ms and diag_views with this option."
                     }
                 },
                 "additionalProperties": false
@@ -427,50 +468,8 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_craft_pixel",
-            "description": "Zero-image L0 pixel sprite compiler: craft an animated 2D pixel sprite, Socket accessory, icon, or VFX prop directly from a declarative palette + ASCII pixel-grid recipe, return Sprite QA metrics, optionally save .vxc, and load into the active MCP session for immediate voxlet_render_view inspection.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string", "description": "Asset identifier (default 'pixel_sprite')." },
-                    "world_height_voxels": { "type": "number", "minimum": 4.0, "description": "World height in voxels (default 20.0)." },
-                    "fps": { "type": "number", "minimum": 0.5, "description": "Default clip FPS (default 6.0)." },
-                    "mirror_x": { "type": "boolean", "description": "Mirror each half-width row horizontally for crisp symmetric sprites." },
-                    "mirror_center_overlap": { "type": "boolean", "description": "With mirror_x, do not duplicate the center column (odd-width symmetry)." },
-                    "auto_outline": { "type": "string", "description": "Optional hex color (e.g. '#18202c') to wrap 4-connected opaque pixels in a 1px outline." },
-                    "padding": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Transparent border padding in pixels (default 1)." },
-                    "indexed_delta": { "type": "boolean", "description": "Use v3 256-color Indexed-Delta encoding (default true)." },
-                    "palette": {
-                        "type": "object",
-                        "additionalProperties": { "type": "string" },
-                        "description": "Single-character key -> #RGB/#RRGGBB/#RRGGBBAA hex color map ('.' and space are transparent)."
-                    },
-                    "frames": {
-                        "type": "array",
-                        "items": {
-                            "type": "array",
-                            "items": { "type": "string" }
-                        },
-                        "description": "Animation frames as arrays of ASCII palette-key rows."
-                    },
-                    "clips": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": { "type": "string" },
-                                "start_frame": { "type": "integer", "minimum": 0 },
-                                "end_frame_incl": { "type": "integer", "minimum": 0 },
-                                "fps": { "type": "number", "minimum": 0.5 }
-                            },
-                            "required": ["id", "start_frame", "end_frame_incl"]
-                        }
-                    },
-                    "out_vxc_path": { "type": "string", "description": "Optional destination path to save the compiled .vxc bundle." },
-                    "load_into_session": { "type": "boolean", "description": "Load the compiled scene into the active MCP session for voxlet_render_view (default true)." }
-                },
-                "required": ["palette", "frames"],
-                "additionalProperties": false
-            }
+            "description": "Create a pixel sprite, accessory, icon or VFX prop from a palette + ASCII frames. Set clips[].looped=false to play once and hold the final frame. Returns Sprite QA metrics and loads for voxlet_render_view by default. Keep the editable source with out_recipe_path. To reopen without changing the session, supply only read_recipe_path.",
+            "inputSchema": recipe::input_schema()
         }),
     ];
     tools.extend(entity::definitions());
@@ -546,7 +545,7 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_actor_update" => call_actor_update(session, args),
         "voxlet_camera_frame" => call_camera_frame(session, args),
         "voxlet_camera_frame_object" => call_camera_frame_object(session, args),
-        "voxlet_render_view" => call_render_view(session, args),
+        "voxlet_render_view" => render::call_render_view(session, args),
         "voxlet_convert_asset" => call_convert_asset(session, args),
         "voxlet_craft_pixel" => call_craft_pixel(session, args),
         name if entity::NAMES.contains(&name) => entity::call(name, args),
@@ -572,10 +571,6 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         Err(e) => return tool_error(format!("failed to load scene '{path}': {e}")),
     };
 
-    if let Some(renderer) = session.renderer.as_mut() {
-        renderer.upload_bundle(&bundle);
-    }
-
     let summary = json!({
         "id": bundle.meta.id,
         "title": bundle.meta.title,
@@ -590,9 +585,9 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         "summary_resource": "voxlet://scene/summary"
     });
 
-    session.sim = Some(VoxletSimulation::new(bundle.clone()));
-    session.bundle = Some(bundle);
-    session.source_path = Some(path.to_string());
+    if let Err(error) = session.replace_scene(bundle, Some(path.to_string())) {
+        return tool_error(error);
+    }
     tool_text_ok(summary)
 }
 
@@ -771,38 +766,44 @@ fn call_actor_place(session: &mut McpSession, args: &Value) -> Value {
         SurfaceMode::Free3D
     };
 
-    bundle.actors.push(SceneActorSpec {
-        id: actor_id.clone(),
-        role_tag: "placed_actor".to_string(),
-        rig_id: rig_id.clone(),
-        initial_position: position,
-        initial_yaw: yaw_rad,
-        scale,
-        surface_mode,
-        outline_group,
-        palette_remap: Vec::new(),
-        visual_overrides: Vec::new(),
-        behavior: ActorBehavior::Stationary {
-            clip_id: clip_id.clone(),
-            phase_offset_ms: 0,
-        },
-    });
+    {
+        let mut anchors;
+        let bundle = if let Some(sim) = session.sim.as_ref().filter(|_| !rules.is_empty()) {
+            anchors = placement::Framing::sample(bundle, sim);
+            anchors.scene_for_append()
+        } else {
+            &mut *bundle
+        };
+        bundle.actors.push(SceneActorSpec {
+            id: actor_id.clone(),
+            role_tag: "placed_actor".to_string(),
+            rig_id: rig_id.clone(),
+            initial_position: position,
+            initial_yaw: yaw_rad,
+            scale,
+            surface_mode,
+            outline_group,
+            palette_remap: Vec::new(),
+            visual_overrides: Vec::new(),
+            behavior: ActorBehavior::Stationary {
+                clip_id: clip_id.clone(),
+                phase_offset_ms: 0,
+            },
+        });
 
-    if !rules.is_empty() {
-        resolve_recipe_spatial_rules(
-            bundle,
-            &[ActorPlacementSpec {
-                actor_id: actor_id.clone(),
-                rules,
-            }],
-            &[],
-        );
+        if !rules.is_empty() {
+            resolve_recipe_spatial_rules(
+                bundle,
+                &[ActorPlacementSpec {
+                    actor_id: actor_id.clone(),
+                    rules,
+                }],
+                &[],
+            );
+        }
     }
 
-    let placed = bundle
-        .actors
-        .last()
-        .expect("just-pushed actor must exist");
+    let placed = bundle.actors.last().expect("just-pushed actor must exist");
     let final_pos = placed.initial_position;
     let final_yaw = placed.initial_yaw;
     let final_scale = placed.scale;
@@ -838,14 +839,28 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         },
         None => None,
     };
-    let new_yaw = args.get("yaw_rad").and_then(Value::as_f64).map(|v| v as f32);
-    let new_scale = args.get("scale").and_then(Value::as_f64).map(|v| v as f32);
-    let new_clip = args.get("clip_id").and_then(Value::as_str).map(str::to_string);
+    let new_yaw = args
+        .get("yaw_rad")
+        .and_then(Value::as_f64)
+        .map(|v| v as f32);
+    let new_scale = args
+        .get("scale")
+        .and_then(Value::as_f64)
+        .map(|v| (v as f32).max(0.01));
+    let new_clip = args
+        .get("clip_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
     let Some(actor) = bundle.actors.iter_mut().find(|a| a.id == actor_id) else {
         return tool_error(format!("actor '{actor_id}' not found in active scene"));
     };
 
+    if let Some(sim) = session.sim.as_mut() {
+        if let Err(reason) = placement::edit_override(sim, actor, new_pos, new_yaw, new_scale) {
+            return tool_error(reason);
+        }
+    }
     if let Some(pos) = new_pos {
         actor.initial_position = pos;
     }
@@ -853,7 +868,7 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         actor.initial_yaw = yaw;
     }
     if let Some(scale) = new_scale {
-        actor.scale = scale.max(0.01);
+        actor.scale = scale;
     }
     let mut warnings: Vec<String> = Vec::new();
     if let Some(ref cid) = new_clip {
@@ -893,43 +908,58 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
     tool_text_ok(updated_json)
 }
 
+// Route manual framing through the same write as a host packet. It cancels
+// an in-flight preset glide and invalidates decisions made against the old view.
+fn set_camera(sim: &mut VoxletSimulation, camera: voxlet_sim::CameraState) -> Result<(), String> {
+    sim.try_apply_packet(HostPacket::SetCamera {
+        target: camera.target.to_array(),
+        yaw_rad: camera.yaw_rad,
+        pitch_rad: camera.pitch_rad,
+        ortho_height_voxels: camera.ortho_height_voxels,
+    })
+}
+
 fn call_camera_frame(session: &mut McpSession, args: &Value) -> Value {
     let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
 
+    // Stage the whole edit. A bad target must not apply an earlier preset.
+    let mut camera = sim.camera;
+    let mut edited = false;
     if let Some(preset_id) = args.get("preset_id").and_then(Value::as_str) {
         let Some(preset) = bundle.camera_presets.iter().find(|p| p.id == preset_id) else {
             return tool_error(format!("camera preset '{preset_id}' not found"));
         };
-        sim.camera = preset.into();
-        sim.tour_playing = false;
+        camera = preset.into();
+        edited = true;
     }
 
     if let Some(v) = args.get("target") {
         match parse_vec3(v, "target") {
-            Ok(t) => {
-                sim.camera.target.x = t[0];
-                sim.camera.target.y = t[1];
-                sim.camera.target.z = t[2];
-            }
+            Ok(t) => camera.target = t.into(),
             Err(e) => return tool_error(e),
         }
-        sim.tour_playing = false;
+        edited = true;
     }
     if let Some(yaw) = args.get("yaw_rad").and_then(Value::as_f64) {
-        sim.camera.yaw_rad = yaw as f32;
-        sim.tour_playing = false;
+        camera.yaw_rad = yaw as f32;
+        edited = true;
     }
     if let Some(pitch) = args.get("pitch_rad").and_then(Value::as_f64) {
-        sim.camera.pitch_rad = (pitch as f32).clamp(-1.45, 1.45);
-        sim.tour_playing = false;
+        camera.pitch_rad = (pitch as f32).clamp(-1.45, 1.45);
+        edited = true;
     }
     if let Some(h) = args.get("ortho_height_voxels").and_then(Value::as_f64) {
-        sim.camera.ortho_height_voxels = (h as f32).clamp(4.0, 2000.0);
-        sim.tour_playing = false;
+        camera.ortho_height_voxels = (h as f32).clamp(4.0, 2000.0);
+        edited = true;
     }
 
+    if edited {
+        if let Err(reason) = set_camera(sim, camera) {
+            return tool_error(reason);
+        }
+    }
     tool_text_ok(json!({
         "target": sim.camera.target.to_array(),
         "yaw_rad": sim.camera.yaw_rad,
@@ -939,7 +969,7 @@ fn call_camera_frame(session: &mut McpSession, args: &Value) -> Value {
 }
 
 fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
-    let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
+    let (Some(bundle), Some(sim)) = (session.bundle.as_mut(), session.sim.as_mut()) else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
 
@@ -960,6 +990,8 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         None => None,
     };
 
+    let view = placement::Framing::sample(bundle, sim);
+    let bundle = view.scene();
     let mut framed_ids: Vec<String> = Vec::new();
     let mut union_aabb: Option<WorldAabb> = None;
     if let Some(ids) = requested_ids {
@@ -1067,11 +1099,15 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
     center[1] += up[1] * headroom_shift;
     center[2] += up[2] * headroom_shift;
 
-    sim.camera.target = center.into();
-    sim.camera.yaw_rad = yaw;
-    sim.camera.pitch_rad = pitch;
-    sim.camera.ortho_height_voxels = ortho_h;
-    sim.tour_playing = false;
+    let camera = voxlet_sim::CameraState {
+        target: center.into(),
+        yaw_rad: yaw,
+        pitch_rad: pitch,
+        ortho_height_voxels: ortho_h,
+    };
+    if let Err(reason) = set_camera(sim, camera) {
+        return tool_error(reason);
+    }
 
     tool_text_ok(json!({
         "target": sim.camera.target.to_array(),
@@ -1084,238 +1120,6 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         "actor_ids": framed_ids,
         "aabb": target_box
     }))
-}
-
-fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
-    let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
-        return tool_error("no active scene loaded (call voxlet_load_scene first)");
-    };
-
-    let width = args
-        .get("width")
-        .and_then(Value::as_u64)
-        .unwrap_or(640)
-        .clamp(16, 4096) as u32;
-    let height = args
-        .get("height")
-        .and_then(Value::as_u64)
-        .unwrap_or(360)
-        .clamp(16, 4096) as u32;
-    let upscale = args
-        .get("upscale")
-        .and_then(Value::as_u64)
-        .unwrap_or(2)
-        .clamp(1, 8) as u32;
-    let diag_views = args
-        .get("diag_views")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let overlay_grid = args
-        .get("overlay_grid")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-
-    if let Some(nb) = args.get("night_blend").and_then(Value::as_f64) {
-        sim.apply_packet(HostPacket::SetNightBlend { value: nb as f32 });
-    }
-    if let Some(t) = args.get("time_ms").and_then(Value::as_u64) {
-        sim.reset_and_seek(t);
-    }
-
-    if session.renderer.is_none() {
-        let mut renderer = match VoxletGpuRenderer::new_headless(upscale) {
-            Ok(r) => r,
-            Err(e) => return tool_error(format!("failed initializing headless GPU renderer: {e}")),
-        };
-        renderer.upload_bundle(bundle);
-        session.renderer = Some(renderer);
-    } else if let Some(renderer) = session.renderer.as_mut() {
-        renderer.set_pixel_upscale(upscale);
-    }
-
-    let renderer = match session.renderer.as_mut() {
-        Some(r) => r,
-        None => return tool_error("renderer initialization failed"),
-    };
-
-    if diag_views {
-        let sheet = match render_diag_6views_image(bundle, renderer, sim, sim.time_ms) {
-            Ok(img) => img,
-            Err(e) => return tool_error(format!("diagnostic 6-view render failed: {e}")),
-        };
-        let mut png_bytes = Vec::new();
-        if let Err(e) = PngEncoder::new(&mut png_bytes).write_image(
-            sheet.as_raw(),
-            sheet.width(),
-            sheet.height(),
-            ExtendedColorType::Rgba8,
-        ) {
-            return tool_error(format!("PNG encode failed: {e}"));
-        }
-        let b64 = encode_base64(&png_bytes);
-        let stats_json = json!({
-            "diag_views": true,
-            "overlay_grid": true,
-            "width": sheet.width(),
-            "height": sheet.height(),
-            "upscale": upscale,
-            "png_bytes": png_bytes.len(),
-            "time_ms": sim.time_ms,
-            "night_blend": sim.night_blend
-        });
-        let stats_text =
-            serde_json::to_string_pretty(&stats_json).unwrap_or_else(|_| stats_json.to_string());
-        return json!({
-            "content": [
-                { "type": "text", "text": stats_text },
-                { "type": "image", "data": b64, "mimeType": "image/png" }
-            ],
-            "isError": false
-        });
-    }
-
-    let timestamps_ms: Option<Vec<u64>> = args.get("timestamps_ms").and_then(|v| {
-        v.as_array().map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_u64)
-                .take(8)
-                .collect::<Vec<_>>()
-        })
-    });
-
-    if let Some(ts) = timestamps_ms.filter(|t| t.len() >= 2) {
-        let panel_w = width.min(512);
-        let panel_h = height.min(512);
-        let total_w = panel_w * ts.len() as u32;
-        let mut strip = RgbaImage::new(total_w, panel_h);
-        for (idx, &t_ms) in ts.iter().enumerate() {
-            sim.reset_and_seek(t_ms);
-            let snap = sim.evaluate_snapshot();
-            let (rgba, _) = match renderer.render_rgba8_frame(bundle, &snap, panel_w, panel_h) {
-                Ok(res) => res,
-                Err(e) => return tool_error(format!("GPU render failed at {t_ms}ms: {e}")),
-            };
-            let Some(tile) = RgbaImage::from_raw(panel_w, panel_h, rgba) else {
-                return tool_error("failed wrapping filmstrip tile");
-            };
-            let x_off = idx as u32 * panel_w;
-            for y in 0..panel_h {
-                for x in 0..panel_w {
-                    strip.put_pixel(x_off + x, y, *tile.get_pixel(x, y));
-                }
-            }
-            if idx > 0 {
-                for y in 0..panel_h {
-                    strip.put_pixel(x_off, y, image::Rgba([42, 48, 62, 255]));
-                    if x_off > 0 {
-                        strip.put_pixel(x_off - 1, y, image::Rgba([22, 26, 36, 255]));
-                    }
-                }
-            }
-            draw_badge_label(&mut strip, x_off + 6, 6, &format!("{t_ms}MS"));
-        }
-        let mut png_bytes = Vec::new();
-        if let Err(e) = PngEncoder::new(&mut png_bytes).write_image(
-            strip.as_raw(),
-            strip.width(),
-            strip.height(),
-            ExtendedColorType::Rgba8,
-        ) {
-            return tool_error(format!("PNG encode failed: {e}"));
-        }
-        let b64 = encode_base64(&png_bytes);
-        let stats_json = json!({
-            "diag_views": false,
-            "contact_strip": true,
-            "timestamps_ms": ts,
-            "tile_width": panel_w,
-            "tile_height": panel_h,
-            "width": strip.width(),
-            "height": strip.height(),
-            "upscale": upscale,
-            "png_bytes": png_bytes.len(),
-            "night_blend": sim.night_blend
-        });
-        let stats_text =
-            serde_json::to_string_pretty(&stats_json).unwrap_or_else(|_| stats_json.to_string());
-        return json!({
-            "content": [
-                { "type": "text", "text": stats_text },
-                { "type": "image", "data": b64, "mimeType": "image/png" }
-            ],
-            "isError": false
-        });
-    }
-
-    let snapshot = sim.evaluate_snapshot();
-    let (mut rgba, stats) = match renderer.render_rgba8_frame(bundle, &snapshot, width, height) {
-        Ok(res) => res,
-        Err(e) => return tool_error(format!("GPU render failed: {e}")),
-    };
-
-    if overlay_grid {
-        let Some(mut img) = RgbaImage::from_raw(width, height, rgba) else {
-            return tool_error("failed wrapping rendered RGBA8 buffer for grid overlay");
-        };
-        let report = inspect_world_bundle(bundle);
-        draw_world_overlay_on_view(
-            &mut img,
-            0,
-            0,
-            width,
-            height,
-            bundle,
-            &snapshot.camera,
-            &report,
-        );
-        rgba = img.into_raw();
-    }
-
-    let mut png_bytes = Vec::new();
-    if let Err(e) = PngEncoder::new(&mut png_bytes).write_image(
-        &rgba,
-        width,
-        height,
-        ExtendedColorType::Rgba8,
-    ) {
-        return tool_error(format!("PNG encode failed: {e}"));
-    }
-    let b64 = encode_base64(&png_bytes);
-    let stats_json = json!({
-        "diag_views": false,
-        "overlay_grid": overlay_grid,
-        "width": width,
-        "height": height,
-        "upscale": upscale,
-        "virtual_width": stats.virtual_width,
-        "virtual_height": stats.virtual_height,
-        "visible_chunks": stats.visible_chunks,
-        "total_chunks": stats.total_chunks,
-        "brick_instances": stats.brick_instances,
-        "card_instances": stats.card_instances,
-        "surfel_instances": stats.surfel_instances,
-        "active_surfels": stats.active_surfels,
-        "png_bytes": png_bytes.len(),
-        "time_ms": sim.time_ms,
-        "night_blend": sim.night_blend
-    });
-    let stats_text =
-        serde_json::to_string_pretty(&stats_json).unwrap_or_else(|_| stats_json.to_string());
-
-    json!({
-        "content": [
-            {
-                "type": "text",
-                "text": stats_text
-            },
-            {
-                "type": "image",
-                "data": b64,
-                "mimeType": "image/png"
-            }
-        ],
-        "isError": false
-    })
 }
 
 fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
@@ -1451,13 +1255,8 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
             ));
         }
         if load_into_session {
-            if let Ok(bundle) = VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
-                if let Some(renderer) = session.renderer.as_mut() {
-                    renderer.upload_bundle(&bundle);
-                }
-                session.sim = Some(VoxletSimulation::new(bundle.clone()));
-                session.bundle = Some(bundle);
-                session.source_path = Some(out_vxc_path.display().to_string());
+            if let Err(error) = session.load_converted(&vxc_bytes, out_vxc_path) {
+                return tool_error(error);
             }
         }
         tool_text_ok(json!({
@@ -1569,12 +1368,14 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
             return tool_error(format!("failed writing '{}': {e}", out_vxc_path.display()));
         }
         if load_into_session {
-            if let Some(renderer) = session.renderer.as_mut() {
-                renderer.upload_bundle(&compiled);
+            if let Err(error) =
+                session.replace_scene(compiled, Some(out_vxc_path.display().to_string()))
+            {
+                return tool_error(format!(
+                    "saved '{}' but could not load it. {error}",
+                    out_vxc_path.display()
+                ));
             }
-            session.sim = Some(VoxletSimulation::new(compiled.clone()));
-            session.bundle = Some(compiled);
-            session.source_path = Some(out_vxc_path.display().to_string());
         }
         tool_text_ok(json!({
             "kind": "spritesheet",
@@ -1633,13 +1434,8 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
             ));
         }
         if load_into_session {
-            if let Ok(bundle) = VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
-                if let Some(renderer) = session.renderer.as_mut() {
-                    renderer.upload_bundle(&bundle);
-                }
-                session.sim = Some(VoxletSimulation::new(bundle.clone()));
-                session.bundle = Some(bundle);
-                session.source_path = Some(out_vxc_path.display().to_string());
+            if let Err(error) = session.load_converted(&vxc_bytes, out_vxc_path) {
+                return tool_error(error);
             }
         }
         tool_text_ok(json!({
@@ -1656,6 +1452,9 @@ fn call_convert_asset(session: &mut McpSession, args: &Value) -> Value {
 }
 
 fn call_craft_pixel(session: &mut McpSession, args: &Value) -> Value {
+    if args.get("read_recipe_path").is_some() {
+        return recipe::read(args).map_or_else(tool_error, tool_text_ok);
+    }
     let recipe: PixelGridRecipe = match serde_json::from_value(args.clone()) {
         Ok(r) => r,
         Err(e) => return tool_error(format!("invalid pixel-grid recipe: {e}")),
@@ -1670,7 +1469,15 @@ fn call_craft_pixel(session: &mut McpSession, args: &Value) -> Value {
         Ok(res) => res,
         Err(e) => return tool_error(format!("craft_pixel failed: {e}")),
     };
-    if let Some(path_str) = out_vxc_path {
+    let bundle = match VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
+        Ok(b) => b,
+        Err(e) => return tool_error(format!("failed decoding compiled .vxc: {e}")),
+    };
+    if let Some(path) = args.get("out_recipe_path") {
+        if let Err(e) = recipe::save(path, &recipe, args.get("out_vxc_path"), &vxc_bytes) {
+            return tool_error(e);
+        }
+    } else if let Some(path_str) = out_vxc_path {
         let p = Path::new(path_str);
         if let Some(parent) = p.parent() {
             if !parent.as_os_str().is_empty() {
@@ -1684,25 +1491,22 @@ fn call_craft_pixel(session: &mut McpSession, args: &Value) -> Value {
         }
     }
 
-    let bundle = match VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()) {
-        Ok(b) => b,
-        Err(e) => return tool_error(format!("failed decoding compiled .vxc: {e}")),
-    };
     let sprite_qa = evaluate_sprite_qa(&bundle);
     if load_into_session {
-        if let Some(renderer) = session.renderer.as_mut() {
-            renderer.upload_bundle(&bundle);
-        }
-        session.sim = Some(VoxletSimulation::new(bundle.clone()));
-        session.bundle = Some(bundle);
-        session.source_path = out_vxc_path
+        let source = out_vxc_path
             .map(str::to_string)
-            .or_else(|| Some(format!("memory://craft-pixel/{}", recipe.id)));
+            .unwrap_or_else(|| format!("memory://craft-pixel/{}", recipe.id));
+        if let Err(error) = session.replace_scene(bundle, Some(source.clone())) {
+            return tool_error(format!(
+                "compiled '{source}' but could not load it. {error}"
+            ));
+        }
     }
 
     tool_text_ok(json!({
         "kind": "pixel_grid",
         "id": recipe.id,
+        "out_recipe_path": args.get("out_recipe_path"),
         "out_vxc_path": out_vxc_path,
         "loaded": load_into_session,
         "frame_count": rep.frame_count,
@@ -1758,11 +1562,8 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 27);
-        let names: Vec<&str> = tools
-            .iter()
-            .filter_map(|t| t["name"].as_str())
-            .collect();
+        assert_eq!(tools.len(), 28);
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
         for name in entity::NAMES {
             assert!(names.contains(&name));
         }

@@ -147,13 +147,12 @@ pub fn dispatch(
         if draft.is_some() {
             return Err("a saved scene is already pinned".into());
         }
-        return if op == "scene_render" {
-            super::review::compare(path, request)
-        } else {
-            super::scene::inspect(path, request)
-        };
+        return super::scene::query(path, request);
     }
-    if op == "regions" {
+    if request.get("preview").is_some() {
+        return Err("preview only applies to scene and scene_render".into());
+    }
+    if matches!(op, "regions" | "sprite_plan") {
         if draft.is_some() {
             return Err("region inputs must be raster files".into());
         }
@@ -201,8 +200,14 @@ pub fn dispatch(
             return Err("draft inspection requires a repository directory".into());
         }
         let source = load_document(path)
-            .map_err(|e| e.to_string())?
-            .ok_or("expected an editable v2 or v3 source")?;
+            .map_err(|e| {
+                if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("vxc")) {
+                    "A .vxc bundle is for playback. Use check or voxlet_load_scene to inspect it. Editing requires the entity project directory or original entity JSON.".to_owned()
+                } else {
+                    e.to_string()
+                }
+            })?
+            .ok_or("expected an editable v2, v3 or v4 source")?;
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
         return finish(query.run(&source, &Policy::default())?);
     }

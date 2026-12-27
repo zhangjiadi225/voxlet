@@ -3,7 +3,7 @@ use serde_json::json;
 use std::fs;
 use voxlet_authoring::{
     guard::Policy,
-    repository::Index,
+    repository::{Index, ScenePreview, SceneView},
     scene::{Cast, Scene, Selection},
 };
 use voxlet_compiler::{entity::Document, media::storage::ScratchDir};
@@ -75,6 +75,144 @@ fn pin_once_then_reopen_two_independent_actors_after_moving_the_scene() {
         fs::write(moved.join("locations.json"), "{}").unwrap();
         assert!(Scene::open(&moved).is_err());
     }
+}
+
+#[test]
+fn pending_preview_replaces_one_shared_instance_without_publishing_or_retargeting() {
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let library = scratch.path();
+    let project = library.join("unit");
+    let source = source();
+    let base = source.revision().unwrap();
+    Index::create(&project, &source, Policy::default()).unwrap();
+    let mut cast = recipe("solid");
+    for actor in cast.actors.values_mut() {
+        actor.action = "swing".into();
+    }
+    let dir = library.join("take");
+    let scene_id = cast.resolve(library).unwrap().save(&dir).unwrap();
+    let baseline = SceneView::open(&dir, None).unwrap();
+    assert_eq!(baseline.base_scene_id, scene_id);
+    let target = baseline
+        .scene()
+        .select(&Selection::Leftmost {
+            camera: "a".into(),
+            asset: None,
+        })
+        .unwrap();
+    assert_eq!(target, "b");
+    let apply = |id: &str, mut request: serde_json::Value| {
+        request["operation_id"] = json!(id);
+        request["base_revision"] = json!(base);
+        Index::apply(&project, &serde_json::from_value(request).unwrap()).unwrap()
+    };
+    let trial = json!({"mode":"trial","changes":[{"rep":"solid","ops":[{
+        "op":"update_key","part":"lever","local":true,"action":"swing","key":{"ms":150,"deg":20}
+    }]}]});
+    let draft = apply("smaller", trial.clone());
+    let mut preview = ScenePreview {
+        scene: "take".into(),
+        scene_id,
+        actor: target,
+        operation_id: "smaller".into(),
+        candidate_revision: draft.candidate_revision,
+    };
+    let read = |request: &ScenePreview| SceneView::open(library, Some(request));
+    let observe = |view: &SceneView| {
+        let inspection = serde_json::from_value(json!({
+            "views":["a","b"], "times_ms":[0,150], "markers":[{"part":"lever","anchor":"end"}]
+        }))
+        .unwrap();
+        view.inspect(Some(inspection)).unwrap()
+    };
+    let index_bytes = || fs::read(project.join("entity-build.json")).unwrap();
+    let unchanged = index_bytes();
+    let before = observe(&baseline);
+    let pending = read(&preview).unwrap();
+    let after = observe(&pending);
+    for (camera, expected) in [("a", "b"), ("b", "a")] {
+        let inspection = serde_json::from_value(json!({
+            "selection":{"by":"leftmost","camera":camera,"asset":"unit"},
+            "markers":[{"part":"lever","anchor":"end"}]
+        }))
+        .unwrap();
+        let selected = pending.inspect(Some(inspection)).unwrap();
+        assert_eq!(selected["selected"], expected);
+    }
+    for i in [1, 3] {
+        let old = &before["samples"][i]["actors"];
+        let new = &after["samples"][i]["actors"];
+        assert_eq!(old[0], new[0]);
+        assert_eq!(new[1]["actor"], "b");
+        assert_ne!(old[1]["markers"], new[1]["markers"]);
+    }
+    assert_eq!(after["sources"]["unit"]["revision"], base);
+    assert_eq!(
+        after["sources"]["unit.draft"]["revision"],
+        preview.candidate_revision
+    );
+    assert_eq!(index_bytes(), unchanged);
+    assert_eq!(observe(&SceneView::open(&dir, None).unwrap()), before);
+
+    preview.scene = "../take".into();
+    assert!(read(&preview).is_err());
+    preview.scene = "take".into();
+    preview.scene_id.push('x');
+    assert!(read(&preview).is_err());
+    preview.scene_id.pop();
+    preview.candidate_revision.push('x');
+    assert!(read(&preview).is_err());
+    preview.candidate_revision.pop();
+    apply("smaller", json!({"mode":"discard"}));
+    assert!(read(&preview).is_err());
+    preview.operation_id = "again".into();
+    apply("again", trial);
+    assert!(read(&preview).is_ok());
+    // A restore can supersede the draft even when the source ID is unchanged.
+    apply("reset", json!({"mode":"restore","revision":base}));
+    assert!(read(&preview).is_err());
+}
+
+#[test]
+fn solo_preview_keeps_the_fitted_camera_and_requires_the_base_artifact() {
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let library = scratch.path();
+    let project = library.join("unit");
+    let index = Index::create(&project, &source(), Policy::default()).unwrap();
+    let original = index.current(&project).unwrap();
+    let mut cast = recipe("solid");
+    cast.actors.remove("a");
+    cast.cameras.clear();
+    cast.actors.get_mut("b").unwrap().action = "swing".into();
+    let saved = library.join("solo");
+    let scene_id = cast.resolve(library).unwrap().save(&saved).unwrap();
+    let original_camera = Scene::open(&saved).unwrap().world.camera_presets;
+    let request = serde_json::from_value(json!({
+        "mode":"trial","base_revision":original.report.revision,"operation_id":"solo-change",
+        "changes":[{"rep":"solid","ops":[{
+            "op":"update_key","part":"lever","local":true,"action":"swing","key":{"ms":150,"deg":25}
+        }]}]
+    }))
+    .unwrap();
+    let draft = Index::apply(&project, &request).unwrap();
+    let preview = ScenePreview {
+        scene: "solo".into(),
+        scene_id,
+        actor: "b".into(),
+        operation_id: request.operation_id,
+        candidate_revision: draft.candidate_revision,
+    };
+    let view = SceneView::open(library, Some(&preview)).unwrap();
+    assert_eq!(
+        json!(view.scene().world.camera_presets),
+        json!(original_camera)
+    );
+    assert_eq!(view.scene().stage.cast.actors["b"].asset, "unit");
+    let path = &original.build.representations["solid"].vxc_path;
+    fs::remove_file(project.join(path)).unwrap();
+    assert!(SceneView::open(library, Some(&preview)).is_err());
+    // Archived scenes are self-contained even if a source is no longer present.
+    assert!(SceneView::open(&saved, None).is_ok());
 }
 
 #[test]

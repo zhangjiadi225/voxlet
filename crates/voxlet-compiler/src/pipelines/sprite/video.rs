@@ -431,6 +431,7 @@ pub fn dissect_video_to_pack(
         all_raw_frames.extend(action_frames);
         let end_frame_incl = all_raw_frames.len().saturating_sub(1);
         clip_ranges.push(ActionClipRange {
+            looped: true,
             id: action.clip_id.clone(),
             start_frame,
             end_frame_incl,

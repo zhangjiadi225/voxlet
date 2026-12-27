@@ -11,6 +11,7 @@ pub use calibration::{
 };
 pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
+pub use scene::{ScenePreview, SceneView};
 mod transaction;
 
 use crate::guard::{Mutation, Policy, Report};

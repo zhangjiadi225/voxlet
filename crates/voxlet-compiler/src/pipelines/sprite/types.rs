@@ -168,6 +168,7 @@ pub struct ParsedSpriteManifest {
 #[derive(Debug, Clone)]
 pub(crate) struct ActionClipRange {
     pub(crate) id: String,
+    pub(crate) looped: bool,
     pub(crate) start_frame: usize,
     pub(crate) end_frame_incl: usize,
     pub(crate) fps: f32,

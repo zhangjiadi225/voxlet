@@ -308,7 +308,7 @@ pub fn compute_card_deform_context(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::packet::HostPacket;
     use crate::VoxletSimulation;
@@ -346,7 +346,7 @@ mod tests {
         }
     }
 
-    fn make_test_bundle() -> VoxletWorldBundle {
+    pub(crate) fn make_test_bundle() -> VoxletWorldBundle {
         let mut bundle = VoxletWorldBundle {
             meta: BundleMetadata {
                 id: "agent_test".into(),

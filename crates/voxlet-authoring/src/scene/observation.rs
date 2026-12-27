@@ -46,6 +46,15 @@ impl Scene {
     }
     /// Screen order is a selection at time zero, never a persistent reference.
     pub fn select(&self, selection: &Selection) -> Result<String, String> {
+        self.select_with_original_asset(selection, None)
+    }
+
+    /// A private draft alias must remain selectable under the saved asset name.
+    pub(crate) fn select_with_original_asset(
+        &self,
+        selection: &Selection,
+        original: Option<(&str, &str)>,
+    ) -> Result<String, String> {
         let actors = &self.stage.cast.actors;
         match selection {
             Selection::Id { actor } => actors
@@ -57,7 +66,13 @@ impl Scene {
                 let (origin, right, ..) = cam.ortho_basis(1.);
                 let mut ranked: Vec<_> = actors
                     .iter()
-                    .filter(|(_, a)| asset.as_ref().is_none_or(|id| id == &a.asset))
+                    .filter(|(id, actor)| {
+                        let alias = match original {
+                            Some((target, alias)) if target == id.as_str() => alias,
+                            _ => actor.asset.as_str(),
+                        };
+                        asset.as_deref().is_none_or(|key| key == alias)
+                    })
                     .map(|(id, a)| ((Vec3::from(a.position) - origin).dot(right), id))
                     .collect();
                 ranked.sort_by(|a, b| a.0.total_cmp(&b.0));

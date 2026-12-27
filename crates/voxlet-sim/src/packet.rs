@@ -7,6 +7,31 @@ use serde::{Deserialize, Serialize};
 use voxlet_format::media::{ParticleFieldState, ReconstructionMode};
 use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec};
 
+/// One host-owned local transform override. The actor's clock drives both clips.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActorPoseLayer {
+    pub root_bone_id: String,
+    pub clip_id: String,
+    pub weight: f32,
+}
+
+/// Offset on the authored action clock, independent of the drawing cadence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClipMarker {
+    pub name: String,
+    pub time_ms: u32,
+}
+
+// JSON null (including non-finite numbers silently rewritten by some hosts)
+// must never turn a malformed transform or visibility filter into an omitted field.
+pub(crate) fn supplied<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum HostPacket {
@@ -37,12 +62,59 @@ pub enum HostPacket {
     SeekTimeMs { time_ms: u64 },
     /// Switch a specific actor (or `"*"` for all actors) to a named `MotionClip3D` at runtime.
     PlayActorClip { actor_id: String, clip_id: String },
+    /// Blend another clip's local transforms on one subtree. Explicit null clears.
+    SetActorPoseLayer {
+        actor_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        layer: Option<ActorPoseLayer>,
+    },
+    /// Replace one instance's action markers. Null unsubscribes, [] observes completion only.
+    SetClipMarkers {
+        actor_id: String,
+        clip_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        markers: Option<Vec<ClipMarker>>,
+    },
+    /// Play a checked list of clips, keeping the last clip's authored looping mode.
+    PlayActorSequence {
+        actor_id: String,
+        clips: Vec<String>,
+        #[serde(default)]
+        priority: u8,
+    },
     /// Set one actor's unwrapped local clock without moving the scene or any other actor.
     SeekActorTimeMs {
         actor_id: String,
         clip_id: String,
         time_ms: u64,
     },
+    /// Instantiate a loaded stationary template with fresh playback, equipment and agent state.
+    SpawnActor {
+        actor_id: String,
+        template_id: String,
+        position: [f32; 3],
+        yaw: f32,
+    },
+    /// Only instances created at runtime can be removed through this command.
+    DespawnActor { actor_id: String },
+    /// Place one stationary instance at an absolute world pose, preserving animation clocks.
+    SetActorTransform {
+        actor_id: String,
+        position: [f32; 3],
+        yaw: f32,
+        /// Absolute uniform scale. Omit to keep the current size.
+        #[serde(
+            default,
+            deserialize_with = "supplied",
+            skip_serializing_if = "Option::is_none"
+        )]
+        scale: Option<f32>,
+        /// Zero (default) places immediately. Otherwise ease from the live pose in scene time.
+        #[serde(default)]
+        duration_ms: u32,
+    },
+    /// Restore the authored, surface-adjusted placement without restarting the clip.
+    ResetActorTransform { actor_id: String },
     /// Scrub a specific actor (or `"*"`) directly to a clip progress (`0.0..1.0`) or exact local keyframe index.
     SeekActorClip {
         actor_id: String,
@@ -227,6 +299,27 @@ pub enum EngineEvent {
     PresetReached {
         id: String,
     },
+    /// The crossing occurs at scene time at_ms, even between two rendered frames.
+    ClipMarker {
+        actor_id: String,
+        clip_id: String,
+        name: String,
+        clip_time_ms: u32,
+        clock_ms: u64,
+        direction: i8,
+        sequence_index: Option<usize>,
+        at_ms: f64,
+    },
+    ClipEnded {
+        actor_id: String,
+        clip_id: String,
+        clock_ms: u64,
+        sequence_index: Option<usize>,
+        next_clip_id: Option<String>,
+        at_ms: f64,
+    },
+    /// Playback continued after reaching the notification budget. Reobserve before retrying.
+    AnimationOverflow,
 }
 
 #[cfg(test)]
@@ -267,11 +360,72 @@ mod tests {
             (HostPacket::SetTimeScale { scale: 1.0 }, "setTimeScale"),
             (HostPacket::SeekTimeMs { time_ms: 500 }, "seekTimeMs"),
             (
+                HostPacket::SpawnActor {
+                    actor_id: "copy".into(),
+                    template_id: "a".into(),
+                    position: [0.; 3],
+                    yaw: 0.,
+                },
+                "spawnActor",
+            ),
+            (
+                HostPacket::DespawnActor {
+                    actor_id: "copy".into(),
+                },
+                "despawnActor",
+            ),
+            (
+                HostPacket::SetActorTransform {
+                    actor_id: "a".into(),
+                    position: [1., 2., 3.],
+                    yaw: 0.5,
+                    scale: Some(1.5),
+                    duration_ms: 240,
+                },
+                "setActorTransform",
+            ),
+            (
+                HostPacket::ResetActorTransform {
+                    actor_id: "a".into(),
+                },
+                "resetActorTransform",
+            ),
+            (
                 HostPacket::PlayActorClip {
                     actor_id: "a".into(),
                     clip_id: "idle".into(),
                 },
                 "playActorClip",
+            ),
+            (
+                HostPacket::SetActorPoseLayer {
+                    actor_id: "a".into(),
+                    layer: Some(ActorPoseLayer {
+                        root_bone_id: "arm".into(),
+                        clip_id: "wave".into(),
+                        weight: 0.75,
+                    }),
+                },
+                "setActorPoseLayer",
+            ),
+            (
+                HostPacket::SetClipMarkers {
+                    actor_id: "a".into(),
+                    clip_id: "wave".into(),
+                    markers: Some(vec![ClipMarker {
+                        name: "accent".into(),
+                        time_ms: 120,
+                    }]),
+                },
+                "setClipMarkers",
+            ),
+            (
+                HostPacket::PlayActorSequence {
+                    actor_id: "a".into(),
+                    clips: vec!["wave".into(), "idle".into()],
+                    priority: 1,
+                },
+                "playActorSequence",
             ),
             (
                 HostPacket::SeekActorTimeMs {
@@ -494,6 +648,31 @@ mod tests {
                 EngineEvent::PresetReached { id: "p".into() },
                 "presetReached",
             ),
+            (
+                EngineEvent::ClipMarker {
+                    actor_id: "a".into(),
+                    clip_id: "wave".into(),
+                    name: "accent".into(),
+                    clip_time_ms: 120,
+                    clock_ms: 120,
+                    direction: 1,
+                    sequence_index: Some(0),
+                    at_ms: 120.0,
+                },
+                "clipMarker",
+            ),
+            (
+                EngineEvent::ClipEnded {
+                    actor_id: "a".into(),
+                    clip_id: "wave".into(),
+                    clock_ms: 500,
+                    sequence_index: Some(0),
+                    next_clip_id: Some("idle".into()),
+                    at_ms: 500.0,
+                },
+                "clipEnded",
+            ),
+            (EngineEvent::AnimationOverflow, "animationOverflow"),
         ];
         for (ev, expected) in events {
             assert!(protocol.contains(&format!("event: '{expected}'")));

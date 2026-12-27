@@ -86,6 +86,14 @@ fn review_evidence_binds_the_captured_pose_and_budget_to_the_png() {
         .any(|a| a["drawn"].as_u64() < a["desired"].as_u64()
             && a["sample_interval"][0] == 0
             && a["sample_interval"][1] == a["desired"]));
+    let schema = crate::commands::schema::edit_schema();
+    let images = &schema["properties"]["review"]["properties"]["images"];
+    assert_eq!(images["type"], "object");
+    let required = &images["additionalProperties"]["items"]["required"];
+    assert!(required.as_array().unwrap().contains(&"capture".into()));
+    for field in required.as_array().unwrap() {
+        assert!(!response["review"]["images"]["shell"][0][field.as_str().unwrap()].is_null());
+    }
     response["review"]["reviewer"] = "fixture".into();
     snapshot.review = Some(serde_json::from_value(response["review"].clone()).unwrap());
     snapshot.verify(tmp.path()).unwrap();

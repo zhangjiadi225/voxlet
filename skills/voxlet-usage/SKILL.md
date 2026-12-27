@@ -11,7 +11,7 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 ## Quick Architecture Overview
 
-Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2/v3/v4):
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5/v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2–v5; capability-gated v6 extensions add rig/view drivers, sparse surfel morph targets, and discrete appearance):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
 2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
 3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.
@@ -44,7 +44,11 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 and v3 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Use the path visible to the server. Pass a draft ID only for a query.
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 through v4 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
+
+Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) before retrying. Use `{"observe":["mira"]}` with `voxlet_send_packet` for a read-only sample. Omit timestamps in `voxlet_render_view` for the current pose. For [one pending instance](../../docs/AUTHORING.md#preview-a-change-on-one-actor), pass the library as `path` and put `preview` inside the scene request. Entity queries use a top-level `draft` instead. Check omitted frames with [image_index](../../docs/AUTHORING.md#retrieve-matching-frames).
+
+For [an editable handoff](../../docs/AUTHORING.md#hand-off-editable-work), retain the complete project, pinned sources and image proofs. For `voxlet_craft_pixel`, supply `out_recipe_path` alongside the playable output. A new session can pass only `read_recipe_path` to get the source without replacing the active scene.
 
 For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `voxlet_entity_edit` mode `split` in a fresh project with aligned back-to-front RGBA layers or a still with a mask or seed. Portable `authorEntity` takes `op: "split"` with `size` and inline RGBA hex and returns a candidate. Imported `dots` and generated particles share trial op `split` with a named part, patch and a picked `seed` or exact `ids`. Inspect the draft before accepting.
 
@@ -87,6 +91,10 @@ pnpm --filter @voxlet/studio run deploy:pages
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-arm64,linux-x64,win32-x64}`).
 
 See [`references/host-integration.md`](./references/host-integration.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+
+### Real-time actors and scoped control
+
+For a live session follow the [agent runtime guide](../../docs/AGENT_RUNTIME.md). Query `actorControl` on the mounted renderer. Use `observeActors({ near: { actorId, radius, limit } })` or the CLI tool `voxlet_observe_actors` for live positions before requesting full pose samples. Use `beginVoxletTurn` for simultaneous decisions and expose only each assigned seat's tools. Echo both `cursor` and `seatToken`. Re-observe stale decisions. The host controls membership, the clock and external game rules. Read [action timing](../../docs/ANIMATION.md) and [native effects](../../docs/EFFECTS.md) before attaching a visual to an animation marker. The CLI MCP session and mounted browser have independent scene state.
 
 ## 4. Verification Commands
 

@@ -82,7 +82,7 @@ fn build_dissected_rig_and_clips(params: &PackWriteParams<'_>) -> (RigTemplate, 
         }
         kfs.push(BoneKeyframe {
             t: 1.0,
-            frame_index: s as u16,
+            frame_index: if cspec.looped { s } else { e } as u16,
             easing: EasingKind::StepHold,
             ..BoneKeyframe::default()
         });
@@ -91,7 +91,11 @@ fn build_dissected_rig_and_clips(params: &PackWriteParams<'_>) -> (RigTemplate, 
         rig_clips.push(MotionClip3D {
             id: cspec.id.clone(),
             duration_ms: dur_ms.max(120),
-            mode: LoopMode::Loop,
+            mode: if cspec.looped {
+                LoopMode::Loop
+            } else {
+                LoopMode::Once
+            },
             art_tick_hz: 0,
             tracks: vec![BoneTrack {
                 bone_id: "sprite_body".into(),

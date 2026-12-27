@@ -5,7 +5,7 @@ use voxlet_format::{CameraKeyframe, CameraPreset, EnvironmentSpec};
 
 use crate::math::{apply_easing, lerp_angle, wrap_angle};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraState {
     pub target: Vec3,
     pub yaw_rad: f32,

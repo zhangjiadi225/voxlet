@@ -210,10 +210,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-qa",
         category: "inspect",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --transparent --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]\n       render-qa <single.vxc | single.vxpack> --hand-drawn --out <dir> [--height <px>]",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --transparent --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]\n       render-qa <single.vxc | single.vxpack> --hand-drawn --out <dir> [--height <px>]",
         summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
         examples: &[
             "voxlet render-qa target/pet.vxc --out target/qa --sprite-qa --width 640 --height 480",
+            "voxlet render-qa target/start.vxc --out target/qa --seek-ms 0 --gif-frames 24 --gif-step-ms 100 --gif-delay-ms 100",
             "voxlet render-qa target/stage.vxc --out target/qa --diag-views",
             "voxlet render-qa target/art.vxc --hand-drawn --out target/proof --height 160",
         ],
@@ -233,7 +234,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-video",
         category: "export",
-        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
+        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --clock legacy|exact --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
         summary: "Deterministically render HD animated videos or storyboards via headless GPU",
         examples: &[
             "voxlet render-video target/pet.vxc --out target/pet.gif --fps 12 --duration-ms 2000 --json",
@@ -301,6 +302,29 @@ pub fn dispatch(name: &str, args: &[String]) -> Result<(), String> {
         return print_command_help(name);
     }
     (spec.run)(args)
+}
+
+/// Never replace a reviewed image or a handed-off source. Exact retries are safe.
+fn write_once(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::{ErrorKind, Write};
+    let write = || -> std::io::Result<()> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::File::create_new(path) {
+            Ok(mut file) => file.write_all(bytes),
+            Err(e)
+                if e.kind() == ErrorKind::AlreadyExists
+                    && fs::symlink_metadata(path)
+                        .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+                    && fs::read(path).is_ok_and(|b| b == bytes) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    };
+    write().map_err(|e| format!("cannot save '{}': {e}", path.display()))
 }
 
 static TEMP_WORK_SEQ: AtomicU64 = AtomicU64::new(0);

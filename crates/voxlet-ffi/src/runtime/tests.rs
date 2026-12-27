@@ -1,3 +1,5 @@
+mod live_control;
+
 use super::*;
 use voxlet_format::{
     ActorBehavior, BoneKeyframe, BoneTrack, BundleMetadata, CameraPreset, CardFacing,
@@ -285,6 +287,67 @@ fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     assert_eq!(layers(&rt), json!([]));
     rt.load_vxc_bytes(&data).unwrap();
     assert_eq!(layers(&rt), baseline);
+}
+
+#[test]
+fn actor_placement_preserves_motion_and_rejects_other_controllers() {
+    let mut bundle = build_two_actor_bundle();
+    // Deliberately share a rig to guard against writing through an asset ID.
+    bundle.actors[1].rig_id = bundle.actors[0].rig_id.clone();
+    bundle.actors[1].behavior = bundle.actors[0].behavior.clone();
+    let mut sim = VoxletSimulation::new(bundle);
+    sim.receive_packet_json(
+        r#"{"cmd":"setSecondaryMotion","enabled":false,"breathing_amp":0,"sway_amp":0}"#,
+    )
+    .unwrap();
+    sim.receive_packet_json(r#"{"cmd":"setPaused","paused":false}"#)
+        .unwrap();
+    let initial = sim.step_observed(100.);
+    let a = initial.actor("actor_a").unwrap();
+    let b = initial.actor("actor_b").unwrap();
+    sim.receive_packet_json(
+        r#"{"cmd":"setActorTransform","actor_id":"actor_a","position":[5,6,7],"yaw":1.5}"#,
+    )
+    .unwrap();
+    let observed = sim.evaluate_rendered();
+    let moved = observed.actor("actor_a").unwrap();
+    assert_eq!(observed.frame.time_ms, initial.frame.time_ms);
+    assert_eq!(moved.clock_ms, a.clock_ms);
+    assert_eq!(moved.root.w_axis.truncate().to_array(), [5., 6., 7.]);
+    assert_eq!(observed.actor("actor_b").unwrap().root, b.root);
+    assert!(sim
+        .validate_packet(&HostPacket::SetActorTransform {
+            actor_id: "actor_a".into(),
+            position: [0., f32::NAN, 0.],
+            yaw: 0.,
+            scale: None,
+            duration_ms: 0,
+        })
+        .is_err());
+    for id in ["*", "unknown"] {
+        assert!(sim
+            .validate_packet(&HostPacket::ResetActorTransform {
+                actor_id: id.into()
+            })
+            .is_err());
+    }
+    sim.receive_packet_json(r#"{"cmd":"resetActorTransform","actor_id":"actor_a"}"#)
+        .unwrap();
+    let restored = sim.evaluate_rendered();
+    assert_eq!(restored.actor("actor_a").unwrap().root, a.root);
+    assert_eq!(restored.actor("actor_a").unwrap().clock_ms, a.clock_ms);
+    sim.bundle.actors[1].behavior = ActorBehavior::FormationFollow {
+        leader_actor_id: "actor_a".into(),
+        spline_id: "path".into(),
+        progress_delta_u: 0.,
+        lateral_offset: 0.,
+        active_clip_id: "idle_a".into(),
+    };
+    assert!(sim
+        .receive_packet_json(
+            r#"{"cmd":"setActorTransform","actor_id":"actor_b","position":[1,2,3],"yaw":0}"#,
+        )
+        .is_err());
 }
 
 #[test]

@@ -1,12 +1,19 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod compiler;
+mod control;
 mod media;
+mod observation;
 mod particles;
 mod pose;
 mod take;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+// Each mount starts at load generation zero. Prevent an outstanding decision
+// from one renderer from being replayed on a sibling or replacement renderer.
+static NEXT_CONTROL_EPOCH: AtomicUsize = AtomicUsize::new(1);
 
 use serde_json::{json, Value};
 use voxlet_format::{
@@ -35,13 +42,36 @@ impl EmbeddedSurfaceState {
         bundle: &VoxletWorldBundle,
         snap: &SimFrameSnapshot,
     ) -> Result<(), String> {
+        self.with_surface(bundle, snap, |_| Ok(())).map(|_| ())
+    }
+
+    fn with_surface<T>(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snap: &SimFrameSnapshot,
+        prepare: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.renderer.device, &self.config);
-                return Ok(());
+            Err(error) => {
+                self.renderer.set_view_effects(&[])?;
+                if matches!(
+                    error,
+                    wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
+                ) {
+                    self.surface.configure(&self.renderer.device, &self.config);
+                    return Ok(None);
+                }
+                return Err(format!("surface acquire failed: {error}"));
             }
-            Err(e) => return Err(format!("surface acquire failed: {e}")),
+        };
+        let output = match prepare(self) {
+            Ok(output) => output,
+            Err(reason) => {
+                // A failed host callback must never leak an old batch into the next frame.
+                self.renderer.set_view_effects(&[])?;
+                return Err(reason);
+            }
         };
         let view = frame
             .texture
@@ -49,7 +79,7 @@ impl EmbeddedSurfaceState {
         self.renderer
             .render_to_view(bundle, snap, &view, self.config.width, self.config.height);
         frame.present();
-        Ok(())
+        Ok(Some(output))
     }
 }
 
@@ -64,6 +94,7 @@ pub struct VoxletEngineRuntime {
     frame_deltas: Vec<u32>,
     particle_cache: HashMap<u32, Value>,
     load_generation: u64,
+    control_epoch: u64,
     surfaces: SurfaceCatalog,
     observed: Option<ObservedFrame>,
     // Invalidate inspection without removing actors from the last presented
@@ -113,6 +144,7 @@ impl VoxletEngineRuntime {
             frame_deltas: Vec::new(),
             particle_cache: HashMap::new(),
             load_generation: 0,
+            control_epoch: 0,
             surfaces: SurfaceCatalog::default(),
             observed: None,
             invalidated_actors: HashSet::new(),
@@ -257,6 +289,7 @@ impl VoxletEngineRuntime {
             VoxletWorldBundle::decode_vxc(bytes, &self.limits).map_err(|e| e.to_string())?;
         upload(self, &bundle).map_err(|e| e.to_string())?;
         self.load_generation = self.load_generation.wrapping_add(1);
+        self.control_epoch = NEXT_CONTROL_EPOCH.fetch_add(1, Ordering::Relaxed) as u64;
         self.surfaces = SurfaceCatalog::new(&bundle);
         self.observed = None;
         self.invalidated_actors.clear();
@@ -429,6 +462,8 @@ impl VoxletEngineRuntime {
                     "id": actor.id,
                     "rigId": actor.rig_id,
                     "roleTag": actor.role_tag,
+                    "controllable": matches!(actor.behavior, voxlet_format::ActorBehavior::Stationary { .. }),
+                    "spawned": sim.is_runtime_actor(&actor.id),
                     "hasCard": has_card,
                     "layerCanvas": actor_rig.and_then(|r| r.extensions.as_ref())
                         .and_then(|ext| ext.live_layers.as_ref()).map(|layers| layers.canvas),
@@ -695,7 +730,19 @@ impl VoxletEngineRuntime {
             }
         }
         let packet = serde_json::from_str::<HostPacket>(json_packet).map_err(|e| e.to_string())?;
-        let Some(sim) = &mut self.sim else {
+        if self.sim.is_none() {
+            if matches!(
+                packet,
+                HostPacket::SpawnActor { .. }
+                    | HostPacket::DespawnActor { .. }
+                    | HostPacket::SetActorTransform { .. }
+                    | HostPacket::ResetActorTransform { .. }
+                    | HostPacket::SetClipMarkers { .. }
+                    | HostPacket::PlayActorSequence { .. }
+                    | HostPacket::SetActorPoseLayer { .. }
+            ) {
+                return Err("runtime commands require a loaded scene".into());
+            }
             if matches!(packet, HostPacket::SeekActorTimeMs { .. }) {
                 return Err("an exact seek requires a loaded scene".into());
             }
@@ -704,15 +751,37 @@ impl VoxletEngineRuntime {
             }
             self.pending_packets.push(packet);
             return Ok(());
+        }
+        self.apply_host_packet(packet, false).map(|_| ())
+    }
+
+    fn apply_host_packet(
+        &mut self,
+        packet: HostPacket,
+        report: bool,
+    ) -> Result<Vec<voxlet_sim::PacketReceipt>, String> {
+        let sim = self.sim.as_mut().ok_or("no loaded scene")?;
+        let topology = match &packet {
+            HostPacket::SpawnActor { .. } if sim.bundle.actors.len() >= self.limits.max_actors => {
+                return Err("scene actor limit reached".into())
+            }
+            HostPacket::SpawnActor { actor_id, .. } => Some((actor_id.clone(), false)),
+            HostPacket::DespawnActor { actor_id } => Some((actor_id.clone(), true)),
+            _ => None,
         };
         let invalidate = match &packet {
             HostPacket::SeekTimeMs { .. }
             | HostPacket::SetAgentStateMachine { .. }
             | HostPacket::SetTransitionConfig { .. }
             | HostPacket::SetSecondaryMotion { .. } => Some("*".to_owned()),
-            HostPacket::SeekActorTimeMs { actor_id, .. }
+            HostPacket::SetActorTransform { duration_ms, .. } if *duration_ms > 0 => None,
+            HostPacket::SetActorTransform { actor_id, .. }
+            | HostPacket::ResetActorTransform { actor_id, .. }
+            | HostPacket::SeekActorTimeMs { actor_id, .. }
             | HostPacket::SeekActorClip { actor_id, .. }
             | HostPacket::PlayActorClip { actor_id, .. }
+            | HostPacket::PlayActorSequence { actor_id, .. }
+            | HostPacket::SetActorPoseLayer { actor_id, .. }
             | HostPacket::SetBonePreview { actor_id, .. }
             | HostPacket::SetViewRotationPreview { actor_id, .. }
             | HostPacket::SetAgentState { actor_id, .. }
@@ -729,7 +798,38 @@ impl VoxletEngineRuntime {
                 | HostPacket::SeekActorTimeMs { .. }
                 | HostPacket::SeekActorClip { .. }
         );
-        sim.try_apply_packet(packet)?;
+        let receipts = if report || matches!(packet, HostPacket::PlayActorSequence { .. }) {
+            sim.try_apply_packet_with_receipt(packet)?
+        } else {
+            sim.try_apply_packet(packet)?;
+            Vec::new()
+        };
+        if !receipts.is_empty()
+            && receipts
+                .iter()
+                .all(|r| matches!(r.effect, voxlet_sim::PacketEffect::Skipped { .. }))
+        {
+            return Ok(receipts);
+        }
+        if let Some((id, removed)) = topology {
+            // Draw ranges index the old actor array. Never inspect them after a removal.
+            self.surfaces = SurfaceCatalog::new(&sim.bundle);
+            self.observed = None;
+            self.invalidated_actors.clear();
+            self.comparison.clear();
+            if removed {
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.renderer.forget_actor_effects(&id);
+                }
+            }
+            if self.inspect_actor_id.as_deref() == Some(&id) {
+                if removed {
+                    self.inspect_actor_id = None;
+                }
+                self.refresh_inspection();
+            }
+            return Ok(receipts);
+        }
         if let Some(target) = invalidate {
             if let Some(gpu) = self.gpu.as_mut().filter(|_| seek) {
                 // Legacy frame seeks silently ignore an unknown actor.
@@ -741,7 +841,7 @@ impl VoxletEngineRuntime {
             }
             self.invalidate_actor_sample(target);
         }
-        Ok(())
+        Ok(receipts)
     }
 
     fn invalidate_actor_sample(&mut self, target: String) {
@@ -841,42 +941,38 @@ impl VoxletEngineRuntime {
     }
 
     pub fn step_and_render(&mut self, dt_ms: f32) -> Result<(), String> {
-        let Some(sim) = &mut self.sim else {
-            return Ok(());
-        };
-        self.invalidated_actors.clear();
-        let sample = self.observed.insert(sim.step_rendered(dt_ms));
-        let Some(gpu) = &mut self.gpu else {
-            return Ok(());
-        };
-        if !sim.paused && dt_ms > 0.0 {
-            gpu.renderer.advance_cross_form_morph(
-                dt_ms,
-                sim.curve_p1,
-                sim.curve_p2,
-                sim.morph_arc_strength,
-            );
-        }
-        gpu.render_snapshot(&sim.bundle, &sim.main_view_frame(sample))
+        self.render_step(dt_ms, false, None).map(|_| ())
     }
 
     pub fn step_deterministic(&mut self, dt_ms: f32) -> Result<String, String> {
+        self.render_step(dt_ms, true, None)?;
+        Ok(self.drain_events_json().unwrap_or_else(|| "[]".to_string()))
+    }
+
+    fn render_step(
+        &mut self,
+        dt_ms: f32,
+        manual: bool,
+        observe: Option<&mut observation::Compose<'_>>,
+    ) -> Result<Option<Value>, String> {
+        use observation::Presentation;
         let Some(sim) = &mut self.sim else {
-            return Ok("[]".to_string());
+            return Ok(None);
         };
-        let observed = if dt_ms > 0.0 {
+        let sample = if !manual {
+            sim.step_rendered(dt_ms)
+        } else if dt_ms > 0.0 {
             let was_paused = sim.paused;
             sim.paused = false;
-            let snap = sim.step_rendered(dt_ms);
+            let sample = sim.step_rendered(dt_ms);
             sim.paused = was_paused;
-            snap
+            sample
         } else {
             sim.evaluate_rendered()
         };
-        self.invalidated_actors.clear();
-        let sample = self.observed.insert(observed);
-        if let Some(gpu) = &mut self.gpu {
-            if dt_ms > 0.0 {
+
+        let result = if let Some(gpu) = &mut self.gpu {
+            if dt_ms > 0.0 && (manual || !sim.paused) {
                 gpu.renderer.advance_cross_form_morph(
                     dt_ms,
                     sim.curve_p1,
@@ -884,9 +980,40 @@ impl VoxletEngineRuntime {
                     sim.morph_arc_strength,
                 );
             }
-            gpu.render_snapshot(&sim.bundle, &sim.main_view_frame(sample))?;
+            gpu.present_sample(sim, &sample, self.load_generation, observe)
+        } else {
+            // Headless inspection deliberately treats the CPU sample as final.
+            Ok(Presentation::Submitted(None))
+        };
+        self.finish_rendered(sample, result)
+    }
+
+    fn finish_rendered(
+        &mut self,
+        sample: ObservedFrame,
+        result: Result<observation::Presentation, String>,
+    ) -> Result<Option<Value>, String> {
+        if let Ok(observation::Presentation::Submitted(frame)) = result {
+            self.invalidated_actors.clear();
+            self.observed = Some(sample);
+            return Ok(frame);
         }
-        Ok(self.drain_events_json().unwrap_or_else(|| "[]".to_string()))
+        // Keep the last submitted pose and its invalidations. The clock has
+        // advanced, so compute still owns this interval even without a drawable.
+        if let Some(sim) = &mut self.sim {
+            if let Some(gpu) = &mut self.gpu {
+                gpu.renderer.advance_unpresented_particles(
+                    &sim.bundle,
+                    &sample.frame,
+                    [gpu.config.width, gpu.config.height],
+                );
+            } else {
+                for burst in sample.frame.particle_bursts {
+                    sim.spawn_particle_burst(burst);
+                }
+            }
+        }
+        result.map(|_| None)
     }
 
     pub fn drain_events_json(&mut self) -> Option<String> {

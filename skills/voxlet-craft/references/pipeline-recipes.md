@@ -10,6 +10,18 @@ voxlet craft-pixel target/star.json --out-vxc target/star.vxc --json
 voxlet render-qa target/star.vxc --out target/qa --sprite-qa --width 480 --height 480 --upscale 2
 ```
 
+The first clip starts automatically. For a one-shot animation, use e.g.
+`"clips":[{"id":"start","start_frame":0,"end_frame_incl":5,"fps":10,"looped":false}]`.
+It holds frame 5 indefinitely. Omitting `looped` keeps normal looping. To inspect
+the beginning, add `--seek-ms 0 --gif-frames 16 --gif-step-ms 100 --gif-delay-ms 100`.
+The diagnostic GIF repeats the sampled window. Verify the held state by sampling
+the scene again after the clip duration.
+
+For a later edit, keep the recipe and the saved scene. Record the original
+`voxlet_render_view` sample's `camera` before recrafting. A camera tuned after
+compilation lives in the scene. Restore its fields with `setCamera`, compare
+the same timestamps and save to a new path with `save_camera: true`.
+
 ## Pipeline A — 2D Animated Sprites & Video Loops (`voxlet dissect-sprite` / `dissect-video`)
 
 ### A0. Video / GIF → Seamless Looping Pixel Sprite (`--auto-loop`)

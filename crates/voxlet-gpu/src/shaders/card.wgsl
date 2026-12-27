@@ -6,13 +6,15 @@ struct CardInstanceIn {
     @location(3) tex_meta: vec4<u32>,
     @location(4) wind_pitch: vec4<f32>,
     @location(5) blend_meta: vec4<u32>,
+    @location(6) uv_x: vec4<f32>,
+    @location(7) uv_y: vec4<f32>,
 };
 
 struct CardVsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) world_normal: vec3<f32>,
-    @location(2) uv: vec2<f32>,
+    @location(2) uv: vec3<f32>,
     @location(3) @interpolate(flat) tex_meta: vec4<u32>,
     @location(4) @interpolate(flat) blend_meta: vec4<u32>,
     @location(5) world_right: vec3<f32>,
@@ -99,7 +101,14 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     out.clip_pos = u_cam.view_proj * vec4<f32>(world_pos, 1.0);
     out.world_pos = world_pos;
     out.world_normal = normal;
-    out.uv = vec2<f32>(quad_uv.x, 1.0 - quad_uv.y);
+    // Interpolate homogeneous texture coordinates across the whole card.
+    // Divide in the fragment stage to avoid seams at triangle boundaries.
+    let tex = vec3<f32>(quad_uv.x, 1.0 - quad_uv.y, 1.0);
+    out.uv = vec3<f32>(
+        dot(inst.uv_x.xyz, tex),
+        dot(inst.uv_y.xyz, tex),
+        dot(vec3<f32>(inst.uv_x.w, inst.uv_y.w, 1.0), tex)
+    );
     out.tex_meta = inst.tex_meta;
     out.blend_meta = inst.blend_meta;
     out.world_right = right_dir;
@@ -152,10 +161,11 @@ fn sample_card_bevel_height(
 fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let w = i32(max(in.tex_meta.x & 65535u, 1u));
     let h = i32(max(in.tex_meta.x >> 16u, 1u));
-    let tx = clamp(i32(floor(in.uv.x * f32(w))), 0, w - 1);
+    let uv = clamp(in.uv.xy / in.uv.z, vec2<f32>(0.0), vec2<f32>(1.0));
+    let tx = clamp(i32(floor(uv.x * f32(w))), 0, w - 1);
     let is_true_color = (in.tex_meta.w & 192u) != 0u;
     let ffd_blink = f32(in.blend_meta.w >> 16u) / 65535.0;
-    var uv_y = in.uv.y;
+    var uv_y = uv.y;
     if (is_true_color && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
         let eye_scale = max(1.0 - ffd_blink * 0.55, 0.25);
         uv_y = clamp(0.31 + (uv_y - 0.31) / eye_scale, 0.24, 0.38);
@@ -166,12 +176,13 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
 
     var out: RaymarchedGbufferOutput;
     out.depth = compute_ortho_depth(in.world_pos);
+    let pix_idx = u32(ty * w + tx);
+    let b = f32(in.blend_meta.y) / 65535.0;
+    let blending = b > 0.002 && b < 0.998 && in.blend_meta.x != in.tex_meta.z;
     if (is_true_color) {
-        let pix_idx = u32(ty * w + tx);
         let dst_rgba = sample_card_rgba(in.tex_meta, in.tex_meta.z, pix_idx);
-        let b = f32(in.blend_meta.y) / 65535.0;
         var out_rgb = dst_rgba.rgb;
-        if (b > 0.002 && b < 0.998 && in.blend_meta.x != in.tex_meta.z) {
+        if (blending) {
             let src_rgba = sample_card_rgba(in.tex_meta, in.blend_meta.x, pix_idx);
             let a_mix = mix(src_rgba.a, dst_rgba.a, b);
             if (a_mix < 0.5) {
@@ -204,12 +215,26 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
         return out;
     }
 
-    let mat_idx = read_pool_byte(in.tex_meta.z + u32(ty * w + tx));
+    // Shared-palette cards use index zero for air. Apply the same half-coverage
+    // cutout as RGBA cards, blending only when both samples contain material.
+    let dst_idx = read_pool_byte(in.tex_meta.z + pix_idx);
+    var src_idx = dst_idx;
+    if (blending) {
+        src_idx = read_pool_byte(in.blend_meta.x + pix_idx);
+    }
+    let mat_idx = select(src_idx, dst_idx, b >= 0.5);
     if (mat_idx == 0u) {
         discard;
     }
-
-    let slot = resolve_material_color(mat_idx);
+    var slot = resolve_material_color(mat_idx);
+    if (src_idx != dst_idx && src_idx != 0u && dst_idx != 0u) {
+        let other = resolve_material_color(select(dst_idx, src_idx, b >= 0.5));
+        let weight = min(b, 1.0 - b);
+        slot.day_rgba = mix(slot.day_rgba, other.day_rgba, weight);
+        slot.night_rgba = mix(slot.night_rgba, other.night_rgba, weight);
+        // Material kind is discrete. Keep it from the dominant frame.
+        slot.params = vec4<f32>(mix(slot.params.xy, other.params.xy, weight), slot.params.zw);
+    }
     let base_col = mix(slot.day_rgba.rgb, slot.night_rgba.rgb, u_cam.viewport_time.w * 0.55);
 
     out.albedo_emissive = vec4<f32>(base_col, slot.params.x);

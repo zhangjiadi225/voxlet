@@ -1,5 +1,16 @@
 import {
   supportsVoxletExport,
+  decodeVoxletControl,
+  encodeVoxletCommand,
+  type VoxletEffectCommand,
+  type VoxletEffectRequest,
+  type VoxletEffectResult,
+  type VoxletAgentPacket,
+  type VoxletActionCheck,
+  type VoxletActionResult,
+  type VoxletControlRequest,
+  type VoxletObservation,
+  type VoxletObservationOptions,
   type VoxletInspectionRequest,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
@@ -11,6 +22,10 @@ import {
 /** Methods resolve against this mounted renderer, never a global "last active" view. */
 export interface VoxletViewHandle {
   getRuntimeCapabilities(): Promise<VoxletRuntimeCapabilities>;
+  sendEffectCommand(command: VoxletEffectCommand): Promise<VoxletEffectResult>;
+  observeActors(options?: VoxletObservationOptions): Promise<VoxletObservation>;
+  checkActions(cursor: string, packets: VoxletAgentPacket[]): Promise<VoxletActionCheck>;
+  act(cursor: string, packets: VoxletAgentPacket[]): Promise<VoxletActionResult>;
   getActorPose(actorId: string, surfaceId?: string): Promise<VoxletPoseResult>;
   /** Omit view to inspect this frame's actual camera. */
   getActorPoseForView(actorId: string, surfaceId?: string, view?: VoxletViewPoseRequest): Promise<VoxletPoseResult>;
@@ -31,6 +46,10 @@ export function readCapabilities(raw?: string): VoxletRuntimeCapabilities {
     // Older or incompatible binaries must explicitly opt in before export.
   }
   return {
+    runtimeActors: caps?.runtimeActors === true,
+    actorControl: caps?.actorControl === true,
+    animationEvents: caps?.animationEvents === true,
+    effectTimeline: caps?.effectTimeline === true,
     rigDrivers: caps?.rigDrivers === true,
     sparseMorph: caps?.sparseMorph === true,
     discreteAppearance: caps?.discreteAppearance === true,
@@ -48,12 +67,14 @@ type Selection = { readonly current: NativeInspectionView | null };
 type Inspection = Exclude<VoxletInspectionRequest, { op: 'capabilities' }>;
 
 export function createViewHandle(selection: Selection, uri: string, key: string): VoxletViewHandle {
-  const send = async (request: VoxletInspectionRequest) => {
+  const send = async (request: VoxletInspectionRequest | VoxletControlRequest | VoxletEffectRequest) => {
     const view = selection.current;
     if (!view) return { reason: 'noScene' } as const;
     if (!view.inspectJson) return { reason: 'unsupported' } as const;
     try {
-      const raw = await view.inspectJson(uri, key, JSON.stringify(request));
+      const encoded = request.op === 'act' || request.op === 'checkActions' || request.op === 'effect' || request.op === 'observeActors'
+        ? encodeVoxletCommand(request) : JSON.stringify(request);
+      const raw = await view.inspectJson(uri, key, encoded);
       if (selection.current !== view) return { reason: 'staleSample' } as const;
       return { raw };
     } catch {
@@ -94,6 +115,35 @@ export function createViewHandle(selection: Selection, uri: string, key: string)
   };
 
   return {
+    async sendEffectCommand(command) {
+      const { raw, reason } = await send({ op: 'effect', command });
+      if (reason) return { ok: false, reason };
+      try {
+        const reply = JSON.parse(raw);
+        if (reply?.ok === true || (reply?.ok === false && typeof reply.reason === 'string')) return reply;
+      } catch { /* malformed native result */ }
+      return { ok: false, reason: 'invalidResponse' };
+    },
+    async observeActors(options = {}) {
+      const ids = options.actorIds?.slice();
+      const near = options.near && { ...options.near };
+      const { raw, reason } = await send({ ...options, op: 'observeActors' });
+      if (reason) return { ok: false, reason };
+      return decodeVoxletControl('observeActors', raw, ids, near);
+    },
+    async checkActions(cursor, packets) {
+      const ids = packets.map(packet => packet.actor_id);
+      const { raw, reason } = await send({ op: 'checkActions', cursor, packets });
+      if (reason) return { ok: false, reason };
+      const checked = decodeVoxletControl('checkActions', raw, ids);
+      return checked.ok && checked.cursor !== cursor ? { ok: false, reason: 'staleState' } : checked;
+    },
+    async act(cursor, packets) {
+      const ids = packets.map(packet => packet.actor_id);
+      const { raw, reason } = await send({ op: 'act', cursor, packets });
+      if (reason) return { ok: false, reason };
+      return decodeVoxletControl('act', raw, ids, cursor);
+    },
     async getRuntimeCapabilities() {
       return readCapabilities((await send({ op: 'capabilities' })).raw);
     },

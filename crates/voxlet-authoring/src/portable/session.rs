@@ -153,7 +153,7 @@ impl Version {
             Ok(&self.source)
         };
         cast.compile_fitted(
-            |r| {
+            |_, r| {
                 let doc = check(r)?;
                 let product = self.build.product(&r.rep).ok_or("unknown representation")?;
                 let provenance = Provenance {

@@ -2,10 +2,10 @@ use super::super::parts::{Budget, Layer, LayerKey, PixelArt};
 use super::{Analysis, Candidate};
 use crate::entity::{Action, Document, Part, Representation, AUTHORING_VERSION};
 use image::RgbaImage;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Confirmation {
     pub source_id: String,
@@ -14,10 +14,11 @@ pub struct Confirmation {
     #[serde(default)]
     pub license: String,
     pub parts: Vec<Assignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<Clip>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
     pub action: String,
@@ -27,12 +28,14 @@ pub struct Clip {
     pub looped: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Assignment {
     pub part: String,
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<String>,
     /// One list of assigned region numbers per frame. Empty means unobserved.
     pub regions: Vec<Vec<u32>>,

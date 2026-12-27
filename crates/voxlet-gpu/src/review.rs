@@ -31,6 +31,10 @@ pub(crate) enum DrawPass<'a> {
     #[cfg(not(target_arch = "wasm32"))]
     Video,
     OrderedReadback,
+    Observation {
+        live: bool,
+        upscale: u32,
+    },
     Capture(&'a mut Vec<SurfelAllocation>),
     Reference {
         plan: Vec<SurfelAllocation>,
@@ -40,6 +44,47 @@ pub(crate) enum DrawPass<'a> {
 }
 
 impl VoxletGpuRenderer {
+    /// Read a frame without advancing emitters or updating per-view LOD history.
+    /// Only a live observation may display particles already simulated on this GPU.
+    /// Independent replays must not borrow transient effects from the live scene.
+    pub fn render_observation(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        [w, h]: [u32; 2],
+        upscale: u32,
+        live: bool,
+    ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        if !live && (self.surfel_state.surfel_morph.is_some() || self.cross_form_morph.is_some()) {
+            return Err(GpuError::Inspection("cannot replay a live GPU morph"));
+        }
+        let previous_shatter = self.brick_shatter_cache;
+        // A shatter freezes the brick positions at its start. A different
+        // observation must not overwrite those positions in the shared buffer.
+        let previous_buffer = previous_shatter
+            .filter(|cache| snapshot.shatter_amount > 0.001 && (!live || !cache.matches(snapshot)))
+            .map(|_| {
+                self.brick_shatter_cache = None;
+                (
+                    self.particle_morph_buf.clone(),
+                    std::mem::take(&mut self.particle_morph_cap),
+                )
+            });
+        let result = self.read_frame(
+            bundle,
+            snapshot,
+            w,
+            h,
+            DrawPass::Observation { live, upscale },
+        );
+        self.brick_shatter_cache = previous_shatter;
+        if let Some((buffer, capacity)) = previous_buffer {
+            self.particle_morph_buf = buffer;
+            self.particle_morph_cap = capacity;
+        }
+        result
+    }
+
     /// Review a static observation with optional actor or particle-part omission.
     /// Use a dedicated renderer so no live simulation state is advanced.
     pub fn inspect_frame(

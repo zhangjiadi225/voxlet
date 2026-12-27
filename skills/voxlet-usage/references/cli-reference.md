@@ -5,7 +5,7 @@ Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../
 Check `voxlet <command> --help` for supported output flags and examples.
 
 ## 0. `voxlet schema`
-Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
+Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-v4`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
 ```bash
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
@@ -51,7 +51,7 @@ voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operati
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for v2 sources, independent v3 joint keys, policy, review and reuse. `init` creates the earlier manifest.
+See the [authoring workflow](../../../docs/AUTHORING.md) for v2–v4 sources (independent v3 joint keys, v4 drivers/morphs/appearance, multi-view calibration, policy, review, and reuse). `init` creates the earlier manifest.
 
 ## 5. `voxlet dissect-layers`
 Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
@@ -78,7 +78,7 @@ voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ```
 
 ## 8. `voxlet build`
-Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5** bundle.
+Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5/v6** bundle (`v6` is emitted automatically when rig drivers, sparse morph targets, or discrete appearance extensions are used).
 ```bash
 voxlet build <scene.json> --out <bundle.vxc>
 ```
@@ -98,7 +98,7 @@ voxlet image dissect <image.png|jpg|webp> --out <dir.vxasset> \
 ```
 
 ## 11. `voxlet check`
-Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v2–v5), and native media artifacts.
+Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v2–v6), and native media artifacts.
 ```bash
 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]
 ```
@@ -140,7 +140,7 @@ voxlet bench <bundle.vxc | scene.json> \
 ```
 
 ## 17. `voxlet batch`
-Runs a heterogeneous multi-core asset factory manifest through `voxlet_compiler::pipelines::PIPELINE_REGISTRY` (`sprite_actions`, `sprite_dir`, `sprite_sheet`, `pixel_grid`, `layers`, `mesh`, `image_hd`, `video_hd`), validates every bundle, optionally renders a QA contact sheet, and runs synchronous GPU benchmarks.
+Runs a heterogeneous multi-core asset factory manifest through `voxlet_compiler::pipelines::PIPELINE_REGISTRY` (`sprite_actions`, `sprite_dir`, `sprite_sheet`, `pixel_grid`, `layers`, `mesh`, `surface`, `image_hd`, `video_hd`), validates every bundle, optionally renders a QA contact sheet, and runs synchronous GPU benchmarks.
 ```bash
 voxlet batch <manifest.json> --out <dir> \
   [--jobs <N> --render-qa --qa-size 360 --bench-frames 60 --upscale 1]

@@ -22,6 +22,12 @@ pub(super) const HAND_DRAWN_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/hand_drawn.wgsl"),
 );
 
+pub(super) const VIEW_EFFECTS_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/view_effects.wgsl"),
+);
+
 pub(super) const PARTICLE_EMITTER_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
@@ -440,7 +446,8 @@ pub(crate) fn create_voxlet_pipelines(
                     array_stride: std::mem::size_of::<CardInstanceGpu>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
-                        1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4, 5 => Uint32x4
+                        1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4,
+                        5 => Uint32x4, 6 => Float32x4, 7 => Float32x4
                     ],
                 },
             ],

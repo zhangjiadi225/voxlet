@@ -265,5 +265,65 @@ impl SpawnQueue {
     }
 }
 
+/// Submit the same simulation update with or without a render target.
+pub(super) fn encode_step(
+    slot: &mut Option<Box<Emitter>>,
+    device: &Device,
+    queue: &Queue,
+    camera: &Buffer,
+    encoder: &mut wgpu::CommandEncoder,
+    snapshot: &SimFrameSnapshot,
+) {
+    if snapshot.particle_emitter.is_some() || !snapshot.particle_bursts.is_empty() {
+        slot.get_or_insert_with(|| Box::new(Emitter::new(device, camera)));
+    } else if slot.as_ref().is_some_and(|p| p.idle()) {
+        *slot = None;
+    }
+    if let Some(particles) = slot {
+        particles.step(device, queue, camera, encoder, snapshot);
+    }
+}
+
+impl crate::VoxletGpuRenderer {
+    /// A skipped presentation still owns a scaled interval of simulation time.
+    /// Advance existing particles before appending this frame's births. Reusing
+    /// the same frame ID is harmless, including a later render of this sample.
+    pub fn advance_unpresented_particles(
+        &mut self,
+        bundle: &voxlet_format::VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        [width, height]: [u32; 2],
+    ) {
+        if self.persistent.is_none()
+            && snapshot.particle_emitter.is_none()
+            && snapshot.particle_bursts.is_empty()
+        {
+            return;
+        }
+        // Compute reads the same ground height and wind as a submitted frame.
+        let scale = snapshot
+            .pixel_upscale_override
+            .unwrap_or(self.pixel_upscale);
+        let (vw, vh) = Self::view_size(scale, width, height);
+        let camera = crate::compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        self.queue
+            .write_buffer(&self.cam_ubuf, 0, bytemuck::bytes_of(&camera.uniform));
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("voxlet-particle-only-frame"),
+            });
+        encode_step(
+            &mut self.persistent,
+            &self.device,
+            &self.queue,
+            &self.cam_ubuf,
+            &mut encoder,
+            snapshot,
+        );
+        self.queue.submit([encoder.finish()]);
+    }
+}
+
 #[cfg(test)]
 mod tests;

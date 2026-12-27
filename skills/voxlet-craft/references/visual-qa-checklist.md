@@ -32,7 +32,7 @@ Always open and visually inspect:
 
 ## 3. Open-Source Asset License Checklist
 
-Before committing any asset pack under `examples/packs/<name>/`:
+Before committing any asset pack (MIT-only packs under `examples/packs/<name>/`; non-commercial third-party assets strictly isolated under `showcase/packs/<name>/`):
 - [ ] Verify upstream license (MIT / Apache-2.0 / CC0 / CC BY-NC-SA 4.0 / custom non-commercial).
 - [ ] If third-party artwork is NOT MIT / Apache-2.0, add a `NOTICE.md` in the pack directory listing upstream repos, original character designers, and license terms.
 - [ ] Set `meta.license` accurately in `pack.json` (never label CC BY-NC-SA 4.0 artwork as `"MIT"`).
