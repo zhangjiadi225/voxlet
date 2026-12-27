@@ -233,8 +233,6 @@ fn policy_schema() -> Value {
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
         "op":{"enum":["preview_cpu","budget","world_history","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
-        "max_surface_bytes":{"type":"integer","minimum":0,"description":"Estimated packed point and skin buffer budget. Excludes morph tables, render targets and scratch buffers."},
-        "max_vxc_bytes":{"type":"integer","minimum":0,"description":"Optional byte warning for budget and preview_cpu. No frame rate is inferred."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -253,6 +251,8 @@ pub(crate) fn query_schema() -> Value {
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
+    schema["properties"]["max_surface_bytes"] = json!({"type":"integer","minimum":0,"description":"Estimated packed point and skin buffer budget. Excludes morph tables, render targets and scratch buffers."});
+    schema["properties"]["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional byte warning for budget and preview_cpu. No frame rate is inferred."});
     schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render inspect image.capture.allocations for actual counts. For budget and preview_cpu this warns on full-detail demand."});
     schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels. For render or scene_render each dimension must be 16..4096. Check difference_edges on comparisons. If the subject touches the left or right edge, widen both images and compare again."});
     schema["properties"]["region"] = probe_region_schema();
@@ -504,11 +504,6 @@ fn review_schema() -> Value {
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
         "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","save_calibration","relink_calibration","propose_calibration"]},
-        "scene":{"type":"string","description":"For world_* operations use the library root as path. Supply the relative scene directory and base_revision from world_history."},
-        "actors":{"type":"object","description":"world_trial upserts complete instance records by ID. Omitted instances remain pinned."},
-        "assets":{"type":"object","description":"world_trial upserts complete asset references with explicit revision."},
-        "remove_actors":{"type":"array","items":{"type":"string"},"uniqueItems":true},
-        "max_vxc_bytes":{"type":"integer","minimum":0,"description":"Optional output size warning for split."},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
@@ -528,6 +523,11 @@ pub(crate) fn edit_schema() -> Value {
             "time_ms":{"type":"integer","minimum":0},"fitting_mode":{"const":false},"point_budget":{"type":"integer","minimum":1},
             "views":{"type":"array","items":{"type":"object","required":["view_id","role","anchor_errors","occlusion_checks","unknown_items"]}}}});
     let props = &mut schema["properties"];
+    props["scene"] = json!({"type":"string","description":"For world_* operations use the library root as path. Supply the relative scene directory and base_revision from world_history."});
+    props["actors"] = json!({"type":"object","description":"world_trial upserts complete instance records by ID. Omitted instances remain pinned."});
+    props["assets"] = json!({"type":"object","description":"world_trial upserts complete asset references with explicit revision."});
+    props["remove_actors"] = json!({"type":"array","items":{"type":"string"},"uniqueItems":true});
+    props["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional output size warning for split."});
     props["view_id"] = json!({"type":"string"});
     props["image"] =
         project["properties"]["views"]["additionalProperties"]["properties"]["reference"].clone();
