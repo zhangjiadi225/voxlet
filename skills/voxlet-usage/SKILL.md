@@ -11,7 +11,7 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 ## Quick Architecture Overview
 
-Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2/v3/v4):
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5/v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2–v5; capability-gated v6 extensions add rig/view drivers, sparse surfel morph targets, and discrete appearance):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
 2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
 3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.

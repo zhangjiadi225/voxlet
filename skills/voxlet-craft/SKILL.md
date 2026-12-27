@@ -66,7 +66,7 @@ For [a later editing session](../../docs/AUTHORING.md#hand-off-editable-work), k
 
 ## Standard Production Loop
 
-1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|storyboard|host-packet> --example`.
+1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|storyboard|host-packet> --example`.
 2. **Run one-step asset builder** (`craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, or `bake-mesh`) with `--out-vxc target/<name>.vxc --json` (or `--out-pack` + `--out-scene` when authoring reusable packs). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
 3. **Validate & inspect IDs**:
    ```bash
@@ -82,5 +82,7 @@ For [a later editing session](../../docs/AUTHORING.md#hand-off-editable-work), k
 
 ## Reference Files
 
-- [`references/pipeline-recipes.md`](./references/pipeline-recipes.md) — Exact copy-paste SOPs for Pipelines A, B, C, and D
+- [`references/driver-edits.md`](./references/driver-edits.md) — Continuous v4 surface parameter/driver, morph, and discrete appearance edits
+- [`references/particle-editing.md`](./references/particle-editing.md) — Particle part splitting, painting, animation, and draft review walkthrough
+- [`references/pipeline-recipes.md`](./references/pipeline-recipes.md) — Exact copy-paste SOPs for Pipelines L0, A, B, C, D, and E
 - [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md) — Visual defect diagnosis table, alignment/alpha tuning, and license compliance checklist

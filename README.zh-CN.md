@@ -20,9 +20,9 @@
 
 Voxlet 将 2D 精灵、分层切图、短视频与 3D 网格确定性地编译为紧凑的 `.vxc` / `.vxpack` 资产包，并通过同一套 **Rust + `wgpu`** 运行时一致地运行在 **WebGPU、iOS Metal、Android Vulkan、React Native 与无头高清视频导出**中。
 
-- **混合渲染内核（`voxlet-gpu`）**：在可随机寻址的分块 `.vxc` v5 容器内统一承载无损 RGBA8 / 256 色 Indexed-Delta 2D/2.5D 精灵（`StepHold` 零形变）、3D `8×8×8` 稀疏 PBR 微体素外表面、4 骨骼蒙皮 3D 表面粒子壳（2-Pass EWA）、Oklab 跨形态粒子变形与按需 GPU 粒子发射器。
+- **混合渲染内核（`voxlet-gpu`）**：在可随机寻址的分块 `.vxc` v5/v6 容器（v5 分块基础 + 能力门控 v6 骨骼/视角驱动、稀疏形变与离散外观扩展）内统一承载无损 RGBA8 / 256 色 Indexed-Delta 2D/2.5D 精灵（`StepHold` 零形变）、3D `8×8×8` 稀疏 PBR 微体素外表面、4 骨骼蒙皮 3D 表面粒子壳（2-Pass EWA）、Oklab 跨形态粒子变形与按需 GPU 粒子发射器，并配有独立的原生分辨率 `.vxvideo` / `.vxasset` 媒体渲染路径。
 - **确定性资产编译器（`voxlet-compiler`）**：支持精灵表、视频、RGBA 分层、零生图 ASCII 点阵及 `.glb` / `.vrm` / `.obj` 网格输入，自动完成去背去溢色、调色板锁定、锚点防抖对齐与循环裁切。
-- **可编辑实体系统（`voxlet-authoring`）**：围绕单一版本化 `entity.json`（v2/v3）同时维护 2D 像素层与 3D 表面粒子，支持独立关节关键帧轨道、隔离回放取证、规则守卫试改与视觉审批闭环。
+- **可编辑实体系统（`voxlet-authoring`）**：围绕单一版本化 `entity.json`（v2–v4）同时维护 2D 像素层与 3D 表面粒子，支持独立关节关键帧轨道、参数/视角驱动、稀疏表面形变、多视角校准、隔离回放取证、规则守卫试改与视觉审批闭环。
 - **CLI 与 Agent 工具链（`voxlet-cli`）**：内置 18 个统一注册子命令、原生 stdio JSON-RPC 2.0 MCP 服务（`voxlet mcp`）、语义场景诊断（`voxlet inspect`）、结构与空间校验（`voxlet check`）、无头 GPU 质检（`voxlet render-qa`）与确定性视频导出（`voxlet render-video`）。
 
 ---
@@ -103,7 +103,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. L3 3D 网格（.glb / .vrm / .obj）烘焙为稀疏微体素或表面粒子壳
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. 构建、查询与编辑版本化 v2/v3 实体（详见 docs/AUTHORING.md）
+# 4. 构建、查询与编辑版本化 v2–v4 实体（详见 docs/AUTHORING.md）
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 
@@ -128,7 +128,7 @@ voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms
 | `packages/` | 对外发布的 npm SDK（`@voxlet/protocol`、`web`、`react-native`、`cli`、`native-*`、`cli-platforms/*`） | MIT |
 | `native/` | iOS Swift（`VoxletKit.xcframework`）与 Android Kotlin/JNI（`voxlet.aar`）原生桥接 | MIT |
 | `xtask/` | 跨平台构建与发包脚本（`package-{web,ios,android,cli,npm}`） | MIT |
-| `examples/` | 轻量 MIT 官方示例与测试夹具（`voxbot-*`、`shanhai-dex`、`inspector`、`flex`、`vessel`） | MIT |
+| `examples/` | 轻量 MIT 官方示例与测试夹具（`voxbot-*`、`shanhai-dex`、`inspector`、`flex`、`vessel`、`bust`） | MIT |
 | `apps/studio/` | 独立 WebGPU 工作台与在线演示站（`@voxlet/studio`） | MIT |
 | `apps/desktop-pet/` | 独立 Tauri v2 透明桌面伴侣宿主（`@voxlet/desktop-pet`） | MIT |
 | `showcase/` | 非商用第三方展示场景、资产包与压测脚本（见 [`showcase/NOTICE.md`](./showcase/NOTICE.md)） | 仅限非商用 |

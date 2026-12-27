@@ -24,6 +24,13 @@ export interface VoxletParticleParams {
 
 export type VoxletHostPacket =
   | { cmd: 'setNightBlend'; value: number }
+  | {
+      cmd: 'setCamera';
+      target: [number, number, number];
+      yaw_rad: number;
+      pitch_rad: number;
+      ortho_height_voxels: number;
+    }
   | { cmd: 'panCamera'; dx: number; dy: number }
   | { cmd: 'zoomCamera'; factor: number }
   | { cmd: 'orbitCamera'; dyaw: number; dpitch: number }
@@ -94,6 +101,7 @@ export type VoxletHostPacket =
   | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
   | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
   | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
+  | { cmd: 'clearAgentParam'; actor_id: string; name: string }
   | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
   | {
       cmd: 'setSurfelStyle';
@@ -226,7 +234,8 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 - `max_bricks`: `2048`
 - `max_actors`: `8192`
 - `max_instances_per_frame`: `65,536`
-- `max_surfels` / `max_surfel_points_per_asset`: enforced before decoding Surfel LOD tiers
+- `max_surfels`: `1024` / `max_surfel_points_per_asset`: `1,000,000` / `max_surfel_points_per_frame`: `1,500,000` (enforced before decoding Surfel LOD tiers)
+- `max_morph_targets`: `64` / `max_morph_deltas_per_surfel`: `8` / `max_morph_total_deltas`: `2,000,000` / `max_drivers_per_rig`: `256` (`.vxc` v6 extension guardrails)
 
 ## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
@@ -236,7 +245,7 @@ cargo xtask package-web --with-compiler --out-dir apps/studio/wasm  # -> Studio 
 cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler by default; pass --render-only for render-only)
 cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler by default; pass --render-only for render-only)
 cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
-cargo xtask sync-licenses               # -> copies LICENSE into all 10 publishable packages
+cargo xtask sync-licenses               # -> copies LICENSE into all 11 publishable packages
 pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build
 pnpm run pack:npm                       # -> dry-run packs and verifies every .tgz tarball
 pnpm run publish:npm                    # -> publishes ready packages with --access public
