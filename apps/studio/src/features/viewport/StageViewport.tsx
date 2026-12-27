@@ -71,6 +71,8 @@ export interface StageViewportProps {
   onRunShowcase: (id: ShowcaseId) => void;
   onStopShowcase: () => void;
   onEvents: (events: VoxletEngineEvent[]) => void;
+  onSourceLoaded?: (bytes: Uint8Array) => void;
+  performancePreview?: React.ReactNode;
   onFpsSample: (fps: number) => void;
   onError: (msg: string) => void;
   onToggleMorphOnSwitch: () => void;
@@ -116,6 +118,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   activeShowcase,
   showcaseCaption,
   onEvents,
+  onSourceLoaded,
+  performancePreview,
   onFpsSample,
   onError,
   onToggleMorphOnSwitch,
@@ -237,6 +241,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             defaultDragMode={dragMode}
             paused={paused}
             onEvents={onEvents}
+            onSourceLoaded={onSourceLoaded}
             onFpsSample={onFpsSample}
             onError={onError}
           />
@@ -253,6 +258,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             }}
           />
         )}
+
+        {performancePreview}
 
         {/* Top-Left unobtrusive floating caption pill ONLY while a Showcase Demo is active */}
         {activeShowcase !== null && showcaseCaption && (

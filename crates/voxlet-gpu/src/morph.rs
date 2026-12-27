@@ -733,6 +733,20 @@ pub(crate) fn extract_indexed_brick_points(
                 continue;
             }
             let voxels = &frame.voxels;
+            // Match apply_palette_remap in brick_dda.wgsl. Resolve a source
+            // once, even when its replacement is itself a mapped source.
+            let remap = [inst.remap_pair0, inst.remap_pair1];
+            let material = |raw: u8| {
+                for &[a, b, c, d] in &remap {
+                    if raw == a {
+                        return b;
+                    }
+                    if raw == c {
+                        return d;
+                    }
+                }
+                raw
+            };
             let is_solid = |x: isize, y: isize, z: isize| -> bool {
                 if x < 0
                     || y < 0
@@ -765,7 +779,7 @@ pub(crate) fn extract_indexed_brick_points(
                         if !exposed {
                             continue;
                         }
-                        let rgba = bundle.palette.slot(mat).albedo_rgba;
+                        let rgba = bundle.palette.slot(material(mat)).albedo_rgba;
                         if rgba[3] == 0 {
                             continue;
                         }

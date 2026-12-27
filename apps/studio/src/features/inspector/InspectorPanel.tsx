@@ -35,7 +35,7 @@ import {
   Slider,
   Switch,
   cardTitleStyle,
-  localizePresetLabel,
+  localizePresetLabel, localizeEquipment,
   useI18n,
 } from '../../shared';
 import type { ClipPickerItem } from '../viewport';
@@ -96,7 +96,8 @@ export interface InspectorPanelProps {
   prevClipId: string;
   clips: ClipPickerItem[];
   sockets?: VoxletSocketMeta[];
-  socketSelections?: Record<string, string | null>;
+  wardrobe?: React.ReactNode;
+  materials?: React.ReactNode;
   onSetSocketPart?: (socketId: string, partId: string | null) => void;
   telemetry: VoxletPlaybackTelemetry | null;
   actionsShowcaseActive: boolean;
@@ -152,6 +153,8 @@ export interface InspectorPanelProps {
   onSelectStateMachinePreset: (preset: AgentStateMachinePresetId) => void;
   onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
   calibration: React.ReactNode;
+  creation: React.ReactNode;
+  creationStatus: React.ReactNode;
   layers?: React.ReactNode;
 }
 
@@ -192,7 +195,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   prevClipId,
   clips,
   sockets = [],
-  socketSelections = {},
+  wardrobe,
+  materials,
   onSetSocketPart,
   telemetry,
   actionsShowcaseActive,
@@ -248,6 +252,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSelectStateMachinePreset,
   onApplyStateMachine,
   calibration,
+  creation,
+  creationStatus,
   layers,
 }) => {
   const { lang, tr } = useI18n();
@@ -294,13 +300,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       >
         <SegmentedControl<InspectorTabId>
           fullWidth
-          size="md"
+          size="xs"
           ariaLabel={tr('Inspector sections', '检查器分类')}
           value={activeTab}
           onChange={onChangeTab}
           options={INSPECTOR_TABS.map((t) => ({ value: t.id, label: lang === 'zh' ? t.labelZh : t.label }))}
         />
       </div>
+
+      {activeTab === 'create' && creationStatus}
 
       {/* Scrollable Blender-style Property Cards */}
       <div
@@ -524,6 +532,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </section>
 
+            {materials}
             {/* Card 2: Modular Sockets (shown when asset exposes rigid bone sockets) */}
             {sockets.length > 0 && (
               <section className="vx-card" aria-label={tr('Modular Sockets', '模块化挂点换装')}>
@@ -548,12 +557,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </span>
                 </div>
 
+                {wardrobe}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   {sockets.map((socket, index) => {
-                    const activePartId =
-                      socket.id in socketSelections
-                        ? socketSelections[socket.id]
-                        : (socket.activePartId ?? null);
+                    const activePartId = socket.activePartId;
                     return (
                       <div
                         key={socket.id}
@@ -584,7 +591,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {socket.label}
+                            {localizeEquipment(socket.label, lang)}
                           </span>
                           <span
                             className="vx-num"
@@ -611,7 +618,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             data-active={activePartId === null ? 'true' : 'false'}
                             aria-pressed={activePartId === null}
                             onClick={() => onSetSocketPart?.(socket.id, null)}
-                            title={tr(`Detach ${socket.label} accessory`, `卸下 ${socket.label} 配件`)}
+                            title={tr(`Detach ${socket.label} accessory`, `卸下${localizeEquipment(socket.label, lang)}配件`)}
                           >
                             {tr('None', '无')}
                           </button>
@@ -625,9 +632,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 data-active={active ? 'true' : 'false'}
                                 aria-pressed={active}
                                 onClick={() => onSetSocketPart?.(socket.id, opt.id)}
-                                title={tr(`Attach ${opt.label} to ${socket.boneId}`, `将 ${opt.label} 挂载至 ${socket.boneId}`)}
+                                title={tr(`Attach ${opt.label} to ${socket.boneId}`, `将${localizeEquipment(opt.label, lang)}挂载至${localizeEquipment(socket.label, lang)}`)}
                               >
-                                {opt.label}
+                                {localizeEquipment(opt.label, lang)}
                               </button>
                             );
                           })}
@@ -1311,6 +1318,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </section>
         )}
 
+        {/* Preserve the effect draft and the previous board while editing motion. */}
+        <div style={{ display: activeTab === 'create' ? 'contents' : 'none' }}>{creation}</div>
         {activeTab === 'calibration' && calibration}
       </div>
     </aside>

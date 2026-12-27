@@ -1,8 +1,58 @@
 //! Read the exact editable inputs at the current revision, independently of
 //! compression, draw order, and the selected playback frame.
 use serde_json::{json, Value};
-use voxlet_compiler::entity::{Document, Representation};
-use voxlet_compiler::pipelines::sprite::parts::PixelArt;
+use voxlet_compiler::entity::{Document, Representation, SourceMap};
+use voxlet_compiler::pipelines::sprite::{parse_hex_rgba, parts::PixelArt};
+
+/// Counts use the exact per-beat visibility map used by RecolorVisible. Do
+/// not infer a source swatch from the composited (possibly blended) color.
+pub(super) fn pixel_colors(
+    doc: &Document,
+    locations: &SourceMap,
+    rep: &str,
+    action: &str,
+    part: &str,
+) -> Result<Value, String> {
+    let Some(Representation::Pixels(art)) = doc.representations.get(rep) else {
+        return Err("expected a pixel representation".into());
+    };
+    let SourceMap::Pixels { frames } = locations else {
+        return Err("palette edits require a baked pixel layer".into());
+    };
+    let layer = art
+        .layers
+        .iter()
+        .find(|layer| layer.part == part)
+        .ok_or("missing pixel layer")?;
+    let mut beats = Vec::new();
+    for frame in frames.iter().filter(|f| f.action == action) {
+        let region = frame.parts.get(part).ok_or("missing pixel ownership")?;
+        let rows = layer
+            .frames
+            .get(region.source_frame)
+            .ok_or("missing source frame")?;
+        let hits = region.visible_glyphs(rows, art.glyph_width())?;
+        let sampled = doc
+            .actions
+            .get(action)
+            .map_or(frame.beat, |a| a.sampled_beat(frame.beat));
+        beats.push(json!({
+            "beat":frame.beat, "sampled_beat":sampled, "time_ms":frame.time_ms,
+            "source_frame":region.source_frame, "hits":hits
+        }));
+    }
+    if beats.is_empty() {
+        return Err("unknown pixel action".into());
+    }
+    let mut palette = Vec::new();
+    for (glyph, color) in &art.palette {
+        palette.push(json!({"glyph":glyph,"rgba":parse_hex_rgba(color)?}));
+    }
+    Ok(
+        json!({"pixel_colors":{"part":part,"action":action,"rep":rep,"units":"canvas_px",
+        "locked":doc.parts[part].locked,"palette":palette,"beats":beats}}),
+    )
+}
 
 /// Keep describe lightweight. A source request also returns the exact PNG
 /// inputs for the requested local drawings, without unrelated layers.

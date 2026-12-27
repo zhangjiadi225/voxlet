@@ -23,7 +23,7 @@ import {
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
-import { StoryboardEditor } from './StoryboardEditor';
+import { StoryboardEditor, type StoryboardAssetOption, type StoryboardEditorProps } from './StoryboardEditor';
 import { ActorPosePanel } from './ActorPosePanel';
 
 export type DockMode = 'frames' | 'storyboard';
@@ -134,7 +134,9 @@ export interface TimelineDockProps {
   storyboardPlayheadMs: number;
   availableClips: string[];
   availablePresets: string[];
-  availableAssets: Array<{ id: string; title: string; bundleUrl?: string }>;
+  availableAssets: StoryboardAssetOption[];
+  inspectBinding: StoryboardEditorProps['inspectBinding'];
+  onRetarget: StoryboardEditorProps['onRetarget'];
   defaultActorId: string;
   onSelectInspectActor?: (actorId: string) => void;
   onChangeStoryboard: (next: VoxletStoryboardSequence) => void;
@@ -179,6 +181,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   availableClips,
   availablePresets,
   availableAssets,
+  inspectBinding,
+  onRetarget,
   defaultActorId,
   onSelectInspectActor,
   onChangeStoryboard,
@@ -543,6 +547,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
       {/* Main Dock Area */}
       {dockMode === 'storyboard' ? (
         <StoryboardEditor
+          key={selectedAsset?.id}
+          meta={meta}
           sequence={storyboard}
           playing={storyboardPlaying}
           playheadMs={storyboardPlayheadMs}
@@ -550,6 +556,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           availableClips={availableClips}
           availablePresets={availablePresets}
           availableAssets={availableAssets}
+          inspectBinding={inspectBinding}
+          onRetarget={onRetarget}
           onChange={onChangeStoryboard}
           onPlay={onPlayStoryboard}
           onStop={onStopStoryboard}

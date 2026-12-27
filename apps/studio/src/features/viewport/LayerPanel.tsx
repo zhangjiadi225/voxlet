@@ -138,7 +138,7 @@ export function LayerPanel({ stage, meta, telemetry, view, onSelectActor, sync }
           </button>
         </div>
         <LayerSize view={view} />
-        <span>{tr('Preview only. Export a PNG to keep the pose.', '试调仅在当前场景生效，可导出 PNG 保存姿态。')}</span>
+        <span>{tr('Save a copy in Create to keep part edits. Canvas height is preview only.', '在「创作」中另存副本保留部件调整。画布高度仅影响预览。')}</span>
       </>}
       {error && <div role="alert" style={{ color: COLORS.amber }}>{error}</div>}
     </section>

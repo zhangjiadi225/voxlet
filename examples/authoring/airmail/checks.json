@@ -1,0 +1,130 @@
+{
+  "rules": {
+    "tail_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "tail",
+      "min_pixels": 80
+    },
+    "tail_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "tail",
+      "min_pixels": 77
+    },
+    "boost_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "boost",
+      "min_pixels": 8
+    },
+    "boost_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "boost",
+      "min_pixels": 8
+    },
+    "jacket_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "jacket",
+      "min_pixels": 23
+    },
+    "jacket_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "jacket",
+      "min_pixels": 10
+    },
+    "scarf_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "scarf",
+      "min_pixels": 100
+    },
+    "scarf_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "scarf",
+      "min_pixels": 107
+    },
+    "hood_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "hood",
+      "min_pixels": 329
+    },
+    "hood_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "hood",
+      "min_pixels": 329
+    },
+    "goggles_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "goggles",
+      "min_pixels": 8
+    },
+    "goggles_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "goggles",
+      "min_pixels": 8
+    },
+    "badge_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "badge",
+      "min_pixels": 39
+    },
+    "badge_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "badge",
+      "min_pixels": 39
+    },
+    "parcel_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "parcel",
+      "min_pixels": 88
+    },
+    "parcel_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "parcel",
+      "min_pixels": 88
+    },
+    "paws_idle": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "idle",
+      "part": "paws",
+      "min_pixels": 66
+    },
+    "paws_express": {
+      "kind": "visible",
+      "rep": "front",
+      "action": "express",
+      "part": "paws",
+      "min_pixels": 66
+    }
+  }
+}

@@ -21,6 +21,7 @@ pub mod math;
 pub mod media;
 pub mod observation;
 pub mod packet;
+pub mod palette;
 mod preview;
 mod receipt;
 mod scene_edit;
@@ -177,6 +178,7 @@ struct ActorRuntime {
     scale: f32,
     spawned: bool,
     visual_overrides: Vec<Option<usize>>,
+    palette_override: Vec<(u8, u8)>,
     visual_radius: f32,
     position: Vec3,
     yaw: f32,
@@ -222,6 +224,7 @@ impl ActorRuntime {
 pub struct VoxletSimulation {
     pub bundle: VoxletWorldBundle,
     brick_lookup: HashMap<String, usize>,
+    brick_materials: Vec<std::sync::OnceLock<Vec<u8>>>,
     card_lookup: HashMap<String, usize>,
     surfel_lookup: HashMap<String, usize>,
     weight_ramps: Vec<glam::Vec4>,
@@ -406,6 +409,7 @@ impl VoxletSimulation {
                 scale: spec.scale,
                 spawned: false,
                 visual_overrides,
+                palette_override: Vec::new(),
                 visual_radius,
                 position: pos,
                 yaw,
@@ -444,6 +448,7 @@ impl VoxletSimulation {
 
         let actor_count = actors.len();
         Self {
+            brick_materials: vec![Default::default(); bundle.bricks.len()],
             bundle,
             brick_lookup,
             card_lookup,
@@ -1144,13 +1149,20 @@ impl VoxletSimulation {
                     }
                 }
             }
+            HostPacket::SetActorPalette { actor_id, remap } => {
+                self.set_actor_palette(&actor_id, remap, &mut report)?
+            }
             HostPacket::SetSocketPart {
                 actor_id,
                 socket_id,
                 part_id,
             } => {
-                self.set_socket_part(&actor_id, &socket_id, part_id.as_deref(), &mut report);
+                self.set_socket_part(&actor_id, &socket_id, part_id.as_deref(), true, &mut report);
             }
+            HostPacket::ClearSocketPart {
+                actor_id,
+                socket_id,
+            } => self.set_socket_part(&actor_id, &socket_id, None, false, &mut report),
         }
         self.control_revision = self.control_revision.wrapping_add(1);
         Ok(())
@@ -1575,6 +1587,11 @@ impl VoxletSimulation {
                 }
             })
             .collect()
+    }
+
+    /// A preset's destination while the displayed camera is still gliding.
+    pub fn camera_goal(&self) -> Option<CameraState> {
+        self.camera_goal
     }
 
     pub fn current_shatter_amount(&self) -> f32 {
@@ -2228,6 +2245,11 @@ impl VoxletSimulation {
                 &rotations,
                 cross_fade,
                 &self.socket_parts[actor_idx],
+                if st.palette_override.is_empty() {
+                    &spec.palette_remap
+                } else {
+                    &st.palette_override
+                },
                 &mut brick_instances,
                 &mut card_instances,
                 &mut surfel_instances,

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoxletInspectionMeta, VoxletStageHandle } from '@voxlet/web';
 import type { StudioAsset } from '../../../registries';
 import { COLORS, useI18n } from '../../../shared';
@@ -31,6 +31,7 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const operation = useRef(0);
   const urls = useRef(new Set<string>());
   const project = projects[asset.id];
+  const owns = useCallback((id: string) => Object.hasOwn(projects, id), [projects]);
   const view = project?.views.find(v => v.viewId === project.viewId);
   const ready = Boolean(view && meta?.actorId === project?.source.entity_id);
   const initial = useRef('');
@@ -243,5 +244,5 @@ export function useCalibration({ stage, asset, meta, select, pause, sync, select
   const selectClip = (id: string) => {
     if (view && ready) jump(view, id);
   };
-  return { panel, project, view, showOverlay: ready && active, move, selectClip, resetPreview };
+  return { panel, project, owns, view, showOverlay: ready && active, move, selectClip, resetPreview };
 }

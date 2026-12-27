@@ -149,6 +149,9 @@ export type VoxletHostPacket =
   | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
   | { cmd: 'clearAgentParam'; actor_id: string; name: string }
   | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
+  | { cmd: 'clearSocketPart'; actor_id: string; socket_id: string }
+  /** One actor's dense-voxel materials. An empty array restores authored pairs. */
+  | { cmd: 'setActorPalette'; actor_id: string; remap: [number, number][] }
   | {
       cmd: 'setSurfelStyle';
       outline?: boolean | null;
@@ -377,6 +380,9 @@ export interface VoxletSocketMeta {
   boneId: string;
   category: string;
   activePartId: string | null;
+  /** True even for a deliberately empty slot. False means follow the rig. */
+  explicit?: boolean;
+  defaultPartId?: string | null;
   options: VoxletSocketPartOption[];
 }
 
@@ -387,8 +393,17 @@ export interface VoxletCamera {
   ortho_height_voxels: number;
 }
 
+export interface VoxletActorPalette {
+  /** Valid solid materials. Used indices appear in this rig's bricks or its accessory options. */
+  slots: { index: number; rgba: [number, number, number, number]; emissive: number; used: boolean }[];
+  defaults: [number, number][];
+  overrides: [number, number][];
+}
+
 export interface VoxletInspectionMeta {
   camera?: VoxletCamera;
+  /** Selected preset while the displayed camera glides. A manual adjustment clears it. */
+  cameraGoal?: VoxletCamera | null;
   bundleId: string;
   loadGeneration?: number;
   title: string;
@@ -408,6 +423,9 @@ export interface VoxletInspectionMeta {
   cardCodec?: string;
   cardPaletteColors?: number;
   sockets?: VoxletSocketMeta[];
+  materialPalette?: VoxletActorPalette | null;
+  resolvedParams?: VoxletResolvedParamValue[];
+  cameraPresets?: { id: string; name: string }[];
 }
 
 export interface VoxletParticleColor {
@@ -649,6 +667,8 @@ export interface VoxletObservedFrame {
 
 export interface WasmVoxletEngineInstance {
   loadVxc(bytes: Uint8Array): void;
+  /** Clear geometry and cues before rendering an independent particle pass. */
+  loadEmptyStage?(): void;
   morphToVxc?(bytes: Uint8Array, durationMs: number, style: number): void;
   setPixelUpscale?(upscale: number): void;
   setRawSurfelColor?(enabled: boolean): void;
@@ -695,6 +715,7 @@ export interface WasmVoxletModule {
     retargetPresets?: boolean
   ): Uint8Array;
   WasmVoxletEngine: {
+    createHeadless?(): WasmVoxletEngineInstance;
     createOnCanvas(
       canvas: HTMLCanvasElement,
       pixelUpscale: number

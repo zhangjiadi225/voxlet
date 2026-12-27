@@ -731,6 +731,49 @@ fn ffd_pack_helpers_round_trip_signed_and_unsigned_ranges() {
     assert_eq!(pack_unorm_u16(1.5), 65535);
 }
 
+#[test]
+fn dense_shatter_and_morph_use_the_same_non_recursive_material_pairs_as_the_actor() {
+    use voxlet_format::{MaterialSlot, VoxelBrickAsset, VoxelBrickFrame};
+
+    let mut bundle = make_card_test_bundle();
+    bundle.cards.clear();
+    for slot in 1..=5 {
+        bundle.palette.set_slot(
+            slot,
+            MaterialSlot {
+                albedo_rgba: [slot, 0, 0, 255],
+                ..Default::default()
+            },
+        );
+    }
+    bundle.bricks.push(VoxelBrickAsset {
+        id: "strip".into(),
+        dims: [5, 1, 1],
+        pivot: [0.0; 3],
+        frames: vec![VoxelBrickFrame {
+            name: "idle".into(),
+            voxels: vec![1, 2, 3, 4, 5],
+            sparse_surface: None,
+        }],
+    });
+    bundle.rigs[0].bones[0].visual = BoneVisual::Brick {
+        brick_id: "strip".into(),
+        default_frame: 0,
+    };
+    let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.apply_packet(HostPacket::SetActorPalette {
+        actor_id: bundle.actors[0].id.clone(),
+        remap: vec![(1, 2), (2, 3), (3, 4), (4, 1)],
+    });
+    let snap = sim.evaluate_snapshot();
+    let direct = morph::extract_brick_morph_points(&bundle, &snap.brick_instances, 5);
+    assert_eq!(
+        direct.iter().map(|p| p.rgba[0]).collect::<Vec<_>>(),
+        [2, 3, 4, 1, 5]
+    );
+    assert_eq!(bundle.bricks[0].frames[0].voxels, [1, 2, 3, 4, 5]);
+}
+
 fn sparse_test_bundle(cells: Vec<u32>, blocks: Vec<Vec<u32>>) -> VoxletWorldBundle {
     use voxlet_format::{SparseSurfaceVolume, VoxelBrickAsset, VoxelBrickFrame};
     let mut bundle = make_card_test_bundle();

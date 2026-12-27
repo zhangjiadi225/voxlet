@@ -1030,6 +1030,7 @@ pub fn evaluate_actor_skeleton(
         &rotation_keys(bone_rot_overrides),
         cross_fade,
         &parts,
+        &spec.palette_remap,
         out_bricks,
         out_cards,
         out_surfels,
@@ -1086,6 +1087,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     bone_rot_overrides: &HashMap<(usize, &str), (f32, Quat)>,
     cross_fade: Option<ClipCrossFade<'_>>,
     socket_parts: &[Option<usize>],
+    palette_remap: &[(u8, u8)],
     out_bricks: &mut Vec<EvaluatedBrickInstance>,
     out_cards: &mut Vec<EvaluatedCardInstance>,
     out_surfels: &mut Vec<EvaluatedSurfelInstance>,
@@ -1243,16 +1245,16 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     let actor_root_mat = Mat4::from_scale_rotation_translation(root_scale, actor_rot, world_pos);
 
     let remap0 = [
-        spec.palette_remap.first().map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.first().map(|p| p.1).unwrap_or(0),
-        spec.palette_remap.get(1).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(1).map(|p| p.1).unwrap_or(0),
+        palette_remap.first().map(|p| p.0).unwrap_or(0),
+        palette_remap.first().map(|p| p.1).unwrap_or(0),
+        palette_remap.get(1).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(1).map(|p| p.1).unwrap_or(0),
     ];
     let remap1 = [
-        spec.palette_remap.get(2).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(2).map(|p| p.1).unwrap_or(0),
-        spec.palette_remap.get(3).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(3).map(|p| p.1).unwrap_or(0),
+        palette_remap.get(2).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(2).map(|p| p.1).unwrap_or(0),
+        palette_remap.get(3).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(3).map(|p| p.1).unwrap_or(0),
     ];
 
     let live = rig
@@ -1904,6 +1906,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 reference_rotations: bone_world_rots,
                 overrides: param_overrides.clone(),
                 socket_parts: socket_parts.to_vec(),
+                palette_remap: palette_remap.to_vec(),
                 surfel_outline_override,
                 previous: cross_fade.as_ref().map(|prev| crate::view::PreviousClip {
                     clip_id: prev.prev_clip_id.to_owned(),
@@ -2947,6 +2950,100 @@ mod tests {
             .iter()
             .any(|ci| ci.anchor_world.x.abs() < 0.001));
         assert_eq!(snap.brick_instances.len(), 1);
+    }
+
+    #[test]
+    fn palette_is_per_actor_preserved_by_view_replay_and_validated_before_writes() {
+        let mut bundle = directional_bundle();
+        let mut prop = bundle.rigs[0].bones[0].clone();
+        prop.id = "prop".into();
+        prop.visual = BoneVisual::Brick {
+            brick_id: "badge".into(),
+            default_frame: 0,
+        };
+        bundle.rigs[0].bones.push(prop);
+        bundle.bricks.push(VoxelBrickAsset {
+            id: "badge".into(),
+            dims: [2, 1, 1],
+            pivot: [0.5; 3],
+            frames: vec![voxlet_format::VoxelBrickFrame {
+                name: "one".into(),
+                voxels: vec![1, 2],
+                sparse_surface: None,
+            }],
+        });
+        for (index, slot) in (1..=4).zip(&mut bundle.palette.slots[1..=4]) {
+            slot.albedo_rgba = [index, 0, 0, 255];
+        }
+        bundle.actors[0].palette_remap = vec![(1, 3)];
+        let mut second = bundle.actors[0].clone();
+        second.id = "friend".into();
+        bundle.actors.push(second);
+        let mut sim = VoxletSimulation::new(bundle);
+        let apply = |actor: &str, remap| HostPacket::SetActorPalette {
+            actor_id: actor.into(),
+            remap,
+        };
+        let before = sim.actor_palette("hero").unwrap();
+        assert_eq!(before.slots.iter().filter(|s| s.used).count(), 2);
+        assert_eq!(before.defaults, [(1, 3)]);
+        sim.try_apply_packet(apply("hero", vec![(1, 4), (2, 3)]))
+            .unwrap();
+        let sample = sim.step_observed(0.);
+        assert_eq!(sample.frame.brick_instances[0].remap_pair0, [1, 4, 2, 3]);
+        assert_eq!(sample.frame.brick_instances[1].remap_pair0, [1, 3, 0, 0]);
+        assert_eq!(sim.bundle.actors[0].palette_remap, [(1, 3)]);
+        for bad in [
+            vec![(0, 2)],
+            vec![(3, 1)],
+            vec![(1, 0)],
+            vec![(1, 5)],
+            vec![(1, 2), (1, 3)],
+            vec![(1, 2); 5],
+        ] {
+            assert!(sim.try_apply_packet(apply("*", bad)).is_err());
+        }
+        assert!(sim.try_apply_packet(apply("missing", vec![])).is_err());
+        assert_eq!(
+            sim.actor_palette("hero").unwrap().overrides,
+            [(1, 4), (2, 3)]
+        );
+        assert!(sim.actor_palette("friend").unwrap().overrides.is_empty());
+        sim.reconcile_members(sim.bundle.clone());
+        assert_eq!(
+            sim.actor_palette("hero").unwrap().overrides,
+            [(1, 4), (2, 3)]
+        );
+        let receipts = sim
+            .try_apply_packet_with_receipt(apply("*", vec![]))
+            .unwrap();
+        assert_eq!(receipts.len(), 2);
+        assert_eq!(receipts[0].actor_id.as_deref(), Some("hero"));
+        assert_eq!(receipts[0].effect, crate::PacketEffect::Changed);
+        assert_eq!(receipts[1].actor_id.as_deref(), Some("friend"));
+        assert_eq!(receipts[1].effect, crate::PacketEffect::Unchanged);
+        assert_eq!(
+            sim.evaluate_snapshot().brick_instances[0].remap_pair0,
+            [1, 3, 0, 0]
+        );
+        let view = sim.evaluate_view(
+            &sample,
+            &crate::ViewSpec {
+                view_id: "side".into(),
+                camera_version: 1,
+                camera: crate::CameraState {
+                    yaw_rad: -FRAC_PI_2,
+                    ..sample.frame.camera
+                },
+                parallax_strength: 0.,
+                lod_bias: 1.,
+            },
+        );
+        assert_eq!(view.frame.brick_instances[0].remap_pair0, [1, 4, 2, 3]);
+        assert_eq!(view.frame.brick_instances[1].remap_pair0, [1, 3, 0, 0]);
+        let mut card = VoxletSimulation::new(directional_bundle());
+        assert!(card.actor_palette("hero").is_none());
+        assert!(card.try_apply_packet(apply("hero", vec![(1, 2)])).is_err());
     }
 
     #[test]

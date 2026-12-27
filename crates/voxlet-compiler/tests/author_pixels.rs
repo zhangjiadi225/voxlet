@@ -206,6 +206,42 @@ fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
 }
 
 #[test]
+fn batch_recolor_follows_new_ownership_and_shared_loop_keys() {
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":2, "entity_id":"lights","parts":{"panel":{"role":"panel"}},
+        "actions":{"on":{"looped":true,"beats_ms":[0,200,400]}},
+        "representations":{"front":{"kind":"pixels","canvas":[4,4],
+            "palette":{"x":"#123456","y":"#ffca24","z":"#998877"},
+            "layers":[{"part":"panel","offset":[0,1],"frames":[["xxxx"]]}]}}
+    }))
+    .unwrap();
+    let edit = |beat, from: &str, glyph: &str| {
+        serde_json::from_value(json!({
+        "op":"recolor_visible","action":"on","part":"panel","beat":beat,"from":from,"glyph":glyph
+    })).unwrap()
+    };
+    let operations = [edit(0, "x", "y"), edit(1, "x", "y")];
+    let batch = doc.edited("front", &operations).unwrap();
+    let ordered = doc
+        .edited("front", &operations[..1])
+        .unwrap()
+        .edited("front", &operations[1..])
+        .unwrap();
+    assert_eq!(batch.revision().unwrap(), ordered.revision().unwrap());
+    // Terminal and origin refer to the same drawing in a loop.
+    let seam = doc
+        .edited("front", &[edit(0, "x", "y"), edit(2, "y", "z")])
+        .unwrap();
+    let repeated = doc
+        .edited("front", &[edit(0, "x", "y"), edit(0, "y", "z")])
+        .unwrap();
+    assert_eq!(seam.revision().unwrap(), repeated.revision().unwrap());
+    assert!(doc
+        .edited("front", &[edit(0, "x", "y"), edit(2, "x", "z")])
+        .is_err());
+}
+
+#[test]
 fn sparse_drawings_keep_distinct_beat_maps_and_shared_pixel_ownership() {
     for (layers, beats) in [(13, 19), (20, 12)] {
         check_sparse_drawings(layers, beats);

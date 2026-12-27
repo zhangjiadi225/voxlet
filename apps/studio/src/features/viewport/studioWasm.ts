@@ -1,5 +1,5 @@
 import type { WasmVoxletModule } from '@voxlet/web';
-import { assetUrl } from '../../shared';
+import { assetUrl } from '../../shared/assetUrl';
 
 // Studio's viewport and offline authoring sessions share a compiler-enabled module.
 let studio: Promise<WasmVoxletModule> | undefined;

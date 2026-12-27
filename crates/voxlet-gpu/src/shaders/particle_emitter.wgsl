@@ -1,5 +1,5 @@
-// The read side is also the vertex input after swapping. One invocation owns
-// exactly one slot, so oversubscribed bursts can never displace a survivor.
+// Stable compaction matters for alpha blending. Preserve all survivors in
+// emission order before appending any new particles that fit.
 struct PersistentParticle {
     pos_age: vec4<f32>,
     vel_life: vec4<f32>,
@@ -11,10 +11,12 @@ struct PersistentParticle {
 
 struct ParticleDrawArgs {
     vertex_count: u32,
-    instance_count: atomic<u32>,
+    instance_count: u32,
     first_vertex: u32,
     first_instance: u32,
-    recycled: atomic<u32>, // scratch after the 16-byte indirect draw
+    survivors: u32,
+    offsets: array<u32, 128>, // survivor count before each 128-slot block
+    masks: array<u32, 512>,   // one bit per input slot
 };
 
 struct ParticleStep {
@@ -71,45 +73,69 @@ fn spawn_particle(index: u32) -> PersistentParticle {
     return p;
 }
 
+var<workgroup> live_counts: array<u32, 128>;
+
+// One workgroup builds a compact index entirely on the GPU. The next dispatch
+// reads it after the storage barrier, without a count readback or a CPU clock.
 @compute @workgroup_size(128)
-fn cs_particle_step_emit(@builtin(global_invocation_id) gid: vec3<u32>,
-                         @builtin(num_workgroups) groups: vec3<u32>) {
-    let capacity = groups.x * 128u;
-    let live = min(draw_in.y, capacity);
-    let i = gid.x;
-    var p: PersistentParticle;
-    var spawn = i >= live;
-    var spawn_index = 0u;
-    if (spawn) {
-        spawn_index = i - live;
-    } else {
-        p = state_in[i];
-        let dt = params.dt;
-        let age = p.pos_age.w + dt;
-        if (age >= p.vel_life.w) {
-            // Unused slots claim [0, capacity-live). Expired slots can additionally
-            // service the overflow, including when the previous frame was full.
-            let free = capacity - live;
-            if (params.spawn_count <= free) { return; }
-            spawn_index = free + atomicAdd(&draw_out.recycled, 1u);
-            spawn = true;
-        } else if (dt > 0.0) {
-            let accel = vec3<f32>(u_cam.wind_params.xy * u_cam.wind_params.z, p.physics.x);
-            var vel = (p.vel_life.xyz + accel * dt) * exp(-p.physics.y * dt);
-            var pos = p.pos_age.xyz + vel * dt;
-            if (pos.z < u_cam.effect_params.z) {
-                pos.z = u_cam.effect_params.z;
-                if (vel.z < 0.0) { vel.z = -vel.z * p.size_bounce.y; }
+fn cs_particle_index(@builtin(local_invocation_index) lane: u32) {
+    let live = min(draw_in.y, 16384u);
+    let first = lane * 128u;
+    var count = 0u;
+    for (var start = first; start < min(first + 128u, live); start += 32u) {
+        var mask = 0u;
+        for (var i = start; i < min(start + 32u, live); i++) {
+            if (state_in[i].pos_age.w + params.dt < state_in[i].vel_life.w) {
+                mask |= 1u << (i - start);
             }
-            p.pos_age = vec4<f32>(pos, age);
-            p.vel_life = vec4<f32>(vel, p.vel_life.w);
         }
+        draw_out.masks[start / 32u] = mask;
+        count += countOneBits(mask);
     }
-    if (spawn) {
-        if (spawn_index >= params.spawn_count) { return; }
-        p = spawn_particle(spawn_index);
+    live_counts[lane] = count;
+    workgroupBarrier();
+    if (lane == 0u) {
+        var total = 0u;
+        for (var block = 0u; block * 128u < live; block++) {
+            draw_out.offsets[block] = total;
+            total += live_counts[block];
+        }
+        draw_out.survivors = total;
+        draw_out.instance_count = min(16384u, total + params.spawn_count);
     }
-    let dst = atomicAdd(&draw_out.instance_count, 1u);
+}
+
+@compute @workgroup_size(128)
+fn cs_particle_step_emit(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    let new_slot = draw_out.survivors + i;
+    if (new_slot < draw_out.instance_count) {
+        state_out[new_slot] = spawn_particle(i);
+    }
+    if (i >= draw_in.y) { return; }
+    let word = i / 32u;
+    let bit = 1u << (i % 32u);
+    let mask = draw_out.masks[word];
+    if ((mask & bit) == 0u) { return; }
+    let block = i / 128u;
+    var dst = draw_out.offsets[block] + countOneBits(mask & (bit - 1u));
+    for (var w = block * 4u; w < word; w++) {
+        dst += countOneBits(draw_out.masks[w]);
+    }
+
+    var p = state_in[i];
+    let dt = params.dt;
+    if (dt > 0.0) {
+        let accel = vec3<f32>(u_cam.wind_params.xy * u_cam.wind_params.z, p.physics.x);
+        var vel = (p.vel_life.xyz + accel * dt) * exp(-p.physics.y * dt);
+        var pos = p.pos_age.xyz + vel * dt;
+        if (pos.z < u_cam.effect_params.z) {
+            pos.z = u_cam.effect_params.z;
+            if (vel.z < 0.0) { vel.z = -vel.z * p.size_bounce.y; }
+        }
+        p.pos_age = vec4<f32>(pos, p.pos_age.w + dt);
+        p.vel_life = vec4<f32>(vel, p.vel_life.w);
+    }
     state_out[dst] = p;
 }
 

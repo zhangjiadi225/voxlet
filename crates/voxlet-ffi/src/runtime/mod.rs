@@ -316,6 +316,34 @@ impl VoxletEngineRuntime {
         Ok(())
     }
 
+    /// A particle pass must not inherit an actor, ground plane or animation cues.
+    /// Use the normal bundle upload path so renderer and simulation reset together.
+    pub fn load_empty_stage(&mut self) -> Result<(), String> {
+        let bundle = VoxletWorldBundle {
+            meta: voxlet_format::BundleMetadata {
+                id: "empty".into(),
+                title: "Empty".into(),
+                author: String::new(),
+                description: String::new(),
+            },
+            palette: Default::default(),
+            environment: Default::default(),
+            chunks: vec![],
+            bricks: vec![],
+            cards: vec![],
+            placed_cards: vec![],
+            rigs: vec![],
+            splines: vec![],
+            actors: vec![],
+            director_cues: vec![],
+            camera_presets: vec![],
+            scroll_tour: vec![],
+            surfels: vec![],
+            surfel_bindings: vec![],
+        };
+        self.load_vxc_bytes(&bundle.encode_vxc().map_err(|e| e.to_string())?)
+    }
+
     pub fn set_pixel_upscale(&mut self, upscale: u32) {
         let clamped = upscale.clamp(1, 8);
         self.pixel_upscale = clamped;
@@ -488,6 +516,9 @@ impl VoxletEngineRuntime {
                     "boneId": s.bone_id,
                     "category": s.category,
                     "activePartId": s.active_part_id,
+                    "explicit": s.explicit,
+                    "defaultPartId": rig.and_then(|r| r.sockets.iter().find(|slot| slot.id == s.id))
+                        .and_then(|slot| slot.default_part_id.as_deref()),
                     "options": options,
                 })
             })
@@ -505,14 +536,18 @@ impl VoxletEngineRuntime {
             .map(|s| s.outline_enabled)
             .unwrap_or(false);
 
+        let camera = |c: voxlet_sim::CameraState| {
+            json!({
+                "target": c.target.to_array(),
+                "yaw_rad": c.yaw_rad,
+                "pitch_rad": c.pitch_rad,
+                "ortho_height_voxels": c.ortho_height_voxels,
+            })
+        };
         json!({
             "bundleId": bundle.meta.id,
-            "camera": {
-                "target": sim.camera.target.to_array(),
-                "yaw_rad": sim.camera.yaw_rad,
-                "pitch_rad": sim.camera.pitch_rad,
-                "ortho_height_voxels": sim.camera.ortho_height_voxels,
-            },
+            "camera": camera(sim.camera),
+            "cameraGoal": sim.camera_goal().map(camera),
             "loadGeneration": self.load_generation,
             "hasCard": total_frames > 0,
             "surfaces": surfaces,
@@ -542,6 +577,10 @@ impl VoxletEngineRuntime {
             "cardCodec": card_codec,
             "cardPaletteColors": card_palette_colors,
             "sockets": sockets,
+            "materialPalette": sim.actor_palette(actor_id),
+            "resolvedParams": sim.resolved_actor_params(actor_id),
+            "cameraPresets": bundle.camera_presets.iter()
+                .map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(),
         })
         .to_string()
     }
@@ -787,6 +826,8 @@ impl VoxletEngineRuntime {
             | HostPacket::SetAgentState { actor_id, .. }
             | HostPacket::SetAgentParam { actor_id, .. }
             | HostPacket::ClearAgentParam { actor_id, .. }
+            | HostPacket::SetActorPalette { actor_id, .. }
+            | HostPacket::ClearSocketPart { actor_id, .. }
             | HostPacket::SetSocketPart { actor_id, .. } => Some(actor_id.clone()),
             _ => None,
         };

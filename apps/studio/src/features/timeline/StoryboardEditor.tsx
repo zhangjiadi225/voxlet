@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type {
   VoxletAgentState,
+  VoxletInspectionMeta,
   VoxletStoryboardEvent,
   VoxletStoryboardEventKind,
   VoxletStoryboardSequence,
@@ -16,49 +17,57 @@ import {
   IconUpload,
   SANS,
   Slider,
+  localizeEquipment, localizePresetLabel, shortClipLabel,
+  triggerDownload,
   useI18n,
 } from '../../shared';
+
+import { AGENT_STATES, PARTICLE_EFFECT, parseStoryboard, reuseParticleEffect, sparkParams } from '../projects';
+import { EventFields } from './EventFields';
+import { useCueBinding, type InspectBinding } from './useCueBinding';
 
 export interface StoryboardAssetOption {
   id: string;
   title: string;
   bundleUrl?: string;
+  primary?: boolean;
+  localOnly?: boolean;
 }
 
 export interface StoryboardEditorProps {
   sequence: VoxletStoryboardSequence;
+  meta: VoxletInspectionMeta | null;
   playing: boolean;
   playheadMs: number;
   defaultActorId: string;
   availableClips: string[];
   availablePresets: string[];
   availableAssets: StoryboardAssetOption[];
+  inspectBinding: InspectBinding;
+  onRetarget: (index: number, key: string) => void;
   onChange: (next: VoxletStoryboardSequence) => void;
   onPlay: () => void;
   onStop: () => void;
 }
 
-type AddableEventKind =
-  | 'play_clip'
-  | 'cross_form_morph'
-  | 'camera_preset'
-  | 'night_blend'
-  | 'pixel_upscale'
-  | 'agent_state'
-  | 'speech_bubble'
-  | 'trigger_shatter'
-  | 'trigger_implode';
+type AddableEventKind = VoxletStoryboardEventKind['kind'];
 
-const ADDABLE_KINDS: readonly { value: AddableEventKind; label: string; color: string }[] = [
-  { value: 'play_clip', label: 'play_clip', color: '#0A84FF' },
-  { value: 'cross_form_morph', label: 'cross_form_morph', color: '#BF5AF2' },
-  { value: 'camera_preset', label: 'camera_preset', color: '#5E5CE6' },
-  { value: 'night_blend', label: 'night_blend', color: '#FF9F0A' },
-  { value: 'pixel_upscale', label: 'pixel_upscale', color: '#64D2FF' },
-  { value: 'agent_state', label: 'agent_state', color: '#30D158' },
-  { value: 'speech_bubble', label: 'speech_bubble', color: '#FF375F' },
-  { value: 'trigger_shatter', label: 'trigger_shatter', color: '#FF9F0A' },
-  { value: 'trigger_implode', label: 'trigger_implode', color: '#64D2FF' },
+const ADDABLE_KINDS: readonly { value: AddableEventKind; label: string; labelZh: string; color: string }[] = [
+  { value: 'play_clip', label: 'Play clip', labelZh: '播放动作', color: '#0A84FF' },
+  { value: 'cross_form_morph', label: 'Morph', labelZh: '跨素材变形', color: '#BF5AF2' },
+  { value: 'camera_preset', label: 'Camera', labelZh: '切换机位', color: '#5E5CE6' },
+  { value: 'night_blend', label: 'Day / night', labelZh: '昼夜混合', color: '#FF9F0A' },
+  { value: 'pixel_upscale', label: 'Pixel scale', labelZh: '像素缩放', color: '#64D2FF' },
+  { value: 'agent_state', label: 'Agent state', labelZh: '智能体状态', color: '#30D158' },
+  { value: 'speech_bubble', label: 'Speech', labelZh: '对话气泡', color: '#FF375F' },
+  { value: 'trigger_shatter', label: 'Shatter', labelZh: '粒子炸开', color: '#FF9F0A' },
+  { value: 'trigger_implode', label: 'Implode', labelZh: '粒子聚拢', color: '#64D2FF' },
+  { value: 'set_shatter', label: 'Shatter amount', labelZh: '碎裂程度', color: '#FF9F0A' },
+  { value: 'set_socket_part', label: 'Accessory', labelZh: '更换配件', color: '#30D158' },
+  { value: 'spawn_particle_burst', label: 'Particle burst', labelZh: '瞬发粒子', color: '#FFD60A' },
+  { value: 'set_particle_emitter', label: 'Emitter', labelZh: '持续发射', color: '#FF9F0A' },
+  { value: 'set_render_style', label: 'Render style', labelZh: '渲染样式', color: '#64D2FF' },
+  { value: 'set_emotion', label: 'Emotion', labelZh: '设置情绪', color: '#FF375F' },
 ];
 
 type NleLaneId = 'motion' | 'morph' | 'camera' | 'look_fx' | 'agent';
@@ -75,16 +84,6 @@ const MORPH_STYLE_OPTIONS: readonly { value: number; label: string; labelZh: str
   { value: 0, label: 'Flow', labelZh: '流散' },
   { value: 1, label: 'Vortex', labelZh: '旋涡' },
   { value: 2, label: 'Reform', labelZh: '重构' },
-];
-
-const AGENT_STATES: readonly VoxletAgentState[] = [
-  'idle',
-  'thinking',
-  'coding',
-  'talking',
-  'celebrate',
-  'error',
-  'sleeping',
 ];
 
 function laneForKind(kind: VoxletStoryboardEventKind['kind']): NleLaneId {
@@ -117,63 +116,22 @@ function kindColor(kind: VoxletStoryboardEventKind['kind']): string {
   return found?.color ?? COLORS.textSecondary;
 }
 
-function summarizeEvent(ev: VoxletStoryboardEventKind): string {
-  switch (ev.kind) {
-    case 'play_clip':
-      return `clip:${ev.clip_id}`;
-    case 'camera_preset':
-      return `cam:${ev.id}`;
-    case 'night_blend':
-      return `night:${Math.round(ev.value * 100)}%`;
-    case 'pixel_upscale':
-      return `grid:${ev.upscale}×`;
-    case 'agent_state':
-      return `state:${ev.state}`;
-    case 'speech_bubble':
-      return `say:"${ev.text.slice(0, 14)}"`;
-    case 'trigger_shatter':
-      return 'shatter';
-    case 'trigger_implode':
-      return 'implode';
-    case 'set_shatter':
-      return `shatter:${Math.round(ev.amount * 100)}%`;
-    case 'cross_form_morph': {
-      const styleLabel = ev.style === 1 ? 'vortex' : ev.style === 2 ? 'reform' : 'flow';
-      const stem =
-        ev.target_bundle_path
-          .split('/')
-          .pop()
-          ?.replace(/\.vxc$/i, '') || 'target';
-      return `morph:${stem.slice(0, 10)}·${styleLabel}`;
-    }
-    case 'set_socket_part':
-      return `equip:${ev.socket_id}=${ev.part_id ?? 'none'}`;
-    case 'spawn_particle_burst':
-      return `burst:${ev.count}`;
-    case 'set_particle_emitter':
-      return ev.enabled ? `emit:${Math.round(ev.rate)}/s` : 'emit:off';
-    case 'set_render_style':
-      return ev.transparent_bg ? 'style:alpha' : 'style:opaque';
-    case 'set_emotion':
-      return `mood:${ev.emotion}`;
-  }
-}
-
 function buildDefaultEvent(
   kind: AddableEventKind,
   actorId: string,
   clips: string[],
   presets: string[],
-  assets: StoryboardAssetOption[]
+  assets: StoryboardAssetOption[],
+  meta: VoxletInspectionMeta | null,
 ): VoxletStoryboardEventKind {
   switch (kind) {
     case 'play_clip':
       return { kind: 'play_clip', actor_id: actorId, clip_id: clips[0] ?? 'idle' };
     case 'cross_form_morph': {
-      const target = assets.find((a) => a.bundleUrl) ?? assets[0];
+      const target = assets.find(a => !a.primary && !a.localOnly) ?? assets.find(a => !a.primary);
       return {
         kind: 'cross_form_morph',
-        target_bundle_path: target?.bundleUrl || target?.id || '',
+        target_bundle_path: target?.id || '',
         duration_ms: 850,
         style: 0,
       };
@@ -198,6 +156,20 @@ function buildDefaultEvent(
       return { kind: 'trigger_shatter' };
     case 'trigger_implode':
       return { kind: 'trigger_implode' };
+    case 'set_shatter':
+      return { kind, amount: 0.5 };
+    case 'set_socket_part': {
+      const slot = meta?.sockets?.[0];
+      return { kind, actor_id: actorId, socket_id: slot?.id ?? '', part_id: slot?.options[0]?.id ?? null };
+    }
+    case 'spawn_particle_burst':
+      return { kind, count: 320, ...sparkParams(meta?.cameraGoal ?? meta?.camera) };
+    case 'set_particle_emitter':
+      return { kind, enabled: true, rate: 180, ...sparkParams(meta?.cameraGoal ?? meta?.camera) };
+    case 'set_render_style':
+      return { kind, transparent_bg: true };
+    case 'set_emotion':
+      return { kind, actor_id: actorId, emotion: 'sparkle', intensity: 1 };
   }
 }
 
@@ -218,12 +190,15 @@ function sortEvents(events: VoxletStoryboardEvent[]): VoxletStoryboardEvent[] {
 
 export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
   sequence,
+  meta,
   playing,
   playheadMs,
   defaultActorId,
   availableClips,
   availablePresets,
   availableAssets,
+  inspectBinding,
+  onRetarget,
   onChange,
   onPlay,
   onStop,
@@ -238,21 +213,55 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
   const dragRef = useRef<DragRetimeState | null>(null);
 
   const sorted = useMemo(() => sortEvents(sequence.events), [sequence.events]);
-  const safeDuration = Math.max(500, sequence.duration_ms || 4000);
+  const safeDuration = Math.max(1, sequence.duration_ms || 4000);
+  const lastTime = safeDuration - 1;
+  const describe = (event: VoxletStoryboardEventKind) => {
+    const kind = ADDABLE_KINDS.find(k => k.value === event.kind)!;
+    const label = tr(kind.label, kind.labelZh);
+    switch (event.kind) {
+      case 'play_clip': return shortClipLabel(event.clip_id, lang);
+      case 'camera_preset': return localizePresetLabel(event.id, event.id, lang);
+      case 'night_blend': return tr('Night ', '夜色 ') + Math.round(event.value * 100) + '%';
+      case 'pixel_upscale': return label + ' · ' + event.upscale + '×';
+      case 'agent_state': return label + ' · ' + event.state;
+      case 'speech_bubble': return label + ' · ' + event.text.slice(0, 14);
+      case 'set_shatter': return label + ' · ' + Math.round(event.amount * 100) + '%';
+      case 'cross_form_morph': {
+        const target = availableAssets.find(a => a.id === event.target_bundle_path || a.bundleUrl === event.target_bundle_path);
+        const style = MORPH_STYLE_OPTIONS.find(s => s.value === event.style);
+        return (style ? tr(style.label, style.labelZh) : label) + ' → ' + (target?.title ?? event.target_bundle_path);
+      }
+      case 'set_socket_part': {
+        const slot = meta?.actorId === event.actor_id && meta.sockets?.find(s => s.id === event.socket_id);
+        const part = slot && slot.options.find(p => p.id === event.part_id);
+        return localizeEquipment(slot && slot.label || event.socket_id, lang) + ' · ' +
+          (event.part_id ? localizeEquipment(part && part.label || event.part_id, lang) : tr('Remove', '取下'));
+      }
+      case 'spawn_particle_burst': return tr('Burst ', '瞬发 ') + event.count;
+      case 'set_particle_emitter': return event.enabled ? tr('Emit ', '发射 ') + Math.round(event.rate) + '/s' : tr('Stop emitter', '停止发射');
+      case 'set_render_style': return event.transparent_bg ? tr('Transparent', '透明背景') : tr('Opaque', '不透明背景');
+      case 'set_emotion': return label + ' · ' + event.emotion;
+      default: return label;
+    }
+  };
   const clampedSelected =
     sorted.length > 0 ? Math.min(Math.max(0, selectedIndex), sorted.length - 1) : -1;
   const activeEvent = clampedSelected >= 0 ? sorted[clampedSelected] : null;
+  const morphTarget = activeEvent?.event.kind === 'cross_form_morph' ? activeEvent.event.target_bundle_path : undefined;
+  const boundTarget = availableAssets.find(a => morphTarget && (a.id === morphTarget || a.bundleUrl === morphTarget));
+  const binding = useCueBinding(sorted, clampedSelected, meta, inspectBinding);
+  const selected = activeEvent?.event;
 
   const eventsByLane = useMemo(() => {
-    const map: Record<NleLaneId, Array<{ item: VoxletStoryboardEvent; idx: number }>> = {
-      motion: [],
-      morph: [],
-      camera: [],
-      look_fx: [],
-      agent: [],
+    // One marker per lane and timestamp. Each cue is still independently editable.
+    const map: Record<NleLaneId, Map<number, number[]>> = {
+      motion: new Map(), morph: new Map(), camera: new Map(), look_fx: new Map(), agent: new Map(),
     };
     sorted.forEach((item, idx) => {
-      map[laneForKind(item.event.kind)].push({ item, idx });
+      const lane = map[laneForKind(item.event.kind)];
+      const group = lane.get(item.time_ms);
+      if (group) group.push(idx);
+      else lane.set(item.time_ms, [idx]);
     });
     return map;
   }, [sorted]);
@@ -265,8 +274,14 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
     }
   };
 
+  const unavailable = (kind: AddableEventKind) =>
+    (kind === 'set_socket_part' && !meta?.sockets?.length) ||
+    (kind === 'play_clip' && !availableClips.length) ||
+    (kind === 'camera_preset' && !availablePresets.length) ||
+    (kind === 'cross_form_morph' && (!availableAssets.some(a => !a.primary) || !!meta?.actors?.some(a => a.layerCanvas)));
+
   const handleAdd = () => {
-    const timeMs = Math.min(safeDuration, Math.max(0, Math.round(playheadMs || 0)));
+    const timeMs = Math.min(lastTime, Math.max(0, Math.round(playheadMs || 0)));
     const nextEv: VoxletStoryboardEvent = {
       time_ms: timeMs,
       event: buildDefaultEvent(
@@ -274,7 +289,8 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
         defaultActorId,
         availableClips,
         availablePresets,
-        availableAssets
+        availableAssets,
+        meta,
       ),
     };
     const nextList = sortEvents([...sorted, nextEv]);
@@ -302,43 +318,17 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
       events: sorted,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(sequence.id || 'storyboard').replace(/[^a-z0-9_-]+/gi, '_')}.storyboard.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+    triggerDownload(blob, `${(sequence.id || 'storyboard').replace(/[^a-z0-9_-]+/gi, '_')}.storyboard.json`);
     setIoNotice(tr('Exported storyboard JSON', '已导出分镜 JSON'));
     window.setTimeout(() => setIoNotice(null), 1800);
   };
 
   const handleImportFile = async (file: File) => {
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as Partial<VoxletStoryboardSequence>;
-      if (!parsed || !Array.isArray(parsed.events)) {
-        throw new Error('Missing events[] array');
-      }
-      const next: VoxletStoryboardSequence = {
-        id: typeof parsed.id === 'string' && parsed.id ? parsed.id : sequence.id,
-        title: typeof parsed.title === 'string' && parsed.title ? parsed.title : sequence.title,
-        fps: typeof parsed.fps === 'number' && parsed.fps > 0 ? parsed.fps : sequence.fps,
-        duration_ms:
-          typeof parsed.duration_ms === 'number' && parsed.duration_ms >= 500
-            ? parsed.duration_ms
-            : sequence.duration_ms,
-        aspect:
-          parsed.aspect === 'landscape16x9' ||
-          parsed.aspect === 'portrait9x16' ||
-          parsed.aspect === 'square1x1' ||
-          parsed.aspect === 'custom'
-            ? parsed.aspect
-            : sequence.aspect,
-        transparent_bg: Boolean(parsed.transparent_bg),
-        events: sortEvents(parsed.events),
-      };
+      const data = JSON.parse(await file.text());
+      const next = data?.kind === PARTICLE_EFFECT
+        ? reuseParticleEffect(data, sequence, meta?.cameraGoal ?? meta?.camera)
+        : parseStoryboard(data, sequence);
       onChange(next);
       setSelectedIndex(0);
       setIoNotice(
@@ -399,20 +389,22 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
             </button>
 
             <select
+              aria-label={tr('Event type', '事件类型')}
               value={newKind}
               onChange={(e) => setNewKind(e.target.value as AddableEventKind)}
               className="vx-input"
               style={{ padding: '3px 7px', fontSize: 11 }}
             >
               {ADDABLE_KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {k.label}
+                <option key={k.value} value={k.value} disabled={unavailable(k.value)}>
+                  {tr(k.label, k.labelZh)}
                 </option>
               ))}
             </select>
             <button
               type="button"
               className="vx-btn"
+              disabled={unavailable(newKind)}
               onClick={handleAdd}
               style={{ padding: '4px 8px', fontSize: 11 }}
             >
@@ -426,14 +418,14 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
             <input
               type="number"
               className="vx-input vx-num"
-              min={500}
+              min={1}
               max={60000}
               step={250}
               value={sequence.duration_ms}
               onChange={(e) =>
                 onChange({
                   ...sequence,
-                  duration_ms: Math.max(500, Math.min(60000, Number(e.target.value) || 4000)),
+                  duration_ms: Math.max(1, Math.min(60000, Math.round(Number(e.target.value)) || 1)),
                 })
               }
               style={{ width: 68, padding: '3px 6px', fontSize: 11 }}
@@ -547,7 +539,8 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
           {/* 5 Horizontal NLE Lanes */}
           <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
             {NLE_LANES.map((lane, laneIndex) => {
-              const laneEvents = eventsByLane[lane.id];
+              const groups = Array.from(eventsByLane[lane.id].values());
+              const cueCount = groups.reduce((total, group) => total + group.length, 0);
               return (
                 <div
                   key={lane.id}
@@ -573,14 +566,14 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                       fontSize: 8.5,
                       fontWeight: 600,
                       letterSpacing: '0.04em',
-                      color: laneEvents.length > 0 ? COLORS.textSecondary : COLORS.textTertiary,
+                      color: cueCount > 0 ? COLORS.textSecondary : COLORS.textTertiary,
                       background: COLORS.bgPanelSubtle,
                     }}
                   >
                     <span>{lang === 'zh' ? lane.labelZh : lane.label}</span>
-                    {laneEvents.length > 0 && (
+                    {cueCount > 0 && (
                       <span className="vx-num" style={{ fontSize: 8.5, color: lane.accent }}>
-                        {laneEvents.length}
+                        {cueCount}
                       </span>
                     )}
                   </div>
@@ -602,16 +595,27 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                       />
                     ))}
 
-                    {laneEvents.map(({ item, idx }) => {
+                    {groups.map((group, position) => {
+                      const active = group.indexOf(clampedSelected);
+                      const idx = group[Math.max(0, active)];
+                      const item = sorted[idx];
+                      const next = group[(active + 1) % group.length];
+                      const title = group.map(i => describe(sorted[i].event)).join(' · ');
                       const isDraggingThis = dragPreview?.origIdx === idx;
                       const displayMs = isDraggingThis ? dragPreview.timeMs : item.time_ms;
-                      const pct = Math.max(0, Math.min(88, (displayMs / safeDuration) * 100));
-                      const color = kindColor(item.event.kind);
+                      const pct = (displayMs / safeDuration) * 100;
+                      const nextGroup = groups[position + 1];
+                      const end = nextGroup ? sorted[nextGroup[0]].time_ms : safeDuration;
+                      const gap = ((end - displayMs) / safeDuration) * 100;
+                      const compact = gap < 7 && !isDraggingThis;
+                      const color = item.event.kind === 'spawn_particle_burst'
+                        ? `rgb(${item.event.color_rgba.slice(0, 3).join(',')})` : kindColor(item.event.kind);
                       const selected = idx === clampedSelected;
                       return (
                         <button
-                          key={`${idx}-${item.time_ms}-${item.event.kind}`}
-                          type="button"
+                          key={`${lane.id}-${item.time_ms}`}
+                          type="button" aria-pressed={selected}
+                          aria-label={`${displayMs} ms · ${title}`}
                           onPointerDown={(e) => {
                             if (e.button !== 0) return;
                             e.stopPropagation();
@@ -642,7 +646,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                               (dx / Math.max(drag.laneWidth, 40)) * safeDuration;
                             const snappedMs = Math.max(
                               0,
-                              Math.min(safeDuration, Math.round(rawMs / 50) * 50)
+                              Math.min(lastTime, e.altKey ? Math.round(rawMs) : Math.round(rawMs / 50) * 50)
                             );
                             drag.currentTimeMs = snappedMs;
                             setDragPreview({ origIdx: idx, timeMs: snappedMs });
@@ -663,7 +667,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                                 time_ms: drag.currentTimeMs,
                               });
                             } else {
-                              setSelectedIndex(drag.origIdx);
+                              setSelectedIndex(next);
                             }
                           }}
                           onPointerCancel={(e) => {
@@ -675,10 +679,13 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                             dragRef.current = null;
                             setDragPreview(null);
                           }}
-                          title={`${displayMs}ms · ${summarizeEvent(item.event)} (Drag left/right to retime)`}
+                          onClick={e => { if (!e.detail) setSelectedIndex(next); }}
+                          title={`${displayMs}ms · ${title} · ${group.length > 1
+                            ? tr('Click to cycle, drag one cue', '点击切换，拖动单条事件')
+                            : tr('Drag to retime', '拖动调整时间')}`}
                           style={{
                             position: 'absolute',
-                            left: `${pct}%`,
+                            left: `min(${pct}%, calc(100% - 9px))`,
                             top: 1.5,
                             height: 18,
                             background: isDraggingThis
@@ -688,15 +695,17 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                                 : COLORS.bgCard,
                             color: COLORS.textPrimary,
                             border: `1px solid ${selected || isDraggingThis ? COLORS.accent : 'rgba(255,255,255,0.12)'}`,
-                            borderRadius: 5,
-                            padding: '0 6px',
+                            borderRadius: compact ? 3 : 5,
+                            padding: compact ? 0 : '0 6px',
+                            justifyContent: compact ? 'center' : 'flex-start',
                             fontSize: 9.5,
                             cursor: isDraggingThis ? 'grabbing' : 'grab',
                             whiteSpace: 'nowrap',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,
-                            maxWidth: 170,
+                            width: compact ? `clamp(8px, calc(${gap}% - 2px), 26px)` : undefined,
+                            maxWidth: compact ? undefined : `min(170px, calc(${Math.max(7, gap)}% - 2px))`,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             zIndex: isDraggingThis ? 9 : selected ? 5 : 2,
@@ -708,17 +717,20 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                         >
                           <span
                             style={{
-                              width: 5,
-                              height: 5,
-                              borderRadius: '50%',
+                              width: compact ? 3 : 5,
+                              height: compact ? 10 : 5,
+                              borderRadius: compact ? 1 : '50%',
                               background: color,
                               flexShrink: 0,
                             }}
                           />
+                          {!compact && <>
                           <span className="vx-num" style={{ color: COLORS.textTertiary }}>
-                            {(displayMs / 1000).toFixed(isDraggingThis ? 2 : 1)}s
+                            {(displayMs / 1000).toFixed(isDraggingThis ? 3 : 1)}s
                           </span>
-                          <span>{summarizeEvent(item.event)}</span>
+                          {group.length > 1 && <b style={{ color: lane.accent }}>×{group.length}</b>}
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{describe(item.event)}</span>
+                          </>}
                         </button>
                       );
                     })}
@@ -768,11 +780,15 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textSecondary }}>
-            {activeEvent
-              ? `${tr('Event', '事件')} #${clampedSelected + 1} · ${activeEvent.event.kind}`
-              : tr('Event Inspector', '事件属性')}
-          </span>
+          {activeEvent ? (
+            <select className="vx-input" aria-label={tr('Selected cue', '选中事件')}
+              style={{ minWidth: 0, flex: 1, marginRight: 6, fontSize: 11 }}
+              value={clampedSelected} onChange={e => setSelectedIndex(Number(e.target.value))}>
+              {sorted.map((cue, i) => (
+                <option key={i} value={i}>#{i + 1} · {cue.time_ms} ms · {describe(cue.event)}</option>
+              ))}
+            </select>
+          ) : <span style={{ fontSize: 11 }}>{tr('Event Inspector', '事件属性')}</span>}
           {activeEvent && (
             <button
               type="button"
@@ -789,8 +805,8 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
         {!activeEvent ? (
           <div style={{ fontSize: 11, color: COLORS.textTertiary, lineHeight: 1.5 }}>
             {tr(
-              'Select or drag an event pill on the tracks to adjust its timestamp and parameters. Export JSON for batch CLI video rendering.',
-              '点击或左右拖动轨道上的事件胶囊可微调触发时间与参数，导出 JSON 可用于 CLI 离线批量渲染视频。'
+              'Drag a cue to retime it. JSON contains cues only. Download a project in Create to keep the assets.',
+              '拖动事件调整时刻。JSON 仅包含分镜，需要带走素材时请在「创作」中下载工程。'
             )}
           </div>
         ) : (
@@ -803,77 +819,67 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                 type="number"
                 className="vx-input vx-num"
                 min={0}
-                max={safeDuration}
+                max={lastTime}
                 step={50}
                 value={activeEvent.time_ms}
                 onChange={(e) =>
                   handlePatchEvent(clampedSelected, {
                     ...activeEvent,
-                    time_ms: Math.max(0, Math.min(safeDuration, Number(e.target.value) || 0)),
+                    time_ms: Math.max(0, Math.min(lastTime, Math.round(Number(e.target.value)) || 0)),
                   })
                 }
                 style={{ padding: '4px 8px', fontSize: 11 }}
               />
             </label>
 
-            {activeEvent.event.kind === 'play_clip' && (
-              <>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Actor ID</span>
-                  <input
-                    className="vx-input vx-num"
-                    value={activeEvent.event.actor_id}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: { ...activeEvent.event, actor_id: e.target.value } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  />
-                </label>
-                <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Clip</span>
-                  <select
-                    className="vx-input"
-                    value={activeEvent.event.clip_id}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: { ...activeEvent.event, clip_id: e.target.value } as VoxletStoryboardEventKind,
-                      })
-                    }
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                  >
-                    {Array.from(new Set([activeEvent.event.clip_id, ...availableClips])).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
+            {binding.loading && <span role="status">{tr('Reading target…', '正在读取目标素材…')}</span>}
+            {binding.error && <span role="alert" style={{ color: COLORS.amber }}>{binding.error}</span>}
+            {selected && 'actor_id' in selected && (
+              <label style={{ display: 'grid', gap: 3 }}>
+                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>{tr('Actor', '角色')}</span>
+                <select className="vx-input" aria-label={tr('Cue actor', '事件角色')} value={selected.actor_id}
+                  disabled={!binding.meta} onChange={e => handlePatchEvent(clampedSelected, {
+                    ...activeEvent, event: { ...selected, actor_id: e.target.value },
+                  })}>
+                  {binding.unknownActor && <option disabled value={selected.actor_id}>
+                    {tr('Missing', '不存在')} · {selected.actor_id}
+                  </option>}
+                  <option value="">{tr('Default actor', '默认角色')}</option>
+                  {binding.actors.map(a => <option key={a.id} value={a.id}>{a.id}</option>)}
+                  <option value="*">{tr('All actors', '所有角色')}</option>
+                </select>
+              </label>
+            )}
+            <EventFields cue={activeEvent.event} meta={binding.unknownActor ? null : binding.meta}
+              update={event => handlePatchEvent(clampedSelected, { ...activeEvent, event })} />
+
+            {selected?.kind === 'play_clip' && (
+              <label style={{ display: 'grid', gap: 3 }}>
+                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>{tr('Clip', '动作')}</span>
+                <select className="vx-input" aria-label={tr('Cue clip', '事件动作')} value={selected.clip_id}
+                  disabled={!binding.meta || binding.unknownActor}
+                  onChange={e => handlePatchEvent(clampedSelected, {
+                    ...activeEvent, event: { ...selected, clip_id: e.target.value },
+                  })}>
+                  {!binding.clips.some(c => c.id === selected.clip_id) && <option disabled value={selected.clip_id}>
+                    {binding.meta && tr('Unavailable · ', '不可用 · ')}{selected.clip_id}
+                  </option>}
+                  {binding.clips.map(c => <option key={c.id} value={c.id}>{shortClipLabel(c.id, lang)} · {c.durationMs} ms</option>)}
+                </select>
+              </label>
             )}
 
-            {activeEvent.event.kind === 'camera_preset' && (
+            {selected?.kind === 'camera_preset' && (
               <label style={{ display: 'grid', gap: 3 }}>
-                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Camera</span>
-                <select
-                  className="vx-input"
-                  value={activeEvent.event.id}
-                  onChange={(e) =>
-                    handlePatchEvent(clampedSelected, {
-                      ...activeEvent,
-                      event: { kind: 'camera_preset', id: e.target.value },
-                    })
-                  }
-                  style={{ padding: '4px 8px', fontSize: 11 }}
-                >
-                  {Array.from(new Set([activeEvent.event.id, ...availablePresets])).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
+                <span style={{ fontSize: 10, color: COLORS.textTertiary }}>{tr('Camera', '机位')}</span>
+                <select className="vx-input" value={selected.id} disabled={!binding.meta}
+                  onChange={e => handlePatchEvent(clampedSelected, {
+                    ...activeEvent, event: { kind: 'camera_preset', id: e.target.value },
+                  })}>
+                  {!binding.presets.some(c => c.id === selected.id) && <option disabled value={selected.id}>
+                    {binding.meta && tr('Unavailable · ', '不可用 · ')}{selected.id}
+                  </option>}
+                  {binding.presets.map(c => <option key={c.id} value={c.id}>{localizePresetLabel(c.id, c.name || c.id, lang)}</option>)}
                 </select>
               </label>
             )}
@@ -1015,50 +1021,30 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
             {activeEvent.event.kind === 'cross_form_morph' && (
               <>
                 <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Target Asset</span>
-                  <select
-                    className="vx-input"
-                    value={activeEvent.event.target_bundle_path}
-                    onChange={(e) =>
-                      handlePatchEvent(clampedSelected, {
-                        ...activeEvent,
-                        event: {
-                          ...activeEvent.event,
-                          target_bundle_path: e.target.value,
-                        } as VoxletStoryboardEventKind,
-                      })
-                    }
+                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>{tr('Target Asset', '变形目标')}</span>
+                  <select className="vx-input" aria-label={tr('Morph destination', '变形目标')}
+                    value={boundTarget?.id ?? morphTarget}
+                    onChange={e => onRetarget(clampedSelected, e.target.value)}
                     style={{ padding: '4px 8px', fontSize: 11 }}
                   >
-                    {!availableAssets.some(
-                      (a) =>
-                        (a.bundleUrl || a.id) ===
-                        (activeEvent.event.kind === 'cross_form_morph'
-                          ? activeEvent.event.target_bundle_path
-                          : '')
-                    ) && (
+                    {!boundTarget && (
                       <option value={activeEvent.event.target_bundle_path}>
                         {activeEvent.event.target_bundle_path || '(Custom path)'}
                       </option>
                     )}
-                    {availableAssets.map((a) => {
-                      const val = a.bundleUrl || a.id;
-                      return (
-                        <option key={a.id} value={val}>
-                          {a.title}
-                        </option>
-                      );
-                    })}
+                    {availableAssets.map(a => (
+                      <option key={a.id} value={a.id}>{a.title}</option>
+                    ))}
                   </select>
                 </label>
 
                 <label style={{ display: 'grid', gap: 3 }}>
-                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>Duration (ms)</span>
+                  <span style={{ fontSize: 10, color: COLORS.textTertiary }}>{tr('Duration (ms)', '时长（毫秒）')}</span>
                   <input
                     type="number"
                     className="vx-input vx-num"
                     min={100}
-                    max={5000}
+                    max={4000}
                     step={50}
                     value={activeEvent.event.duration_ms}
                     onChange={(e) =>
@@ -1066,7 +1052,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
                         ...activeEvent,
                         event: {
                           ...activeEvent.event,
-                          duration_ms: Math.max(100, Math.min(5000, Number(e.target.value) || 850)),
+                          duration_ms: Math.max(100, Math.min(4000, Number(e.target.value) || 850)),
                         } as VoxletStoryboardEventKind,
                       })
                     }

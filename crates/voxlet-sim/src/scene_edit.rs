@@ -328,12 +328,20 @@ impl VoxletSimulation {
             if old.scale != spec.scale {
                 preserved.scale = state.scale;
             }
+            let palette = std::mem::take(&mut preserved.palette_override);
             *state = preserved;
             next.agent_states[i] = self.agent_states[j].clone();
             if let Some(edits) = self.layer_overrides.remove(&j) {
                 next.layer_overrides.insert(i, edits);
             }
             let id = spec.id.clone();
+            if !palette.is_empty() {
+                // A replacement visual may no longer use the same material slots.
+                next.apply_packet(crate::packet::HostPacket::SetActorPalette {
+                    actor_id: id.clone(),
+                    remap: palette,
+                });
+            }
             for socket in self.actor_sockets(&id).into_iter().filter(|s| s.explicit) {
                 next.apply_packet(crate::packet::HostPacket::SetSocketPart {
                     actor_id: id.clone(),
@@ -373,6 +381,7 @@ impl VoxletSimulation {
         self.control_revision = self.control_revision.wrapping_add(1);
         self.bundle = next.bundle;
         self.brick_lookup = next.brick_lookup;
+        self.brick_materials = next.brick_materials;
         self.card_lookup = next.card_lookup;
         self.surfel_lookup = next.surfel_lookup;
         self.weight_ramps = next.weight_ramps;

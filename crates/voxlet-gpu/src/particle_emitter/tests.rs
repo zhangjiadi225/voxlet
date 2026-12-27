@@ -286,7 +286,11 @@ fn persistent_shader_layout_matches_buffers_and_auto_bindings() {
             .collect();
         if ep.stage == naga::ShaderStage::Compute {
             assert_eq!(ep.workgroup_size, [WORKGROUP, 1, 1]);
-            assert_eq!(bindings, [0, 4, 5, 6, 7, 8, 9]);
+            if ep.name == "cs_particle_index" {
+                assert_eq!(bindings, [4, 5, 7, 8]);
+            } else {
+                assert_eq!(bindings, [0, 4, 5, 6, 7, 8, 9]);
+            }
         } else {
             render.extend(bindings);
         }
@@ -336,4 +340,58 @@ fn skipped_draws_age_old_particles_once_and_preserve_new_births() {
     let end = sim.step(40.);
     gpu.advance_unpresented_particles(&sim.bundle, &end, [64, 64]);
     assert_eq!(count(&gpu), 0);
+}
+
+#[test]
+fn replayed_translucent_particles_keep_emission_order_after_mixed_expiry() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut render = || {
+        let mut world = make_card_test_bundle();
+        world.actors.clear();
+        gpu.try_upload_bundle(&world).unwrap();
+        let mut sim = VoxletSimulation::new(world);
+        sim.transparent_bg = true;
+        let burst = |count, lifetime_sec, color| HostPacket::SpawnParticleBurst {
+            origin: [0., 0., 10.],
+            count,
+            speed: 26.,
+            spread: std::f32::consts::PI,
+            lifetime_sec,
+            gravity: 0.,
+            size: 2.8,
+            color_rgba: color,
+            end_color_rgba: color,
+            emissive: 0.,
+            drag: 0.,
+            bounce: 0.,
+        };
+        sim.apply_packet(burst(145, 1., [255, 80, 0, 125]));
+        sim.apply_packet(burst(163, 0.02, [0, 255, 0, 160]));
+        sim.apply_packet(burst(264, 1., [0, 100, 255, 145]));
+        let born = sim.step(0.);
+        gpu.render_rgba8_frame(&sim.bundle, &born, 128, 128)
+            .unwrap();
+        sim.apply_packet(burst(28, 1., [255, 235, 70, 160]));
+        let next = sim.step(150.);
+        let pixels = gpu
+            .render_rgba8_frame(&sim.bundle, &next, 128, 128)
+            .unwrap()
+            .0;
+        let (args, first) = gpu
+            .persistent
+            .as_ref()
+            .unwrap()
+            .probe(&gpu.device, &gpu.queue);
+        assert_eq!(args[1], 145 + 264 + 28);
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+        (pixels, first)
+    };
+    let (reference, first) = render();
+    for _ in 0..3 {
+        let (pixels, repeated) = render();
+        assert_eq!(first, repeated);
+        assert!(reference == pixels, "alpha blend order changed on replay");
+    }
 }

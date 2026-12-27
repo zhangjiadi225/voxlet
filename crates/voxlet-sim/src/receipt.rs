@@ -193,6 +193,7 @@ impl VoxletSimulation {
         actor_id: &str,
         socket_id: &str,
         part_id: Option<&str>,
+        explicit: bool,
         report: &mut Reporter<'_>,
     ) {
         let targets = self.actor_targets(actor_id);
@@ -214,7 +215,12 @@ impl VoxletSimulation {
                 report.skipped(&actor.id, "unknown_socket");
                 continue;
             };
-            let next = match part_id.filter(|p| !p.is_empty()) {
+            let selected = if explicit {
+                part_id.filter(|p| !p.is_empty())
+            } else {
+                socket.default_part_id.as_deref()
+            };
+            let next = match selected {
                 None => None,
                 Some(id) => {
                     let Some(part) = socket.allowed_parts.iter().position(|p| p.id == id) else {
@@ -225,9 +231,10 @@ impl VoxletSimulation {
                 }
             };
             // Explicitly clearing an inherited socket is a persistent change.
-            let changed = !self.socket_explicit[idx][si] || self.socket_parts[idx][si] != next;
+            let changed =
+                self.socket_explicit[idx][si] != explicit || self.socket_parts[idx][si] != next;
             self.socket_parts[idx][si] = next;
-            self.socket_explicit[idx][si] = true;
+            self.socket_explicit[idx][si] = explicit;
             report.actor(&actor.id, PacketEffect::changed(changed));
         }
     }

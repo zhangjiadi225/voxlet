@@ -213,6 +213,25 @@ fn build_two_actor_bundle() -> VoxletWorldBundle {
 }
 
 #[test]
+fn inspection_distinguishes_a_camera_glide_from_manual_framing() {
+    let mut bundle = build_two_actor_bundle();
+    bundle.camera_presets[0].id = "overview".into();
+    bundle.camera_presets[0].yaw_rad = 0.75;
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&bundle.encode_vxc().unwrap()).unwrap();
+    rt.sim.as_mut().unwrap().camera.yaw_rad = 0.25;
+    rt.receive_packet(r#"{"cmd":"selectPreset","id":"overview"}"#)
+        .unwrap();
+    let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+    assert_eq!(meta["camera"]["yaw_rad"], 0.25);
+    assert_eq!(meta["cameraGoal"]["yaw_rad"], 0.75);
+    rt.receive_packet(r#"{"cmd":"zoomCamera","factor":1.1}"#)
+        .unwrap();
+    let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+    assert!(meta["cameraGoal"].is_null());
+}
+
+#[test]
 fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     use voxlet_format::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
 
@@ -775,6 +794,8 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
             "boneId": "body",
             "category": "hat",
             "activePartId": "wizard",
+            "defaultPartId": "wizard",
+            "explicit": false,
             "options": [{ "id": "wizard", "label": "Wizard Hat" }]
         }])
     );
@@ -798,6 +819,22 @@ fn indexed_delta_card_inspection_and_socket_metadata_serialize_cleanly() {
     .expect("detach socket part");
     let meta_after: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
     assert_eq!(meta_after["sockets"][0]["activePartId"], Value::Null);
+    assert_eq!(meta_after["sockets"][0]["explicit"], true);
+    let clear = HostPacket::ClearSocketPart {
+        actor_id: "hero_0".into(),
+        socket_id: "head_top".into(),
+    };
+    for expected in [
+        voxlet_sim::PacketEffect::Changed,
+        voxlet_sim::PacketEffect::Unchanged,
+    ] {
+        let receipts = rt.apply_host_packet(clear.clone(), true).unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].actor_id.as_deref(), Some("hero_0"));
+        assert_eq!(receipts[0].effect, expected);
+    }
+    let restored: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+    assert_eq!(restored["sockets"], meta["sockets"]);
 }
 
 fn build_surfel_bundle() -> VoxletWorldBundle {
@@ -1508,6 +1545,15 @@ fn take_reopens_with_real_camera_morph_weights_and_independent_actor_inputs() {
     assert_eq!(take["timeMs"], 1116.25);
     assert_eq!(pose["sampledTimeMs"], 883.75);
     assert_eq!(take["overrides"]["blink"], 0.);
+    let meta: Value = serde_json::from_str(&rt.inspection_meta_json()).unwrap();
+    let blink = meta["resolvedParams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "blink")
+        .unwrap();
+    assert_eq!(blink["source"], "host_override");
+    assert_eq!(blink["value"], 0.);
     assert_eq!(take["variant"], "portrait");
     assert_eq!(pose["variantBasis"], "direction_variant:idle:sector_3");
     assert_eq!(pose["morphWeights"][0]["weight"], 0.);
@@ -1651,4 +1697,27 @@ fn take_keeps_legacy_directional_playback_but_rejects_inferred_variants() {
     );
     assert_eq!(replay["reason"], "undeclaredVariant");
     assert_eq!(inspect(&mut rt, read), pose);
+}
+
+#[test]
+fn empty_stage_schedules_a_burst_once_at_time_zero_and_has_no_geometry() {
+    let mut rt = VoxletEngineRuntime::new(256, 1);
+    rt.load_vxc_bytes(&build_two_actor_bundle().encode_vxc().unwrap())
+        .unwrap();
+    rt.load_empty_stage().unwrap();
+    rt.receive_packet(r#"{"cmd":"spawnParticleBurst","count":12,"origin":[0,0,0],"speed":4,"spread":3.14,"lifetime_sec":1.2,"gravity":-1,"size":2,"color_rgba":[255,0,0,255],"end_color_rgba":[255,255,255,0],"emissive":1,"drag":0.1,"bounce":0}"#).unwrap();
+    rt.step_deterministic(0.).unwrap();
+    let frame = &rt.observed.as_ref().unwrap().frame;
+    assert!(frame.card_instances.is_empty() && frame.brick_instances.is_empty());
+    assert!(frame.surfel_instances.is_empty() && frame.layer_instances.is_empty());
+    assert_eq!(frame.particle_bursts.len(), 1);
+    assert_eq!(frame.time_ms, 0);
+    rt.step_deterministic(0.).unwrap();
+    assert!(rt
+        .observed
+        .as_ref()
+        .unwrap()
+        .frame
+        .particle_bursts
+        .is_empty());
 }

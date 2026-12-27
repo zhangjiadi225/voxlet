@@ -24,6 +24,7 @@ export interface TopBarProps {
   viewMode: ViewMode;
   fps: number;
   activeShowcase: Exclude<ShowcaseId, 'density'> | null;
+  examples: React.ReactNode;
   onRunShowcase: (id: ShowcaseId) => void;
   onStopShowcase: () => void;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -37,6 +38,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   viewMode,
   fps,
   activeShowcase,
+  examples,
   onRunShowcase,
   onStopShowcase,
   onChangeViewMode,
@@ -144,6 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         aria-label={tr('Showcase presets', '演示预设')}
         style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}
       >
+        {examples}
         <div className="vx-seg" style={{ padding: 3, borderRadius: 9 }}>
           {SHOWCASE_ITEMS.map(({ id, label, labelZh, title, titleZh, Icon }) => {
             const running = activeShowcase === id;

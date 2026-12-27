@@ -1,4 +1,5 @@
 import { assetUrl } from '../shared';
+import type { Drawing } from '../features/recolor';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
 
 export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel' | 'video-particle';
@@ -33,10 +34,20 @@ export interface StudioClip {
 export interface StudioAsset {
   id: string;
   label: string;
+  /** Opening a copy uses the work title in the library, retaining the source name in the archive. */
+  sourceLabel?: string;
   category: StudioAssetCategory;
   specBadge: string;
   bundleUrl?: string;
   bundleBytes?: Uint8Array;
+  /** Present only for a scene compiled from the supplied editable sources. */
+  drawing?: Drawing;
+  /** The registered source is an independent work, never inferred from a filename. */
+  shanhaiDrawing?: string;
+  /** Session-only link to the untouched work before a recolor. */
+  previousColorId?: string;
+  /** Showcase content can be reopened locally but must not be bundled for sharing. */
+  localOnly?: boolean;
   /** Preserve continuous edges in the captured library thumbnail. */
   hasLiveLayers?: boolean;
   upscale: number;
@@ -137,7 +148,7 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   const dayImg = assetUrl(`shanhai-media/${spec.id}-day.png`);
   const nightImg = assetUrl(`shanhai-media/${spec.id}-night.png`);
   return {
-    id: `shanhai-${spec.id}`,
+    id: `shanhai-${spec.id}`, shanhaiDrawing: spec.id,
     label: `${spec.dexNo} ${spec.enName}`,
     category: '2.5d-layer',
     specBadge: `20f · ${spec.element} 2.5D`,
@@ -160,6 +171,28 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
     defaultPreset: 'sprite_overview',
   };
 }
+
+export const VOXBOT_3D_ASSET: StudioAsset = {
+  id: 'voxbot-3d-stage',
+  label: 'VoxBot 3D · Wardrobe',
+  category: '3d-voxel',
+  specBadge: '3D · 3 sockets · 6 accessories',
+  bundleUrl: assetUrl('voxbot-3d-stage.vxc'),
+  upscale: 1,
+  actorId: 'voxbot_hero',
+  defaultPreset: 'hero_three_quarter',
+  cameraPresets: [
+    { id: 'hero_three_quarter', label: '3/4 Hero' },
+    { id: 'front_portrait', label: 'Front' },
+    { id: 'side_profile', label: 'Side' },
+    { id: 'rear_battery', label: 'Back' },
+  ],
+  dayImage: assetUrl('media/voxbot-3d-day.png'),
+  nightImage: assetUrl('media/voxbot-3d-night.png'),
+  // Skeletal animation timing comes from the inspected rig, not an image strip.
+  clips: [],
+  notice: 'MIT Official · VoxBot 3D · Modular accessories',
+};
 
 const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
   id: 'voxbot-turntable-stage',
@@ -207,6 +240,7 @@ const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
     id: 'deepseek-whale-stage',
+    localOnly: true,
     label: 'DeepSeek Whale',
     category: '2d-sprite',
     specBadge: '480f (120×4) · Indexed-Delta',
@@ -224,6 +258,7 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale · 480 Real Continuous Frames · Indexed-Delta 256c (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
+  VOXBOT_3D_ASSET,
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
   VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
@@ -275,6 +310,7 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
         const clipTag = j.clip_count && j.clip_count > 2 ? ` · ${j.clip_count} clips` : '';
         return {
           id: `factory-${j.id}`,
+          localOnly: true,
           label: cleanLabel,
           category: isMesh ? '3d-voxel' : '2d-sprite',
           specBadge: isMesh

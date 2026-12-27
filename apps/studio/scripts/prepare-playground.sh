@@ -26,7 +26,7 @@ mkdir -p "$PUB_DIR"
 
 # Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
 rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
-  "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-stack-stage.vxc"
+  "$PUB_DIR/voxbot-stack-stage.vxc"
 rm -rf "$PUB_DIR/wasm"
 
 if [[ -s "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" ]]; then
@@ -56,6 +56,10 @@ done
 echo "Compiling voxbot-turntable-stage.vxc (4-dir _dir4 turntable) -> $PUB_DIR/ ..."
 "$BIN" build "$REPO_ROOT/examples/scenes/voxbot-turntable-stage/scene.json" \
   --out "$PUB_DIR/voxbot-turntable-stage.vxc"
+
+echo "Compiling voxbot-3d-stage.vxc (articulated rig with accessories) -> $PUB_DIR/ ..."
+"$BIN" build "$REPO_ROOT/examples/scenes/voxbot-3d-stage/scene.json" \
+  --out "$PUB_DIR/voxbot-3d-stage.vxc"
 
 VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
 VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"

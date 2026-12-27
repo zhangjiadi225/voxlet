@@ -337,6 +337,22 @@ impl Document {
             if ops.is_empty() {
                 return Err("empty edit".into());
             }
+            // Recoloring a beat only replaces its own drawing. Distinct beats
+            // can share one projection. A loop's two seam keys, a rest edit or
+            // another operation can affect a later pick, so evaluate in order.
+            let mut beats = BTreeSet::new();
+            let independent = ops.len() > 1
+                && ops.iter().all(|op| {
+                    let Change::RecolorVisible { action, beat, .. } = &op.change else {
+                        return false;
+                    };
+                    next.actions
+                        .get(action)
+                        .is_some_and(|clip| beats.insert((action, clip.sampled_beat(*beat))))
+                });
+            let colors = independent
+                .then(|| next.compile(key).map(|p| p.locations))
+                .transpose()?;
             for op in ops {
                 if let Change::Animate {
                     action,
@@ -368,7 +384,7 @@ impl Document {
                     }
                 }
                 let frozen = op.freeze(self, &next, key, &mut revision, &replaced)?;
-                next.apply(key, frozen.as_ref().unwrap_or(op))?;
+                next.apply(key, frozen.as_ref().unwrap_or(op), colors.as_ref())?;
                 // An ID removed and then recreated in this batch has a new identity.
                 let (patch, point) = match &op.change {
                     Change::AddPoint {
@@ -434,7 +450,7 @@ impl Document {
         Ok(())
     }
 
-    fn apply(&mut self, key: &str, edit: &Edit) -> Result<(), String> {
+    fn apply(&mut self, key: &str, edit: &Edit, colors: Option<&SourceMap>) -> Result<(), String> {
         let part = &edit.part;
         let locks = &self
             .parts
@@ -743,7 +759,15 @@ impl Document {
                 } else if existing.is_none() && !transparent {
                     return Err("unknown palette glyph".into());
                 }
-                let SourceMap::Pixels { frames } = self.compile(key)?.locations else {
+                let current;
+                let locations = match colors {
+                    Some(map) => map,
+                    None => {
+                        current = self.compile(key)?.locations;
+                        &current
+                    }
+                };
+                let SourceMap::Pixels { frames } = locations else {
                     return Err("missing pixel ownership map".into());
                 };
                 let region = frames

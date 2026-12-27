@@ -171,19 +171,25 @@ fn gbuffer_depth() -> Option<wgpu::DepthStencilState> {
 /// Delay both shader compilation and allocation until the first emitter or burst.
 pub(super) fn create_emitter_pipelines(
     device: &wgpu::Device,
-) -> (wgpu::ComputePipeline, wgpu::RenderPipeline) {
+) -> (
+    wgpu::ComputePipeline,
+    wgpu::ComputePipeline,
+    wgpu::RenderPipeline,
+) {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-persistent-particles"),
         source: wgpu::ShaderSource::Wgsl(PARTICLE_EMITTER_WGSL_SOURCE.into()),
     });
-    let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("voxlet-particle-step"),
-        layout: None,
-        module: &shader,
-        entry_point: Some("cs_particle_step_emit"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
+    let compute = |entry| {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: None,
+            module: &shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    };
     let render = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-particle-draw"),
         layout: None,
@@ -218,7 +224,11 @@ pub(super) fn create_emitter_pipelines(
         multiview: None,
         cache: None,
     });
-    (compute, render)
+    (
+        compute("cs_particle_index"),
+        compute("cs_particle_step_emit"),
+        render,
+    )
 }
 
 pub(crate) fn create_voxlet_pipelines(

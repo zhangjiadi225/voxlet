@@ -117,11 +117,11 @@
       "target": [
         0.0,
         0.0,
-        18.5
+        20.0
       ],
       "yaw_rad": 0.52,
       "pitch_rad": 0.28,
-      "ortho_height_voxels": 44.0
+      "ortho_height_voxels": 54.0
     },
     {
       "id": "front_portrait",

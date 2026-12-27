@@ -104,6 +104,8 @@ export interface VoxletStageProps {
   interactive?: boolean;
   defaultDragMode?: 'pan' | 'orbit';
   onEvents?: (events: VoxletEngineEvent[]) => void;
+  /** Successfully decoded declarative source. Treat the shared bytes as immutable. */
+  onSourceLoaded?: (bytes: Uint8Array) => void;
   onFpsSample?: (fps: number) => void;
   onError?: (message: string) => void;
   /**
@@ -221,6 +223,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const hasLoadedOnceRef = useRef(false);
+    const onSourceLoadedRef = useRef(props.onSourceLoaded);
+    onSourceLoadedRef.current = props.onSourceLoaded;
     const input = bundleBytes ?? (bundleUrl || null);
     const source = React.useMemo(() => new StageSource(input), [input]);
     const sourceRef = useRef({ source, sampling: props.surfelSampling });
@@ -333,6 +337,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             engine.loadVxc(data);
           }
           finishLoad(engine);
+          onSourceLoadedRef.current?.(data);
         }, packet, packets);
         if (ready && current()) setInitError(null);
       } catch (err) {

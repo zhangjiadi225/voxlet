@@ -55,6 +55,11 @@ pub enum Query {
         beat: usize,
         canvas: [u16; 2],
     },
+    PixelColors {
+        rep: String,
+        action: String,
+        part: String,
+    },
     ProbeRegion(RegionQuery),
     Pick {
         rep: String,
@@ -316,6 +321,10 @@ impl Query {
                 };
                 report["configured"] = json!(!policy.rules.is_empty());
                 report
+            }
+            Self::PixelColors { rep, action, part } => {
+                let product = load(rep)?;
+                source::pixel_colors(doc, &product.borrow().locations, rep, action, part)?
             }
             Self::Pixel {
                 rep,

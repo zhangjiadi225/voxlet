@@ -43,6 +43,16 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports playback packets per representation. Beat-aligned actions can also export a pattern. Independent tracks report a transfer restriction to prevent timing loss. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+## Inspect visible colors before a local edit
+
+For palette-backed pixel layers, `pixel_colors` reports the source color keys that contribute to each pose of one part. See the [Airmail example](../examples/authoring/airmail/README.md) for an editable two-actor scene.
+
+```bash
+"$V" entity query examples/authoring/airmail/entity.json --request '{"op":"pixel_colors","rep":"front","action":"idle","part":"scarf"}'
+```
+
+Read `evidence.pixel_colors.palette` for key-to-RGBA values and `beats[].hits` for visible canvas pixel counts per key. Use `sampled_beat` to avoid double counting the end of a loop. `__rest` selects the rest pose. A `recolor_visible` edit uses the same ownership rules. Check `locked`, preserve the original alpha and try the edit against the revision that supplied the query. Existing checks and visual review still apply.
+
 ## Independent motion keys
 
 The v2 drawing clock stays in `beats_ms`. Its last entry defines the duration. Insert an intermediate key on one joint without retiming drawings, layer poses or beat-based rules. Reading a v2 document or editing an existing beat keeps its v2 identity rules. The first independent edit produces a v3 candidate. The active revision changes only after acceptance. Scene and pack codecs are unchanged.

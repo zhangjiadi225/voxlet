@@ -6,11 +6,13 @@ import {
   ArrayBufferTarget as WebmArrayBufferTarget,
   Muxer as WebmMuxer,
 } from 'webm-muxer';
+import { sampleTimes } from '../projects/clock.ts';
 
 export type ExportAspectRatio = '16:9' | '9:16' | '1:1';
 export type DeterministicVideoFormat = 'mp4' | 'webm';
 
 export interface RecordCanvasOptions {
+  renderFrame?: (timeMs: number) => void;
   sourceCanvas: HTMLCanvasElement;
   width: number;
   height: number;
@@ -133,7 +135,8 @@ export function recordCanvasToWebM(opts: RecordCanvasOptions): Promise<Blob> {
   }
 
   const safeFps = Math.max(1, Math.min(60, Math.round(fps)));
-  const safeDuration = Math.max(250, durationMs);
+  const safeDuration = Math.max(1, Math.round(durationMs));
+  const samples = sampleTimes(safeDuration, safeFps);
   const mimeType = pickSupportedWebMMime();
   const stream = outCanvas.captureStream(safeFps);
   const chunks: BlobPart[] = [];
@@ -204,14 +207,29 @@ export function recordCanvasToWebM(opts: RecordCanvasOptions): Promise<Blob> {
       resolve(new Blob(chunks, { type: mimeType || 'video/webm' }));
     };
 
-    // Paint initial frame before starting encoder.
-    drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
-    recorder.start(100);
+    let index = 0;
+    const paint = (elapsed: number) => {
+      if (opts.renderFrame) {
+        const next = index;
+        while (index < samples.length && samples[index].time <= elapsed) {
+          opts.renderFrame(samples[index++].time);
+        }
+        if (index === next) return;
+      }
+      drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
+    };
+    const fail = (error: unknown) => {
+      settled = true;
+      cleanup();
+      stopSafely();
+      reject(error);
+    };
+    try { paint(0); recorder.start(100); } catch (error) { return fail(error); }
 
     const step = (now: number) => {
       if (settled) return;
-      drawFittedFrame(ctx, sourceCanvas, outCanvas.width, outCanvas.height, transparent);
       const elapsed = now - startMs;
+      try { paint(elapsed); } catch (error) { return fail(error); }
       onProgress?.(Math.min(1, elapsed / safeDuration));
       if (elapsed >= safeDuration) {
         stopSafely();
@@ -264,6 +282,42 @@ export async function probeWebCodecsCodec(
   return null;
 }
 
+// webm-muxer 5.1 writes the last timestamp as the duration and discards
+// EncodedVideoChunk.duration. Patch only its own non-streaming Segment/Info
+// element. Do not search encoded frame bytes or add a duplicate final frame.
+function finishWebmDuration(buffer: ArrayBuffer, durationMs: number) {
+  const view = new DataView(buffer);
+  const field = (parent: { start: number; end: number }, id: number) => {
+    let cursor = parent.start;
+    const read = (size: boolean) => {
+      const first = view.getUint8(cursor++);
+      // EBML variable-width integers use the first set bit as a length marker.
+      const width = Math.clz32(first) - 23;
+      if (!first || cursor + width - 1 > parent.end) throw Error('Invalid WebM header');
+      let value = size ? first & (0xff >> width) : first;
+      for (let i = 1; i < width; i++) value = value * 256 + view.getUint8(cursor++);
+      return value;
+    };
+    while (cursor < parent.end) {
+      const key = read(false);
+      const length = read(true);
+      const end = cursor + length;
+      if (end > parent.end) throw Error('Invalid WebM field');
+      if (key === id) return { start: cursor, end };
+      cursor = end;
+    }
+    throw Error('Missing WebM timing metadata');
+  };
+  const segment = field({ start: 0, end: buffer.byteLength }, 0x18538067);
+  const info = field(segment, 0x1549a966);
+  const scale = field(info, 0x2ad7b1);
+  const duration = field(info, 0x4489);
+  let nanos = 0;
+  for (let i = scale.start; i < scale.end; i++) nanos = nanos * 256 + view.getUint8(i);
+  if (duration.end - duration.start !== 8 || !nanos) throw Error('Unexpected WebM timing format');
+  view.setFloat64(duration.start, durationMs * 1_000_000 / nanos);
+}
+
 /**
  * Deterministically step and encode frames via WebCodecs + mp4-muxer / webm-muxer.
  */
@@ -293,8 +347,9 @@ export async function exportDeterministicVideoWebCodecs(
   const outW = roundEven(width);
   const outH = roundEven(height);
   const safeFps = Math.max(1, Math.min(60, Math.round(fps)));
-  const safeDuration = Math.max(250, durationMs);
-  const totalFrames = Math.max(1, Math.ceil((safeDuration * safeFps) / 1000));
+  const safeDuration = Math.max(1, Math.round(durationMs));
+  const samples = sampleTimes(safeDuration, safeFps);
+  const totalFrames = samples.length;
 
   const probed = await probeWebCodecsCodec(format, outW, outH, safeFps);
   if (!probed) {
@@ -318,15 +373,19 @@ export async function exportDeterministicVideoWebCodecs(
 
   if (format === 'mp4') {
     mp4Target = new Mp4ArrayBufferTarget();
+    // mp4-muxer quantizes to the supplied frame rate, and its non-fragmented
+    // timing table repeats the penultimate delta for the last sample. A short
+    // final frame needs the finer timebase and per-sample fragment durations.
+    const shortTail = (safeDuration * safeFps) % 1000 !== 0;
     mp4Muxer = new Mp4Muxer({
       target: mp4Target,
       video: {
         codec: 'avc',
         width: outW,
         height: outH,
-        frameRate: safeFps,
+        frameRate: shortTail ? undefined : safeFps,
       },
-      fastStart: 'in-memory',
+      fastStart: shortTail ? 'fragmented' : 'in-memory',
     });
   } else {
     webmTarget = new WebmArrayBufferTarget();
@@ -358,7 +417,7 @@ export async function exportDeterministicVideoWebCodecs(
 
   try {
     encoder.configure(probed.config);
-    const frameDurationUs = Math.round(1_000_000 / safeFps);
+    const timestampUs = (index: number) => Math.round(index * 1_000_000 / safeFps);
     const keyframeInterval = Math.max(1, safeFps * 2);
 
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
@@ -379,8 +438,7 @@ export async function exportDeterministicVideoWebCodecs(
         await new Promise<void>((resolve) => setTimeout(resolve, 4));
       }
 
-      const timeMs = (frameIdx * 1000) / safeFps;
-      await renderFrameAt(timeMs);
+      await renderFrameAt(samples[frameIdx].time);
 
       if (signal?.aborted) {
         throw new DOMException('Export cancelled.', 'AbortError');
@@ -392,8 +450,8 @@ export async function exportDeterministicVideoWebCodecs(
       drawFittedFrame(ctx, sourceCanvas, outW, outH, transparent);
 
       const frame = new VideoFrame(outCanvas, {
-        timestamp: Math.round(frameIdx * (1_000_000 / safeFps)),
-        duration: frameDurationUs,
+        timestamp: timestampUs(frameIdx),
+        duration: Math.min(safeDuration * 1000, timestampUs(frameIdx + 1)) - timestampUs(frameIdx),
       });
       try {
         encoder.encode(frame, { keyFrame: frameIdx % keyframeInterval === 0 });
@@ -427,6 +485,7 @@ export async function exportDeterministicVideoWebCodecs(
   }
   if (webmMuxer && webmTarget) {
     webmMuxer.finalize();
+    finishWebmDuration(webmTarget.buffer, safeDuration);
     return new Blob([webmTarget.buffer], { type: 'video/webm' });
   }
   throw new Error('Muxer failed to initialize.');

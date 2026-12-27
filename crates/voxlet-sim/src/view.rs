@@ -105,6 +105,7 @@ pub(crate) struct ActorViewInput {
     pub reference_rotations: Vec<Quat>,
     pub overrides: HashMap<String, f32>,
     pub socket_parts: Vec<Option<usize>>,
+    pub palette_remap: Vec<(u8, u8)>,
     pub surfel_outline_override: Option<bool>,
     pub previous: Option<PreviousClip>,
 }
@@ -337,6 +338,7 @@ impl VoxletSimulation {
                 &rotations,
                 previous,
                 &inputs.socket_parts,
+                &inputs.palette_remap,
                 &mut frame.brick_instances,
                 &mut frame.card_instances,
                 &mut frame.surfel_instances,

@@ -62,6 +62,68 @@ fn shift(base: &str, x: i32) -> Value {
 }
 
 #[test]
+fn pixel_color_counts_and_recolor_use_the_same_visible_sources() {
+    let mut source = sail();
+    source["representations"]
+        .as_object_mut()
+        .unwrap()
+        .remove("solid");
+    source["parts"]["cover"] = json!({"role":"cap","locked":["color"]});
+    source["actions"]["wind"] = json!({"beats_ms":[0,100,200]});
+    source["representations"]["small"] = json!({
+        "kind":"pixels","canvas":[8,8],"palette":{"01":"#abc","02":"#abcdef80"},
+        "layers":[
+            {"part":"flag","offset":[1,1],"frames":[["0101010102"]]},
+            {"part":"cover","offset":[2,1],"frames":[["0101"]],"keys":{"wind":[{},{},{"hidden":true}]}}
+        ]
+    });
+    let (mut s, base) = start_with_source(false, source);
+    let query = |revision: &str, part: &str| {
+        json!({"op":"query","revision":revision,
+        "request":{"op":"pixel_colors","part":part,"rep":"small","action":"wind"}})
+    };
+    let original = step(&mut s, query(&base, "flag")).unwrap().result;
+    let colors = &original["evidence"]["pixel_colors"];
+    assert_eq!(colors["palette"][0]["rgba"], json!([170, 187, 204, 255]));
+    assert_eq!(colors["palette"][1]["rgba"], json!([171, 205, 239, 128]));
+    assert_eq!(colors["beats"][0]["hits"], json!({"01":2,"02":1}));
+    assert_eq!(colors["beats"][2]["hits"], json!({"01":4,"02":1}));
+    let cover = step(&mut s, query(&base, "cover")).unwrap().result;
+    assert_eq!(
+        cover["evidence"]["pixel_colors"]["locked"],
+        json!(["color"])
+    );
+    assert_eq!(
+        cover["evidence"]["pixel_colors"]["beats"][2]["hits"],
+        json!({})
+    );
+    let paint = |part: &str, beat: usize| {
+        json!({"op":"recolor_visible","part":part,
+        "action":"wind","beat":beat,"from":"01","glyph":"03","color":"#bd5212"})
+    };
+    let trial = |ops: Value| json!({"op":"trial","base_revision":base,"changes":[{"rep":"small","ops":ops}]});
+    assert!(step(&mut s, trial(json!([paint("flag", 0), paint("cover", 1)]))).is_err());
+    assert_eq!(step(&mut s, query(&base, "flag")).unwrap().result, original);
+    let draft = step(&mut s, trial(json!([paint("flag", 0), paint("flag", 2)])))
+        .unwrap()
+        .result;
+    let id = draft["candidate_revision"].as_str().unwrap();
+    let changed = step(&mut s, query(id, "flag")).unwrap().result;
+    let beats = &changed["evidence"]["pixel_colors"]["beats"];
+    assert_eq!(beats[0]["hits"], json!({"03":2,"02":1}));
+    assert_eq!(beats[1]["hits"], json!({"01":2,"02":1}));
+    assert_eq!(beats[1]["source_frame"], 0);
+    assert_eq!(beats[2]["hits"], json!({"03":4,"02":1}));
+    assert_eq!(step(&mut s, query(&base, "flag")).unwrap().result, original);
+    assert_eq!(
+        step(&mut s, query(id, "cover")).unwrap().result["evidence"]["pixel_colors"]["beats"],
+        cover["evidence"]["pixel_colors"]["beats"]
+    );
+    step(&mut s, json!({"op":"discard","candidate_revision":id})).unwrap();
+    assert!(step(&mut s, query(id, "flag")).is_err());
+}
+
+#[test]
 fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_asset() {
     let source = include_str!("../../../examples/authoring/inspector/entity.json");
     let mut policy: Value = serde_json::from_str(include_str!(
