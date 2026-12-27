@@ -245,16 +245,24 @@ impl VoxletSimulation {
     /// Use for additive imports, placing/removing actors and updating initial
     /// transforms. Loading a different scene still requires a fresh simulation.
     pub fn reconcile_members(&mut self, bundle: VoxletWorldBundle) {
+        self.reconcile_cast(bundle, &Default::default());
+    }
+
+    /// An edited source, clock or fitting invalidates that actor's live state.
+    /// Preserve the clock and overrides of other instances, including after reorder.
+    pub fn reconcile_cast(
+        &mut self,
+        bundle: VoxletWorldBundle,
+        reset: &std::collections::BTreeSet<String>,
+    ) {
         let mut next = Self::new(bundle);
         let mut new_indices = Vec::new();
         let mut next_seed = self.next_motion_seed();
         for i in 0..next.bundle.actors.len() {
             let spec = &next.bundle.actors[i];
-            let Some(&j) = self
-                .actor_lookup
-                .get(&spec.id)
-                .filter(|&&j| self.bundle.actors[j].rig_id == spec.rig_id)
-            else {
+            let Some(&j) = self.actor_lookup.get(&spec.id).filter(|&&j| {
+                !reset.contains(&spec.id) && self.bundle.actors[j].rig_id == spec.rig_id
+            }) else {
                 next.actors[i].motion_seed = next_seed;
                 next_seed = next_seed.wrapping_add(1);
                 new_indices.push(i);
@@ -331,10 +339,11 @@ impl VoxletSimulation {
             .actors
             .iter()
             .filter(|actor| {
-                !next
-                    .actor_lookup
-                    .get(&actor.id)
-                    .is_some_and(|&idx| next.bundle.actors[idx].rig_id == actor.rig_id)
+                reset.contains(&actor.id)
+                    || !next
+                        .actor_lookup
+                        .get(&actor.id)
+                        .is_some_and(|&idx| next.bundle.actors[idx].rig_id == actor.rig_id)
             })
             .map(|actor| actor.id.clone())
             .collect();
@@ -344,8 +353,9 @@ impl VoxletSimulation {
         for id in discarded {
             self.forget_animation(&id);
         }
-        self.speech_bubbles
-            .retain(|b| next.actor_lookup.contains_key(&b.actor_id));
+        self.speech_bubbles.retain(|b| {
+            !reset.contains(&b.actor_id) && next.actor_lookup.contains_key(&b.actor_id)
+        });
         self.control_revision = self.control_revision.wrapping_add(1);
         self.bundle = next.bundle;
         self.brick_lookup = next.brick_lookup;

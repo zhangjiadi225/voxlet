@@ -88,35 +88,21 @@ impl Document {
             .representations
             .get(key)
             .ok_or("missing representation")?;
-        // Project v3 onto only this view's inputs. Preserve the exact legacy
-        // fingerprint for views with unchanged drawing or rig data.
+        // Only tracks affecting this representation invalidate its geometry.
+        self.validate()?;
         let live = matches!(rep, Representation::Pixels(art) if art.live.is_some());
-        let effective;
-        let actions = if self.schema_version == AUTHORING_VERSION {
-            &self.actions
-        } else {
-            self.validate()?;
-            effective = self
-                .actions
-                .iter()
-                .map(|(id, clip)| {
-                    (
-                        id.clone(),
-                        clip.effective(key, matches!(rep, Representation::Pixels(_)) && !live),
-                    )
-                })
-                .collect::<BTreeMap<_, _>>();
-            &effective
-        };
-        let version = if live {
-            super::LIVE_LAYER_VERSION
-        } else if actions.values().any(|a| !a.tracks.is_empty()) {
-            super::TRACK_VERSION
-        } else {
-            AUTHORING_VERSION
-        };
+        let actions = self
+            .actions
+            .iter()
+            .map(|(id, clip)| {
+                (
+                    id.clone(),
+                    clip.effective(key, matches!(rep, Representation::Pixels(_)) && !live),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut bytes = serde_json::to_vec(&(
-            version,
+            AUTHORING_VERSION,
             &self.entity_id,
             &self.display_name,
             &self.license,
@@ -130,7 +116,7 @@ impl Document {
         if !self.sockets.is_empty() {
             serde_json::to_writer(&mut bytes, &self.sockets).map_err(|e| e.to_string())?;
         }
-        if self.schema_version >= super::DRIVER_VERSION {
+        if self.uses_driver_features() {
             let morph_targets = match rep {
                 Representation::Surface(model) => Some((&model.morph_targets, &model.materials)),
                 Representation::Pixels(_) => None,
@@ -167,7 +153,7 @@ impl Document {
                 serde_json::to_writer(
                     &mut bytes,
                     &(
-                        super::DRIVER_VERSION,
+                        AUTHORING_VERSION,
                         &self.params,
                         &self.drivers,
                         &self.direction_variants,

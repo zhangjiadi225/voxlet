@@ -1,11 +1,11 @@
 //! Independent joint times. Drawing beats and their indices are never edited here.
 mod edit;
 
-use super::{Action, Document, Representation, AUTHORING_VERSION};
+use super::{Action, Document, Representation};
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
-// The v5 codec bounds each compressed unit quaternion's chord error to
+// The v6 codec bounds each compressed unit quaternion's chord error to
 // < 0.001. Two rounded endpoints can flip the slerp hemisphere when their
 // dot product is within 0.002 of zero. Keep a small floating-point margin.
 const HALF_TURN_DOT: f32 = 0.0021;
@@ -161,15 +161,10 @@ impl Action {
 
 impl Document {
     pub(super) fn validate_tracks(&self, id: &str, action: &Action) -> Result<usize, String> {
-        if self.schema_version == AUTHORING_VERSION
-            && (!action.tracks.is_empty() || !action.representation_tracks.is_empty())
-        {
-            return Err(format!("{id}: independent keys require schema_version 3"));
-        }
         // Very long clips can collapse distinct integer times even across
-        // different joints or the shared drawing clock. v2 keeps its old rules.
+        // different joints or the shared drawing clock.
         let duration = action.duration_ms();
-        if self.schema_version != AUTHORING_VERSION && duration > 1 << 24 {
+        if duration > 1 << 24 {
             let mut instants = std::collections::BTreeMap::new();
             let mut check = |part: &str, ms: u32| {
                 let t = normalized(ms, duration).to_bits();

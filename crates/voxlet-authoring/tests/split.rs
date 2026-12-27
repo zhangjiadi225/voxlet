@@ -193,7 +193,7 @@ fn raw() -> Value {
         points[format!("p{x}")] = json!({"pos":[x,0,0],"normal":[0,0,1],"radius":0.6});
     }
     points["reverse"] = json!({"pos":[3,0,-0.1],"normal":[0,0,-1],"radius":0.6});
-    json!({"schema_version":2,"entity_id":"strip","parts":{"root":{"role":"source"}},
+    json!({"schema_version":5,"entity_id":"strip","parts":{"root":{"role":"source"}},
     "representations":{"dots":{"kind":"surface","spacing":1,"nodes":{"root":{"offset":[0,0,5],"patches":{
         "a":{"center":[2,4,0],"rotation_deg":[0,0,90],"material":{"rgb":[10,20,30],"roughness":0.4},
             "shape":{"kind":"points","points":points},

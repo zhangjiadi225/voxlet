@@ -1,6 +1,6 @@
 use glam::Quat;
 use serde_json::{json, Value};
-use voxlet_compiler::entity::{Action, Compilation, Document, Edit, Lock, TRACK_VERSION};
+use voxlet_compiler::entity::{Action, Compilation, Document, Edit, Lock, AUTHORING_VERSION};
 
 fn inspector() -> Document {
     serde_json::from_str(include_str!(
@@ -29,8 +29,8 @@ fn independent_insertion_keeps_drawings_bindings_and_explicit_times() {
     assert_eq!(original.angle_at("solid", "forearm.r", 250), Some(16.));
     let op = change("insert_key", 250, Some(24.));
     let (next, trial) = old.edited(&doc, [("solid", &[op][..])]).unwrap();
-    assert_eq!(doc.schema_version, 2);
-    assert_eq!(next.schema_version, TRACK_VERSION);
+    assert_eq!(doc.schema_version, 5);
+    assert_eq!(next.schema_version, AUTHORING_VERSION);
     let action = &next.actions["wave.r"];
     assert_eq!(action.beats_ms, original.beats_ms);
     assert_eq!(action.beats_ms[3], 300);
@@ -80,7 +80,7 @@ fn independent_insertion_keeps_drawings_bindings_and_explicit_times() {
             < 0.05
     );
     let archive = trial.archive(&next).unwrap();
-    assert_eq!(archive.report.schema_version, 3);
+    assert_eq!(archive.report.schema_version, 5);
     assert!(archive.files == next.archive(None).unwrap().files);
     let update = change("update_key", 250, Some(22.));
     let (updated, changed) = trial.edited(&next, [("solid", &[update][..])]).unwrap();
@@ -200,7 +200,6 @@ fn loop_endpoint_retains_winding_and_rejects_collapsed_normalized_times() {
         "beats_ms":[0,400],"looped":true,
         "tracks":{"forearm.r":{"kind":"angle","keys":[{"ms":0,"deg":0},{"ms":100,"deg":90},{"ms":300,"deg":270},{"ms":400,"deg":360}]}}
     })).unwrap());
-    doc.schema_version = 3;
     let edit: Edit = serde_json::from_value(
         json!({"op":"update_key","part":"forearm.r","action":"spin","key":{"ms":0,"deg":5}}),
     )
@@ -267,7 +266,6 @@ fn local_edits_cannot_resample_a_legacy_half_turn_on_another_surface() {
 fn near_half_turns_keep_the_authored_direction_after_compression() {
     let mut doc = inspector();
     doc.parts.get_mut("forearm.r").unwrap().limits_deg = None;
-    doc.schema_version = TRACK_VERSION;
     doc.actions.insert(
         "turn".into(),
         serde_json::from_value(json!({
@@ -294,9 +292,8 @@ fn near_half_turns_keep_the_authored_direction_after_compression() {
 }
 
 #[test]
-fn drawing_times_and_other_joints_cannot_alias_in_v3() {
+fn drawing_times_and_other_joints_cannot_alias() {
     let mut doc = inspector();
-    doc.schema_version = TRACK_VERSION;
     for beats in [
         json!([0, 3999999999u32, 4000000000u32]),
         json!([0, 3999999800u32, 4000000000u32]),
@@ -353,11 +350,8 @@ fn promotion_preserves_each_beat_and_midpoint_and_obeys_the_motion_budget() {
 }
 
 #[test]
-fn driver_validation_rejects_reverse_drive_and_conflicting_writers_and_compiles_v4() {
-    use voxlet_compiler::entity::DRIVER_VERSION;
-
+fn driver_validation_rejects_reverse_drive_and_conflicting_writers_and_compiles() {
     let mut doc = inspector();
-    doc.schema_version = DRIVER_VERSION;
     doc.params.insert(
         "turn".into(),
         serde_json::from_value(json!({

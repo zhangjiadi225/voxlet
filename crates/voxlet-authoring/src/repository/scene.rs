@@ -9,7 +9,9 @@ use voxlet_compiler::{
 };
 
 mod preview;
+mod world;
 pub use preview::{ScenePreview, SceneView};
+pub use world::WorldEdit;
 
 impl Index {
     /// Only committed history is reusable. A draft needs explicit acceptance.
@@ -110,7 +112,10 @@ impl Cast {
 
 impl Scene {
     pub fn save(self, root: &Path) -> Result<String, String> {
-        let archive = self.encode()?;
+        Self::save_archive(root, self.encode()?)
+    }
+
+    fn save_archive(root: &Path, archive: Archive) -> Result<String, String> {
         let scratch = ScratchDir::new(root.parent().ok_or("missing output parent")?)
             .map_err(|e| e.to_string())?;
         let out = scratch.path();
@@ -118,7 +123,7 @@ impl Scene {
         fs::write(out.join("locations.json"), archive.maps).map_err(|e| e.to_string())?;
         storage::write_json(&out.join("cast.json"), &archive.manifest)
             .map_err(|e| e.to_string())?;
-        let decoded = Self::open(out)?;
+        let decoded = Self::read_archive(out)?.decode()?;
         decoded.inspect(&Default::default())?;
         scratch.publish(root).map_err(|e| e.to_string())?;
         Ok(archive.manifest.id)
@@ -128,13 +133,12 @@ impl Scene {
         Ok(Self::open_identified(root)?.0)
     }
 
-    fn open_identified(root: &Path) -> Result<(Self, String), String> {
+    fn read_archive(root: &Path) -> Result<Archive, String> {
         let read = |p: &str| fs::read(files::path(root, p)?).map_err(|e| e.to_string());
-        let archive = Archive {
+        Ok(Archive {
             manifest: files::read(&files::path(root, "cast.json")?)?,
             bytes: read("scene.vxc")?,
             maps: read("locations.json")?,
-        };
-        Ok((archive.decode()?, archive.manifest.id))
+        })
     }
 }

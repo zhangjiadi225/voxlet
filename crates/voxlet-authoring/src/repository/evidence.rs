@@ -144,10 +144,7 @@ impl Review {
             }
             // The checked artifact owns the mapping, even for playback-only archives.
             // Seek the entity actor directly once per capture, without replaying old ticks.
-            let mut sim = if snapshot.build.schema_version
-                >= voxlet_compiler::entity::DRIVER_VERSION
-                && frames.iter().any(|img| img.capture.is_some())
-            {
+            let mut sim = if frames.iter().any(|img| img.capture.is_some()) {
                 let product = super::load_product(root, &snapshot.build.representations[rep])?;
                 Some(voxlet_sim::VoxletSimulation::new(product.bundle))
             } else {

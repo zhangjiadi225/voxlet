@@ -19,6 +19,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut surfel_lod_bias: f32 = 1.0;
     let mut surfel_outline: Option<bool> = None;
     let mut as_json = false;
+    let mut target_fps = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -80,6 +81,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--no-surfel-outline" => {
                 surfel_outline = Some(false);
             }
+            "--target-fps" => {
+                i += 1;
+                let fps: f64 = args
+                    .get(i)
+                    .ok_or("missing --target-fps")?
+                    .parse()
+                    .map_err(|_| "invalid --target-fps")?;
+                if !fps.is_finite() || fps <= 0. {
+                    return Err("target FPS must be finite and positive".into());
+                }
+                target_fps = Some(fps);
+            }
             "--json" => {
                 as_json = true;
             }
@@ -91,6 +104,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
+    if frames == 0 {
+        return Err("expected at least one frame".into());
+    }
     let src = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
     let mut bundle = load_or_compile_world(&src)?;
 
@@ -211,6 +227,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         })
         .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
 
+    let warning = target_fps.filter(|fps| p95_tot > 1000. / *fps).map(|fps| {
+        format!(
+            "p95 synchronous frame {p95_tot:.2} ms exceeds {:.2} ms at {fps} FPS",
+            1000. / fps
+        )
+    });
+    if let Some(message) = &warning {
+        eprintln!("warning: {message}");
+    }
     if as_json {
         println!(
             "{}",
@@ -230,6 +255,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "pipelined_fps": pipelined_fps,
                 "total_p50_ms": p50_tot,
                 "total_p95_ms": p95_tot,
+                "target_fps":target_fps,"frame_budget_warning":warning,
                 "fps_p50": 1000.0 / p50_tot.max(0.01),
                 "fps_p95": 1000.0 / p95_tot.max(0.01),
                 "visible_chunks": st.visible_chunks,

@@ -2,7 +2,7 @@
 use std::borrow::Cow;
 
 use super::{bad, limit, narrow, Reader, Result};
-use crate::{fnv1a_64, FormatError, VoxletLimits, VXC_MAGIC, VXC_SCHEMA_VERSION_V5};
+use crate::{fnv1a_64, FormatError, VoxletLimits, VXC_MAGIC, VXC_SCHEMA_VERSION};
 
 pub const HEADER_SIZE: usize = 20;
 // kind + codec + flags + asset + sub + absolute offset + two lengths + FNV64.
@@ -111,7 +111,7 @@ impl Writer {
         let len = directory_len(count)?;
         let mut file = Vec::with_capacity(HEADER_SIZE + len);
         file.extend(VXC_MAGIC);
-        file.extend(VXC_SCHEMA_VERSION_V5.to_le_bytes());
+        file.extend(VXC_SCHEMA_VERSION.to_le_bytes());
         file.extend(0u16.to_le_bytes());
         file.extend(narrow(count)?.to_le_bytes());
         file.resize(HEADER_SIZE + len, 0);
@@ -164,22 +164,22 @@ fn directory_len(count: usize) -> Result<usize> {
         .ok_or_else(|| limit("directory too large"))
 }
 
-/// Borrowed v5 container. Opening validates all addresses and budgets, never reads a payload.
+/// Borrowed core container. Opening validates all addresses and budgets, never reads a payload.
 #[derive(Debug)]
-pub struct VxcV5Archive<'a> {
+pub struct VxcCoreArchive<'a> {
     bytes: &'a [u8],
     entries: Vec<VxcChunkEntry>,
     pub(super) limits: VoxletLimits,
 }
 
-impl<'a> VxcV5Archive<'a> {
+impl<'a> VxcCoreArchive<'a> {
     pub fn open(bytes: &'a [u8], limits: &VoxletLimits) -> Result<Self> {
         if !bytes.starts_with(&VXC_MAGIC) {
             return Err(FormatError::InvalidMagic);
         }
         let mut header = Reader(&bytes[4..]);
         let version = header.u16()?;
-        if version != VXC_SCHEMA_VERSION_V5 {
+        if version != VXC_SCHEMA_VERSION {
             return Err(FormatError::UnsupportedVersion(version));
         }
         if header.u16()? != 0 {
@@ -187,7 +187,7 @@ impl<'a> VxcV5Archive<'a> {
         }
         let count = header.u32()? as usize;
         if count > limits.max_chunks {
-            return Err(limit("too many v5 chunks"));
+            return Err(limit("too many core chunks"));
         }
         let checksum = header.u64()?;
         let dir = header.take(directory_len(count)?)?;
@@ -217,7 +217,7 @@ impl<'a> VxcV5Archive<'a> {
             }
             remaining = remaining
                 .checked_sub(e.uncompressed_len as usize)
-                .ok_or_else(|| limit("v5 uncompressed byte budget"))?;
+                .ok_or_else(|| limit("core uncompressed byte budget"))?;
             entries.push(e);
         }
         entries.sort_unstable_by_key(|e| (e.offset, e.compressed_len));

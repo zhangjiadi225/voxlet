@@ -5,7 +5,7 @@ use voxlet_format::{VoxletAssetPack, VoxletLimits, VoxletWorldBundle};
 
 fn layered() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"hinge","license":"CC0-1.0",
+        "schema_version":5,"entity_id":"hinge","license":"CC0-1.0",
         "parts":{
             "base":{"role":"plate","tags":["mount"]},
             "arm":{"role":"bar","parent":"base","side":"right","limits_deg":[-90,90]}
@@ -127,7 +127,7 @@ fn paint_only_one_rotated_frame_and_reject_occlusion_and_locks() {
 #[test]
 fn static_paint_uses_palette_width_and_preserves_existing_held_frames() {
     let doc: Document = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"dial","parts":{"dial":{"role":"gauge"}},
+        "schema_version":5,"entity_id":"dial","parts":{"dial":{"role":"gauge"}},
         "actions":{"hold":{"beats_ms":[0,300]}},
         "representations":{"p":{"kind":"pixels","canvas":[4,4],
             "palette":{"01":"#112233","02":"#aabbccfe"},
@@ -185,7 +185,7 @@ fn static_paint_uses_palette_width_and_preserves_existing_held_frames() {
 #[test]
 fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
     let doc:Document=serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"lights","parts":{"panel":{"role":"panel"},"cap":{"role":"cover"}},
+        "schema_version":5,"entity_id":"lights","parts":{"panel":{"role":"panel"},"cap":{"role":"cover"}},
         "actions":{"on":{"beats_ms":[0,400]}},
         "representations":{"front":{"kind":"pixels","canvas":[4,4],"palette":{"x":"#123456"},"layers":[
             {"part":"panel","offset":[0,1],"frames":[["xxxx"]]},
@@ -208,7 +208,7 @@ fn recolor_preserves_same_color_pixels_behind_another_layer_and_other_beats() {
 #[test]
 fn batch_recolor_follows_new_ownership_and_shared_loop_keys() {
     let doc: Document = serde_json::from_value(json!({
-        "schema_version":2, "entity_id":"lights","parts":{"panel":{"role":"panel"}},
+        "schema_version":5, "entity_id":"lights","parts":{"panel":{"role":"panel"}},
         "actions":{"on":{"looped":true,"beats_ms":[0,200,400]}},
         "representations":{"front":{"kind":"pixels","canvas":[4,4],
             "palette":{"x":"#123456","y":"#ffca24","z":"#998877"},
@@ -250,7 +250,7 @@ fn sparse_drawings_keep_distinct_beat_maps_and_shared_pixel_ownership() {
 
 fn check_sparse_drawings(layers: usize, beats: usize) {
     let mut source = json!({
-        "schema_version":2,"entity_id":"sparse","parts":{},
+        "schema_version":5,"entity_id":"sparse","parts":{},
         "actions":{"move":{"beats_ms":(0..beats).map(|i|i*100).collect::<Vec<_>>(),"angles_deg":{}}},
         "representations":{"view":{"kind":"pixels","canvas":[256,256],"palette":{"x":"#ff8000","y":"#0080ff80"},"layers":[]}}
     });

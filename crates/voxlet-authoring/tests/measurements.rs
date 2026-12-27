@@ -15,7 +15,7 @@ fn assemble(doc: Document, rep: &str, actors: Value) -> Scene {
 #[test]
 fn same_color_cards_have_separate_ownership_and_occlusion_reverses_with_view() {
     let doc=serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"plate","parts":{"signal":{"role":"lamp"}},
+        "schema_version":5,"entity_id":"plate","parts":{"signal":{"role":"lamp"}},
         "representations":{"pixel":{"kind":"pixels","canvas":[8,8],"palette":{"x":"#00ffaa"},"layers":[
             {"part":"signal","offset":[2,2],"anchors":{"foot":[2,6]},"frames":[["xxxx","xxxx","xxxx","xxxx"]]}
         ]}}
@@ -47,7 +47,7 @@ fn same_color_cards_have_separate_ownership_and_occlusion_reverses_with_view() {
 fn gate(offset: f32) -> Scene {
     let patch = |size: [f32; 3], center: [f32; 3]| json!({"center":center,"material":{"rgb":[128,155,224]},"shape":{"kind":"box","size":size}});
     let doc=serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"gauge",
+        "schema_version":5,"entity_id":"gauge",
         "parts":{"frame":{"role":"fixture"},"arm":{"role":"turning","parent":"frame","limits_deg":[0,90]}},
         "actions":{"turn":{"beats_ms":[0,500,1000],"angles_deg":{"arm":[0,90,0]}}},
         "representations":{"s":{"kind":"surface","spacing":0.16,"nodes":{
@@ -112,7 +112,7 @@ fn intermediate_swing_blocks_the_opening_and_an_off_center_fit_can_be_repaired()
 fn visibility_uses_composited_alpha_but_keeps_source_contributors() {
     use voxlet_authoring::guard::Policy;
     let doc: Document=serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"swatches","parts":{"inks":{"role":"ink"},"wash":{"role":"overlay"}},
+        "schema_version":5,"entity_id":"swatches","parts":{"inks":{"role":"ink"},"wash":{"role":"overlay"}},
         "representations":{"front":{"kind":"pixels","canvas":[8,8],
         "palette":{"a":"#ffffff01","b":"#ffffff7f","c":"#ffffff80","d":"#ffffffff","e":"#ffffff60"},
         "layers":[{"part":"inks","offset":[1,2],"frames":[[".abcde"]]},
@@ -145,7 +145,7 @@ fn visibility_uses_composited_alpha_but_keeps_source_contributors() {
 #[test]
 fn world_rays_include_off_camera_actors() {
     let doc = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"stage","parts":{"board":{"role":"plate"}},
+        "schema_version":5,"entity_id":"stage","parts":{"board":{"role":"plate"}},
         "representations":{"solid":{"kind":"surface","spacing":1,"nodes":{
             "board":{"patches":{"surface":{"material":{"rgb":[1,2,3]},"shape":{"kind":"plane","size":[5,5]}}}}
         }}}

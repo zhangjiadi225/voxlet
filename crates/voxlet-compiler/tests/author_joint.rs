@@ -4,7 +4,7 @@ use voxlet_compiler::pipelines::surface::{JointBinding, SurfaceModel};
 
 fn lever() -> Document {
     serde_json::from_value(json!({
-        "schema_version": 2, "entity_id": "lever",
+        "schema_version": 5, "entity_id": "lever",
         "parts": {
             "base": {"role":"base"},
             "stand": {"role":"stand"},

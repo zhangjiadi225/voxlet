@@ -87,12 +87,12 @@ pub enum Change {
         action: String,
         provenance: super::ActionProvenance,
     },
-    /// Upsert a declared rig parameter (auto-upgrades document to v4).
+    /// Upsert a declared rig parameter.
     UpsertParam {
         name: String,
         spec: super::ParamSpec,
     },
-    /// Upsert a parameter or view-relative driver (auto-upgrades document to v4).
+    /// Upsert a parameter or view-relative driver.
     UpsertDriver {
         driver_id: String,
         spec: super::DriverSpec,
@@ -101,7 +101,7 @@ pub enum Change {
     RemoveDriver {
         driver_id: String,
     },
-    /// Upsert a named sparse morph target on a surface representation (auto-upgrades to v4).
+    /// Upsert a named sparse morph target on a surface representation.
     UpsertMorphTarget {
         name: String,
         spec: crate::pipelines::surface::MorphTargetSpec,
@@ -150,6 +150,16 @@ pub enum Change {
         patch: String,
         point_id: String,
         point: OrientedPoint,
+    },
+    /// Replace a named raw sample. Ordered paint and visibility strokes still apply.
+    UpdatePoint {
+        patch: String,
+        point_id: String,
+        point: OrientedPoint,
+    },
+    RemovePoint {
+        patch: String,
+        point_id: String,
     },
     Sculpt {
         patch: String,
@@ -389,7 +399,8 @@ impl Document {
                 let (patch, point) = match &op.change {
                     Change::AddPoint {
                         patch, point_id, ..
-                    } => (patch, Some(point_id.as_str())),
+                    }
+                    | Change::RemovePoint { patch, point_id } => (patch, Some(point_id.as_str())),
                     Change::RemovePatch { patch }
                     | Change::AddPatch { patch, .. }
                     | Change::Sculpt {
@@ -464,7 +475,11 @@ impl Document {
         if locks.contains(&Lock::Color)
             && matches!(
                 edit.change,
-                Change::AddPatch { .. } | Change::RemovePatch { .. } | Change::AddPoint { .. }
+                Change::AddPatch { .. }
+                    | Change::RemovePatch { .. }
+                    | Change::AddPoint { .. }
+                    | Change::UpdatePoint { .. }
+                    | Change::RemovePoint { .. }
             )
         {
             return Err(format!("{part}: cannot replace a color-locked patch"));
@@ -531,9 +546,6 @@ impl Document {
                 if self.params.get(name) != Some(spec) {
                     self.check_param_motion(name)?;
                 }
-                if self.schema_version < super::DRIVER_VERSION {
-                    self.schema_version = super::DRIVER_VERSION;
-                }
                 self.params.insert(name.clone(), spec.clone());
             }
             Change::UpsertDriver { driver_id, spec } => {
@@ -546,9 +558,6 @@ impl Document {
                         ));
                     }
                 }
-                if self.schema_version < super::DRIVER_VERSION {
-                    self.schema_version = super::DRIVER_VERSION;
-                }
                 self.drivers.insert(driver_id.clone(), spec.clone());
             }
             Change::RemoveDriver { driver_id } => {
@@ -560,9 +569,6 @@ impl Document {
                 self.drivers.remove(driver_id);
             }
             Change::UpsertMorphTarget { name, spec } => {
-                if self.schema_version < super::DRIVER_VERSION {
-                    self.schema_version = super::DRIVER_VERSION;
-                }
                 let Some(Representation::Surface(model)) = self.representations.get_mut(key) else {
                     return Err("morph targets require a surface representation".into());
                 };
@@ -596,9 +602,6 @@ impl Document {
                 model.morph_targets.remove(name);
             }
             Change::SetAppearanceTrack { action, track } => {
-                if self.schema_version < super::DRIVER_VERSION {
-                    self.schema_version = super::DRIVER_VERSION;
-                }
                 let clip = self
                     .actions
                     .get_mut(action)
@@ -632,12 +635,6 @@ impl Document {
                 }
                 for name in param_tracks.keys() {
                     self.check_param_motion(name)?;
-                }
-                if !param_tracks.is_empty() {
-                    self.schema_version = self.schema_version.max(super::DRIVER_VERSION);
-                }
-                if track.is_some() && self.schema_version < super::TRACK_VERSION {
-                    self.schema_version = super::TRACK_VERSION;
                 }
                 let clip = self
                     .actions
@@ -880,14 +877,34 @@ impl Document {
                         patch,
                         point_id,
                         point,
+                    }
+                    | Change::UpdatePoint {
+                        patch,
+                        point_id,
+                        point,
                     } => {
                         let Shape::Points { points } =
                             &mut patches.get_mut(patch).ok_or("unknown patch")?.shape
                         else {
-                            return Err("add_point requires an explicit point patch".into());
+                            return Err("expected an explicit point patch".into());
                         };
-                        if points.insert(point_id.clone(), point.clone()).is_some() {
-                            return Err(format!("point already exists: {point_id}"));
+                        let replace = matches!(change, Change::UpdatePoint { .. });
+                        if points.contains_key(point_id) != replace {
+                            return Err(if replace {
+                                format!("unknown point: {point_id}")
+                            } else {
+                                format!("point already exists: {point_id}")
+                            });
+                        }
+                        points.insert(point_id.clone(), point.clone());
+                    }
+                    Change::RemovePoint { patch, point_id } => {
+                        if patches
+                            .get_mut(patch)
+                            .ok_or("unknown patch")?
+                            .remove_point(point_id)?
+                        {
+                            patches.remove(patch);
                         }
                     }
                     Change::Sculpt {

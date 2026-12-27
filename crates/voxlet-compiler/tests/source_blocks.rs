@@ -18,7 +18,7 @@ fn plate() -> Document {
         })
         .collect::<BTreeMap<_, _>>();
     serde_json::from_value(json!({
-      "schema_version":2,"entity_id":"plate","parts":{"face":{"role":"panel"}},
+      "schema_version":5,"entity_id":"plate","parts":{"face":{"role":"panel"}},
       "representations":{"cloud":{"kind":"surface","spacing":1,"nodes":{
         "face":{"patches":{"top":{"material":{"rgb":[90,60,30]},"shape":{"kind":"points","points":samples}}}}
       }}}
@@ -128,20 +128,21 @@ fn missing_unrelated_or_misdirected_chunks_never_become_editable() {
 }
 
 #[test]
-fn timed_sources_round_trip_in_blocks_without_upgrading_existing_projects() {
+fn timed_sources_round_trip_in_blocks_and_reject_other_versions() {
     let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let root = scratch.path();
     let legacy = root.join("legacy.json");
-    fs::write(&legacy, br#"{"schema_version":1,"entity_id":"old"}"#).unwrap();
-    assert!(load_document(&legacy).unwrap().is_none());
-    fs::write(&legacy, br#"{"schema_version":77}"#).unwrap();
-    assert!(load_document(&legacy).is_err());
-
+    for version in [1, 2, 3, 4, 6, 77] {
+        let mut source = plate();
+        source.schema_version = version;
+        fs::write(&legacy, serde_json::to_vec(&source).unwrap()).unwrap();
+        assert!(load_document(&legacy).is_err());
+        assert!(source.validate().is_err());
+    }
     let old = plate();
     let old_id = old.revision().unwrap();
     old.build(root, None).unwrap();
     let mut next = old.clone();
-    next.schema_version = 3;
     next.actions.insert(
         "bob".into(),
         serde_json::from_value(json!({
@@ -157,7 +158,7 @@ fn timed_sources_round_trip_in_blocks_without_upgrading_existing_projects() {
     );
     let count = || fs::read_dir(root.join("sources/blocks")).unwrap().count();
     let before = count();
-    assert_eq!(next.build(root, None).unwrap().schema_version, 3);
+    assert_eq!(next.build(root, None).unwrap().schema_version, 5);
     assert_eq!(before, count());
     let rev = next.revision().unwrap();
     assert_eq!(
@@ -169,7 +170,7 @@ fn timed_sources_round_trip_in_blocks_without_upgrading_existing_projects() {
     );
     assert_eq!(
         Document::read_source(root, &old_id).unwrap().schema_version,
-        2
+        5
     );
     let raw = fs::read(root.join(format!("sources/{rev}.json"))).unwrap();
     let mut manifest: Value = serde_json::from_slice(&raw).unwrap();

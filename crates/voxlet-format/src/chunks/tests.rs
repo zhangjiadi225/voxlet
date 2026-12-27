@@ -1,6 +1,5 @@
 use super::*;
 use crate::*;
-use std::time::Instant;
 
 fn world() -> VoxletWorldBundle {
     VoxletWorldBundle {
@@ -176,45 +175,16 @@ fn rig() -> RigTemplate {
 }
 
 #[test]
-fn legacy_v3_and_v4_bundles_decode_and_reencode_to_v5() {
+fn reject_old_scene_headers_on_all_read_paths() {
     let limits = VoxletLimits::default();
-
-    let mut v3_world = world();
-    v3_world.cards.push(moving(32, 24, 30));
-    v3_world.rigs.push(rig());
-    let v3_bytes = v3_world.encode_vxc_v4().unwrap();
-    assert_eq!(
-        u16::from_le_bytes(v3_bytes[4..6].try_into().unwrap()),
-        VXC_SCHEMA_VERSION_V3
-    );
-
-    let mut v4_world = world();
-    v4_world.surfels.push(shell(180, false));
-    v4_world.rigs.push(rig());
-    let v4_bytes = v4_world.encode_vxc_v4().unwrap();
-    assert_eq!(
-        u16::from_le_bytes(v4_bytes[4..6].try_into().unwrap()),
-        VXC_SCHEMA_VERSION_V4
-    );
-
-    for (label, bytes, expected_ver) in [
-        ("synthetic-v3", v3_bytes, VXC_SCHEMA_VERSION_V3),
-        ("synthetic-v4", v4_bytes, VXC_SCHEMA_VERSION_V4),
-    ] {
-        let version = u16::from_le_bytes(bytes[4..6].try_into().unwrap());
-        assert_eq!(version, expected_ver, "{label}");
-        let b = VoxletWorldBundle::decode_vxc(&bytes, &limits).unwrap();
-        let v5 = b.encode_vxc().unwrap();
-        let decoded = VoxletWorldBundle::decode_vxc(&v5, &limits).unwrap();
-        assert_eq!(decoded.surfels, b.surfels);
-        assert_eq!(
-            serialize(&decoded.cards).unwrap(),
-            serialize(&b.cards).unwrap()
+    let mut bytes = world().encode_vxc().unwrap();
+    for version in [2u16, 3, 4, 5, 7] {
+        bytes[4..6].copy_from_slice(&version.to_le_bytes());
+        assert!(
+            matches!(VoxletWorldBundle::decode_vxc(&bytes,&limits),Err(FormatError::UnsupportedVersion(v)) if v == version)
         );
-        assert_eq!(
-            serialize(&decoded.bricks).unwrap(),
-            serialize(&b.bricks).unwrap()
-        );
+        assert!(crate::v6::decode_reusable(&bytes, &limits).is_err());
+        assert!(crate::v6::clip_ids(&bytes, &limits).is_err());
     }
 }
 
@@ -223,19 +193,11 @@ fn moving_card_320_frames_and_edge_blocks() {
     for (w, h, count) in [(256, 256, 320), (19, 13, 53), (1, 3, 25)] {
         let mut b = world();
         b.cards.push(moving(w, h, count));
-        let start = Instant::now();
-        let v5 = b.encode_vxc().unwrap();
-        let elapsed = start.elapsed();
-        let legacy = b.encode_vxc_v4().unwrap();
-        eprintln!(
-            "card {w}x{h}x{count} {} -> {} bytes, v5 encode {elapsed:?}",
-            legacy.len(),
-            v5.len()
-        );
+        let encoded = b.encode_vxc().unwrap();
         if w == 256 {
-            assert!(v5.len() * 2 < legacy.len());
+            assert!(encoded.len() * 2 < serialize(&b.cards).unwrap().len());
         }
-        let archive = VxcV5Archive::open(&v5, &VoxletLimits::default()).unwrap();
+        let archive = VxcCoreArchive::open(&encoded, &VoxletLimits::default()).unwrap();
         assert_eq!(
             archive
                 .chunks()
@@ -265,22 +227,16 @@ fn skin_modes_local_deltas_and_remainder_are_bit_exact() {
     for extended in [false, true] {
         let mut b = world();
         b.surfels.push(shell(16387, extended));
-        let v5 = b.encode_vxc_v5().unwrap();
-        let legacy = b.encode_vxc_v4().unwrap();
-        eprintln!(
-            "surfel ext={extended} {} -> {} bytes",
-            legacy.len(),
-            v5.len()
-        );
+        let encoded = b.encode_vxc().unwrap();
         if !extended {
-            assert!(v5.len() < legacy.len());
+            assert!(encoded.len() < serialize(&b.surfels).unwrap().len());
         }
-        let archive = VxcV5Archive::open(&v5, &VoxletLimits::default()).unwrap();
+        let archive = VxcCoreArchive::open(&encoded, &VoxletLimits::default()).unwrap();
         let partial = archive.decode_surfel_up_to_lod(0, 1).unwrap();
         assert_eq!(partial.points, b.surfels[0].points[..16380]);
         assert_eq!(archive.decode_full().unwrap().surfels, b.surfels);
         assert_eq!(
-            VoxletWorldBundle::decode_vxc(&legacy, &VoxletLimits::default())
+            VoxletWorldBundle::decode_vxc(&encoded, &VoxletLimits::default())
                 .unwrap()
                 .surfels,
             b.surfels
@@ -296,7 +252,7 @@ fn retained_surfel_tiers_follow_content_across_reorders_and_track_edits() {
     b.surfels[1].id = "other".into();
     let mut bytes = b.encode_vxc().unwrap();
     let limits = VoxletLimits::default();
-    let (_, cache) = VxcV5Archive::open(&bytes, &limits)
+    let (_, cache) = VxcCoreArchive::open(&bytes, &limits)
         .unwrap()
         .decode_reusable()
         .unwrap();
@@ -331,9 +287,9 @@ fn independent_chunks_survive_corrupt_neighbors() {
     b.rigs.push(rig());
     b.surfels.push(shell(201, true));
     let mut bytes = b.encode_vxc().unwrap();
-    assert_eq!(&bytes[..8], b"VXC1\x05\0\0\0");
+    assert_eq!(&bytes[..8], b"VXC1\x06\0\0\0");
     let limits = VoxletLimits::default();
-    let entries = VxcV5Archive::open(&bytes, &limits)
+    let entries = VxcCoreArchive::open(&bytes, &limits)
         .unwrap()
         .chunks()
         .to_vec();
@@ -345,7 +301,7 @@ fn independent_chunks_survive_corrupt_neighbors() {
             bytes[e.offset as usize + e.compressed_len as usize - 1] ^= 1;
         }
     }
-    let a = VxcV5Archive::open(&bytes, &limits).unwrap();
+    let a = VxcCoreArchive::open(&bytes, &limits).unwrap();
     let m = a.decode_manifest().unwrap();
     assert_eq!(m.card_frame_counts, [[55, 0, 0]]);
     assert_eq!(m.rig_clip_counts, [2]);
@@ -364,7 +320,7 @@ fn independent_chunks_survive_corrupt_neighbors() {
     assert!(a.decode_full().is_err());
     assert!(a.decode_reusable().is_err());
     bytes[entries[0].offset as usize] ^= 1;
-    let a = VxcV5Archive::open(&bytes, &limits).unwrap();
+    let a = VxcCoreArchive::open(&bytes, &limits).unwrap();
     assert!(a.decode_manifest().is_err());
     assert!(a.decode_card_gop(0, 1).is_ok());
     assert!(a.decode_rig_clip(0, 1).is_ok());
@@ -411,7 +367,7 @@ fn raw_cards_and_sparse_bricks() {
         &vec![5; CHUNK_SIDE.pow(3)],
     ));
     let v = b.encode_vxc().unwrap();
-    let a = VxcV5Archive::open(&v, &VoxletLimits::default()).unwrap();
+    let a = VxcCoreArchive::open(&v, &VoxletLimits::default()).unwrap();
     assert_eq!(a.decode_card_gop(0, 1).unwrap(), b.cards[0].frames[24..]);
     assert_eq!(
         a.decode_card_gop(1, 1).unwrap(),
@@ -430,12 +386,12 @@ fn directory_guardrails_precede_payload_access() {
     b.cards.push(moving(16, 16, 25));
     let bytes = b.encode_vxc().unwrap();
     let limits = VoxletLimits::default();
-    let a = VxcV5Archive::open(&bytes, &limits).unwrap();
+    let a = VxcCoreArchive::open(&bytes, &limits).unwrap();
     let end = HEADER_SIZE + ENTRY_SIZE * a.chunks().len();
     assert_eq!(a.chunks()[0].offset as usize, end);
     let total: usize = a.chunks().iter().map(|e| e.uncompressed_len as usize).sum();
     for cut in [0, 6, 19, end - 1, bytes.len() - 1] {
-        assert!(VxcV5Archive::open(&bytes[..cut], &limits).is_err());
+        assert!(VxcCoreArchive::open(&bytes[..cut], &limits).is_err());
     }
     for limits in [
         VoxletLimits {
@@ -448,14 +404,14 @@ fn directory_guardrails_precede_payload_access() {
         },
     ] {
         assert!(matches!(
-            VxcV5Archive::open(&bytes, &limits),
+            VxcCoreArchive::open(&bytes, &limits),
             Err(FormatError::LimitExceeded(_))
         ));
     }
     let mut broken = bytes.clone();
     broken[HEADER_SIZE] ^= 1;
     assert!(matches!(
-        VxcV5Archive::open(&broken, &limits),
+        VxcCoreArchive::open(&broken, &limits),
         Err(FormatError::ChecksumMismatch { .. })
     ));
     for (start, value) in [
@@ -470,7 +426,7 @@ fn directory_guardrails_precede_payload_access() {
         let sum = fnv1a_64(&broken[HEADER_SIZE..end]);
         broken[12..20].copy_from_slice(&sum.to_le_bytes());
         assert!(matches!(
-            VxcV5Archive::open(&broken, &limits),
+            VxcCoreArchive::open(&broken, &limits),
             Err(FormatError::Codec(_))
         ));
     }
@@ -478,7 +434,7 @@ fn directory_guardrails_precede_payload_access() {
     broken[HEADER_SIZE + ENTRY_SIZE - 1] ^= 1;
     let sum = fnv1a_64(&broken[HEADER_SIZE..end]);
     broken[12..20].copy_from_slice(&sum.to_le_bytes());
-    let a = VxcV5Archive::open(&broken, &limits).unwrap();
+    let a = VxcCoreArchive::open(&broken, &limits).unwrap();
     assert!(matches!(
         a.decode_manifest(),
         Err(FormatError::ChecksumMismatch { .. })
@@ -549,14 +505,14 @@ fn uncalibrated_unskinned_surface_is_one_self_contained_tier() {
     b.surfels.push(asset);
     let bytes = b.encode_vxc().unwrap();
     let limits = VoxletLimits::default();
-    let archive = VxcV5Archive::open(&bytes, &limits).unwrap();
+    let archive = VxcCoreArchive::open(&bytes, &limits).unwrap();
     assert_eq!(archive.decode_manifest().unwrap().surfels[0].tier_count, 1);
     assert_eq!(archive.decode_surfel_up_to_lod(0, 0).unwrap(), b.surfels[0]);
     let small = VoxletLimits {
         max_surfel_points_per_asset: 128,
         ..limits
     };
-    let archive = VxcV5Archive::open(&bytes, &small).unwrap();
+    let archive = VxcCoreArchive::open(&bytes, &small).unwrap();
     assert!(matches!(
         archive.decode_surfel_up_to_lod(0, 0),
         Err(FormatError::LimitExceeded(_))
@@ -575,13 +531,13 @@ fn rejects_duplicate_addresses_overlap_and_oversized_expanded_frames() {
     b.cards.push(card);
     let bytes = b.encode_vxc().unwrap();
     let limits = VoxletLimits::default();
-    let a = VxcV5Archive::open(&bytes, &limits).unwrap();
+    let a = VxcCoreArchive::open(&bytes, &limits).unwrap();
     let total = a.chunks().iter().map(|c| c.uncompressed_len as usize).sum();
     let tight = VoxletLimits {
         max_uncompressed_bytes: total,
         ..limits
     };
-    let a = VxcV5Archive::open(&bytes, &tight).unwrap();
+    let a = VxcCoreArchive::open(&bytes, &tight).unwrap();
     assert!(a.decode_manifest().is_ok());
     assert!(matches!(
         a.decode_card_gop(0, 0),
@@ -597,7 +553,7 @@ fn rejects_duplicate_addresses_overlap_and_oversized_expanded_frames() {
         let checksum = fnv1a_64(&broken[HEADER_SIZE..end]);
         broken[12..20].copy_from_slice(&checksum.to_le_bytes());
         assert!(matches!(
-            VxcV5Archive::open(&broken, &limits),
+            VxcCoreArchive::open(&broken, &limits),
             Err(FormatError::Codec(_))
         ));
     }

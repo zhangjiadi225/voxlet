@@ -19,7 +19,7 @@ fn recipe(rep: &str) -> Cast {
 
 fn source() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"hinge","license":"demo only",
+        "schema_version":5,"entity_id":"hinge","license":"demo only",
         "parts":{"lever":{"role":"arm","limits_deg":[-90,90]}},
         "actions":{"swing":{"beats_ms":[0,150,300],"angles_deg":{"lever":[0,45,0]}}},
         "representations":{

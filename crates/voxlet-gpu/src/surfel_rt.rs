@@ -40,6 +40,8 @@ fn reserve_scratch(used: &mut usize, count: u32, limit: usize) -> bool {
 use crate::review::{DrawPass, SurfelAllocation};
 
 pub(crate) struct GpuSurfelAsset {
+    // Only interactive scene editing retains samples for exact buffer reuse.
+    source: Option<SurfelAsset>,
     pub points_buf: wgpu::Buffer,
     pub skin_buf: wgpu::Buffer,
     /// `None` for legacy assets without sparse morph targets (binds shared 4B dummy buffer).
@@ -245,8 +247,21 @@ impl SurfelRendererState {
         }
     }
 
-    pub fn upload_surfels(&mut self, device: &wgpu::Device, bundle: &VoxletWorldBundle) {
-        self.assets.clear();
+    pub fn upload_surfels(
+        &mut self,
+        device: &wgpu::Device,
+        bundle: &VoxletWorldBundle,
+        editable: bool,
+    ) -> usize {
+        let mut previous = HashMap::new();
+        for asset in self.assets.drain(..) {
+            if editable {
+                if let Some(source) = &asset.source {
+                    previous.insert(source.id.clone(), asset);
+                }
+            }
+        }
+        let mut reused = 0;
         self.view_lods.clear();
         self.has_view_drivers = bundle.rigs.iter().any(|rig| {
             rig.extensions.as_ref().is_some_and(|ext| {
@@ -259,6 +274,14 @@ impl SurfelRendererState {
         self.cached_draw_bgs.clear();
         self.cached_compute_bgs.clear();
         for s in &bundle.surfels {
+            if let Some(asset) = previous
+                .remove(&s.id)
+                .filter(|a| a.source.as_ref() == Some(s))
+            {
+                self.assets.push(asset);
+                reused += 1;
+                continue;
+            }
             let pts_slice: &[[u32; 4]] = if s.points.is_empty() {
                 &[[0u32; 4]]
             } else {
@@ -315,6 +338,7 @@ impl SurfelRendererState {
             };
 
             self.assets.push(AssetRef::new(GpuSurfelAsset {
+                source: editable.then(|| s.clone()),
                 points_buf,
                 skin_buf,
                 morph_data_buf,
@@ -331,6 +355,7 @@ impl SurfelRendererState {
                 lod_levels: s.lod_levels.clone(),
             }));
         }
+        reused
     }
 
     /// Captures the primary Surfel endpoint (delegates to `capture_endpoint_for`).

@@ -102,7 +102,11 @@ pub(super) fn call_render_view(session: &mut McpSession, args: &Value) -> Value 
         return render(bundle, live, renderer, request).unwrap_or_else(tool_error);
     }
     let mut renderer = match VoxletGpuRenderer::new_headless(1) {
-        Ok(mut renderer) => match renderer.try_upload_bundle(bundle) {
+        Ok(mut renderer) => match if session.world.is_some() {
+            renderer.try_upload_editable(bundle).map(|_| ())
+        } else {
+            renderer.try_upload_bundle(bundle)
+        } {
             Ok(()) => renderer,
             Err(error) => return tool_error(format!("GPU upload failed: {error}")),
         },

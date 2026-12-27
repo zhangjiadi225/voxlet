@@ -1,11 +1,14 @@
 //! Convert aligned RGBA planes into ordinary named particle patches. A mask
 //! supplies exact point IDs. Selection and completion belong to the surface editor.
+mod segments;
+pub use segments::Segment;
+
 use crate::{
     entity::{Change, Document, Edit, Part, Representation, AUTHORING_VERSION},
     media::storage::check_id,
     pipelines::surface::{Material, Node, OrientedPoint, Patch, Shape, SurfaceModel, SurfaceSplit},
 };
-use image::{Pixel, RgbaImage};
+use image::RgbaImage;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use voxlet_format::VoxletLimits;
@@ -14,6 +17,8 @@ use voxlet_format::VoxletLimits;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LayerInput {
+    /// Aligned, externally labelled planes in back-to-front order.
+    Segments { parts: Vec<Segment> },
     Layers {
         layers: Vec<String>,
         max_edge: Option<u16>,
@@ -106,12 +111,13 @@ impl LayerInput {
         mut read: impl FnMut(&str) -> Result<RgbaImage, String>,
     ) -> Result<LayerImport, String> {
         check_id(&entity_id).map_err(|e| e.to_string())?;
-        let paths = match self {
-            Self::Layers { layers, .. } => layers.as_slice(),
-            Self::Image { image, .. } | Self::Mask { image, .. } => std::slice::from_ref(image),
+        let count = match self {
+            Self::Segments { parts } => parts.len(),
+            Self::Layers { layers, .. } => layers.len(),
+            Self::Image { .. } | Self::Mask { .. } => 1,
         };
         let limits = VoxletLimits::default();
-        if paths.is_empty() || paths.len() > limits.max_surfels {
+        if count == 0 || count > limits.max_surfels {
             return Err("empty or oversized layer stack".into());
         }
         let mut source_size = None;
@@ -144,7 +150,23 @@ impl LayerInput {
         let mut parts = BTreeMap::new();
         let mut canvas = [0; 2];
         let mut edit = None;
-        for (i, path) in paths.iter().enumerate() {
+        for i in 0..count {
+            let path = match self {
+                Self::Segments { parts: specs } => {
+                    let spec = &specs[i];
+                    canvas = spec.insert(
+                        i,
+                        &mut load,
+                        &mut remaining,
+                        &mut partial_alpha,
+                        &mut parts,
+                        &mut nodes,
+                    )?;
+                    continue;
+                }
+                Self::Layers { layers, .. } => &layers[i],
+                Self::Image { image, .. } | Self::Mask { image, .. } => image,
+            };
             let image = load(path)?;
             canvas = [image.width(), image.height()];
             let Some(node) = plane(&image, i, &mut remaining, &mut partial_alpha)? else {
@@ -162,6 +184,19 @@ impl LayerInput {
         }
         if nodes.is_empty() {
             return Err("no visible samples in the layer stack".into());
+        }
+        if matches!(self, Self::Segments { .. }) {
+            // Input pivots live on the common canvas. The rig stores parent-local offsets.
+            let origins: BTreeMap<_, _> =
+                nodes.iter().map(|(id, n)| (id.clone(), n.offset)).collect();
+            for (id, node) in &mut nodes {
+                if let Some(parent) = &parts[id].parent {
+                    let base = origins
+                        .get(parent)
+                        .ok_or_else(|| format!("{id}: unknown parent {parent}"))?;
+                    node.offset = std::array::from_fn(|j| node.offset[j] - base[j]);
+                }
+            }
         }
         let model = SurfaceModel {
             spacing: 1.,
@@ -212,7 +247,7 @@ impl LayerInput {
                 ..
             } => (Some(format!("p{x}_{y}")), *tolerance, *pivot),
             Self::Mask { pivot, .. } => (None, None, *pivot),
-            Self::Layers { .. } => return Ok(None),
+            Self::Layers { .. } | Self::Segments { .. } => return Ok(None),
         };
         let (w, h) = (image.width() as f32, image.height() as f32);
         if pivot.is_some_and(|[x, y]| !(0.0..=w).contains(&x) || !(0.0..=h).contains(&y)) {
@@ -221,11 +256,7 @@ impl LayerInput {
         let ids = mask.map(|(plane, channel)| {
             plane
                 .enumerate_pixels()
-                .filter(|(x, y, p)| {
-                    image[(*x, *y)][3] != 0
-                        && p[3] >= 128
-                        && (matches!(channel, MaskChannel::Alpha) || p.to_luma()[0] >= 128)
-                })
+                .filter(|(x, y, p)| image[(*x, *y)][3] != 0 && channel.selected(p))
                 .map(|(x, y, _)| format!("p{x}_{y}"))
                 .collect()
         });

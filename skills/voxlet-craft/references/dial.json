@@ -2,7 +2,7 @@
   "mode": "create",
   "policy": { "visual_review": true },
   "source": {
-    "schema_version": 2,
+    "schema_version": 5,
     "entity_id": "dial",
     "license": "MIT",
     "parts": { "plate": { "role": "base" } },

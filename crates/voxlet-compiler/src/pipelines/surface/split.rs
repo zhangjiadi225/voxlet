@@ -122,6 +122,14 @@ impl SurfaceModel {
 }
 
 impl Patch {
+    /// Remove the raw sample and its brush references. Return true for the last point.
+    pub(crate) fn remove_point(&mut self, id: &str) -> Result<bool, String> {
+        self.validate_strokes()?;
+        self.point(id)?;
+        self.retain_points(|p| p != id);
+        Ok(matches!(&self.shape,Shape::Points{points} if points.is_empty()))
+    }
+
     fn retain_points(&mut self, keep: impl Fn(&str) -> bool) {
         let Shape::Points { points } = &mut self.shape else {
             unreachable!()

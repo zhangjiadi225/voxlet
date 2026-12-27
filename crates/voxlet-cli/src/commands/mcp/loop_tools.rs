@@ -61,7 +61,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_save_scene",
-            "description": "Validate and export the active MCP session scene (persisting bundle assets, placed/updated/removed actors, imported packs, camera preset, and runtime state like equipped sockets, active clips, and night_blend) as a compressed .vxc v5 bundle.",
+            "description": "Validate and export the active MCP session scene (persisting bundle assets, placed/updated/removed actors, imported packs, camera preset, and runtime state like equipped sockets, active clips, and night_blend) as a compressed .vxc v6 bundle.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -928,8 +928,8 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
                 .filter(|v| !v.trim().is_empty())
                 .ok_or("missing authoring goal")?;
             format!(
-                "Work toward {goal}. Read voxlet://schemas/entity-query and voxlet://schemas/entity-edit. Use voxlet://schemas/entity-v2 for beats, voxlet://schemas/entity-v3 for independent keys and voxlet://schemas/entity-v4 for parameter drivers, morphs and appearance.\n\
-                 1. Use voxlet_entity_query with find in the library, then history and describe on the project. Check active_revision, capabilities.source_versions, key_ops and runtime_capabilities against evidence.schema_version, parts, representations, params and drivers. Or create a project with voxlet_entity_edit and a fixed policy. Keep actor-relative side, parent, locks, pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
+                "Work toward {goal}. Read voxlet://schemas/entity-query and voxlet://schemas/entity-edit. Use voxlet://schemas/entity-v5 for beats, independent keys, drivers, morphs, appearance and live layers.\n\
+                 1. Use voxlet_entity_query with find in the library, then history and describe on the project. Check active_revision, capabilities.source_versions, key_ops and runtime_capabilities against evidence.schema_version, parts, representations, params and drivers. Or create a project with voxlet_entity_edit and a fixed policy. Keep actor-relative side, parent, locks, pivots and anchors. Use pixels for 2D and surface for particle-only 3D. For labelled images use split with segments, then preview_cpu and budget. Use world_history before a world_trial. Preview candidate_path and keep the operation separate from publishing or refreshing a live scene.\n\
                  For continuous surface motion reuse an existing compatible driver. Otherwise use the upsert_param and upsert_driver examples under changes[].ops in a single trial. Match the part, rep, local axis and remaining angular range across all poses. Never bypass locks. Check candidate_schema_version and inspect the draft. If unsupported, preserve existing work and report the missing capability.\n\
                  To compare a driven part, load the surface vxc_path from artifacts for the original and draft. Keep camera, clip and clock fixed. Use voxlet_send_packet with setAgentParam and current-frame voxlet_render_view to inspect baseline, half, full, explicit zero and clearAgentParam. Check the fixed base, effective values and sources. Clearing resumes the action track or default and may differ from setting zero.\n\
                  Convert ordered RGBA layers with mode split, entity_id and input kind=layers. An external mask or single seed can select a target during import. For posed particles use probe_region with the preview revision, camera, time and size. Inspect the map and ambiguous pixels. Use a single group selection in draw for local changes or split for independent motion. Check inferred patches. Use set_joint to correct a rigid pivot or parent and recheck affected actions.\n\
@@ -1045,7 +1045,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(plist["result"]["prompts"].as_array().unwrap().len(), 4);
-        assert!(uris.contains(&"voxlet://schemas/entity-v2"));
+        assert!(uris.contains(&"voxlet://schemas/entity-v5"));
         let author = super::get_prompt("author-entity", &json!({"goal":"test motion"})).unwrap();
         let text = author["messages"][0]["content"]["text"].as_str().unwrap();
         assert!(text.contains("voxlet_entity_query") && text.contains("voxlet_entity_edit"));
@@ -1184,7 +1184,7 @@ mod tests {
             1
         );
 
-        // 7. Save scene back to disk as .vxc v5 and verify decode
+        // 7. Save scene back to disk as .vxc v6 and verify decode
         let saved_vxc = tmp.join("saved.vxc");
         let saved = handle_mcp_request(
             &mut session,
@@ -1193,7 +1193,7 @@ mod tests {
         .unwrap();
         assert_eq!(saved["result"]["isError"], false);
         let raw = std::fs::read(&saved_vxc).unwrap();
-        assert_eq!(&raw[0..6], b"VXC1\x05\0");
+        assert_eq!(&raw[0..6], b"VXC1\x06\0");
 
         // 8. GPU-backed contact strip render_view & GIF render_video (only if GPU adapter available)
         if voxlet_gpu::VoxletGpuRenderer::new_headless(1).is_ok() {

@@ -74,7 +74,7 @@ impl VoxletWorldBundle {
     }
 }
 
-impl crate::VxcV5Archive<'_> {
+impl crate::VxcCoreArchive<'_> {
     /// Flat report in rig order. Read only motion chunks, never decode a movie or point cloud
     /// to discover its clip IDs. Runtime resolution must still match the owning rig.
     pub fn clip_ids(&self) -> Result<Vec<String>, crate::FormatError> {

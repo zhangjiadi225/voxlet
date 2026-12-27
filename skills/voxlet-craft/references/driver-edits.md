@@ -8,11 +8,11 @@ Call `voxlet_entity_query` with the project as `path` and `{"op":"history"}` as 
 - `params` contains numeric ranges, defaults and the `allow_host` and `allow_action` permissions. `drivers` maps IDs to their inputs, targets, representation scopes and samples. Use an unfiltered description before editing shared declarations. A part selector limits the returned drivers and parameters.
 - `actions` gives the existing motion and parameter tracks. Check the whole motion range before adding any rotation. Preserve the fixed base. If a suitable host-writable parameter already drives only the intended parts, use it directly and skip the edit.
 
-Use `voxlet schema entity-edit --schema` or `voxlet://schemas/entity-edit` for the operation examples in `changes.items.properties.ops.items.allOf`. Check for v4, the specific key operations and `rig_drivers` before adding control. If the tool lacks support, retain the current revision and any valid earlier draft, report the missing operation and show only the evidence available. Respect locks and never use a calibration proposal to bypass a restriction.
+Use `voxlet schema entity-edit --schema` or `voxlet://schemas/entity-edit` for the operation examples in `changes.items.properties.ops.items.allOf`. Check for v5, the specific key operations and `rig_drivers` before adding control. If the tool lacks support, retain the current revision and any valid earlier draft, report the missing operation and show only the evidence available. Respect locks and never use a calibration proposal to bypass a restriction.
 
 ## Trial a bounded rotation
 
-This request extends the v2 or v3 example with a new surface driver. Its existing swing reaches 45° within an 80° upper limit. A 30° offset keeps the combined pose within range. Substitute the actual project IDs, axis and safe range, choose a fresh operation ID and copy the current revision. Send the object as `request` to `voxlet_entity_edit` with the project as `path`.
+This request assumes a v5 surface called `solid` with a `bar` part whose existing swing reaches 45° within an 80° upper limit. A 30° offset keeps the combined pose within range. Substitute the actual project IDs, axis and safe range, choose a fresh operation ID and copy the current revision. Send the object as `request` to `voxlet_entity_edit` with the project as `path`.
 
 ```json
 {
@@ -46,7 +46,7 @@ Verify `candidate_schema_version` is 4, `active_revision` remains the original a
 3. Check `observations[actor].params` for the matching ID, effective value and source. An explicit zero is still a host override. Send `{"packet":{"cmd":"clearAgentParam","actor_id":"ACTOR","name":"deflection"}}` and inspect again. Expect the underlying action track or default. Repeat at a time with a nonzero track when available. Only expect zero and clear to match if their effective values coincide.
 4. Compare the moving tip, pivot and fixed base in all images. State any missing visual evidence. Keep the draft separate until all checks and required review allow explicit acceptance.
 
-For a concrete nonzero case, `voxlet schema entity-v4 --example` already declares the driver and has a `deflection` track. At 150 ms in `swing`, the track requests 0.25. Setting zero removes the extra rotation while clearing restores 0.25. Use the observed clip clock to confirm the sample.
+For a concrete nonzero case, suppose a `deflection` track requests 0.25 at 150 ms in `swing`. Setting zero removes the extra rotation while clearing restores 0.25. Use the observed clip clock to confirm the sample.
 
 ## Leave a reviewable draft
 
@@ -60,7 +60,7 @@ can supply their own name and return the complete `review` object on acceptance.
 Leave the original active and deliver the operation ID and evidence when approval
 is pending. A live preview of a host override is additional evidence of behavior.
 
-## Other ordinary v4 edits
+## Other ordinary v5 edits
 
 | Operation | Scope and lock | Before applying | Invalid example |
 | --- | --- | --- | --- |

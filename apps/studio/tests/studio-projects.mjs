@@ -41,7 +41,7 @@ const scene = {
   surface: { outline: null, lod_bias: 1, use_compute_skin: false },
 };
 const primary = {
-  id: 'robot', bytes: new Uint8Array([86, 88, 67, 49, 4]), category: '3d-voxel', label: 'Keeper', notice: 'MIT', upscale: 1,
+  id: 'robot', bytes: new Uint8Array([86, 88, 67, 49, 6, 0]), category: '3d-voxel', label: 'Keeper', notice: 'MIT', upscale: 1,
 };
 const target = { ...primary, id: 'new', label: 'Runner' };
 const effect = id => {
@@ -60,7 +60,7 @@ test('standalone exports bind the selected actor until the morph, preserving exp
   assert.equal(eventPacket(portable[4].event, 'destination').actor_id, 'destination');
 });
 
-test('a legacy project can gain a second actor without overwriting the original or accepting partial casts', async () => {
+test('a single-actor project can gain a second actor without overwriting the original or accepting partial casts', async () => {
   const original = await packProject(project, 'local');
   const next = await unpackProject(original);
   next.scene.actors = {
@@ -87,7 +87,7 @@ test('a legacy project can gain a second actor without overwriting the original 
     const draft = structuredClone(manifest);
     change(draft);
     const bad = { ...files, 'project.json': strToU8(JSON.stringify(draft)) };
-    await assert.rejects(unpackProject(new Blob([zipSync(bad, { level: 0 })])), /actor|frame/);
+    await assert.rejects(unpackProject(new Blob([zipSync(bad, { level: 0 })])), /version|actor|frame/);
   }
   next.scene.actors.robot = next.scene.actors.companion;
   await assert.rejects(packProject(next, 'local'), /actor binding/);
@@ -361,9 +361,9 @@ test('project archive rejects unexpected names, unsupported versions, altered da
   await corrupt((_, m) => { m.version = 5; }, /version/);
   await corrupt((_, m) => { m.sources[0].path = 'https://invalid.example/a.vxc'; }, /Invalid source/);
   await corrupt((_, m) => { m.sources[1].id = m.sources[0].id; }, /Invalid source/);
-  await corrupt((_, m) => { m.scene.layers = []; }, /layers/);
+  await corrupt((_, m) => { m.scene.actors.robot.layers = []; }, /layers/);
   for (const palette of [null, [[0, 1]], [[1, 256]], [[1, 2], [1, 3]], [[1, 2, 3]], [[1, 1.5]]])
-    await corrupt((_, m) => { m.scene.palette = palette; }, /material/);
+    await corrupt((_, m) => { m.scene.actors.robot.palette = palette; }, /material/);
   await corrupt((_, m) => { m.scene.camera.target[0] = null; }, /target/);
   await corrupt(f => { f['assets/0.vxc'][4]++; }, /checksum/);
   await corrupt(f => { delete f['assets/0.vxc']; }, /Invalid source/);
@@ -664,13 +664,13 @@ test('two effects cannot replace the same live emitter, but bursts and end-align
 
 test('editable source documents are pinned separately from shared binaries and cannot be silently dropped', async () => {
   const copy = structuredClone(project);
-  copy.primary.drawing = { cast: { id: 'a' }, documents: { base: { policy: { visual_review: true } } } };
-  copy.targets[0].drawing = { cast: { id: 'b' }, documents: { base: { policy: {} } } };
+  copy.primary.drawing = { cast: { id: 'a' }, documents: { base: { source: { schema_version: 5 }, policy: { visual_review: true } } } };
+  copy.targets[0].drawing = { cast: { id: 'b' }, documents: { base: { source: { schema_version: 5 }, policy: {} } } };
   const blob = await packProject(copy, 'local');
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const files = unzipSync(bytes);
   const manifest = JSON.parse(strFromU8(files['project.json']));
-  assert.equal(manifest.version, 2);
+  assert.equal(manifest.version, 3);
   assert.equal(manifest.sources[0].path, manifest.sources[1].path);
   assert.deepEqual(manifest.sources.map(s => s.drawing.path), ['sources/0.json', 'sources/1.json']);
   const restored = await unpackProject(blob);
@@ -678,6 +678,7 @@ test('editable source documents are pinned separately from shared binaries and c
   assert.deepEqual(restored.targets[0].drawing, copy.targets[0].drawing);
   for (const corrupt of [
     (f, m) => { m.version = 1; },
+    (f, m) => { m.version = 2; },
     (f, m) => { m.sources[1].drawing = m.sources[0].drawing; },
     f => { delete f['sources/1.json']; },
     f => { f['sources/0.json'][5]++; },
@@ -687,8 +688,11 @@ test('editable source documents are pinned separately from shared binaries and c
     const draft = structuredClone(manifest);
     corrupt(altered, draft);
     altered['project.json'] = strToU8(JSON.stringify(draft));
-    await assert.rejects(unpackProject(new Blob([zipSync(altered, { level: 0 })])), /checksum|Unexpected/);
+    await assert.rejects(unpackProject(new Blob([zipSync(altered, { level: 0 })])), /checksum|Unexpected|Unsupported project version/);
   }
-  const legacy = unzipSync(new Uint8Array(await (await packProject(project, 'share')).arrayBuffer()));
-  assert.equal(JSON.parse(strFromU8(legacy['project.json'])).version, 1);
+  copy.primary.drawing.documents.base.source.schema_version = 4;
+  await assert.rejects(packProject(copy, 'share'), /v5 editable/);
+  const oldScene = structuredClone(project);
+  oldScene.primary.bytes[4] = 5;
+  await assert.rejects(packProject(oldScene, 'share'), /VXC v6/);
 });

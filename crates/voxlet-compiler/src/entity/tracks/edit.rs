@@ -1,5 +1,5 @@
 use super::{AngleKey, Document, JointTrack, PoseKey, Quat, Representation, TrsKey};
-use crate::entity::{Change, TRACK_VERSION};
+use crate::entity::Change;
 use voxlet_format::VoxletLimits;
 
 impl Document {
@@ -185,7 +185,6 @@ impl Document {
                 replace(keys, existing, next, insert).map_err(context)?;
             }
         }
-        self.schema_version = self.schema_version.max(TRACK_VERSION);
         Ok(())
     }
 }

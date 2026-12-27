@@ -208,7 +208,7 @@ pub struct SurfelAsset {
     /// and should use luminous soft-toon shading rather than harsh metallic studio PBR shadows.
     #[serde(default)]
     pub unlit_shading: bool,
-    /// Optional sparse local-space morph targets (encoded explicitly in `.vxc` v6 / `.vxpack` v5).
+    /// Optional sparse local-space morph targets (encoded explicitly in `.vxc` v6 / `.vxpack` v6).
     /// Skipped in legacy `bincode` v4/v5 headers to preserve bit-for-bit wire compatibility.
     #[serde(skip)]
     pub morph_table: Option<SurfelMorphTable>,

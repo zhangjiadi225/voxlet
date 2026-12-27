@@ -96,7 +96,7 @@ fn reuse_untouched_package_and_reject_sacrificing_a_cycle() {
 #[test]
 fn a_sampled_minimum_updates_only_a_real_key_and_never_renumbers_a_beat() {
     let source: Document = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"hinge",
+        "schema_version":5,"entity_id":"hinge",
         "parts":{"arm":{"role":"pivot"},"tip":{"role":"tip","parent":"arm"},"stop":{"role":"stop"}},
         "actions":{"lift":{"beats_ms":[0,100,200,300,400],"angles_deg":{"arm":[0,0,0,0,0]}}},
         "representations":{"model":{"kind":"surface","spacing":0.5,"nodes":{

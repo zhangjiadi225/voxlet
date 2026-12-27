@@ -96,12 +96,19 @@ pub(crate) fn matrices(
     asset: &SurfelAsset,
     map: &PartMap,
 ) -> Result<Vec<Mat4>, String> {
+    if pose.actor_index != draw.actor_index as usize || map.points.len() != asset.point_count() {
+        return Err("inconsistent particle draw provenance".into());
+    }
+    draw_matrices(frame, draw, asset)
+}
+
+pub(crate) fn draw_matrices(
+    frame: &ObservedFrame,
+    draw: &EvaluatedSurfelInstance,
+    asset: &SurfelAsset,
+) -> Result<Vec<Mat4>, String> {
     let count = asset.skin.as_ref().map_or(1, |s| s.joint_palette.len());
-    if pose.actor_index != draw.actor_index as usize
-        || map.points.len() != asset.point_count()
-        || draw.is_skinned != asset.skin.is_some()
-        || draw.matrix_count as usize != count
-    {
+    if draw.is_skinned != asset.skin.is_some() || draw.matrix_count as usize != count {
         return Err("inconsistent particle draw provenance".into());
     }
     let start = draw.matrix_offset as usize;

@@ -8,7 +8,9 @@
 //! channels, or non-uniform/non-identity rest transforms are returned as
 //! `PlaybackOnly` with explicit reasons — never silently downgraded to rigid.
 use super::types::{GlbAnimInterpolation, LoadedAnimatedGlb, ModelProvenance};
-use crate::entity::{Action, Document, JointTrack, Part, Representation, TrsKey, DRIVER_VERSION};
+use crate::entity::{
+    Action, Document, JointTrack, Part, Representation, TrsKey, AUTHORING_VERSION,
+};
 use crate::pipelines::surface::{
     JointBinding, Material, Node, OrientedPoint, Patch, Shape, SurfaceModel,
 };
@@ -327,7 +329,7 @@ fn import(
         }
     }
     let document = Document {
-        schema_version: DRIVER_VERSION,
+        schema_version: AUTHORING_VERSION,
         entity_id: id.into(),
         display_name: id.into(),
         license: String::new(),

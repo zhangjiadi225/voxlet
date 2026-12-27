@@ -5,7 +5,7 @@ use voxlet_format::{BoneVisual, VoxletAssetPack, VoxletLimits, VoxletWorldBundle
 
 fn spindle() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2, "entity_id":"spindle",
+        "schema_version":5, "entity_id":"spindle",
         "parts":{"rim":{"role":"wheel"},"axle":{"parent":"rim","role":"shaft"}},
         "actions":{"turn":{"beats_ms":[0,200,600],"angles_deg":{"axle":[0,90,0]}}},
         "representations":{"solid":{"kind":"surface","spacing":0.4,
@@ -21,7 +21,7 @@ fn spindle() -> Document {
 }
 
 #[test]
-fn particle_only_geometry_retains_source_addresses_through_lod_order_and_v5() {
+fn particle_only_geometry_retains_source_addresses_through_lod_order_and_v6() {
     let doc = spindle();
     let encoded = doc.encode("solid").unwrap();
     assert_eq!(encoded.preview, doc.encode("solid").unwrap().preview);
@@ -227,7 +227,7 @@ fn coarse_detail_preserves_the_face_and_thin_overlaid_patch_after_packing() {
         pipelines::surface::probes::{Detail, Target},
     };
     let doc: Document = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"panel","parts":{"plate":{"role":"housing"}},
+        "schema_version":5,"entity_id":"panel","parts":{"plate":{"role":"housing"}},
         "representations":{"solid":{"kind":"surface","spacing":0.83,"nodes":{"plate":{"patches":{
             "housing":{"material":{"rgb":[255,255,255]},"shape":{"kind":"box","size":[57,31,37]}},
             "inset":{"center":[0,-15,0],"material":{"rgb":[10,20,30]},"shape":{"kind":"box","size":[45,6,20]}},
@@ -268,7 +268,7 @@ fn explicit_tiers_cover_both_walls_and_a_small_detail_and_keep_source_ids() {
         }
     }
     let doc: Document = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"panels","parts":{"panel":{"role":"plate"}},
+        "schema_version":5,"entity_id":"panels","parts":{"panel":{"role":"plate"}},
         "representations":{"space":{"kind":"surface","spacing":1,"nodes":{"panel":{"patches":{
           "faces":{"material":{"rgb":[24,34,42]},"shape":{"kind":"points","points":points}},
           "detail":{"material":{"rgb":[255,0,0]},"shape":{"kind":"points","points":{
@@ -417,7 +417,6 @@ fn track_updates_retain_static_bytes_and_mixed_edits_rebuild_the_changed_part() 
 #[test]
 fn driver_edits_check_both_owners_and_representation_scope() {
     let mut doc = spindle();
-    doc.schema_version = voxlet_compiler::entity::DRIVER_VERSION;
     doc.representations
         .insert("other".into(), doc.representations["solid"].clone());
     doc.params.insert(
@@ -530,7 +529,6 @@ fn assert_rejected_by_all_edit_paths(doc: &Document, edits: impl IntoIterator<It
 #[test]
 fn morph_edits_cannot_reassign_or_remove_a_locked_owners_target() {
     let mut doc = spindle();
-    doc.schema_version = voxlet_compiler::entity::DRIVER_VERSION;
     let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
         panic!()
     };
@@ -574,10 +572,7 @@ fn morph_edits_cannot_reassign_or_remove_a_locked_owners_target() {
 
 #[test]
 fn sparse_morph_targets_compile_by_stable_point_id_across_lod_reorder() {
-    use voxlet_compiler::entity::DRIVER_VERSION;
-
     let mut doc = spindle();
-    doc.schema_version = DRIVER_VERSION;
     let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
         panic!()
     };

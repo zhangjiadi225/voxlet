@@ -10,7 +10,8 @@ pub(super) fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Path to a .vxc bundle or scene.json file." }
+                    "path": { "type": "string", "description": "Path to a .vxc bundle, scene.json or composed scene directory." },
+                    "base_scene_id": {"type":"string","description":"Use the previously mounted scene_id when refreshing the same directory after world_accept. Retain unchanged actors and camera."}
                 },
                 "required": ["path"],
                 "additionalProperties": false
@@ -180,7 +181,7 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v5 bundle, optionally loading it straight into the active MCP session.",
+            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v6 bundle, optionally loading it straight into the active MCP session.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

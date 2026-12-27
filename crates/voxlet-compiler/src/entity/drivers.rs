@@ -1,5 +1,5 @@
 //! Authoring-level parameters, drivers, directional variants, and discrete appearance (M1 / J3).
-use super::{Action, Document, Representation, DRIVER_VERSION};
+use super::{Action, Document, Representation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use voxlet_format::{
@@ -155,12 +155,6 @@ impl Document {
         if !self.uses_driver_features() {
             return Ok(());
         }
-        if self.schema_version < DRIVER_VERSION {
-            return Err(format!(
-                "parameters, drivers, direction variants, morph targets, and appearance tracks require schema_version {DRIVER_VERSION}"
-            ));
-        }
-
         for spec in self.compiled_direction_variants() {
             spec.validate_clips(|id| self.actions.contains_key(id))?;
         }

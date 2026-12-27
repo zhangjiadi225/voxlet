@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "entity_id": "bust_study",
   "display_name": "Courier · Multiview study",
   "license": "MIT",

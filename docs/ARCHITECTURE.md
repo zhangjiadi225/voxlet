@@ -45,9 +45,9 @@
 
 | 对象 | 来源及用途 |
 |---|---|
-| `entity.json` | [源稿版本](../crates/voxlet-compiler/src/entity.rs) v2–v5。v1 是早期清单。v5 支持实时分层绘制 |
-| `.vxc` | [播放场景](../crates/voxlet-format/src/lib.rs)按所需能力读写，兼容 v2–v6 |
-| `.vxpack` | [资产包](../crates/voxlet-format/src/pack.rs)兼容 v2–v6，实时图层需要 v6 |
-| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) v1 保存播放素材、场景初值和分镜，v2 增加可编辑源及规则，v3 按角色标识保存多角色初值，可同时携带源稿 |
+| `entity.json` | [源稿版本](../crates/voxlet-compiler/src/entity.rs) 仅 v5，支持实时分层绘制 |
+| `.vxc` | [播放场景](../crates/voxlet-format/src/lib.rs)仅 v6，按所需能力校验扩展 |
+| `.vxpack` | [资产包](../crates/voxlet-format/src/pack.rs)仅 v6，含实时图层表 |
+| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) 仅 v3，按角色标识保存初值，携带播放素材、分镜和可选的源稿与规则 |
 
-[环境](../crates/voxlet-format/src/environment.rs)、[骨架](../crates/voxlet-format/src/rig.rs)和[场景](../crates/voxlet-format/src/scene.rs)的类型仍从 `voxlet_format` 导出。加载时以实际文件头、必需能力和运行时返回的兼容性为准。从实体源稿版本无法推断工程包版本。新增题材优先复用已有配方、镜头和事件。旧的场景字段及可选编译预设要保持旧作品的输出。
+[环境](../crates/voxlet-format/src/environment.rs)、[骨架](../crates/voxlet-format/src/rig.rs)和[场景](../crates/voxlet-format/src/scene.rs)的类型仍从 `voxlet_format` 导出。加载时以实际文件头、必需能力和运行时返回的兼容性为准。从实体源稿版本无法推断工程包版本。新增题材优先复用已有配方、镜头和事件。历史格式不会自动迁移。详见[粒子世界的保存与恢复](PARTICLE_WORLDS.md)。

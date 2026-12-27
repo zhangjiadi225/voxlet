@@ -1,4 +1,4 @@
-//! Shared v4 wire shapes. Ordinary trials and guarded calibration have distinct
+//! Shared v5 wire shapes. Ordinary trials and guarded calibration have distinct
 //! operation lists and target permissions.
 use serde_json::{json, Value};
 
@@ -173,9 +173,9 @@ fn driver_example() -> Value {
                    {"input":1,"value":{"kind":"scalar","value":30}}]}})
 }
 
+#[cfg(test)]
 pub(super) fn source_example() -> Value {
     let mut doc = super::timed_source_example();
-    doc["schema_version"] = json!(4);
     doc["params"]["deflection"] = parameter_example()["spec"].clone();
     doc["drivers"]["deflect_bar"] = driver_example()["spec"].clone();
     // At the middle beat, clearing a host override differs from setting zero.
@@ -218,20 +218,20 @@ pub(super) fn extend_edits(schema: &mut Value) {
     };
     let id = json!({"type":"string","minLength":1});
     publish(parameter_example(),json!({"name":id,"spec":param()}),
-        "Trial a document-wide parameter. Requires unlocked motion on the edit part and all consumers when changed. Promotes the draft to v4. Try this with the driver example on entity-v2 or entity-v3.");
+        "Trial a document-wide parameter. Requires unlocked motion on the edit part and all consumers when changed.");
     publish(driver_example(),json!({"driver_id":id,"spec":driver(Route::Trial)}),
-        "Trial a driver on an unlocked motion target. Match target.part to part and any explicit spec.rep to changes.rep. Keep the original part and representation scope on replacement. Surface playback only. Promotes the draft to v4.");
+        "Trial a driver on an unlocked motion target. Match target.part to part and any explicit spec.rep to changes.rep. Keep the original part and representation scope on replacement. Surface playback only.");
     publish(json!({"op":"remove_driver","part":"bar","driver_id":"deflect_bar"}),json!({"driver_id":id}),
-        "Remove an existing v4 driver on its original part and representation. Requires unlocked motion. Its parameter remains declared.");
+        "Remove an existing driver on its original part and representation. Requires unlocked motion. Its parameter remains declared.");
     publish(json!({"op":"upsert_morph_target","part":"bar","name":"bend_tip","spec":{
         "part":"bar","base_geometry_revision":"replace_with_current_revision",
         "deltas":[{"address":{"kind":"named","patch":"mark","point_id":"tip"},"pos_delta":[0.1,0,0]}]}}),
         json!({"name":id,"spec":morph_target()}),
-        "Surface only. Requires unlocked shape. Match spec.part to part and base_geometry_revision to the trial base_revision. Keep the original part on replacement. Promotes the draft to v4. The example uses the named tip point in entity-v4.");
+        "Surface only. Requires unlocked shape. Match spec.part to part and base_geometry_revision to the trial base_revision. Keep the original part on replacement. Substitute an existing named point from the current source.");
     publish(json!({"op":"remove_morph_target","part":"bar","name":"bend_tip"}),json!({"name":id}),
-        "Remove an existing v4 surface morph on its original part. Requires unlocked shape. Resolve dependent drivers and action tracks first.");
+        "Remove an existing surface morph on its original part. Requires unlocked shape. Resolve dependent drivers and action tracks first.");
     publish(json!({"op":"set_appearance_track","part":"bar","action":"swing",
         "track":{"visibility":[{"ms":0,"visible":true},{"ms":150,"visible":false}]}}),
         json!({"action":id,"track":appearance_track()}),
-        "Surface only. Requires unlocked motion and an existing action. Replaces the whole step-held track for this part. Omitted channels clear. Promotes the draft to v4.");
+        "Surface only. Requires unlocked motion and an existing action. Replaces the whole step-held track for this part. Omitted channels clear.");
 }

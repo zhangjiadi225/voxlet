@@ -1,6 +1,6 @@
 # Editable pixel and particle entities
 
-An editable entity describes the parts of an object, how they move and how they are drawn. Version 2 defines parts and actions. Version 3 adds independent millisecond joint tracks. Version 4 adds parameters, rig and view drivers, sparse surface morphs and discrete appearance. Version 5 adds [live 2D drawings](#live-2d-drawings). Use the lowest source version that represents the work. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
+An editable entity describes the parts of an object, how they move and how they are drawn. Use version 5 for plain parts, joint tracks, drivers, morphs and [live 2D drawings](#live-2d-drawings). Only entity v5, Studio v3 and binary scenes and packs v6 are accepted. There is no automatic upgrade. See [particle worlds](PARTICLE_WORLDS.md) for named segmentation, point edits, CPU previews, budgets, scene history and live refresh. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
 
 ## First run
 
@@ -15,7 +15,7 @@ node "$D/exercise.mjs" "$V" target/qa --render
 
 The script prints a new `inspection-*` directory on each run. It uses fresh processes for command line and MCP requests. It builds both representations, rediscovers the asset in a library, puts two instances into each scene, checks motion, support and hand-to-wheel clearance from two cameras, and tries repairing a damaged copy. Read `result.json` for operation times, attempts and instance selection, `scene-*.json` for each observation, and `trial.json` for before/after checks. Inspect the images under `qa/` and the draft images referenced by `review.json` (relative to `repair/`). Omitting `--render` runs the non-GPU checks only. The script leaves acceptance to the reviewer.
 
-For a smaller source, use `voxlet schema entity-v2 --example`. The existing `entity init` command creates the earlier manifest format. To work on the complete [example](../examples/authoring/inspector/entity.json) step by step, use a fresh output directory.
+For a smaller source, use `voxlet schema entity-v5 --example`. The existing `entity init` command creates a file-based v5 recipe. To work on the complete [example](../examples/authoring/inspector/entity.json) step by step, use a fresh output directory.
 
 ```sh
 V=target/debug/voxlet
@@ -55,7 +55,7 @@ Read `evidence.pixel_colors.palette` for key-to-RGBA values and `beats[].hits` f
 
 ## Independent motion keys
 
-The v2 drawing clock stays in `beats_ms`. Its last entry defines the duration. Insert an intermediate key on one joint without retiming drawings, layer poses or beat-based rules. Reading a v2 document or editing an existing beat keeps its v2 identity rules. The first independent edit produces a v3 candidate. The active revision changes only after acceptance. Scene and pack codecs are unchanged.
+The drawing clock stays in `beats_ms`. Its last entry defines the duration. Insert an intermediate key on one joint without retiming drawings, layer poses or beat-based rules. The active revision changes only after acceptance. Scene and pack codecs are unchanged.
 
 For the inspector above, read the active revision with `entity query "$P" --request '{"op":"history"}'`. Supply that revision in the following request to `entity edit "$P" --request` or the MCP edit tool.
 
@@ -88,7 +88,7 @@ Inspect the draft before accepting it. All original times are retained. The righ
 - A legacy angle column with a near-half turn needs special care when another surface uses it. Converting it would add an intermediate rotation to that surface. The compiler rejects an implicit local split in this case. First insert a shared key at the intended midpoint, review the motion on all surfaces, then make the local edit.
 - For a free three-dimensional joint, use a full local transform, e.g. `{"op":"insert_key","part":"hand.r","action":"wave.r","local":true,"key":{"ms":250,"translation":[1,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}}`. Translation adds to the parent-local rest offset. Rotation is a unit quaternion in XYZW order applied after the rest orientation. Scale multiplies the rest scale per axis and must stay positive. Limited joints must stay on their hinge axis. Give near-half turns an intermediate orientation. Hinge tracks get a signed midpoint during encoding for intervals of 179.75° to 180°. Use shared angle keys for winding.
 - Keys use strictly increasing integer milliseconds from zero to duration. The runtime interpolates translations and scales linearly, rotations spherically, and holds the drawing selected at its original beat. Source locks, limits, contact rules and required views still apply. Evidence identifies the authored beat when present, the held drawing, source keys and extra samples. Sampling does not establish continuous clearance.
-- Discover all editable source versions with `voxlet schema entity-v2 --example`, `voxlet schema entity-v3 --example`, `voxlet schema entity-v4 --example`, and `voxlet schema entity-v5 --example` (see [continuous v4 driver edits](../skills/voxlet-craft/references/driver-edits.md) and [the multi-view calibration study](../examples/authoring/bust/README.md)). The project history and portable session open result report `capabilities`. Read `source_versions`, `key_ops`, `track_kinds`, and `runtime_capabilities` from the executing compiler before offering these edits. Keep the previous source revision when an older editor is still in use.
+- Inspect the editable source with `voxlet schema entity-v5 --example` (see [continuous v5 driver edits](../skills/voxlet-craft/references/driver-edits.md) and [the multi-view calibration study](../examples/authoring/bust/README.md)). The project history and portable session open result report `capabilities`. Read `source_versions`, `key_ops`, `track_kinds`, and `runtime_capabilities` from the executing compiler before offering these edits.
 
 To inspect a running instance, send `{"cmd":"seekActorTimeMs","actor_id":"mira","clip_id":"wave.r","time_ms":250}`. Use `sampledTimeMs` from playback telemetry for the actual position after looping, reversing or discrete time sampling. On Web, select the actor. During paused editing call `stepDeterministic(0)` after seeking to evaluate the pose without advancing the scene. Use `getActorPose("mira", "")` for all bound surfaces, or pass a single surface ID. Read the pose and telemetry from the same load generation and sample. Bounds cover every transformed point center in the selection before screen effects or occlusion. Mean displacement compares at most 120 corresponding samples. Missing comparisons after seeks or selection changes carry no displacement value.
 
@@ -112,7 +112,7 @@ The portable equivalent `{"op":"split","entity_id":"sample","size":[2,1],"input"
 
 ### Edit the particles
 
-This example imports a single plane, then selects and animates a region in one trial. For an already separated layer, animate its part directly. For [generated points](../examples/authoring/vessel/points.mjs), start with `mode: "create"` and the v2 document. Use `pick` for the representation's `part`, `patch` and `point_id` and pass the last value as `seed`.
+This example imports a single plane, then selects and animates a region in one trial. For an already separated layer, animate its part directly. For [generated points](../examples/authoring/vessel/points.mjs), start with `mode: "create"` and the v5 document. Use `pick` for the representation's `part`, `patch` and `point_id` and pass the last value as `seed`.
 
 ```sh
 V=target/debug/voxlet
@@ -455,7 +455,7 @@ A project keeps the complete source identity at `sources/<revision>.json`. Small
 
 For interactive adjustments, load the saved `.vxc` once. Use `seekActorTimeMs` for one actor’s exact clip time, `seekActorClip` for legacy frame or progress positioning or [`setBonePreview`](../skills/voxlet-usage/references/host-integration.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
 
-A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch of `angle`, `animate`, `insert_key`, `update_key` or `remove_key` edits can rebuild motion while retaining the rig layout, particles and bindings. Multi-action surfaces can reuse unchanged clips from the same in-memory compilation. A cold reopen rebuilds those clips from source to avoid accumulating preview quantization. Mixed edits check each part. Unchanged particle tiers keep their compressed v5 payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
+A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch of `angle`, `animate`, `insert_key`, `update_key` or `remove_key` edits can rebuild motion while retaining the rig layout, particles and bindings. Multi-action surfaces can reuse unchanged clips from the same in-memory compilation. A cold reopen rebuilds those clips from source to avoid accumulating preview quantization. Mixed edits check each part. Unchanged particle tiers keep their compressed v6 payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
 
 The compiler assembles a standalone preview, decodes the result for evaluation and writes a complete pack. Acceptance independently replays the source mutations. In the CLI, `work.updated_surface_tracks` lists representations updated through the track-only path when present. `work` describes the retained trial generation or the fresh acceptance replay. `trial_work` preserves the original trial's counts. Repeating an already committed command returns no new work. A repair can also explore unsuccessful candidates, listed in `attempts`.
 
@@ -501,7 +501,7 @@ if (exported) {
 
 ## Upgraded asset catalog
 
-Character and mascot asset families also ship editable v2 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
+Character and mascot asset families also ship editable v5 sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
 
 - `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
 - `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.

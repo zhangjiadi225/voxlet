@@ -10,7 +10,7 @@ use voxlet_compiler::{entity::Document, media::storage::ScratchDir};
 
 fn source() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"mechanism",
+        "schema_version":5,"entity_id":"mechanism",
         "parts":{"arm":{"role":"pivot"},"tip":{"role":"tip","parent":"arm"}},
         "representations":{
             "card":{"kind":"pixels","canvas":[8,8],"palette":{"x":"#ffaabb"},"layers":[

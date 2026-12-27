@@ -1,6 +1,6 @@
-//! Retain verified, independently compressed tiers across edits to a v5 world.
+//! Retain verified, independently compressed tiers across edits to a core world.
 use super::{
-    encode_with, narrow, surfel_codec, Result, SurfelLodTier, VxcChunkEntry, VxcV5Archive,
+    encode_with, narrow, surfel_codec, Result, SurfelLodTier, VxcChunkEntry, VxcCoreArchive,
 };
 use crate::{SurfelAsset, VoxletWorldBundle};
 use std::{
@@ -10,7 +10,7 @@ use std::{
 
 type StoredTier = (VxcChunkEntry, Box<[u8]>);
 
-/// In-memory cache from a fully decoded v5 archive. No references into the
+/// In-memory cache from a fully decoded core archive. No references into the
 /// caller's mutable file or world are kept, and keys never enter the format.
 #[derive(Debug)]
 pub struct SurfelCache {
@@ -18,7 +18,7 @@ pub struct SurfelCache {
     tiers: BTreeMap<u64, Vec<StoredTier>>,
 }
 
-impl VxcV5Archive<'_> {
+impl VxcCoreArchive<'_> {
     /// Verify the full archive before retaining any static payloads for reuse.
     pub fn decode_reusable(&self) -> Result<(VoxletWorldBundle, SurfelCache)> {
         let world = self.decode_full()?;
@@ -60,7 +60,7 @@ impl SurfelCache {
 
     /// Encode a new directory and motion tracks, preserving the stored tier
     /// payloads of unchanged assets even if their indices moved.
-    pub fn encode(&self, world: &VoxletWorldBundle) -> Result<Vec<u8>> {
+    pub(crate) fn encode(&self, world: &VoxletWorldBundle) -> Result<Vec<u8>> {
         encode_with(world, Some(self))
     }
 }

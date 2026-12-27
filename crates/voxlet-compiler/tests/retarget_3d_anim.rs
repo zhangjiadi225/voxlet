@@ -1183,7 +1183,7 @@ fn test_7_fast_impulse_247_to_253_ms_and_over_40_keys_are_preserved() {
         let sampling = &report.clips[0];
         assert!(sampling.within_tolerance, "{sampling:?}");
         assert!(sampling.probe_count >= 89 && sampling.source_keys >= 45);
-        let decoded = voxlet_format::v5::roundtrip_rig_clip(clip).unwrap();
+        let decoded = voxlet_format::chunks::roundtrip_rig_clip(clip).unwrap();
         let track = find_track(&decoded, "RightArm");
         for (time, expected) in [
             (246., 0.),

@@ -3,7 +3,7 @@
 //! Shared between the `voxlet schema <kind>` CLI command and `voxlet://schemas/<kind>` MCP
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
-mod authoring;
+pub(crate) mod authoring;
 pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
 
@@ -44,9 +44,6 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
         schema: entity_schema,
         example: entity_example,
     },
-    authoring::SOURCE,
-    authoring::TIMED_SOURCE,
-    authoring::DRIVER_SOURCE,
     authoring::LIVE_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
@@ -353,9 +350,9 @@ fn entity_schema() -> Value {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "EntityManifest",
         "type": "object",
-        "required": ["entity_id", "representations"],
+        "required": ["schema_version", "entity_id", "representations"],
         "properties": {
-            "schema_version": { "type": "integer", "default": 1 },
+            "schema_version": { "const": 5 },
             "entity_id": { "type": "string" },
             "display_name": { "type": "string" },
             "license": { "type": "string", "default": "MIT" },
@@ -378,7 +375,7 @@ fn entity_schema() -> Value {
 
 fn entity_example() -> Value {
     json!({
-        "schema_version": 1,
+        "schema_version": 5,
         "entity_id": "star_buddy",
         "display_name": "Star Buddy",
         "license": "MIT",

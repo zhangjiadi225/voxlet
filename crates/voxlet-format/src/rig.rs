@@ -152,7 +152,7 @@ pub struct RigTemplate {
     /// Optional modular rigid attachment sockets for runtime part/accessory swapping.
     #[serde(default)]
     pub sockets: Vec<RigSocketSpec>,
-    /// Optional rig data carried explicitly by `.vxc` v6 and `.vxpack` v5/v6.
+    /// Optional rig data carried explicitly by `.vxc` v6 and `.vxpack` v6.
     /// Skipped here to preserve legacy binary layouts.
     #[serde(skip)]
     pub extensions: Option<drivers::RigExtensions>,

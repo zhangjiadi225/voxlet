@@ -1,4 +1,4 @@
-use super::{edit_schema, source_example, DRIVER_SOURCE};
+use super::{drivers, edit_schema, source_example};
 use crate::commands::entity::operations::dispatch;
 use serde_json::{json, Value};
 use voxlet_authoring::{
@@ -26,7 +26,7 @@ fn rule<'a>(operation: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
-fn trial_examples_match_the_real_parser_locks_and_version_upgrade() {
+fn trial_examples_match_the_real_parser_locks_and_version() {
     let schema = edit_schema();
     let operation = operation_schema(&schema);
     let published = operation["properties"]["op"]["enum"].as_array().unwrap();
@@ -35,10 +35,8 @@ fn trial_examples_match_the_real_parser_locks_and_version_upgrade() {
     }
     assert!(!published.contains(&json!("set_action_provenance")));
 
-    // Start with the v3 geometry in the public v4 example, before the two
-    // control declarations. Each removal exercises the preceding upsert.
-    let mut doc: Document = serde_json::from_value((DRIVER_SOURCE.example)()).unwrap();
-    doc.schema_version = 3;
+    // Begin without controls. Each removal exercises the preceding upsert.
+    let mut doc: Document = serde_json::from_value(drivers::source_example()).unwrap();
     doc.params.clear();
     doc.drivers.clear();
     doc.actions.get_mut("swing").unwrap().param_tracks.clear();
@@ -93,7 +91,7 @@ fn trial_examples_match_the_real_parser_locks_and_version_upgrade() {
         let trial = Policy::default().trial(&doc, &changes).unwrap();
         assert_eq!(doc.revision().unwrap(), base);
         doc = trial.candidate;
-        assert_eq!(doc.schema_version, 4);
+        assert_eq!(doc.schema_version, 5);
     }
 }
 
@@ -157,7 +155,7 @@ fn calibration_is_a_subset_of_trial_driver_permissions() {
 }
 
 #[test]
-fn public_trial_examples_promote_only_the_draft_and_expose_the_driver() {
+fn public_trial_examples_expose_the_driver_only_on_the_draft() {
     let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let path = scratch.path().join("control");
     let original = dispatch(
@@ -181,16 +179,16 @@ fn public_trial_examples_promote_only_the_draft_and_expose_the_driver() {
         None,
     )
     .unwrap();
-    assert_eq!(trial["candidate_schema_version"], 4);
+    assert_eq!(trial["candidate_schema_version"], 5);
     assert_eq!(trial["active_revision"], *base);
     let describe = |draft| dispatch(false, &path, json!({"op":"describe"}), draft).unwrap();
     let current = describe(None);
     let draft = describe(Some("control"));
     assert_eq!(current["revision"], *base);
-    assert_eq!(current["evidence"]["schema_version"], 2);
+    assert_eq!(current["evidence"]["schema_version"], 5);
     assert_eq!(current["evidence"]["params"], json!({}));
     assert_eq!(draft["revision"], trial["entry"]["candidate_revision"]);
-    assert_eq!(draft["evidence"]["schema_version"], 4);
+    assert_eq!(draft["evidence"]["schema_version"], 5);
     assert_eq!(draft["evidence"]["params"]["deflection"]["max"], 1.0);
     assert_eq!(
         draft["evidence"]["drivers"]["deflect_bar"]["target"]["part"],
@@ -201,7 +199,7 @@ fn public_trial_examples_promote_only_the_draft_and_expose_the_driver() {
 
 #[test]
 fn describe_scopes_controls_to_selected_parts_without_copying_geometry() {
-    let mut source = (DRIVER_SOURCE.example)();
+    let mut source = drivers::source_example();
     source["representations"]
         .as_object_mut()
         .unwrap()

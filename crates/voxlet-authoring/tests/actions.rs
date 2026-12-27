@@ -176,7 +176,7 @@ fn a_pattern_cannot_guess_a_side_overwrite_a_track_or_bypass_a_limit() {
 
 #[test]
 fn a_new_layer_sequence_is_playable_but_its_frame_indices_are_local() {
-    let source:Document=serde_json::from_value(json!({"schema_version":2,"entity_id":"indicator","parts":{"signal":{"role":"light"}},
+    let source:Document=serde_json::from_value(json!({"schema_version":5,"entity_id":"indicator","parts":{"signal":{"role":"light"}},
       "representations":{"flat":{"kind":"pixels","canvas":[8,8],"palette":{"a":"#ffeedd","b":"#00ff00"},
       "layers":[{"part":"signal","offset":[3,3],"frames":[["aa"],["bb"]]}]}}})).unwrap();
     let edits =
@@ -202,7 +202,6 @@ fn a_new_layer_sequence_is_playable_but_its_frame_indices_are_local() {
 #[test]
 fn mapping_preview_flips_opposite_axis_blocks_ambiguity_and_preserves_local_edits() {
     let mut donor = source();
-    donor.schema_version = 3;
     donor.actions.get_mut("wave.r").unwrap().tracks.insert(
         "forearm.r".into(),
         voxlet_compiler::entity::JointTrack::Angle {

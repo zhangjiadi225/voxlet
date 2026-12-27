@@ -7,7 +7,7 @@ use crate::drivers::{
 use crate::surfel::{SurfelMorphDelta, SurfelMorphTarget};
 use crate::{
     BoneVisual, BundleMetadata, CameraPreset, EnvironmentSpec, MaterialPalette, RigBoneSpec,
-    SurfelAsset, SurfelLodLevel, UnpackedSurfel, VXC_SCHEMA_VERSION_V5,
+    SurfelAsset, SurfelLodLevel, UnpackedSurfel,
 };
 
 mod live_layers;
@@ -108,13 +108,13 @@ fn pack_from(bundle: &VoxletWorldBundle) -> crate::VoxletAssetPack {
 }
 
 #[test]
-fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
+fn core_scene_and_extensions_use_v6_and_roundtrip_driver_morph_and_appearance() {
     let limits = VoxletLimits::default();
     let plain = base_bundle();
-    let v5_bytes = plain.encode_vxc().unwrap();
+    let plain_bytes = plain.encode_vxc().unwrap();
     assert_eq!(
-        u16::from_le_bytes([v5_bytes[4], v5_bytes[5]]),
-        VXC_SCHEMA_VERSION_V5
+        u16::from_le_bytes([plain_bytes[4], plain_bytes[5]]),
+        VXC_SCHEMA_VERSION_V6
     );
 
     let mut ext_bundle = plain;
@@ -190,7 +190,7 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         u16::from_le_bytes([encoded[4], encoded[5]]),
         VXC_SCHEMA_VERSION_V6
     );
-    assert!(VxcV5Archive::open(&encoded, &limits).is_err());
+    assert!(VxcCoreArchive::open(&encoded, &limits).is_err());
 
     let decoded = VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
     assert_eq!(decoded.rigs[0].extensions, ext_bundle.rigs[0].extensions);
@@ -199,11 +199,9 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         ext_bundle.surfels[0].morph_table
     );
 
-    assert!(ext_bundle.encode_vxc_v4().is_err());
-    assert!(ext_bundle.encode_vxc_v5().is_err());
     let pack = pack_from(&ext_bundle);
     let ext = pack.rigs[0].extensions.as_ref().unwrap();
-    // Pre-layer v5 bincode layout: no new presence bit between records.
+    // Live layers belong in their own table, outside each rig record.
     let old = (
         &ext.params,
         &ext.drivers,
@@ -216,7 +214,13 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         bincode::serialize(&old).unwrap()
     );
     let bytes = pack.encode_vxpack().unwrap();
-    assert_eq!(bytes[4], 5);
+    assert_eq!(bytes[4], 6);
+    let mut old = bytes.clone();
+    old[4] = 5;
+    assert!(matches!(
+        crate::VoxletAssetPack::decode_vxpack(&old, &limits),
+        Err(FormatError::UnsupportedVersion(5))
+    ));
     let copy = crate::VoxletAssetPack::decode_vxpack(&bytes, &limits).unwrap();
     assert_eq!(copy.rigs[0].extensions, pack.rigs[0].extensions);
     assert_eq!(copy.surfels[0].morph_table, pack.surfels[0].morph_table);

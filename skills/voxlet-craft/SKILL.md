@@ -9,6 +9,15 @@ Use this skill for editable pixel and particle entities and whenever **creating,
 
 > To **use** the CLI, embed Voxlet in apps, configure MCP, or launch/deploy **VOXLET STUDIO**, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
 
+## Creative decisions
+
+- Start from the user's intent, references and the work already in the project. Infer proportions, shape language, palette, lighting and detail density from those sources. Treat missing direction as room for judgment. Let deliberate departures serve the intended effect.
+- Choose the framing and spatial hierarchy around what the viewer should notice. Check readability, contact and occlusion at the intended display size and during motion. Preserve the established perspective when extending an existing view.
+- Preserve supplied artwork where it carries important visual detail. Separate the parts that need independent control. Generate or draw missing material only where the brief calls for it, and keep inferred areas distinguishable from observed ones.
+- Keep identities and relationships stable across edits. Read the current revision, locks and checks. Trial the smallest meaningful change, compare it with the original under the same conditions, and inspect neighboring and hidden areas before accepting.
+
+For file formats, coordinate conventions, editing commands and preview limits, see [particle world authoring](../../docs/PARTICLE_WORLDS.md).
+
 ## 1-Page Quick Router (For First-Time Agents)
 
 Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --example` for JSON templates.
@@ -27,9 +36,9 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 ## Editable entities
 
-Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
+Start with `voxlet schema entity-v5 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
-For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded v4 surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
+For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded v5 surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
 
 For a request like “move just the needle”, follow the [particle editing walkthrough](./references/particle-editing.md). Identify what must move and what must stay fixed. Choose membership, pivot, corrections, timing and checks from the artwork and user intent. Voxlet applies the edits and plays the resulting tracks. Inspect both moving and fixed samples before accepting.
 
@@ -68,7 +77,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 ## Standard Production Loop
 
-1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|entity-v5|storyboard|host-packet> --example`.
+1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v5|storyboard|host-packet> --example`.
 2. **Run one-step asset builder** (`craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, or `bake-mesh`) with `--out-vxc target/<name>.vxc --json` (or `--out-pack` + `--out-scene` when authoring reusable packs). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
 3. **Validate & inspect IDs**:
    ```bash
@@ -84,7 +93,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 ## Reference Files
 
-- [`references/driver-edits.md`](./references/driver-edits.md) — Continuous v4 surface parameter/driver, morph, and discrete appearance edits
+- [`references/driver-edits.md`](./references/driver-edits.md) — Continuous v5 surface parameter/driver, morph, and discrete appearance edits
 - [`references/particle-editing.md`](./references/particle-editing.md) — Particle part splitting, painting, animation, and draft review walkthrough
 - [`references/pipeline-recipes.md`](./references/pipeline-recipes.md) — Exact copy-paste SOPs for Pipelines L0, A, B, C, D, and E
 - [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md) — Visual defect diagnosis table, alignment/alpha tuning, and license compliance checklist

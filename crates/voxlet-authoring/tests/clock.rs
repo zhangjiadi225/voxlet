@@ -7,7 +7,7 @@ use voxlet_compiler::entity::{Document, Representation};
 
 fn source() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"controls",
+        "schema_version":5,"entity_id":"controls",
         "parts":{"pin":{"role":"pointer"},"base":{"role":"pivot"},"led":{"role":"indicator"}},
         "actions":{"turn":{"looped":true,"beats_ms":[0,2000,4000,6000],
             "angles_deg":{"base":[0,120,240,360]}}},

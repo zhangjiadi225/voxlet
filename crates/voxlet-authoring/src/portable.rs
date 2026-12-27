@@ -11,15 +11,14 @@ use serde_json::{json, Value};
 pub use session::{Session, SessionCommand};
 use std::collections::BTreeMap;
 use voxlet_compiler::{
-    entity::{Document, AUTHORING_VERSION, DRIVER_VERSION, LIVE_LAYER_VERSION, TRACK_VERSION},
+    entity::{Document, AUTHORING_VERSION},
     pipelines::{image::LayerInput, sprite::regions},
 };
 
-/// Exported by the binary executing the edits, so a host can distinguish an
-/// older compiler from a v2/v3/v4 source opened by a newer compiler.
+/// The executing compiler advertises the supported source and operations.
 pub fn capabilities() -> Value {
     json!({
-        "source_versions": [AUTHORING_VERSION, TRACK_VERSION, DRIVER_VERSION, LIVE_LAYER_VERSION],
+        "source_versions": [AUTHORING_VERSION],
         "key_ops": [
             "insert_key",
             "update_key",

@@ -9,7 +9,7 @@ use voxlet_compiler::{entity::Document, media::storage::ScratchDir};
 
 fn source() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"sail","tags":["marine"],"license":"MIT",
+        "schema_version":5,"entity_id":"sail","tags":["marine"],"license":"MIT",
         "parts":{"flag":{"role":"cloth"}},
         "actions":{"wind":{"beats_ms":[0,100,200],"angles_deg":{"flag":[0,5,0]}}},
         "representations":{"small":{"kind":"pixels","canvas":[12,12],"palette":{"x":"#ffeecc"},
@@ -32,14 +32,14 @@ fn propose(base: &str, id: &str, x: i32) -> Command {
 }
 
 #[test]
-fn timed_edits_preserve_legacy_identity_discard_replay_history_and_pinned_casts() {
+fn timed_edits_preserve_source_identity_discard_replay_history_and_pinned_casts() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let project = tmp.path().join("flag");
     let root = project.as_path();
     let doc = source();
     let base = doc.revision().unwrap();
-    // This is the canonical v2 source hash, including its original field order.
-    assert_eq!(base, "728f17d6024abfbe");
+    // This is the canonical v5 source hash, including its original field order.
+    assert_eq!(base, "a72cab5659d67c8b");
     Index::create(root, &doc, Policy::default()).unwrap();
     let read = || {
         Index::open(root)
@@ -83,13 +83,13 @@ fn timed_edits_preserve_legacy_identity_discard_replay_history_and_pinned_casts(
         )
     };
     let changed = Index::open(root).unwrap().draft(root, "apply").unwrap();
-    assert_eq!(changed.build.schema_version, 3);
+    assert_eq!(changed.build.schema_version, 5);
     let path = root.join(&changed.build.representations["small"].vxc_path);
     let saved = fs::read(&path).unwrap();
     fs::write(&path, b"broken").unwrap();
     assert!(Index::apply(root, &accept("apply")).is_err());
     fs::write(&path, saved).unwrap();
-    assert_eq!(read().schema_version, 2);
+    assert_eq!(read().schema_version, 5);
     for _ in 0..2 {
         Index::apply(root, &accept("apply")).unwrap();
         assert_eq!(read().revision().unwrap(), next);
@@ -103,14 +103,14 @@ fn timed_edits_preserve_legacy_identity_discard_replay_history_and_pinned_casts(
     )
     .unwrap();
     assert_eq!(read().revision().unwrap(), base);
-    assert_eq!(read().schema_version, 2);
+    assert_eq!(read().schema_version, 5);
     assert_eq!(Index::open(root).unwrap().repository.history.len(), 3);
     assert!(Index::apply(root, &accept("other")).is_err());
     assert_eq!(cast(&next).unwrap().stage.sources["flag"].revision, next);
 }
 
 #[test]
-fn a_blocked_v2_source_can_be_restored_only_with_its_original_point_blocks() {
+fn a_blocked_source_can_be_restored_only_with_its_original_point_blocks() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();
     let mut value = serde_json::to_value(source()).unwrap();
@@ -138,7 +138,7 @@ fn a_blocked_v2_source_can_be_restored_only_with_its_original_point_blocks() {
     };
     let original = manifest(&base);
     assert_eq!(original["source_chunks"], 1);
-    assert_eq!(original["schema_version"], 2);
+    assert_eq!(original["schema_version"], 5);
     assert_eq!(original["revision"], base);
     let draft = Index::apply(
         root,
@@ -155,8 +155,8 @@ fn a_blocked_v2_source_can_be_restored_only_with_its_original_point_blocks() {
     .unwrap();
     let next = draft.candidate_revision;
     let updated = manifest(&next);
-    assert_eq!(updated["schema_version"], 3);
-    assert_eq!(updated["source"]["schema_version"], 3);
+    assert_eq!(updated["schema_version"], 5);
+    assert_eq!(updated["source"]["schema_version"], 5);
     assert_eq!(updated["groups"], original["groups"]);
     let accept = cmd(
         &base,
@@ -179,7 +179,7 @@ fn a_blocked_v2_source_can_be_restored_only_with_its_original_point_blocks() {
         .unwrap()
         .source(root)
         .unwrap();
-    assert_eq!(restored.schema_version, 2);
+    assert_eq!(restored.schema_version, 5);
     assert_eq!(restored.revision().unwrap(), base);
 }
 
@@ -371,7 +371,6 @@ fn directional_review_checks_the_archived_mapping_even_with_a_rehashed_capture()
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();
     let mut doc = source();
-    doc.schema_version = 4;
     doc.actions
         .insert("side".into(), doc.actions["wind"].clone());
     doc.direction_variants.insert(
@@ -514,7 +513,7 @@ fn ordinary_builds_cannot_reset_a_project_or_race_its_writer() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let root = &tmp.path().join("project");
     let legacy = tmp.path().join("legacy.json");
-    fs::write(&legacy, r#"{"entity_id":"legacy","representations":{"flag":{"kind":"pixel_grid","src":"grid.json"}}}"#).unwrap();
+    fs::write(&legacy, r#"{"schema_version":5,"entity_id":"recipe","representations":{"flag":{"kind":"pixel_grid","src":"grid.json"}}}"#).unwrap();
     fs::write(
         tmp.path().join("grid.json"),
         r##"{"id":"flag","palette":{"x":"#ffaa00"},"frames":[["xx","xx"]]}"##,

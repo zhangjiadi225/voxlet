@@ -9,7 +9,7 @@ pub mod measure;
 pub(crate) use measure::{posed_hit, Frame};
 mod observation;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use archive::Archive;
+pub(crate) use archive::{Archive, Manifest};
 use glam::Vec3;
 pub use measure::{DeviationReport, ObservedViewMeasurement, Probe, Region, Subject};
 pub use observation::{Inspection, Selection};
@@ -207,7 +207,7 @@ impl Cast {
                 || !bundle.placed_cards.is_empty()
                 || !bundle.bricks.is_empty()
             {
-                return Err(format!("{key}: expected a single v2 preview"));
+                return Err(format!("{key}: expected a single v5 preview"));
             }
             let mut template = bundle.actors.remove(0);
             // Namespace rebasing touches asset IDs only. Part, socket and clip

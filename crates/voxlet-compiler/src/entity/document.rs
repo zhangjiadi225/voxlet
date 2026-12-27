@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use voxlet_format::{LoopMode, VoxletLimits};
 
-pub const AUTHORING_VERSION: u32 = 2;
+pub const AUTHORING_VERSION: u32 = 5;
 pub const REST: &str = "__rest";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +32,7 @@ pub struct ActionProvenance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
+    #[serde(deserialize_with = "super::read_version")]
     pub schema_version: u32,
     pub entity_id: String,
     #[serde(default)]
@@ -271,7 +272,7 @@ impl Document {
         let limits = VoxletLimits::default();
         if !supports_authoring_version(self.schema_version) {
             return Err(format!(
-                "unsupported entity schema_version {}",
+                "unsupported entity schema_version {} (expected {AUTHORING_VERSION})",
                 self.schema_version
             ));
         }
@@ -289,9 +290,6 @@ impl Document {
             check_id(id).map_err(|e| e.to_string())?;
         }
         if let Some(model) = &self.model_provenance {
-            if self.schema_version < super::DRIVER_VERSION {
-                return Err("model provenance requires entity version 4".into());
-            }
             model.validate()?;
         }
         self.part_order()?;
@@ -364,9 +362,6 @@ impl Document {
         for (name, rep) in &self.representations {
             if let Representation::Pixels(art) = rep {
                 if let Some(live) = &art.live {
-                    if self.schema_version < super::LIVE_LAYER_VERSION {
-                        return Err(format!("{name}: live layers require schema_version 5"));
-                    }
                     live.validate(self, art)
                         .map_err(|s| format!("{name}: {s}"))?;
                 }

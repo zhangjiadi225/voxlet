@@ -227,12 +227,8 @@ type DrivenSource = {
   drivers?: Record<string, VoxletDriverSpec>;
   direction_variants?: Record<string, { sectors: number; variants: Record<string, string> }>;
 };
-export type VoxletEntitySource = (
-  | (Drawings & { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> })
-  | (Drawings & { schema_version: 3; actions?: Record<string, VoxletTimedAction> })
-  | (Drawings & DrivenSource & { schema_version: 4 })
-  | (Drawings<VoxletLiveLayers> & DrivenSource & { schema_version: 5 })
-) & {
+export type VoxletEntitySource = Drawings<VoxletLiveLayers> & DrivenSource & {
+  schema_version: 5;
   entity_id: string;
   action_provenance?: Record<string, VoxletActionProvenance>;
   display_name?: string;
@@ -449,7 +445,8 @@ export type VoxletAuthorEdit = { part: string } & (
   | { op: 'add_patch'; patch: string; source: VoxletSurfacePatch }
   | { op: 'remove_patch'; patch: string }
   | { op: 'resample'; patch: string; spacing: number }
-  | { op: 'add_point'; patch: string; point_id: string; point: VoxletSurfacePoint }
+  | { op: 'add_point' | 'update_point'; patch: string; point_id: string; point: VoxletSurfacePoint }
+  | { op: 'remove_point'; patch: string; point_id: string }
   | { op: 'sculpt'; patch: string; seed: string; radius: number; tool: Tool }
 );
 type Mutation = { rep: string; ops: VoxletAuthorEdit[] };
@@ -524,6 +521,21 @@ export type VoxletSplitInput =
     }
   | { kind: 'mask'; image: string; mask: string; channel?: 'luma' | 'alpha'; pivot?: XY }
   | {
+      kind: 'segments';
+      /** Named, aligned RGBA planes, back to front. Mask and fill share the source canvas. */
+      parts: Array<{
+        id: string;
+        role: string;
+        parent?: string;
+        image: string;
+        mask?: string;
+        channel?: 'luma' | 'alpha';
+        fill?: string;
+        pivot?: XY;
+        tile_size?: number;
+      }>;
+    }
+  | {
       kind: 'layers';
       /** Aligned planes, back to front. */
       layers: string[];
@@ -584,8 +596,8 @@ export interface VoxletAuthorFinding extends Fields {
 }
 
 export interface VoxletAuthorResult extends Fields {
-  schema_version?: 2 | 3 | 4 | 5;
-  candidate_schema_version?: 2 | 3 | 4 | 5 | null;
+  schema_version?: 5;
+  candidate_schema_version?: 5 | null;
   capabilities?: VoxletAuthorCapabilities;
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;

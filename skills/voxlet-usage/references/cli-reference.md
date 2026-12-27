@@ -5,7 +5,7 @@ Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../
 Check `voxlet <command> --help` for supported output flags and examples.
 
 ## 0. `voxlet schema`
-Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-v4`, `entity-v5`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
+Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v5`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
 ```bash
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
@@ -45,13 +45,13 @@ voxlet dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> \
 Manages and builds canonical `entity.json` manifests unifying L0–L4 representations (`anchor.vxasset`, shared palette/height/origin, per-rep `.vxc` outputs, and `@rep_key` storyboard resolution).
 ```bash
 voxlet entity <init | build | inspect> ...
-voxlet schema entity-v2 --example > source.json
+voxlet schema entity-v5 --example > source.json
 voxlet entity build source.json --out <dir> [--only <rep> | --checks <policy.json>]
 voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operation_id>]
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for v2–v5 sources (independent v3 joint keys, v4 drivers/morphs/appearance, v5 live layers, multi-view calibration, policy, review, and reuse). `init` creates the earlier manifest.
+See the [authoring workflow](../../../docs/AUTHORING.md) for v5 sources (independent joint keys, drivers/morphs/appearance, v5 live layers, multi-view calibration, policy, review, and reuse). `init` creates a file-based v5 recipe. For named segments, CPU composition previews and incremental scene editing see [particle worlds](../../../docs/PARTICLE_WORLDS.md).
 
 ## 5. `voxlet dissect-layers`
 Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
@@ -78,7 +78,7 @@ voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ```
 
 ## 8. `voxlet build`
-Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5/v6** bundle (`v6` is emitted automatically when rig drivers, sparse morph targets, discrete appearance, or live layers are used).
+Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v6** bundle with declared capability flags.
 ```bash
 voxlet build <scene.json> --out <bundle.vxc>
 ```
@@ -100,7 +100,7 @@ voxlet image dissect <image.png|jpg|webp> --out <dir.vxasset> \
 ```
 
 ## 11. `voxlet check`
-Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v2–v6), and native media artifacts.
+Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v6), and native media artifacts.
 ```bash
 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]
 ```

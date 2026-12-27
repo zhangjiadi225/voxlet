@@ -28,7 +28,7 @@ export function CalibrationDrafts({ stage, project, view, resetPreview, onDraft,
   const sequence = useRef(0);
   const source = project.source;
   const surface = source.representations.solid;
-  const helper = Object.entries(source.schema_version === 4 ? source.drivers ?? {} : {})
+  const helper = Object.entries(source.drivers ?? {})
     .find(([,d]) => d.scope === 'view_relative' && d.target.kind === 'bone_trs' && (d.rep == null || d.rep === 'solid'));
   const bone = helper?.[1].target.part;
   const actor_id = source.entity_id;
@@ -44,7 +44,7 @@ export function CalibrationDrafts({ stage, project, view, resetPreview, onDraft,
   };
   useImperativeHandle(resetPreview, () => reset);
   useLayoutEffect(() => clearPreview, []);
-  if (source.schema_version !== 4 || surface.kind !== 'surface' || !helper ||
+  if (source.schema_version !== 5 || surface.kind !== 'surface' || !helper ||
       !view.locked || view.role !== 'fit' || !view.reference?.previewUrl || project.clip !== 'turn_live') return null;
   const key = helperKey(source, helper[0], view.yawDeg);
   const capabilities = stage.getRuntimeCapabilities();

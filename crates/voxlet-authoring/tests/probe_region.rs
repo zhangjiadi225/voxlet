@@ -11,7 +11,7 @@ fn run(request: Value) -> Result<Value, String> {
 fn source() -> Value {
     // Two unrelated points with the same name and material overlap at 200 ms.
     json!({
-        "schema_version":2, "entity_id":"assembly",
+        "schema_version":5, "entity_id":"assembly",
         "parts":{"front":{"role":"rotor"},"back":{"role":"base"},
                  "child":{"role":"attachment","parent":"front"}},
         "actions":{
@@ -264,7 +264,7 @@ fn screen_probe_applies_camera_correction_without_changing_world_trace() {
             .clone()
     };
     let before = world(&doc);
-    doc["schema_version"] = json!(4);
+    doc["schema_version"] = json!(5);
     doc["drivers"] = json!({"correct":{
         "rep":"dots","scope":"view_relative",
         "input":{"kind":"view_azimuth_deg","reference_bone":"back",

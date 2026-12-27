@@ -257,6 +257,15 @@ impl VoxletGpuRenderer {
 
     /// Validate the padded storage binding before publishing offsets or touching GPU state.
     pub fn try_upload_bundle(&mut self, bundle: &VoxletWorldBundle) -> Result<(), GpuError> {
+        self.upload(bundle, false).map(|_| ())
+    }
+
+    /// Return the number of unchanged particle assets whose GPU buffers survived.
+    pub fn try_upload_editable(&mut self, bundle: &VoxletWorldBundle) -> Result<usize, GpuError> {
+        self.upload(bundle, true)
+    }
+
+    fn upload(&mut self, bundle: &VoxletWorldBundle, editable: bool) -> Result<usize, GpuError> {
         let limits = self.device.limits();
         let limit = limits
             .max_buffer_size
@@ -404,8 +413,10 @@ impl VoxletGpuRenderer {
             }
         }
         self.brick_shatter_cache = None;
-        self.surfel_state.upload_surfels(&self.device, bundle);
+        let reused = self
+            .surfel_state
+            .upload_surfels(&self.device, bundle, editable);
         self.persistent = None;
-        Ok(())
+        Ok(reused)
     }
 }

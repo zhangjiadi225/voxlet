@@ -196,9 +196,9 @@ export function AvatarWidget({ uri, posterUri, rev, state }: { uri: string; post
 
 Available on-device compiler functions (`@voxlet/react-native`):
 - `isVoxletNativeAvailable()` — true only when the Expo module AND Rust native library are loaded (false in Expo Go or unsupported 32-bit Android ABIs)
-- `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` v5 + optional CPU transparent `poster.png`
-- `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` v5 + optional `poster.png`
-- `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc` v5
+- `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` v6 + optional CPU transparent `poster.png`
+- `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` v6 + optional `poster.png`
+- `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc` v6
 - `inspectVxcBundle(vxcPath)` & `validateVxcBundle(vxcPath, strictSpatial?)` — offline metadata & structural/spatial validation
 - `VOXLET_AGENT_TOOLS`, `VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT` (from `@voxlet/protocol`) & `createVoxletNativeToolExecutor({ outputDir, onPacket })` (from `@voxlet/react-native`) — plug-and-play LLM Function Calling tool schemas + sandboxed executor for mobile/embedded agents with no shell or stdio MCP subprocess
 
@@ -229,7 +229,7 @@ export function WebStage() {
 ## 5. Sandbox Guardrails (`VoxletLimits`)
 
 Defaults in `crates/voxlet-format/src/lib.rs`:
-- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` v5 as well)
+- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` v6 as well)
 - `max_chunks`: `4096`
 - `max_bricks`: `2048`
 - `max_actors`: `8192`
