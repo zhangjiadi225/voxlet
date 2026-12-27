@@ -59,9 +59,7 @@ impl VoxletGpuRenderer {
         // A shatter freezes the brick positions at its start. A different
         // observation must not overwrite those positions in the shared buffer.
         let previous_buffer = previous_shatter
-            .filter(|(mode, _)| {
-                snapshot.shatter_amount > 0.001 && (!live || *mode != snapshot.shatter_mode)
-            })
+            .filter(|cache| snapshot.shatter_amount > 0.001 && (!live || !cache.matches(snapshot)))
             .map(|_| {
                 self.brick_shatter_cache = None;
                 (

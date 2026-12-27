@@ -125,7 +125,10 @@ fn driver_source_schema() -> Value {
 
 fn region_options() -> Value {
     json!({"type":"object","properties":{
-        "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom."},
+        "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom. Omit to propose a grid from transparent gutters with sprite_plan. For regions the default is one cell."},
+        "frame_ms":{"type":"integer","minimum":1,"maximum":u32::MAX,"description":"sprite_plan only. Explicit duration per cell for proposed editable keys. Review region_options, then pass them to regions as options."},
+        "seed":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0,"maximum":65535},"description":"sprite_plan only. Track a visible first-cell pixel [x,y] until its region no longer translates uniquely."},
+        "include_runs":{"type":"boolean","description":"sprite_plan only. Include exact nontransparent runs [row, left, exclusive right] in each cell."},
         "group":{"enum":["alpha","rgba"],"description":"Four-connected nontransparent pixels or exact-color components."},
         "confirm":{"type":"object","required":["source_id","entity_id","rep","parts"],"properties":{
             "source_id":{"type":"string"},"entity_id":{"type":"string"},"rep":{"type":"string"},
@@ -198,7 +201,7 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},

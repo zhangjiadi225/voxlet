@@ -11,6 +11,7 @@ pub(super) struct Batch {
     pub applied: usize,
     pub complete: bool,
     pub observe: BTreeSet<String>,
+    pub membership_changed: bool,
 }
 
 impl Batch {
@@ -56,7 +57,11 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
                 .ok_or_else(|| tool_error("packets must be an array"))?,
         );
     }
-    if raw.is_empty() && observe.is_empty() {
+    // Only a guarded, explicit [] passes. Legacy observe-only calls keep
+    // their read-only semantics, including clients that always send [].
+    if raw.is_empty() && args.get("expected_cursor").is_some() && args.get("packets").is_some() {
+        sim.pass_turn();
+    } else if raw.is_empty() && observe.is_empty() {
         return Err(tool_error(
             "provide packet, non-empty packets, or actor IDs in observe",
         ));
@@ -93,6 +98,7 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
         accepted: 0,
         applied: 0,
         complete: true,
+        membership_changed: false,
         observe,
     };
     // Decode and check the entire batch before performing the first write.
@@ -112,6 +118,17 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
                 "setSocketPart requires part_id. Pass null to detach the current part.".into(),
             ));
         }
+        if matches!(
+            packet,
+            HostPacket::SpawnActor { .. } | HostPacket::DespawnActor { .. }
+        ) {
+            // A structural operation changes which targets the remaining preflight would see.
+            // Require a fresh observation of the new roster before addressing it.
+            if batch.receipts.len() != 1 {
+                return Err(batch.rejected(index, "send a membership change by itself".into()));
+            }
+            batch.membership_changed = true;
+        }
         if let Err(reason) = sim.validate_packet(&packet) {
             return Err(batch.rejected(index, reason));
         }
@@ -121,10 +138,17 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
         let read_back = matches!(
             packet,
             HostPacket::PlayActorClip { .. }
+                | HostPacket::SetActorPoseLayer { .. }
+                | HostPacket::SetClipMarkers { .. }
+                | HostPacket::PlayActorSequence { .. }
+                | HostPacket::SetActorTransform { .. }
+                | HostPacket::ResetActorTransform { .. }
+                | HostPacket::SpawnActor { .. }
                 | HostPacket::SeekActorTimeMs { .. }
                 | HostPacket::SetSocketPart { .. }
                 | HostPacket::SetBonePreview { .. }
                 | HostPacket::SetViewRotationPreview { .. }
+                | HostPacket::SetAgentState { .. }
                 | HostPacket::SetAgentParam { .. }
                 | HostPacket::ClearAgentParam { .. }
         );
@@ -215,6 +239,8 @@ pub(super) fn observe(sim: &VoxletSimulation, mut ids: BTreeSet<String>) -> Map<
             pose.actor_id.clone(),
             json!({
                 "status": status,
+                "control": sim.control_actor(&pose.actor_id, false).ok(),
+                "root": pose.root.w_axis.truncate().to_array(),
                 "requested_clip": state.requested_clip_id,
                 "effective_clip": pose.requested,
                 "resolved_clip": pose.resolved,
@@ -228,12 +254,13 @@ pub(super) fn observe(sim: &VoxletSimulation, mut ids: BTreeSet<String>) -> Map<
         );
     }
     for id in ids {
-        let status = if sim.actor_agent_state(&id).is_some() {
-            "no_visual_evaluation"
-        } else {
-            "unknown_actor"
+        // A stationary prop may have no animation clips. Its placement is
+        // still authoritative even when there is no playback pose to verify.
+        let observation = match sim.control_actor(&id, false) {
+            Ok(control) => json!({"status": "no_visual_evaluation", "control": control}),
+            Err(_) => json!({"status": "unknown_actor"}),
         };
-        observations.insert(id, json!({"status": status}));
+        observations.insert(id, observation);
     }
     observations
 }

@@ -13,6 +13,18 @@ use voxlet_sim::observation::PlaybackTake;
 )]
 enum Request {
     Capabilities,
+    Effect {
+        command: voxlet_gpu::EffectCommand,
+    },
+    ObserveActors(voxlet_sim::ActorQuery),
+    CheckActions {
+        cursor: String,
+        packets: Vec<super::HostPacket>,
+    },
+    Act {
+        cursor: String,
+        packets: Vec<super::HostPacket>,
+    },
     ActorPose {
         actor_id: String,
         #[serde(default)]
@@ -33,7 +45,7 @@ enum Request {
         actor_id: String,
         #[serde(default)]
         surface_id: String,
-        take: PlaybackTake,
+        take: Box<PlaybackTake>,
     },
 }
 
@@ -49,6 +61,18 @@ impl VoxletEngineRuntime {
             let rt = runtime.ok_or("noScene")?;
             match request {
                 Request::Capabilities => unreachable!(),
+                Request::Effect { command } => {
+                    rt.apply_effect(command)?;
+                    Ok(json!({"ok":true}).to_string())
+                }
+                Request::ObserveActors(query) => rt
+                    .sim
+                    .as_ref()
+                    .ok_or("noScene")?
+                    .observe_actors(rt.control_epoch, &query)
+                    .map(|snapshot| snapshot.to_string()),
+                Request::CheckActions { cursor, packets } => rt.act(&cursor, packets, true),
+                Request::Act { cursor, packets } => rt.act(&cursor, packets, false),
                 Request::ActorPose {
                     actor_id,
                     surface_id,
@@ -69,7 +93,11 @@ impl VoxletEngineRuntime {
                 } => {
                     let sim = rt.sim.as_mut().ok_or("noScene")?;
                     let frame = sim.replay_take(&actor_id, &take, |sim, sample| {
-                        let main = sim.main_view_frame(sample);
+                        let resolved = sim.evaluated_main_view(sample);
+                        let (main, poses) = match &resolved {
+                            Some(view) => (&view.frame, &view.actors),
+                            None => (&sample.frame, &sample.actors),
+                        };
                         if !surface_id.is_empty()
                             && !main.surfel_instances.iter().any(|draw| {
                                 sim.bundle
@@ -86,8 +114,15 @@ impl VoxletEngineRuntime {
                             return Err("unknownSurface".into());
                         }
                         if let Some(gpu) = &mut rt.gpu {
-                            gpu.renderer.cancel_cross_form_morph();
-                            gpu.render_snapshot(&sim.bundle, &main)?;
+                            gpu.with_surface(&sim.bundle, main, |gpu| {
+                                gpu.renderer.cancel_cross_form_morph();
+                                if gpu.renderer.has_effects() {
+                                    let size = [gpu.config.width, gpu.config.height];
+                                    gpu.renderer.prepare_effects(&sim.bundle, main, poses, size);
+                                }
+                                Ok(())
+                            })?
+                            .ok_or("surfaceUnavailable")?;
                         }
                         Ok(())
                     })?;

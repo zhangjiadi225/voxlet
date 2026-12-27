@@ -5,6 +5,7 @@
 
 mod entity;
 mod loop_tools;
+mod placement;
 mod recipe;
 mod render;
 mod video;
@@ -42,6 +43,7 @@ pub struct McpSession {
     pub renderer: Option<VoxletGpuRenderer>,
     pub source_path: Option<String>,
     media_jobs: video::Jobs,
+    generation: u64,
 }
 
 impl McpSession {
@@ -62,6 +64,7 @@ impl McpSession {
         source_path: Option<String>,
     ) -> Result<(), String> {
         self.upload_if_active(&bundle)?;
+        self.generation = self.generation.wrapping_add(1);
         self.sim = Some(VoxletSimulation::new(bundle.clone()));
         self.bundle = Some(bundle);
         self.source_path = source_path;
@@ -145,7 +148,7 @@ pub fn handle_mcp_request(session: &mut McpSession, req: &Value) -> Option<Value
                 json!({
                     "uri": SCENE_GRAPH_URI,
                     "name": "Active Voxlet Scene Graph",
-                    "description": "Semantic 3D scene graph, spatial relations, issues, and camera framing report (available once a scene is loaded).",
+                    "description": "Spatial relations, issues and preset framing for the authored scene. For live actor positions, use voxlet_send_packet with observe.",
                     "mimeType": "application/json"
                 }),
             ];
@@ -273,7 +276,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_scene_graph",
-            "description": "Inspect the active bundle's semantic 3D scene graph, spatial edges, issues, and camera framing.",
+            "description": "Inspect the active bundle's authored placements, spatial relations, issues and preset framing. Read current placement via voxlet_send_packet with observe.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -336,7 +339,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_actor_update",
-            "description": "Update an actor's position, yaw, scale, or active clip in the active scene bundle and simulation.",
+            "description": "Update an actor's authored position, yaw, scale or active clip in the scene and simulation. Placement edits stop a stationary actor's current move. Omitted fields retain their live values.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -379,7 +382,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_camera_frame_object",
-            "description": "Auto-frame the active simulation camera tightly around one or more actors (or all actors if omitted).",
+            "description": "Frame the live camera around the current placement and scale of selected actors (all by default). Bounds are estimated from the rig before animation offsets.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -763,38 +766,44 @@ fn call_actor_place(session: &mut McpSession, args: &Value) -> Value {
         SurfaceMode::Free3D
     };
 
-    bundle.actors.push(SceneActorSpec {
-        id: actor_id.clone(),
-        role_tag: "placed_actor".to_string(),
-        rig_id: rig_id.clone(),
-        initial_position: position,
-        initial_yaw: yaw_rad,
-        scale,
-        surface_mode,
-        outline_group,
-        palette_remap: Vec::new(),
-        visual_overrides: Vec::new(),
-        behavior: ActorBehavior::Stationary {
-            clip_id: clip_id.clone(),
-            phase_offset_ms: 0,
-        },
-    });
+    {
+        let mut anchors;
+        let bundle = if let Some(sim) = session.sim.as_ref().filter(|_| !rules.is_empty()) {
+            anchors = placement::Framing::sample(bundle, sim);
+            anchors.scene_for_append()
+        } else {
+            &mut *bundle
+        };
+        bundle.actors.push(SceneActorSpec {
+            id: actor_id.clone(),
+            role_tag: "placed_actor".to_string(),
+            rig_id: rig_id.clone(),
+            initial_position: position,
+            initial_yaw: yaw_rad,
+            scale,
+            surface_mode,
+            outline_group,
+            palette_remap: Vec::new(),
+            visual_overrides: Vec::new(),
+            behavior: ActorBehavior::Stationary {
+                clip_id: clip_id.clone(),
+                phase_offset_ms: 0,
+            },
+        });
 
-    if !rules.is_empty() {
-        resolve_recipe_spatial_rules(
-            bundle,
-            &[ActorPlacementSpec {
-                actor_id: actor_id.clone(),
-                rules,
-            }],
-            &[],
-        );
+        if !rules.is_empty() {
+            resolve_recipe_spatial_rules(
+                bundle,
+                &[ActorPlacementSpec {
+                    actor_id: actor_id.clone(),
+                    rules,
+                }],
+                &[],
+            );
+        }
     }
 
-    let placed = bundle
-        .actors
-        .last()
-        .expect("just-pushed actor must exist");
+    let placed = bundle.actors.last().expect("just-pushed actor must exist");
     let final_pos = placed.initial_position;
     let final_yaw = placed.initial_yaw;
     let final_scale = placed.scale;
@@ -830,14 +839,28 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         },
         None => None,
     };
-    let new_yaw = args.get("yaw_rad").and_then(Value::as_f64).map(|v| v as f32);
-    let new_scale = args.get("scale").and_then(Value::as_f64).map(|v| v as f32);
-    let new_clip = args.get("clip_id").and_then(Value::as_str).map(str::to_string);
+    let new_yaw = args
+        .get("yaw_rad")
+        .and_then(Value::as_f64)
+        .map(|v| v as f32);
+    let new_scale = args
+        .get("scale")
+        .and_then(Value::as_f64)
+        .map(|v| (v as f32).max(0.01));
+    let new_clip = args
+        .get("clip_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
     let Some(actor) = bundle.actors.iter_mut().find(|a| a.id == actor_id) else {
         return tool_error(format!("actor '{actor_id}' not found in active scene"));
     };
 
+    if let Some(sim) = session.sim.as_mut() {
+        if let Err(reason) = placement::edit_override(sim, actor, new_pos, new_yaw, new_scale) {
+            return tool_error(reason);
+        }
+    }
     if let Some(pos) = new_pos {
         actor.initial_position = pos;
     }
@@ -845,7 +868,7 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
         actor.initial_yaw = yaw;
     }
     if let Some(scale) = new_scale {
-        actor.scale = scale.max(0.01);
+        actor.scale = scale;
     }
     let mut warnings: Vec<String> = Vec::new();
     if let Some(ref cid) = new_clip {
@@ -885,43 +908,58 @@ fn call_actor_update(session: &mut McpSession, args: &Value) -> Value {
     tool_text_ok(updated_json)
 }
 
+// Route manual framing through the same write as a host packet. It cancels
+// an in-flight preset glide and invalidates decisions made against the old view.
+fn set_camera(sim: &mut VoxletSimulation, camera: voxlet_sim::CameraState) -> Result<(), String> {
+    sim.try_apply_packet(HostPacket::SetCamera {
+        target: camera.target.to_array(),
+        yaw_rad: camera.yaw_rad,
+        pitch_rad: camera.pitch_rad,
+        ortho_height_voxels: camera.ortho_height_voxels,
+    })
+}
+
 fn call_camera_frame(session: &mut McpSession, args: &Value) -> Value {
     let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
 
+    // Stage the whole edit. A bad target must not apply an earlier preset.
+    let mut camera = sim.camera;
+    let mut edited = false;
     if let Some(preset_id) = args.get("preset_id").and_then(Value::as_str) {
         let Some(preset) = bundle.camera_presets.iter().find(|p| p.id == preset_id) else {
             return tool_error(format!("camera preset '{preset_id}' not found"));
         };
-        sim.camera = preset.into();
-        sim.tour_playing = false;
+        camera = preset.into();
+        edited = true;
     }
 
     if let Some(v) = args.get("target") {
         match parse_vec3(v, "target") {
-            Ok(t) => {
-                sim.camera.target.x = t[0];
-                sim.camera.target.y = t[1];
-                sim.camera.target.z = t[2];
-            }
+            Ok(t) => camera.target = t.into(),
             Err(e) => return tool_error(e),
         }
-        sim.tour_playing = false;
+        edited = true;
     }
     if let Some(yaw) = args.get("yaw_rad").and_then(Value::as_f64) {
-        sim.camera.yaw_rad = yaw as f32;
-        sim.tour_playing = false;
+        camera.yaw_rad = yaw as f32;
+        edited = true;
     }
     if let Some(pitch) = args.get("pitch_rad").and_then(Value::as_f64) {
-        sim.camera.pitch_rad = (pitch as f32).clamp(-1.45, 1.45);
-        sim.tour_playing = false;
+        camera.pitch_rad = (pitch as f32).clamp(-1.45, 1.45);
+        edited = true;
     }
     if let Some(h) = args.get("ortho_height_voxels").and_then(Value::as_f64) {
-        sim.camera.ortho_height_voxels = (h as f32).clamp(4.0, 2000.0);
-        sim.tour_playing = false;
+        camera.ortho_height_voxels = (h as f32).clamp(4.0, 2000.0);
+        edited = true;
     }
 
+    if edited {
+        if let Err(reason) = set_camera(sim, camera) {
+            return tool_error(reason);
+        }
+    }
     tool_text_ok(json!({
         "target": sim.camera.target.to_array(),
         "yaw_rad": sim.camera.yaw_rad,
@@ -931,7 +969,7 @@ fn call_camera_frame(session: &mut McpSession, args: &Value) -> Value {
 }
 
 fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
-    let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
+    let (Some(bundle), Some(sim)) = (session.bundle.as_mut(), session.sim.as_mut()) else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
 
@@ -952,6 +990,8 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
         None => None,
     };
 
+    let view = placement::Framing::sample(bundle, sim);
+    let bundle = view.scene();
     let mut framed_ids: Vec<String> = Vec::new();
     let mut union_aabb: Option<WorldAabb> = None;
     if let Some(ids) = requested_ids {
@@ -1059,11 +1099,15 @@ fn call_camera_frame_object(session: &mut McpSession, args: &Value) -> Value {
     center[1] += up[1] * headroom_shift;
     center[2] += up[2] * headroom_shift;
 
-    sim.camera.target = center.into();
-    sim.camera.yaw_rad = yaw;
-    sim.camera.pitch_rad = pitch;
-    sim.camera.ortho_height_voxels = ortho_h;
-    sim.tour_playing = false;
+    let camera = voxlet_sim::CameraState {
+        target: center.into(),
+        yaw_rad: yaw,
+        pitch_rad: pitch,
+        ortho_height_voxels: ortho_h,
+    };
+    if let Err(reason) = set_camera(sim, camera) {
+        return tool_error(reason);
+    }
 
     tool_text_ok(json!({
         "target": sim.camera.target.to_array(),
@@ -1518,11 +1562,8 @@ mod tests {
         let tools = list_resp["result"]["tools"]
             .as_array()
             .expect("tools must be array");
-        assert_eq!(tools.len(), 27);
-        let names: Vec<&str> = tools
-            .iter()
-            .filter_map(|t| t["name"].as_str())
-            .collect();
+        assert_eq!(tools.len(), 28);
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
         for name in entity::NAMES {
             assert!(names.contains(&name));
         }

@@ -1,6 +1,7 @@
 //! Recover visible regions from an unlabelled sheet. Region numbers belong
 //! to one decoded image, grouping mode and grid. Meaning requires confirmation.
 mod bind;
+pub mod plan;
 mod scan;
 
 pub use bind::{Assignment, Clip, Confirmation};
@@ -22,11 +23,12 @@ pub enum Group {
     Rgba,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     pub grid: [u16; 2],
     pub group: Group,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub confirm: Option<Confirmation>,
 }
 

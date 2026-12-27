@@ -71,3 +71,60 @@ test('discard results after detach, across actors and surfaces, or from a stale 
   assert.equal((await pending).reason, 'staleSample');
   assert.equal((await ref.getActorPose('fox')).reason, 'noScene');
 });
+
+test('control guards are scoped to the mounted renderer and the original request', async () => {
+  let finish;
+  const selection = { current: {
+    inspectJson(uri, key, raw) {
+      assert.equal(uri, 'duet.vxc');
+      assert.equal(key, 'take');
+      assert.equal(JSON.parse(raw).op, 'act');
+      return new Promise(resolve => { finish = resolve; });
+    },
+  } };
+  const mounted = createViewHandle(selection, 'duet.vxc', 'take');
+  const packets = [{ cmd: 'resetActorTransform', actor_id: 'one' }];
+  const pending = mounted.act('a', packets);
+  packets[0].actor_id = 'two';
+  const reply = JSON.stringify({
+    ok: true, cursor: 'b', complete: true, accepted: 1, applied: 1,
+    receipts: [{ index: 0, targets: [{ actor_id: 'one', status: 'changed' }] }],
+  });
+  finish(reply);
+  assert.equal((await pending).complete, true);
+  const moved = mounted.act('b', packets);
+  selection.current = null;
+  finish(reply);
+  assert.equal((await moved).reason, 'staleSample');
+  assert.equal((await mounted.observeActors()).reason, 'noScene');
+  selection.current = {};
+  assert.equal((await mounted.checkActions('c', [])).reason, 'unsupported');
+});
+
+test('mobile effect commands serialize once, reject non-finite input and tolerate older views', async () => {
+  const seen = [];
+  const selection = { current: {} };
+  const handle = createViewHandle(selection, 'actors.vxc', 'g1');
+  assert.equal((await handle.sendEffectCommand({ op: 'clear' })).reason, 'unsupported');
+  selection.current = {
+    async inspectJson(uri, key, raw) {
+      assert.equal(uri, 'actors.vxc');
+      assert.equal(key, 'g1');
+      seen.push(JSON.parse(raw));
+      return JSON.stringify({ ok: true });
+    },
+  };
+  assert.deepEqual(await handle.sendEffectCommand({ op: 'clock', timeMs: null }), { ok: true });
+  assert.equal((await handle.sendEffectCommand({ op: 'clock', timeMs: Infinity })).reason, 'invalidResponse');
+  assert.deepEqual(seen, [{ op: 'effect', command: { op: 'clock', timeMs: null } }]);
+  selection.current = { inspectJson: async () => 'null' };
+  assert.equal((await handle.sendEffectCommand({ op: 'clear' })).reason, 'invalidResponse');
+});
+
+test('an accepted pass must consume the observed version on mobile', async () => {
+  const current = { inspectJson: async () => JSON.stringify({
+    ok: true, cursor: 'old', accepted: 0, applied: 0, complete: true, receipts: [],
+  }) };
+  const view = createViewHandle({ current }, 'sample.vxc', 'g2');
+  assert.equal((await view.act('old', [])).reason, 'invalidResponse');
+});

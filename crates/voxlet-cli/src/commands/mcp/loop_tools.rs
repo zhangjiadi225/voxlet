@@ -16,20 +16,25 @@ use voxlet_format::{
 use voxlet_gpu::VoxletGpuRenderer;
 use voxlet_sim::packet::HostPacket;
 
-use super::{encode_base64, rebuild_sim_preserving_state, tool_error, tool_text_ok, McpSession};
+use super::{
+    encode_base64, placement, rebuild_sim_preserving_state, tool_error, tool_text_ok, McpSession,
+};
 use crate::commands::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
-use crate::commands::render_video::{render_bundle_video, RenderVideoRequest};
+use crate::commands::render_video::{render_bundle_video, RenderVideoRequest, VideoClock};
 use crate::commands::{bundle_summary_json, is_asset_pack_target, load_or_compile_world, schema};
 
+#[cfg(test)]
+mod control_tests;
 #[cfg(test)]
 mod receipt_tests;
 mod receipts;
 
-pub(super) const NAMES: [&str; 7] = [
+pub(super) const NAMES: [&str; 8] = [
     "voxlet_new_scene",
     "voxlet_save_scene",
     "voxlet_actor_remove",
     "voxlet_import_pack",
+    "voxlet_observe_actors",
     "voxlet_send_packet",
     "voxlet_sprite_qa",
     "voxlet_render_video",
@@ -63,7 +68,7 @@ pub(super) fn definitions() -> Vec<Value> {
                     "out_vxc_path": { "type": "string", "description": "Destination .vxc file path." },
                     "save_camera": { "type": "boolean", "description": "When true (default), persist the current simulation camera as the default/named camera preset before saving." },
                     "camera_preset_id": { "type": "string", "description": "Optional preset ID to create/update when save_camera is true (defaults to first preset or 'mcp_camera')." },
-                    "persist_runtime_state": { "type": "boolean", "description": "When true (default), persist live equipped socket default_part_id, active stationary clips, and night_blend into the saved .vxc." }
+                    "persist_runtime_state": { "type": "boolean", "description": "When true (default), persist live equipment, active stationary clips, stationary placement changes (current world position, yaw, scale without an unfinished move's future target), and night blend. An explicit height off the authored surface saves as Free3D. False keeps authored placement. Both modes keep the current actor roster and exclude temporary pose layers, action queues and markers." }
                 },
                 "required": ["out_vxc_path"],
                 "additionalProperties": false
@@ -95,8 +100,25 @@ pub(super) fn definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "voxlet_observe_actors",
+            "description": "Read current actor placements and actions, including offscreen actors, without stepping, drawing, writing or draining events. Optional actor_ids limits visibility. near returns other roots in ascending 3D world distance from the anchor, including the radius boundary. Use cursor as expected_cursor on voxlet_send_packet.",
+            "inputSchema": {
+                "type":"object",
+                "properties":{
+                    "actor_ids":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}},
+                    "catalog":{"type":"boolean","description":"Include clips, bones, sockets and exposed parameters."},
+                    "near":{"type":"object","required":["actor_id","radius"],"properties":{
+                        "actor_id":{"type":"string","minLength":1},
+                        "radius":{"type":"number","minimum":0},
+                        "limit":{"type":"integer","minimum":0,"maximum":4294967295u32}
+                    },"additionalProperties":false}
+                },
+                "additionalProperties":false
+            }
+        }),
+        json!({
             "name": "voxlet_send_packet",
-            "description": "Send ordered HostPacket commands or inspect actors without replay. Strict preflight rejects the whole batch. Check receipts[].targets for skipped, unresolved, unchanged, changed, retriggered, queued or unverified effects. accepted includes unchanged. applied counts packets with a change, restart or queued effect. ok requires verified dispatches and resolved observations. After playActorClip, seekActorTimeMs, setSocketPart or parameter edits, check observations by actor ID for requested/effective/resolved clips, transition, clock_ms, sockets and params. Sampling includes offscreen actors. Verify visibility with voxlet_render_view. After a timeout use observe alone before retrying.",
+            "description": "Send ordered HostPacket commands or inspect actors without replay. Strict preflight rejects the whole batch. Check receipts[].targets for skipped, unresolved, unchanged, changed, retriggered, queued or unverified effects. accepted includes unchanged. applied counts packets with a change, restart or queued effect. ok requires verified dispatches and resolved observations. After playActorClip, seekActorTimeMs, setSocketPart or parameter edits, check observations by actor ID for requested/effective/resolved clips, transition, clock_ms, sockets and params. Sampling includes offscreen actors. Verify visibility with voxlet_render_view. Check observations[id].control for the live transform before animation offsets, even when status is no_visual_evaluation. Read events after step_ms. After a timeout use observe alone before retrying.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -110,6 +132,10 @@ pub(super) fn definitions() -> Vec<Value> {
                         "type": "array",
                         "items": { "type": "string", "minLength": 1 },
                         "description": "Concrete actor IDs to inspect after the batch. Omit packet(s) and step_ms for a read-only check. '*' is not an ID."
+                    },
+                    "expected_cursor": {
+                        "type": "string",
+                        "description": "Use the cursor from the last observation to reject stale or repeated writes. With expected_cursor, an explicit empty packets array passes the turn. Omit packets for a read-only observation. Send spawnActor or despawnActor alone."
                     },
                     "step_ms": {
                         "type": "number",
@@ -134,13 +160,14 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_render_video",
-            "description": "Deterministically render the active scene (or a path) to MP4, WebM, MOV, GIF, WebP, or PNG sequence via headless GPU, with optional storyboard events.",
+            "description": "Deterministically render the active scene (or a path) to MP4, WebM, MOV, GIF, WebP, or PNG sequence via headless GPU, with optional storyboard events. Active scenes start with current stationary placement and authored patrol paths. Unfinished move targets, pose layers, action queues and markers are excluded.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "out_path": { "type": "string", "description": "Destination output path (.gif, .webp, .mp4, .webm, .mov, or directory for png-seq)." },
                     "path": { "type": "string", "description": "Optional .vxc or scene.json path (defaults to the active MCP session scene)." },
                     "storyboard_path": { "type": "string", "description": "Optional path to a StoryboardSequence JSON file." },
+                    "clock": { "type": "string", "enum": ["legacy", "exact"], "default": "legacy", "description": "Use exact for integer samples and dispatch at each event timestamp before advancing the remaining interval." },
                     "storyboard": { "type": "object", "description": "Optional inline StoryboardSequence JSON object (see voxlet://schemas/storyboard)." },
                     "fps": { "type": "integer", "minimum": 1, "maximum": 120 },
                     "duration_ms": { "type": "integer", "minimum": 16, "maximum": 120000 },
@@ -167,6 +194,7 @@ pub(super) fn call(session: &mut McpSession, name: &str, args: &Value) -> Value 
         "voxlet_save_scene" => call_save_scene(session, args),
         "voxlet_actor_remove" => call_actor_remove(session, args),
         "voxlet_import_pack" => call_import_pack(session, args),
+        "voxlet_observe_actors" => call_observe_actors(session, args),
         "voxlet_send_packet" => call_send_packet(session, args),
         "voxlet_sprite_qa" => call_sprite_qa(session, args),
         "voxlet_render_video" => call_render_video(session, args),
@@ -370,6 +398,7 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
         if persist_runtime_state {
             bundle.environment.night_blend = sim.night_blend;
             for actor in &mut bundle.actors {
+                placement::persist(sim, actor);
                 if let Some(pb) = sim.actor_playback(&actor.id) {
                     if let voxlet_format::ActorBehavior::Stationary { clip_id, .. } =
                         &mut actor.behavior
@@ -493,26 +522,66 @@ fn needs_particle_step(
     sim.has_particle_input() || renderer.is_some_and(VoxletGpuRenderer::persistent_particles_active)
 }
 
-fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
-    let step_ms = args
-        .get("step_ms")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0)
-        .clamp(0.0, 10_000.0) as f32;
-
-    let (Some(bundle), Some(sim)) = (session.bundle.as_ref(), session.sim.as_mut()) else {
+fn call_observe_actors(session: &McpSession, args: &Value) -> Value {
+    let Some(sim) = &session.sim else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
+    let query = match serde_json::from_value(args.clone()) {
+        Ok(query) => query,
+        Err(error) => return tool_error(format!("invalid observation: {error}")),
+    };
+    match sim.observe_actors(session.generation, &query) {
+        Ok(snapshot) => tool_text_ok(snapshot),
+        Err(error) => tool_error(error),
+    }
+}
+
+fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
+    // Enforce the published tool envelope here too. Direct JSON-RPC clients may
+    // bypass inputSchema, and a misspelled expected_cursor must never become an
+    // unguarded write. Validate the clock before a batch can consume its cursor.
+    let Some(fields) = args.as_object() else {
+        return tool_error("voxlet_send_packet expects an argument object");
+    };
+    for key in fields.keys() {
+        if !matches!(
+            key.as_str(),
+            "packet" | "packets" | "observe" | "expected_cursor" | "step_ms"
+        ) {
+            return tool_error(format!("unknown voxlet_send_packet argument {key:?}"));
+        }
+    }
+    let step_ms = match fields.get("step_ms") {
+        None => 0.0,
+        Some(raw) => match raw.as_f64() {
+            Some(value) if (0.0..=10_000.0).contains(&value) => value as f32,
+            _ => return tool_error("step_ms must be a number between 0 and 10000"),
+        },
+    };
+
+    let (Some(bundle), Some(sim)) = (session.bundle.as_mut(), session.sim.as_mut()) else {
+        return tool_error("no active scene loaded (call voxlet_load_scene first)");
+    };
+    if let Some(cursor) = args.get("expected_cursor") {
+        let current = sim.control_cursor(session.generation);
+        if cursor.as_str() != Some(current.as_str()) {
+            return tool_error("staleState: observe the scene again before acting");
+        }
+    }
 
     let batch = match receipts::dispatch(sim, args) {
         Ok(batch) => batch,
         Err(error) => return error,
     };
 
+    if batch.membership_changed {
+        // Keep scene queries and explicit saves on the same roster as the live player.
+        // Movement still changes playback state only.
+        bundle.actors.clone_from(&sim.bundle.actors);
+    }
     let mut particle_step_error = None;
     if step_ms > 0.0 {
         let steps = ((step_ms / 16.667).ceil() as u32).clamp(1, 60);
-        let dt = step_ms / steps as f32;
         let step_gpu_particles = needs_particle_step(sim, session.renderer.as_ref());
         if step_gpu_particles && session.renderer.is_none() {
             match VoxletGpuRenderer::new_headless(1).and_then(|mut renderer| {
@@ -525,10 +594,15 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         }
         // CPU-only sessions still advance the scene. Report the missing GPU
         // effects separately from the packet writes that actually completed.
-        for _ in 0..steps {
-            let snap = sim.step(dt);
+        let mut previous = 0.;
+        for index in 1..=steps {
+            let target = (f64::from(step_ms) * f64::from(index) / f64::from(steps)) as f32;
+            let snap = sim.step(target - previous);
+            previous = target;
             if let Some(renderer) = session.renderer.as_mut().filter(|_| step_gpu_particles) {
-                let _ = renderer.advance_headless_frame(bundle, &snap);
+                // The step has no visible target. Keep the existing virtual viewport
+                // but avoid allocating and drawing a throwaway scene for each tick.
+                renderer.advance_unpresented_particles(bundle, &snap, [32, 32]);
             }
         }
     }
@@ -547,7 +621,14 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         .collect();
 
     let observations = receipts::observe(sim, batch.observe);
+    let events = if step_ms > 0. {
+        sim.drain_events()
+    } else {
+        Vec::new()
+    };
     tool_text_ok(json!({
+        "cursor": sim.control_cursor(session.generation),
+        "events": events,
         "ok": particle_step_error.is_none() && batch.complete && observations.values().all(|o| matches!(o["status"].as_str(), Some("transitioning" | "sampled"))),
         "particle_step_error": particle_step_error,
         "received": batch.receipts.len(),
@@ -608,6 +689,14 @@ fn call_sprite_qa(session: &McpSession, args: &Value) -> Value {
 }
 
 fn call_render_video(session: &McpSession, args: &Value) -> Value {
+    let clock = match args.get("clock") {
+        None => VideoClock::default(),
+        Some(Value::String(value)) => match VideoClock::parse(value) {
+            Ok(clock) => clock,
+            Err(error) => return tool_error(error),
+        },
+        Some(_) => return tool_error("clock must be a string (legacy or exact)"),
+    };
     let out_path = match args.get("out_path").and_then(Value::as_str) {
         Some(p) if !p.trim().is_empty() => PathBuf::from(p),
         _ => return tool_error("missing required string argument 'out_path'"),
@@ -645,6 +734,9 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
                 });
             }
             for actor in &bundle.actors {
+                if let Some(packet) = placement::video_packet(sim, actor) {
+                    initial_packets.push(packet);
+                }
                 if let Some(pb) = sim.actor_playback(&actor.id) {
                     initial_packets.push(HostPacket::PlayActorClip {
                         actor_id: actor.id.clone(),
@@ -706,6 +798,7 @@ fn call_render_video(session: &McpSession, args: &Value) -> Value {
 
     let req = RenderVideoRequest {
         out: out_path,
+        clock,
         storyboard,
         storyboard_dir,
         fps: args.get("fps").and_then(Value::as_u64).map(|v| v as u32),
@@ -904,6 +997,18 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
 mod tests {
     use super::super::{handle_mcp_request, McpSession};
     use serde_json::json;
+
+    #[test]
+    fn render_video_rejects_unknown_and_non_string_clocks_before_loading() {
+        for clock in [json!("unknown"), json!(true), json!(null)] {
+            let result = super::call_render_video(&McpSession::default(), &json!({"clock": clock}));
+            assert_eq!(result["isError"], true);
+            assert!(result["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("clock"));
+        }
+    }
 
     #[test]
     fn mcp_closed_loop_craft_qa_packet_import_remove_save_video_resources_and_prompts() {

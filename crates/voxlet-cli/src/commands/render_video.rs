@@ -19,6 +19,7 @@ use voxlet_format::{
 use voxlet_gpu::morph::extract_snapshot_morph_points;
 use voxlet_gpu::{HeadlessFramePipeliner, VoxletGpuRenderer};
 use voxlet_sim::packet::HostPacket;
+use voxlet_sim::timeline::{sample_times, Timeline};
 use voxlet_sim::{CameraState, SimFrameSnapshot, VoxletSimulation};
 
 use super::load_or_compile_world;
@@ -33,8 +34,28 @@ enum OutputFormat {
     PngSeq,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum VideoClock {
+    #[default]
+    Legacy,
+    Exact,
+}
+
+impl VideoClock {
+    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "legacy" => Ok(Self::Legacy),
+            "exact" => Ok(Self::Exact),
+            _ => Err(format!(
+                "invalid clock '{value}' (expected legacy or exact)"
+            )),
+        }
+    }
+}
+
 struct VideoRenderArgs {
     input: String,
+    clock: VideoClock,
     out: PathBuf,
     storyboard: Option<PathBuf>,
     fps: Option<u32>,
@@ -53,6 +74,7 @@ struct VideoRenderArgs {
 
 pub(crate) struct RenderVideoRequest {
     pub out: PathBuf,
+    pub clock: VideoClock,
     pub storyboard: Option<StoryboardSequence>,
     pub storyboard_dir: Option<PathBuf>,
     pub fps: Option<u32>,
@@ -298,11 +320,9 @@ pub(crate) fn render_bundle_video(
         .or_else(|| req.storyboard.as_ref().map(|s| s.duration_ms))
         .unwrap_or(4000)
         .max(16);
-    let transparent = req.transparent
-        || req
-            .storyboard
-            .as_ref()
-            .is_some_and(|s| s.transparent_bg);
+    let samples = sample_times(duration_ms, fps)?;
+    let total_frames = samples.len() as u32;
+    let transparent = req.transparent || req.storyboard.as_ref().is_some_and(|s| s.transparent_bg);
     let format = match req.format.as_deref() {
         Some(f) => parse_format(f)?,
         None => infer_output_format(&req.out)?,
@@ -370,17 +390,15 @@ pub(crate) fn render_bundle_video(
     let mut sink = FrameSink::open(&enc_ctx)?;
 
     let dt_ms = 1000.0 / fps as f32;
-    let total_frames = ((duration_ms as f64 * fps as f64) / 1000.0)
-        .ceil()
-        .max(1.0) as u32;
     let events = req
         .storyboard
         .as_ref()
         .map(|s| s.events.as_slice())
         .unwrap_or(&[]);
+    let mut timeline = Timeline::from_sorted(events, |event| event.time_ms)?;
+    let mut legacy_cursor = 0;
     let mut dispatch_ctx = DispatchCtx {
-        events,
-        cursor: 0,
+        clock: req.clock,
         storyboard_dir: req.storyboard_dir.as_deref(),
         bundle: &mut bundle,
         sim: &mut sim,
@@ -389,28 +407,28 @@ pub(crate) fn render_bundle_video(
     let mut pipeliner = HeadlessFramePipeliner::new(dispatch_ctx.renderer, width, height);
     let mut last_snapshot: Option<SimFrameSnapshot> = None;
 
-    for frame_idx in 0..total_frames {
-        let current_time_ms = ((frame_idx as f64 * 1000.0) / fps as f64).round() as u64;
-        dispatch_ctx.dispatch_due(current_time_ms, last_snapshot.as_ref())?;
-
-        let snap = if frame_idx == 0 {
-            dispatch_ctx.sim.evaluate_snapshot()
-        } else {
-            dispatch_ctx.renderer.advance_cross_form_morph(
-                dt_ms,
-                dispatch_ctx.sim.curve_p1,
-                dispatch_ctx.sim.curve_p2,
-                dispatch_ctx.sim.morph_arc_strength,
-            );
-            dispatch_ctx.sim.step(dt_ms)
-        };
-
+    for (frame_idx, sample_ms) in samples.enumerate() {
         if pipeliner.is_full() {
             let (rgba, _stats) = pipeliner
                 .recv_oldest(dispatch_ctx.renderer)
                 .map_err(|e| format!("GPU readback failed at frame {frame_idx}: {e}"))?;
             sink.write_frame(&rgba, width, height)?;
         }
+        let snap = match req.clock {
+            VideoClock::Exact => {
+                dispatch_ctx.sample_exact(&mut timeline, sample_ms, &mut pipeliner)?
+            }
+            VideoClock::Legacy => {
+                let now = ((frame_idx as f64 * 1000.0) / fps as f64).round() as u64;
+                let start = legacy_cursor;
+                while legacy_cursor < events.len() && events[legacy_cursor].time_ms <= now {
+                    legacy_cursor += 1;
+                }
+                dispatch_ctx.dispatch(&events[start..legacy_cursor], last_snapshot.as_ref())?;
+                dispatch_ctx.evaluate(if frame_idx == 0 { 0. } else { dt_ms })
+            }
+        };
+
         pipeliner
             .submit_frame(dispatch_ctx.renderer, dispatch_ctx.bundle, &snap)
             .map_err(|e| format!("GPU render failed at frame {frame_idx}: {e}"))?;
@@ -463,6 +481,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         bundle,
         RenderVideoRequest {
             out: parsed.out,
+            clock: parsed.clock,
             storyboard,
             storyboard_dir,
             fps: parsed.fps,
@@ -528,6 +547,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
     let mut input: Option<String> = None;
     let mut out: Option<PathBuf> = None;
     let mut storyboard: Option<PathBuf> = None;
+    let mut clock = VideoClock::default();
     let mut fps: Option<u32> = None;
     let mut duration_ms: Option<u64> = None;
     let mut width: u32 = 1280;
@@ -549,6 +569,10 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
                 out = Some(PathBuf::from(
                     args.get(i).ok_or("missing --out <output_path>")?,
                 ));
+            }
+            "--clock" => {
+                i += 1;
+                clock = VideoClock::parse(args.get(i).ok_or("missing --clock <legacy|exact>")?)?;
             }
             "--storyboard" => {
                 i += 1;
@@ -641,6 +665,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
 
     Ok(VideoRenderArgs {
         input: input.ok_or("missing <scene.json | bundle.vxc> input path")?,
+        clock,
         out: out.ok_or("--out <output_path> is required")?,
         storyboard,
         fps,
@@ -708,8 +733,7 @@ fn sort_storyboard_events(events: &mut [StoryboardEvent]) {
 }
 
 struct DispatchCtx<'a> {
-    events: &'a [StoryboardEvent],
-    cursor: usize,
+    clock: VideoClock,
     storyboard_dir: Option<&'a Path>,
     bundle: &'a mut VoxletWorldBundle,
     sim: &'a mut VoxletSimulation,
@@ -717,16 +741,45 @@ struct DispatchCtx<'a> {
 }
 
 impl DispatchCtx<'_> {
-    fn dispatch_due(
+    fn evaluate(&mut self, dt_ms: f32) -> SimFrameSnapshot {
+        if dt_ms == 0. {
+            return self.sim.evaluate_snapshot();
+        }
+        self.renderer.advance_cross_form_morph(
+            dt_ms,
+            self.sim.curve_p1,
+            self.sim.curve_p2,
+            self.sim.morph_arc_strength,
+        );
+        self.sim.step(dt_ms)
+    }
+
+    fn sample_exact(
         &mut self,
-        current_time_ms: u64,
+        timeline: &mut Timeline<'_, StoryboardEvent>,
+        target_ms: u64,
+        pipeliner: &mut HeadlessFramePipeliner,
+    ) -> Result<SimFrameSnapshot, String> {
+        for step in timeline.steps_to(target_ms)? {
+            self.dispatch(step.events, None)?;
+            let snapshot = self.evaluate(step.dt_ms as f32);
+            if step.present {
+                return Ok(snapshot);
+            }
+            // Keep the final viewport for LOD and shatter history. A burst
+            // starts at its own zero-delta boundary before its age advances.
+            pipeliner.advance_frame(self.renderer, self.bundle, &snapshot);
+        }
+        unreachable!("a timeline always yields its target sample")
+    }
+
+    fn dispatch(
+        &mut self,
+        events: &[StoryboardEvent],
         last_snapshot: Option<&SimFrameSnapshot>,
     ) -> Result<(), String> {
-        while self.cursor < self.events.len() && self.events[self.cursor].time_ms <= current_time_ms
-        {
-            let ev = &self.events[self.cursor].event;
-            self.cursor += 1;
-            match ev {
+        for event in events {
+            match &event.event {
                 StoryboardEventKind::PlayClip { actor_id, clip_id } => {
                     self.sim.apply_packet(HostPacket::PlayActorClip {
                         actor_id: actor_id.clone(),
@@ -762,14 +815,15 @@ impl DispatchCtx<'_> {
                     duration_ms,
                     style,
                 } => {
-                    let resolved =
-                        resolve_storyboard_path(self.storyboard_dir, target_bundle_path);
-                    let src_snap = match last_snapshot {
-                        Some(s) => s.clone(),
-                        None => self.sim.evaluate_snapshot(),
+                    let resolved = resolve_storyboard_path(self.storyboard_dir, target_bundle_path);
+                    let src_snap = match (self.clock, last_snapshot) {
+                        // Include earlier edits in this same batch without
+                        // consuming queued bursts or publishing cue edges.
+                        (VideoClock::Exact, _) => self.sim.peek_observed().frame,
+                        (VideoClock::Legacy, Some(s)) => s.clone(),
+                        (VideoClock::Legacy, None) => self.sim.evaluate_snapshot(),
                     };
-                    let src_points =
-                        extract_snapshot_morph_points(self.bundle, &src_snap, 24_000);
+                    let src_points = extract_snapshot_morph_points(self.bundle, &src_snap, 24_000);
                     let new_bundle = load_or_compile_world(&resolved.display().to_string())?;
                     let saved_cam = self.sim.camera;
                     let saved_night = self.sim.night_blend;
@@ -791,7 +845,10 @@ impl DispatchCtx<'_> {
                     if let Some(p) = new_bundle.camera_presets.first() {
                         next_sim.apply_packet(HostPacket::SelectPreset { id: p.id.clone() });
                     }
-                    let dst_snap = next_sim.evaluate_snapshot();
+                    let dst_snap = match self.clock {
+                        VideoClock::Exact => next_sim.peek_observed().frame,
+                        VideoClock::Legacy => next_sim.evaluate_snapshot(),
+                    };
                     self.renderer.upload_bundle(&new_bundle);
                     self.renderer.begin_cross_form_morph(
                         &src_points,
@@ -1060,6 +1117,107 @@ mod tests {
             AspectPreset::Square1x1.resolve_dimensions(1280, 720),
             (720, 720)
         );
+    }
+
+    #[test]
+    fn video_clock_is_explicit_and_invalid_values_are_rejected() {
+        let mut args = vec!["a.vxc".into(), "--out".into(), "frames".into()];
+        assert_eq!(parse_args(&args).unwrap().clock, VideoClock::Legacy);
+        args.push("--clock".into());
+        assert!(parse_args(&args).is_err());
+        args.push("exact".into());
+        assert_eq!(parse_args(&args).unwrap().clock, VideoClock::Exact);
+        args[4] = "unknown".into();
+        assert!(parse_args(&args).is_err());
+    }
+
+    #[test]
+    fn exact_video_clock_submits_intermediate_bursts_and_returns_only_the_target() {
+        let Ok(mut renderer) = VoxletGpuRenderer::new_headless(1) else {
+            return; // GPU adapters are optional on CPU-only test workers.
+        };
+        let recipe = crate::commands::schema::lookup("pixel-grid").unwrap();
+        let grid = serde_json::from_value((recipe.example)()).unwrap();
+        let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&grid).unwrap();
+        let mut bundle = VoxletWorldBundle::decode_vxc(&bytes, &Default::default()).unwrap();
+        let mut sim = VoxletSimulation::new(bundle.clone());
+        renderer.try_upload_bundle(&bundle).unwrap();
+        let actor_id = bundle.actors[0].id.clone();
+        let source = sim.peek_observed().frame;
+        let points = extract_snapshot_morph_points(&bundle, &source, 256);
+        renderer.begin_cross_form_morph(&points, &bundle, &source, 120., 0);
+        let mut pipeline = HeadlessFramePipeliner::new(&renderer, 128, 64);
+        let burst = |time_ms, count| StoryboardEvent {
+            time_ms,
+            event: StoryboardEventKind::SpawnParticleBurst {
+                count,
+                origin: [0.; 3],
+                speed: 1.,
+                spread: 0.,
+                lifetime_sec: 1.,
+                gravity: 0.,
+                size: 1.,
+                color_rgba: [255; 4],
+                end_color_rgba: [0; 4],
+                emissive: 0.,
+                drag: 0.,
+                bounce: 0.,
+            },
+        };
+        let mut events = [
+            burst(100, 7),
+            StoryboardEvent {
+                time_ms: 0,
+                event: StoryboardEventKind::NightBlend { value: 0.25 },
+            },
+            burst(75, 3),
+            StoryboardEvent {
+                time_ms: 75,
+                event: StoryboardEventKind::PlayClip {
+                    actor_id: actor_id.clone(),
+                    clip_id: sim.actor_playback(&actor_id).unwrap().clip_id,
+                },
+            },
+            burst(100, 11),
+        ];
+        sort_storyboard_events(&mut events);
+        let mut timeline = Timeline::from_sorted(&events, |e| e.time_ms).unwrap();
+        let mut ctx = DispatchCtx {
+            clock: VideoClock::Exact,
+            storyboard_dir: None,
+            bundle: &mut bundle,
+            sim: &mut sim,
+            renderer: &mut renderer,
+        };
+        let first = ctx.sample_exact(&mut timeline, 0, &mut pipeline).unwrap();
+        assert_eq!(first.time_ms, 0);
+        assert_eq!(first.night_blend, 0.25);
+        assert!(ctx.renderer.is_cross_form_morph_active());
+        assert!(!ctx.renderer.persistent_particles_active());
+        pipeline
+            .submit_frame(ctx.renderer, ctx.bundle, &first)
+            .unwrap();
+        let snapshot = ctx.sample_exact(&mut timeline, 100, &mut pipeline).unwrap();
+        assert_eq!(pipeline.in_flight(), 1);
+        assert!(ctx.renderer.persistent_particles_active());
+        assert!(ctx.renderer.is_cross_form_morph_active());
+        assert_eq!(snapshot.time_ms, 100);
+        assert_eq!(snapshot.dt_sec, 0.);
+        let playback = ctx.sim.actor_playback(&actor_id).unwrap();
+        assert_eq!(playback.sample.requested_ms, 25.);
+        let counts: Vec<_> = snapshot.particle_bursts.iter().map(|b| b.count).collect();
+        assert_eq!(counts, [7, 11]);
+        pipeline
+            .submit_frame(ctx.renderer, ctx.bundle, &snapshot)
+            .unwrap();
+        let later = ctx.sample_exact(&mut timeline, 120, &mut pipeline).unwrap();
+        assert!(later.particle_bursts.is_empty());
+        assert!(!ctx.renderer.is_cross_form_morph_active());
+        assert_eq!(pipeline.in_flight(), 2);
+        for _ in 0..2 {
+            let (rgba, _) = pipeline.recv_oldest(ctx.renderer).unwrap();
+            assert_eq!(rgba.len(), 128 * 64 * 4);
+        }
     }
 
     #[test]

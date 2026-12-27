@@ -10,6 +10,7 @@ use voxlet_compiler::{
 };
 use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
+use web_sys::js_sys::{Float32Array, Function};
 use web_sys::HtmlCanvasElement;
 
 use crate::runtime::{EmbeddedSurfaceState, VoxletEngineRuntime};
@@ -67,21 +68,16 @@ impl WasmVoxletEngine {
             .or_else(|| caps.formats.first().copied())
             .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
 
-        let alpha_mode = caps
-            .alpha_modes
-            .iter()
-            .copied()
-            .find(|m| *m == wgpu::CompositeAlphaMode::PreMultiplied)
-            .or_else(|| caps.alpha_modes.first().copied())
-            .unwrap_or(wgpu::CompositeAlphaMode::Auto);
-
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width,
             height,
             present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode,
+            // This target exclusively uses BROWSER_WEBGPU. wgpu 24 advertises
+            // only Opaque here, but maps PreMultiplied to GPUCanvasAlphaMode.
+            // Preserve transparent pixels and composited effects over page content.
+            alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
@@ -183,6 +179,70 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = getInspectionMetaJson)]
     pub fn get_inspection_meta_json(&self) -> String {
         self.runtime.inspection_meta_json()
+    }
+
+    #[wasm_bindgen(js_name = stepObserved)]
+    pub fn step_observed(
+        &mut self,
+        dt_ms: f32,
+        compose: Option<Function>,
+    ) -> Result<String, JsValue> {
+        let max_floats = self
+            .runtime
+            .limits
+            .max_instances_per_frame
+            .saturating_mul(voxlet_gpu::VIEW_EFFECT_STRIDE);
+        self.runtime
+            .step_observed_json(dt_ms, |frame, renderer| {
+                if let Some(callback) = &compose {
+                    let packed = callback
+                        .call1(&JsValue::UNDEFINED, &JsValue::from_str(&frame.to_string()))
+                        .map_err(|e| format!("effect composition failed: {e:?}"))?
+                        .dyn_into::<Float32Array>()
+                        .map_err(|_| "expected Float32Array from effect composition")?;
+                    if packed.length() as usize > max_floats {
+                        return Err("view effects exceed the instance limit".into());
+                    }
+                    renderer.set_view_effects(&packed.to_vec())?;
+                }
+                Ok(())
+            })
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = setCardUvProjection)]
+    pub fn set_card_uv_projection(
+        &mut self,
+        card_id: &str,
+        coefficients: &[f32],
+    ) -> Result<(), JsValue> {
+        let gpu = self
+            .runtime
+            .gpu
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("card projection requires a rendering surface"))?;
+        gpu.renderer
+            .set_card_uv_projection(card_id, coefficients)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = sendEffectCommand)]
+    pub fn send_effect_command(&mut self, json: &str) -> Result<(), JsValue> {
+        self.runtime
+            .send_effect_command(json)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = setViewEffects)]
+    pub fn set_view_effects(&mut self, instances: &[f32]) -> Result<(), JsValue> {
+        let gpu = self
+            .runtime
+            .gpu
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("view effects require a rendering surface"))?;
+        gpu.renderer
+            .set_view_effects(instances)
+            .map_err(|e| JsValue::from_str(&e))
     }
 
     #[wasm_bindgen(js_name = getPlaybackTelemetryJson)]

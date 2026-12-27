@@ -3,10 +3,13 @@ import {
   decodeVoxletEvents,
   encodeVoxletPacket,
   type VoxletAuthorRequest,
+  type VoxletController,
+  type VoxletEffectCommand,
   type VoxletEngineEvent,
   type VoxletFrameParticles,
   type VoxletHostPacket,
   type VoxletInspectionMeta,
+  type VoxletObservedFrame,
   type VoxletPlaybackTelemetry,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
@@ -20,8 +23,13 @@ import {
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
 import { inspectTake, inspectView, runtimeCapabilities } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
+import { stepObserved, type VoxletComposeEffects } from './frame.js';
+import { createVoxletController } from './control.js';
+import { StageSource } from './stageSource.js';
+import { sendEffectCommand } from './effects.js';
 
-export interface VoxletStageHandle {
+export interface VoxletStageHandle extends VoxletController {
+  sendEffectCommand: (command: VoxletEffectCommand) => void;
   authorEntity: (request: VoxletAuthorRequest) => VoxletWebAuthoringOutput | null;
   sendPacket: (packet: VoxletHostPacket) => void;
   sendPackets: (packets: VoxletHostPacket[]) => void;
@@ -60,6 +68,7 @@ export interface VoxletStageHandle {
   /** While paused for export, render into the output pixel bounds, preserving the view aspect. */
   setRenderLoopPaused: (paused: boolean, output?: { width: number; height: number }) => void;
   stepDeterministic: (dtMs: number) => void;
+  stepObserved: (dtMs: number, compose?: VoxletComposeEffects) => VoxletObservedFrame | null;
 }
 
 export interface VoxletStageProps {
@@ -108,6 +117,27 @@ function engineMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function readSpeechBubbles(engine: WasmVoxletEngineInstance | null): VoxletSpeechBubble[] {
+  const raw = engine?.getSpeechBubblesJson?.();
+  if (!raw || raw === '[]') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function stageStyle(transparent: boolean): VoxletHostPacket {
+  return {
+    cmd: 'setRenderStyle',
+    transparent_bg: transparent,
+    parallax_strength: 0,
+    dof_strength: 0,
+    sprite_lighting: 0,
+  };
+}
+
 export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>(
   function VoxletStage(props, ref) {
     const {
@@ -138,7 +168,6 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<WasmVoxletEngineInstance | null>(null);
     const moduleRef = useRef<WasmVoxletModule | null>(null);
-    const pendingPacketsRef = useRef<VoxletHostPacket[]>([]);
     const [initError, setInitError] = useState<string | null>(null);
     const [htmlBubbles, setHtmlBubbles] = useState<VoxletSpeechBubble[]>([]);
     const lastHtmlBubblesSigRef = useRef<string>('');
@@ -169,6 +198,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     };
     const pixelUpscaleRef = useRef(pixelUpscale);
     pixelUpscaleRef.current = pixelUpscale;
+    const transparentRef = useRef(transparent);
+    transparentRef.current = transparent;
     const rawSurfelColorRef = useRef(rawSurfelColor);
     rawSurfelColorRef.current = rawSurfelColor;
     const morphOnSwitchRef = useRef(morphOnSwitch);
@@ -182,37 +213,37 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const hasLoadedOnceRef = useRef(false);
-    const lastLoadedUrlRef = useRef<string | undefined>(undefined);
-    const lastLoadedBytesRef = useRef<Uint8Array | null | undefined>(undefined);
-    const sourceRef = useRef({ bundleUrl, bundleBytes, surfelSampling: props.surfelSampling });
-    sourceRef.current = { bundleUrl, bundleBytes, surfelSampling: props.surfelSampling };
-    const pendingLoadRef = useRef<AbortController | null>(null);
-
-    const flushPendingPackets = (engine: WasmVoxletEngineInstance) => {
-      if (pendingPacketsRef.current.length === 0) return;
-      const queued = pendingPacketsRef.current.splice(0, pendingPacketsRef.current.length);
-      for (const pkt of queued) {
-        try {
-          engine.sendPacket(encodeVoxletPacket(pkt));
-        } catch (err) {
-          onErrorRef.current?.(engineMessage(err));
-        }
+    const input = bundleBytes ?? (bundleUrl || null);
+    const source = React.useMemo(() => new StageSource(input), [input]);
+    const sourceRef = useRef({ source, sampling: props.surfelSampling });
+    // Commit the selection before exposing the handle to a parent's layout
+    // effects. A discarded render must not cancel a download or move packets.
+    React.useLayoutEffect(() => {
+      const previous = sourceRef.current.source;
+      if (previous !== source) previous.reset(hasLoadedOnceRef.current ? undefined : source);
+      sourceRef.current = { source, sampling: props.surfelSampling };
+    }, [source, props.surfelSampling]);
+    const loaded = () => sourceRef.current.source.ready ? engineRef.current : null;
+    // Both automatic and manually stepped frames own the displayed anchors.
+    const syncHtmlBubbles = (engine: WasmVoxletEngineInstance | null) => {
+      const mode = speechBubblesModeRef.current;
+      const list = mode === 'gpu' ? [] : readSpeechBubbles(engine);
+      const active = mode === 'auto' && list.length
+        ? list.filter(b => b.has_non_ascii || /[^\x00-\x7F]/.test(b.text))
+        : list;
+      const sig = active.length ? active.map(b =>
+        `${b.actor_id}|${b.text}|${b.emoji ?? ''}|${Math.round((b.screen_x ?? 0.5) * 200)}|${Math.round((b.screen_y ?? 0.25) * 200)}`
+      ).join(';') : '';
+      if (sig !== lastHtmlBubblesSigRef.current) {
+        lastHtmlBubblesSigRef.current = sig;
+        setHtmlBubbles(active);
       }
     };
+    useEffect(() => {
+      syncHtmlBubbles(loaded());
+    }, [source, speechBubbles]);
 
-    const sendPacket = (pkt: VoxletHostPacket) => {
-      const engine = engineRef.current;
-      if (pkt.cmd === 'seekActorTimeMs' && pendingLoadRef.current) {
-        onErrorRef.current?.('An exact seek requires a loaded scene');
-        return;
-      }
-      if (!engine) {
-        if (pendingPacketsRef.current.length >= 256) {
-          pendingPacketsRef.current.shift();
-        }
-        pendingPacketsRef.current.push(pkt);
-        return;
-      }
+    const deliver = (engine: WasmVoxletEngineInstance, pkt: VoxletHostPacket) => {
       try {
         engine.sendPacket(encodeVoxletPacket(pkt));
       } catch (err) {
@@ -220,77 +251,105 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     };
 
-    const sendPackets = (batch: VoxletHostPacket[]) => {
-      for (const pkt of batch) {
-        sendPacket(pkt);
+    // A prop packet belongs to the selected source, including during initial
+    // download. Imperative runtime edits require an already installed scene.
+    const routePacket = (pkt: VoxletHostPacket, declarative: boolean) => {
+      const engine = loaded();
+      if (engine) return deliver(engine, pkt);
+      if (!declarative && (
+        pkt.cmd === 'spawnActor' || pkt.cmd === 'despawnActor' || pkt.cmd === 'setActorTransform' ||
+        pkt.cmd === 'resetActorTransform' || pkt.cmd === 'playActorSequence' ||
+        pkt.cmd === 'setActorPoseLayer' || pkt.cmd === 'setClipMarkers'
+      )) {
+        onErrorRef.current?.('Runtime commands require a loaded scene');
+        return;
+      }
+      if (!declarative && pkt.cmd === 'seekActorTimeMs' && engineRef.current) {
+        onErrorRef.current?.('An exact seek requires a loaded scene');
+        return;
+      }
+      if (!sourceRef.current.source.defer(pkt, declarative) && !declarative) {
+        onErrorRef.current?.('Scene load failed');
       }
     };
 
-    const finishLoad = (engine: WasmVoxletEngineInstance, bytes?: Uint8Array | null, url?: string) => {
-      pendingLoadRef.current?.abort();
-      pendingLoadRef.current = null;
-      setInitError(null);
-      hasLoadedOnceRef.current = true;
-      lastLoadedUrlRef.current = bytes ? undefined : url;
-      lastLoadedBytesRef.current = bytes;
-      flushPendingPackets(engine);
+    const sendPacket = (pkt: VoxletHostPacket) => routePacket(pkt, false);
+    const sendPackets = (batch: VoxletHostPacket[]) => {
+      for (const pkt of batch) sendPacket(pkt);
     };
 
-    // A slow initial URL must not replace a later prop change or direct import.
+    const applyUpscale = (engine: WasmVoxletEngineInstance, upscale: number) => {
+      if (engine.setPixelUpscale) engine.setPixelUpscale(upscale);
+      else deliver(engine, { cmd: 'setPixelUpscale', upscale });
+    };
+
+    const finishLoad = (engine: WasmVoxletEngineInstance, direct = false) => {
+      applyUpscale(engine, pixelUpscaleRef.current);
+      if (transparentRef.current) deliver(engine, stageStyle(true));
+      const initial = sourceRef.current.source.finish(pausedRef.current, direct);
+      if (direct) {
+        syncHtmlBubbles(null);
+        setInitError(null);
+      }
+      hasLoadedOnceRef.current = true;
+      for (const pkt of initial) deliver(engine, pkt);
+    };
+
     const loadSource = async (engine: WasmVoxletEngineInstance) => {
-      const replacedPending = pendingLoadRef.current !== null;
-      pendingLoadRef.current?.abort();
-      const request = new AbortController();
-      pendingLoadRef.current = request;
-      const { bundleUrl: url, bundleBytes: bytes } = sourceRef.current;
-      const superseded = () => request.signal.aborted || engineRef.current !== engine ||
-        sourceRef.current.bundleBytes !== bytes || sourceRef.current.bundleUrl !== url;
+      const { source: selected, sampling } = sourceRef.current;
+      const current = () => engineRef.current === engine && sourceRef.current.source === selected;
       try {
-        let data = bytes;
-        if (!data && url && (replacedPending || url !== lastLoadedUrlRef.current)) {
-          const response = await fetch(url, { signal: request.signal });
-          if (!response.ok) throw new Error(`HTTP ${response.status} loading ${url}`);
-          data = new Uint8Array(await response.arrayBuffer());
-        }
-        if (superseded()) return;
-        const sampling = sourceRef.current.surfelSampling;
-        if (sampling && !engine.setSurfelSampling) throw Error('This runtime cannot lock surface sampling');
-        if (sampling && (!Number.isInteger(sampling.particleBudget) ||
-            sampling.particleBudget <= 0 || sampling.particleBudget > 0xffffffff)) {
-          throw Error('Invalid surface point budget');
-        }
-        engine.setSurfelSampling?.(sampling?.detail, sampling?.particleBudget);
-        if (data && (replacedPending || data !== lastLoadedBytesRef.current)) {
+        const ready = await selected.load(data => {
+          if (!current()) return;
+          if (sampling && !engine.setSurfelSampling) throw Error('This runtime cannot lock surface sampling');
+          if (sampling && (!Number.isInteger(sampling.particleBudget) ||
+              sampling.particleBudget <= 0 || sampling.particleBudget > 0xffffffff)) {
+            throw Error('Invalid surface point budget');
+          }
+          engine.setSurfelSampling?.(sampling?.detail, sampling?.particleBudget);
+          if (!data) return;
           if (hasLoadedOnceRef.current && morphOnSwitchRef.current && engine.morphToVxc) {
             engine.morphToVxc(data, morphDurationMsRef.current, morphStyleRef.current);
           } else {
             engine.loadVxc(data);
           }
-          finishLoad(engine, bytes, url);
-        } else {
-          flushPendingPackets(engine);
-        }
+          finishLoad(engine);
+        }, packet, packets);
+        if (ready && current()) setInitError(null);
       } catch (err) {
-        if (superseded()) return;
+        if (!current()) return;
         const message = engineMessage(err);
         setInitError(message);
         onErrorRef.current?.(message);
-      } finally {
-        if (pendingLoadRef.current === request) pendingLoadRef.current = null;
       }
     };
 
-    const loaded = () => pendingLoadRef.current ? null : engineRef.current;
-
-    useImperativeHandle(ref, () => ({
+    useImperativeHandle(ref, (): VoxletStageHandle => ({
       sendPacket,
       sendPackets,
+      observeActors: (options) => {
+        const engine = loaded();
+        return engine ? createVoxletController(engine).observeActors(options) : { ok: false, reason: 'noScene' };
+      },
+      checkActions: (cursor, packets) => {
+        const engine = loaded();
+        return engine ? createVoxletController(engine).checkActions(cursor, packets) : { ok: false, reason: 'noScene' };
+      },
+      act: (cursor, packets) => {
+        const engine = loaded();
+        return engine ? createVoxletController(engine).act(cursor, packets) : { ok: false, reason: 'noScene' };
+      },
+      sendEffectCommand: (command) => {
+        const engine = loaded();
+        if (!engine) throw new Error('Effects require a loaded scene');
+        sendEffectCommand(engine, command);
+      },
       loadVxcBytes: (bytes: Uint8Array) => {
         try {
           const engine = engineRef.current;
           if (!engine) return;
           engine.loadVxc(bytes);
-          finishLoad(engine, bytes);
+          finishLoad(engine, true);
         } catch (err) {
           onError?.(engineMessage(err));
         }
@@ -308,7 +367,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           } else {
             engine.loadVxc(bytes);
           }
-          finishLoad(engine, bytes);
+          finishLoad(engine, true);
         } catch (err) {
           onError?.(engineMessage(err));
         }
@@ -367,8 +426,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getInspectionMeta: () => {
-        if (pendingLoadRef.current) return null;
-        const raw = engineRef.current?.getInspectionMetaJson?.();
+        const raw = loaded()?.getInspectionMetaJson?.();
         if (!raw || raw === '{}') return null;
         try {
           return JSON.parse(raw) as VoxletInspectionMeta;
@@ -377,8 +435,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getPlaybackTelemetry: () => {
-        if (pendingLoadRef.current) return null;
-        const raw = engineRef.current?.getPlaybackTelemetryJson?.();
+        const raw = loaded()?.getPlaybackTelemetryJson?.();
         if (!raw || raw === '{}') return null;
         try {
           return JSON.parse(raw) as VoxletPlaybackTelemetry;
@@ -387,8 +444,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getActorPose: (actorId: string, surfaceId = ''): VoxletPoseResult => {
-        const engine = engineRef.current;
-        if (!engine || pendingLoadRef.current) return { ok: false, reason: 'noScene' };
+        const engine = loaded();
+        if (!engine) return { ok: false, reason: 'noScene' };
         if (!engine.getActorPoseJson) return { ok: false, reason: 'unsupported' };
         try {
           const pose = JSON.parse(engine.getActorPoseJson(actorId, surfaceId)) as VoxletPoseResult;
@@ -405,18 +462,16 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       captureTake: (actorId, surfaceId = '') => inspectTake(loaded(), actorId, surfaceId),
       replayTake: (actorId, take, surfaceId = '') => inspectTake(loaded(), actorId, surfaceId, take),
       getRuntimeCapabilities: () => runtimeCapabilities(engineRef.current, moduleRef.current),
-      resetPoseComparison: () => engineRef.current?.resetPoseComparison?.(),
+      resetPoseComparison: () => loaded()?.resetPoseComparison?.(),
       getFrameRgba: (frameIndex: number) => {
-        if (pendingLoadRef.current) return null;
         try {
-          return engineRef.current?.getFrameRgba?.(frameIndex) ?? null;
+          return loaded()?.getFrameRgba?.(frameIndex) ?? null;
         } catch {
           return null;
         }
       },
       getFrameParticles: (frameIndex: number) => {
-        if (pendingLoadRef.current) return null;
-        const raw = engineRef.current?.getFrameParticlesJson?.(frameIndex);
+        const raw = loaded()?.getFrameParticlesJson?.(frameIndex);
         if (!raw || raw === 'null') return null;
         try {
           return JSON.parse(raw) as VoxletFrameParticles;
@@ -426,42 +481,47 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       },
       setInspectActor: (actorId: string) => {
         try {
-          engineRef.current?.setInspectActor?.(actorId);
+          loaded()?.setInspectActor?.(actorId);
         } catch (err) {
           onError?.(engineMessage(err));
         }
       },
       pickActorAt: (ndcX: number, ndcY: number, aspect: number) => {
         try {
-          return engineRef.current?.pickActorAt?.(ndcX, ndcY, aspect) ?? null;
+          return loaded()?.pickActorAt?.(ndcX, ndcY, aspect) ?? null;
         } catch {
           return null;
         }
       },
-      getSpeechBubbles: () => {
-        const raw = engineRef.current?.getSpeechBubblesJson?.();
-        if (!raw || raw === '[]') return [];
-        try {
-          const parsed = JSON.parse(raw);
-          return Array.isArray(parsed) ? (parsed as VoxletSpeechBubble[]) : [];
-        } catch {
-          return [];
-        }
-      },
+      getSpeechBubbles: () => readSpeechBubbles(loaded()),
       getCanvasElement: () => canvasRef.current,
       setRenderLoopPaused: (nextPaused, output) => {
         exportSize.current = nextPaused ? output : undefined;
         renderLoopPausedRef.current = nextPaused;
         resizeCanvas();
       },
+      stepObserved: (dtMs, compose) => {
+        const engine = loaded();
+        if (!engine) return null;
+        try {
+          const { frame, events } = stepObserved(engine, dtMs, compose);
+          if (frame) syncHtmlBubbles(engine);
+          if (events.length) onEventsRef.current?.(events);
+          return frame;
+        } catch (err) {
+          onErrorRef.current?.(err instanceof Error ? err.message : String(err));
+          return null;
+        }
+      },
       stepDeterministic: (dtMs: number) => {
-        const engine = engineRef.current;
+        const engine = loaded();
         if (!engine) return;
         try {
           const evJson =
             typeof engine.stepDeterministic === 'function'
               ? engine.stepDeterministic(dtMs)
               : engine.stepAndRender?.(dtMs);
+          syncHtmlBubbles(engine);
           if (evJson && onEventsRef.current) {
             const parsed = decodeVoxletEvents(evJson);
             if (parsed.length > 0) onEventsRef.current(parsed);
@@ -473,12 +533,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     }));
 
     useEffect(() => {
-      sendPacket({ cmd: 'setPaused', paused });
+      if (loaded()) sendPacket({ cmd: 'setPaused', paused });
     }, [paused]);
 
     useEffect(() => {
-      engineRef.current?.setPixelUpscale?.(pixelUpscale);
-      sendPacket({ cmd: 'setPixelUpscale', upscale: pixelUpscale });
+      const engine = loaded();
+      if (engine) applyUpscale(engine, pixelUpscale);
     }, [pixelUpscale]);
 
     useEffect(() => {
@@ -486,23 +546,16 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     }, [rawSurfelColor]);
 
     useEffect(() => {
-      if (!transparent && !engineRef.current) return;
-      sendPacket({
-        cmd: 'setRenderStyle',
-        transparent_bg: transparent,
-        parallax_strength: 0,
-        dof_strength: 0,
-        sprite_lighting: 0,
-      });
+      if (loaded()) sendPacket(stageStyle(transparent));
     }, [transparent]);
 
     useEffect(() => {
-      if (packet) sendPacket(packet);
-    }, [packet]);
+      if (packet) routePacket(packet, true);
+    }, [packet, source]);
 
     useEffect(() => {
-      if (packets && packets.length > 0) sendPackets(packets);
-    }, [packets]);
+      for (const pkt of packets ?? []) routePacket(pkt, true);
+    }, [packets, source]);
 
     useEffect(() => {
       let cancelled = false;
@@ -540,7 +593,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
           const tick = (nowMs: number) => {
             if (cancelled) return;
-            if (renderLoopPausedRef.current || pendingLoadRef.current) {
+            if (renderLoopPausedRef.current || !loaded()) {
               lastMs = nowMs;
               rafId = requestAnimationFrame(tick);
               return;
@@ -558,35 +611,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
             try {
               const evJson = engine.stepAndRender(simDtMs);
+              syncHtmlBubbles(engine);
               if (evJson && onEventsRef.current) {
                 const parsed = decodeVoxletEvents(evJson);
                 if (parsed.length > 0) onEventsRef.current(parsed);
-              }
-              const bubbleMode = speechBubblesModeRef.current;
-              if (bubbleMode !== 'gpu' && engine.getSpeechBubblesJson) {
-                const rawBubbles = engine.getSpeechBubblesJson();
-                if (!rawBubbles || rawBubbles === '[]') {
-                  if (lastHtmlBubblesSigRef.current !== '') {
-                    lastHtmlBubblesSigRef.current = '';
-                    setHtmlBubbles([]);
-                  }
-                } else {
-                  const list = JSON.parse(rawBubbles) as VoxletSpeechBubble[];
-                  const active =
-                    bubbleMode === 'html'
-                      ? list
-                      : list.filter((b) => b.has_non_ascii || /[^\x00-\x7F]/.test(b.text));
-                  const sig = active
-                    .map(
-                      (b) =>
-                        `${b.actor_id}|${b.text}|${b.emoji ?? ''}|${Math.round((b.screen_x ?? 0.5) * 200)}|${Math.round((b.screen_y ?? 0.25) * 200)}`
-                    )
-                    .join(';');
-                  if (sig !== lastHtmlBubblesSigRef.current) {
-                    lastHtmlBubblesSigRef.current = sig;
-                    setHtmlBubbles(active);
-                  }
-                }
               }
             } catch (err) {
               onErrorRef.current?.(engineMessage(err));
@@ -606,21 +634,18 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
       return () => {
         cancelled = true;
-        pendingLoadRef.current?.abort();
-        pendingLoadRef.current = null;
+        sourceRef.current.source.reset();
         renderLoopPausedRef.current = false;
         if (rafId) cancelAnimationFrame(rafId);
         engineRef.current?.free?.();
         engineRef.current = null;
         hasLoadedOnceRef.current = false;
-        lastLoadedUrlRef.current = undefined;
-        lastLoadedBytesRef.current = undefined;
       };
     }, []);
 
     useEffect(() => {
       if (engineRef.current) void loadSource(engineRef.current);
-    }, [bundleUrl, bundleBytes, props.surfelSampling?.detail, props.surfelSampling?.particleBudget]);
+    }, [source, props.surfelSampling?.detail, props.surfelSampling?.particleBudget]);
 
     useEffect(() => {
       resizeCanvas();
@@ -640,9 +665,10 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       orbit: false,
     });
 
-    if (initError && fallback !== undefined) {
-      return <>{fallback}</>;
-    }
+    // A replacement may fail after WebGPU has attached. Keep that exact
+    // canvas mounted for the next successful load or direct import.
+    const showFallback = !!initError && fallback !== undefined;
+    if (showFallback && !engineRef.current) return <>{fallback}</>;
 
     return (
       <div
@@ -661,6 +687,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             width: '100%',
             height: '100%',
             display: 'block',
+            visibility: showFallback ? 'hidden' : undefined,
             imageRendering: 'pixelated',
             background: transparent ? 'transparent' : undefined,
             cursor: interactive ? 'grab' : 'default',
@@ -701,7 +728,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             sendPacket({ cmd: 'zoomCamera', factor });
           }}
         />
-        {htmlBubbles.length > 0 && (
+        {showFallback && <div style={{ position: 'absolute', inset: 0 }}>{fallback}</div>}
+        {!showFallback && htmlBubbles.length > 0 && (
           <div
             style={{
               position: 'absolute',

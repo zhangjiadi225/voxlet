@@ -117,6 +117,7 @@ pub struct CardInstanceGpu {
     pub tex_meta: [u32; 4],
     pub wind_pitch: [f32; 4],
     pub blend_meta: [u32; 4], // x = prev_frame_offset, y = blend_u16 (0..65535), z = pack(ffd_bend_i16, ffd_squash_i16), w = pack(ffd_hair_wave_i16, ffd_blink_u16)
+    pub uv_projection: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -211,7 +212,11 @@ pub(crate) struct IndexedCardPages {
     padding: Vec<u8>,
 }
 
+pub(crate) const IDENTITY_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
+
 pub(crate) struct CardPoolMeta {
+    pub card_id: String,
+    pub uv_projection: [[f32; 4]; 2],
     pub pages: Option<IndexedCardPages>,
     /// Shares the lifetime of this card's pool offsets, including across bundle replacement.
     pub accessor: Option<voxlet_format::IndexedDeltaAccessor>,

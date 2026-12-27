@@ -26,6 +26,7 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--qa] [--render-video <out.mp4>]
   voxlet entity inspect <entity.json | entity-build.json> [--json]
   voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
+    Use sprite_plan for grid, clip and anchor proposals. Review region_options before a regions query.
   voxlet entity edit <directory> --request <JSON | file>
     Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.
     Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.

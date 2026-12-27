@@ -1,6 +1,6 @@
 //! Read-only observations of a live pose or independent replays of the loaded world.
 
-use super::{tool_error, tool_png_ok, McpSession};
+use super::{placement::Framing, tool_error, tool_png_ok, McpSession};
 use crate::commands::render_qa::{diagnostic_sheet, draw_badge_label, draw_world_overlay_on_view};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, RgbaImage};
 use serde::Deserialize;
@@ -91,7 +91,7 @@ fn with_sample<T>(
 }
 
 pub(super) fn call_render_view(session: &mut McpSession, args: &Value) -> Value {
-    let (Some(bundle), Some(live)) = (&session.bundle, &session.sim) else {
+    let (Some(bundle), Some(live)) = (&mut session.bundle, &session.sim) else {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
     let request = match Request::parse(args, live) {
@@ -122,7 +122,7 @@ pub(super) fn call_render_view(session: &mut McpSession, args: &Value) -> Value 
 }
 
 fn render(
-    bundle: &VoxletWorldBundle,
+    bundle: &mut VoxletWorldBundle,
     live: &VoxletSimulation,
     renderer: &mut VoxletGpuRenderer,
     request: Request,
@@ -143,12 +143,19 @@ fn render(
         "night_blend":night, "upscale":upscale
     });
     if request.replaying() {
-        metadata["replay_scope"] = json!("Loaded world from time zero with selected clips and current camera settings. Live parameter changes, transitions and GPU particles are excluded.");
+        metadata["replay_scope"] = json!("Loaded world from time zero with selected clips and current camera settings. Live placement overrides, parameter changes, transitions and GPU particles are excluded.");
     }
-    let overlay =
-        (request.overlay_grid && !request.diag_views).then(|| inspect_world_bundle(bundle));
     let mut panel = |time| {
         with_sample(live, time, |source, base| {
+            // A replay strip can put the same actor in a different place in
+            // every panel. Frame and annotate the sampled scene each time.
+            let framing;
+            let bundle = if request.overlay_grid || request.diag_views {
+                framing = Framing::sample(bundle, source);
+                framing.scene()
+            } else {
+                &*bundle
+            };
             let mut draw = |camera: CameraState, size| {
                 let mut view = source.evaluate_view(
                     base,
@@ -200,7 +207,7 @@ fn render(
             let rgba = draw(live.camera, [width, height])?;
             let mut image =
                 RgbaImage::from_raw(width, height, rgba).ok_or("invalid rendered RGBA buffer")?;
-            if let Some(report) = &overlay {
+            if request.overlay_grid {
                 draw_world_overlay_on_view(
                     &mut image,
                     0,
@@ -209,7 +216,7 @@ fn render(
                     height,
                     bundle,
                     &live.camera,
-                    report,
+                    &inspect_world_bundle(bundle),
                 );
             }
             Ok(image)

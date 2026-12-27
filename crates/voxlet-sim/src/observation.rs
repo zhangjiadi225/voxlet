@@ -30,6 +30,16 @@ impl From<crate::CameraState> for ReplayCamera {
     }
 }
 
+/// The absolute stationary root, before director offsets and secondary motion.
+/// A take captures a pose, never a movement that happened to be in flight.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakePlacement {
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub scale: f32,
+}
+
 /// One actor's input to a deterministic frame. Retain the unwrapped clip clock
 /// separately from the scene clock driving secondary motion and director cues.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +55,12 @@ pub struct PlaybackTake {
     pub parallax_strength: Option<f32>,
     pub lod_bias: Option<f32>,
     pub secondary_motion: Option<bool>,
+    /// Unmodified stationary actors use their authored, surface-adjusted root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<TakePlacement>,
+    /// Absent in older captures, which always replay without an overlay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_layer: Option<crate::packet::ActorPoseLayer>,
 }
 
 #[derive(Debug, Clone)]
@@ -88,6 +104,9 @@ pub struct ActorPose {
     pub bones: Vec<Mat4>,
     /// Socket index and world anchor, including unequipped sockets.
     pub sockets: Vec<(usize, Vec3)>,
+    /// World transforms in the same order as sockets. View copies retain the
+    /// logical anchors above while these reflect the visible rig, even when empty.
+    pub socket_transforms: Vec<Mat4>,
     /// Bone index and the same solved joints used to draw the limb.
     pub ik: Vec<(usize, TwoBoneIkSolution)>,
     pub cards: Range<usize>,
@@ -99,7 +118,17 @@ pub struct ActorPose {
     pub variant_clip: Option<String>,
     pub variant_basis: Option<String>,
     pub(crate) effective_yaw: f32,
+    pub(crate) placement: Option<TakePlacement>,
+    pub(crate) pose_layer: Option<std::sync::Arc<crate::animation::BoundPoseLayer>>,
     pub(crate) view_input: Option<Box<crate::view::ActorViewInput>>,
+}
+
+impl ActorPose {
+    /// World transform of a socket in this evaluation, before any part is drawn.
+    pub fn socket_transform(&self, socket_index: usize) -> Option<Mat4> {
+        let index = self.sockets.iter().position(|(i, _)| *i == socket_index)?;
+        self.socket_transforms.get(index).copied()
+    }
 }
 
 impl ObservedFrame {
@@ -247,6 +276,9 @@ impl VoxletSimulation {
         actor_id: &str,
     ) -> Result<PlaybackTake, String> {
         use crate::agent_rt::ParamValueSource;
+        if frame.frame.roster_revision != self.roster_revision {
+            return Err("staleSample".into());
+        }
         let pose = frame
             .actors
             .iter()
@@ -262,7 +294,15 @@ impl VoxletSimulation {
         if !self.matches_action(pose, &pose.requested, frame.frame.camera.yaw_rad) {
             return Err("undeclaredVariant".into());
         }
+        let placement = if let Some(root) = pose.placement {
+            let (_, position, yaw, scale) = self.actor_placement(actor_id, None)?;
+            ((root.position, root.yaw, root.scale) != (position.to_array(), yaw, scale))
+                .then_some(root)
+        } else {
+            None
+        };
         Ok(PlaybackTake {
+            placement,
             actor_id: Some(actor_id.into()),
             clip: pose.requested.clone(),
             time_ms: pose.clock_ms,
@@ -278,6 +318,7 @@ impl VoxletSimulation {
             parallax_strength: Some(frame.frame.parallax_strength),
             lod_bias: Some(frame.frame.surfel_lod_bias),
             secondary_motion: Some(self.secondary_motion_enabled),
+            pose_layer: pose.pose_layer.as_ref().map(|layer| layer.spec.clone()),
         })
     }
 
@@ -303,6 +344,17 @@ impl VoxletSimulation {
             return Err("actorMismatch".into());
         }
         let idx = self.seek_target(actor_id, &take.clip, take.time_ms as u64)?;
+        let (_, pose_layer) = self.pose_layer_target(actor_id, take.pose_layer.as_ref())?;
+        let stationary = matches!(
+            self.bundle.actors[idx].behavior,
+            voxlet_format::ActorBehavior::Stationary { .. }
+        );
+        let placement = if stationary || take.placement.is_some() {
+            let transform = take.placement.map(|p| (p.position, p.yaw, Some(p.scale)));
+            Some(self.actor_placement(actor_id, transform)?)
+        } else {
+            None
+        };
         let camera = crate::HostPacket::SetCamera {
             target: take.camera.target,
             yaw_rad: take.camera.yaw_rad,
@@ -340,6 +392,7 @@ impl VoxletSimulation {
             self.clock_remainder_ms,
         );
         let pending = self.pending_events.len();
+        let revision = self.control_revision;
         self.try_apply_packet(camera)?;
         self.paused = true;
         self.time_ms = scene_time;
@@ -350,7 +403,15 @@ impl VoxletSimulation {
             .secondary_motion
             .unwrap_or(self.secondary_motion_enabled);
         self.bone_previews.remove(&idx);
+        if let Some((_, position, yaw, scale)) = placement {
+            let state = &mut self.actors[idx];
+            state.position = position;
+            state.yaw = yaw;
+            state.scale = scale;
+            state.movement = None;
+        }
         self.actors[idx].seek(&take.clip, take.time_ms);
+        self.actors[idx].pose_layer = pose_layer;
         for name in previous.1.param_overrides.keys() {
             if !take.overrides.contains_key(name) {
                 self.apply_packet(crate::HostPacket::ClearAgentParam {
@@ -366,6 +427,7 @@ impl VoxletSimulation {
                 value,
             });
         }
+        self.refresh_bubble_positions();
         let mut actors = Vec::new();
         let frame = self.snapshot_with_poses(Some(&mut actors), true);
         self.pending_events.truncate(pending);
@@ -396,6 +458,8 @@ impl VoxletSimulation {
                 self.clock_remainder_ms,
             ) = previous;
             self.particle_bursts = observed.frame.particle_bursts;
+            self.control_revision = revision;
+            self.refresh_bubble_positions();
             return Err(reason);
         }
         Ok(observed)
@@ -419,16 +483,28 @@ impl VoxletSimulation {
         if time_ms > (1_u64 << 53) - 1 {
             return Err("time_ms must be exactly representable by the playback clock".into());
         }
+        self.actor_clip_target(actor_id, clip_id)
+            .map(|(idx, _)| idx)
+    }
+
+    pub(super) fn actor_clip_target(
+        &self,
+        actor_id: &str,
+        clip_id: &str,
+    ) -> Result<(usize, &voxlet_format::MotionClip3D), String> {
         let &idx = self
             .actor_lookup
             .get(actor_id)
+            .filter(|_| actor_id != "*")
             .ok_or_else(|| format!("unknown actor {actor_id}"))?;
         let spec = &self.bundle.actors[self.actors[idx].spec_idx];
         let rig = &self.bundle.rigs[*self.rig_lookup.get(&spec.rig_id).ok_or("missing rig")?];
-        if !rig.clips.iter().any(|c| c.id == clip_id) {
-            return Err(format!("no clip {clip_id} on rig {}", rig.id));
-        }
-        Ok(idx)
+        let clip = rig
+            .clips
+            .iter()
+            .find(|c| c.id == clip_id)
+            .ok_or_else(|| format!("no clip {clip_id} on rig {}", rig.id))?;
+        Ok((idx, clip))
     }
 
     pub fn seek_actor_time_ms(
@@ -437,8 +513,9 @@ impl VoxletSimulation {
         clip_id: &str,
         time_ms: u64,
     ) -> Result<(), String> {
-        self.seek_actor_time_ms_changed(actor_id, clip_id, time_ms)
-            .map(|_| ())
+        self.seek_actor_time_ms_changed(actor_id, clip_id, time_ms)?;
+        self.control_revision = self.control_revision.wrapping_add(1);
+        Ok(())
     }
 
     pub(super) fn seek_actor_time_ms_changed(
@@ -451,6 +528,7 @@ impl VoxletSimulation {
         let removed_preview = self.bone_previews.remove(&idx).is_some();
         let actor = &mut self.actors[idx];
         let changed = removed_preview
+            || actor.seek_interrupts_animation()
             || actor.override_clip_id.as_deref() != Some(clip_id)
             || actor.active_clip_id != clip_id
             || actor.transition_from_clip_id.is_some()

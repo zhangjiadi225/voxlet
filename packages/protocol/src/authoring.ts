@@ -435,6 +435,30 @@ export interface VoxletRegionOptions {
   };
 }
 
+export interface VoxletSpritePlanOptions {
+  /** Omit to propose regular splits along transparent gutters. */
+  grid?: XY;
+  group?: 'alpha' | 'rgba';
+  /** Visible first-cell pixel to follow over unique translations. */
+  seed?: XY;
+  /** Required to propose editable region_options for multiple cells. */
+  frame_ms?: number;
+  include_runs?: boolean;
+}
+
+export interface VoxletSpriteCell {
+  rect: [number, number, number, number];
+  starts_clip?: 'first' | 'row' | 'after_blank';
+  silhouette: null | {
+    bounds: [number, number, number, number];
+    top: XY;
+    bottom: XY;
+    bottom_spans: number;
+    touches_bottom: boolean;
+    runs?: Array<[row: number, left: number, endExclusive: number]>;
+  };
+}
+
 export interface VoxletRegionCandidate {
   id: number;
   bounds: [number, number, number, number];
@@ -468,6 +492,7 @@ export type VoxletSplitInput =
 
 export type VoxletAuthorRequest =
   | { op: 'split'; entity_id: string; license?: string; size: XY; input: VoxletSplitInput }
+  | { op: 'sprite_plan'; size: XY; rgba_hex: string; options?: VoxletSpritePlanOptions }
   | { op: 'regions'; size: XY; rgba_hex: string; options?: VoxletRegionOptions }
   | { op: 'build'; source: VoxletEntitySource; rep?: string }
   | { op: 'query'; source: VoxletEntitySource; request: EntityQuery; policy?: VoxletAuthorPolicy }
@@ -519,6 +544,14 @@ export interface VoxletAuthorResult extends Fields {
   source_id?: string;
   canvas?: XY;
   frames?: Array<{ regions: VoxletRegionCandidate[] }>;
+  /** sprite_plan outputs. Review the proposals before confirming pixel ownership. */
+  grid?: XY;
+  group?: 'alpha' | 'rgba';
+  grid_candidates?: [columns: number[], rows: number[]];
+  cells?: VoxletSpriteCell[];
+  track?: { points: XY[]; regions: number[]; lost_at?: number };
+  clips?: string;
+  region_options?: VoxletRegionOptions;
   primary_vxc_path?: string;
   representations?: Record<string, Fields & { vxc_path: string; clip_ids: string[] }>;
   revision?: string;

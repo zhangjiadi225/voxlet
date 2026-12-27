@@ -8,17 +8,21 @@ use serde_json::{json, Value};
 use std::{collections::BTreeSet, path::Path};
 use voxlet_compiler::{
     media::storage,
-    pipelines::sprite::regions::{Analysis, Options},
+    pipelines::sprite::regions::{plan::PlanOptions, Analysis, Options},
 };
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Scan {
-    #[serde(rename = "op")]
-    _op: String,
-    #[serde(default)]
-    options: Options,
-    map: Option<Map>,
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Scan {
+    Regions {
+        #[serde(default)]
+        options: Options,
+        map: Option<Map>,
+    },
+    SpritePlan {
+        #[serde(default)]
+        options: PlanOptions,
+    },
 }
 
 #[derive(Default, Deserialize)]
@@ -31,11 +35,19 @@ struct Map {
 pub(super) fn inspect(path: &Path, request: Value) -> Result<Value, String> {
     let scan: Scan = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let (w, h) = image::image_dimensions(path).map_err(|e| e.to_string())?;
-    scan.options.dimensions([w, h])?;
-    let image = storage::load_rgba8(path).map_err(|e| e.to_string())?;
-    let analysis = scan.options.analyze(&image)?;
+    let load = || storage::load_rgba8(path).map_err(|e| e.to_string());
+    let (options, map) = match scan {
+        Scan::SpritePlan { options } => {
+            options.dimensions([w, h])?;
+            return Ok(json!(options.analyze(&load()?)?));
+        }
+        Scan::Regions { options, map } => (options, map),
+    };
+    options.dimensions([w, h])?;
+    let image = load()?;
+    let analysis = options.analyze(&image)?;
     let mut result = json!(analysis);
-    if let Some(map) = scan.map {
+    if let Some(map) = map {
         let (preview, unlabeled) = map.draw(&image, &analysis)?;
         let root = path.parent().unwrap_or(Path::new("."));
         let name = format!("regions-{}-{}", analysis.source_id, map.frame);

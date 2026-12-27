@@ -9,9 +9,9 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use sprite_plan on a sheet to propose a grid, clips and anchors before confirming regions. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, a local image for regions, saved scene directory for scene/scene_render, or library root for request.preview."},
+            "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, a local image for sprite_plan or regions, saved scene directory for scene/scene_render, or library root for request.preview."},
                 "draft":{"type":"string","description":"Optional pending entity operation ID. Omit draft when using request.preview."},
                 "image_index":{"type":"integer","minimum":0,"description":"Attach one original PNG by zero-based frames index. For scene_render use 0 for image, 1 for reference."},
                 "expected_revision":{"type":"string","description":"For render, require the entity revision returned by a previous query."},
@@ -231,6 +231,49 @@ fn fresh_process_reads_the_same_archived_motion_and_rejects_stale_edits() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn sprite_plan_uses_the_same_pixels_in_mcp_cli_and_memory() {
+    use image::{Rgba, RgbaImage};
+    use voxlet_authoring::portable::Request;
+    use voxlet_compiler::media::storage::ScratchDir;
+    let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let path = scratch.path().join("sheet.png");
+    let mut image = RgbaImage::new(8, 4);
+    image.put_pixel(1, 1, Rgba([13, 70, 224, 255]));
+    image.put_pixel(6, 1, Rgba([13, 70, 224, 255]));
+    image.save(&path).unwrap();
+    let args = json!({"op":"sprite_plan","options":{"frame_ms":100,"seed":[1,1]}});
+    let result = call(NAMES[0], &json!({"path":path,"request":args}));
+    assert_eq!(result["isError"], false, "{result}");
+    let plan: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(plan["grid"], json!([2, 1]));
+    assert_eq!(plan["track"]["points"], json!([[1, 1], [2, 1]]));
+    assert_eq!(plan, dispatch(false, &path, args.clone(), None).unwrap());
+    assert!(dispatch(false, &path, args.clone(), Some("draft")).is_err());
+    assert!(dispatch(
+        false,
+        &path,
+        json!({"op":"sprite_plan","options":{"confirm":{}}}),
+        None
+    )
+    .is_err());
+    let mut inline = args;
+    inline["size"] = json!([8, 4]);
+    let hex: String = image.as_raw().iter().map(|b| format!("{b:02x}")).collect();
+    inline["rgba_hex"] = json!(hex);
+    let portable = serde_json::from_value::<Request>(inline)
+        .unwrap()
+        .run()
+        .unwrap();
+    assert_eq!(plan, portable.result);
+    assert!(portable.files.is_empty());
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
+    let review = json!({"op":"regions","options":plan["region_options"]});
+    let checked = dispatch(false, &path, review, None).unwrap();
+    assert_eq!(checked["source_id"], plan["source_id"]);
+    assert!(checked["candidate"].is_object());
 }
 
 #[test]

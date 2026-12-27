@@ -45,6 +45,8 @@ When one actor shares its source with other actors, [preview the draft in the sa
 
 For [a later editing session](../../docs/AUTHORING.md#hand-off-editable-work), keep the original inputs, project history, exact candidate and visual evidence. For a pixel grid, keep the JSON recipe. With MCP add `out_recipe_path` to `voxlet_craft_pixel`, then use `read_recipe_path` alone to reopen it. Use fresh paths for changed versions.
 
+For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_PLAN.md) first. Review grid confidence, empty cells, support points, suggested action ranges and track ambiguity before passing confirmed regions to the editable entity pipeline. A support point is a geometric estimate. Author the semantic socket or hit location separately.
+
 ## Golden Rules
 
 1. **Match tool to complexity (L0 vs L1–L3)**: Never invent complex organic characters or detailed illustrations with procedural voxel ellipsoid loops — feed real artwork or 3D meshes (`.glb`/`.vrm`/`.obj`) through `dissect-sprite`, `dissect-layers`, or `bake-mesh`. For simple 8×8–48×48 retro pixel sprites, Socket accessories, icons, and VFX frames, use zero-image **L0 `voxlet craft-pixel`** (or MCP `voxlet_craft_pixel`).

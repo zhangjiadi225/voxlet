@@ -152,7 +152,7 @@ pub fn dispatch(
     if request.get("preview").is_some() {
         return Err("preview only applies to scene and scene_render".into());
     }
-    if op == "regions" {
+    if matches!(op, "regions" | "sprite_plan") {
         if draft.is_some() {
             return Err("region inputs must be raster files".into());
         }
