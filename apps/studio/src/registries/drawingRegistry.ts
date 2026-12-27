@@ -6,6 +6,7 @@ import duet from '../../../../examples/authoring/airmail/duet.json' with { type:
 
 export const AIRMAIL = {
   en: 'Airmail · Cloud couriers', zh: '云端邮差 · 双人组',
+  image: new URL('../../../../examples/authoring/airmail/preview.png', import.meta.url).href,
   artwork: { source: entity as unknown as VoxletEntitySource, policy: checks as VoxletAuthorPolicy },
   cast: duet as unknown as Drawing['cast'],
   part: 'scarf',

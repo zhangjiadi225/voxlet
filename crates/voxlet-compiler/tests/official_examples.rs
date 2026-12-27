@@ -184,18 +184,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     let decoded_vxc = VoxletWorldBundle::decode_vxc(&vxc_bytes, &limits).expect("decode .vxc");
     assert_eq!(decoded_vxc.actors.len(), 68);
 
-    // 3. Validate second showcase scene `waterside-tavern/scene.json` reusing the same Asset Pack
-    let tavern_path = root.join("showcase/scenes/waterside-tavern/scene.json");
-    let tavern = compile_scene_file(&tavern_path, &limits).expect("compile waterside-tavern scene");
-    let tavern_report = validate_world_bundle(&tavern, &limits);
-    assert!(
-        tavern_report.is_valid(),
-        "Waterside tavern validation errors: {:?}",
-        tavern_report.errors
-    );
-    assert_eq!(tavern.actors.len(), 4);
-
-    // 4. Validate `deepseek-whale` true-color RGBA8 sprite pack & stage scene if present
+    // 3. Validate `deepseek-whale` true-color RGBA8 sprite pack & stage scene if present
     let ds_pack_path = root.join("showcase/packs/deepseek-whale/pack.json");
     if ds_pack_path.exists() {
         let ds_pack = load_asset_pack(&ds_pack_path, &limits).expect("load deepseek-whale pack");

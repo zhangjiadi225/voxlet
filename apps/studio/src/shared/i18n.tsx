@@ -105,11 +105,8 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'video-particle-compare': '高清视频 · 粒子对比舞台',
 };
 
-export function localizeAssetLabel(id: string, fallbackEn: string, lang: StudioLang): string {
-  if (lang === 'zh' && ASSET_ZH_LABELS[id]) {
-    return ASSET_ZH_LABELS[id];
-  }
-  return fallbackEn;
+export function localizeAssetLabel(asset: { id: string; label: string; labelZh?: string }, lang: StudioLang): string {
+  return lang === 'zh' ? asset.labelZh ?? ASSET_ZH_LABELS[asset.id] ?? asset.label : asset.label;
 }
 
 const CLIP_ZH_LABELS: Record<string, string> = {

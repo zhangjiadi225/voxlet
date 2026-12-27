@@ -22,7 +22,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
   onSelect,
 }) => {
   const { lang } = useI18n();
-  const displayLabel = localizeAssetLabel(asset.id, asset.label, lang);
+  const displayLabel = localizeAssetLabel(asset, lang);
   const shortCat = categoryShort(asset.category);
   const statText = compactAssetSpec(asset);
 
@@ -57,7 +57,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
           }}
         >
           <img
-            src={asset.dayImage}
+            loading="lazy" src={asset.dayImage}
             alt={displayLabel}
             style={{
               width: '100%',
@@ -152,7 +152,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
         }}
       >
         <img
-          src={asset.dayImage}
+          loading="lazy" src={asset.dayImage}
           alt={displayLabel}
           style={{
             width: '100%',

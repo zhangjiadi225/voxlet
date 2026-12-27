@@ -604,7 +604,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   : selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
               </span>
               <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
+                {selectedAsset ? localizeAssetLabel(selectedAsset, lang) : ''}
               </span>
               <span
                 style={{
