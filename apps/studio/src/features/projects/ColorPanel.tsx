@@ -4,12 +4,12 @@ import { Palette } from 'lucide-react';
 import type { VoxletInspectionMeta } from '@voxlet/web';
 import { AIRMAIL, type StudioAsset } from '../../registries';
 import { cardTitleStyle, COLORS, IconReset, IconUpload, useI18n } from '../../shared';
-import { problemText } from '../projects/problem';
-import type { useStudioProjects } from '../projects/useStudioProjects';
-import { ColorDialog } from './ColorDialog';
-import './recolor.css';
+import { problemText } from '../../shared/problem';
+import type { useStudioProjects } from './useStudioProjects';
+import { ColorDialog } from '../recolor';
 
-type Controls = ReturnType<typeof useStudioProjects>;
+type Controls = Pick<ReturnType<typeof useStudioProjects>,
+  'busy' | 'colorBase' | 'applyColor' | 'report' | 'openDrawing'>;
 
 interface Props {
   controls: Controls;
@@ -65,7 +65,9 @@ export function ColorPanel({ controls, asset, assets, meta, select, inspectActor
       <button className="vx-btn" type="button" disabled={busy} onClick={() => void controls.openDrawing()}>
         {tr(AIRMAIL.en, AIRMAIL.zh)}</button>
     </>}
-    {base && createPortal(<ColorDialog base={base} apply={controls.applyColor}
+    {base && createPortal(<ColorDialog scene={base.scene} drawing={base.drawing}
+      cursorTime={base.cursorTime} original={base.src.bytes}
+      apply={(drawing, bytes, color) => controls.applyColor(base, drawing, bytes, color)}
       close={() => setBase(undefined)} />, document.body)}
   </section>;
 }

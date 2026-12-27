@@ -11,7 +11,7 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 ## Quick Architecture Overview
 
-Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5/v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, 100% backward-compatible with v2–v5; capability-gated v6 extensions add rig/view drivers, sparse surfel morph targets, and discrete appearance):
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5/v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, reads v2–v5 and gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
 2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
 3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.
@@ -44,7 +44,7 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 through v4 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 through v5 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
 
 Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) before retrying. Use `{"observe":["mira"]}` with `voxlet_send_packet` for a read-only sample. Omit timestamps in `voxlet_render_view` for the current pose. For [one pending instance](../../docs/AUTHORING.md#preview-a-change-on-one-actor), pass the library as `path` and put `preview` inside the scene request. Entity queries use a top-level `draft` instead. Check omitted frames with [image_index](../../docs/AUTHORING.md#retrieve-matching-frames).
 
@@ -54,7 +54,7 @@ For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `
 
 Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabled build (`web-compiler` or `native-compiler`). These operations return files and evidence. The host saves revisions and manages approval. Playback-only builds can remain lean.
 
-Check and benchmark showcase demos:
+Use [official examples](../../examples/) for a portable first run. The following optional commands require the separate non-commercial showcase and its local benchmark inputs.
 ```bash
 ./target/release/voxlet check showcase/packs/deepseek-whale/pack.json
 ./target/release/voxlet check showcase/scenes/deepseek-whale-stage/scene.json
@@ -66,13 +66,15 @@ Check and benchmark showcase demos:
 
 See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 subcommands and flags.
 
-## 2. Launch & Deploy VOXLET STUDIO (`apps/studio` Independent Package)
+## 2. Run the Studio engine playground
+
+For a local development build, follow the [playground guide](../../docs/studio/README.md). The packaging and publishing operations below are separate from local preview.
 
 ```bash
 # Build Studio WASM (includes Pixel Lab in-browser compiler via --with-compiler)
 pnpm --filter @voxlet/studio run build:wasm
 
-# Compiles showcase/example .vxc bundles into apps/studio/public/ and starts Vite
+# Prepare the local playground bundles and start Vite
 pnpm --filter @voxlet/studio run playground
 
 # Or compile bundles only (CI / headless check)
@@ -82,7 +84,7 @@ pnpm --filter @voxlet/studio run prepare:assets
 pnpm --filter @voxlet/studio run deploy:pages
 ```
 
-> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/` (~435 KiB gzip, zero compiler overhead). `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/`. `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
 ## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
 

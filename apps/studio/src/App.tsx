@@ -1,22 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  VoxletAgentState,
-  VoxletAgentStateMachineSpec,
   VoxletEngineEvent,
-  VoxletSpeechBubble,
   VoxletStageHandle,
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import { supportsVoxletExport } from '@voxlet/web';
+import {
+  ACTION_DURATION_MS, demoTarget, type ShatterOrImplode, playActions, playAgent, playMorph, playNightTour, useShowcase,
+} from './features/showcase';
 import { VideoExportModal } from './features/exporter';
 import {
-  EMPTY_STORYBOARD, ExampleGallery, MaterialPanel, ProjectPanel, ProjectStatus, restoreScene,
-  type SceneState, useStudioProjects, useWardrobe, Wardrobe,
+  ExampleGallery, MaterialPanel, ProjectPanel, ProjectStatus, useStudioProjects, useWardrobe, Wardrobe,
 } from './features/projects';
-import { TopBar, type ShowcaseId, type ViewMode } from './features/header';
+import { EMPTY_STORYBOARD, eventPacket, restoreScene, type SceneState } from './playback';
+import { TopBar, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
-import { InspectorPanel, McpSpatialModal, type CubicBezierCurve } from './features/inspector';
-import type { AgentStateMachinePresetId } from './features/inspector/InspectorPanel';
+import { InspectorPanel, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import {
@@ -26,6 +25,8 @@ import {
 } from './features/viewport';
 import {
   BUILTIN_ASSETS,
+  pickActionsSequence,
+  type ShowcaseId,
   VOXEL_3D_PLACEHOLDER_SVG,
   createConvertedAsset,
   createImportedVxcAsset,
@@ -45,42 +46,6 @@ import {
   localizeClipFriendly,
   useI18n,
 } from './shared';
-
-function pickClipMatching(clips: string[], keywords: string[], fallback: string): string {
-  if (clips.length === 0) return fallback;
-  for (const kw of keywords) {
-    const found = clips.find((c) => c.toLowerCase().includes(kw));
-    if (found) return found;
-  }
-  return fallback;
-}
-
-const PREFERRED_ACTION_ORDER = [
-  'idle',
-  'thinking',
-  'working',
-  'coding',
-  'talking',
-  'eat_rice',
-  'celebrate',
-  'pout',
-  'sleep',
-  'error',
-] as const;
-
-function pickActionsSequence(clipIds: string[], maxCount = 6): string[] {
-  const unique = Array.from(new Set(clipIds.filter(Boolean)));
-  const ordered: string[] = [];
-  for (const pref of PREFERRED_ACTION_ORDER) {
-    if (unique.includes(pref) && !ordered.includes(pref)) {
-      ordered.push(pref);
-    }
-  }
-  for (const id of unique) {
-    if (!ordered.includes(id)) ordered.push(id);
-  }
-  return ordered.slice(0, maxCount);
-}
 
 function captureStageThumbnail(canvas: HTMLCanvasElement | null): string | null {
   if (!canvas || canvas.width < 4 || canvas.height < 4) return null;
@@ -124,93 +89,8 @@ function captureStageThumbnail(canvas: HTMLCanvasElement | null): string | null 
   }
 }
 
-function buildAgentStateMachineSpec(
-  preset: AgentStateMachinePresetId,
-  clips: string[],
-  defaultState: VoxletAgentState,
-  secondaryMotionEnabled: boolean
-): VoxletAgentStateMachineSpec {
-  const transitionScale = preset === 'expressive' ? 0.72 : preset === 'calm' ? 1.45 : 1.0;
-  const boostScale = preset === 'expressive' ? 1.35 : preset === 'calm' ? 0.72 : 1.0;
-
-  const firstClip = clips[0] ?? 'idle';
-  const idleClip = pickClipMatching(clips, ['idle', 'stand', 'rest'], firstClip);
-  const thinkingClip = pickClipMatching(clips, ['think', 'ponder', 'idle'], idleClip);
-  const codingClip = pickClipMatching(clips, ['cod', 'work', 'type', 'walk'], idleClip);
-  const talkingClip = pickClipMatching(
-    clips,
-    ['talk', 'speak', 'eat', 'happy', 'celebrat', 'idle'],
-    idleClip
-  );
-  const celebrateClip = pickClipMatching(
-    clips,
-    ['celebrat', 'happy', 'cheer', 'eat', 'jump'],
-    idleClip
-  );
-  const errorClip = pickClipMatching(clips, ['err', 'pout', 'angry', 'shock', 'sad'], idleClip);
-  const sleepingClip = pickClipMatching(clips, ['sleep', 'nap', 'rest', 'idle'], idleClip);
-
-  const rule = (state: VoxletAgentState, clip_id: string, baseMs: number, baseBoost: number) => ({
-    state,
-    clip_id,
-    transition_ms: Math.round(baseMs * transitionScale),
-    motion_boost: Number((baseBoost * boostScale).toFixed(2)),
-  });
-
-  const baseSecondary =
-    preset === 'expressive'
-      ? {
-          breathing_amp: 0.55,
-          breathing_hz: 0.65,
-          sway_amp_rad: 0.055,
-          sway_hz: 0.48,
-          squash_strength: 0.05,
-          blink_interval_ms: 2200,
-        }
-      : preset === 'calm'
-        ? {
-            breathing_amp: 0.24,
-            breathing_hz: 0.34,
-            sway_amp_rad: 0.02,
-            sway_hz: 0.22,
-            squash_strength: 0.015,
-            blink_interval_ms: 4200,
-          }
-        : {
-            breathing_amp: 0.35,
-            breathing_hz: 0.45,
-            sway_amp_rad: 0.035,
-            sway_hz: 0.32,
-            squash_strength: 0.03,
-            blink_interval_ms: 3000,
-          };
-
-  return {
-    default_state: defaultState,
-    rules: [
-      rule('idle', idleClip, 280, 1.0),
-      rule('thinking', thinkingClip, 260, 0.85),
-      rule('coding', codingClip, 220, 1.25),
-      rule('talking', talkingClip, 200, 1.2),
-      rule('celebrate', celebrateClip, 180, 1.45),
-      rule('error', errorClip, 180, 1.15),
-      rule('sleeping', sleepingClip, 420, 0.55),
-    ],
-    secondary_motion: secondaryMotionEnabled
-      ? baseSecondary
-      : {
-          ...baseSecondary,
-          breathing_amp: 0,
-          sway_amp_rad: 0,
-          squash_strength: 0,
-        },
-  };
-}
-
 export const App: React.FC = () => {
   const { lang } = useI18n();
-  const langRef = useRef(lang);
-  langRef.current = lang;
   const stageRef = useRef<VoxletStageHandle | null>(null);
 
   // Asset library state (driven by unified assetRegistry)
@@ -224,8 +104,6 @@ export const App: React.FC = () => {
   const [importerAutoSample, setImporterAutoSample] = useState<'image' | 'glb' | null>(null);
   const [exporterOpen, setExporterOpen] = useState<boolean>(false);
   const [mcpModalOpen, setMcpModalOpen] = useState<boolean>(false);
-  const [activeShowcase, setActiveShowcase] = useState<Exclude<ShowcaseId, 'density'> | null>(null);
-  const [showcaseCaption, setShowcaseCaption] = useState<string>('');
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>(() =>
     defaultInspectorTabForCategory(BUILTIN_ASSETS[0].category)
   );
@@ -312,23 +190,15 @@ export const App: React.FC = () => {
   const [surfelOutlineOverride, setSurfelOutlineOverride] = useState<boolean | null>(null);
   const [surfelLodBias, setSurfelLodBias] = useState<number>(1.0);
   const [surfelComputeSkin, setSurfelComputeSkin] = useState<boolean>(false);
-  const [agentState, setAgentState] = useState<VoxletAgentState>('idle');
-  const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [secondaryMotionEnabled, setSecondaryMotionEnabled] = useState<boolean>(false);
-  const secondaryMotionEnabledRef = useRef<boolean>(secondaryMotionEnabled);
-  secondaryMotionEnabledRef.current = secondaryMotionEnabled;
-  const [lastEmotion, setLastEmotion] = useState<string | null>(null);
-  const [stateMachinePreset, setStateMachinePreset] =
-    useState<AgentStateMachinePresetId>('standard');
-  const [stateMachineActive, setStateMachineActive] = useState<boolean>(false);
-  const [localBubble, setLocalBubble] = useState<{ bubble: VoxletSpeechBubble; expiresAt: number } | null>(null);
-  const [engineBubble, setEngineBubble] = useState<VoxletSpeechBubble | null>(null);
+  const agent = useAgentControls(stageRef, setStatusText);
+  const { secondary: secondaryMotionEnabled, setSecondary: setSecondaryMotionEnabled,
+    setActive: setStateMachineActive } = agent;
   const inspection = useActorInspection({
     stage: stageRef,
     live: viewMode === 'live',
     paused,
     timelineVisible: dockMode === 'frames' && !exporterOpen,
-    onBubble: setEngineBubble,
+    onBubble: agent.setEngineBubble,
     onClip: (clipId) => {
       if (clipId === activeClipIdRef.current) return;
       if (activeClipIdRef.current) setPrevClipId(activeClipIdRef.current);
@@ -379,10 +249,17 @@ export const App: React.FC = () => {
   const lastLookAtAtRef = useRef<number>(0);
   // Async imports, storyboard morphs and delayed replays share the same selection.
   const selectionRequestRef = useRef(0);
-  const showcaseTimersRef = useRef<number[]>([]);
-  const showcaseRafRef = useRef<number | null>(null);
-  const showcaseRunIdRef = useRef<number>(0);
-  const activeShowcaseRef = useRef<Exclude<ShowcaseId, 'density'> | null>(null);
+  const changeTour = useCallback((playing: boolean) => {
+    setTourPlaying(playing);
+    stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing });
+  }, []);
+  const changeNight = useCallback((value: number) => {
+    setNightBlend(value);
+    stageRef.current?.sendPacket({ cmd: 'setNightBlend', value });
+  }, []);
+  const { activeShowcase, showcaseCaption, beginShowcase, stopShowcase } = useShowcase(changeTour, setStatusText);
+  // Only skip saving the draft for the scene already being demonstrated.
+  const activeShowcaseRef = useRef(activeShowcase);
   activeShowcaseRef.current = activeShowcase;
   const capturedThumbIdsRef = useRef<Set<string>>(new Set());
   const thumbCaptureTimersRef = useRef<number[]>([]);
@@ -474,48 +351,6 @@ export const App: React.FC = () => {
     });
   }, [surfelOutlineOverride, surfelLodBias, surfelComputeSkin]);
 
-  useEffect(() => {
-    stageRef.current?.sendPacket({
-      cmd: 'setSecondaryMotion',
-      enabled: secondaryMotionEnabled,
-      breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
-      sway_amp: secondaryMotionEnabled ? 0.035 : 0,
-    });
-    if (!secondaryMotionEnabled) {
-      stageRef.current?.sendPacket({
-        cmd: 'setLookAt',
-        actor_id: '*',
-        x: 0,
-        y: 0,
-      });
-    }
-  }, [secondaryMotionEnabled]);
-
-  useEffect(() => {
-    if (!localBubble) return;
-    const remain = Math.max(0, localBubble.expiresAt - Date.now());
-    const id = window.setTimeout(() => setLocalBubble(null), remain);
-    return () => window.clearTimeout(id);
-  }, [localBubble]);
-
-  const stopShowcase = useCallback(() => {
-    showcaseRunIdRef.current += 1;
-    for (const id of showcaseTimersRef.current) {
-      window.clearTimeout(id);
-    }
-    showcaseTimersRef.current = [];
-    if (showcaseRafRef.current !== null) {
-      cancelAnimationFrame(showcaseRafRef.current);
-      showcaseRafRef.current = null;
-    }
-    if (activeShowcaseRef.current === 'hd2d') {
-      setTourPlaying(false);
-      stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: false });
-    }
-    setActiveShowcase(null);
-    setShowcaseCaption('');
-  }, []);
-
   const clearThumbCaptureTimers = useCallback(() => {
     for (const id of thumbCaptureTimersRef.current) {
       window.clearTimeout(id);
@@ -553,30 +388,6 @@ export const App: React.FC = () => {
       }
     },
     [clearThumbCaptureTimers]
-  );
-
-  const showSpeechBubble = useCallback(
-    (text: string, emoji: string | null = null, durationMsVal = 2200, actorOverride?: string) => {
-      const actorId = actorOverride || inspectionMeta?.actorId || selectedAsset.actorId;
-      stageRef.current?.sendPacket({
-        cmd: 'setSpeechBubble',
-        actor_id: actorId,
-        text,
-        emoji,
-        duration_ms: durationMsVal,
-      });
-      setLocalBubble({
-        bubble: {
-          actor_id: actorId,
-          text,
-          emoji,
-          remaining_ms: durationMsVal,
-          world_pos: [0, 0, 0],
-        },
-        expiresAt: Date.now() + durationMsVal,
-      });
-    },
-    [inspectionMeta?.actorId, selectedAsset.actorId]
   );
 
   const calibration = useCalibration({
@@ -771,10 +582,9 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
       if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
-      stopShowcase();
       clearThumbCaptureTimers();
     };
-  }, [clearThumbCaptureTimers, stopShowcase]);
+  }, [clearThumbCaptureTimers]);
 
   useEffect(() => {
     if (viewMode !== 'live') return;
@@ -819,23 +629,20 @@ export const App: React.FC = () => {
     setClipPickerOpen(false);
   } : triggerAssetClip;
 
-  const handleTriggerShatter = useCallback(() => {
+  const resume = useCallback(() => {
     setPaused(false);
     stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
-    setEffectMode('shatter');
+  }, []);
+
+  const triggerEffect = useCallback((event: ShatterOrImplode) => {
+    setEffectMode(event.kind === 'trigger_shatter' ? 'shatter' : 'implode');
     setDeformAmount(0);
-    stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
+    stageRef.current?.sendPacket(eventPacket(event, ''));
     animatePlayhead(2800);
   }, [animatePlayhead]);
 
-  const handleTriggerImplode = useCallback(() => {
-    setPaused(false);
-    stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
-    setEffectMode('implode');
-    setDeformAmount(0);
-    stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
-    animatePlayhead(2800);
-  }, [animatePlayhead]);
+  const handleTriggerShatter = () => { resume(); triggerEffect({ kind: 'trigger_shatter' }); };
+  const handleTriggerImplode = () => { resume(); triggerEffect({ kind: 'trigger_implode' }); };
 
   const seekFrame = useCallback(
     (localIdx: number, autoPause = false) => {
@@ -979,8 +786,7 @@ export const App: React.FC = () => {
     const a = prevValid ? prevClipId : altClip;
     const b = activeClipId;
     const request = ++selectionRequestRef.current;
-    setPaused(false);
-    stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
+    resume();
     stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
     stageRef.current?.sendPacket({ cmd: 'playActorClip', actor_id: actorId, clip_id: a });
     setTimeout(() => {
@@ -1083,479 +889,95 @@ export const App: React.FC = () => {
     selectAsset(next);
   }, [selectAsset, stopShowcase]);
 
-  const runShowcase = useCallback(
-    (id: ShowcaseId) => {
+  const runShowcase = (id: ShowcaseId) => {
+    stopStoryboard();
+    if (id === 'density') {
       stopShowcase();
-      stopStoryboard();
+      setImporterAutoSample('image');
+      setImporterOpen(true);
+      return;
+    }
 
-      if (id === 'density') {
-        setImporterAutoSample('image');
-        setImporterOpen(true);
-        return;
-      }
+    const run = beginShowcase(id);
+    resume();
 
-      const runId = showcaseRunIdRef.current;
-      const schedule = (delayMs: number, fn: () => void) => {
-        const timerId = window.setTimeout(() => {
-          if (showcaseRunIdRef.current !== runId) return;
-          fn();
-        }, delayMs);
-        showcaseTimersRef.current.push(timerId);
-      };
+    if (id === 'morph') {
+      setMorphOnSwitch(true);
+      setDurationMs(720);
+      changeNight(0);
+      playMorph(run, (key, style) => {
+        const target = assetsRef.current.find(a => a.id === key);
+        setMorphStyle(style);
+        if (!target) return;
+        if (target.id !== selectedAssetRef.current.id) selectAsset(target);
+        else changeNight(0);
+      });
+      return;
+    }
 
-      setActiveShowcase(id);
-      setPaused(false);
-      stageRef.current?.sendPacket({ cmd: 'setPaused', paused: false });
+    const current = selectedAssetRef.current;
+    const liveClips = id === 'actions' ? stageRef.current?.getInspectionMeta()?.clips : undefined;
+    const clips = liveClips?.length ? liveClips : current.clips;
+    const target = demoTarget(id, current, assetsRef.current, clips.length);
+    const switched = target.id !== current.id;
+    if (switched) selectAsset(target);
 
-      if (id === 'actions') {
-        const current = selectedAssetRef.current;
-        const currentLiveClipIds =
-          stageRef.current?.getInspectionMeta()?.clips?.map((c) => c.id) ?? [];
-        const currentClipIds =
-          currentLiveClipIds.length > 0 ? currentLiveClipIds : current.clips.map((c) => c.id);
-        const target =
-          currentClipIds.length >= 2
-            ? current
-            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
-        const switched = target.id !== current.id;
-        if (switched) {
-          selectAsset(target);
-        }
-
-        const actionDurMs = 680;
-        const beatMs = 1400;
-        const targetClipIds = switched
-          ? target.clips.map((c) => c.id)
-          : currentClipIds;
-        const sequence = pickActionsSequence(targetClipIds, 6);
-        const totalBeats = sequence.length;
-
-        setInspectorTab('motion');
-        setClipMorph(true);
-        setDurationMs(actionDurMs);
-        setDeformAmount(0);
-        stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
-        pushTransitionConfig(
-          curveRef.current,
-          actionDurMs,
-          subframeSmoothRef.current,
-          true,
-          arcStrengthRef.current
-        );
-
-        const resolveActor = () =>
-          stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
-        const t0 = switched ? 700 : 40;
-
-        if (totalBeats > 0) {
-          schedule(t0, () => {
-            const actorId = resolveActor();
-            const firstClip = sequence[0];
-            const priorClip = activeClipIdRef.current;
-            pushTransitionConfig(
-              curveRef.current,
-              actionDurMs,
-              subframeSmoothRef.current,
-              true,
-              arcStrengthRef.current
-            );
-            stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
-            if (priorClip && priorClip !== firstClip) {
-              setPrevClipId(priorClip);
-              setShowcaseCaption(
-                langRef.current === 'zh'
-                  ? `动作连播 1/${totalBeats} · ${priorClip} → ${firstClip} (${actionDurMs} ms)`
-                  : `Action Chain 1/${totalBeats} · ${priorClip} → ${firstClip} (${actionDurMs} ms)`
-              );
-            } else {
-              setPrevClipId('');
-              setShowcaseCaption(
-                langRef.current === 'zh'
-                  ? `动作连播 1/${totalBeats} · ${firstClip} (${actionDurMs} ms 平滑切入)`
-                  : `Action Chain 1/${totalBeats} · ${firstClip} (${actionDurMs} ms smooth lead-in)`
-              );
-            }
-            setActiveClipId(firstClip);
-            activeClipIdRef.current = firstClip;
-            stageRef.current?.sendPacket({
-              cmd: 'playActorClip',
-              actor_id: actorId,
-              clip_id: firstClip,
-            });
-            animatePlayhead(actionDurMs);
-            syncTelemetry();
-          });
-
-          for (let i = 1; i < totalBeats; i++) {
-            const prev = sequence[i - 1];
-            const next = sequence[i];
-            const stepNo = i + 1;
-            schedule(t0 + i * beatMs, () => {
-              const actorId = resolveActor();
-              pushTransitionConfig(
-                curveRef.current,
-                actionDurMs,
-                subframeSmoothRef.current,
-                true,
-                arcStrengthRef.current
-              );
-              setDeformAmount(0);
-              stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
-              setPrevClipId(prev);
-              setActiveClipId(next);
-              activeClipIdRef.current = next;
-              stageRef.current?.sendPacket({
-                cmd: 'playActorClip',
-                actor_id: actorId,
-                clip_id: next,
-              });
-              animatePlayhead(actionDurMs);
-              syncTelemetry();
-              setShowcaseCaption(
-                langRef.current === 'zh'
-                  ? `动作连播 ${stepNo}/${totalBeats} · ${prev} → ${next} (${actionDurMs} ms)`
-                  : `Action Chain ${stepNo}/${totalBeats} · ${prev} → ${next} (${actionDurMs} ms)`
-              );
-            });
-          }
-        }
-
-        const fxStart = t0 + Math.max(1, totalBeats) * beatMs;
-        schedule(fxStart, () => {
-          setEffectMode('shatter');
-          setDeformAmount(0);
-          stageRef.current?.sendPacket({ cmd: 'triggerShatter' });
-          animatePlayhead(2800);
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '粒子炸开 · 全素材通用 GPU 特效（2D / 2.5D / 3D）'
-              : 'Particle Shatter · Universal GPU VFX (2D / 2.5D / 3D)'
-          );
-        });
-
-        schedule(fxStart + 3000, () => {
-          setEffectMode('implode');
-          setDeformAmount(0);
-          stageRef.current?.sendPacket({ cmd: 'triggerImplode' });
-          animatePlayhead(2800);
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '归于一点 · 全素材通用粒子聚拢特效'
-              : 'Singularity Implode · Universal particle convergence VFX'
-          );
-        });
-
-        schedule(fxStart + 6000, () => {
-          setActiveShowcase(null);
-          setShowcaseCaption('');
-          setStatusText('Showcase complete · Multi-action chaining + particle VFX');
-        });
-        return;
-      }
-
-      if (id === 'morph') {
-        setMorphOnSwitch(true);
-        setDurationMs(720);
-        setNightBlend(0);
-        stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
-        const findById = (targetId: string) =>
-          assetsRef.current.find((a) => a.id === targetId);
-
-        const stepTo = (targetId: string, style: number, caption: string) => {
-          const target = findById(targetId);
-          setMorphStyle(style);
-          setShowcaseCaption(caption);
-          if (target) {
-            if (selectedAssetRef.current.id !== target.id) {
-              selectAsset(target);
-            } else {
-              setNightBlend(0);
-              stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
-            }
-          }
-        };
-
-        stepTo(
-          'shanhai-jiuwei',
-          0,
-          langRef.current === 'zh'
-            ? '1/4 · 九尾小灵狐 (2.5D) — 流散粒子过渡'
-            : '1/4 · Nine-Tailed Fox (2.5D) — Flow particle stream'
-        );
-        schedule(1800, () =>
-          stepTo(
-            'shanhai-yinglong',
-            1,
-            langRef.current === 'zh'
-              ? '2/4 · 云翼小应龙 (2.5D) — 旋涡螺旋变形'
-              : '2/4 · Winged Yinglong (2.5D) — Vortex spiral morph'
-          )
-        );
-        schedule(4400, () =>
-          stepTo(
-            'voxbot-3d-stage',
-            2,
-            langRef.current === 'zh'
-              ? '3/4 · 三维机器人 · 2.5D → 3D 粒子重构'
-              : '3/4 · VoxBot 3D · Reform 2.5D → 3D'
-          )
-        );
-        schedule(7000, () =>
-          stepTo(
-            'shanhai-baize',
-            0,
-            langRef.current === 'zh'
-              ? '4/4 · 白泽小玉兽 (2.5D) — 3D → 2.5D 流散回归'
-              : '4/4 · Jade Baize (2.5D) — Flow 3D → 2.5D return'
-          )
-        );
-        schedule(9300, () => {
-          setActiveShowcase(null);
-          setShowcaseCaption('');
-          setStatusText('Showcase complete · Cross-asset particle morph');
-        });
-        return;
-      }
-
-      if (id === 'agent') {
-        const current = selectedAssetRef.current;
-        const hasAgentClips = current.id.startsWith('shanhai-');
-        const target =
-          hasAgentClips
-            ? current
-            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
-        const switched = target.id !== current.id;
-        if (switched) {
-          selectAsset(target);
-        }
-        setInspectorTab('motion');
-        requestAnimationFrame(() => {
-          document
-            .getElementById('voxlet-pixel-agent-section')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        });
-
-        const resolveActor = () =>
-          stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
-        const t0 = switched ? 700 : 40;
-
-        schedule(t0, () => {
-          const meta = stageRef.current?.getInspectionMeta();
-          const clipIds = meta?.clips?.map((c) => c.id) ?? target.clips.map((c) => c.id);
-          const spec = buildAgentStateMachineSpec(
-            'expressive',
-            clipIds,
-            'thinking',
-            secondaryMotionEnabledRef.current
-          );
-          setStateMachinePreset('expressive');
-          setStateMachineActive(true);
-          stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
-          setNightBlend(0);
-          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
-          setAudioLevel(0);
-          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: resolveActor(), level: 0 });
-
-          const actorId = resolveActor();
-          setAgentState('thinking');
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'thinking' });
-          setLastEmotion('idea');
-          stageRef.current?.sendPacket({
-            cmd: 'setEmotion',
-            actor_id: actorId,
-            emotion: 'idea',
-            intensity: 1.0,
-          });
-          showSpeechBubble(
-            langRef.current === 'zh' ? '正在分析体素场景...' : 'Analyzing voxel scene...',
-            '💡',
-            2100,
-            actorId
-          );
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '智能体 1/5 · 思考 — 灵感粒子与气泡'
-              : 'Agent 1/5 · Thinking — Idea burst & speech bubble'
-          );
-        });
-
-        schedule(t0 + 2300, () => {
-          const actorId = resolveActor();
-          setAgentState('coding');
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'coding' });
-          showSpeechBubble(
-            langRef.current === 'zh' ? '正在编译 .vxc...' : 'Compiling .vxc...',
-            '⚡',
-            2100,
-            actorId
-          );
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '智能体 2/5 · 编程 — 编译 .vxc 场景包'
-              : 'Agent 2/5 · Coding — Compiling .vxc bundle'
-          );
-        });
-
-        schedule(t0 + 4600, () => {
-          const actorId = resolveActor();
-          setAgentState('talking');
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'talking' });
-          setAudioLevel(0.75);
-          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: actorId, level: 0.75 });
-          showSpeechBubble(
-            langRef.current === 'zh' ? '你好，欢迎使用 Voxlet！' : 'Hello from Voxlet!',
-            '💬',
-            2100,
-            actorId
-          );
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '智能体 3/5 · 说话 — 75% 口型同步与对话气泡'
-              : 'Agent 3/5 · Talking — 75% lip-sync audio & speech bubble'
-          );
-        });
-
-        schedule(t0 + 6900, () => {
-          const actorId = resolveActor();
-          setAudioLevel(0);
-          stageRef.current?.sendPacket({ cmd: 'setAudioLevel', actor_id: actorId, level: 0 });
-          setAgentState('celebrate');
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'celebrate' });
-          setLastEmotion('sparkle');
-          stageRef.current?.sendPacket({
-            cmd: 'setEmotion',
-            actor_id: actorId,
-            emotion: 'sparkle',
-            intensity: 1.0,
-          });
-          showSpeechBubble(
-            langRef.current === 'zh' ? '发布完成！✨' : 'Ship it! ✨',
-            '🎉',
-            1900,
-            actorId
-          );
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '智能体 4/5 · 庆祝 — 闪耀与爱心粒子爆发'
-              : 'Agent 4/5 · Celebrate — Sparkle & love emotion burst'
-          );
-        });
-
-        schedule(t0 + 7550, () => {
-          const actorId = resolveActor();
-          setLastEmotion('love');
-          stageRef.current?.sendPacket({
-            cmd: 'setEmotion',
-            actor_id: actorId,
-            emotion: 'love',
-            intensity: 1.0,
-          });
-        });
-
-        schedule(t0 + 9100, () => {
-          const actorId = resolveActor();
-          setAgentState('sleeping');
-          stageRef.current?.sendPacket({ cmd: 'setAgentState', actor_id: actorId, state: 'sleeping' });
-          setLastEmotion('sleepy');
-          stageRef.current?.sendPacket({
-            cmd: 'setEmotion',
-            actor_id: actorId,
-            emotion: 'sleepy',
-            intensity: 1.0,
-          });
-          setNightBlend(1.0);
-          stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 1.0 });
-          showSpeechBubble(
-            langRef.current === 'zh' ? '晚安... 夜间微光已开启' : 'Zzz... night aura on',
-            '💤',
-            2200,
-            actorId
-          );
-          setShowcaseCaption(
-            langRef.current === 'zh'
-              ? '智能体 5/5 · 休眠 — 夜间自发光与静息状态'
-              : 'Agent 5/5 · Sleeping — Night emissive aura & rest'
-          );
-        });
-
-        schedule(t0 + 11500, () => {
-          setActiveShowcase(null);
-          setShowcaseCaption('');
-          setStatusText('Showcase complete · Agent interaction flow');
-        });
-        return;
-      }
-
-      if (id === 'hd2d') {
-        const current = selectedAssetRef.current;
-        const target =
-          current.category === '2.5d-layer'
-            ? current
-            : assetsRef.current.find((a) => a.id === 'shanhai-jiuwei') ?? current;
-        const switched = target.id !== current.id;
-        if (switched) {
-          selectAsset(target);
-        }
-        setInspectorTab('stage');
-        setTransparentBg(false);
-        setSpriteLighting(0.85);
+    if (id === 'hd2d') {
+      setInspectorTab('stage');
+      setTransparentBg(false);
+      setSpriteLighting(0.85);
+      setParallaxStrength(0.45);
+      setDofStrength(0.42);
+      changeNight(0);
+      playNightTour(run, switched ? 450 : 60, () => {
         setParallaxStrength(0.45);
-        setDofStrength(0.42);
-        setNightBlend(0);
-        stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: 0 });
-        setShowcaseCaption(
-          langRef.current === 'zh'
-            ? 'HD-2D · 光照 85% · 视差 45% · 景深 42% · 渐入夜景'
-            : 'HD-2D · Lighting 85% · Parallax 45% · DoF 42% · Transitioning to Night'
-        );
+        changeTour(true);
+      }, changeNight);
+      return;
+    }
 
-        const startDelay = switched ? 450 : 60;
-        schedule(startDelay, () => {
-          setParallaxStrength(0.45);
-          setTourPlaying(true);
-          stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: true });
+    setInspectorTab('motion');
+    const start = switched ? 700 : 40;
+    // Resolve at dispatch time. A switch may have loaded another actor since the button click.
+    const actor = () => stageRef.current?.getInspectionMeta()?.actorId || target.actorId || 'hero_sprite';
+    if (id === 'agent') {
+      run.frame(() => document.getElementById('voxlet-pixel-agent-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+      playAgent(run, start, {
+        begin: () => agent.beginDemo(target.clips),
+        state: state => agent.changeState(actor(), state),
+        audio: level => agent.changeAudio(actor(), level),
+        emotion: emotion => agent.triggerEmotion(actor(), emotion),
+        night: changeNight,
+        say: (text, emoji, ms) => agent.say(actor(), text, emoji, ms),
+      });
+      return;
+    }
 
-          const rampStart = performance.now();
-          const rampMs = 3200;
-          const stepNight = (now: number) => {
-            if (showcaseRunIdRef.current !== runId) return;
-            const u = Math.min(1, (now - rampStart) / rampMs);
-            const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-            setNightBlend(eased);
-            stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: eased });
-            if (u < 1) {
-              showcaseRafRef.current = requestAnimationFrame(stepNight);
-            } else {
-              showcaseRafRef.current = null;
-              setShowcaseCaption(
-                langRef.current === 'zh'
-                  ? 'HD-2D 夜景巡航 · 2.5D 景深视差与夜间自发光'
-                  : 'HD-2D Night Tour · 2.5D depth parallax & night emissive glow'
-              );
-            }
-          };
-          showcaseRafRef.current = requestAnimationFrame(stepNight);
-        });
-
-        schedule(startDelay + 9200, () => {
-          setTourPlaying(false);
-          stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: false });
-          setActiveShowcase(null);
-          setShowcaseCaption('');
-          setStatusText('Showcase complete · HD-2D night tour');
-        });
-      }
-    },
-    [
-      animatePlayhead,
-      pushTransitionConfig,
-      selectAsset,
-      showSpeechBubble,
-      stopShowcase,
-      stopStoryboard,
-      syncTelemetry,
-    ]
-  );
+    const sequence = pickActionsSequence((switched ? target.clips : clips).map(c => c.id));
+    const configure = () => pushTransitionConfig(
+      curveRef.current, ACTION_DURATION_MS, subframeSmoothRef.current, true, arcStrengthRef.current
+    );
+    setClipMorph(true);
+    setDurationMs(ACTION_DURATION_MS);
+    setDeformAmount(0);
+    stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+    configure();
+    playActions(run, start, sequence, (event, prior = activeClipIdRef.current) => {
+      const clip = event.clip_id;
+      const previous = prior === clip ? '' : prior;
+      configure();
+      setDeformAmount(0);
+      stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+      setPrevClipId(previous);
+      setActiveClipId(clip);
+      activeClipIdRef.current = clip;
+      stageRef.current?.sendPacket(eventPacket(event, actor()));
+      animatePlayhead(ACTION_DURATION_MS);
+      syncTelemetry();
+      return previous;
+    }, triggerEffect);
+  };
 
   const convertImageToVxc = useCallback(
     (bytes: Uint8Array, configJson: string) =>
@@ -1663,31 +1085,7 @@ export const App: React.FC = () => {
           lod_bias: surfelLodBias,
           use_compute_skin: surfelComputeSkin,
         });
-        stageRef.current?.sendPacket({
-          cmd: 'setSecondaryMotion',
-          enabled: secondaryMotionEnabled,
-          breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
-          sway_amp: secondaryMotionEnabled ? 0.035 : 0,
-        });
-        if (!secondaryMotionEnabled) {
-          stageRef.current?.sendPacket({
-            cmd: 'setLookAt',
-            actor_id: '*',
-            x: 0,
-            y: 0,
-          });
-        }
-        if (stateMachineActive) {
-          const meta = stageRef.current?.getInspectionMeta();
-          const readyClips = meta?.clips?.map((c) => c.id) ?? selectedAsset.clips.map((c) => c.id);
-          const spec = buildAgentStateMachineSpec(
-            stateMachinePreset,
-            readyClips,
-            agentState,
-            secondaryMotionEnabled
-          );
-          stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
-        }
+        agent.onReady(selectedAsset.clips);
         const scene = restoredScenes.current.get(selectedAsset.id);
         if (scene && stageRef.current) {
           try {
@@ -1760,73 +1158,6 @@ export const App: React.FC = () => {
     [projectAssets, selectedAsset.id, lang]
   );
   const defaultActorId = inspectionMeta?.actorId || selectedAsset.actorId;
-  const activeBubble = engineBubble ?? localBubble?.bubble ?? null;
-
-  const handleTriggerEmotion = useCallback(
-    (emotion: string) => {
-      setLastEmotion(emotion);
-      stageRef.current?.sendPacket({
-        cmd: 'setEmotion',
-        actor_id: defaultActorId,
-        emotion,
-        intensity: 1.0,
-      });
-    },
-    [defaultActorId]
-  );
-
-  const handleApplyStateMachine = useCallback(
-    (preset: AgentStateMachinePresetId, enable: boolean) => {
-      setStateMachinePreset(preset);
-      setStateMachineActive(enable);
-      if (enable) {
-        const spec = buildAgentStateMachineSpec(
-          preset,
-          availableClipIds,
-          agentState,
-          secondaryMotionEnabled
-        );
-        stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
-        setStatusText(`state machine applied (${preset} · ${spec.rules.length} rules)`);
-      } else {
-        stageRef.current?.sendPacket({
-          cmd: 'setAgentStateMachine',
-          spec: {
-            default_state: 'idle',
-            rules: [],
-            secondary_motion: {
-              breathing_amp: secondaryMotionEnabled ? 0.35 : 0,
-              breathing_hz: 0.45,
-              sway_amp_rad: secondaryMotionEnabled ? 0.035 : 0,
-              sway_hz: 0.32,
-              squash_strength: secondaryMotionEnabled ? 0.025 : 0,
-              blink_interval_ms: 3600,
-            },
-          },
-        });
-        setStatusText('state machine custom rules disabled');
-      }
-    },
-    [agentState, availableClipIds, secondaryMotionEnabled]
-  );
-
-  const handleSelectStateMachinePreset = useCallback(
-    (preset: AgentStateMachinePresetId) => {
-      setStateMachinePreset(preset);
-      if (stateMachineActive) {
-        const spec = buildAgentStateMachineSpec(
-          preset,
-          availableClipIds,
-          agentState,
-          secondaryMotionEnabled
-        );
-        stageRef.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
-        setStatusText(`state machine updated (${preset} · ${spec.rules.length} rules)`);
-      }
-    },
-    [agentState, availableClipIds, secondaryMotionEnabled, stateMachineActive]
-  );
-
   return (
     <div
       style={{
@@ -1895,7 +1226,7 @@ export const App: React.FC = () => {
           previewMedia={previewMedia}
           nightBlend={nightBlend}
           transparentBg={transparentBg}
-          activeBubble={activeBubble}
+          activeBubble={agent.bubble}
           paused={paused}
           pixelUpscale={effectivePixelUpscale}
           onSourceLoaded={projects.onSourceLoaded}
@@ -1929,18 +1260,8 @@ export const App: React.FC = () => {
           onTriggerShatter={handleTriggerShatter}
           onTriggerImplode={handleTriggerImplode}
           onToggleDragMode={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
-          onToggleTour={() => {
-            setTourPlaying((t) => {
-              const next = !t;
-              stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: next });
-              return next;
-            });
-          }}
-          onToggleDayNight={() => {
-            const next = nightBlend >= 0.5 ? 0 : 1;
-            setNightBlend(next);
-            stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: next });
-          }}
+          onToggleTour={() => changeTour(!tourPlaying)}
+          onToggleDayNight={() => changeNight(nightBlend >= 0.5 ? 0 : 1)}
           onResetCam={resetCamera}
           onToggleClipPicker={() => setClipPickerOpen((open) => !open)}
           onCloseClipPicker={() => setClipPickerOpen(false)}
@@ -2011,10 +1332,7 @@ export const App: React.FC = () => {
           actionsShowcaseActive={activeShowcase === 'actions'}
           agentShowcaseActive={activeShowcase === 'agent'}
           cameraLocked={calibration.view?.locked}
-          onSetNightBlend={(v) => {
-            setNightBlend(v);
-            stageRef.current?.sendPacket({ cmd: 'setNightBlend', value: v });
-          }}
+          onSetNightBlend={changeNight}
           onSelectPreset={(presetId) => {
             setTourPlaying(false);
             setActivePresetId(presetId);
@@ -2022,13 +1340,7 @@ export const App: React.FC = () => {
           }}
           onSetPixelUpscale={(u) => setPixelUpscaleOverride(u)}
           onToggleDragMode={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
-          onToggleTour={() => {
-            setTourPlaying((t) => {
-              const next = !t;
-              stageRef.current?.sendPacket({ cmd: 'setTourPlaying', playing: next });
-              return next;
-            });
-          }}
+          onToggleTour={() => changeTour(!tourPlaying)}
           onResetCam={resetCamera}
           onSetSubframeSmooth={setSubframeSmooth}
           onSetClipMorph={setClipMorph}
@@ -2076,37 +1388,25 @@ export const App: React.FC = () => {
           onSetSurfelOutline={setSurfelOutlineOverride}
           onSetSurfelLodBias={setSurfelLodBias}
           onSetSurfelComputeSkin={setSurfelComputeSkin}
-          agentState={agentState}
-          audioLevel={audioLevel}
+          agentState={agent.state}
+          audioLevel={agent.audio}
           secondaryMotionEnabled={secondaryMotionEnabled}
-          lastEmotion={lastEmotion}
-          stateMachinePreset={stateMachinePreset}
-          stateMachineActive={stateMachineActive}
+          lastEmotion={agent.emotion}
+          stateMachinePreset={agent.preset}
+          stateMachineActive={agent.active}
           onSetAgentState={(st) => {
-            setAgentState(st);
-            stageRef.current?.sendPacket({
-              cmd: 'setAgentState',
-              actor_id: defaultActorId,
-              state: st,
-            });
+            agent.changeState(defaultActorId, st);
             if (paused) {
               stageRef.current?.stepDeterministic(0);
               syncTelemetry();
             }
           }}
-          onTriggerEmotion={handleTriggerEmotion}
-          onSendSpeechBubble={(text) => showSpeechBubble(text, '💬', 2400)}
-          onSetAudioLevel={(level) => {
-            setAudioLevel(level);
-            stageRef.current?.sendPacket({
-              cmd: 'setAudioLevel',
-              actor_id: defaultActorId,
-              level,
-            });
-          }}
+          onTriggerEmotion={emotion => agent.triggerEmotion(defaultActorId, emotion)}
+          onSendSpeechBubble={(text) => agent.say(defaultActorId, text, '💬', 2400)}
+          onSetAudioLevel={level => agent.changeAudio(defaultActorId, level)}
           onSetSecondaryMotionEnabled={setSecondaryMotionEnabled}
-          onSelectStateMachinePreset={handleSelectStateMachinePreset}
-          onApplyStateMachine={handleApplyStateMachine}
+          onSelectStateMachinePreset={preset => agent.selectPreset(preset, availableClipIds)}
+          onApplyStateMachine={(preset, enabled) => agent.applyPreset(preset, enabled, availableClipIds)}
           calibration={calibration.panel}
         />
       </div>

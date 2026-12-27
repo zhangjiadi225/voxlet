@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { packProject, unpackProject } from '../src/features/projects/archive.ts';
-import { playbackClock, sampleTimes } from '../src/features/projects/clock.ts';
-import { changePair, checkPalette, replacePalette, samePalette } from '../src/features/projects/palette.ts';
+import { playbackClock, sampleTimes } from '../src/playback/clock.ts';
+import { changePair, checkPalette, replacePalette, samePalette } from '../src/playback/palette.ts';
 import {
   equipmentPackets, readEquipment, readOverrides, replaceEquipment,
-} from '../src/features/projects/equipment.ts';
-import { assertApplied, captureScene, captureView, collectProject, resolveAsset, scenePackets } from '../src/features/projects/scene.ts';
-import { eventPacket, parseStoryboard, sparkParams, EMPTY_STORYBOARD } from '../src/features/projects/storyboard.ts';
-import { problemText } from '../src/features/projects/problem.ts';
+} from '../src/playback/equipment.ts';
+import { assertApplied, captureScene, captureView, scenePackets } from '../src/playback/scene.ts';
+import { collectProject, resolveAsset } from '../src/features/projects/sources.ts';
+import { eventPacket, parseStoryboard, sparkParams, EMPTY_STORYBOARD } from '../src/playback/storyboard.ts';
+import { problemText } from '../src/shared/problem.ts';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from '../src/features/projects/reuse.ts';
 import { appendEffect, effectDefaults, lookbookChoices, makeEffect, supportsRoles } from '../src/features/projects/templates.ts';
 import { canExportTrack, frameAlpha, outsideParticleLifetime, transparentPass } from '../src/features/projects/sequence.ts';
-import { framing } from '../src/features/projects/framing.ts';
+import { framing } from '../src/playback/framing.ts';
 import { hiddenLayerFrame, validateProject } from '../src/features/projects/performance.ts';
 import { BOT_FINISHES, BOT_LOOKS, EFFECTS } from '../src/registries/showcaseRegistry.ts';
 

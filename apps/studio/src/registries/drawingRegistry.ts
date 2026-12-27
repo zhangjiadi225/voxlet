@@ -1,5 +1,5 @@
 import type { VoxletAuthorPolicy, VoxletEntitySource } from '@voxlet/web';
-import type { Drawing } from '../features/recolor';
+import type { Drawing } from '../shared/drawing';
 import entity from '../../../../examples/authoring/airmail/entity.json' with { type: 'json' };
 import checks from '../../../../examples/authoring/airmail/checks.json' with { type: 'json' };
 import duet from '../../../../examples/authoring/airmail/duet.json' with { type: 'json' };

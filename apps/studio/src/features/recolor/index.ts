@@ -1,3 +1,2 @@
-export { ColorPanel } from './ColorPanel';
-export type { Drawing } from './drawing';
+export { ColorDialog } from './ColorDialog';
 export { runSourceJob, verifyDrawings } from './sourceWorker';

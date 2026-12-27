@@ -6,7 +6,7 @@ import {
   type VoxletSpeechBubble,
   type VoxletStageHandle,
 } from '@voxlet/web';
-import type { StudioAsset } from '../../registries';
+import type { LiveShowcase, ShowcaseId, StudioAsset } from '../../registries';
 import {
   BORDER,
   COLORS,
@@ -23,10 +23,10 @@ import {
   SANS,
   useI18n,
 } from '../../shared';
-import type { ShowcaseId, ViewMode } from '../header';
+import type { ViewMode } from '../header';
 import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
-import { loadStudioWasm } from './studioWasm';
+import { loadStudioWasm } from '../../shared/studioWasm';
 import type { LayerPreview } from './LayerPanel';
 import { CalibrationOverlay, type CalibrationViewEntry } from './calibration';
 
@@ -66,7 +66,7 @@ export interface StageViewportProps {
   surfaceView: boolean;
   clips: ClipPickerItem[];
   clipPickerOpen: boolean;
-  activeShowcase: Exclude<ShowcaseId, 'density'> | null;
+  activeShowcase: LiveShowcase | null;
   showcaseCaption: string;
   onRunShowcase: (id: ShowcaseId) => void;
   onStopShowcase: () => void;

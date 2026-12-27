@@ -1,8 +1,8 @@
 # 资产与动作系统实施清单
 
-按[实施方案](./plan.md)执行。**P0（第一批 A–F）已完成 19/19 项实现及[开发环境验收](./p0-acceptance.md)。** 每组的验收点保留为后续验证和回退依据。[P1 合并清单](#p1-实施清单)已按[网页开发验收范围](./p1-acceptance.md)完成 28/28 项。移动设备未验收，正式美术审批留在本机。P2 历史存储为 0/3 项。
+按[实施方案](plan.md)执行。**P0（第一批 A–F）已完成 19/19 项实现及[开发环境验收](p0-acceptance.md)。** 每组的验收点保留为后续验证和回退依据。[P1 合并清单](#p1-实施清单)已按[网页开发验收范围](p1-acceptance.md)完成 28/28 项。移动设备未验收，正式美术审批留在本机。P2 历史存储为 0/3 项。
 
-[使用示例](../AUTHORING.md#independent-motion-keys)覆盖从插键到会话保存。主要新增文件包括[独立轨道](../../crates/voxlet-compiler/src/entity/tracks.rs)、[插改删操作](../../crates/voxlet-compiler/src/entity/tracks/edit.rs)、[采样时间](../../crates/voxlet-authoring/src/playback/sampling.rs)、[姿态查询](../../crates/voxlet-ffi/src/runtime/pose.rs)、[工作台检视](../../apps/studio/src/features/timeline/useActorInspection.ts)和[姿态面板](../../apps/studio/src/features/timeline/ActorPosePanel.tsx)。
+[使用示例](../../AUTHORING.md#independent-motion-keys)覆盖从插键到会话保存。主要新增文件包括[独立轨道](../../../crates/voxlet-compiler/src/entity/tracks.rs)、[插改删操作](../../../crates/voxlet-compiler/src/entity/tracks/edit.rs)、[采样时间](../../../crates/voxlet-authoring/src/playback/sampling.rs)、[姿态查询](../../../crates/voxlet-ffi/src/runtime/pose.rs)、[工作台检视](../../../apps/studio/src/features/timeline/useActorInspection.ts)和[姿态面板](../../../apps/studio/src/features/timeline/ActorPosePanel.tsx)。
 
 下文的编译器、创作、模拟、格式、渲染、跨端分别指 `crates/voxlet-{compiler,authoring,sim,format,gpu,ffi}/src/` 下对应目录。协议指 `packages/protocol/src/`，工作台指 `apps/studio/src/`。测试文件相对所属模块的根目录。未实施项中标为“新增”的文件名是建议位置。
 
@@ -64,7 +64,7 @@
 
 ## P1 实施清单
 
-按[合并方案](./plan.md#5-p1-可复用动作和多视角角色)拆为 5 批、7 组、28 项。原 G–J 的 13 项保留编号，新增 L、M、N 共 15 项。K1–K3 留给 P2。小项预计涉及 1–2 个主要文件，中项约 3–5 个，路径列主要落点。每项完成时附对应改动和验证证据，检查点不另计数。命令行路径相对 `crates/voxlet-cli/src/`，网页和移动端分别相对 `packages/web/src/` 和 `packages/react-native/src/`。
+按[合并方案](plan.md#5-p1-可复用动作和多视角角色)拆为 5 批、7 组、28 项。原 G–J 的 13 项保留编号，新增 L、M、N 共 15 项。K1–K3 留给 P2。小项预计涉及 1–2 个主要文件，中项约 3–5 个，路径列主要落点。每项完成时附对应改动和验证证据，检查点不另计数。命令行路径相对 `crates/voxlet-cli/src/`，网页和移动端分别相对 `packages/web/src/` 和 `packages/react-native/src/`。
 
 | 批次 | 任务 | 首个可交付结果 | 可并行工作 |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@
 
 **M2 检查点** — 同一资产放两个实例，分别转头和微笑。数值能改变真实姿态或共享表情，重复定位结果一致。旧的未绑定参数及旧动作播放行为保持不变。
 
-- [x] **M3 中，依赖 M2**。在模拟 `camera.rs`、`skeleton.rs`、`lib.rs`、`preview.rs` 和新增 `view.rs` 分离角色推进与只读视图计算。按[相对视角规则](./plan.md#62-m-每个逻辑帧推进一次每台相机独立计算)在头骨局部求角。验证 45° 插值、左右符号、非零父骨旋转、同转、正交平移、背面接缝和未覆盖角度。原有四向、八向与静态卡片选择保留。
+- [x] **M3 中，依赖 M2**。在模拟 `camera.rs`、`skeleton.rs`、`lib.rs`、`preview.rs` 和新增 `view.rs` 分离角色推进与只读视图计算。按[相对视角规则](plan.md#62-m-每个逻辑帧推进一次每台相机独立计算)在头骨局部求角。验证 45° 插值、左右符号、非零父骨旋转、同转、正交平移、背面接缝和未覆盖角度。原有四向、八向与静态卡片选择保留。
 - [x] **M4 中，依赖 M3、L3**。在渲染 `surfel_rt.rs`、`particle_emitter.rs`、跨端 `runtime/pose.rs`、模拟 `observation.rs` 与命令行 `commands/render_qa/mod.rs` 接入双镜头内存预览。共享逻辑帧号，隔离各视图的姿态缓存、位移对照和细节历史。比较正侧正与侧正侧两种查询次序，检查同帧事件和发射只消费一次，记录单、双视图开销。
 
 **M4 检查点** — 暂停角色只转相机、固定相机只转头、头和镜头同转三种场景分别验收。正侧两台相机看到不同的脸型修正，动作、世界接触和挂点不变。禁用已烘焙的修正后再比对样片，避免重复叠加。
@@ -168,7 +168,7 @@
 
 ## 验证范围
 
-A–F 的结果见 [P0 验收记录](./p0-acceptance.md)。下表是复测入口和后续实施时的验证建议。P1 已完成本轮编译、测试、工作台和综合回归，逐项结果及验证边界见 [P1 验收记录](./p1-acceptance.md)。P2 尚未执行。
+A–F 的结果见 [P0 验收记录](p0-acceptance.md)。下表是复测入口和后续实施时的验证建议。P1 已完成本轮编译、测试、工作台和综合回归，逐项结果及验证边界见 [P1 验收记录](p1-acceptance.md)。P2 尚未执行。
 
 | 范围 | 建议验证 |
 | --- | --- |
@@ -179,6 +179,6 @@ A–F 的结果见 [P0 验收记录](./p0-acceptance.md)。下表是复测入口
 | M | `cargo test -p voxlet-sim`、`cargo test -p voxlet-ffi`、`cargo test -p voxlet-format`、`cargo test -p voxlet-authoring --test playback --test session`。核对协议、双相机逆序、事件计数、工作台录制、各端播放和能力拒绝 |
 | I–J | `cargo test -p voxlet-format`、`cargo test -p voxlet-gpu`、`cargo test -p voxlet-authoring --test probe_region`。手算形变、采样、预变换、转场与拾取对照，记录峰值显存、帧耗时及包体积 |
 | N | `cargo test -p voxlet-authoring --test goals --test repository --test session`、`cargo test -p voxlet-cli`、`scripts/authoring/coverage.mjs`。对照误差报告、保护区、失败重试、拒绝、确认和历史恢复 |
-| 样例与场景交付 | `voxlet check` 返回成功并人工审阅 `voxlet render-qa` 实际渲染结果。保存输入版本、命令、原始画面和[第 8 节](./plan.md#8-p1-验收发布与回退)的比较记录 |
+| 样例与场景交付 | `voxlet check` 返回成功并人工审阅 `voxlet render-qa` 实际渲染结果。保存输入版本、命令、原始画面和[第 8 节](plan.md#8-p1-验收发布与回退)的比较记录 |
 | K | 容量脚本对照、故障恢复与独立导出 |
 | 发布前 | 经授权后执行 `pnpm run check`，按目标端做开发构建并复核对应验收点。测试成功与视觉审批分别记录 |

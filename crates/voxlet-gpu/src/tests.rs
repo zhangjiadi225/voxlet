@@ -1,6 +1,6 @@
 use super::*;
 use voxlet_format::{
-    ActorBehavior, BoneVisual, BundleMetadata, CameraPreset, EnvironmentSpec, LoopMode,
+    ActorBehavior, BoneVisual, BundleMetadata, CameraPreset, CardFacing, EnvironmentSpec, LoopMode,
     MaterialPalette, MotionClip3D, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode,
 };
 use voxlet_sim::packet::HostPacket;

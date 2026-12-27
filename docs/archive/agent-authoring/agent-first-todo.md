@@ -6,12 +6,12 @@
 
 | 范围 | 实现 | 实测结果 |
 | --- | --- | --- |
-| T01、T10 | [分组输入](../examples/authoring/inspector/agent-inputs.mjs)、[验收方法](acceptance.md) | 两版 × 两种授权 × 六项委托，另有 4 轮反馈、2 轮补测。逐轮保留失败和耗时 |
-| T02、T03 | [公开操作及示例](../crates/voxlet-cli/src/commands/schema/authoring/drivers.rs)、[参数与限制](../skills/voxlet-craft/references/driver-edits.md) | E2 可从公开说明完成。显式零和清除后恢复非零动作轨已分开验证 |
-| T04、T05 | [模拟器回执](../crates/voxlet-sim/src/receipt.rs)、[按目标回读](../crates/voxlet-cli/src/commands/mcp/loop_tools/receipts.rs) | E3 过期对象从误报已应用 1 条变为 0 条，合法对象可核对过渡与最终姿态 |
-| T06、T07 | [隔离现场取图](../crates/voxlet-cli/src/commands/mcp/render.rs)、[多帧与原图核对](../crates/voxlet-cli/src/commands/mcp/entity/images.rs) | E4 定位 300 毫秒局部偏差。现场及下一帧均与未取图对照一致 |
-| T08 | [单实例预览](../crates/voxlet-authoring/src/repository/scene/preview.rs)、[双人对照](../examples/authoring/inspector/preview.mjs) | E5 两轮保留另一实例和二维版本。过度收小的方案未通过，合规候选待人工审图 |
-| T09 | [可重开的像素配方](../crates/voxlet-cli/src/commands/mcp/recipe.rs)、[工程交接](../docs/AUTHORING.md#hand-off-editable-work) | E6 新会话接手并仅改第二闪。原版工具组一份默认镜头变化，固定取景已复核 |
+| T01、T10 | [分组输入](../../../examples/authoring/inspector/agent-inputs.mjs)、[验收方法](acceptance.md) | 两版 × 两种授权 × 六项委托，另有 4 轮反馈、2 轮补测。逐轮保留失败和耗时 |
+| T02、T03 | [公开操作及示例](../../../crates/voxlet-cli/src/commands/schema/authoring/drivers.rs)、[参数与限制](../../../skills/voxlet-craft/references/driver-edits.md) | E2 可从公开说明完成。显式零和清除后恢复非零动作轨已分开验证 |
+| T04、T05 | [模拟器回执](../../../crates/voxlet-sim/src/receipt.rs)、[按目标回读](../../../crates/voxlet-cli/src/commands/mcp/loop_tools/receipts.rs) | E3 过期对象从误报已应用 1 条变为 0 条，合法对象可核对过渡与最终姿态 |
+| T06、T07 | [隔离现场取图](../../../crates/voxlet-cli/src/commands/mcp/render.rs)、[多帧与原图核对](../../../crates/voxlet-cli/src/commands/mcp/entity/images.rs) | E4 定位 300 毫秒局部偏差。现场及下一帧均与未取图对照一致 |
+| T08 | [单实例预览](../../../crates/voxlet-authoring/src/repository/scene/preview.rs)、[双人对照](../../../examples/authoring/inspector/preview.mjs) | E5 两轮保留另一实例和二维版本。过度收小的方案未通过，合规候选待人工审图 |
+| T09 | [可重开的像素配方](../../../crates/voxlet-cli/src/commands/mcp/recipe.rs)、[工程交接](../../AUTHORING.md#hand-off-editable-work) | E6 新会话接手并仅改第二闪。原版工具组一份默认镜头变化，固定取景已复核 |
 
 ## 第一批　消除已确认的信息错误
 

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { VoxletStage, type VoxletStageHandle } from '@voxlet/web';
 import { IconPlay, IconStop, useI18n } from '../../shared';
-import { framing } from '../projects/framing';
-import type { Drawing } from './drawing';
-import { restoreScene, type SceneState } from '../projects/scene';
-import { loadStudioWasm } from '../viewport/studioWasm';
-import { problemText } from '../projects/problem';
+import { framing, restoreScene, type SceneState } from '../../playback';
+import type { Drawing } from '../../shared/drawing';
+import { loadStudioWasm } from '../../shared/studioWasm';
+import { problemText } from '../../shared/problem';
 
 interface Props {
   scene: SceneState;

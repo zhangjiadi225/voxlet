@@ -1,19 +1,12 @@
 import { authorEntity, openAuthoringSession, withAuthoringSession } from '@voxlet/web/runtime';
 import type {
-  VoxletAuthorPolicy, VoxletAuthorRequest, VoxletEntitySource, VoxletPixelColors, WasmVoxletModule,
+  VoxletEntitySource, VoxletPixelColors, WasmVoxletModule,
 } from '@voxlet/web';
-import { ProjectProblem } from '../projects/problem.ts';
+import { ProjectProblem } from '../../shared/problem.ts';
 import { colorChanges, rejection } from './colors.ts';
+import type { Artwork, Drawing } from '../../shared/drawing';
 
-type SceneRequest = Extract<VoxletAuthorRequest, { op: 'scene' }>;
 type Session = Awaited<ReturnType<typeof openAuthoringSession>>;
-export type Artwork = { source: VoxletEntitySource; policy: VoxletAuthorPolicy };
-/** Every asset alias has its own pinned source and policy. Several actors can
- * reference the same alias until one of them accepts a local edit. */
-export interface Drawing {
-  cast: SceneRequest['cast'];
-  documents: Record<string, Artwork>;
-}
 
 const unavailable = () => new ProjectProblem(
   'Choose an editable entity with palette layers. A rendered card, live PNG or particle surface has no editable pixel keys.',
@@ -38,7 +31,7 @@ export function actorSource(drawing: Drawing, actor: string) {
 }
 
 export async function prepareDrawing(
-  mod: WasmVoxletModule, artwork: Artwork, cast?: SceneRequest['cast'],
+  mod: WasmVoxletModule, artwork: Artwork, cast?: Drawing['cast'],
 ): Promise<{ drawing: Drawing; bytes: Uint8Array }> {
   const { source, policy } = artwork;
   const rep = cast?.assets.base?.rep ?? Object.keys(source.representations)

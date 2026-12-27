@@ -5,7 +5,7 @@ Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../
 Check `voxlet <command> --help` for supported output flags and examples.
 
 ## 0. `voxlet schema`
-Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-v4`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
+Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v2`, `entity-v3`, `entity-v4`, `entity-v5`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
 ```bash
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
@@ -51,7 +51,7 @@ voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operati
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for v2–v4 sources (independent v3 joint keys, v4 drivers/morphs/appearance, multi-view calibration, policy, review, and reuse). `init` creates the earlier manifest.
+See the [authoring workflow](../../../docs/AUTHORING.md) for v2–v5 sources (independent v3 joint keys, v4 drivers/morphs/appearance, v5 live layers, multi-view calibration, policy, review, and reuse). `init` creates the earlier manifest.
 
 ## 5. `voxlet dissect-layers`
 Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
@@ -78,15 +78,17 @@ voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ```
 
 ## 8. `voxlet build`
-Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5/v6** bundle (`v6` is emitted automatically when rig drivers, sparse morph targets, or discrete appearance extensions are used).
+Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v5/v6** bundle (`v6` is emitted automatically when rig drivers, sparse morph targets, discrete appearance, or live layers are used).
 ```bash
 voxlet build <scene.json> --out <bundle.vxc>
 ```
 
 ## 9. `voxlet video`
-Reviews, annotates, extracts, renders (with bounded 3-stage Decode → GPU → Encode pipeline), and publishes native-resolution video layers (`.vxvideo` / `.vxlib`). Frame ranges are half-open.
+Review and annotate a local video project, extract layers, then promote approved slices to a `.vxlib` library and search it. Frame ranges are half-open.
 ```bash
-voxlet video <open | review | annotate | extract | render | publish | ...>
+voxlet video --help
+voxlet video promote shot.vxvideo --library collection.vxlib --slices approved.json
+voxlet video search collection.vxlib --action idle --json
 ```
 
 ## 10. `voxlet image`
@@ -127,9 +129,11 @@ voxlet render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> \
 Deterministically renders HD animated videos or storyboards via headless GPU (`mp4`, `webm`, `mov`, `gif`, `webp`, `png-seq`, with optional alpha channel).
 ```bash
 voxlet render-video <bundle.vxc | scene.json> --out <path> \
-  [--storyboard <sb.json> --fps 30 --duration-ms 4000 \
+  [--storyboard <sb.json> --clock exact --fps 30 --duration-ms 4000 \
   --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq]
 ```
+
+Use `--clock exact` to evaluate events at their authored times, including between frames. The default `legacy` mode preserves older exports. See [sampling and event order](../../../docs/ANIMATION.md#export-at-exact-event-times).
 
 ## 16. `voxlet bench`
 Runs strict synchronous GPU frame-time benchmarking (`Maintain::Wait`) with ground-truth draw-path and VRAM pool telemetry (`compute_dispatches`, `ewa_draws`, `point_draws`, `voxel_pool_mib`).

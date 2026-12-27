@@ -1,10 +1,14 @@
 import React from 'react';
 import type { VoxletInspectionMeta } from '@voxlet/web';
-import type { StudioAsset } from '../../registries';
+import type { LiveShowcase, ShowcaseId, StudioAsset } from '../../registries';
 import {
   BORDER,
   COLORS,
+  IconBot,
   IconBrandVoxel,
+  IconFilm,
+  IconMoon,
+  IconShuffle,
   IconDownload,
   IconGlobe,
   IconSliders,
@@ -14,7 +18,48 @@ import {
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
-import { SHOWCASE_ITEMS, type ShowcaseId } from './ShowcaseBar';
+
+const SHOWCASE_ITEMS: readonly {
+  id: LiveShowcase;
+  label: string;
+  labelZh: string;
+  title: string;
+  titleZh: string;
+  Icon: React.FC<{ size?: number; color?: string }>;
+}[] = [
+  {
+    id: 'actions',
+    label: 'Action Chain',
+    labelZh: '动作连播',
+    title: 'Preview smooth multi-action Bezier chaining and universal particle VFX',
+    titleZh: '演示多动作平滑衔接与通用粒子炸开/聚拢特效',
+    Icon: IconFilm,
+  },
+  {
+    id: 'morph',
+    label: 'Morph',
+    labelZh: '跨形态变形',
+    title: 'Cross-asset Oklab particle morph between 2.5D and 3D (Flow / Vortex / Reform)',
+    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2.5D ↔ 3D）',
+    Icon: IconShuffle,
+  },
+  {
+    id: 'agent',
+    label: 'Agent',
+    labelZh: '智能体交互',
+    title: 'Interactive agent state machine, emotion bursts, and lip-sync speech bubbles',
+    titleZh: '演示像素智能体状态机、情绪爆发与口型同步气泡',
+    Icon: IconBot,
+  },
+  {
+    id: 'hd2d',
+    label: 'HD-2D Night',
+    labelZh: 'HD-2D 夜景',
+    title: 'HD-2D sprite lighting, depth parallax, and day-to-night tour',
+    titleZh: 'HD-2D 精灵光照、景深视差与昼夜光影巡航',
+    Icon: IconMoon,
+  },
+];
 
 export type ViewMode = 'live' | 'preview';
 
@@ -23,7 +68,7 @@ export interface TopBarProps {
   inspectionMeta: VoxletInspectionMeta | null;
   viewMode: ViewMode;
   fps: number;
-  activeShowcase: Exclude<ShowcaseId, 'density'> | null;
+  activeShowcase: LiveShowcase | null;
   examples: React.ReactNode;
   onRunShowcase: (id: ShowcaseId) => void;
   onStopShowcase: () => void;

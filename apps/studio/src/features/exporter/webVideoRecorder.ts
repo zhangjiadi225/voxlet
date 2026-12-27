@@ -6,7 +6,7 @@ import {
   ArrayBufferTarget as WebmArrayBufferTarget,
   Muxer as WebmMuxer,
 } from 'webm-muxer';
-import { sampleTimes } from '../projects/clock.ts';
+import { sampleTimes } from '../../playback/index.ts';
 
 export type ExportAspectRatio = '16:9' | '9:16' | '1:1';
 export type DeterministicVideoFormat = 'mp4' | 'webm';

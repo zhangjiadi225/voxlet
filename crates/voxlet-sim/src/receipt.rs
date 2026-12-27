@@ -1,7 +1,7 @@
 //! Opt-in reporting at the packet write sites. A successful write says nothing
 //! about which clip a director or a camera will ultimately sample.
 
-use super::{ActiveSpeechBubble, HostPacket, VoxletSimulation};
+use super::ActiveSpeechBubble;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -121,121 +121,5 @@ impl Reporter<'_> {
             self.global(PacketEffect::changed(*slot != next));
         }
         *slot = next;
-    }
-}
-
-impl VoxletSimulation {
-    /// Dispatch exactly once, preserving the legacy packet semantics. Results
-    /// are in instance order for broadcasts. No clock advancement or event drain.
-    pub fn try_apply_packet_with_receipt(
-        &mut self,
-        packet: HostPacket,
-    ) -> Result<Vec<PacketReceipt>, String> {
-        let mut results = Vec::new();
-        self.dispatch_packet(packet, Reporter(Some(&mut results)))?;
-        if results.is_empty() {
-            results.push(PacketReceipt {
-                actor_id: None,
-                effect: PacketEffect::Unverified {
-                    reason: "no_execution_receipt",
-                },
-            });
-        }
-        Ok(results)
-    }
-
-    pub(super) fn play_actor_clip(
-        &mut self,
-        actor_id: &str,
-        clip_id: &str,
-        report: &mut Reporter<'_>,
-    ) {
-        let targets = self.actor_targets(actor_id);
-        if actor_id == "*" {
-            self.bone_previews.clear();
-        }
-        if targets.is_empty() {
-            report.missing(actor_id);
-        }
-        for idx in targets {
-            // Patrols update the locomotion clip underneath a persistent
-            // override. Only the requested clip identifies a repeated command.
-            let repeat = report.enabled() && self.actors[idx].requested_clip() == clip_id;
-            if actor_id == "*" && self.actors[idx].active_clip_id == clip_id {
-                // Broadcast replay restarts the clock without a fresh blend.
-                self.actors[idx].interrupt_animation(true);
-                self.actors[idx].override_clip_id = Some(clip_id.to_owned());
-                self.actors[idx].clip_clock_ms = 0.0;
-            } else {
-                self.start_actor_clip_transition(idx, clip_id);
-            }
-            if report.enabled() {
-                let actor = &self.bundle.actors[self.actors[idx].spec_idx];
-                let effect = match self.rig_lookup.get(&actor.rig_id) {
-                    None => PacketEffect::Unresolved {
-                        reason: "missing_rig",
-                    },
-                    Some(&ri) if !self.bundle.rigs[ri].clips.iter().any(|c| c.id == clip_id) => {
-                        PacketEffect::Unresolved {
-                            reason: "unknown_clip",
-                        }
-                    }
-                    _ if repeat => PacketEffect::Retriggered,
-                    _ => PacketEffect::Changed,
-                };
-                report.actor(&actor.id, effect);
-            }
-        }
-    }
-
-    pub(super) fn set_socket_part(
-        &mut self,
-        actor_id: &str,
-        socket_id: &str,
-        part_id: Option<&str>,
-        explicit: bool,
-        report: &mut Reporter<'_>,
-    ) {
-        let targets = self.actor_targets(actor_id);
-        if targets.is_empty() {
-            report.missing(actor_id);
-        }
-        for idx in targets {
-            let actor = &self.bundle.actors[self.actors[idx].spec_idx];
-            let Some(&ri) = self.rig_lookup.get(&actor.rig_id) else {
-                report.skipped(&actor.id, "missing_rig");
-                continue;
-            };
-            let Some((si, socket)) = self.bundle.rigs[ri]
-                .sockets
-                .iter()
-                .enumerate()
-                .find(|(_, s)| s.id == socket_id)
-            else {
-                report.skipped(&actor.id, "unknown_socket");
-                continue;
-            };
-            let selected = if explicit {
-                part_id.filter(|p| !p.is_empty())
-            } else {
-                socket.default_part_id.as_deref()
-            };
-            let next = match selected {
-                None => None,
-                Some(id) => {
-                    let Some(part) = socket.allowed_parts.iter().position(|p| p.id == id) else {
-                        report.skipped(&actor.id, "unknown_part");
-                        continue;
-                    };
-                    Some(part)
-                }
-            };
-            // Explicitly clearing an inherited socket is a persistent change.
-            let changed =
-                self.socket_explicit[idx][si] != explicit || self.socket_parts[idx][si] != next;
-            self.socket_parts[idx][si] = next;
-            self.socket_explicit[idx][si] = explicit;
-            report.actor(&actor.id, PacketEffect::changed(changed));
-        }
     }
 }

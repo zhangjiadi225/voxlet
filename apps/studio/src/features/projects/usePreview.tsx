@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence as Board } from '@voxlet/web';
 import { IconStop, useI18n } from '../../shared';
-import { sampleTimes } from './clock';
+import { sampleTimes } from '../../playback';
 import { frameSize } from './sequence';
 import type { FrameSize, Performance } from './performance';
 

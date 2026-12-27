@@ -1,7 +1,7 @@
 import type { VoxletCamera, VoxletStoryboardSequence as Board } from '@voxlet/web';
-import { sampleTimes } from './clock.ts';
+import { sampleTimes } from '../../playback/index.ts';
 import type { Performance } from './performance.ts';
-import type { StudioProject } from './scene.ts';
+import type { StudioProject } from './sources.ts';
 
 export function frameSize(aspect: Board['aspect']) {
   return aspect === 'portrait9x16' ? { width: 360, height: 640 }

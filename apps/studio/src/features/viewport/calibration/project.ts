@@ -1,6 +1,6 @@
 import { authorEntity, withAuthoringSession, type VoxletCamera, type VoxletTake, type VoxletEntitySource } from '@voxlet/web';
 import { VOXEL_3D_PLACEHOLDER_SVG, type StudioAsset } from '../../../registries';
-import { loadStudioWasm } from '../studioWasm';
+import { loadStudioWasm } from '../../../shared/studioWasm';
 import { fnv1a64Hex } from './math';
 import type { CalibrationViewEntry, ReferenceImageRef } from './types';
 

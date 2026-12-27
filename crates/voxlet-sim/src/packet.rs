@@ -1,7 +1,5 @@
-//! Host-to-engine lightweight `packet` protocol modeled after `longbridge/nsh`.
-//!
-//! React Native (`Prop("packet")` / `send("patch", ...)`), Web Studio, and CLI drive the
-//! dedicated Rust engine thread via compact typed JSON packets rather than per-frame bridge calls.
+//! Typed JSON commands from a host and events returned by the simulation.
+//! Execution and per-target reporting share one dispatch path.
 
 use serde::{Deserialize, Serialize};
 use voxlet_format::media::{ParticleFieldState, ReconstructionMode};
@@ -52,7 +50,7 @@ pub enum HostPacket {
     OrbitCamera { dyaw: f32, dpitch: f32 },
     /// Snap or glide camera to a named bookmark (`"overview"`, `"bridge_crisis"`, `"wine_tavern"`, etc.).
     SelectPreset { id: String },
-    /// Toggle automated traditional right-to-left handscroll unroll tour (`右起左收`).
+    /// Toggle automatic playback of the configured camera track.
     SetTourPlaying { playing: bool },
     /// Pause or resume world simulation clock.
     SetPaused { paused: bool },

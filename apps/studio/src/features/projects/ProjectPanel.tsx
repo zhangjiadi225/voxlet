@@ -5,7 +5,7 @@ import {
   cardTitleStyle, COLORS, IconClose, IconDownload, IconPlay, IconPlus, IconReset, IconSparkles,
   IconTrash, IconUpload, localizeAssetLabel, shortClipLabel, useI18n,
 } from '../../shared';
-import { ColorPanel } from '../recolor';
+import { ColorPanel } from './ColorPanel';
 import { canExportTrack, frameSize } from './sequence';
 import { effectDefaults, supportsRoles } from './templates';
 import type { useStudioProjects } from './useStudioProjects';

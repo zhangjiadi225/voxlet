@@ -6,3 +6,4 @@ export {
   evalCubicBezierJs,
   type CubicBezierCurve,
 } from './CurveEditor';
+export { useAgentControls } from './useAgentControls';

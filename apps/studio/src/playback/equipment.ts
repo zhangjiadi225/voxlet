@@ -1,5 +1,5 @@
 import type { VoxletHostPacket, VoxletInspectionMeta, VoxletStageHandle } from '@voxlet/web';
-import { ProjectProblem } from './problem.ts';
+import { ProjectProblem } from '../shared/problem.ts';
 
 // A key deliberately set to null is distinct from an omitted (inherited) slot.
 export type Equipment = Record<string, string | null>;

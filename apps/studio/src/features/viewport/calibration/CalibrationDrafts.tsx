@@ -1,7 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { authorEntity, type VoxletEntitySource, type VoxletStageHandle } from '@voxlet/web';
 import { COLORS, Slider, useI18n } from '../../../shared';
-import { loadStudioWasm } from '../studioWasm';
+import { loadStudioWasm } from '../../../shared/studioWasm';
 import { helperCandidate, helperKey, helperRotation, morphCandidate } from './drafts';
 import { calibrationId, type Project } from './project';
 import type { CalibrationViewEntry } from './types';

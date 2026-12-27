@@ -1,5 +1,5 @@
 import { assetUrl } from '../shared';
-import type { Drawing } from '../features/recolor';
+import type { Drawing } from '../shared/drawing';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
 
 export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel' | 'video-particle';

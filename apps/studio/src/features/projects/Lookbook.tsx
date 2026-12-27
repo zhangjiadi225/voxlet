@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { VoxletSocketMeta } from '@voxlet/web';
 import { IconCheck, IconClose, IconDownload, IconGrid3, localizeEquipment, triggerDownload, useI18n } from '../../shared';
-import type { Equipment } from './equipment';
-import { problemText } from './problem';
+import type { Equipment } from '../../playback';
+import { problemText } from '../../shared/problem';
 import type { useStudioProjects } from './useStudioProjects';
 import './lookbook.css';
 

@@ -18,14 +18,13 @@
 
 ## Overview
 
-Voxlet compiles 2D sprites, layered cutouts, videos, and 3D meshes into compact `.vxc` / `.vxpack` bundles and renders them deterministically on **WebGPU, iOS Metal, Android Vulkan, React Native, and headless video export** using a single Rust + `wgpu` runtime.
+Voxlet compiles pixel grids, images, layered drawings, video and meshes into reusable characters and scenes. Web, mobile and offline rendering share the Rust engine for animation, command processing and drawing.
 
-- **Hybrid Rendering (`voxlet-gpu`)**: Lossless RGBA8 & 256-color Indexed-Delta 2D/2.5D sprites (`StepHold`), 3D `8×8×8` sparse PBR micro-voxel surfaces, 4-bone skinned 3D surfel shells (2-pass EWA splatting), Oklab cross-form particle morphing, and opt-in GPU particle emitters inside an addressable `.vxc` v5/v6 container (with capability-gated v6 extensions for rig/view drivers, sparse morph targets, and discrete appearance), plus an independent native-resolution `.vxvideo` / `.vxasset` media renderer.
-- **Deterministic Asset Compiler (`voxlet-compiler`)**: Clean spritesheets, videos, RGBA layers, ASCII pixel grids, and `.glb` / `.vrm` / `.obj` meshes with automatic matting cleanup, palette locking, anchor alignment, and loop trimming.
-- **Editable Entities (`voxlet-authoring`)**: Author 2D pixel layers and 3D particle surfaces from one versioned `entity.json` (v2–v4) with independent joint tracks, parameter/view drivers, sparse surface morphs, multi-view calibration, isolated playback evidence, guarded trial edits, and visual approval workflows.
-- **Agent & QA Toolchain (`voxlet-cli`)**: 18 CLI subcommands, native stdio JSON-RPC 2.0 MCP server (`voxlet mcp`), semantic scene inspection (`voxlet inspect`), schema validation (`voxlet check`), headless GPU QA (`voxlet render-qa`), and deterministic video export (`voxlet render-video`).
+- **Try the engine.** Open the [Studio playground](docs/studio/README.md), [try a scene](docs/studio/showcases.md) and transfer the fox's star crown to the robot. [Save a project or extract a particle effect](docs/studio/export.md).
+- **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows two actors sharing a drawing with independent color changes. Keep `entity.json` and its checks for part-level edits. Editable sources span v2–v5, with live layers in v5.
+- **Embed a scene.** An application can load a `.vxc`, issue commands and read the results. The compiler, agent decisions and demo presets can stay outside the playback runtime.
 
----
+[Documentation](docs/README.md) · [Module and format boundaries](docs/ARCHITECTURE.md) · [Official examples](examples/)
 
 ## Directing actors from source
 
@@ -36,7 +35,7 @@ The [agent runtime guide](docs/AGENT_RUNTIME.md) connects the [two-seat VoxBot e
 ### Install SDKs (npm, no Rust toolchain required)
 
 ```bash
-# Web / Electron / Tauri (bundled render-only WebGPU WASM ~435 KiB gzip)
+# Web / Electron / Tauri (bundled render-only WebGPU WASM)
 pnpm add @voxlet/web
 
 # React Native / Expo (bundles offline @voxlet/native-ios & @voxlet/native-android)
@@ -107,7 +106,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. Bake textured 3D mesh (.glb / .vrm / .obj) into sparse micro-voxels or surfels
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. Build, query, and edit versioned v2–v4 entities (see docs/AUTHORING.md)
+# 4. Build, query, and edit versioned v2–v5 entities (see docs/AUTHORING.md)
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 
@@ -124,7 +123,7 @@ Run `voxlet --help` or `voxlet <command> --help` for all 18 commands and JSON sc
 
 ## Repository Structure
 
-Core engine code, publishable SDKs, and MIT examples are strictly separated from downstream apps and non-commercial showcase assets (`apps/* → packages/* → crates/*`):
+Web and desktop apps use the publishable SDKs to call the Rust engine (`apps/* → packages/* → crates/*`). The CLI composes Rust crates directly. See [architecture and ownership](docs/ARCHITECTURE.md).
 
 | Path | Role | License |
 | :--- | :--- | :--- |
@@ -132,8 +131,8 @@ Core engine code, publishable SDKs, and MIT examples are strictly separated from
 | `packages/` | Publishable npm SDKs (`@voxlet/protocol`, `web`, `react-native`, `cli`, `native-*`, `cli-platforms/*`) | MIT |
 | `native/` | iOS Swift (`VoxletKit.xcframework`) and Android Kotlin/JNI (`voxlet.aar`) wrappers | MIT |
 | `xtask/` | Cross-platform packaging automation (`package-{web,ios,android,cli,npm}`) | MIT |
-| `examples/` | Minimal MIT packs, scenes, and authoring fixtures (`voxbot-*`, `shanhai-dex`, `inspector`, `flex`, `vessel`, `bust`) | MIT |
-| `apps/studio/` | Independent WebGPU workstation & playground (`@voxlet/studio`) | MIT |
+| `examples/` | Minimal MIT packs, scenes, and authoring fixtures (`airmail`, `voxbot-*`, `shanhai-dex`, `inspector`, `flex`, `vessel`, `bust`) | MIT |
+| `apps/studio/` | Interactive WebGPU engine playground (`@voxlet/studio`) | MIT |
 | `apps/desktop-pet/` | Independent Tauri v2 transparent desktop companion host (`@voxlet/desktop-pet`) | MIT |
 | `showcase/` | Non-commercial third-party demo scenes, packs, and factory benchmarks (see [`showcase/NOTICE.md`](./showcase/NOTICE.md)) | Non-Commercial |
 
@@ -168,15 +167,18 @@ pnpm run check
 # Build independent apps (Studio & Desktop Pet)
 pnpm run build:apps
 
-# Run Studio playground independently
-pnpm --filter @voxlet/studio run build:wasm
+# Develop locally after preparing the WebAssembly module in docs/studio/README.md
+pnpm --filter @voxlet/studio dev
+
+# Full playground. The script prepares demos and builds a release CLI if missing.
 pnpm --filter @voxlet/studio run playground
 
 # Run Desktop Pet in browser or Tauri dev mode
 pnpm --filter @voxlet/desktop-pet dev
 ```
 
-Further documentation:
+### Further documentation
+
 - [`docs/VISION.md`](./docs/VISION.md) — Architecture charter & L0–L4 scope
 - [`docs/AUTHORING.md`](./docs/AUTHORING.md) — Editable 2D/3D entity workflow & portable sessions
 - [`docs/AUTHORING_CAPACITY.md`](./docs/AUTHORING_CAPACITY.md) — Capacity & incremental rebuild checks

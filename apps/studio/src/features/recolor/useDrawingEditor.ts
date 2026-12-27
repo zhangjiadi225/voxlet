@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EditStep, Feedback } from './editor.worker';
-import type { Drawing } from './drawing';
+import type { Drawing } from '../../shared/drawing';
 import { createEditorWorker } from './sourceWorker';
 import { editRequests } from './requests';
 

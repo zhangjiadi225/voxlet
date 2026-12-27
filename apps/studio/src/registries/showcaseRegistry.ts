@@ -1,3 +1,6 @@
+export type LiveShowcase = 'actions' | 'morph' | 'agent' | 'hd2d';
+export type ShowcaseId = LiveShowcase | 'density';
+
 /** Example choices belong to Studio. A look is usable only if every binding resolves. */
 export const BOT_LOOKS = [
   { id: 'repair', en: 'Mechanic', zh: '维修师', clip: 'working',

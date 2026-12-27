@@ -54,8 +54,8 @@ export interface VoxletClipMarker {
 }
 
 /**
- * Single Source of Truth for Host <-> Rust Engine (`voxlet_sim::packet`) lightweight messages.
- * Shared across `@voxlet/web`, `@voxlet/react-native`, and `@voxlet/studio`.
+ * Typed host commands shared by the web and mobile SDKs.
+ * The protocol contract test checks command names against `voxlet_sim::packet`.
  */
 export type VoxletHostPacket =
   | { cmd: 'setNightBlend'; value: number }

@@ -81,7 +81,7 @@ const SHADER: &str = concat!(
 
 impl MediaRenderer {
     pub fn new_headless(budget_bytes: usize) -> Result<Self, GpuError> {
-        let (device, queue, _info) = pollster::block_on(crate::headless_device())?;
+        let (device, queue, _info) = pollster::block_on(crate::headless::headless_device())?;
         Ok(Self::new(device, queue, budget_bytes))
     }
 

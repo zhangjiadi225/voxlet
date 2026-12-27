@@ -1,10 +1,9 @@
 import type {
   VoxletCamera, VoxletInspectionMeta as Meta, VoxletStoryboardEvent as Cue, VoxletStoryboardSequence as Board,
 } from '@voxlet/web';
-import { ProjectProblem } from './problem.ts';
-import type { StudioProject } from './scene.ts';
-import { framing } from './framing.ts';
-import { parseCamera, parseStoryboard, record } from './storyboard.ts';
+import { ProjectProblem } from '../../shared/problem.ts';
+import type { StudioProject } from './sources.ts';
+import { framing, parseCamera, parseStoryboard, record } from '../../playback/index.ts';
 
 type Subject = { actor: string; camera: VoxletCamera };
 
