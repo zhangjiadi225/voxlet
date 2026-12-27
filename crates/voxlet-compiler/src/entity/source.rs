@@ -191,11 +191,14 @@ impl Document {
         identifier(revision)?;
         let file =
             local_path(root, &format!("sources/{revision}.json")).map_err(|e| e.to_string())?;
-        let bytes = fs::read(&file).map_err(|e| e.to_string())?;
+        let bytes = fs::read(&file)
+            .map_err(|e| format!("cannot read editable source sources/{revision}.json ({e})"))?;
         Self::decode_source(&bytes, Some(revision), |id| {
             let path = local_path(root, &format!("sources/blocks/{id}.json"))
                 .map_err(|e| e.to_string())?;
-            fs::read(&path).map_err(|e| e.to_string())
+            fs::read(&path).map_err(|e| {
+                format!("cannot read source block sources/blocks/{id}.json for {revision} ({e})")
+            })
         })
     }
 

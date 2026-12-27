@@ -297,7 +297,9 @@ pub(in crate::commands::entity) fn calibration_deviation(
         }
         renderer.set_raw_surfel_color(r.shading == "raw");
         renderer.set_max_surfel_points_per_frame(budget);
-        renderer.upload_bundle(world);
+        renderer
+            .try_upload_bundle(world)
+            .map_err(|e| format!("calibration view upload failed: {e}"))?;
         let mut replay = Replay::new(world);
         replay.sim.tour_playing = false;
         replay.sim.parallax_strength = 0.;

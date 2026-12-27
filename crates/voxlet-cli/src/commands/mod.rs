@@ -209,10 +209,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-qa",
         category: "inspect",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --seek-ms 2200 --tour --diag-views --sprite-qa]",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]",
         summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
         examples: &[
             "voxlet render-qa target/pet.vxc --out target/qa --sprite-qa --width 640 --height 480",
+            "voxlet render-qa target/start.vxc --out target/qa --seek-ms 0 --gif-frames 24 --gif-step-ms 100 --gif-delay-ms 100",
             "voxlet render-qa target/stage.vxc --out target/qa --diag-views",
         ],
         run: render_qa::run,
@@ -299,6 +300,29 @@ pub fn dispatch(name: &str, args: &[String]) -> Result<(), String> {
         return print_command_help(name);
     }
     (spec.run)(args)
+}
+
+/// Never replace a reviewed image or a handed-off source. Exact retries are safe.
+fn write_once(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::{ErrorKind, Write};
+    let write = || -> std::io::Result<()> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::File::create_new(path) {
+            Ok(mut file) => file.write_all(bytes),
+            Err(e)
+                if e.kind() == ErrorKind::AlreadyExists
+                    && fs::symlink_metadata(path)
+                        .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+                    && fs::read(path).is_ok_and(|b| b == bytes) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    };
+    write().map_err(|e| format!("cannot save '{}': {e}", path.display()))
 }
 
 static TEMP_WORK_SEQ: AtomicU64 = AtomicU64::new(0);

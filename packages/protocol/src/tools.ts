@@ -112,6 +112,7 @@ export const VOXLET_PIXEL_GRID_RECIPE_SCHEMA: VoxletJsonSchema = {
           id: { type: 'string' },
           start_frame: { type: 'number', minimum: 0 },
           end_frame_incl: { type: 'number', minimum: 0 },
+          looped: { type: 'boolean', description: 'Set false to play once and hold the last frame. Defaults to true.' },
           fps: { type: 'number', minimum: 1, maximum: 24 },
         },
       },

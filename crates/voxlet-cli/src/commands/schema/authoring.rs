@@ -1,3 +1,7 @@
+#[cfg(test)]
+mod driver_tests;
+mod drivers;
+
 use super::SchemaDoc;
 use serde_json::{json, Value};
 
@@ -20,7 +24,7 @@ pub(super) const DRIVER_SOURCE: SchemaDoc = SchemaDoc {
     summary: "Declared parameters, pose/shared/view-relative drivers, sparse morph targets, and discrete appearance tracks",
     used_by: SOURCE.used_by,
     schema: driver_source_schema,
-    example: driver_source_example,
+    example: drivers::source_example,
 };
 pub(super) const QUERY: SchemaDoc = SchemaDoc {
     kind: "entity-query",
@@ -112,24 +116,10 @@ fn timed_source_schema() -> Value {
     schema
 }
 
-fn driver_source_example() -> Value {
-    let mut doc = timed_source_example();
-    doc["schema_version"] = json!(4);
-    doc["params"] = json!({
-        "expression": { "kind": "scalar", "unit": "ratio", "default_value": 0.0, "min": 0.0, "max": 1.0 }
-    });
-    doc
-}
-
 fn driver_source_schema() -> Value {
     let mut schema = timed_source_schema();
     schema["properties"]["schema_version"] = json!({"const":4});
-    schema["properties"]["params"] =
-        json!({"type":"object","additionalProperties":{"type":"object"}});
-    schema["properties"]["drivers"] =
-        json!({"type":"object","additionalProperties":{"type":"object"}});
-    schema["properties"]["direction_variants"] =
-        json!({"type":"object","additionalProperties":{"type":"object"}});
+    drivers::extend_source(&mut schema);
     schema
 }
 
@@ -163,6 +153,19 @@ fn probe_details() -> Value {
     json!({"type":"boolean","default":false,"description":"Include individual point IDs or generated patch samples with section and UV."})
 }
 
+fn selection_schema() -> Value {
+    json!({
+        "type":"object","required":["by"],
+        "description":"Resolve leftmost once in the named camera. Keep the selected actor ID for subsequent views. Put sample times on inspection.",
+        "oneOf":[
+            {"additionalProperties":false,"required":["actor"],
+             "properties":{"by":{"const":"id"},"actor":{"type":"string"}}},
+            {"additionalProperties":false,"required":["camera"],
+             "properties":{"by":{"const":"leftmost"},"camera":{"type":"string"},"asset":{"type":["string","null"]}}}
+        ]
+    })
+}
+
 fn inspection_schema() -> Value {
     let probe = json!({"type":"object","required":["kind"],"properties":{
         "kind":{"enum":["visibility","span","ray","passage","separation","support","probe_region"]},
@@ -173,7 +176,7 @@ fn inspection_schema() -> Value {
             "if":{"required":["patch"],"properties":{"patch":{"type":"string"}}},"then":{"required":["part"],"properties":{"part":{"type":"string"}}}}
     },"if":{"properties":{"kind":{"const":"probe_region"}}},"then":{"required":["region"],"not":{"required":["map"]}}});
     json!({"type":"object","description":"Check every camera and time. Match expectations to probe IDs. A clip expectation only needs actor and action.",
-        "properties":{"selection":{"type":"object"},"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
+        "properties":{"selection":selection_schema(),"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
         "times_ms":{"type":"array"},"detail":{"enum":["full","coarse"]},
         "probes":{"type":"object","additionalProperties":probe},
         "expect":{"type":"object","additionalProperties":{"type":"object","required":["kind"],"properties":{
@@ -200,7 +203,7 @@ pub(crate) fn query_schema() -> Value {
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
         "inspection":inspection_schema(),
-        "rep":{"type":"string"},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
+        "rep":{"type":"string","description":"One representation for source, trace or a probe. Omit for action and describe. For render use reps."},"selector":{"type":"object","description":"Filter by id, role, side, tag or under."},
         "part":{"type":"string"},"frame":{"type":"integer","minimum":0,"description":"Optional source frame index for the named pixel layer."},
         "patch":{"type":"string","description":"Name of the source patch on a particle node."},"point_id":{"type":"string","description":"A persistent raw point ID within this patch."},
         "seed":{"type":"string","description":"Named source point on the selected patch."},
@@ -212,11 +215,23 @@ pub(crate) fn query_schema() -> Value {
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
         "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
-        "reps":{"type":"array","items":{"type":"string"}},"compare_part":{"type":"string"}
+        "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
     schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render. Inspect image.capture.allocations for actual counts."});
-    schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels."});
+    schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels. For render or scene_render each dimension must be 16..4096. Check difference_edges on comparisons. If the subject touches the left or right edge, widen both images and compare again."});
     schema["properties"]["region"] = probe_region_schema();
+    schema["properties"]["preview"] = json!({
+        "type":"object","additionalProperties":false,
+        "description":"Read-only single-actor draft preview. Use the library as path, not the saved scene or project. Do not pass top-level draft. Pinned sources must be available. This cannot publish the candidate or supply project approval.",
+        "required":["scene","scene_id","actor","operation_id","candidate_revision"],
+        "properties":{
+            "scene":{"type":"string","minLength":1,"description":"Saved scene directory relative to the library."},
+            "scene_id":{"type":"string","minLength":1,"description":"Content ID from compose or the original scene query."},
+            "actor":{"type":"string","minLength":1,"description":"Exact instance to replace. Resolve selection once on the original scene."},
+            "operation_id":{"type":"string","minLength":1,"description":"Open trial in that actor's project."},
+            "candidate_revision":{"type":"string","minLength":1,"description":"Copy entry.candidate_revision from the trial."}
+        }
+    });
     let pixel =
         json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}});
     schema["properties"]["fitting_mode"] = json!({"type":"boolean","default":false,
@@ -241,7 +256,26 @@ pub(crate) fn query_schema() -> Value {
         "properties":{"detail":{"default":"full"},"map":{"type":"boolean","default":false}},
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
-    schema["allOf"] = json!([{"if":{"properties":{"op":{"const":"calibration_deviation"}}},
+    schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render"]}}}},
+        {"if":{"properties":{"op":{"const":"source"}}},
+         "then":{"required":["rep","part"],"description":"Inspect one part. For surfaces also pass a patch from describe. Use describe for part limits, locks, drivers and action tracks."}},
+        {"if":{"properties":{"op":{"const":"action"}}},
+         "then":{"required":["action"],"additionalProperties":false,
+                 "properties":{"op":{},"action":{},"pattern":{},"upgrade":{"type":"boolean"},"transfer_options":{"type":["object","null"]}}}},
+        {"if":{"properties":{"op":{"const":"trace"}}},
+         "then":{"required":["rep","action","marker","times_ms"]}},
+        {"if":{"properties":{"op":{"const":"render"}}},
+         "then":{"additionalProperties":false,
+                 "properties":{"op":{},"reps":{},"action":{},"times_ms":{"minItems":1,"description":"Strictly increasing milliseconds."},
+                 "views_deg":{"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"description":"[yaw, pitch] in degrees."}},
+                 "size":{},"detail":{},"particle_budget":{},"compare_part":{}}}},
+        {"if":{"properties":{"op":{"const":"scene"}}},
+         "then":{"additionalProperties":false,"properties":{"op":{},"inspection":{},"preview":{}}}},
+        {"if":{"properties":{"op":{"const":"scene_render"}}},
+         "then":{"required":["actor","camera","time_ms","size"],"additionalProperties":false,
+                 "properties":{"op":{},"actor":{"description":"Actor ID from scene. This identifies the subject in a full cast render."},
+                 "camera":{},"time_ms":{},"size":{},"detail":{},"particle_budget":{},"compare_part":{},"preview":{}}}},
+        {"if":{"properties":{"op":{"const":"calibration_deviation"}}},
         "then":{"required":["rep","action"],"additionalProperties":false,
             "properties":{"op":{},"rep":{},"action":{},"time_ms":{},"point_budget":{},"fitting_mode":{},"bindings":{},"labels":{}}}}]);
     schema
@@ -308,6 +342,7 @@ fn edit_operation() -> Value {
             "anyOf":[{"required":["parent"]},{"required":["pivot"]},{"required":["pivot_point"]},{"required":["axis"]},{"required":["limits_deg"]}],
             "not":{"required":["pivot","pivot_point"]}}}
     ]);
+    drivers::extend_edits(&mut schema);
     schema
 }
 
@@ -359,39 +394,8 @@ fn calibration_project_schema() -> Value {
 
 fn calibration_proposal_schema() -> Value {
     let names = json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1}});
-    let vec3 = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}});
-    let driver = json!({"type":"object","required":["scope","rep","input","target","samples"],"additionalProperties":false,
-    "description":"Target the edit part in the mutation representation. Preserve the target of any existing driver.",
-    "properties":{
-        "scope":{"enum":["actor_pose","actor_shared","view_relative"]},"rep":{"type":"string"},
-        "input":{"oneOf":[
-            {"type":"object","required":["kind","param"],"properties":{"kind":{"const":"param"},"param":{"type":"string"}}},
-            {"type":"object","required":["kind","reference_bone","front_axis","right_axis"],"properties":{
-                "kind":{"const":"view_azimuth_deg"},"reference_bone":{"type":"string"},"front_axis":vec3,"right_axis":vec3,
-                "zero_offset_deg":{"type":"number"},"transition_deg":{"type":"number","default":15}}}]},
-        "target":{"type":"object","required":["kind","part"],"properties":{"kind":{"enum":["bone_angle","bone_trs","morph_weight"]},
-            "part":{"type":"string"},"axis":vec3,"target":{"type":"string"}},
-            "oneOf":[{"properties":{"kind":{"const":"bone_angle"}},"required":["axis"]},
-                {"properties":{"kind":{"const":"bone_trs"}}},{"properties":{"kind":{"const":"morph_weight"}},"required":["target"]}]},
-        "combine":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["exclusive","additive"]},"order":{"type":"integer","minimum":0},"clamp":{"type":["array","null"]}}},
-        "samples":{"type":"array","minItems":1,"items":{"type":"object","required":["input","value"],"properties":{
-            "input":{"type":"number"},"value":{"oneOf":[
-                {"type":"object","required":["kind","value"],"properties":{"kind":{"const":"scalar"},"value":{"type":"number"}}},
-                {"type":"object","required":["kind","translation","rotation_quat","scale"],"properties":{"kind":{"const":"trs"},
-                    "translation":vec3,"rotation_quat":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number"}},"scale":vec3}}
-            ]}}}}
-    }});
-    let address = json!({"type":"object","required":["kind","patch"],"properties":{
-        "patch":{"type":"string"},"point_id":{"type":"string"},"section":{"type":"integer","minimum":0},
-        "uv":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},
-        "oneOf":[{"properties":{"kind":{"const":"named"}},"required":["point_id"]},
-            {"properties":{"kind":{"const":"generated"}},"required":["section","uv"]}]});
-    let morph = json!({"type":"object","required":["base_geometry_revision","part","deltas"],"additionalProperties":false,
-        "description":"Use the current source revision and persistent addresses from probe_region. Never use compiled point indices.",
-        "properties":{"base_geometry_revision":{"type":"string"},"part":{"type":"string"},
-            "deltas":{"type":"array","minItems":1,"items":{"type":"object","required":["address","pos_delta"],"additionalProperties":false,
-                "properties":{"address":address,"pos_delta":vec3,"normal_delta":vec3,"radius_delta":{"type":"number"}}}},
-            "critical_points":{"type":"array","items":address}}});
+    let driver = drivers::driver(drivers::Route::Calibration);
+    let morph = drivers::morph_target();
     let allowed = [
         "angle",
         "shift_layer",
@@ -430,6 +434,27 @@ fn calibration_proposal_schema() -> Value {
     }})
 }
 
+fn review_schema() -> Value {
+    json!({
+        "type":"object", "additionalProperties":false,
+        "description":"Query op=render on the project with top-level draft set to the operation ID. Omit reps to cover every representation. Check revision against candidate_revision and inspect the images. An authorized reviewer may return the complete review object with only reviewer filled in. Keep the draft pending without approval. Calibrated proposals also require calibration evidence and human CLI acceptance.",
+        "required":["reviewer","images"],
+        "properties":{
+            "reviewer":{"type":"string","minLength":1,"description":"Identity of the actual reviewer."},
+            "calibration_revision":{"type":"string"},
+            "images":{"type":"object","minProperties":1,
+                "description":"Map from representation IDs to the complete original render proofs. New reviews require playback capture. Live screenshots, scene previews and a list of IDs cannot substitute for proof.",
+                "additionalProperties":{"type":"array","minItems":1,"items":{
+                    "type":"object","additionalProperties":false,
+                    "required":["artifact","path","image_id","capture"],
+                    "properties":{"artifact":{"type":"string"},"path":{"type":"string"},
+                        "image_id":{"type":"string"},"capture":{"type":"object"}}
+                }}
+            }
+        }
+    })
+}
+
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
         "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","save_calibration","relink_calibration","propose_calibration"]},
@@ -438,11 +463,11 @@ pub(crate) fn edit_schema() -> Value {
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
         "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
-        "perform":{"type":"object","required":["selection","action"]},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
+        "perform":{"type":"object","required":["selection","action"],"properties":{"selection":selection_schema(),"action":{"type":"string"}}},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
         "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema(),driver_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
-        "budget":{"type":"integer","minimum":0,"maximum":65535},"review":{"type":"object"},
-        "changes":{"type":"array","items":{"type":"object","required":["rep","ops"],"properties":{
-            "rep":{"type":"string"},"ops":{"type":"array","items":edit_operation()}
+        "budget":{"type":"integer","minimum":0,"maximum":65535},"review":review_schema(),
+        "changes":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["rep","ops"],"properties":{
+            "rep":{"type":"string"},"ops":{"type":"array","minItems":1,"items":edit_operation()}
         }}}
     }});
     let project = calibration_project_schema();
@@ -460,6 +485,10 @@ pub(crate) fn edit_schema() -> Value {
     props["base_deviation"] = deviation.clone();
     props["candidate_deviation"] = deviation;
     schema["allOf"] = json!([
+        {"if":{"properties":{"mode":{"const":"trial"}}},
+            "then":{"required":["operation_id","base_revision","changes"],"additionalProperties":false,
+                "properties":{"mode":{},"operation_id":{},"base_revision":{},"changes":{},"add_goals":{}},
+                "description":"Use a fresh operation_id and history.active_revision as base_revision. Check history.capabilities and describe before editing. Trial changes stay in the draft until acceptance."}},
         {"if":{"properties":{"mode":{"const":"save_calibration"}}},
             "then":{"required":["operation_id","base_revision","project"],"additionalProperties":false,
                 "properties":{"mode":{},"operation_id":{},"base_revision":{},"project":{}}}},

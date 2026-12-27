@@ -44,7 +44,11 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 and v3 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Use the path visible to the server. Pass a draft ID only for a query.
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 through v4 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
+
+Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) before retrying. Use `{"observe":["mira"]}` with `voxlet_send_packet` for a read-only sample. Omit timestamps in `voxlet_render_view` for the current pose. For [one pending instance](../../docs/AUTHORING.md#preview-a-change-on-one-actor), pass the library as `path` and put `preview` inside the scene request. Entity queries use a top-level `draft` instead. Check omitted frames with [image_index](../../docs/AUTHORING.md#retrieve-matching-frames).
+
+For [an editable handoff](../../docs/AUTHORING.md#hand-off-editable-work), retain the complete project, pinned sources and image proofs. For `voxlet_craft_pixel`, supply `out_recipe_path` alongside the playable output. A new session can pass only `read_recipe_path` to get the source without replacing the active scene.
 
 For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `voxlet_entity_edit` mode `split` in a fresh project with aligned back-to-front RGBA layers or a still with a mask or seed. Portable `authorEntity` takes `op: "split"` with `size` and inline RGBA hex and returns a candidate. Imported `dots` and generated particles share trial op `split` with a named part, patch and a picked `seed` or exact `ids`. Inspect the draft before accepting.
 

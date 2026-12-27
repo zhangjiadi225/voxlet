@@ -29,6 +29,8 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
+For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded v4 surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
+
 For a request like “move just the needle”, follow the [particle editing walkthrough](./references/particle-editing.md). Identify what must move and what must stay fixed. Choose membership, pivot, corrections, timing and checks from the artwork and user intent. Voxlet applies the edits and plays the resulting tracks. Inspect both moving and fixed samples before accepting.
 
 Read exact layers or named patches with `source`. For raw particle surfaces, run `pick` and preview `neighborhood` before `sculpt` or a multi-point `draw`. Preserve the source point ID across insertions. Protect important openings and colors with sampled `ray` checks.
@@ -38,6 +40,10 @@ If the user points to a moving region, [probe it at the preview time and camera]
 For imported `dots` and native particles, trial `split` on one surface representation with an unlocked rigid part and a named point patch. Pass the picked `part`, `patch` and point ID as `seed`, optionally bounded by `radius`, or give exact `ids`. Edit the child in the same trial. Set a fresh `new_part` for another split. Use `describe` to check counts, move the child aside and show the exposed area to a human reviewer. Inferred points stay in a separate patch on the parent.
 
 Use `describe`, `action` and `trace` before editing. Check the actual pose at several beats and camera angles. Apply a local `trial` or a bounded `repair` with a fixed policy. Inspect `--draft <id>` using `render` and read `trial` before accepting. Preserve `unknown` when the evidence cannot settle a question. Verify both packs and scenes with `check` and visually review `render-qa` images. A passing script alone does not perform that review.
+
+When one actor shares its source with other actors, [preview the draft in the saved cast](../../docs/AUTHORING.md#preview-a-change-on-one-actor). Keep the original actor ID across cameras. Compare both actors, protected representations and motion peaks. Read the attached tile list and retrieve omitted or ambiguous frames by zero-based `image_index`. Describe any evidence gaps before seeking approval.
+
+For [a later editing session](../../docs/AUTHORING.md#hand-off-editable-work), keep the original inputs, project history, exact candidate and visual evidence. For a pixel grid, keep the JSON recipe. With MCP add `out_recipe_path` to `voxlet_craft_pixel`, then use `read_recipe_path` alone to reopen it. Use fresh paths for changed versions.
 
 ## Golden Rules
 

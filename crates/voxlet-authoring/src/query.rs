@@ -13,9 +13,11 @@ pub use action::{
 pub use region::{CalibrationFrame, RegionQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::borrow::Borrow;
+use std::{borrow::Borrow, collections::BTreeMap};
 use voxlet_compiler::{
-    entity::{Document, Product, Representation, Selector, SourceMap},
+    entity::{
+        Document, DriverInputSpec, DriverTargetSpec, Product, Representation, Selector, SourceMap,
+    },
     pipelines::surface::probes::{Detail, Target},
 };
 use voxlet_sim::packet::HostPacket;
@@ -97,6 +99,42 @@ pub enum Query {
         marker: Marker,
         times_ms: Vec<u32>,
     },
+}
+
+// Source IDs are needed to reuse or replace a driver. Compiled rig indices do
+// not identify its owner or tell whether the source was shared across reps.
+fn describe_controls(doc: &Document, parts: &Value, evidence: &mut Value) {
+    use DriverTargetSpec::*;
+    let mut drivers = BTreeMap::new();
+    let mut params = BTreeMap::new();
+    for (id, driver) in &doc.drivers {
+        let part = match &driver.target {
+            BoneAngle { part, .. }
+            | BoneTrs { part }
+            | MorphWeight { part, .. }
+            | PartVisibility { part }
+            | PartMaterial { part } => part,
+        };
+        if parts.get(part).is_none() {
+            continue;
+        }
+        drivers.insert(id, driver);
+        if let DriverInputSpec::Param { param } = &driver.input {
+            if let Some(spec) = doc.params.get(param) {
+                params.insert(param, spec);
+            }
+        }
+    }
+    // Unfiltered callers also need unused declarations to avoid name collisions.
+    evidence["params"] = if parts
+        .as_object()
+        .is_some_and(|p| p.len() == doc.parts.len())
+    {
+        json!(doc.params)
+    } else {
+        json!(params)
+    };
+    evidence["drivers"] = json!(drivers);
 }
 
 impl Query {
@@ -247,11 +285,26 @@ impl Query {
                         }
                     };
                     let count: usize = product.bundle.surfels.iter().map(|s| s.point_count()).sum();
-                    reps.insert(key.clone(),json!({"kind":kind,"artifact":artifact,"coordinates":axes,"preview_actor":id,
+                    let mut description = json!({"kind":kind,"artifact":artifact,"coordinates":axes,"preview_actor":id,
                         "rig_id":rig.id,"sockets":doc.sockets,"equipment_mode":if doc.sockets.is_empty(){"none"}else if kind=="pixels"{"baked_card"}else{"particle_bindings"},"inventory":rig.inventory(),"play":packets,"sources":sources,
-                        "cards":product.bundle.cards.len(),"particles":count}));
+                        "cards":product.bundle.cards.len(),"particles":count});
+                    if let Representation::Surface(surface) = rep {
+                        if !surface.materials.is_empty() {
+                            // The compiler indexes the palette in source map order.
+                            description["material_ids"] =
+                                json!(surface.materials.keys().collect::<Vec<_>>());
+                        }
+                        for (name, target) in &surface.morph_targets {
+                            if parts.get(&target.part).is_some() {
+                                description["morph_targets"][name] = json!({"part":target.part});
+                            }
+                        }
+                    }
+                    reps.insert(key.clone(), description);
                 }
-                json!({"name":doc.display_name,"license":doc.license,"tags":doc.tags,"parts":parts,"representations":reps,"actions":doc.actions,"policy":policy})
+                let mut evidence = json!({"schema_version":doc.schema_version,"name":doc.display_name,"license":doc.license,"tags":doc.tags,"parts":parts,"representations":reps,"actions":doc.actions,"policy":policy});
+                describe_controls(doc, &parts, &mut evidence);
+                evidence
             }
             Self::Checks => {
                 let mut report = match checked {

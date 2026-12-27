@@ -9,8 +9,7 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path, time::Instant};
 use voxlet_authoring::{
     playback::Replay,
-    repository::{load_product, Allocation, Capture, ImageProof, Review},
-    scene::Scene,
+    repository::{load_product, Allocation, Capture, ImageProof, Review, SceneView},
 };
 use voxlet_compiler::{
     entity::{EntityBuildReport, SourceMap, REST},
@@ -66,21 +65,7 @@ pub(super) fn save(
     let image_id = format!("{:016x}", fnv1a_64(&bytes));
     let path = ImageProof::file_path(artifact, &image_id, capture.as_ref())?;
     let p = storage::local_path(root, &path).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(p.parent().ok_or("no image directory")?).map_err(|e| e.to_string())?;
-    // A repeated frame must never overwrite a previously reviewed image.
-    let mut file = match std::fs::File::create_new(&p) {
-        Ok(file) => Some(file),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::AlreadyExists
-                && std::fs::read(&p).is_ok_and(|b| b == bytes) =>
-        {
-            None
-        }
-        Err(e) => return Err(e.to_string()),
-    };
-    if let Some(f) = file.as_mut() {
-        std::io::Write::write_all(f, &bytes).map_err(|e| e.to_string())?;
-    }
+    crate::commands::write_once(&p, &bytes)?;
     Ok(ImageProof {
         artifact: artifact.into(),
         path,
@@ -143,27 +128,46 @@ fn capture(
 
 /// Keep exact RGBA8 differences and their magnitude. Independent runs on
 /// the same GPU can differ by one code value at a few splatted pixels.
-fn difference(actual: &[u8], other: &[u8]) -> Value {
+fn difference(actual: &[u8], other: &[u8], width: u32) -> Value {
     debug_assert_eq!(actual.len(), other.len());
     debug_assert_eq!(actual.len() % 4, 0);
+    let width = width as usize;
+    let pixels = actual.len() / 4;
+    let mut edges = [false; 4];
     let mut changed = 0usize;
     let mut above_one = 0usize;
     let mut peak = 0u8;
-    for (a, b) in actual
+    for (i, (a, b)) in actual
         .as_chunks::<4>()
         .0
         .iter()
         .zip(other.as_chunks::<4>().0)
+        .enumerate()
     {
         let delta = (0..4)
             .map(|i| a[i].abs_diff(b[i]))
             .max()
             .unwrap_or_default();
         changed += usize::from(delta > 0);
-        above_one += usize::from(delta > 1);
+        if delta > 1 {
+            above_one += 1;
+            // Contact can also come from shading. Report the evidence without
+            // guessing that geometry extends beyond the camera.
+            let x = i % width;
+            edges[0] |= x == 0;
+            edges[1] |= x == width - 1;
+            edges[2] |= i < width;
+            edges[3] |= i >= pixels - width;
+        }
         peak = peak.max(delta);
     }
-    json!({"changed_pixels":changed,"above_one_level_pixels":above_one,"max_channel_delta":peak})
+    let touched: Vec<_> = ["left", "right", "top", "bottom"]
+        .into_iter()
+        .zip(edges)
+        .filter_map(|(name, hit)| hit.then_some(name))
+        .collect();
+    json!({"changed_pixels":changed,"above_one_level_pixels":above_one,
+        "max_channel_delta":peak,"difference_edges":touched})
 }
 
 #[test]
@@ -171,8 +175,16 @@ fn frame_comparison_distinguishes_a_single_level_from_a_visible_change() {
     let reference = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
     let actual = [0, 0, 0, 255, 0, 1, 0, 255, 0, 0, 6, 252];
     assert_eq!(
-        difference(&actual, &reference),
-        json!({"changed_pixels":2,"above_one_level_pixels":1,"max_channel_delta":6})
+        difference(&actual, &reference, 3),
+        json!({"changed_pixels":2,"above_one_level_pixels":1,"max_channel_delta":6,
+            "difference_edges":["right","top","bottom"]})
+    );
+    let mut center = [0u8; 36];
+    center[0] = 1;
+    center[16] = 200;
+    assert_eq!(
+        difference(&center, &[0; 36], 3)["difference_edges"],
+        json!([])
     );
 }
 
@@ -207,7 +219,7 @@ fn part_index(bundle: &VoxletWorldBundle, map: &SourceMap, part: &str) -> Result
 
 /// Omit a single instance (or its particle part) at the same evaluated instant.
 /// This measures a change in the rendered frame, including shading and shadows.
-pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
+pub(super) fn compare(root: &Path, view: SceneView, request: Value) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Compare {
@@ -228,7 +240,7 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     if !req.size.iter().all(|d| (16..=4096).contains(d)) {
         return Err("expected dimensions in 16..4096".into());
     }
-    let mut scene = Scene::open(root)?;
+    let scene = view.scene();
     let artifact = format!(
         "scene-{:016x}",
         fnv1a_64(&serde_json::to_vec(&scene.stage).map_err(|e| e.to_string())?)
@@ -240,14 +252,17 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
         .as_deref()
         .map(|part| part_index(&scene.world, map, part))
         .transpose()?;
-    let bundle = &mut scene.world;
-    force_detail(bundle, req.detail)?;
+    let mut world = view.into_world();
+    force_detail(&mut world, req.detail)?;
+    let bundle = &world;
     let mut replay = Replay::new(bundle);
     replay.sim.camera = camera;
     let observed = replay.at_view(req.time_ms)?;
     let pose = observed.actor(&req.actor)?;
     let mut renderer = VoxletGpuRenderer::new_headless(1).map_err(|e| e.to_string())?;
-    renderer.upload_bundle(bundle);
+    renderer
+        .try_upload_bundle(bundle)
+        .map_err(|e| format!("scene render GPU upload failed: {e}"))?;
     if let Some(limit) = req.particle_budget {
         renderer.set_max_surfel_points_per_frame(limit);
     }
@@ -264,7 +279,7 @@ pub(super) fn compare(root: &Path, request: Value) -> Result<Value, String> {
     )?;
     let (reference, other) = inspection.reference.ok_or("missing reference frame")?;
     let actual = inspection.rgba;
-    let mut result = difference(&actual, &reference);
+    let mut result = difference(&actual, &reference, w);
     result["without_particles"] = json!(other.active_surfels);
     result["requested_clip"] = json!(pose.requested);
     result["fixed_particle_plan"] = json!(true);
@@ -306,6 +321,7 @@ pub(super) fn render(
     }
     let mut images = BTreeMap::new();
     let mut evidence = vec![];
+    let mut revision = None;
     let reps = if req.reps.is_empty() {
         build.representations.keys().cloned().collect()
     } else {
@@ -316,7 +332,14 @@ pub(super) fn render(
             .representations
             .get(&key)
             .ok_or("missing representation")?;
-        let artifact = &rep.asset.as_ref().ok_or("missing artifact")?.artifact;
+        let asset = rep.asset.as_ref().ok_or("missing artifact")?;
+        if revision
+            .replace(&asset.revision)
+            .is_some_and(|r| r != &asset.revision)
+        {
+            return Err("render representations belong to different revisions".into());
+        }
+        let artifact = &asset.artifact;
         let mut product = load_product(root, rep)?;
         let bundle = &mut product.bundle;
         force_detail(bundle, req.detail)?;
@@ -327,7 +350,9 @@ pub(super) fn render(
             }
             _ => None,
         };
-        renderer.upload_bundle(bundle);
+        renderer
+            .try_upload_bundle(bundle)
+            .map_err(|e| format!("GPU upload failed for representation '{key}': {e}"))?;
         let mut frames = Vec::new();
         let views: Vec<_> = if req.views_deg.is_empty() {
             vec![None]
@@ -360,7 +385,7 @@ pub(super) fn render(
                 info.calibration_revision = calibration_revision.clone();
                 let proof = save(root, artifact, width, height, &inspection.rgba, Some(info))?;
                 let comparison = if let Some((without, other)) = inspection.reference {
-                    let mut diff = difference(&inspection.rgba, &without);
+                    let mut diff = difference(&inspection.rgba, &without, width);
                     diff["without_particles"] = json!(other.active_surfels);
                     diff["fixed_particle_plan"] = json!(true);
                     diff["without"] = json!(req.compare_part);
@@ -379,6 +404,6 @@ pub(super) fn render(
         images.insert(key, frames);
     }
     Ok(
-        json!({"frames":evidence,"review":Review{reviewer:String::new(),images,calibration_revision}}),
+        json!({"revision":revision,"frames":evidence,"review":Review{reviewer:String::new(),images,calibration_revision}}),
     )
 }

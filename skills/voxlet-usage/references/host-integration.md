@@ -136,7 +136,11 @@ For a view-relative `bone_trs` driver, `setViewRotationPreview` replaces the rel
 
 Both commands share one preview slot per actor. Send the same actor, driver and input with `"rotation_quat": null` to restore the authored key before recording a take.
 
-In MCP, seek first, use `voxlet_send_packet` for the preview, then call `voxlet_render_view` without `time_ms` or a time strip. An explicit seek resets the simulation and clears pending previews.
+In MCP, use `voxlet_send_packet` to seek first and then apply the preview. Call `voxlet_render_view` without a time argument for the current pose. This also works with `diag_views` and a temporary `night_blend`. A temporary bone or view preview has no recorded history, so explicit-time requests fail until the preview is cleared.
+
+For an independent replay, use `time_ms` or `timestamps_ms` (2 to 8 times in display order). Each sample starts at the loaded world's initial state with the selected clips and current camera settings. Live parameters, transitions and GPU particles are excluded. Inspect `source`, `session_time_ms`, and each entry in `samples` for its time, camera, actual clips and pixel identifier. The strip labels are added after computing the pixel identifier.
+
+Older clients that relied on rendering to move the playhead or change the lighting must now use `voxlet_send_packet`. For example, `{"packet":{"cmd":"seekTimeMs","time_ms":300}}` resets playback and clears previews. Use `{"packet":{"cmd":"setNightBlend","value":0.6}}` for a lasting lighting change.
 
 ## 2. `VoxletEngineEvent` Callbacks
 

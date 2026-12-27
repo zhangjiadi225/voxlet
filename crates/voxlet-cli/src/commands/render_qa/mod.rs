@@ -33,7 +33,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut gif_height: Option<u32> = None;
     let mut gif_step_ms: f32 = 650.0;
     let mut gif_delay_ms: u32 = 120;
-    let mut seek_ms: u64 = 2200;
+    let mut requested_seek: Option<u64> = None;
     let mut tour_gif: bool = false;
     let mut shatter_gif: bool = false;
     let mut implode_gif: bool = false;
@@ -141,11 +141,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--seek-ms" => {
                 i += 1;
-                seek_ms = args
-                    .get(i)
-                    .ok_or("missing --seek-ms")?
-                    .parse()
-                    .map_err(|_| "invalid --seek-ms")?;
+                requested_seek = Some(
+                    args.get(i)
+                        .ok_or("missing --seek-ms")?
+                        .parse()
+                        .map_err(|_| "invalid --seek-ms")?,
+                );
             }
             "--tour" => {
                 tour_gif = true;
@@ -288,6 +289,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             use_compute_skin: false,
         });
     }
+    let seek_ms = requested_seek.unwrap_or(2200);
     sim.reset_and_seek(seek_ms);
     let snap_day = sim.evaluate_snapshot();
     let (rgba_day, stats_day) = renderer
@@ -350,14 +352,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
 
         sim.apply_packet(HostPacket::SetTourPlaying { playing: tour_gif });
-        sim.reset_and_seek(if tour_gif { 0 } else { 1200 });
+        // Explicit still and animation samples must start at the same time.
+        // Preserve the original warm-up when no time was requested.
+        let gif_start = if tour_gif { Some(0) } else { requested_seek };
+        sim.reset_and_seek(gif_start.unwrap_or(1200));
         if implode_gif {
             sim.apply_packet(HostPacket::TriggerImplode);
         } else if shatter_gif {
             sim.apply_packet(HostPacket::TriggerShatter);
         }
         for fi in 0..gif_frames {
-            let snap = if fi == 0 && (tour_gif || shatter_gif || implode_gif) {
+            let snap = if fi == 0 && (gif_start.is_some() || shatter_gif || implode_gif) {
                 sim.evaluate_snapshot()
             } else {
                 sim.step(gif_step_ms)
@@ -1230,6 +1235,31 @@ pub(crate) fn render_diag_6views_image(
     sim: &mut VoxletSimulation,
     seek_ms: u64,
 ) -> Result<RgbaImage, String> {
+    let saved_cam = sim.camera;
+    let saved_night = sim.night_blend;
+    let saved_tour = sim.tour_playing;
+    sim.tour_playing = false;
+    sim.apply_packet(HostPacket::SetNightBlend { value: 0.0 });
+    sim.reset_and_seek(seek_ms);
+    let result = diagnostic_sheet(bundle, |camera, size| {
+        sim.camera = camera;
+        let snap = sim.evaluate_snapshot();
+        renderer
+            .render_rgba8_frame(bundle, &snap, size[0], size[1])
+            .map(|(rgba, _)| rgba)
+            .map_err(|e| e.to_string())
+    });
+    sim.camera = saved_cam;
+    sim.night_blend = saved_night;
+    sim.tour_playing = saved_tour;
+    result
+}
+
+/// The caller owns the playback source. The sheet only selects cameras and annotates pixels.
+pub(crate) fn diagnostic_sheet(
+    bundle: &VoxletWorldBundle,
+    mut render: impl FnMut(CameraState, [u32; 2]) -> Result<Vec<u8>, String>,
+) -> Result<RgbaImage, String> {
     let cell_w = 420u32;
     let cell_h = 300u32;
     let aspect = (cell_w as f32) / (cell_h as f32);
@@ -1249,22 +1279,14 @@ pub(crate) fn render_diag_6views_image(
         ("HERO 3/4", 0.62, 0.52),
     ];
 
-    let saved_cam = sim.camera;
-    let saved_night = sim.night_blend;
-    let saved_tour = sim.tour_playing;
-    sim.tour_playing = false;
-    sim.apply_packet(HostPacket::SetNightBlend { value: 0.0 });
-    sim.reset_and_seek(seek_ms);
-
     for (vi, (label, yaw, pitch)) in views.iter().enumerate() {
-        sim.camera.target = center.into();
-        sim.camera.yaw_rad = *yaw;
-        sim.camera.pitch_rad = *pitch;
-        sim.camera.ortho_height_voxels = ortho_fit_height(aabb, *yaw, *pitch, aspect);
-        let snap = sim.evaluate_snapshot();
-        let (rgba, _) = renderer
-            .render_rgba8_frame(bundle, &snap, cell_w, cell_h)
-            .map_err(|e| e.to_string())?;
+        let camera = CameraState {
+            target: center.into(),
+            yaw_rad: *yaw,
+            pitch_rad: *pitch,
+            ortho_height_voxels: ortho_fit_height(aabb, *yaw, *pitch, aspect),
+        };
+        let rgba = render(camera, [cell_w, cell_h])?;
         let cell = RgbaImage::from_raw(cell_w, cell_h, rgba)
             .ok_or("failed to wrap diag view RGBA image")?;
         let ox = ((vi as u32) % 3) * cell_w;
@@ -1274,23 +1296,11 @@ pub(crate) fn render_diag_6views_image(
                 sheet.put_pixel(ox + x, oy + y, *cell.get_pixel(x, y));
             }
         }
-        draw_world_overlay_on_view(
-            &mut sheet,
-            ox,
-            oy,
-            cell_w,
-            cell_h,
-            bundle,
-            &sim.camera,
-            &report,
-        );
+        draw_world_overlay_on_view(&mut sheet, ox, oy, cell_w, cell_h, bundle, &camera, &report);
         draw_cell_border_and_reticle(&mut sheet, ox, oy, cell_w, cell_h);
         draw_badge_label(&mut sheet, ox, oy, label);
     }
 
-    sim.camera = saved_cam;
-    sim.night_blend = saved_night;
-    sim.tour_playing = saved_tour;
     Ok(sheet)
 }
 

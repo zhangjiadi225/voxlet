@@ -70,6 +70,9 @@ pub struct Replay {
 }
 
 impl Replay {
+    /// Maximum absolute inspection time at the fixed 50 ms replay step.
+    pub const MAX_TIME_MS: u32 = u16::MAX as u32 * 50;
+
     pub fn new(bundle: &VoxletWorldBundle) -> Self {
         Self {
             sim: VoxletSimulation::new(bundle.clone()),
@@ -83,7 +86,7 @@ impl Replay {
     }
     pub fn at(&mut self, time_ms: u32) -> Result<ObservedFrame, String> {
         // A single request cannot ask an untrusted asset to replay billions of ticks.
-        if time_ms > u32::from(u16::MAX) * 50 {
+        if time_ms > Self::MAX_TIME_MS {
             return Err("replay exceeds the 65535-step inspection window".into());
         }
         let delta = u64::from(time_ms)

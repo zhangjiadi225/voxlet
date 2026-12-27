@@ -593,6 +593,8 @@ export interface VoxletPixelGridClip {
   start_frame: number;
   end_frame_incl: number;
   fps?: number;
+  /** Repeats by default. Set false to hold the last frame after playback. */
+  looped?: boolean;
 }
 
 /** Zero-image L0 pixel sprite recipe compiled in ~2ms offline on mobile/desktop/CLI. */

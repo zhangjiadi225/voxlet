@@ -258,6 +258,21 @@ A named preview requires a completed transition and either the requested clip or
 
 Use `particle_budget` in `render` or `scene_render` to reproduce a device budget. `image.capture` records the actual action, time, camera, size, budget and each visible draw's requested and submitted counts. A requested detail tier may still be limited by the budget. When a budget ends between two tiers, `sample_interval: [start, end]` means all points below `start` survived. The remaining slots sample the entire interval up to the exclusive `end`. This preserves the original addresses for skinning. The omission pass reuses the first pass's allocations, intervals, radius multipliers and draw paths. Review uses ordered compute output so scheduling cannot reorder unrelated color blends. Real-time playback keeps parallel visibility compaction. Timing includes both passes when `includes_comparison` is true. New image reviews must carry this playback record. Keep it with the PNG when moving a project.
 
+### Check a live instruction
+
+Use `voxlet_send_packet` with a concrete actor ID. After a timeout, send only `{"observe":["mira","echo"]}` before deciding whether to retry. This reads both actors at the same instant. Replaying a clip can restart its clock. Only an explicit `step_ms` advances playback between observations.
+
+- `received` counts input commands. A malformed or preflight-rejected batch executes nothing. For an executed batch, `accepted` counts commands with at least one confirmed target, including unchanged values. `applied` counts commands with a confirmed change, retrigger or queue insertion. Inspect `receipts[].targets` for partial broadcasts, skips and reasons. A legacy command with no confirmed effect is `unverified` and may still have executed.
+- Always supply `part_id` to `setSocketPart`. Pass an explicit `null` to detach. When comparing two exports, copy the returned `camera` fields into a `setCamera` packet for each scene. A manual camera cancels an ongoing tour or glide. A queued preset may still be in motion. Check the camera on the rendered samples as well.
+- `observations[actor]` describes the final state after the entire batch. Compare the request with the effective and sampled clips, clock, transition and resolved parameters. An unknown clip can leave an unresolved request in a tolerant player. Send the corrected action and recheck. An offscreen pose also has playback state. Check visible movement separately.
+- Use `voxlet_render_view` without a timestamp for the live pose, including temporary overrides. A temporary night setting applies only to that image. `time_ms` and `timestamps_ms` replay from the loaded world with the selected clips and current camera. These independent samples exclude live parameter changes, ongoing transitions and persistent GPU particles. Temporary bone or view previews block timed replay. Check `source`, `session_time_ms` and `samples` before comparing frames. To move the playhead intentionally, send a seek packet.
+
+### Retrieve matching frames
+
+For an entity, run the same `render` request on the active project and again with top-level `draft` set to the operation ID. Keep action, representations, times, views, size, detail and budget identical. MCP attaches up to eight evenly spaced thumbnails for multiple frames. Check `attachment.tiles`, `omitted` and `missing`. A clean first frame does not settle what happens in the middle.
+
+To inspect a full frame, repeat the query with the zero-based `image_index` alongside `path` and `request`. Copy `expected_revision` from the entity render and `expected_artifact` and `expected_image_id` from the selected frame's `image`. The server reruns the query and rejects a mismatch. Keep the previous evidence if the new image differs. An entity revision can change even when an unaffected representation still has the same pixels.
+
 ## Repair, acceptance and recovery
 
 Start with `history` and `checks`. Copy the active revision into `base_revision`, choose a fresh `operation_id` and send `entity edit <project> --request <file>`. The examples below show the request body. Use one operation per ID.
@@ -291,6 +306,61 @@ Use `{"mode":"approve","base_revision":"<revision>","operation_id":"inspect-1","
 
 Use the `approved` filter with `representations` and `actions` to discover covered clips. A cast asset reference can require `"require_approved":true` for both initial playback and later `perform`. Only a verified project supplies this evidence. In-memory source documents cannot assert approval. The checks cover the named rules on the asset. Add scene checks for a particular combination of equipment, poses and neighbors.
 
+### Preview a change on one actor
+
+First query the saved scene directory with `{"op":"scene","inspection":{"selection":{"by":"leftmost","camera":"south"}}}`. Keep its `scene_id` and the selected actor ID when changing cameras. Resolve the actor's asset alias in `cast.assets`. Check its pinned revision against that project's active revision. Trial the local changes there and read `entry.candidate_revision`.
+
+For the candidate pass the **library root** as `path`, omit top-level `draft`, and give the following request to `voxlet_entity_query` or `entity query`. Replace the example IDs with the returned values.
+
+```json
+{
+  "op": "scene",
+  "preview": {
+    "scene": "scenes/duet-solid",
+    "scene_id": "<saved scene_id>",
+    "actor": "mira",
+    "operation_id": "second-wave",
+    "candidate_revision": "<entry.candidate_revision>"
+  },
+  "inspection": {
+    "views": ["south", "north"],
+    "times_ms": [300, 500, 600, 700, 800, 900, 1000],
+    "markers": [{"part":"hand.r","anchor":"tip"}, {"part":"upper.r","anchor":"elbow"}]
+  }
+}
+```
+
+Run the same inspection without `preview` on the saved scene directory. Both actors have markers when `selection` is omitted. Check the hand relative to its elbow, the unchanged actor and the first wave. Use the entity's `trace` on the other representation as a separate control.
+
+For visual comparison, run `{"op":"scene_render","actor":"mira","camera":"south","time_ms":700,"size":[768,440],"detail":"full","compare_part":"hand.r"}` on the saved directory. Repeat at the library root with the same `preview` object added to that request. Compare each result's `image` (MCP index 0). The `reference` (index 1) omits the selected part or actor to measure its contribution. Each proof path is relative to the root used for that query.
+
+The returned preview is marked `published:false`. All pinned sources must remain available. The original camera framing, equipment and other instances stay fixed. A closed or superseded draft, changed scene, stale base or required action approval can block the preview. Project review still requires the candidate's own captures. After explicit acceptance, compose a **new** take with a separate asset alias pinned to the accepted revision for this actor only. Keep the previous alias pinned for everyone else. Rerun the comparisons.
+
+The [two-actor diagnostic](../examples/authoring/inspector/preview.mjs) takes a CLI path, an output parent and optional `--render`. It leaves the proposal pending for visual review.
+
+### Hand off editable work
+
+For a pixel-grid animation that should stop on its final drawing, specify
+`"looped": false` on the clip and make it the first entry in `clips` for
+automatic playback. A four-frame example is
+`{"id":"start","start_frame":0,"end_frame_incl":3,"fps":10,"looped":false}`.
+The last frame remains visible after 400 ms. Existing JSON with no flag still
+loops. Rust callers constructing `PixelGridClip` directly should supply
+`looped: true` to keep the previous behavior. Explicit clip bounds must name
+an ordered, inclusive range inside `frames`. Give each clip a unique ID.
+
+To check startup, use `render-qa` with `--seek-ms 0 --gif-step-ms 100 --gif-delay-ms 100`.
+The first regular GIF frame honors the explicit seek. With no explicit time,
+the default warm-up is unchanged. A tour starts at zero. The diagnostic GIF
+repeats the sampled interval even for one-shot clips. Inspect a late scene
+sample to verify the final state.
+
+For a pixel grid keep the JSON input and the compiled bundle together. In MCP, include a fresh `out_recipe_path` such as `signal/v1.json` and optionally `out_vxc_path` such as `signal/v1.vxc` in `voxlet_craft_pixel`. With this option only identical files can be reused. An output collision can leave a valid source file even if the bundle could not be written. The tool reports that case without loading the result. A new session can call the same tool with only `{"read_recipe_path":"signal/v1.json"}`. Edit the returned `recipe`, use new output paths and keep the previous pair. When two flashes share a swatch, assign a new swatch only to the second flash's cells. Retain clip ranges, frame rate and unaffected rows.
+
+The pixel recipe describes the drawings and their timing. A later camera adjustment belongs to the scene. Before rebuilding, load the approved playback file and keep `samples[0].camera` from a live `voxlet_render_view`. After crafting the new version, send those fields with `cmd: "setCamera"`, verify the returned camera and save a fresh scene with `save_camera: true`. Match the original export size, clip and frame rate. A changed crop can make every frame look different even when only one swatch changed.
+
+For a versioned project transfer the complete project, pinned scene folders, original inputs and linked evidence, preserving relative paths. Include the intended change and protected parts if they are missing from the saved goals. Record the active revision, pending operation and candidate IDs, selected actor, cameras, sample times, approval status and any unexamined frames. Reopen with `history`, `trial`, `checks` and `describe` in a fresh process. A standalone playback bundle cannot recover the source recipe, and a missing review cannot be reconstructed from a successful render.
+
 ### Per-instance equipment
 
 Declare `sockets` on the source. For example, `{"tip":{"parent":"arm","options":{"light":"lamp","cover":"cap"},"default":"cover"}}` names two existing child parts. The parent-local offsets, motion and descendants belong to the parts. Omit `tip` from an actor's `equipment` to inherit the cover, use `{"tip":null}` to remove it or `{"tip":"light"}` to attach the lamp. A nondefault selection needs the exact editable source at composition time.
@@ -304,6 +374,7 @@ A cast pins source revisions and keeps each actor's pose, phase and equipment in
 - [Pixel probes](../examples/authoring/inspector/inspect-front.json) report projected layer ownership and other-actor occlusion at sampled centers. A flat image cannot establish which hidden part owns a pixel without source evidence.
 - [Particle probes](../examples/authoring/inspector/inspect-solid.json) use posed discs. A ray returns what it hit. Span and passage project extents onto an axis. Support measures a marker against the specified plane or platform. Separation gives a conservative lower bound from disc bounds. Intersecting bounds return `unknown`. The cylindrical fit test has its own assumptions and distinguishes designed clearance from sampled blockage.
 - `scene_render` can omit an actor or a single particle part and compare both GPU frames. Differences include shading. Inspect changed pixels, differences above one channel level and the peak channel delta. Tiny variations can occur between identical renders. Sampling poses or forcing coarse/full detail does not establish continuous collision freedom or visibility on every device.
+- `difference_edges` lists borders where a channel changes by more than one level when the subject is omitted. Check framing when this list is nonempty. For horizontal contact repeat both captures at a wider aspect ratio. Shadows can also reach a border. An empty list with zero changed pixels provides no evidence that the subject was visible.
 
 A scene inspection can include `expect`. Match each key to a probe, or use a standalone `clip` expectation for an actor. Inspect the verdict per view and time. The following fragment checks a moving tip and a stationary neighbor.
 

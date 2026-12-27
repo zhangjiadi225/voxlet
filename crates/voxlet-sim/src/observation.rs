@@ -337,11 +337,13 @@ impl VoxletSimulation {
             self.parallax_strength,
             self.surfel_lod_bias,
             self.secondary_motion_enabled,
+            self.clock_remainder_ms,
         );
         let pending = self.pending_events.len();
         self.try_apply_packet(camera)?;
         self.paused = true;
         self.time_ms = scene_time;
+        self.clock_remainder_ms = 0.;
         self.parallax_strength = parallax;
         self.surfel_lod_bias = lod;
         self.secondary_motion_enabled = take
@@ -391,6 +393,7 @@ impl VoxletSimulation {
                 self.parallax_strength,
                 self.surfel_lod_bias,
                 self.secondary_motion_enabled,
+                self.clock_remainder_ms,
             ) = previous;
             self.particle_bursts = observed.frame.particle_bursts;
             return Err(reason);
@@ -434,10 +437,83 @@ impl VoxletSimulation {
         clip_id: &str,
         time_ms: u64,
     ) -> Result<(), String> {
+        self.seek_actor_time_ms_changed(actor_id, clip_id, time_ms)
+            .map(|_| ())
+    }
+
+    pub(super) fn seek_actor_time_ms_changed(
+        &mut self,
+        actor_id: &str,
+        clip_id: &str,
+        time_ms: u64,
+    ) -> Result<bool, String> {
         let idx = self.seek_target(actor_id, clip_id, time_ms)?;
-        self.bone_previews.remove(&idx);
-        self.actors[idx].seek(clip_id, time_ms as f64);
-        Ok(())
+        let removed_preview = self.bone_previews.remove(&idx).is_some();
+        let actor = &mut self.actors[idx];
+        let changed = removed_preview
+            || actor.override_clip_id.as_deref() != Some(clip_id)
+            || actor.active_clip_id != clip_id
+            || actor.transition_from_clip_id.is_some()
+            || actor.clip_clock_ms != time_ms as f64;
+        actor.seek(clip_id, time_ms as f64);
+        Ok(changed)
+    }
+
+    /// Evaluate the current world once for inspection from one or more cameras.
+    /// Keep the current frame ID. Only a real playback evaluation may consume
+    /// queued bursts, expire previews, or publish director edge events.
+    pub fn peek_world(&self) -> ObservedFrame {
+        let positions: Vec<_> = self.actors.iter().map(|a| a.position).collect();
+        let cues = crate::director::evaluate_director_cues(
+            &self.bundle.director_cues,
+            &self.bundle.actors,
+            &self.actor_lookup,
+            &positions,
+            self.time_ms,
+            &mut [],
+            &mut Vec::new(),
+        );
+        let mut actors = Vec::with_capacity(self.actors.len());
+        let frame = self.compose_snapshot(Some(&mut actors), true, cues, Vec::new());
+        ObservedFrame { frame, actors }
+    }
+
+    /// Read the current camera's resolved poses without advancing playback.
+    pub fn peek_observed(&self) -> ObservedFrame {
+        let base = self.peek_world();
+        if !self.has_view_drivers() {
+            return base;
+        }
+        let view = self.evaluate_view(
+            &base,
+            &crate::ViewSpec {
+                view_id: String::new(),
+                camera: self.camera,
+                camera_version: base.frame.camera_version,
+                parallax_strength: self.parallax_strength,
+                lod_bias: self.surfel_lod_bias,
+            },
+        );
+        ObservedFrame {
+            frame: view.frame,
+            actors: view.actors,
+        }
+    }
+
+    /// Live bone and view previews apply to the current pose only.
+    pub fn has_pose_preview(&self) -> bool {
+        self.bone_previews
+            .iter()
+            .any(|(&idx, preview)| preview.clip_id == self.actors[idx].requested_clip())
+    }
+
+    /// Explicit clip selections retained by reset_and_seek, independent of
+    /// the instantaneous clip clock, transitions and director reactions.
+    pub fn clip_overrides(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.actors.iter().filter_map(move |actor| {
+            let clip = actor.override_clip_id.as_deref()?;
+            Some((self.bundle.actors[actor.spec_idx].id.as_str(), clip))
+        })
     }
 
     /// Advances this simulation. Use a fresh simulation when replaying exported assets.

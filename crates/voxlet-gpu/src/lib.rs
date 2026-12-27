@@ -1303,11 +1303,19 @@ impl VoxletGpuRenderer {
         output_h: u32,
         pass: DrawPass<'_>,
     ) -> RenderStats {
-        if let Some(u) = snapshot.pixel_upscale_override {
-            self.set_pixel_upscale(u);
-        }
-        let vw = (output_w / self.pixel_upscale).max(16);
-        let vh = (output_h / self.pixel_upscale).max(16);
+        let observing = matches!(pass, DrawPass::Observation { .. });
+        let show_particles = !matches!(pass, DrawPass::Observation { live: false, .. });
+        let upscale = if let DrawPass::Observation { upscale, .. } = &pass {
+            // Keep the playback setting and reuse render targets of the same size.
+            snapshot.pixel_upscale_override.unwrap_or(*upscale).max(1)
+        } else {
+            if let Some(u) = snapshot.pixel_upscale_override {
+                self.set_pixel_upscale(u);
+            }
+            self.pixel_upscale
+        };
+        let vw = (output_w / upscale).max(16);
+        let vh = (output_h / upscale).max(16);
         self.ensure_gbuffer(vw, vh);
 
         let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
@@ -1705,21 +1713,23 @@ impl VoxletGpuRenderer {
         };
         let mut encoder = new_encoder();
 
-        if snapshot.particle_emitter.is_some() || !snapshot.particle_bursts.is_empty() {
-            self.persistent.get_or_insert_with(|| {
-                Box::new(particle_emitter::Emitter::new(&self.device, &self.cam_ubuf))
-            });
-        } else if self.persistent.as_ref().is_some_and(|p| p.idle()) {
-            self.persistent = None;
-        }
-        if let Some(particles) = &mut self.persistent {
-            particles.step(
-                &self.device,
-                &self.queue,
-                &self.cam_ubuf,
-                &mut encoder,
-                snapshot,
-            );
+        if !observing {
+            if snapshot.particle_emitter.is_some() || !snapshot.particle_bursts.is_empty() {
+                self.persistent.get_or_insert_with(|| {
+                    Box::new(particle_emitter::Emitter::new(&self.device, &self.cam_ubuf))
+                });
+            } else if self.persistent.as_ref().is_some_and(|p| p.idle()) {
+                self.persistent = None;
+            }
+            if let Some(particles) = &mut self.persistent {
+                particles.step(
+                    &self.device,
+                    &self.queue,
+                    &self.cam_ubuf,
+                    &mut encoder,
+                    snapshot,
+                );
+            }
         }
 
         // The render-only web bridge doesn't consume native benchmark telemetry.
@@ -2044,7 +2054,7 @@ impl VoxletGpuRenderer {
             cpass.draw(0..3, 0..1);
         }
 
-        if let Some(particles) = &self.persistent {
+        if let Some(particles) = self.persistent.as_ref().filter(|_| show_particles) {
             let mut ppass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-persistent-particles-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

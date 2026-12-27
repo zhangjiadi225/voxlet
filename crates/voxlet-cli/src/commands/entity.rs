@@ -29,7 +29,9 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity edit <directory> --request <JSON | file>
     Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.
     Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.
-    Use insert_key, update_key or remove_key in milliseconds for independent v3 joint tracks.";
+    Use insert_key, update_key or remove_key in milliseconds for independent v3 joint tracks.
+    Read history and describe before editing v4 drivers. See voxlet schema entity-edit --schema.
+    For scene or scene_render with request.preview use the library root and omit --draft.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first().map(String::as_str) else {
@@ -138,7 +140,9 @@ fn run_build(args: &[String]) -> Result<(), String> {
         if only_rep.is_some() {
             return Err("a versioned entity needs all representations".into());
         }
-        let source = load_document(&mpath).map_err(|e| e.to_string())?.ok_or("--checks expects an editable v2 or v3 entity")?;
+        let source = load_document(&mpath)
+            .map_err(|e| e.to_string())?
+            .ok_or("--checks expects an editable v2, v3 or v4 entity")?;
         let policy = voxlet_compiler::media::storage::read_json(path).map_err(|e| e.to_string())?;
         voxlet_authoring::repository::Index::create(&out, &source, policy)?.build
     } else {

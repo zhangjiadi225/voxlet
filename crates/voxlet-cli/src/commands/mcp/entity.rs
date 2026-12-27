@@ -1,4 +1,6 @@
-use super::{encode_base64, tool_error, tool_text_ok};
+mod images;
+
+use super::{tool_error, tool_text_ok};
 use crate::commands::entity::operations::dispatch;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -7,10 +9,14 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, or a local image for regions."},
-                "draft":{"type":"string","description":"Optional pending operation ID."},
+            "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, a local image for regions, saved scene directory for scene/scene_render, or library root for request.preview."},
+                "draft":{"type":"string","description":"Optional pending entity operation ID. Omit draft when using request.preview."},
+                "image_index":{"type":"integer","minimum":0,"description":"Attach one original PNG by zero-based frames index. For scene_render use 0 for image, 1 for reference."},
+                "expected_revision":{"type":"string","description":"For render, require the entity revision returned by a previous query."},
+                "expected_artifact":{"type":"string","description":"Check the selected original against its image.artifact."},
+                "expected_image_id":{"type":"string","description":"Check the selected original against its image.image_id."},
                 "request":crate::commands::schema::query_schema()}}}),
         json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
@@ -49,35 +55,18 @@ pub(super) fn call(name: &str, args: &Value) -> Value {
             _ => {}
         }
     }
+    let operation = request["op"].as_str().unwrap_or_default();
+    let selection = match images::Selection::parse(args, operation, edit) {
+        Ok(selection) => selection,
+        Err(error) => return tool_error(error),
+    };
     match dispatch(edit, Path::new(path), request.clone(), draft) {
-        Ok(payload) => {
-            let preview = if !edit
-                && matches!(
-                    request["op"].as_str(),
-                    Some("render" | "scene_render" | "regions" | "probe_region")
-                ) {
-                let root = if Path::new(path).is_dir() {
-                    Path::new(path)
-                } else {
-                    Path::new(path).parent().unwrap_or(Path::new("."))
-                };
-                payload
-                    .pointer("/frames/0/image/path")
-                    .or_else(|| payload.pointer("/image/path"))
-                    .and_then(Value::as_str)
-                    .and_then(|p| voxlet_compiler::media::storage::local_path(root, p).ok())
-                    .and_then(|p| std::fs::read(p).ok())
-            } else {
-                None
-            };
-            let mut result = tool_text_ok(payload);
-            if let (Some(bytes), Some(items)) = (preview, result["content"].as_array_mut()) {
-                items.push(
-                    json!({"type":"image","mimeType":"image/png","data":encode_base64(&bytes)}),
-                );
-            }
-            result
-        }
+        Ok(payload) => match selection {
+            Some(selection) => selection
+                .attach(Path::new(path), operation, payload)
+                .unwrap_or_else(tool_error),
+            None => tool_text_ok(payload),
+        },
         Err(e) => tool_error(e),
     }
 }

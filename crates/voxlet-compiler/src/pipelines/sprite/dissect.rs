@@ -232,6 +232,7 @@ pub fn dissect_spritesheet_to_pack(
 
     let clip_ranges: Vec<ActionClipRange> = if opts.clips.is_empty() {
         vec![ActionClipRange {
+            looped: true,
             id: "idle".into(),
             start_frame: 0,
             end_frame_incl: norm_frames.len().saturating_sub(1),
@@ -241,6 +242,7 @@ pub fn dissect_spritesheet_to_pack(
         opts.clips
             .iter()
             .map(|c| ActionClipRange {
+                looped: true,
                 id: c.id.clone(),
                 start_frame: c.start_frame,
                 end_frame_incl: c.end_frame_incl,
@@ -366,6 +368,7 @@ pub fn dissect_actions_to_pack(
         all_raw_frames.extend(group);
         let end_frame_incl = all_raw_frames.len().saturating_sub(1);
         clip_ranges.push(ActionClipRange {
+            looped: true,
             id: action.clip_id.clone(),
             start_frame,
             end_frame_incl,
@@ -476,6 +479,7 @@ pub fn dissect_dir_to_pack(
         }
         raw_frames.push(im);
         clip_ranges.push(ActionClipRange {
+            looped: true,
             id: stem,
             start_frame: idx,
             end_frame_incl: idx,
@@ -485,6 +489,7 @@ pub fn dissect_dir_to_pack(
 
     if raw_frames.len() > 1 {
         clip_ranges.push(ActionClipRange {
+            looped: true,
             id: "tour".into(),
             start_frame: 0,
             end_frame_incl: raw_frames.len() - 1,

@@ -21,6 +21,10 @@ use crate::commands::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 use crate::commands::render_video::{render_bundle_video, RenderVideoRequest};
 use crate::commands::{bundle_summary_json, is_asset_pack_target, load_or_compile_world, schema};
 
+#[cfg(test)]
+mod receipt_tests;
+mod receipts;
+
 pub(super) const NAMES: [&str; 7] = [
     "voxlet_new_scene",
     "voxlet_save_scene",
@@ -92,7 +96,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_send_packet",
-            "description": "Send one or more Voxlet HostPacket JSON commands (including setBonePreview, setAgentState, setSpeechBubble, setSocketPart, setParticleEmitter, spawnParticleBurst, setShatter, setSurfelStyle and playActorClip) to the active simulation, with optional step_ms advancement.",
+            "description": "Send ordered HostPacket commands or inspect actors without replay. Strict preflight rejects the whole batch. Check receipts[].targets for skipped, unresolved, unchanged, changed, retriggered, queued or unverified effects. accepted includes unchanged. applied counts packets with a change, restart or queued effect. ok requires verified dispatches and resolved observations. After playActorClip, seekActorTimeMs, setSocketPart or parameter edits, check observations by actor ID for requested/effective/resolved clips, transition, clock_ms, sockets and params. Sampling includes offscreen actors. Verify visibility with voxlet_render_view. After a timeout use observe alone before retrying.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -101,6 +105,11 @@ pub(super) fn definitions() -> Vec<Value> {
                         "type": "array",
                         "items": { "type": "object" },
                         "description": "Array of HostPacket JSON objects applied in order."
+                    },
+                    "observe": {
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1 },
+                        "description": "Concrete actor IDs to inspect after the batch. Omit packet(s) and step_ms for a read-only check. '*' is not an ID."
                     },
                     "step_ms": {
                         "type": "number",
@@ -284,12 +293,9 @@ fn call_new_scene(session: &mut McpSession, args: &Value) -> Value {
         scroll_tour: Vec::new(),
     };
 
-    if let Some(renderer) = session.renderer.as_mut() {
-        renderer.upload_bundle(&bundle);
+    if let Err(error) = session.replace_scene(bundle, None) {
+        return tool_error(error);
     }
-    session.sim = Some(voxlet_sim::VoxletSimulation::new(bundle.clone()));
-    session.bundle = Some(bundle);
-    session.source_path = None;
 
     tool_text_ok(json!({
         "ok": true,
@@ -458,10 +464,10 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
     if let Err(e) = checked_bytes(&bundle) {
         return tool_error(e);
     }
-    let next_sim = rebuild_sim_preserving_state(&bundle, session.sim.take());
-    if let Some(renderer) = session.renderer.as_mut() {
-        renderer.upload_bundle(&bundle);
+    if let Err(error) = session.upload_if_active(&bundle) {
+        return tool_error(error);
     }
+    let next_sim = rebuild_sim_preserving_state(&bundle, session.sim.take());
     session.sim = Some(next_sim);
     session.bundle = Some(bundle);
 
@@ -480,39 +486,14 @@ fn call_import_pack(session: &mut McpSession, args: &Value) -> Value {
     }))
 }
 
+fn needs_particle_step(
+    sim: &voxlet_sim::VoxletSimulation,
+    renderer: Option<&VoxletGpuRenderer>,
+) -> bool {
+    sim.has_particle_input() || renderer.is_some_and(VoxletGpuRenderer::persistent_particles_active)
+}
+
 fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
-    let mut raw_packets: Vec<Value> = Vec::new();
-    if let Some(pkt) = args.get("packet") {
-        raw_packets.push(pkt.clone());
-    }
-    if let Some(arr) = args.get("packets").and_then(Value::as_array) {
-        raw_packets.extend(arr.iter().cloned());
-    }
-    if raw_packets.is_empty() {
-        return tool_error("provide 'packet' (object) or non-empty 'packets' (array) — see voxlet://schemas/host-packet");
-    }
-
-    let mut parsed: Vec<HostPacket> = Vec::with_capacity(raw_packets.len());
-    let mut touched_particles = false;
-    for (idx, val) in raw_packets.into_iter().enumerate() {
-        match serde_json::from_value::<HostPacket>(val) {
-            Ok(p) => {
-                if matches!(
-                    p,
-                    HostPacket::SetParticleEmitter { .. } | HostPacket::SpawnParticleBurst { .. }
-                ) {
-                    touched_particles = true;
-                }
-                parsed.push(p);
-            }
-            Err(e) => {
-                return tool_error(format!(
-                    "invalid HostPacket at index {idx}: {e} (read resource 'voxlet://schemas/host-packet' for valid cmd formats)"
-                ));
-            }
-        }
-    }
-
     let step_ms = args
         .get("step_ms")
         .and_then(Value::as_f64)
@@ -523,44 +504,31 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         return tool_error("no active scene loaded (call voxlet_load_scene first)");
     };
 
-    let applied = parsed.len();
-    for (idx, pkt) in parsed.iter().enumerate() {
-        if let Err(e) = sim.validate_packet(pkt) {
-            return tool_error(format!("invalid HostPacket at index {idx}: {e}"));
-        }
-    }
-    for pkt in parsed {
-        sim.apply_packet(pkt);
-    }
+    let batch = match receipts::dispatch(sim, args) {
+        Ok(batch) => batch,
+        Err(error) => return error,
+    };
 
+    let mut particle_step_error = None;
     if step_ms > 0.0 {
         let steps = ((step_ms / 16.667).ceil() as u32).clamp(1, 60);
         let dt = step_ms / steps as f32;
-        let step_gpu_particles = touched_particles
-            || session
-                .renderer
-                .as_ref()
-                .is_some_and(|r| r.persistent_particles_active());
-        if step_gpu_particles {
-            if session.renderer.is_none() {
-                if let Ok(mut renderer) = VoxletGpuRenderer::new_headless(1) {
-                    renderer.upload_bundle(bundle);
-                    session.renderer = Some(renderer);
-                }
+        let step_gpu_particles = needs_particle_step(sim, session.renderer.as_ref());
+        if step_gpu_particles && session.renderer.is_none() {
+            match VoxletGpuRenderer::new_headless(1).and_then(|mut renderer| {
+                renderer.try_upload_bundle(bundle)?;
+                Ok(renderer)
+            }) {
+                Ok(renderer) => session.renderer = Some(renderer),
+                Err(error) => particle_step_error = Some(error.to_string()),
             }
-            if let Some(renderer) = session.renderer.as_mut() {
-                for _ in 0..steps {
-                    let snap = sim.step(dt);
-                    let _ = renderer.advance_headless_frame(bundle, &snap);
-                }
-            } else {
-                for _ in 0..steps {
-                    let _ = sim.step(dt);
-                }
-            }
-        } else {
-            for _ in 0..steps {
-                let _ = sim.step(dt);
+        }
+        // CPU-only sessions still advance the scene. Report the missing GPU
+        // effects separately from the packet writes that actually completed.
+        for _ in 0..steps {
+            let snap = sim.step(dt);
+            if let Some(renderer) = session.renderer.as_mut().filter(|_| step_gpu_particles) {
+                let _ = renderer.advance_headless_frame(bundle, &snap);
             }
         }
     }
@@ -578,11 +546,18 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         })
         .collect();
 
+    let observations = receipts::observe(sim, batch.observe);
     tool_text_ok(json!({
-        "ok": true,
-        "applied": applied,
+        "ok": particle_step_error.is_none() && batch.complete && observations.values().all(|o| matches!(o["status"].as_str(), Some("transitioning" | "sampled"))),
+        "particle_step_error": particle_step_error,
+        "received": batch.receipts.len(),
+        "accepted": batch.accepted,
+        "applied": batch.applied,
+        "receipts": batch.receipts,
+        "observations": observations,
         "step_ms": step_ms,
         "time_ms": sim.time_ms,
+        "camera": voxlet_sim::observation::ReplayCamera::from(sim.camera),
         "night_blend": sim.night_blend,
         "paused": sim.paused,
         "active_speech_bubbles": speech_bubbles,
@@ -860,12 +835,14 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
                 .filter(|v| !v.trim().is_empty())
                 .ok_or("missing authoring goal")?;
             format!(
-                "Work toward {goal}. Read voxlet://schemas/entity-v2 or voxlet://schemas/entity-v3 for independent motion, voxlet://schemas/entity-query and voxlet://schemas/entity-edit.\n\
-                 1. Use voxlet_entity_query with find and describe in the library or create a project with voxlet_entity_edit, a v2 or v3 source and fixed policy. Keep actor-relative side, named parts, locks, local pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
+                "Work toward {goal}. Read voxlet://schemas/entity-query and voxlet://schemas/entity-edit. Use voxlet://schemas/entity-v2 for beats, voxlet://schemas/entity-v3 for independent keys and voxlet://schemas/entity-v4 for parameter drivers, morphs and appearance.\n\
+                 1. Use voxlet_entity_query with find in the library, then history and describe on the project. Check active_revision, capabilities.source_versions, key_ops and runtime_capabilities against evidence.schema_version, parts, representations, params and drivers. Or create a project with voxlet_entity_edit and a fixed policy. Keep actor-relative side, parent, locks, pivots and anchors. Use pixels for 2D and surface for particle-only 3D.\n\
+                 For continuous surface motion reuse an existing compatible driver. Otherwise use the upsert_param and upsert_driver examples under changes[].ops in a single trial. Match the part, rep, local axis and remaining angular range across all poses. Never bypass locks. Check candidate_schema_version and inspect the draft. If unsupported, preserve existing work and report the missing capability.\n\
+                 To compare a driven part, load the surface vxc_path from artifacts for the original and draft. Keep camera, clip and clock fixed. Use voxlet_send_packet with setAgentParam and current-frame voxlet_render_view to inspect baseline, half, full, explicit zero and clearAgentParam. Check the fixed base, effective values and sources. Clearing resumes the action track or default and may differ from setting zero.\n\
                  Convert ordered RGBA layers with mode split, entity_id and input kind=layers. An external mask or single seed can select a target during import. For posed particles use probe_region with the preview revision, camera, time and size. Inspect the map and ambiguous pixels. Use a single group selection in draw for local changes or split for independent motion. Check inferred patches. Use set_joint to correct a rigid pivot or parent and recheck affected actions.\n\
                  2. Check action for actual play packets or a reusable joint pattern. Trial changes with add_goals for every target in goal_scope against the current base_revision using a new operation_id. Inspect the draft using that ID. Run checks, trace and render at multiple beats and views. Unknown results need more evidence.\n\
                  3. Try bounded repair when allowed. A successful tool call can still return a failed candidate. Review the images and compare the original goals before an explicit accept. Never invent a reviewer.\n\
-                 4. Compose pinned instances with per-actor equipment and cast.acceptance. Select leftmost once and keep that actor ID. Inspect scene probes and scene_render from each camera. Confirm the selected motion and the other actors. Report sample times and limits."
+                 4. Compose pinned instances with per-actor equipment and cast.acceptance. Select leftmost once and keep that actor ID. For one pending actor, use the library root with request.preview on scene and scene_render. Match the saved scene_id and candidate_revision. Compare both actors and protected representations from each camera. Fetch omitted frames via image_index. Hand off sources, active and draft IDs, sample times, evidence and approval gaps."
             )
         }
         "craft-pixel-sprite" => {
@@ -880,7 +857,7 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
             format!(
                 "Craft an L0 animated pixel sprite for '{subject}' using Voxlet MCP:\n\
                  1. Read resource `voxlet://schemas/pixel-grid` for the exact recipe structure.\n\
-                 2. Call `voxlet_craft_pixel` with `mirror_x: true`, `auto_outline`, 2+ animation frames, and `out_vxc_path: \"{out}\"`.\n\
+                 2. Call `voxlet_craft_pixel` with a palette and frames, `out_vxc_path: \"{out}\"` and a new sibling .json `out_recipe_path`. Reopen with `read_recipe_path` alone. Retain originals and use fresh output paths for edits.\n\
                  3. Call `voxlet_sprite_qa` to inspect the multi-frame filmstrip PNG and confirm zero clipping/drift issues.\n\
                  4. Call `voxlet_render_view` (optionally with `timestamps_ms: [0, 250, 500]`) to inspect the rendered stage."
             )

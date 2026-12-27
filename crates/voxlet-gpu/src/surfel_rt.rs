@@ -784,12 +784,20 @@ impl SurfelRendererState {
         snapshot: &SimFrameSnapshot,
         frustum: &FrustumBasis,
         world_per_pixel: f32,
+        observing: bool,
     ) -> (Vec<SurfelAllocation>, usize) {
         let mut visible = Vec::with_capacity(snapshot.surfel_instances.len());
-        // Retain only the current and immediately preceding frame across views.
-        self.view_lods
-            .retain(|_, h| snapshot.frame_id.wrapping_sub(h.frame_id) <= 1);
-        let history = self.view_lods.entry(snapshot.view_id.clone()).or_default();
+        let mut inspection_history;
+        let history = if observing {
+            // Independent reads must agree even when requested in reverse order.
+            inspection_history = ViewLodHistory::default();
+            &mut inspection_history
+        } else {
+            // Retain only the current and immediately preceding frame across views.
+            self.view_lods
+                .retain(|_, h| snapshot.frame_id.wrapping_sub(h.frame_id) <= 1);
+            self.view_lods.entry(snapshot.view_id.clone()).or_default()
+        };
         if history.version != snapshot.camera_version || history.bias != snapshot.surfel_lod_bias {
             history.counts.clear();
         }
@@ -916,8 +924,13 @@ impl SurfelRendererState {
                 (plan, scratch)
             }
             pass => {
-                let (draws, scratch) =
-                    self.plan_draws(&device.limits(), snapshot, frustum, world_per_pixel);
+                let (draws, scratch) = self.plan_draws(
+                    &device.limits(),
+                    snapshot,
+                    frustum,
+                    world_per_pixel,
+                    matches!(pass, DrawPass::Observation { .. }),
+                );
                 if let DrawPass::Capture(out) = pass {
                     out.extend_from_slice(&draws);
                 }

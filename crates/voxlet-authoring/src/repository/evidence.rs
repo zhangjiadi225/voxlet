@@ -223,7 +223,7 @@ impl super::Snapshot {
         review: Option<Review>,
     ) -> Result<(), String> {
         if policy.needs_review() && review.is_none() {
-            return Err("image review is pending".into());
+            return Err("image review is pending. Render the candidate for every representation and inspect the images. Only an authorized reviewer may submit the returned review object with reviewer filled in. Keep review.images keyed by representation.".into());
         }
         if let Some(evidence) = &review {
             if evidence.calibration_revision != self.calibration_revision {

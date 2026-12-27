@@ -114,7 +114,7 @@ impl Cast {
     /// address a host-owned library. The normal revision checks still apply.
     pub fn compile_sources(self, sources: &BTreeMap<String, Document>) -> Result<Scene, String> {
         self.compile_fitted(
-            |reference| {
+            |_, reference| {
                 let source = sources
                     .get(&reference.directory)
                     .ok_or_else(|| format!("missing source {}", reference.directory))?;
@@ -146,16 +146,17 @@ impl Cast {
 
     pub fn compile(
         self,
-        resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,
+        mut resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,
     ) -> Result<Scene, String> {
-        self.compile_fitted(resolve, |_| {
-            Err("changing equipment requires the pinned editable source".into())
-        })
+        self.compile_fitted(
+            |_, reference| resolve(reference),
+            |_| Err("changing equipment requires the pinned editable source".into()),
+        )
     }
 
     pub(crate) fn compile_fitted(
         mut self,
-        mut resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,
+        mut resolve: impl FnMut(&str, &Reference) -> Result<(Provenance, Product), String>,
         mut document: impl FnMut(&Reference) -> Result<Document, String>,
     ) -> Result<Scene, String> {
         let limits = VoxletLimits::default();
@@ -186,7 +187,7 @@ impl Cast {
             if key.trim().is_empty() || !self.actors.values().any(|a| a.asset == *key) {
                 return Err(format!("empty or unused asset alias {key}"));
             }
-            let (source, product) = resolve(reference)?;
+            let (source, product) = resolve(key, reference)?;
             if reference
                 .revision
                 .as_ref()

@@ -4,7 +4,7 @@
 //! frames directly from palette-indexed ASCII grids (with optional horizontal mirroring and
 //! automatic 1px outer outline) — zero external image generation API required.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -37,6 +37,10 @@ fn default_indexed_delta() -> Option<bool> {
     Some(true)
 }
 
+fn default_looped() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PixelGridClip {
     pub id: String,
@@ -44,6 +48,9 @@ pub struct PixelGridClip {
     pub end_frame_incl: usize,
     #[serde(default = "default_fps")]
     pub fps: f32,
+    /// Play once and hold the last frame when false. Existing clips repeat.
+    #[serde(default = "default_looped")]
+    pub looped: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +90,9 @@ pub struct PixelGridRecipe {
 /// Parses `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` (with or without leading `#`) into RGBA8.
 pub fn parse_hex_rgba(raw: &str) -> Result<[u8; 4], String> {
     let hex = raw.trim().trim_start_matches('#');
+    if !hex.is_ascii() {
+        return Err(format!("invalid hex color '{raw}'"));
+    }
     let parse_nibble = |b: u8| -> Result<u8, String> {
         let v = (b as char)
             .to_digit(16)
@@ -96,7 +106,12 @@ pub fn parse_hex_rgba(raw: &str) -> Result<[u8; 4], String> {
     match hex.len() {
         3 => {
             let b = hex.as_bytes();
-            Ok([parse_nibble(b[0])?, parse_nibble(b[1])?, parse_nibble(b[2])?, 255])
+            Ok([
+                parse_nibble(b[0])?,
+                parse_nibble(b[1])?,
+                parse_nibble(b[2])?,
+                255,
+            ])
         }
         4 => {
             let b = hex.as_bytes();
@@ -166,6 +181,30 @@ pub fn render_pixel_grid_frames(
             message: "pixel_grid recipe requires at least one frame".into(),
         });
     }
+    let mut clip_ids = HashSet::new();
+    for clip in &recipe.clips {
+        if !clip_ids.insert(&clip.id) {
+            return Err(CompileError::Json {
+                path: recipe.id.clone(),
+                message: format!(
+                    "duplicate clip id '{}', give each clip a unique id",
+                    clip.id
+                ),
+            });
+        }
+        if clip.start_frame > clip.end_frame_incl || clip.end_frame_incl >= recipe.frames.len() {
+            return Err(CompileError::Json {
+                path: recipe.id.clone(),
+                message: format!(
+                    "clip '{}' needs 0 <= start_frame <= end_frame_incl < {}, got {}..={}",
+                    clip.id,
+                    recipe.frames.len(),
+                    clip.start_frame,
+                    clip.end_frame_incl
+                ),
+            });
+        }
+    }
 
     let mut palette_map: HashMap<char, [u8; 4]> = HashMap::new();
     palette_map.insert('.', [0, 0, 0, 0]);
@@ -192,12 +231,12 @@ pub fn render_pixel_grid_frames(
     }
 
     let outline_rgba = match recipe.auto_outline.as_deref() {
-        Some(hex) if !hex.trim().is_empty() => Some(parse_hex_rgba(hex).map_err(|message| {
-            CompileError::Json {
+        Some(hex) if !hex.trim().is_empty() => {
+            Some(parse_hex_rgba(hex).map_err(|message| CompileError::Json {
                 path: recipe.id.clone(),
                 message,
-            }
-        })?),
+            })?)
+        }
         _ => None,
     };
 
@@ -224,9 +263,7 @@ pub fn render_pixel_grid_frames(
     if max_w == 0 || max_h == 0 || max_w > 256 || max_h > 256 {
         return Err(CompileError::Json {
             path: recipe.id.clone(),
-            message: format!(
-                "pixel_grid dimensions {max_w}x{max_h} must be within 1..=256 pixels"
-            ),
+            message: format!("pixel_grid dimensions {max_w}x{max_h} must be within 1..=256 pixels"),
         });
     }
 
@@ -280,6 +317,7 @@ fn resolve_pixel_grid_clip_ranges(
             start_frame: 0,
             end_frame_incl: frame_count.saturating_sub(1),
             fps: default_fps,
+            looped: true,
         }]
     } else {
         recipe
@@ -289,6 +327,7 @@ fn resolve_pixel_grid_clip_ranges(
                 id: c.id.clone(),
                 start_frame: c.start_frame,
                 end_frame_incl: c.end_frame_incl,
+                looped: c.looped,
                 fps: if c.fps.is_finite() && c.fps > 0.0 {
                     c.fps
                 } else {
@@ -364,6 +403,61 @@ mod tests {
     use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 
     #[test]
+    fn explicit_one_shot_holds_its_own_end_frame_and_defaults_still_loop() {
+        use voxlet_format::LoopMode;
+        let mut recipe: PixelGridRecipe = serde_json::from_value(serde_json::json!({
+            "palette":{"L":"#fed"}, "frames":[["."],["L"],["."],["L"],["."]],
+            "clips":[
+                {"id":"start","start_frame":1,"end_frame_incl":3,"fps":10,"looped":false},
+                {"id":"repeat","start_frame":1,"end_frame_incl":3}
+            ]
+        }))
+        .unwrap();
+        let (bytes, _) = craft_pixel_grid_to_vxc(&recipe).unwrap();
+        let world = VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap();
+        let clips = &world.rigs[0].clips;
+        assert_eq!(clips[0].mode, LoopMode::Once);
+        assert_eq!(clips[0].duration_ms, 300);
+        assert_eq!(clips[1].mode, LoopMode::Loop);
+        for (clip, expected) in clips.iter().zip([[1, 2, 3, 3], [1, 2, 3, 1]]) {
+            let indices: Vec<_> = clip.tracks[0]
+                .keyframes
+                .iter()
+                .map(|k| k.frame_index)
+                .collect();
+            assert_eq!(indices, expected);
+        }
+        for end in [0, 5] {
+            recipe.clips[0].end_frame_incl = end;
+            assert!(craft_pixel_grid_to_vxc(&recipe)
+                .unwrap_err()
+                .to_string()
+                .contains("clip 'start'"));
+        }
+    }
+
+    #[test]
+    fn duplicate_clip_ids_cannot_shadow_another_action() {
+        let recipe: PixelGridRecipe = serde_json::from_value(serde_json::json!({
+            "palette":{"x":"#fff"}, "frames":[["x"],["."]],
+            "clips":[
+                {"id":"flash","start_frame":0,"end_frame_incl":0},
+                {"id":"flash","start_frame":1,"end_frame_incl":1,"looped":false}
+            ]
+        }))
+        .unwrap();
+        assert!(craft_pixel_grid_to_vxc(&recipe)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate clip id 'flash'"));
+    }
+
+    #[test]
+    fn invalid_multibyte_color_is_a_recoverable_recipe_error() {
+        assert!(parse_hex_rgba("a你bc").is_err());
+    }
+
+    #[test]
     fn craft_pixel_grid_mirror_outline_and_vxc_roundtrip() {
         let recipe: PixelGridRecipe = serde_json::from_value(serde_json::json!({
             "id": "mint_slime",
@@ -402,8 +496,7 @@ mod tests {
         assert_eq!(rep.frame_size, [12, 9]);
         assert_eq!(rep.clip_ids, vec!["idle"]);
 
-        let decoded =
-            VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()).unwrap();
+        let decoded = VoxletWorldBundle::decode_vxc(&vxc_bytes, &VoxletLimits::default()).unwrap();
         assert_eq!(decoded.actors[0].id, "hero_sprite");
         assert_eq!(decoded.camera_presets[0].id, "sprite_overview");
         assert_eq!(decoded.cards.len(), 1);

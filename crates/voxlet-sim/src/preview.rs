@@ -8,13 +8,13 @@ use voxlet_format::{
     RigTemplate,
 };
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct BonePreview {
     pub clip_id: String,
     pub target: PreviewTarget,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum PreviewTarget {
     Absolute {
         bone_id: String,
@@ -149,27 +149,35 @@ impl VoxletSimulation {
         Ok((idx, driver, key))
     }
 
+    fn replace_preview(&mut self, idx: usize, target: PreviewTarget) -> bool {
+        let preview = BonePreview {
+            clip_id: self.actors[idx].requested_clip().to_owned(),
+            target,
+        };
+        if self.bone_previews.get(&idx) == Some(&preview) {
+            return false;
+        }
+        self.bone_previews.insert(idx, preview);
+        true
+    }
+
     pub(super) fn set_bone_preview(
         &mut self,
         actor_id: &str,
         bone_id: String,
         rotation: Option<[f32; 4]>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let (idx, rotation) = self.preview_target(actor_id, &bone_id, rotation)?;
         if let Some(rotation) = rotation {
-            self.bone_previews.insert(
-                idx,
-                BonePreview {
-                    clip_id: self.actors[idx].requested_clip().to_owned(),
-                    target: PreviewTarget::Absolute { bone_id, rotation },
-                },
-            );
-        } else if self.bone_previews.get(&idx).is_some_and(
+            return Ok(self.replace_preview(idx, PreviewTarget::Absolute { bone_id, rotation }));
+        }
+        if self.bone_previews.get(&idx).is_some_and(
             |p| matches!(&p.target, PreviewTarget::Absolute { bone_id: id, .. } if id == &bone_id),
         ) {
             self.bone_previews.remove(&idx);
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     pub(super) fn set_view_rotation_preview(
@@ -178,7 +186,7 @@ impl VoxletSimulation {
         driver_id: &str,
         input_deg: f32,
         rotation: Option<[f32; 4]>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let (idx, driver, key) = self.view_preview_target(actor_id, driver_id, input_deg)?;
         if let Some(rotation) = normalized_rotation(rotation)? {
             // Clone once per edit, never per view or frame. Previously observed frames
@@ -188,22 +196,21 @@ impl VoxletSimulation {
             {
                 *rotation_quat = rotation.to_array();
             }
-            self.bone_previews.insert(
+            return Ok(self.replace_preview(
                 idx,
-                BonePreview {
-                    clip_id: self.actors[idx].requested_clip().to_owned(),
-                    target: PreviewTarget::ViewSample {
-                        driver: Arc::new(driver),
-                        input_deg,
-                    },
+                PreviewTarget::ViewSample {
+                    driver: Arc::new(driver),
+                    input_deg,
                 },
-            );
-        } else if self.bone_previews.get(&idx).is_some_and(|p| {
+            ));
+        }
+        if self.bone_previews.get(&idx).is_some_and(|p| {
             matches!(&p.target, PreviewTarget::ViewSample { driver, input_deg: key }
                 if driver.id == driver_id && *key == input_deg)
         }) {
             self.bone_previews.remove(&idx);
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }
