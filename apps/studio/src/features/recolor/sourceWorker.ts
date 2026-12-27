@@ -1,5 +1,5 @@
-import { ProjectProblem } from '../projects/problem';
-import type { Source } from '../projects/scene';
+import { ProjectProblem } from '../../shared/problem';
+import type { Drawing } from '../../shared/drawing';
 import type { Feedback, SourceJob } from './editor.worker';
 
 export const createEditorWorker = () => new Worker(new URL('./editor.worker.ts', import.meta.url), { type: 'module' });
@@ -28,7 +28,7 @@ export async function runSourceJob(step: SourceJob, signal: AbortSignal) {
   }
 }
 
-export async function verifyDrawings(sources: Source[], signal: AbortSignal) {
+export async function verifyDrawings(sources: Array<{ drawing?: Drawing; bytes: Uint8Array }>, signal: AbortSignal) {
   const entries = sources.flatMap(({ drawing, bytes }) => drawing ? [{ drawing, bytes }] : []);
   if (!entries.length) return;
   const checked = await runSourceJob({ op: 'verify', entries }, signal);

@@ -1,5 +1,5 @@
 import { packProject, unpackProject } from './archive';
-import type { StudioProject } from './scene';
+import type { StudioProject } from './sources';
 
 export interface SavedWork { id: string; title: string; created: number; size: number }
 

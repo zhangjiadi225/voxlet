@@ -1,5 +1,5 @@
 import type { VoxletAuthorEdit, VoxletAuthorResult, VoxletPixelColors } from '@voxlet/web';
-import { ProjectProblem } from '../projects/problem.ts';
+import { ProjectProblem } from '../../shared/problem.ts';
 
 type Beat = VoxletPixelColors['beats'][number];
 type Swatch = VoxletPixelColors['palette'][number];

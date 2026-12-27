@@ -1,11 +1,18 @@
 //! Domain-agnostic pixel agent behavioral runtime, speech bubbles, and secondary motion.
 
+mod defaults;
+
+use crate::{PacketEffect, VoxletSimulation};
+pub use defaults::resolve_clip_for_agent_state;
+pub(crate) use defaults::resting_clip;
+use defaults::state_motion_multipliers;
+
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use voxlet_format::{AgentBehaviorState, RigTemplate, SecondaryMotionSpec};
+use voxlet_format::{AgentBehaviorState, SecondaryMotionSpec};
 
 use crate::skeleton::CardDeformContext;
 
@@ -90,34 +97,85 @@ impl Default for ActorAgentState {
     }
 }
 
-/// Maps a high-level agent behavioral state to the best matching clip on `rig` via
-/// domain-agnostic substring matching, falling back to the rig's first clip.
-pub fn resolve_clip_for_agent_state(
-    rig: &RigTemplate,
-    state: AgentBehaviorState,
-) -> Option<String> {
-    if rig.clips.is_empty() {
-        return None;
+impl VoxletSimulation {
+    pub(super) fn apply_agent_state_to_actor(
+        &mut self,
+        idx: usize,
+        state: AgentBehaviorState,
+    ) -> PacketEffect {
+        let spec = &self.bundle.actors[self.actors[idx].spec_idx];
+        let (next_clip, rule_transition_ms, motion_boost) =
+            if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
+                let rig = &self.bundle.rigs[ri];
+                let matched_rule = self.state_machine.as_ref().and_then(|sm| {
+                    sm.rules
+                        .iter()
+                        .find(|r| r.state == state && rig.clips.iter().any(|c| c.id == r.clip_id))
+                });
+                if let Some(rule) = matched_rule {
+                    (
+                        Some(rule.clip_id.clone()),
+                        (rule.transition_ms > 0.0).then_some(rule.transition_ms),
+                        rule.motion_boost.clamp(0.25, 3.0),
+                    )
+                } else {
+                    (resolve_clip_for_agent_state(rig, state), None, 1.0)
+                }
+            } else {
+                (None, None, 1.0)
+            };
+
+        let mut effect = PacketEffect::Unchanged;
+        if let Some(agent) = self.agent_states.get_mut(idx) {
+            effect =
+                PacketEffect::changed(agent.state != state || agent.motion_boost != motion_boost);
+            agent.state = state;
+            agent.motion_boost = motion_boost;
+            if let Some(emo) = defaults::default_emotion(state) {
+                if effect == PacketEffect::Unchanged {
+                    effect = PacketEffect::Retriggered;
+                }
+                agent.set_emotion(emo, 1.0);
+            }
+        }
+
+        if let Some(cid) = next_clip {
+            if self.actors[idx].active_clip_id != cid {
+                self.start_actor_clip_transition_with_duration(idx, &cid, rule_transition_ms);
+                effect = PacketEffect::Changed;
+            }
+        }
+        effect
     }
-    let keywords: &[&str] = match state {
-        AgentBehaviorState::Coding => &["cod", "work", "type"],
-        AgentBehaviorState::Thinking => &["think", "idle", "ponder"],
-        AgentBehaviorState::Talking => &["talk", "speak", "happy", "idle"],
-        AgentBehaviorState::Celebrate => &["happy", "celebrat", "jump", "dance", "wave"],
-        AgentBehaviorState::Error => &["pout", "err", "sad", "shock"],
-        AgentBehaviorState::Sleeping => &["sleep", "rest", "idle"],
-        AgentBehaviorState::Idle => &["idle"],
-    };
-    for kw in keywords {
-        if let Some(clip) = rig
-            .clips
-            .iter()
-            .find(|c| c.id.to_ascii_lowercase().contains(kw))
-        {
-            return Some(clip.id.clone());
+}
+
+impl ActorAgentState {
+    pub(super) fn set_emotion(&mut self, emotion: &str, intensity: f32) {
+        if emotion.is_empty() || !intensity.is_finite() || intensity <= 0.0 {
+            self.emotion = None;
+            self.emotion_burst_remaining_ms = 0.0;
+            self.emotion_burst_duration_ms = 0.0;
+        } else {
+            self.emotion = Some((emotion.to_owned(), intensity.clamp(0.0, 1.0)));
+            self.emotion_burst_duration_ms = 1400.0;
+            self.emotion_burst_remaining_ms = self.emotion_burst_duration_ms;
         }
     }
-    rig.clips.first().map(|c| c.id.clone())
+
+    pub(super) fn apply_pointer(&mut self, dx: f32, dy: f32, impulse: bool) {
+        if impulse {
+            self.spring_vel[0] = (self.spring_vel[0] + dx * 6.0).clamp(-35.0, 35.0);
+            self.spring_vel[1] = (self.spring_vel[1] + dy * 6.0).clamp(-35.0, 35.0);
+            self.spring_vel[2] =
+                (self.spring_vel[2] + 12.0 + dx.hypot(dy) * 2.0).clamp(-20.0, 35.0);
+        } else {
+            self.spring_pos[0] = (self.spring_pos[0] + dx * 0.5).clamp(-6.0, 6.0);
+            self.spring_pos[1] = (self.spring_pos[1] + dy * 0.5).clamp(-6.0, 6.0);
+            self.spring_pos[2] = (self.spring_pos[2] + dy * 0.15).clamp(-0.5, 6.0);
+            self.spring_vel[0] = (self.spring_vel[0] + dx * 1.5).clamp(-25.0, 25.0);
+            self.spring_vel[1] = (self.spring_vel[1] + dy * 1.5).clamp(-25.0, 25.0);
+        }
+    }
 }
 
 /// Advances a damped spring returning `spring_pos` smoothly to `[0, 0, 0]` with floor clamp `z >= -0.5`.
@@ -151,18 +209,6 @@ pub fn step_actor_spring(st: &mut ActorAgentState, dt_sec: f32) {
             st.spring_pos[i] = 0.0;
             st.spring_vel[i] = 0.0;
         }
-    }
-}
-
-fn state_motion_multipliers(state: AgentBehaviorState) -> (f32, f32) {
-    match state {
-        AgentBehaviorState::Celebrate => (2.1, 1.5),
-        AgentBehaviorState::Talking => (1.25, 1.15),
-        AgentBehaviorState::Coding => (1.15, 1.0),
-        AgentBehaviorState::Thinking => (0.85, 0.9),
-        AgentBehaviorState::Error => (0.75, 0.8),
-        AgentBehaviorState::Sleeping => (0.45, 0.65),
-        AgentBehaviorState::Idle => (1.0, 1.0),
     }
 }
 
@@ -311,7 +357,7 @@ pub fn compute_card_deform_context(
 pub(crate) mod tests {
     use super::*;
     use crate::packet::HostPacket;
-    use crate::VoxletSimulation;
+    use voxlet_format::RigTemplate;
     use voxlet_format::{
         ActorBehavior, AgentStateMachineSpec, AgentStateRule, BoneKeyframe, BoneTrack, BoneVisual,
         BundleMetadata, CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode,

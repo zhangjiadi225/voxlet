@@ -3,7 +3,7 @@ name = "voxlet-gpu"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Cross-platform wgpu hybrid pixel/voxel renderer (OBB 3D-DDA raymarching, greedy chunks, 2.5D pixel cards, Bian River reflections, cel-palette lighting, and 1px outlines)"
+description = "Cross-platform wgpu hybrid pixel/voxel renderer (OBB 3D-DDA raymarching, greedy chunks, 2.5D pixel cards, planar water reflections, cel-palette lighting, and 1px outlines)"
 
 [dependencies]
 bytemuck.workspace = true

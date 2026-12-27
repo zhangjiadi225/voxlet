@@ -68,7 +68,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 ## Standard Production Loop
 
-1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|storyboard|host-packet> --example`.
+1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|entity-v5|storyboard|host-packet> --example`.
 2. **Run one-step asset builder** (`craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, or `bake-mesh`) with `--out-vxc target/<name>.vxc --json` (or `--out-pack` + `--out-scene` when authoring reusable packs). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
 3. **Validate & inspect IDs**:
    ```bash

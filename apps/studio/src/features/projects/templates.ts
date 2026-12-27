@@ -3,10 +3,11 @@ import type {
   VoxletStoryboardEventKind as Event, VoxletStoryboardSequence as Board,
 } from '@voxlet/web';
 import { BOT_LOOKS, EFFECTS, type EffectId } from '../../registries/showcaseRegistry.ts';
-import { ProjectProblem } from './problem.ts';
-import { framing } from './framing.ts';
-import { equipmentPackets, type Equipment } from './equipment.ts';
-import { parseStoryboard, sparkParams } from './storyboard.ts';
+import { ProjectProblem } from '../../shared/problem.ts';
+import {
+  equipmentPackets, framing, parseStoryboard, sparkParams,
+  type Equipment,
+} from '../../playback/index.ts';
 
 export type EffectOptions = {
   effect: EffectId;

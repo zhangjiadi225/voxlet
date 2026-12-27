@@ -6,6 +6,8 @@ import type {
 } from '@voxlet/web';
 import {
   INSPECTOR_TABS,
+  STATE_MACHINE_PRESETS,
+  type AgentStateMachinePresetId,
   type InspectorTabId,
   type StudioAsset,
 } from '../../registries';
@@ -41,8 +43,6 @@ import {
 import type { ClipPickerItem } from '../viewport';
 import { CurveEditor, type CubicBezierCurve } from './CurveEditor';
 
-export type AgentStateMachinePresetId = 'standard' | 'expressive' | 'calm';
-
 const AGENT_STATE_OPTIONS: readonly { id: VoxletAgentState; label: string; labelZh: string }[] = [
   { id: 'idle', label: 'Idle', labelZh: '待机' },
   { id: 'thinking', label: 'Think', labelZh: '思考' },
@@ -64,12 +64,6 @@ const EMOTION_BURST_OPTIONS: readonly {
   { id: 'idea', label: 'Idea', labelZh: '灵感', Icon: IconBulb },
   { id: 'error', label: 'Alert', labelZh: '警报', Icon: IconZap },
   { id: 'sleepy', label: 'Sleepy', labelZh: '困倦', Icon: IconMoon },
-];
-
-const STATE_MACHINE_PRESETS: readonly { value: AgentStateMachinePresetId; label: string; labelZh: string }[] = [
-  { value: 'standard', label: 'Standard', labelZh: '标准' },
-  { value: 'expressive', label: 'Expressive', labelZh: '灵动' },
-  { value: 'calm', label: 'Calm', labelZh: '静谧' },
 ];
 
 export interface InspectorPanelProps {

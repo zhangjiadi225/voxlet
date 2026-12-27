@@ -2,8 +2,8 @@ import React, { useState, type RefObject } from 'react';
 import type { VoxletInspectionMeta as Meta, VoxletStageHandle } from '@voxlet/web';
 import { BOT_FINISHES } from '../../registries';
 import { cardTitleStyle, COLORS, IconReset, useI18n } from '../../shared';
-import { changePair, checkPalette, replacePalette, samePalette, type Palette } from './palette';
-import { problemText } from './problem';
+import { changePair, checkPalette, replacePalette, samePalette, type Palette } from '../../playback';
+import { problemText } from '../../shared/problem';
 
 const line: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
 

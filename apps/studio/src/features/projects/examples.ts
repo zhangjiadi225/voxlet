@@ -1,10 +1,10 @@
 import type { VoxletInspectionMeta, WasmVoxletModule } from '@voxlet/web';
 import { BOT_FINISHES, BOT_LOOKS, EFFECTS, type StudioExample } from '../../registries/showcaseRegistry.ts';
 import { inspectSource, validateProject } from './performance.ts';
-import type { SceneState, Source, StudioProject } from './scene.ts';
-import { EMPTY_STORYBOARD } from './storyboard.ts';
+import type { Source, StudioProject } from './sources.ts';
+import { EMPTY_STORYBOARD, type SceneState } from '../../playback/index.ts';
 import { makeEffect } from './templates.ts';
-import type { Drawing } from '../recolor';
+import type { Drawing } from '../../shared/drawing';
 
 /** The gallery builds an independent, editable work from its official sources.
  * Camera, actors, clips and bindings are read from the same bytes used to play it.

@@ -1,9 +1,10 @@
+import type { Artwork, Drawing } from '../../shared/drawing';
 import type { VoxletPixelColors } from '@voxlet/web';
-import { loadStudioWasm } from '../viewport/studioWasm';
-import { problemText } from '../projects/problem';
+import { loadStudioWasm } from '../../shared/studioWasm';
+import { problemText } from '../../shared/problem';
 import {
   checkDrawing, prepareDrawing, startEdit,
-  type Artwork, type Drawing, type Candidate, type DrawingEdit,
+  type Candidate, type DrawingEdit,
 } from './drawing';
 
 export type SourceJob =

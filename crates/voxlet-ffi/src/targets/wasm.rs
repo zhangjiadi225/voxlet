@@ -1,4 +1,4 @@
-//! WebAssembly `wasm-bindgen` Exports (`@voxlet/web` + `apps/studio`).
+//! WebAssembly bindings for web hosts.
 
 #[cfg(feature = "web-compiler")]
 mod authoring;
@@ -141,7 +141,7 @@ impl WasmVoxletEngine {
         }
     }
 
-    /// Studio pins both settings for a calibration. Omit them to resume automatic drawing.
+    /// Pin sampling detail and budget across frames. Omit both to resume automatic selection.
     #[wasm_bindgen(js_name = setSurfelSampling)]
     pub fn set_surfel_sampling(
         &mut self,

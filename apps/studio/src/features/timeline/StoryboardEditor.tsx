@@ -22,7 +22,8 @@ import {
   useI18n,
 } from '../../shared';
 
-import { AGENT_STATES, PARTICLE_EFFECT, parseStoryboard, reuseParticleEffect, sparkParams } from '../projects';
+import { PARTICLE_EFFECT, reuseParticleEffect } from '../projects';
+import { AGENT_STATES, parseStoryboard, sparkParams } from '../../playback';
 import { EventFields } from './EventFields';
 import { useCueBinding, type InspectBinding } from './useCueBinding';
 

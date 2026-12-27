@@ -2,21 +2,23 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { VoxletInspectionMeta, VoxletStageHandle, VoxletStoryboardSequence as Board } from '@voxlet/web';
 import { AIRMAIL, loadShanhaiDrawing, createImportedVxcAsset, type StudioAsset, type StudioExample } from '../../registries';
 import { triggerDownload, useI18n } from '../../shared';
-import { loadStudioWasm } from '../viewport/studioWasm';
-import { runSourceJob, verifyDrawings, type Drawing } from '../recolor';
+import { loadStudioWasm } from '../../shared/studioWasm';
+import { runSourceJob, verifyDrawings } from '../recolor';
+import type { Drawing } from '../../shared/drawing';
 import { MAX_PROJECT_BYTES, packProject, unpackProject } from './archive';
 import { listWorks, openWork, removeWork, saveWork, type SavedWork } from './library';
 import { createPerformance, inspectSource, renderLookbook, validateProject, type FrameSize } from './performance';
 import { exportFrames, frameSize, transparentPass, type ParticleSelection } from './sequence';
 import {
-  captureScene, captureView, collectProject, mapTargets, readSource, resolveAsset, sourceOf, type Source,
-  type LoadedSource, type SceneSettings, type SceneState, type StudioProject,
-} from './scene';
+  collectProject, mapTargets, readSource, resolveAsset, sourceOf, type Source, type LoadedSource, type StudioProject,
+} from './sources';
+import {
+  EMPTY_STORYBOARD, captureScene, captureView, sameTarget,
+  type Equipment, type SceneSettings, type SceneState,
+} from '../../playback';
 import { usePreview } from './usePreview';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
-import { problemText } from './problem';
-import { sameTarget, type Equipment } from './equipment';
-import { EMPTY_STORYBOARD } from './storyboard';
+import { problemText } from '../../shared/problem';
 import { appendEffect, makeEffect, type EffectOptions } from './templates';
 import { drawingProject, exampleProject } from './examples';
 

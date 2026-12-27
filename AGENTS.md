@@ -8,11 +8,11 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 | Path | Responsibility |
 | :--- | :--- |
-| `crates/voxlet-format/` | Schema v2–v6 `.vxc` / v2–v5 `.vxpack` binary codec (addressable chunked v5 container with 24-frame motion-compensated card GOPs, progressive Surfel LOD tiers, adaptive skinning, 48-bit Smallest-Three rig tracks, LZ4 + FNV64 + 256c Indexed-Delta; capability-gated v6 extensions for rig/view drivers, sparse surfel morph targets & discrete appearance), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
-| `crates/voxlet-authoring/` | Pure-Rust (GPU-free) portable v2–v4 entity queries, isolated playback, guarded edits, multi-view calibration & proposals, scene composition, single-instance draft previews and probes, plus a native versioned project repository. See [the workflow](./docs/AUTHORING.md). |
+| `crates/voxlet-format/` | Schema v2–v6 `.vxc` / v2–v6 `.vxpack` binary codec (addressable chunked v5 container with 24-frame motion-compensated card GOPs, progressive Surfel LOD tiers, adaptive skinning, 48-bit Smallest-Three rig tracks, LZ4 + FNV64 + 256c Indexed-Delta; capability-gated rig/view drivers, sparse surfel morph targets, discrete appearance and live layers), `VoxletLimits`, `SparseSurfaceVolume`, `SurfelAsset`, `PixelCardAsset`, `RigTemplate`, and native media/entity catalog (`media/*`) |
+| `crates/voxlet-authoring/` | Pure-Rust (GPU-free) portable v2–v5 entity queries, isolated playback, guarded edits, multi-view calibration & proposals, scene composition, single-instance draft previews and probes, plus a native versioned project repository. See [the workflow](./docs/AUTHORING.md). |
 | `crates/voxlet-sim/` | Pure-CPU simulation, skeletal IK, rig/view drivers & discrete appearance, `yaw/pitch/roll` card orientation, spline patrol, `director_cues`, native media timeline, `HostPacket` + `PacketReceipt` (with TS protocol contract test) |
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `surfel*.wgsl`, `particle_emitter.wgsl`, `composite.wgsl`), 2-Pass EWA surfel splatting, Compute pre-transform + `draw_indirect`, 8-slot LRU paged card window, opt-in GPU Compute Ping-Pong persistent particle emitter, native-resolution media splat fast path, 3-slot `AsyncReadbackRing`, planar water reflection, AAA PBR studio shader |
-| `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`** (9 job kinds including `surface`, `image_hd`, `video_hd`): `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`, `parts`, `regions`, `pixel_grid`, `video`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `surfel`, `showroom`), `pipelines/surface/`, `entity/` (v1 manifests + v2–v4 editable entities, independent tracks, drivers/morphs/appearance & incremental reuse), CSG builder, `.vox`/PNG codec, validator |
+| `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`** (9 job kinds including `surface`, `image_hd`, `video_hd`): `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`, `parts`, `regions`, `pixel_grid`, `video`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `surfel`, `showroom`), `pipelines/surface/`, `entity/` (v1 manifests + v2–v5 editable entities, independent tracks, drivers/morphs/appearance & incremental reuse), CSG builder, `.vox`/PNG codec, validator |
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `compiler`, `media`, `particles`, `pose`, `take`) and `targets/` (`c_abi`, `android_jni`, `wasm`), with optional `web-compiler` and `native-compiler` Cargo features |
 | `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated grouped `--help` & per-command `--help`): `craft-pixel`, `entity`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `schema`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` / authoring sessions |
@@ -21,20 +21,20 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `packages/native/{ios,android}/` | Prebuilt npm binary packages (`@voxlet/native-ios`, `@voxlet/native-android`) consumed offline by `@voxlet/react-native` |
 | `packages/cli/`, `packages/cli-platforms/*` | `@voxlet/cli` JS launcher + per-OS/arch prebuilt binary packages (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`) |
 | `native/ios/`, `native/android/` | Native Swift (`VoxletKit.xcframework`) and Kotlin/JNI (`voxlet.aar`) wrappers |
-| `examples/` | Official **MIT-only** examples, authoring fixtures (`inspector`, `flex`, `vessel`, `bust`, `voxbot`, `shanhai`), and MIT packs/scenes (`shanhai-dex`, `voxbot-*`) |
+| `examples/` | Official **MIT-only** examples, authoring fixtures, packs and scenes |
 | `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
 | `scripts/` | Ordered npm tarball verifier/publisher (`npm-publish.mjs`) and authoring capacity check drivers (`scripts/authoring/`) |
 | `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide) |
-| `docs/` | Project vision (`VISION*.md`), authoring guide (`AUTHORING*.md`), benchmarks (`BENCHMARK_REPORT*.md`), implementation plans (`docs/plans/`), and verified Metal GPU renders (`docs/media/`) |
+| `docs/` | [Documentation map](docs/README.md), [architecture](docs/ARCHITECTURE.md), [Studio guide](docs/studio/README.md), authoring, benchmarks, verified renders and [historical records](docs/archive/README.md) |
 | `.github/workflows/` | Automated CI (`ci.yml`, splitting core SDK and independent apps) and multi-OS npm release matrix (`npm-release.yml`) |
 
 ### Independent Downstream Packages (Consumer Apps & Non-Commercial Showcase)
 
 | Path | Responsibility |
 | :--- | :--- |
-| `apps/studio/` | Independent **`@voxlet/studio`** NLE WebGPU workstation & Playground (`pnpm --filter @voxlet/studio run {build:wasm,playground,dev,build,deploy:pages}`) |
+| `apps/studio/` | Independent **`@voxlet/studio`** WebGPU engine playground for interactive examples and inspection (`pnpm --filter @voxlet/studio run {build:wasm,playground,dev,build,deploy:pages}`) |
 | `apps/desktop-pet/` | Independent **`@voxlet/desktop-pet`** Tauri v2 transparent desktop companion host (excluded from root Cargo workspace so `cargo test --workspace` stays fast) |
-| `showcase/` | Strictly **NON-COMMERCIAL** third-party/community showcase package (`@voxlet/showcase`, see [`showcase/NOTICE.md`](./showcase/NOTICE.md)): `packs/{deepseek-whale,song-bianjing}`, `scenes/{deepseek-whale-stage,qingming-rainbow-bridge,waterside-tavern}`, `authoring/deepseek-whale`, and `factory/` multi-core benchmark |
+| `showcase/` | Strictly **NON-COMMERCIAL** third-party/community showcase package (`@voxlet/showcase`, see [`showcase/NOTICE.md`](./showcase/NOTICE.md)) with packs, scenes, authoring sources and the `factory/` multi-core benchmark |
 
 ## Core Invariants
 

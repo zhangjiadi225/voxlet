@@ -125,4 +125,4 @@ GPT-6 同一默认模型，共 24 份独立委托。每次只给目标与指定�
 
 **下一步优先降低反复查询与看图的负担。** 改动工具组 E5 第二轮用满 60 次请求，收到 46 张附件，协议返回约 8.6 MiB。对同一场景可先挑关键时刻进行小图复核，再按图像标识取原图。保留缺帧提示和复核依据。两版只有每格一次样本，不能由这次数据推断稳定提速或普遍成功率。没有证据要求把工作转向应用、桌宠或外部接入。
 
-复查入口为仓库内的 `tasks/acceptance.md`、`examples/authoring/inspector/agent-inputs.mjs`、`examples/authoring/inspector/preview.mjs` 和 `docs/AUTHORING.md`。原始工具记录、画面、日志与交付包仅保存在执行验收的工作树下的忽略目录 `target/agent-first`。其他工作树需按验收步骤生成自己的结果。清理构建目录会删除本地文件。
+复查入口为仓库内的 `docs/archive/agent-authoring/acceptance.md`、`examples/authoring/inspector/agent-inputs.mjs`、`examples/authoring/inspector/preview.mjs` 和 `docs/AUTHORING.md`。原始工具记录、画面、日志与交付包仅保存在执行验收的工作树下的忽略目录 `target/agent-first`。其他工作树需按验收步骤生成自己的结果。清理构建目录会删除本地文件。

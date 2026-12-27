@@ -1,6 +1,6 @@
 import type { VoxletActorPalette, VoxletInspectionMeta as Meta, VoxletStageHandle } from '@voxlet/web';
 import { sameTarget } from './equipment.ts';
-import { ProjectProblem } from './problem.ts';
+import { ProjectProblem } from '../shared/problem.ts';
 
 export type Palette = VoxletActorPalette['overrides'];
 

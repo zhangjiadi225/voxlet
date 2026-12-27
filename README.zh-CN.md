@@ -18,14 +18,13 @@
 
 ## 项目简介
 
-Voxlet 将 2D 精灵、分层切图、短视频与 3D 网格确定性地编译为紧凑的 `.vxc` / `.vxpack` 资产包，并通过同一套 **Rust + `wgpu`** 运行时一致地运行在 **WebGPU、iOS Metal、Android Vulkan、React Native 与无头高清视频导出**中。
+Voxlet 把点阵、图片、分层原画、视频和三维模型编译成可复用的角色和场景。网页、移动应用和离线导出共用 Rust 引擎来求值动作、处理指令和绘制画面。
 
-- **混合渲染内核（`voxlet-gpu`）**：在可随机寻址的分块 `.vxc` v5/v6 容器（v5 分块基础 + 能力门控 v6 骨骼/视角驱动、稀疏形变与离散外观扩展）内统一承载无损 RGBA8 / 256 色 Indexed-Delta 2D/2.5D 精灵（`StepHold` 零形变）、3D `8×8×8` 稀疏 PBR 微体素外表面、4 骨骼蒙皮 3D 表面粒子壳（2-Pass EWA）、Oklab 跨形态粒子变形与按需 GPU 粒子发射器，并配有独立的原生分辨率 `.vxvideo` / `.vxasset` 媒体渲染路径。
-- **确定性资产编译器（`voxlet-compiler`）**：支持精灵表、视频、RGBA 分层、零生图 ASCII 点阵及 `.glb` / `.vrm` / `.obj` 网格输入，自动完成去背去溢色、调色板锁定、锚点防抖对齐与循环裁切。
-- **可编辑实体系统（`voxlet-authoring`）**：围绕单一版本化 `entity.json`（v2–v4）同时维护 2D 像素层与 3D 表面粒子，支持独立关节关键帧轨道、参数/视角驱动、稀疏表面形变、多视角校准、隔离回放取证、规则守卫试改与视觉审批闭环。
-- **CLI 与 Agent 工具链（`voxlet-cli`）**：内置 18 个统一注册子命令、原生 stdio JSON-RPC 2.0 MCP 服务（`voxlet mcp`）、语义场景诊断（`voxlet inspect`）、结构与空间校验（`voxlet check`）、无头 GPU 质检（`voxlet render-qa`）与确定性视频导出（`voxlet render-video`）。
+- **看效果。** 在 [Studio](docs/studio/README.md) 试播[官方案例](docs/studio/showcases.md)，把九尾的星冠套到机器人上。可以[保存工程或提取粒子](docs/studio/export.md)。
+- **改素材。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份源稿并独立改色。保留 `entity.json` 和检查规则才能继续做部件级编辑。源稿支持 v2–v5，v5 增加实时分层。
+- **接入引擎。** 应用加载 `.vxc` 场景、发送指令并读取执行结果。源稿编译、智能体决策和演示预设可以留在运行时之外。
 
----
+[文档导航](docs/README.md) · [模块与格式版本](docs/ARCHITECTURE.md) · [官方开源素材](examples/)
 
 ## 用智能体指挥实时角色
 
@@ -36,7 +35,7 @@ Voxlet 将 2D 精灵、分层切图、短视频与 3D 网格确定性地编译�
 ### 通过 npm 安装（无需安装 Rust）
 
 ```bash
-# Web / Electron / Tauri（内置精简纯渲染 WebGPU WASM，约 435 KiB gzip）
+# Web / Electron / Tauri（内置精简纯渲染 WebGPU WASM）
 pnpm add @voxlet/web
 
 # React Native / Expo（自动通过 optionalDependencies 安装离线原生包）
@@ -107,7 +106,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. L3 3D 网格（.glb / .vrm / .obj）烘焙为稀疏微体素或表面粒子壳
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. 构建、查询与编辑版本化 v2–v4 实体（详见 docs/AUTHORING.md）
+# 4. 构建、查询与编辑版本化 v2–v5 实体（详见 docs/AUTHORING.md）
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 
@@ -124,7 +123,7 @@ voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms
 
 ## 仓库目录结构
 
-核心引擎、对外发布的 SDK 与 MIT 示例与下游应用及非商用展示资源严格隔离（单向依赖 `apps/* → packages/* → crates/*`）：
+网页和桌面应用通过 SDK（宿主接入组件）调用 Rust 引擎。依赖方向为 `apps/* → packages/* → crates/*`。命令行直接使用 Rust 模块，详见[架构与职责](docs/ARCHITECTURE.md)。
 
 | 目录 | 职责 | 协议 |
 | :--- | :--- | :--- |
@@ -132,8 +131,8 @@ voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms
 | `packages/` | 对外发布的 npm SDK（`@voxlet/protocol`、`web`、`react-native`、`cli`、`native-*`、`cli-platforms/*`） | MIT |
 | `native/` | iOS Swift（`VoxletKit.xcframework`）与 Android Kotlin/JNI（`voxlet.aar`）原生桥接 | MIT |
 | `xtask/` | 跨平台构建与发包脚本（`package-{web,ios,android,cli,npm}`） | MIT |
-| `examples/` | 轻量 MIT 官方示例与测试夹具（`voxbot-*`、`shanhai-dex`、`inspector`、`flex`、`vessel`、`bust`） | MIT |
-| `apps/studio/` | 独立 WebGPU 工作台与在线演示站（`@voxlet/studio`） | MIT |
+| `examples/` | 轻量 MIT 官方示例与测试夹具（`airmail`、`voxbot-*`、`shanhai-dex`、`inspector`、`flex`、`vessel`、`bust`） | MIT |
+| `apps/studio/` | WebGPU 引擎演示与试用入口（`@voxlet/studio`） | MIT |
 | `apps/desktop-pet/` | 独立 Tauri v2 透明桌面伴侣宿主（`@voxlet/desktop-pet`） | MIT |
 | `showcase/` | 非商用第三方展示场景、资产包与压测脚本（见 [`showcase/NOTICE.md`](./showcase/NOTICE.md)） | 仅限非商用 |
 
@@ -168,15 +167,18 @@ pnpm run check
 # 独立应用构建（Studio 与 Desktop Pet）
 pnpm run build:apps
 
-# 独立启动 Studio 工作台
-pnpm --filter @voxlet/studio run build:wasm
+# 本地开发。首次运行按 docs/studio/README.md 准备网页引擎
+pnpm --filter @voxlet/studio dev
+
+# 完整演示。脚本准备示例并按需构建发布版命令行工具
 pnpm --filter @voxlet/studio run playground
 
 # 启动桌面宠物开发预览
 pnpm --filter @voxlet/desktop-pet dev
 ```
 
-延伸文档：
+### 延伸文档
+
 - [`docs/VISION.zh-CN.md`](./docs/VISION.zh-CN.md) — 项目愿景与 L0–L4 分级边界
 - [`docs/AUTHORING.md`](./docs/AUTHORING.md) — 可编辑 2D/3D 实体工作流与跨端会话
 - [`docs/AUTHORING_CAPACITY.md`](./docs/AUTHORING_CAPACITY.md) — 增量编译与容量压测说明

@@ -1,7 +1,10 @@
 import type { VoxletLayerOverride } from '@voxlet/web';
-import { ProjectProblem } from './problem.ts';
-import { mapTargets, type SceneState, type Source, type StudioProject } from './scene.ts';
-import { choice, flag, integer, name, parseCamera, parseStoryboard, record, scalar } from './storyboard.ts';
+import { ProjectProblem } from '../../shared/problem.ts';
+import { mapTargets, type Source, type StudioProject } from './sources.ts';
+import {
+  choice, flag, integer, name, parseCamera, parseStoryboard, record, scalar,
+  type SceneState,
+} from '../../playback/index.ts';
 
 const PLAYBACK_VERSION = 1;
 const EDITABLE_VERSION = 2;

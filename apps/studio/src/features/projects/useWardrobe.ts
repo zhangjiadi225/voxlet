@@ -1,7 +1,7 @@
 import { useState, type RefObject } from 'react';
 import type { VoxletInspectionMeta, VoxletStageHandle } from '@voxlet/web';
 import { BOT_LOOKS } from '../../registries';
-import { readEquipment, replaceEquipment, sameEquipment, sameTarget, type Equipment } from './equipment';
+import { readEquipment, replaceEquipment, sameEquipment, sameTarget, type Equipment } from '../../playback';
 
 export function useWardrobe(
   stage: RefObject<VoxletStageHandle | null>,

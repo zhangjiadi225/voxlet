@@ -41,6 +41,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
+      - name: Exercise the web and React Native bindings
+        run: node --test packages/web/tests/*.mjs packages/react-native/tests/*.mjs
 
   apps:
     name: Independent Apps Build
@@ -55,4 +57,19 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:ts && pnpm run build:apps
+      - run: pnpm run build:ts
+      - name: Check Studio projects, playback and export
+        run: node --experimental-strip-types --test apps/studio/tests/*.mjs
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Exercise Studio with the matching development compiler
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          test -n "$version"
+          cargo install --locked wasm-bindgen-cli --version "$version"
+          cargo build --locked -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
+          wasm-bindgen --target web --out-dir apps/studio/wasm target/wasm32-unknown-unknown/debug/voxlet_ffi.wasm
+          node --experimental-strip-types --test apps/studio/tests/wasm/*.mjs
+      - run: pnpm run build:apps

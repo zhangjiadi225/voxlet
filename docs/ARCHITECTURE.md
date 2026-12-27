@@ -1,0 +1,49 @@
+# Voxlet 架构与职责
+
+[文档导航](README.md) · [项目愿景](VISION.zh-CN.md) · [源码地图](../AGENTS.md)
+
+判断一段逻辑放在哪里，先去掉具体的产品和角色。所有宿主都必须同样执行的解码、动作求值、指令回执和绘制属于引擎。根据源稿选择如何制作、校验和修订素材属于创作工具。预设穿什么、演员先后做什么、界面推荐哪个案例由内容和应用决定。
+
+## 依赖方向
+
+| 层 | 入口 | 负责的决定 |
+|---|---|---|
+| 格式 | [format](../crates/voxlet-format/src/lib.rs) | 场景、资产包和分镜的可交换数据，版本与兼容校验 |
+| 运行 | [sim](../crates/voxlet-sim/src/lib.rs) · [gpu](../crates/voxlet-gpu/src/lib.rs) | 模拟器推进演员和动作，生成帧数据。渲染器绘制并管理需要历史的粒子和特效 |
+| 制作 | [compiler](../crates/voxlet-compiler/src/lib.rs) · [authoring](../crates/voxlet-authoring/src/lib.rs) | 编译器把配方转换成资产。创作层跟踪修订、隔离试改、检查和恢复 |
+| 接入 | [ffi](../crates/voxlet-ffi/Cargo.toml) · [protocol](../packages/protocol/src/index.ts) · [Web](../packages/web/) · [React Native](../packages/react-native/) | 桥接平台、加载运行时、传递指令、返回状态。纯播放版不需要附带编译器 |
+| 工具和产品 | [命令行](../crates/voxlet-cli/) · [Studio](../apps/studio/) · [桌宠](../apps/desktop-pet/) | 分别负责文件与自动化、交互演示、桌面窗口和输入 |
+| 内容 | [官方示例](../examples/) · [可选展示](../showcase/NOTICE.md) | 作品、角色、配色、动作含义、演出及分发范围 |
+
+网页应用通过开发组件调用引擎。命令行直接组合 Rust 模块，无需网页运行环境。引擎、可发布的开发组件和打包工具不加载应用代码。使用网页或移动端编译功能时，由宿主选择 `web-compiler` 或 `native-compiler`。
+
+## 从代码定位职责
+
+- **角色执行了什么。** [指令入口](../crates/voxlet-sim/src/dispatch/mod.rs)同时服务普通调用和需要回执的调用。两者共用一次写入。[演员操作](../crates/voxlet-sim/src/dispatch/actors.rs)区分显式卸下和恢复默认，[回执](../crates/voxlet-sim/src/receipt.rs)记录每个目标的执行结果。最终画面还受镜头和动作过渡影响，需要读取[实际观测](../crates/voxlet-sim/src/observation.rs)。
+- **这一帧怎么画。** 模拟器按[方向](../crates/voxlet-sim/src/skeleton/direction.rs)选择表现，按[动作时钟](../crates/voxlet-sim/src/skeleton/sampling.rs)采样，结合[参数驱动](../crates/voxlet-sim/src/skeleton/drivers.rs)求出姿态。渲染器分别负责[检查并上传](../crates/voxlet-gpu/src/upload.rs)、[管理形变](../crates/voxlet-gpu/src/transition.rs)和[离屏读回](../crates/voxlet-gpu/src/headless.rs)。
+- **哪些是默认约定。** 宿主声明的有效动作映射优先。旧指令的名称匹配规则集中在[智能体默认行为](../crates/voxlet-sim/src/agent_rt/defaults.rs)。Studio 的连播顺序和推荐设置放在[演示预设](../apps/studio/src/registries/agentPresets.ts)。[场景配方](../crates/voxlet-compiler/src/csg/presets.rs)和[可选挂件预设](../crates/voxlet-compiler/src/pipelines/mesh/sockets/presets.rs)只参与相应的编译流程。
+- **智能体如何调用。** [命令行会话](../crates/voxlet-cli/src/commands/mcp.rs)处理连接、请求和当前场景。[工具声明](../crates/voxlet-cli/src/commands/mcp/definitions.rs)、[位置与镜头](../crates/voxlet-cli/src/commands/mcp/spatial.rs)、[转换](../crates/voxlet-cli/src/commands/mcp/convert.rs)各自维护。转换后的场景通过校验，且已启用的渲染器接受上传后，才会替换当前会话中的场景。
+
+## Studio 内的边界
+
+[主入口](../apps/studio/src/App.tsx)连接当前舞台、选择和面板。[播放模块](../apps/studio/src/playback/index.ts)处理场景初值、分镜事件和时间采样，不依赖界面组件或本地存储。[工程模块](../apps/studio/src/features/projects/useStudioProjects.ts)负责收集当前状态、检查修订、保存和重开。[改色窗口](../apps/studio/src/features/recolor/ColorDialog.tsx)接收预览数据并提交候选结果，由工程模块决定能否应用。
+
+[顶栏演示](../apps/studio/src/features/showcase/sequences.ts)作用于当前舞台。连播使用与分镜相同的事件，派发时绑定当前演员。停止演示会取消未执行的步骤。实时输入和正在变化的镜头不会写进工程。案例预览和导出使用[独立舞台](../apps/studio/src/features/projects/performance.ts)，按同一份分镜重放，彼此不共用已经推进的模拟状态。
+
+## 沿一次操作追踪数据
+
+1. **打开角色。** 可编辑实体的 `entity.json` 决定部件和动作，`checks.json` 决定试改规则。加载后应读取当前实例的可用动作和挂点。列表缩略图、展示名和文件名只用于寻找素材。
+2. **更换装备。** 用户选择右手配件，应用提交指令。模拟器检查目标并返回该实例的实际状态。显式卸下和恢复默认是两个选择。存档只保存用户覆盖，重新打开时先恢复初值，再应用零时刻的分镜。
+3. **播放效果。** 可编辑演出由 `storyboard.json` 的有序事件决定。宿主推进到事件边界，按文件顺序提交同刻指令，模拟和渲染各自管理动作及效果的后续寿命。重播从新状态开始，详见[时钟规则](ANIMATION.md#export-at-exact-event-times)。实时输入、指令订阅和未结束的拖尾不会自动变成分镜。
+4. **修改和恢复。** 两名演员可共享源稿。只改一名演员时，其引用转到独立源稿，另一名仍引用原稿。恢复时验证源稿、修订、规则和编译结果，再替换当前作品。参见[工程说明](studio/export.md)。
+
+## 版本由各格式独立决定
+
+| 对象 | 来源及用途 |
+|---|---|
+| `entity.json` | [源稿版本](../crates/voxlet-compiler/src/entity.rs) v2–v5。v1 是早期清单。v5 支持实时分层绘制 |
+| `.vxc` | [播放场景](../crates/voxlet-format/src/lib.rs)按所需能力读写，兼容 v2–v6 |
+| `.vxpack` | [资产包](../crates/voxlet-format/src/pack.rs)兼容 v2–v6，实时图层需要 v6 |
+| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) v1 保存播放素材、场景初值和分镜，v2 还保存可编辑源及规则 |
+
+[环境](../crates/voxlet-format/src/environment.rs)、[骨架](../crates/voxlet-format/src/rig.rs)和[场景](../crates/voxlet-format/src/scene.rs)的类型仍从 `voxlet_format` 导出。加载时以实际文件头、必需能力和运行时返回的兼容性为准。从实体源稿版本无法推断工程包版本。新增题材优先复用已有配方、镜头和事件。旧的场景字段及可选编译预设要保持旧作品的输出。

@@ -2,11 +2,12 @@ import type {
   VoxletCamera, VoxletHostPacket as Packet, VoxletInspectionMeta as Meta, VoxletLayerInfo, VoxletStoryboardEvent,
   WasmVoxletEngineInstance as Engine, WasmVoxletModule,
 } from '@voxlet/web';
-import { playbackClock } from './clock.ts';
-import { equipmentPackets, type Equipment } from './equipment.ts';
-import { assertApplied, scenePackets, type SceneState, type StudioProject } from './scene.ts';
-import { eventPacket } from './storyboard.ts';
-import { cueProblem, ProjectProblem } from './problem.ts';
+import {
+  assertApplied, equipmentPackets, eventPacket, playbackClock, scenePackets,
+  type Equipment, type SceneState,
+} from '../../playback/index.ts';
+import type { StudioProject } from './sources.ts';
+import { cueProblem, ProjectProblem } from '../../shared/problem.ts';
 
 function inspect(engine: Engine, actor?: string): Meta {
   if (actor !== undefined) engine.setInspectActor?.(actor);

@@ -1,10 +1,5 @@
-//! Universal Pixel World & Asset Container (`.vxc`) for Voxlet.
-//!
-//! Unifies four GPU-native pixel primitives in one compact LZ4-compressed binary bundle:
-//! 1. `VoxelBrick` — Dynamic 3D voxel volumes raymarched via instanced OBB 3D-DDA on the GPU.
-//! 2. `SparseWorldChunk` — `32×32×32` world architecture & terrain chunks (`8×8×8` bitmask sub-blocks).
-//! 3. `PixelCardAsset` — 2.5D depth-tested pixel sprites/billboards (willow leaves, tavern banners, mist).
-//! 4. `EnvironmentSpec` — Bian River flow/water field, multi-layer bridge/street elevation decks, day/night LUTs.
+//! Voxlet scene format (`.vxc`). A bundle combines voxel bricks, sparse world chunks,
+//! pixel cards and surface samples with actor rigs, motion and environment data.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -12,10 +7,13 @@ use thiserror::Error;
 pub mod agent;
 pub mod card_codec;
 pub mod drivers;
+mod environment;
 pub mod inventory;
 mod live_layers;
 pub mod media;
 pub mod pack;
+mod rig;
+mod scene;
 pub mod scene_graph;
 pub mod storyboard;
 pub mod surfel;
@@ -35,10 +33,19 @@ pub use drivers::{
     RigDriverTarget, RigExtensions, RigMaterialEntry, RigParamKind, RigParamSpec, ScalarKeyframe,
     ScalarParamTrack,
 };
+pub use environment::{ElevatedDeckSpan, EnvironmentSpec, PointLightSpec, WaterRegionSpec};
 pub use live_layers::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
 pub use pack::{
     AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION, VXPACK_SCHEMA_VERSION_V2,
     VXPACK_SCHEMA_VERSION_V3, VXPACK_SCHEMA_VERSION_V5, VXPACK_SCHEMA_VERSION_V6,
+};
+pub use rig::{
+    BoneKeyframe, BoneTrack, BoneVisual, EasingKind, LoopMode, MotionClip3D, RigBoneSpec,
+    RigSocketSpec, RigTemplate, SocketPartOption, TwoBoneIkSpec,
+};
+pub use scene::{
+    ActorBehavior, BoneVisualOverride, CameraKeyframe, CameraPreset, DirectorAction,
+    DirectorCueSpec, DirectorTrigger, NavSpline, SceneActorSpec, SplineStop, SurfaceMode,
 };
 pub use scene_graph::{
     CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
@@ -571,424 +578,6 @@ pub struct PlacedPixelCard {
     pub outline_group: u16,
 }
 
-/// Elevated walkable deck (e.g. Rainbow Bridge curved arch deck or 2nd-floor tavern balcony)
-/// enabling multi-level actors directly above river boats!
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ElevatedDeckSpan {
-    pub id: String,
-    pub x_min: f32,
-    pub x_max: f32,
-    pub y_min: f32,
-    pub y_max: f32,
-    pub edge_z: f32,
-    pub crown_rise_z: f32,
-    /// `0` = flat balcony, `1` = arch along X, `2` = arch along Y (North-South bridge across East-West river).
-    pub arch_axis: u8,
-}
-
-impl ElevatedDeckSpan {
-    pub fn sample_z(&self, x: f32, y: f32) -> Option<f32> {
-        if x < self.x_min || x > self.x_max || y < self.y_min || y > self.y_max {
-            return None;
-        }
-        match self.arch_axis {
-            1 => {
-                let span = (self.x_max - self.x_min).max(1e-3);
-                let u = ((x - self.x_min) / span).clamp(0.0, 1.0);
-                let arch = (u * std::f32::consts::PI).sin().powf(0.85);
-                Some(self.edge_z + self.crown_rise_z * arch)
-            }
-            2 => {
-                let span = (self.y_max - self.y_min).max(1e-3);
-                let u = ((y - self.y_min) / span).clamp(0.0, 1.0);
-                let arch = (u * std::f32::consts::PI).sin().powf(0.85);
-                Some(self.edge_z + self.crown_rise_z * arch)
-            }
-            _ => Some(self.edge_z + self.crown_rise_z),
-        }
-    }
-}
-
-/// Point light emitter (lanterns, tavern windows, braziers) for quantized cel-stepped night illumination.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub struct PointLightSpec {
-    pub position: [f32; 3],
-    pub color_rgb: [f32; 3],
-    pub radius: f32,
-    pub intensity: f32,
-    pub flicker_phase: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WaterRegionSpec {
-    pub x_min: f32,
-    pub x_max: f32,
-    pub y_min: f32,
-    pub y_max: f32,
-    pub surface_z: f32,
-    pub flow_velocity: [f32; 2],
-    pub deep_color_rgba: [u8; 4],
-    pub shallow_color_rgba: [u8; 4],
-    pub foam_color_rgba: [u8; 4],
-    pub reflection_strength: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct EnvironmentSpec {
-    pub world_min: [f32; 3],
-    pub world_max: [f32; 3],
-    pub base_ground_z: f32,
-    /// Optional 2D terrain heightfield (`grid_w * grid_d` height values covering `world_min.xy .. world_max.xy`).
-    pub height_grid_dims: [u32; 2],
-    pub height_grid_z: Vec<f32>,
-    pub elevated_decks: Vec<ElevatedDeckSpan>,
-    pub water: Option<WaterRegionSpec>,
-    pub lights: Vec<PointLightSpec>,
-    /// `0.0` = Song Dynasty silk-scroll daylight (`绢本设色`), `1.0` = Bianjing Lantern Night (`元宵灯火`).
-    pub night_blend: f32,
-    pub wind_direction: [f32; 2],
-    pub wind_strength: f32,
-    pub silk_bg_day_rgba: [u8; 4],
-    pub silk_bg_night_rgba: [u8; 4],
-}
-
-impl Default for EnvironmentSpec {
-    fn default() -> Self {
-        Self {
-            world_min: [-200.0, -120.0, 0.0],
-            world_max: [200.0, 120.0, 128.0],
-            base_ground_z: 8.0,
-            height_grid_dims: [0, 0],
-            height_grid_z: Vec::new(),
-            elevated_decks: Vec::new(),
-            water: None,
-            lights: Vec::new(),
-            night_blend: 0.0,
-            wind_direction: [0.85, 0.35],
-            wind_strength: 1.0,
-            silk_bg_day_rgba: [232, 216, 184, 255], // Warm Song Dynasty aged silk (`绢本底色`)
-            silk_bg_night_rgba: [18, 24, 42, 255],  // Deep Bianjing night indigo
-        }
-    }
-}
-
-/// Analytic 2-bone IK chain specification attached to a rig bone (arms, legs, boat poles).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TwoBoneIkSpec {
-    pub upper_len: f32,
-    pub lower_len: f32,
-    pub rest_target: [f32; 3],
-    pub pole_hint: [f32; 3],
-    pub upper_brick_id: String,
-    pub lower_brick_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum BoneVisual {
-    Empty,
-    Brick {
-        brick_id: String,
-        default_frame: u16,
-    },
-    PixelCard {
-        card_id: String,
-        size_voxels: [f32; 2],
-    },
-    IkLimb(TwoBoneIkSpec),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RigBoneSpec {
-    pub id: String,
-    pub parent_index: Option<u16>,
-    pub rest_offset: [f32; 3],
-    pub rest_rotation_quat: [f32; 4], // [x, y, z, w]
-    pub rest_scale: [f32; 3],
-    pub visual: BoneVisual,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EasingKind {
-    Linear,
-    EaseInOutSine,
-    EaseOutCubic,
-    EaseInOutCubic,
-    StepHold,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LoopMode {
-    Loop,
-    Once,
-    Hold,
-    PingPong,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BoneKeyframe {
-    pub t: f32, // normalized [0.0 .. 1.0]
-    pub translation: [f32; 3],
-    pub rotation_quat: [f32; 4],
-    pub scale: [f32; 3],
-    pub twist_yaw: f32,
-    pub bend: f32,
-    pub ik_target_delta: [f32; 3],
-    pub frame_index: u16,
-    pub easing: EasingKind,
-}
-
-impl Default for BoneKeyframe {
-    fn default() -> Self {
-        Self {
-            t: 0.0,
-            translation: [0.0, 0.0, 0.0],
-            rotation_quat: [0.0, 0.0, 0.0, 1.0],
-            scale: [1.0, 1.0, 1.0],
-            twist_yaw: 0.0,
-            bend: 0.0,
-            ik_target_delta: [0.0, 0.0, 0.0],
-            frame_index: 0,
-            easing: EasingKind::EaseInOutSine,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BoneTrack {
-    pub bone_id: String,
-    pub keyframes: Vec<BoneKeyframe>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MotionClip3D {
-    pub id: String,
-    pub duration_ms: u32,
-    pub mode: LoopMode,
-    /// `0` = continuous 60/120Hz interpolation; `> 0` (e.g. `12`) = crisp pixel-art stepped frame cadence.
-    pub art_tick_hz: u8,
-    pub tracks: Vec<BoneTrack>,
-}
-
-/// A swappable modular rigid accessory/part option attachable to a [`RigSocketSpec`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SocketPartOption {
-    pub id: String,
-    pub label: String,
-    pub visual: BoneVisual,
-}
-
-/// Named modular attachment socket mounted rigidly to a skeleton bone (`head_top`, `hand_r`, `back`, etc.).
-/// Enables Lego-style runtime part swapping (hats, props, wings, tools) with zero mesh deformation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RigSocketSpec {
-    pub id: String,
-    pub label: String,
-    pub bone_id: String,
-    #[serde(default)]
-    pub category: String,
-    #[serde(default)]
-    pub local_offset: [f32; 3],
-    #[serde(default = "default_identity_quat")]
-    pub local_rotation_quat: [f32; 4],
-    #[serde(default = "default_unit_scale")]
-    pub local_scale: [f32; 3],
-    #[serde(default)]
-    pub default_part_id: Option<String>,
-    #[serde(default)]
-    pub allowed_parts: Vec<SocketPartOption>,
-    /// Optional bone IDs whose base visuals are hidden whenever a part is equipped in this socket
-    /// (e.g., hiding an antenna bone when equipping a crown or helmet on `head_top`).
-    #[serde(default)]
-    pub hides_bones: Vec<String>,
-}
-
-fn default_identity_quat() -> [f32; 4] {
-    [0.0, 0.0, 0.0, 1.0]
-}
-
-fn default_unit_scale() -> [f32; 3] {
-    [1.0, 1.0, 1.0]
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RigTemplate {
-    pub id: String,
-    pub bones: Vec<RigBoneSpec>,
-    pub clips: Vec<MotionClip3D>,
-    /// Reference stride speed (voxels/sec) for `walk` clips to eliminate foot-sliding automatically.
-    pub walk_reference_speed: f32,
-    /// Optional modular rigid attachment sockets for runtime part/accessory swapping.
-    #[serde(default)]
-    pub sockets: Vec<RigSocketSpec>,
-    /// Optional rig data carried explicitly by `.vxc` v6 and `.vxpack` v5/v6.
-    /// Skipped here to preserve legacy binary layouts.
-    #[serde(skip)]
-    pub extensions: Option<drivers::RigExtensions>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SurfaceMode {
-    /// Snaps to base terrain heightmap (`Ground`).
-    Ground,
-    /// Snaps to named `ElevatedDeckSpan` if inside bounds, falling back to `Ground` on approach ramps.
-    ElevatedOrGround,
-    /// Floats on `WaterRegionSpec.surface_z` with gentle current roll/pitch buoyancy.
-    WaterBuoyant,
-    /// Uses raw world Z without surface clamping (flying birds, hanging lanterns).
-    Free3D,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NavSpline {
-    pub id: String,
-    pub waypoints: Vec<[f32; 3]>,
-    pub closed_loop: bool,
-    pub surface_mode: SurfaceMode,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SplineStop {
-    /// Normalized progress `[0.0 .. 1.0]` along the spline where the citizen pauses.
-    pub progress_u: f32,
-    pub hold_ms: u32,
-    pub clip_id: String,
-    pub face_yaw: Option<f32>,
-}
-
-/// Autonomous continuous animation behavior for living crowds, boats, trackers, and merchants.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ActorBehavior {
-    Stationary {
-        clip_id: String,
-        phase_offset_ms: u32,
-    },
-    SplinePatrol {
-        spline_id: String,
-        speed_vps: f32,
-        initial_progress_u: f32,
-        lateral_offset: f32,
-        walk_clip_id: String,
-        stops: Vec<SplineStop>,
-    },
-    /// Towpath trackers (`纤夫`) or escort guards moving in formation with a lead boat/carriage!
-    FormationFollow {
-        leader_actor_id: String,
-        spline_id: String,
-        progress_delta_u: f32,
-        lateral_offset: f32,
-        active_clip_id: String,
-    },
-}
-
-/// Per-actor bone visual override enabling 1 shared rig template + 50 costume/hat/prop bricks -> 800 unique citizens!
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BoneVisualOverride {
-    pub bone_id: String,
-    pub brick_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SceneActorSpec {
-    pub id: String,
-    pub role_tag: String,
-    pub rig_id: String,
-    pub initial_position: [f32; 3],
-    pub initial_yaw: f32,
-    pub scale: f32,
-    pub surface_mode: SurfaceMode,
-    pub outline_group: u16,
-    /// Optional palette index remap `(from_slot, to_slot)` for instant costume color variation!
-    #[serde(default)]
-    pub palette_remap: Vec<(u8, u8)>,
-    #[serde(default)]
-    pub visual_overrides: Vec<BoneVisualOverride>,
-    pub behavior: ActorBehavior,
-}
-
-/// Multi-actor choreographed story event (e.g. Rainbow Bridge boat mast lowering + bridge crowd gathering!).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum DirectorTrigger {
-    /// Fires continuously with smooth envelope `[0..1]` while `actor_id`'s world X is inside `[x_enter .. x_exit]`.
-    ActorXWindow {
-        actor_id: String,
-        x_enter: f32,
-        x_peak_start: f32,
-        x_peak_end: f32,
-        x_exit: f32,
-    },
-    /// Fires on global timeline window `[start_ms .. end_ms]` (modular over `cycle_ms`).
-    TimeWindow {
-        cycle_ms: u32,
-        start_ms: u32,
-        peak_start_ms: u32,
-        peak_end_ms: u32,
-        end_ms: u32,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum DirectorAction {
-    /// Smoothly rotates a specific bone (e.g. boat `"mast"` pitching `80°` horizontal to clear Rainbow Bridge!).
-    BoneRotationOverride {
-        actor_id: String,
-        bone_id: String,
-        target_euler_zyx: [f32; 3], // [yaw, pitch, roll] in radians
-    },
-    /// Switches matching actors (by exact ID or `role_tag` prefix) to a dramatic reaction clip & facing target!
-    CrowdReaction {
-        role_tag_match: String,
-        reaction_clip_id: String,
-        look_at_actor_id: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DirectorCueSpec {
-    pub id: String,
-    pub name: String,
-    pub trigger: DirectorTrigger,
-    pub actions: Vec<DirectorAction>,
-}
-
-/// Oblique handscroll camera bookmark & scroll tour configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CameraPreset {
-    pub id: String,
-    pub name: String,
-    pub target: [f32; 3],
-    /// Horizontal view azimuth (`0` = looking from South bank toward North bank across Bian River).
-    pub yaw_rad: f32,
-    /// Oblique elevation angle (`~0.52 rad` / `30°` classic Song Dynasty handscroll cavalier/isometric angle).
-    pub pitch_rad: f32,
-    /// Visible vertical world span in voxels (orthographic zoom).
-    pub ortho_height_voxels: f32,
-}
-
-impl Default for CameraPreset {
-    fn default() -> Self {
-        Self {
-            id: "overview".to_string(),
-            name: "Overview".to_string(),
-            target: [0.0, 0.0, 18.0],
-            yaw_rad: 0.22,
-            pitch_rad: 0.52,
-            ortho_height_voxels: 115.0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CameraKeyframe {
-    pub time_ms: u32,
-    pub target: [f32; 3],
-    pub yaw_rad: f32,
-    pub pitch_rad: f32,
-    pub ortho_height_voxels: f32,
-    pub easing: EasingKind,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BundleMetadata {
     pub id: String,
@@ -1012,7 +601,7 @@ pub struct VoxletWorldBundle {
     pub actors: Vec<SceneActorSpec>,
     pub director_cues: Vec<DirectorCueSpec>,
     pub camera_presets: Vec<CameraPreset>,
-    /// Optional automated handscroll unroll tour (`右起左收`).
+    /// Optional camera tour sampled from ordered keyframes.
     pub scroll_tour: Vec<CameraKeyframe>,
     /// Hollow 3D surface particle shells (Schema v4).
     #[serde(default)]

@@ -4,16 +4,20 @@ import { AIRMAIL } from '../../registries';
 import {
   COLORS, IconClose, IconDownload, shortClipLabel, triggerDownload, useI18n,
 } from '../../shared';
-import type { useStudioProjects } from '../projects/useStudioProjects';
+import type { SceneState } from '../../playback';
+import type { Drawing } from '../../shared/drawing';
+import './recolor.css';
 import { actorSource, pixelLayers, type Candidate } from './drawing';
 import { beatAt, colorHits, swatches, type Scope } from './colors';
 import { ColorPreview } from './ColorPreview';
 import { useDrawingEditor, useEditResult } from './useDrawingEditor';
 
-type Controls = ReturnType<typeof useStudioProjects>;
 interface Props {
-  base: ReturnType<Controls['colorBase']>;
-  apply: Controls['applyColor'];
+  scene: SceneState;
+  drawing: Drawing;
+  cursorTime: number;
+  original: Uint8Array;
+  apply: (drawing: Drawing, bytes: Uint8Array, color: string) => Promise<void>;
   close: () => void;
 }
 
@@ -38,7 +42,7 @@ function trialMessage(tr: Translate, sample: Omit<Candidate, 'drawing'>, before:
   return tr('A new look keeps the original in your library.', '另存为新造型，原稿保留在素材库中。');
 }
 
-export function ColorDialog({ base, apply, close }: Props) {
+export function ColorDialog({ scene, drawing, cursorTime, original, apply, close }: Props) {
   const { lang, tr } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -47,7 +51,6 @@ export function ColorDialog({ base, apply, close }: Props) {
     return () => node.close();
   }, []);
 
-  const { scene, drawing } = base;
   const { actor } = scene;
   const { source, revision, rep } = actorSource(drawing, actor);
   const layers = pixelLayers(source, rep);
@@ -75,13 +78,13 @@ export function ColorDialog({ base, apply, close }: Props) {
   const response = useEditResult(request, query);
   const info = response?.kind === 'colors' ? response.info : undefined;
   const locked = info?.locked.includes('color');
-  const start = info && scene.clip === action ? beatAt(info, base.cursorTime) : 0;
+  const start = info && scene.clip === action ? beatAt(info, cursorTime) : 0;
   const palette = useMemo(() => info ? swatches(info, start) : [], [info, start]);
   const from = palette.includes(origin) ? origin : palette[0];
   const tint = custom ?? tints.find(t => t !== from?.slice(0, 7))!;
   const hits = useMemo(() => info ? colorHits(info, from) : [], [info, from]);
   const beat = cursor ?? start;
-  const time = cursor == null && scene.clip === action ? base.cursorTime
+  const time = cursor == null && scene.clip === action ? cursorTime
     : info?.beats.find(b => b.beat === beat)?.time_ms ?? 0;
   const selected = scope === 'selection' && selection ? selection : [beat];
   const wanted = new Set(selected);
@@ -107,7 +110,7 @@ export function ColorDialog({ base, apply, close }: Props) {
     : !pixels ? tr('Select a beat with a match.', '请选择命中原色的拍点。')
     : !valid ? tr('Enter a six-digit RGB color.', '请输入 6 位十六进制颜色。')
     : !sample ? tr('Choose a different color.', '请选择另一种颜色。')
-    : trialMessage(tr, sample, ready === base.src.bytes));
+    : trialMessage(tr, sample, ready === original));
 
   const reset = () => {
     setOrigin('');
@@ -138,7 +141,7 @@ export function ColorDialog({ base, apply, close }: Props) {
     play(false);
     request({ op: 'accept', revision: sample.revision }, result => {
       if (result.kind === 'accepted') {
-        void apply(base, result.drawing, sample.bytes, to).finally(close);
+        void apply(result.drawing, sample.bytes, to).finally(close);
       } else {
         setCommitting(false);
         if (result.kind === 'error') setRejected(result[lang]);
@@ -157,7 +160,7 @@ export function ColorDialog({ base, apply, close }: Props) {
     </header>
     <fieldset disabled={applying} className="vx-color-content">
       <div className="vx-color-left">
-        <ColorPreview scene={scene} drawing={drawing} source={base.src.bytes} candidate={sample?.bytes}
+        <ColorPreview scene={scene} drawing={drawing} source={original} candidate={sample?.bytes}
           pending={!!step && waiting} action={action}
           time={time} playing={playing} play={play} ready={setReady} />
         <div className="vx-color-timing">

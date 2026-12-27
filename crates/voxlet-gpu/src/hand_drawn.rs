@@ -1,6 +1,6 @@
 //! Opt-in proof of a decoded drawing, without the world camera, depth, art
 //! ticks or post-processing. Keep the upload alive across sizes and mattes.
-use crate::{pipelines, readback_texture_rgba8, GpuError};
+use crate::{pipelines, readback::readback_texture_rgba8, GpuError};
 use wgpu::util::DeviceExt;
 use wgpu::{TextureFormat, TextureUsages};
 
@@ -27,7 +27,7 @@ fn check_size(device: &wgpu::Device, [w, h]: [u32; 2]) -> Result<(), GpuError> {
 
 impl HandDrawnProof {
     pub fn new_headless(size: [u32; 2], rgba: &[u8]) -> Result<Self, GpuError> {
-        let (device, queue, adapter_info) = pollster::block_on(crate::headless_device())?;
+        let (device, queue, adapter_info) = pollster::block_on(crate::headless::headless_device())?;
         check_size(&device, size)?;
         if rgba.len() != size[0] as usize * size[1] as usize * 4 {
             return Err(GpuError::Inspection("drawing requires a full RGBA8 canvas"));
