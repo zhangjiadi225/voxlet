@@ -92,7 +92,14 @@ test('rejecting an edit and requesting human review are distinct and neither can
 
 test('the project rejects stale source stamps, bad policies and unrelated compiled bytes', async () => {
   const { drawing: original, bytes } = await duet();
+  assert.equal(original.compilerVersion, mod.sceneCompilerVersion());
   await checkDrawing(mod, original, bytes);
+  const legacy = structuredClone(original);
+  delete legacy.compilerVersion;
+  await checkDrawing(mod, legacy, bytes);
+  const previous = { ...legacy, compilerVersion: '0.1.0' };
+  await checkDrawing(mod, previous, bytes);
+  await assert.rejects(checkDrawing(mod, previous, bytes.slice(1)), /0\.1\.0/);
   const modified = structuredClone(original);
   modified.documents.base.source.display_name += ' edited';
   await assert.rejects(checkDrawing(mod, modified, bytes));

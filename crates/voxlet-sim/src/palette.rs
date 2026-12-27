@@ -28,7 +28,7 @@ impl VoxletSimulation {
     pub fn actor_palette(&self, id: &str) -> Option<ActorPalette> {
         let index = *self.actor_lookup.get(id)?;
         let state = &self.actors[index];
-        let spec = &self.bundle.actors[state.spec_idx];
+        let spec = &self.bundle.actors[index];
         let rig = &self.bundle.rigs[*self.rig_lookup.get(&spec.rig_id)?];
         let mut used = [false; 256];
         let mut brick = |id: &str| {
@@ -124,7 +124,7 @@ impl VoxletSimulation {
         }
         // A wildcard edit is all-or-nothing, including for mixed rigs.
         for i in targets.clone() {
-            let actor = &self.bundle.actors[self.actors[i].spec_idx].id;
+            let actor = &self.bundle.actors[i].id;
             let palette = self
                 .actor_palette(actor)
                 .ok_or_else(|| format!("{actor} has no indexed solid materials"))?;
@@ -142,10 +142,7 @@ impl VoxletSimulation {
             if changed {
                 state.palette_override.clone_from(&remap);
             }
-            report.actor(
-                &self.bundle.actors[state.spec_idx].id,
-                PacketEffect::changed(changed),
-            );
+            report.actor(&self.bundle.actors[i].id, PacketEffect::changed(changed));
         }
         Ok(())
     }

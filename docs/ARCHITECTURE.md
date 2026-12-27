@@ -28,6 +28,10 @@
 
 [主入口](../apps/studio/src/App.tsx)连接当前舞台、选择和面板。[播放模块](../apps/studio/src/playback/index.ts)处理场景初值、分镜事件和时间采样，不依赖界面组件或本地存储。[工程模块](../apps/studio/src/features/projects/useStudioProjects.ts)负责收集当前状态、检查修订、保存和重开。[改色窗口](../apps/studio/src/features/recolor/ColorDialog.tsx)接收预览数据并提交候选结果，由工程模块决定能否应用。
 
+[角色实例](../crates/voxlet-sim/src/actor_runtime.rs)持有自己的动作时钟、参数、装配和分层修改。删除实例时，后续角色连同这些状态一起移动，查找表按原顺序更新。时间跳转会重置姿态、转场和临时调色，保留显式动作、挂件、参数和图层修改，复用已编译的骨架、路径和静态资产。多角色工程通过 `getActorOverrides()` 一次读取[显式修改](../crates/voxlet-sim/src/actor_edits.rs)，按角色标识恢复，焦点只用于编辑器显示和默认分镜绑定。
+
+离线渲染通过 `try_upload_bundle` 确认设备接受了新素材才切换模拟器。设备拒绝素材时，单次渲染返回错误，批处理会记录失败的条目、跳过后续渲染和计时并继续处理其他条目。
+
 [顶栏演示](../apps/studio/src/features/showcase/sequences.ts)作用于当前舞台。连播使用与分镜相同的事件，派发时绑定当前演员。停止演示会取消未执行的步骤。实时输入和正在变化的镜头不会写进工程。案例预览和导出使用[独立舞台](../apps/studio/src/features/projects/performance.ts)，按同一份分镜重放，彼此不共用已经推进的模拟状态。
 
 ## 沿一次操作追踪数据
@@ -44,6 +48,6 @@
 | `entity.json` | [源稿版本](../crates/voxlet-compiler/src/entity.rs) v2–v5。v1 是早期清单。v5 支持实时分层绘制 |
 | `.vxc` | [播放场景](../crates/voxlet-format/src/lib.rs)按所需能力读写，兼容 v2–v6 |
 | `.vxpack` | [资产包](../crates/voxlet-format/src/pack.rs)兼容 v2–v6，实时图层需要 v6 |
-| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) v1 保存播放素材、场景初值和分镜，v2 还保存可编辑源及规则 |
+| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) v1 保存播放素材、场景初值和分镜，v2 增加可编辑源及规则，v3 按角色标识保存多角色初值，可同时携带源稿 |
 
 [环境](../crates/voxlet-format/src/environment.rs)、[骨架](../crates/voxlet-format/src/rig.rs)和[场景](../crates/voxlet-format/src/scene.rs)的类型仍从 `voxlet_format` 导出。加载时以实际文件头、必需能力和运行时返回的兼容性为准。从实体源稿版本无法推断工程包版本。新增题材优先复用已有配方、镜头和事件。旧的场景字段及可选编译预设要保持旧作品的输出。

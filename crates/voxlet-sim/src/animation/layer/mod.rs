@@ -29,7 +29,7 @@ impl VoxletSimulation {
         if !(0.0..=1.0).contains(&layer.weight) {
             return Err("pose layer weight must be finite and in 0..1".into());
         }
-        let actor = &self.bundle.actors[self.actors[idx].spec_idx];
+        let actor = &self.bundle.actors[idx];
         let &ri = self.rig_lookup.get(&actor.rig_id).ok_or("missing rig")?;
         let rig = &self.bundle.rigs[ri];
         let clip = rig

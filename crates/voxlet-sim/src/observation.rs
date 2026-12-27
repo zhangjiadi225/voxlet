@@ -290,11 +290,11 @@ impl VoxletSimulation {
         if pose.transitioning || pose.transition.is_some() {
             return Err("transitionActive".into());
         }
-        if self.bone_previews.contains_key(&pose.actor_index)
+        if self.bone_previews.contains_key(actor_id)
             || self
-                .layer_overrides
-                .get(&pose.actor_index)
-                .is_some_and(|edits| !edits.is_empty())
+                .actors
+                .get(pose.actor_index)
+                .is_some_and(|actor| !actor.layer_overrides.is_empty())
         {
             return Err("previewActive".into());
         }
@@ -384,9 +384,7 @@ impl VoxletSimulation {
         }
         let previous = (
             self.actors[idx].clone(),
-            self.agent_states[idx].clone(),
             self.bone_previews.clone(),
-            self.layer_overrides.clone(),
             self.active_cue_flags.clone(),
             self.camera,
             self.camera_goal,
@@ -410,8 +408,8 @@ impl VoxletSimulation {
         self.secondary_motion_enabled = take
             .secondary_motion
             .unwrap_or(self.secondary_motion_enabled);
-        self.bone_previews.remove(&idx);
-        self.layer_overrides.remove(&idx);
+        self.bone_previews.remove(actor_id);
+        self.actors[idx].layer_overrides.clear();
         if let Some((_, position, yaw, scale)) = placement {
             let state = &mut self.actors[idx];
             state.position = position;
@@ -421,7 +419,7 @@ impl VoxletSimulation {
         }
         self.actors[idx].seek(&take.clip, take.time_ms);
         self.actors[idx].pose_layer = pose_layer;
-        for name in previous.1.param_overrides.keys() {
+        for name in previous.0.agent.param_overrides.keys() {
             if !take.overrides.contains_key(name) {
                 self.apply_packet(crate::HostPacket::ClearAgentParam {
                     actor_id: actor_id.into(),
@@ -452,9 +450,7 @@ impl VoxletSimulation {
         if let Err(reason) = result {
             (
                 self.actors[idx],
-                self.agent_states[idx],
                 self.bone_previews,
-                self.layer_overrides,
                 self.active_cue_flags,
                 self.camera,
                 self.camera_goal,
@@ -507,7 +503,7 @@ impl VoxletSimulation {
             .get(actor_id)
             .filter(|_| actor_id != "*")
             .ok_or_else(|| format!("unknown actor {actor_id}"))?;
-        let spec = &self.bundle.actors[self.actors[idx].spec_idx];
+        let spec = &self.bundle.actors[idx];
         let rig = &self.bundle.rigs[*self.rig_lookup.get(&spec.rig_id).ok_or("missing rig")?];
         let clip = rig
             .clips
@@ -535,7 +531,7 @@ impl VoxletSimulation {
         time_ms: u64,
     ) -> Result<bool, String> {
         let idx = self.seek_target(actor_id, clip_id, time_ms)?;
-        let removed_preview = self.bone_previews.remove(&idx).is_some();
+        let removed_preview = self.bone_previews.remove(actor_id).is_some();
         let actor = &mut self.actors[idx];
         let changed = removed_preview
             || actor.seek_interrupts_animation()
@@ -590,18 +586,20 @@ impl VoxletSimulation {
 
     /// Live bone and view previews apply to the current pose only.
     pub fn has_pose_preview(&self) -> bool {
-        self.bone_previews
-            .iter()
-            .any(|(&idx, preview)| preview.clip_id == self.actors[idx].requested_clip())
+        self.bone_previews.iter().any(|(id, preview)| {
+            preview.clip_id == self.actors[self.actor_lookup[id]].requested_clip()
+        })
     }
 
     /// Explicit clip selections retained by reset_and_seek, independent of
     /// the instantaneous clip clock, transitions and director reactions.
     pub fn clip_overrides(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.actors.iter().filter_map(move |actor| {
-            let clip = actor.override_clip_id.as_deref()?;
-            Some((self.bundle.actors[actor.spec_idx].id.as_str(), clip))
-        })
+        self.actors
+            .iter()
+            .zip(&self.bundle.actors)
+            .filter_map(|(actor, spec)| {
+                Some((spec.id.as_str(), actor.override_clip_id.as_deref()?))
+            })
     }
 
     /// Advances this simulation. Use a fresh simulation when replaying exported assets.

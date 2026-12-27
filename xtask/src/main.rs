@@ -206,7 +206,9 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
             bin_out.to_str().unwrap(),
         ]))?;
 
-        let plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+        let version = env!("CARGO_PKG_VERSION");
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -214,12 +216,13 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
   <key>CFBundleIdentifier</key><string>dev.voxlet.VoxletKit</string>
   <key>CFBundleName</key><string>VoxletKit</string>
   <key>CFBundlePackageType</key><string>FMWK</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>MinimumOSVersion</key><string>17.0</string>
 </dict>
 </plist>
-"#;
+"#
+        );
         fs::write(fw_dir.join("Info.plist"), plist).map_err(|e| e.to_string())?;
         framework_paths.push(fw_dir);
     }

@@ -585,6 +585,13 @@ impl VoxletEngineRuntime {
         .to_string()
     }
 
+    pub fn actor_overrides_json(&self) -> String {
+        let Some(sim) = &self.sim else {
+            return "{}".into();
+        };
+        json!({ "loadGeneration": self.load_generation, "actors": sim.actor_edits() }).to_string()
+    }
+
     pub fn live_layers_json(&self, actor_id: &str) -> String {
         let Some(sim) = &self.sim else {
             return "[]".into();

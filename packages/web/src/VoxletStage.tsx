@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   decodeVoxletEvents,
   encodeVoxletPacket,
+  type VoxletActorOverrides,
   type VoxletAuthorRequest,
   type VoxletController,
   type VoxletEffectCommand,
@@ -48,6 +49,8 @@ export interface VoxletStageHandle extends VoxletController {
     retargetPresets?: boolean
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
+  /** Read all explicit actor edits without selecting, sampling or advancing any actor. */
+  getActorOverrides?: () => VoxletActorOverrides | null;
   /** In back-to-front draw order. Empty for legacy scenes and runtimes. */
   getLiveLayers: (actorId: string) => VoxletLayerInfo[];
   /** Replaces one live edit. Pass null to restore one part, or ("*", null) to restore the actor.
@@ -450,6 +453,11 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         }
       },
       getInspectionMeta,
+      getActorOverrides: () => {
+        const raw = loaded()?.getActorOverridesJson?.();
+        if (!raw || raw === '{}') return null;
+        return JSON.parse(raw) as VoxletActorOverrides;
+      },
       getLiveLayers: actorId => getLiveLayers(loaded(), actorId),
       setLayerOverride: (actorId, part, edit) => setLayerOverride(loaded(), actorId, part, edit),
       getPlaybackTelemetry: () => {

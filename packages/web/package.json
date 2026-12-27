@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/web",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "license": "MIT",
   "type": "module",
   "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine (zero-config bundled WASM)",

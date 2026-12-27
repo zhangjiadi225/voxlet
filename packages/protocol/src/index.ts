@@ -400,6 +400,21 @@ export interface VoxletActorPalette {
   overrides: [number, number][];
 }
 
+/** Explicit actor inputs from one scene generation, without changing the inspection target.
+ * Inherited properties and actors without edits are omitted. */
+export interface VoxletActorOverrides {
+  loadGeneration: number;
+  actors: {
+    actorId: string;
+    clipId: string | null;
+    timeMs: number;
+    equipment: Record<string, string | null>;
+    palette: VoxletActorPalette['overrides'];
+    params: Record<string, number>;
+    layers: Record<string, VoxletLayerOverride>;
+  }[];
+}
+
 export interface VoxletInspectionMeta {
   camera?: VoxletCamera;
   /** Selected preset while the displayed camera glides. A manual adjustment clears it. */
@@ -685,6 +700,7 @@ export interface WasmVoxletEngineInstance {
    * array to clear. Shared by instances of the card until bundle replacement. */
   setCardUvProjection?(cardId: string, coefficients: Float32Array): void;
   getInspectionMetaJson?(): string;
+  getActorOverridesJson?(): string;
   getLiveLayersJson?(actorId: string): string;
   setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
   getPlaybackTelemetryJson?(): string;
@@ -702,6 +718,7 @@ export interface WasmVoxletEngineInstance {
 }
 
 export interface WasmVoxletModule {
+  sceneCompilerVersion?(): string;
   authorEntity?(requestJson: string): WasmAuthoringOutput;
   createAuthoringSession?(): WasmAuthoringSession;
   default?: (wasmUrl?: string | URL) => Promise<unknown>;

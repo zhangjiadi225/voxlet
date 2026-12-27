@@ -10,12 +10,12 @@ use voxlet_compiler::{
     PipelineJobContext,
 };
 use voxlet_format::{VoxletLimits, VoxletWorldBundle};
-use voxlet_gpu::VoxletGpuRenderer;
+use voxlet_gpu::{GpuError, VoxletGpuRenderer};
 use voxlet_sim::VoxletSimulation;
 
 use super::video::{self, Manifest, Session};
 
-#[derive(Clone)]
+#[derive(Default)]
 struct BatchJobResult {
     id: String,
     kind: String,
@@ -44,6 +44,19 @@ struct BatchJobResult {
 }
 
 impl BatchJobResult {
+    // The renderer may still be bound to a previous job after an upload error.
+    // Mark this job failed before the next stage can count it or record timings.
+    fn record_upload(&mut self, stage: &str, upload: Result<(), GpuError>) -> bool {
+        if let Err(err) = upload {
+            let error = format!("{stage} GPU upload failed: {err}");
+            eprintln!("  {}: {error}", self.id);
+            self.error = Some(error);
+            self.check_ok = false;
+            return false;
+        }
+        true
+    }
+
     fn record_timings(&mut self, times: &mut [f64]) {
         times.sort_by(f64::total_cmp);
         self.gpu_p50_ms = times[times.len() / 2];
@@ -70,26 +83,8 @@ fn run_single_batch_job(
         kind: kind.clone(),
         label,
         license,
-        dissect_ms: 0.0,
-        compile_ms: 0.0,
-        check_ok: false,
-        raw_input_bytes: 0,
-        vxc_bytes: 0,
-        frames: 0,
-        active_voxels: 0,
-        surfel_count: 0,
-        surfel_vram_bytes: 0,
-        clip_count: 0,
-        representation: String::new(),
-        occupancy_pct: 0.0,
-        resolution: String::new(),
         vxc_path: vxc_path.clone(),
-        media_dir: None,
-        gpu_p50_ms: 0.0,
-        gpu_p95_ms: 0.0,
-        fps_p50: 0.0,
-        fps_p95: 0.0,
-        error: None,
+        ..Default::default()
     };
 
     // The compiler registry uses canonical ids. Accept the same CLI spellings
@@ -362,6 +357,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut indexed = results_mu.into_inner().unwrap();
     indexed.sort_by_key(|(idx, _)| *idx);
     let mut results: Vec<BatchJobResult> = indexed.into_iter().map(|(_, r)| r).collect();
+    let compiled = results.iter().filter(|r| r.check_ok).count();
 
     let mut gpu_qa_wall_ms = 0.0f64;
     let mut gpu_bench_wall_ms = 0.0f64;
@@ -382,7 +378,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let mut qa_tiles: Vec<(String, RgbaImage)> = Vec::new();
         if render_qa {
             let t_qa = Instant::now();
-            for r in &results {
+            for r in &mut results {
                 if !r.check_ok {
                     continue;
                 }
@@ -398,10 +394,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
                 let bundle =
                     VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
-                rend.upload_bundle(&bundle);
-                let mut sim = VoxletSimulation::new(bundle.clone());
+                if !r.record_upload("QA", rend.try_upload_bundle(&bundle)) {
+                    continue;
+                }
+                let mut sim = VoxletSimulation::new(bundle);
                 let snap = if r.kind == "mesh" {
-                    let has_skeletal_anim = bundle
+                    let has_skeletal_anim = sim
+                        .bundle
                         .rigs
                         .first()
                         .map(|rig| {
@@ -418,7 +417,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     sim.step(16.667)
                 };
                 let (rgba, _) = rend
-                    .render_rgba8_frame(&bundle, &snap, qa_size, qa_size)
+                    .render_rgba8_frame(&sim.bundle, &snap, qa_size, qa_size)
                     .map_err(|e| e.to_string())?;
                 let img = RgbaImage::from_raw(qa_size, qa_size, rgba)
                     .ok_or("QA frame dimension mismatch")?;
@@ -492,18 +491,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 let bytes = fs::read(&r.vxc_path).map_err(|e| e.to_string())?;
                 let bundle =
                     VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
-                rend.upload_bundle(&bundle);
-                let mut sim = VoxletSimulation::new(bundle.clone());
+                if !r.record_upload("Benchmark", rend.try_upload_bundle(&bundle)) {
+                    continue;
+                }
+                let mut sim = VoxletSimulation::new(bundle);
                 for _ in 0..5 {
                     let snap = sim.step(16.667);
-                    let _ = rend.render_to_view(&bundle, &snap, &out_view, bw, bh);
+                    let _ = rend.render_to_view(&sim.bundle, &snap, &out_view, bw, bh);
                 }
                 rend.device.poll(wgpu::Maintain::Wait);
                 let mut times = Vec::with_capacity(bench_frames);
                 for _ in 0..bench_frames {
                     let t0 = Instant::now();
                     let snap = sim.step(16.667);
-                    let _ = rend.render_to_view(&bundle, &snap, &out_view, bw, bh);
+                    let _ = rend.render_to_view(&sim.bundle, &snap, &out_view, bw, bh);
                     rend.device.poll(wgpu::Maintain::Wait);
                     times.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
@@ -534,7 +535,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         0.0
     };
     let assets_per_sec = if cpu_stage_wall_ms > 0.0 {
-        (jobs_passed as f64) / (cpu_stage_wall_ms / 1000.0)
+        (compiled as f64) / (cpu_stage_wall_ms / 1000.0)
     } else {
         0.0
     };
@@ -669,4 +670,29 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_upload_fails_only_its_job_and_skips_timings() {
+        let mut job = BatchJobResult {
+            check_ok: true,
+            ..Default::default()
+        };
+        assert!(job.record_upload("QA", Ok(())));
+        assert!(job.check_ok);
+        let error = GpuError::PoolTooLarge {
+            bytes: 128,
+            limit: 64,
+        };
+        if job.record_upload("Benchmark", Err(error)) {
+            job.record_timings(&mut [1.]);
+        }
+        assert!(!job.check_ok);
+        assert!(job.error.unwrap().contains("Benchmark GPU upload failed"));
+        assert_eq!(job.fps_p50, 0.);
+    }
 }

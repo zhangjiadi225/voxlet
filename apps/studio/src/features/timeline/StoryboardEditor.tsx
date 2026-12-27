@@ -23,7 +23,7 @@ import {
 } from '../../shared';
 
 import { PARTICLE_EFFECT, reuseParticleEffect } from '../projects';
-import { AGENT_STATES, parseStoryboard, sparkParams } from '../../playback';
+import { AGENT_STATES, parseStoryboard, sparkParams, standaloneEvents } from '../../playback';
 import { EventFields } from './EventFields';
 import { useCueBinding, type InspectBinding } from './useCueBinding';
 
@@ -316,7 +316,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
   const handleExportJson = () => {
     const payload: VoxletStoryboardSequence = {
       ...sequence,
-      events: sorted,
+      events: standaloneEvents(sorted, defaultActorId),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     triggerDownload(blob, `${(sequence.id || 'storyboard').replace(/[^a-z0-9_-]+/gi, '_')}.storyboard.json`);

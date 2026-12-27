@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/cli-darwin-arm64",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "license": "MIT",
   "description": "Prebuilt Voxlet CLI binary for macOS Apple Silicon (darwin-arm64)",
   "os": [

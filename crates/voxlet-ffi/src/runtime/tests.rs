@@ -232,6 +232,39 @@ fn inspection_distinguishes_a_camera_glide_from_manual_framing() {
 }
 
 #[test]
+fn project_inputs_use_explicit_clips_and_paused_clocks_across_inspection_changes() {
+    let data = build_two_actor_bundle().encode_vxc().unwrap();
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    let edits = |rt: &VoxletEngineRuntime| -> Value {
+        serde_json::from_str(&rt.actor_overrides_json()).unwrap()
+    };
+    rt.load_vxc_bytes(&data).unwrap();
+    assert_eq!(edits(&rt)["actors"], json!([]));
+    rt.receive_packet(
+        r#"{"cmd":"seekActorTimeMs","actor_id":"actor_b","clip_id":"dance_b","time_ms":9876}"#,
+    )
+    .unwrap();
+    rt.receive_packet(r#"{"cmd":"setPaused","paused":true}"#)
+        .unwrap();
+    let pinned = edits(&rt);
+    assert_eq!(
+        pinned["actors"],
+        json!([{
+            "actorId":"actor_b", "clipId":"dance_b", "timeMs":9876,
+            "layers":{}, "equipment":{}, "palette":[], "params":{}
+        }])
+    );
+    rt.set_actor_inspection_target("actor_b");
+    assert_eq!(edits(&rt), pinned);
+    rt.receive_packet(r#"{"cmd":"setPaused","paused":false}"#)
+        .unwrap();
+    assert_eq!(edits(&rt)["actors"][0]["timeMs"], 0);
+    rt.load_vxc_bytes(&data).unwrap();
+    assert_ne!(edits(&rt)["loadGeneration"], pinned["loadGeneration"]);
+    assert_eq!(edits(&rt)["actors"], json!([]));
+}
+
+#[test]
 fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     use voxlet_format::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
 
@@ -287,6 +320,11 @@ fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     assert_eq!(adjusted[0]["angle"], 30.);
     assert_eq!(adjusted[0]["frameOverride"], 1);
     assert_eq!(adjusted[0]["hiddenOverride"], false);
+    let edits: Value = serde_json::from_str(&rt.actor_overrides_json()).unwrap();
+    let part = &edits["actors"][0]["layers"]["body_a"];
+    assert_eq!(part["hidden"], false);
+    assert_eq!(part["frame"], 1);
+    assert_eq!(part["dx"], 3.);
     for invalid in ["{", r#"{"frame":2}"#] {
         assert!(rt
             .set_layer_override_json("actor_a", "body_a", invalid)
@@ -296,6 +334,11 @@ fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     rt.set_layer_override_json("actor_a", "body_a", "null")
         .unwrap();
     assert_eq!(layers(&rt), baseline);
+    rt.set_layer_override_json("actor_a", "body_a", r#"{"dx":4}"#)
+        .unwrap();
+    let edits: Value = serde_json::from_str(&rt.actor_overrides_json()).unwrap();
+    let part = &edits["actors"][0]["layers"]["body_a"];
+    assert!(part.get("frame").is_none() && part.get("hidden").is_none());
     rt.set_layer_override_json("actor_a", "body_a", edit)
         .unwrap();
     rt.set_layer_override_json("actor_a", "*", "null").unwrap();

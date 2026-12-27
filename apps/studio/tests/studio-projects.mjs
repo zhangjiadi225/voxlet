@@ -9,7 +9,7 @@ import {
 } from '../src/playback/equipment.ts';
 import { assertApplied, captureScene, captureView, scenePackets } from '../src/playback/scene.ts';
 import { collectProject, resolveAsset } from '../src/features/projects/sources.ts';
-import { eventPacket, parseStoryboard, sparkParams, EMPTY_STORYBOARD } from '../src/playback/storyboard.ts';
+import { eventPacket, parseStoryboard, sparkParams, standaloneEvents, EMPTY_STORYBOARD } from '../src/playback/storyboard.ts';
 import { problemText } from '../src/shared/problem.ts';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from '../src/features/projects/reuse.ts';
 import { appendEffect, effectDefaults, lookbookChoices, makeEffect, supportsRoles } from '../src/features/projects/templates.ts';
@@ -49,6 +49,49 @@ const effect = id => {
   return makeEffect({ effect: id, color, duration, target: target.id }, meta, EMPTY_STORYBOARD);
 };
 const project = { title: '副本', primary, scene, board: effect('evolve'), targets: [target] };
+
+test('standalone exports bind the selected actor until the morph, preserving explicit and broadcast targets', () => {
+  const clip = actor_id => ({ time_ms: 0, event: { kind: 'play_clip', actor_id, clip_id: 'idle' } });
+  const morph = project.board.events.find(c => c.event.kind === 'cross_form_morph');
+  const events = [clip(''), clip('*'), clip('first'), morph, { ...clip(''), time_ms: morph.time_ms + 500 }];
+  const portable = standaloneEvents(events, 'second');
+  assert.deepEqual(portable.map(c => c.event.actor_id), ['second', '*', 'first', undefined, '']);
+  assert.equal(events[0].event.actor_id, '');
+  assert.equal(eventPacket(portable[4].event, 'destination').actor_id, 'destination');
+});
+
+test('a legacy project can gain a second actor without overwriting the original or accepting partial casts', async () => {
+  const original = await packProject(project, 'local');
+  const next = await unpackProject(original);
+  next.scene.actors = {
+    companion: { clip: null, time: 0, params: { tilt: 0.25 }, equipment: { hat: null },
+      layers: { head: { dx: 4, dy: 0, angle: 0, scale: 1, hidden: false } } },
+  };
+  const copy = await packProject(next, 'local');
+  const files = unzipSync(new Uint8Array(await copy.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files['project.json']));
+  assert.equal(manifest.version, 3);
+  assert.equal(manifest.scene.actors.robot.clip, 'working');
+  assert.equal(manifest.scene.clip, undefined);
+  assert.equal((await unpackProject(original)).scene.actors, undefined);
+  const restored = await unpackProject(copy);
+  assert.equal(restored.scene.actors.companion.layers.head.hidden, false);
+  assert.deepEqual(restored.scene.actors.companion.equipment, { hat: null });
+  assert.deepEqual(restored.scene.actors.companion.params, { tilt: 0.25 });
+  for (const change of [
+    m => { m.version = 1; },
+    m => { delete m.scene.actors.robot; },
+    m => { m.scene.actors.companion.layers.head.frame = -1; },
+    m => { m.scene.actors['*'] = m.scene.actors.robot; },
+  ]) {
+    const draft = structuredClone(manifest);
+    change(draft);
+    const bad = { ...files, 'project.json': strToU8(JSON.stringify(draft)) };
+    await assert.rejects(unpackProject(new Blob([zipSync(bad, { level: 0 })])), /actor|frame/);
+  }
+  next.scene.actors.robot = next.scene.actors.companion;
+  await assert.rejects(packProject(next, 'local'), /actor binding/);
+});
 
 test('material changes preserve authored pairs, reject invalid slots and confirm only the selected actor', () => {
   const slots = Array.from({ length: 18 }, (_, i) => ({ index: i + 1, used: i !== 17 }));

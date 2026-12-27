@@ -20,7 +20,7 @@ fn bending_particles_keep_the_sleeve_contiguous_from_behind() {
     for detail in [Detail::Full, Detail::Coarse] {
         let mut world = product.bundle.clone();
         force_detail(&mut world, Some(detail)).unwrap();
-        renderer.upload_bundle(&world);
+        renderer.try_upload_bundle(&world).unwrap();
         let mut replay = Replay::new(&world);
         replay.sim.camera.yaw_rad = 157f32.to_radians();
         replay.sim.camera.pitch_rad = 25f32.to_radians();

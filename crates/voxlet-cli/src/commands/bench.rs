@@ -129,7 +129,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let mut renderer = VoxletGpuRenderer::new_headless(upscale).map_err(|e| e.to_string())?;
-    renderer.upload_bundle(&bundle);
+    renderer
+        .try_upload_bundle(&bundle)
+        .map_err(|e| format!("GPU upload failed for '{src}': {e}"))?;
     let out_tex = renderer.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("bench-target"),
         size: wgpu::Extent3d {
@@ -146,7 +148,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     });
     let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let mut sim = VoxletSimulation::new(bundle.clone());
+    let mut sim = VoxletSimulation::new(bundle);
     if surfel_compute || surfel_outline.is_some() || (surfel_lod_bias - 1.0).abs() > 1e-4 {
         sim.apply_packet(HostPacket::SetSurfelStyle {
             outline: surfel_outline,
@@ -156,7 +158,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     for _ in 0..8 {
         let snap = sim.step(16.667);
-        let _ = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
+        let _ = renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height);
     }
     renderer.device.poll(wgpu::Maintain::Wait);
 
@@ -168,7 +170,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let t_pipe = Instant::now();
     for _ in 0..frames {
         let snap = sim.step(16.667);
-        last_stats = Some(renderer.render_to_view(&bundle, &snap, &out_view, width, height));
+        last_stats = Some(renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height));
     }
     renderer.device.poll(wgpu::Maintain::Wait);
     let pipelined_avg_ms = (t_pipe.elapsed().as_secs_f64() * 1000.0) / frames.max(1) as f64;
@@ -180,7 +182,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let snap = sim.step(16.667);
         let sim_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
-        let stats = renderer.render_to_view(&bundle, &snap, &out_view, width, height);
+        let stats = renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height);
         renderer.device.poll(wgpu::Maintain::Wait);
         let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
@@ -221,7 +223,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "height": height,
                 "upscale": upscale,
                 "frames": frames,
-                "actors": bundle.actors.len(),
+                "actors": sim.bundle.actors.len(),
                 "sim_p50_ms": p50_sim,
                 "sim_p95_ms": p95_sim,
                 "pipelined_avg_ms": pipelined_avg_ms,
@@ -253,7 +255,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
              Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
              GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
              Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
-            bundle.actors.len(),
+            sim.bundle.actors.len(),
             st.brick_instances,
             st.surfel_instances,
             st.active_surfels,

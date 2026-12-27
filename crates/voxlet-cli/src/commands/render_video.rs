@@ -24,6 +24,9 @@ use voxlet_sim::{CameraState, SimFrameSnapshot, VoxletSimulation};
 
 use super::load_or_compile_world;
 
+mod output;
+mod storyboard;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputFormat {
     Mp4,
@@ -119,30 +122,17 @@ struct VideoEncoderCtx {
 enum FrameSink {
     PngSequence { dir: PathBuf, index: u32 },
     Gif { encoder: GifEncoder<fs::File>, delay_ms: u32 },
-    Ffmpeg { child: Child, stdin: std::process::ChildStdin },
+    Ffmpeg(Child),
 }
 
 impl FrameSink {
     fn open(ctx: &VideoEncoderCtx) -> Result<Self, String> {
         match ctx.format {
-            OutputFormat::PngSeq => {
-                fs::create_dir_all(&ctx.out_path).map_err(|e| {
-                    format!(
-                        "failed creating PNG sequence dir '{}': {e}",
-                        ctx.out_path.display()
-                    )
-                })?;
-                Ok(Self::PngSequence {
-                    dir: ctx.out_path.clone(),
-                    index: 0,
-                })
-            }
+            OutputFormat::PngSeq => Ok(Self::PngSequence {
+                dir: ctx.out_path.clone(),
+                index: 0,
+            }),
             OutputFormat::Gif => {
-                if let Some(parent) = ctx.out_path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                    }
-                }
                 let file = fs::File::create(&ctx.out_path).map_err(|e| e.to_string())?;
                 let mut encoder = GifEncoder::new_with_speed(file, 10);
                 encoder
@@ -152,11 +142,6 @@ impl FrameSink {
                 Ok(Self::Gif { encoder, delay_ms })
             }
             OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mov | OutputFormat::Webp => {
-                if let Some(parent) = ctx.out_path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                    }
-                }
                 let ffmpeg = find_ffmpeg()?;
                 let mut cmd = Command::new(&ffmpeg);
                 cmd.args([
@@ -252,14 +237,10 @@ impl FrameSink {
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit());
 
-                let mut child = cmd.spawn().map_err(|e| {
+                let child = cmd.spawn().map_err(|e| {
                     format!("failed spawning ffmpeg ({}): {e}", ffmpeg.display())
                 })?;
-                let stdin = child
-                    .stdin
-                    .take()
-                    .ok_or("failed opening stdin pipe to ffmpeg")?;
-                Ok(Self::Ffmpeg { child, stdin })
+                Ok(Self::Ffmpeg(child))
             }
         }
     }
@@ -280,17 +261,19 @@ impl FrameSink {
                 let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(*delay_ms, 1));
                 encoder.encode_frame(frame).map_err(|e| e.to_string())
             }
-            Self::Ffmpeg { stdin, .. } => stdin
+            Self::Ffmpeg(child) => child
+                .stdin
+                .as_mut()
+                .ok_or("ffmpeg input closed")?
                 .write_all(rgba)
                 .map_err(|e| format!("failed writing raw RGBA frame to ffmpeg pipe: {e}")),
         }
     }
 
-    fn finish(self) -> Result<(), String> {
-        match self {
+    fn finish(mut self) -> Result<(), String> {
+        match &mut self {
             Self::PngSequence { .. } | Self::Gif { .. } => Ok(()),
-            Self::Ffmpeg { mut child, stdin } => {
-                drop(stdin);
+            Self::Ffmpeg(child) => {
                 let status = child
                     .wait()
                     .map_err(|e| format!("failed waiting for ffmpeg exit: {e}"))?;
@@ -303,8 +286,18 @@ impl FrameSink {
     }
 }
 
+impl Drop for FrameSink {
+    fn drop(&mut self) {
+        // A rejected cue or failed readback can end the stream before finish().
+        // Child::wait closes its stdin and returns a cached status if already reaped.
+        if let Self::Ffmpeg(child) = self {
+            let _ = child.wait();
+        }
+    }
+}
+
 pub(crate) fn render_bundle_video(
-    mut bundle: VoxletWorldBundle,
+    bundle: VoxletWorldBundle,
     mut req: RenderVideoRequest,
 ) -> Result<RenderVideoSummary, String> {
     if let Some(seq) = req.storyboard.as_mut() {
@@ -341,9 +334,11 @@ pub(crate) fn render_bundle_video(
     let t_start = Instant::now();
     let mut renderer = VoxletGpuRenderer::new_headless(req.upscale.clamp(1, 8))
         .map_err(|e| format!("wgpu init error: {e}"))?;
-    renderer.upload_bundle(&bundle);
+    renderer
+        .try_upload_bundle(&bundle)
+        .map_err(|e| format!("GPU upload failed for '{}': {e}", bundle.meta.id))?;
 
-    let mut sim = VoxletSimulation::new(bundle.clone());
+    let mut sim = VoxletSimulation::new(bundle);
     if let Some(cam) = req.initial_camera {
         sim.camera = cam;
     }
@@ -351,7 +346,8 @@ pub(crate) fn render_bundle_video(
         sim.apply_packet(HostPacket::SetNightBlend { value: nb });
     }
     if let Some(pid) = &req.preset {
-        let preset = bundle
+        let preset = sim
+            .bundle
             .camera_presets
             .iter()
             .find(|p| p.id == *pid)
@@ -379,9 +375,10 @@ pub(crate) fn render_bundle_video(
         });
     }
 
+    let output = output::StagedOutput::new(&req.out, format).map_err(|e| e.to_string())?;
     let enc_ctx = VideoEncoderCtx {
         format,
-        out_path: req.out.clone(),
+        out_path: output.path.clone(),
         width,
         height,
         fps,
@@ -400,7 +397,6 @@ pub(crate) fn render_bundle_video(
     let mut dispatch_ctx = DispatchCtx {
         clock: req.clock,
         storyboard_dir: req.storyboard_dir.as_deref(),
-        bundle: &mut bundle,
         sim: &mut sim,
         renderer: &mut renderer,
     };
@@ -430,7 +426,7 @@ pub(crate) fn render_bundle_video(
         };
 
         pipeliner
-            .submit_frame(dispatch_ctx.renderer, dispatch_ctx.bundle, &snap)
+            .submit_frame(dispatch_ctx.renderer, &dispatch_ctx.sim.bundle, &snap)
             .map_err(|e| format!("GPU render failed at frame {frame_idx}: {e}"))?;
         last_snapshot = Some(snap);
     }
@@ -443,6 +439,9 @@ pub(crate) fn render_bundle_video(
     }
 
     sink.finish()?;
+    output
+        .publish()
+        .map_err(|e| format!("failed to publish '{}': {e}", req.out.display()))?;
     let bytes = fs::metadata(&req.out).ok().filter(|m| m.is_file()).map(|m| m.len());
     Ok(RenderVideoSummary {
         out_path: req.out.display().to_string(),
@@ -735,7 +734,6 @@ fn sort_storyboard_events(events: &mut [StoryboardEvent]) {
 struct DispatchCtx<'a> {
     clock: VideoClock,
     storyboard_dir: Option<&'a Path>,
-    bundle: &'a mut VoxletWorldBundle,
     sim: &'a mut VoxletSimulation,
     renderer: &'a mut VoxletGpuRenderer,
 }
@@ -768,7 +766,7 @@ impl DispatchCtx<'_> {
             }
             // Keep the final viewport for LOD and shatter history. A burst
             // starts at its own zero-delta boundary before its age advances.
-            pipeliner.advance_frame(self.renderer, self.bundle, &snapshot);
+            pipeliner.advance_frame(self.renderer, &self.sim.bundle, &snapshot);
         }
         unreachable!("a timeline always yields its target sample")
     }
@@ -779,36 +777,26 @@ impl DispatchCtx<'_> {
         last_snapshot: Option<&SimFrameSnapshot>,
     ) -> Result<(), String> {
         for event in events {
-            match &event.event {
-                StoryboardEventKind::PlayClip { actor_id, clip_id } => {
-                    self.sim.apply_packet(HostPacket::PlayActorClip {
-                        actor_id: actor_id.clone(),
-                        clip_id: clip_id.clone(),
-                    });
-                }
+            let packet = match &event.event {
+                StoryboardEventKind::PlayClip { actor_id, clip_id } => HostPacket::PlayActorClip {
+                    actor_id: actor_id.clone(),
+                    clip_id: clip_id.clone(),
+                },
                 StoryboardEventKind::CameraPreset { id } => {
-                    self.sim
-                        .apply_packet(HostPacket::SelectPreset { id: id.clone() });
+                    HostPacket::SelectPreset { id: id.clone() }
                 }
                 StoryboardEventKind::NightBlend { value } => {
-                    self.sim
-                        .apply_packet(HostPacket::SetNightBlend { value: *value });
+                    HostPacket::SetNightBlend { value: *value }
                 }
                 StoryboardEventKind::PixelUpscale { upscale } => {
                     let u = (*upscale).clamp(1, 8);
-                    self.sim
-                        .apply_packet(HostPacket::SetPixelUpscale { upscale: u });
                     self.renderer.set_pixel_upscale(u);
+                    HostPacket::SetPixelUpscale { upscale: u }
                 }
-                StoryboardEventKind::TriggerShatter => {
-                    self.sim.apply_packet(HostPacket::TriggerShatter);
-                }
-                StoryboardEventKind::TriggerImplode => {
-                    self.sim.apply_packet(HostPacket::TriggerImplode);
-                }
+                StoryboardEventKind::TriggerShatter => HostPacket::TriggerShatter,
+                StoryboardEventKind::TriggerImplode => HostPacket::TriggerImplode,
                 StoryboardEventKind::SetShatter { amount } => {
-                    self.sim
-                        .apply_packet(HostPacket::SetShatter { amount: *amount });
+                    HostPacket::SetShatter { amount: *amount }
                 }
                 StoryboardEventKind::CrossFormMorph {
                     target_bundle_path,
@@ -816,80 +804,41 @@ impl DispatchCtx<'_> {
                     style,
                 } => {
                     let resolved = resolve_storyboard_path(self.storyboard_dir, target_bundle_path);
-                    let src_snap = match (self.clock, last_snapshot) {
-                        // Include earlier edits in this same batch without
-                        // consuming queued bursts or publishing cue edges.
-                        (VideoClock::Exact, _) => self.sim.peek_observed().frame,
-                        (VideoClock::Legacy, Some(s)) => s.clone(),
-                        (VideoClock::Legacy, None) => self.sim.evaluate_snapshot(),
-                    };
-                    let src_points = extract_snapshot_morph_points(self.bundle, &src_snap, 24_000);
-                    let new_bundle = load_or_compile_world(&resolved.display().to_string())?;
-                    let saved_cam = self.sim.camera;
-                    let saved_night = self.sim.night_blend;
-                    let saved_time = self.sim.time_ms;
-                    let saved_transparent = self.sim.transparent_bg;
-                    let saved_parallax = self.sim.parallax_strength;
-                    let saved_dof = self.sim.dof_strength;
-                    let saved_sprite_lighting = self.sim.sprite_lighting;
-                    let mut next_sim = VoxletSimulation::new(new_bundle.clone());
-                    next_sim.camera = saved_cam;
-                    next_sim.night_blend = saved_night;
-                    next_sim.transparent_bg = saved_transparent;
-                    next_sim.parallax_strength = saved_parallax;
-                    next_sim.dof_strength = saved_dof;
-                    next_sim.sprite_lighting = saved_sprite_lighting;
-                    if saved_time > 0 {
-                        next_sim.reset_and_seek(saved_time);
-                    }
-                    if let Some(p) = new_bundle.camera_presets.first() {
-                        next_sim.apply_packet(HostPacket::SelectPreset { id: p.id.clone() });
-                    }
-                    let dst_snap = match self.clock {
-                        VideoClock::Exact => next_sim.peek_observed().frame,
-                        VideoClock::Legacy => next_sim.evaluate_snapshot(),
-                    };
-                    self.renderer.upload_bundle(&new_bundle);
-                    self.renderer.begin_cross_form_morph(
-                        &src_points,
-                        &new_bundle,
-                        &dst_snap,
-                        *duration_ms,
-                        *style,
-                    );
-                    *self.bundle = new_bundle;
-                    *self.sim = next_sim;
+                    let next = load_or_compile_world(&resolved.display().to_string())?;
+                    self.morph(next, *duration_ms, *style, last_snapshot)
+                        .map_err(|e| {
+                            format!(
+                                "morph at {} ms to '{}': {e}",
+                                event.time_ms,
+                                resolved.display()
+                            )
+                        })?;
+                    continue;
                 }
-                StoryboardEventKind::AgentState { actor_id, state } => {
-                    self.sim.apply_packet(HostPacket::SetAgentState {
-                        actor_id: actor_id.clone(),
-                        state: *state,
-                    });
-                }
+                StoryboardEventKind::AgentState { actor_id, state } => HostPacket::SetAgentState {
+                    actor_id: actor_id.clone(),
+                    state: *state,
+                },
                 StoryboardEventKind::SpeechBubble {
                     actor_id,
                     text,
                     emoji,
                     duration_ms,
-                } => {
-                    self.sim.apply_packet(HostPacket::SetSpeechBubble {
-                        actor_id: actor_id.clone(),
-                        text: text.clone(),
-                        emoji: emoji.clone(),
-                        duration_ms: *duration_ms,
-                    });
-                }
+                } => HostPacket::SetSpeechBubble {
+                    actor_id: actor_id.clone(),
+                    text: text.clone(),
+                    emoji: emoji.clone(),
+                    duration_ms: *duration_ms,
+                },
                 StoryboardEventKind::SetSocketPart {
                     actor_id,
                     socket_id,
                     part_id,
-                } => {
-                    self.sim.apply_packet(HostPacket::SetSocketPart {
-                        actor_id: actor_id.clone(),
-                        socket_id: socket_id.clone(),
-                        part_id: part_id.clone(),
-                    });
-                }
+                } => HostPacket::SetSocketPart {
+                    actor_id: actor_id.clone(),
+                    socket_id: socket_id.clone(),
+                    part_id: part_id.clone(),
+                },
                 StoryboardEventKind::SpawnParticleBurst {
                     count,
                     origin,
@@ -903,22 +852,20 @@ impl DispatchCtx<'_> {
                     emissive,
                     drag,
                     bounce,
-                } => {
-                    self.sim.apply_packet(HostPacket::SpawnParticleBurst {
-                        count: *count,
-                        origin: *origin,
-                        speed: *speed,
-                        spread: *spread,
-                        lifetime_sec: *lifetime_sec,
-                        gravity: *gravity,
-                        size: *size,
-                        color_rgba: *color_rgba,
-                        end_color_rgba: *end_color_rgba,
-                        emissive: *emissive,
-                        drag: *drag,
-                        bounce: *bounce,
-                    });
-                }
+                } => HostPacket::SpawnParticleBurst {
+                    count: *count,
+                    origin: *origin,
+                    speed: *speed,
+                    spread: *spread,
+                    lifetime_sec: *lifetime_sec,
+                    gravity: *gravity,
+                    size: *size,
+                    color_rgba: *color_rgba,
+                    end_color_rgba: *end_color_rgba,
+                    emissive: *emissive,
+                    drag: *drag,
+                    bounce: *bounce,
+                },
                 StoryboardEventKind::SetParticleEmitter {
                     enabled,
                     rate,
@@ -933,49 +880,81 @@ impl DispatchCtx<'_> {
                     emissive,
                     drag,
                     bounce,
-                } => {
-                    self.sim.apply_packet(HostPacket::SetParticleEmitter {
-                        enabled: *enabled,
-                        rate: *rate,
-                        origin: *origin,
-                        speed: *speed,
-                        spread: *spread,
-                        lifetime_sec: *lifetime_sec,
-                        gravity: *gravity,
-                        size: *size,
-                        color_rgba: *color_rgba,
-                        end_color_rgba: *end_color_rgba,
-                        emissive: *emissive,
-                        drag: *drag,
-                        bounce: *bounce,
-                    });
-                }
+                } => HostPacket::SetParticleEmitter {
+                    enabled: *enabled,
+                    rate: *rate,
+                    origin: *origin,
+                    speed: *speed,
+                    spread: *spread,
+                    lifetime_sec: *lifetime_sec,
+                    gravity: *gravity,
+                    size: *size,
+                    color_rgba: *color_rgba,
+                    end_color_rgba: *end_color_rgba,
+                    emissive: *emissive,
+                    drag: *drag,
+                    bounce: *bounce,
+                },
                 StoryboardEventKind::SetRenderStyle {
                     transparent_bg,
                     parallax_strength,
                     dof_strength,
                     sprite_lighting,
-                } => {
-                    self.sim.apply_packet(HostPacket::SetRenderStyle {
-                        transparent_bg: *transparent_bg,
-                        parallax_strength: *parallax_strength,
-                        dof_strength: *dof_strength,
-                        sprite_lighting: *sprite_lighting,
-                    });
-                }
+                } => HostPacket::SetRenderStyle {
+                    transparent_bg: *transparent_bg,
+                    parallax_strength: *parallax_strength,
+                    dof_strength: *dof_strength,
+                    sprite_lighting: *sprite_lighting,
+                },
                 StoryboardEventKind::SetEmotion {
                     actor_id,
                     emotion,
                     intensity,
-                } => {
-                    self.sim.apply_packet(HostPacket::SetEmotion {
-                        actor_id: actor_id.clone(),
-                        emotion: emotion.clone(),
-                        intensity: *intensity,
-                    });
-                }
-            }
+                } => HostPacket::SetEmotion {
+                    actor_id: actor_id.clone(),
+                    emotion: emotion.clone(),
+                    intensity: *intensity,
+                },
+            };
+            storyboard::apply(self.sim, packet)
+                .map_err(|e| format!("storyboard at {} ms: {e}", event.time_ms))?;
         }
+        Ok(())
+    }
+
+    fn morph(
+        &mut self,
+        bundle: VoxletWorldBundle,
+        duration_ms: f32,
+        style: u8,
+        last_snapshot: Option<&SimFrameSnapshot>,
+    ) -> Result<(), String> {
+        // Source points come from CPU data. Check the destination before
+        // consuming a pending legacy snapshot or switching the simulation.
+        self.renderer
+            .try_upload_bundle(&bundle)
+            .map_err(|e| format!("GPU upload failed: {e}"))?;
+        let src_snap = match (self.clock, last_snapshot) {
+            // Include earlier edits in this same batch without consuming
+            // queued bursts or publishing cue edges.
+            (VideoClock::Exact, _) => self.sim.peek_observed().frame,
+            (VideoClock::Legacy, Some(s)) => s.clone(),
+            (VideoClock::Legacy, None) => self.sim.evaluate_snapshot(),
+        };
+        let src_points = extract_snapshot_morph_points(&self.sim.bundle, &src_snap, 24_000);
+        let mut next = storyboard::destination(self.sim, bundle, self.clock);
+        let dst_snap = match self.clock {
+            VideoClock::Exact => next.peek_observed().frame,
+            VideoClock::Legacy => next.evaluate_snapshot(),
+        };
+        self.renderer.begin_cross_form_morph(
+            &src_points,
+            &next.bundle,
+            &dst_snap,
+            duration_ms,
+            style,
+        );
+        *self.sim = next;
         Ok(())
     }
 }
@@ -1131,21 +1110,119 @@ mod tests {
         assert!(parse_args(&args).is_err());
     }
 
+    fn pixel_scene() -> VoxletWorldBundle {
+        let recipe = crate::commands::schema::lookup("pixel-grid").unwrap();
+        let grid = serde_json::from_value((recipe.example)()).unwrap();
+        let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&grid).unwrap();
+        VoxletWorldBundle::decode_vxc(&bytes, &Default::default()).unwrap()
+    }
+
+    #[test]
+    fn standalone_actor_targets_follow_the_active_world_and_clock() {
+        use voxlet_format::AgentBehaviorState::{Coding, Talking, Thinking};
+        let mut scene = pixel_scene();
+        let mut other = scene.actors[0].clone();
+        scene.actors[0].id = "first".into();
+        other.id = "second".into();
+        scene.actors.push(other);
+        let mut sim = VoxletSimulation::new(scene);
+        let state = |id: &str, state| HostPacket::SetAgentState {
+            actor_id: id.into(),
+            state,
+        };
+        storyboard::apply(&mut sim, state("second", Talking)).unwrap();
+        storyboard::apply(&mut sim, state("", Coding)).unwrap();
+        assert_eq!(sim.current_agent_state("first"), Coding);
+        assert_eq!(sim.current_agent_state("second"), Talking);
+        storyboard::apply(&mut sim, state("*", Thinking)).unwrap();
+        assert_eq!(sim.current_agent_state("first"), Thinking);
+        assert_eq!(sim.current_agent_state("second"), Thinking);
+
+        sim.step(100.);
+        let mut target = pixel_scene();
+        target.actors[0].id = "destination".into();
+        let legacy = storyboard::destination(&sim, target.clone(), VideoClock::Legacy);
+        assert_eq!(legacy.time_ms, 100);
+        let mut exact = storyboard::destination(&sim, target, VideoClock::Exact);
+        assert_eq!(exact.time_ms, 0);
+        storyboard::apply(&mut exact, state("", Coding)).unwrap();
+        assert_eq!(exact.current_agent_state("destination"), Coding);
+        assert!(storyboard::apply(&mut exact, state("first", Talking)).is_err());
+    }
+
+    #[test]
+    fn storyboard_rejects_missing_targets_even_without_execution_receipts() {
+        let mut scene = pixel_scene();
+        let mut sim = VoxletSimulation::new(scene.clone());
+        let missing = HostPacket::SetEmotion {
+            actor_id: "missing".into(),
+            emotion: "smile".into(),
+            intensity: 1.,
+        };
+        assert!(storyboard::apply(&mut sim, missing)
+            .unwrap_err()
+            .contains("missing"));
+        let clip = HostPacket::PlayActorClip {
+            actor_id: String::new(),
+            clip_id: "missing".into(),
+        };
+        assert!(storyboard::apply(&mut sim, clip.clone())
+            .unwrap_err()
+            .contains("unknown_clip"));
+        scene.actors.clear();
+        let mut empty = VoxletSimulation::new(scene);
+        assert!(storyboard::apply(&mut empty, clip)
+            .unwrap_err()
+            .contains("no actors"));
+    }
+
+    #[test]
+    fn rejected_morph_keeps_the_active_scene_and_clock() {
+        let mut renderer = match VoxletGpuRenderer::new_headless(1) {
+            Ok(renderer) => renderer,
+            Err(voxlet_gpu::GpuError::NoAdapter) => return,
+            Err(err) => panic!("{err}"),
+        };
+        let mut sim = VoxletSimulation::new(pixel_scene());
+        renderer.try_upload_bundle(&sim.bundle).unwrap();
+        sim.step(100.);
+        let mut rejected = pixel_scene();
+        rejected.meta.id = "rejected".into();
+        // Force preflight rejection without allocating the advertised voxel pool.
+        rejected.bricks.push(voxlet_format::VoxelBrickAsset {
+            id: "oversized".into(),
+            dims: [4096, 4096, 512],
+            pivot: [0.; 3],
+            frames: vec![voxlet_format::VoxelBrickFrame {
+                name: "frame".into(),
+                voxels: vec![],
+                sparse_surface: None,
+            }],
+        });
+        let mut ctx = DispatchCtx {
+            clock: VideoClock::Exact,
+            storyboard_dir: None,
+            sim: &mut sim,
+            renderer: &mut renderer,
+        };
+        let error = ctx.morph(rejected, 120., 0, None).unwrap_err();
+        assert!(error.contains("GPU upload failed"));
+        assert_ne!(ctx.sim.bundle.meta.id, "rejected");
+        assert_eq!(ctx.sim.time_ms, 100);
+        assert!(!ctx.renderer.is_cross_form_morph_active());
+    }
+
     #[test]
     fn exact_video_clock_submits_intermediate_bursts_and_returns_only_the_target() {
         let Ok(mut renderer) = VoxletGpuRenderer::new_headless(1) else {
             return; // GPU adapters are optional on CPU-only test workers.
         };
-        let recipe = crate::commands::schema::lookup("pixel-grid").unwrap();
-        let grid = serde_json::from_value((recipe.example)()).unwrap();
-        let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&grid).unwrap();
-        let mut bundle = VoxletWorldBundle::decode_vxc(&bytes, &Default::default()).unwrap();
-        let mut sim = VoxletSimulation::new(bundle.clone());
-        renderer.try_upload_bundle(&bundle).unwrap();
-        let actor_id = bundle.actors[0].id.clone();
+        let mut sim = VoxletSimulation::new(pixel_scene());
+        renderer.try_upload_bundle(&sim.bundle).unwrap();
+        let actor_id = sim.bundle.actors[0].id.clone();
         let source = sim.peek_observed().frame;
-        let points = extract_snapshot_morph_points(&bundle, &source, 256);
-        renderer.begin_cross_form_morph(&points, &bundle, &source, 120., 0);
+        let points = extract_snapshot_morph_points(&sim.bundle, &source, 256);
+        renderer.begin_cross_form_morph(&points, &sim.bundle, &source, 120., 0);
         let mut pipeline = HeadlessFramePipeliner::new(&renderer, 128, 64);
         let burst = |time_ms, count| StoryboardEvent {
             time_ms,
@@ -1174,7 +1251,7 @@ mod tests {
             StoryboardEvent {
                 time_ms: 75,
                 event: StoryboardEventKind::PlayClip {
-                    actor_id: actor_id.clone(),
+                    actor_id: String::new(),
                     clip_id: sim.actor_playback(&actor_id).unwrap().clip_id,
                 },
             },
@@ -1185,7 +1262,6 @@ mod tests {
         let mut ctx = DispatchCtx {
             clock: VideoClock::Exact,
             storyboard_dir: None,
-            bundle: &mut bundle,
             sim: &mut sim,
             renderer: &mut renderer,
         };
@@ -1195,7 +1271,7 @@ mod tests {
         assert!(ctx.renderer.is_cross_form_morph_active());
         assert!(!ctx.renderer.persistent_particles_active());
         pipeline
-            .submit_frame(ctx.renderer, ctx.bundle, &first)
+            .submit_frame(ctx.renderer, &ctx.sim.bundle, &first)
             .unwrap();
         let snapshot = ctx.sample_exact(&mut timeline, 100, &mut pipeline).unwrap();
         assert_eq!(pipeline.in_flight(), 1);
@@ -1208,7 +1284,7 @@ mod tests {
         let counts: Vec<_> = snapshot.particle_bursts.iter().map(|b| b.count).collect();
         assert_eq!(counts, [7, 11]);
         pipeline
-            .submit_frame(ctx.renderer, ctx.bundle, &snapshot)
+            .submit_frame(ctx.renderer, &ctx.sim.bundle, &snapshot)
             .unwrap();
         let later = ctx.sample_exact(&mut timeline, 120, &mut pipeline).unwrap();
         assert!(later.particle_bursts.is_empty());

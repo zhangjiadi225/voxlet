@@ -140,7 +140,7 @@ impl VoxletSimulation {
             .actor_lookup
             .get(actor_id)
             .ok_or_else(|| format!("unknown actor {actor_id}"))?;
-        let actor = &self.bundle.actors[self.actors[idx].spec_idx];
+        let actor = &self.bundle.actors[idx];
         let &ri = self.rig_lookup.get(&actor.rig_id).ok_or("missing rig")?;
         Ok((idx, &self.bundle.rigs[ri]))
     }
@@ -192,10 +192,11 @@ impl VoxletSimulation {
             clip_id: self.actors[idx].requested_clip().to_owned(),
             target,
         };
-        if self.bone_previews.get(&idx) == Some(&preview) {
+        let id = &self.bundle.actors[idx].id;
+        if self.bone_previews.get(id) == Some(&preview) {
             return false;
         }
-        self.bone_previews.insert(idx, preview);
+        self.bone_previews.insert(id.clone(), preview);
         true
     }
 
@@ -209,10 +210,10 @@ impl VoxletSimulation {
         if let Some(rotation) = rotation {
             return Ok(self.replace_preview(idx, PreviewTarget::Absolute { bone_id, rotation }));
         }
-        if self.bone_previews.get(&idx).is_some_and(
+        if self.bone_previews.get(actor_id).is_some_and(
             |p| matches!(&p.target, PreviewTarget::Absolute { bone_id: id, .. } if id == &bone_id),
         ) {
-            self.bone_previews.remove(&idx);
+            self.bone_previews.remove(actor_id);
             return Ok(true);
         }
         Ok(false)
@@ -242,11 +243,11 @@ impl VoxletSimulation {
                 },
             ));
         }
-        if self.bone_previews.get(&idx).is_some_and(|p| {
+        if self.bone_previews.get(actor_id).is_some_and(|p| {
             matches!(&p.target, PreviewTarget::ViewSample { driver, input_deg: key }
                 if driver.id == driver_id && *key == input_deg)
         }) {
-            self.bone_previews.remove(&idx);
+            self.bone_previews.remove(actor_id);
             return Ok(true);
         }
         Ok(false)

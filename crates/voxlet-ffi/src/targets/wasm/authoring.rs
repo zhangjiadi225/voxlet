@@ -1,6 +1,12 @@
 use voxlet_authoring::portable::{Output, Request, Session, SessionCommand};
 use wasm_bindgen::prelude::*;
 
+/// Compiler-enabled builds and their scene composer share the workspace release.
+#[wasm_bindgen(js_name = sceneCompilerVersion)]
+pub fn scene_compiler_version() -> String {
+    env!("CARGO_PKG_VERSION").into()
+}
+
 /// Take the binary files individually and free the handle to discard unused files.
 #[wasm_bindgen]
 pub struct WasmAuthoringOutput(Output);

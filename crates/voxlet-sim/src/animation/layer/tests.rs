@@ -20,6 +20,25 @@ fn clear() -> HostPacket {
     }
 }
 
+#[test]
+fn replacing_a_rig_rebinds_the_pose_by_clip_and_root_name() {
+    let mut sim = scene();
+    sim.try_apply_packet(actor_layer("arm", 1.)).unwrap();
+    let mut revised = sim.bundle.clone();
+    revised.rigs[0].clips.swap(0, 1);
+    revised.rigs[0].bones.swap(2, 3);
+    revised.rigs[0].bones[4].parent_index = Some(3);
+    sim.reconcile_members(revised);
+    let rebound = sim.actors[0].pose_layer.as_ref().unwrap();
+    assert_eq!(rebound.clip, 0);
+    assert!(rebound.affected[3]);
+    assert!(!rebound.affected[2]);
+    let mut revised = sim.bundle.clone();
+    revised.rigs[0].clips.remove(0);
+    sim.reconcile_members(revised);
+    assert!(sim.actors[0].pose_layer.is_none());
+}
+
 fn scene() -> VoxletSimulation {
     let mut world = crate::agent_rt::tests::make_test_bundle();
     let rig = &mut world.rigs[0];
