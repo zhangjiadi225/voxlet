@@ -316,6 +316,34 @@ impl VoxletEngineRuntime {
         Ok(())
     }
 
+    /// A particle pass must not inherit an actor, ground plane or animation cues.
+    /// Use the normal bundle upload path so renderer and simulation reset together.
+    pub fn load_empty_stage(&mut self) -> Result<(), String> {
+        let bundle = VoxletWorldBundle {
+            meta: voxlet_format::BundleMetadata {
+                id: "empty".into(),
+                title: "Empty".into(),
+                author: String::new(),
+                description: String::new(),
+            },
+            palette: Default::default(),
+            environment: Default::default(),
+            chunks: vec![],
+            bricks: vec![],
+            cards: vec![],
+            placed_cards: vec![],
+            rigs: vec![],
+            splines: vec![],
+            actors: vec![],
+            director_cues: vec![],
+            camera_presets: vec![],
+            scroll_tour: vec![],
+            surfels: vec![],
+            surfel_bindings: vec![],
+        };
+        self.load_vxc_bytes(&bundle.encode_vxc().map_err(|e| e.to_string())?)
+    }
+
     pub fn set_pixel_upscale(&mut self, upscale: u32) {
         let clamped = upscale.clamp(1, 8);
         self.pixel_upscale = clamped;
@@ -335,8 +363,23 @@ impl VoxletEngineRuntime {
         duration_ms: f32,
         style: u8,
     ) -> Result<(), String> {
+        let has_layers = |bundle: &VoxletWorldBundle| {
+            bundle.rigs.iter().any(|rig| {
+                rig.extensions
+                    .as_ref()
+                    .is_some_and(|ext| ext.live_layers.is_some())
+            })
+        };
         let mut source = None;
+        let mut direct = false;
         let previous = self.replace_bundle(bytes, |rt, bundle| {
+            // Live drawings have no particle endpoint. Keep the newly loaded
+            // camera and pose intact, even if the old scene was paused.
+            direct =
+                has_layers(bundle) || rt.sim.as_ref().is_some_and(|sim| has_layers(&sim.bundle));
+            if direct {
+                return rt.upload_bundle(bundle);
+            }
             if let (Some(gpu), Some(sim)) = (&rt.gpu, &mut rt.sim) {
                 // Morph from the actual presented pose, including its view-relative
                 // corrections. A pending packet may have changed the live camera.
@@ -354,6 +397,9 @@ impl VoxletEngineRuntime {
             }
             rt.upload_bundle(bundle)
         })?;
+        if direct {
+            return Ok(());
+        }
         let Some(prev) = previous else { return Ok(()) };
 
         if let Some(new_sim) = &mut self.sim {
@@ -447,6 +493,8 @@ impl VoxletEngineRuntime {
                     "controllable": matches!(actor.behavior, voxlet_format::ActorBehavior::Stationary { .. }),
                     "spawned": sim.is_runtime_actor(&actor.id),
                     "hasCard": has_card,
+                    "layerCanvas": actor_rig.and_then(|r| r.extensions.as_ref())
+                        .and_then(|ext| ext.live_layers.as_ref()).map(|layers| layers.canvas),
                     "surfaces": self.surfaces.for_rig(&actor.rig_id),
                     "clipCount": actor_clips.len(),
                     "clips": actor_clips,
@@ -468,6 +516,9 @@ impl VoxletEngineRuntime {
                     "boneId": s.bone_id,
                     "category": s.category,
                     "activePartId": s.active_part_id,
+                    "explicit": s.explicit,
+                    "defaultPartId": rig.and_then(|r| r.sockets.iter().find(|slot| slot.id == s.id))
+                        .and_then(|slot| slot.default_part_id.as_deref()),
                     "options": options,
                 })
             })
@@ -485,14 +536,18 @@ impl VoxletEngineRuntime {
             .map(|s| s.outline_enabled)
             .unwrap_or(false);
 
+        let camera = |c: voxlet_sim::CameraState| {
+            json!({
+                "target": c.target.to_array(),
+                "yaw_rad": c.yaw_rad,
+                "pitch_rad": c.pitch_rad,
+                "ortho_height_voxels": c.ortho_height_voxels,
+            })
+        };
         json!({
             "bundleId": bundle.meta.id,
-            "camera": {
-                "target": sim.camera.target.to_array(),
-                "yaw_rad": sim.camera.yaw_rad,
-                "pitch_rad": sim.camera.pitch_rad,
-                "ortho_height_voxels": sim.camera.ortho_height_voxels,
-            },
+            "camera": camera(sim.camera),
+            "cameraGoal": sim.camera_goal().map(camera),
             "loadGeneration": self.load_generation,
             "hasCard": total_frames > 0,
             "surfaces": surfaces,
@@ -522,8 +577,34 @@ impl VoxletEngineRuntime {
             "cardCodec": card_codec,
             "cardPaletteColors": card_palette_colors,
             "sockets": sockets,
+            "materialPalette": sim.actor_palette(actor_id),
+            "resolvedParams": sim.resolved_actor_params(actor_id),
+            "cameraPresets": bundle.camera_presets.iter()
+                .map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(),
         })
         .to_string()
+    }
+
+    pub fn live_layers_json(&self, actor_id: &str) -> String {
+        let Some(sim) = &self.sim else {
+            return "[]".into();
+        };
+        json!(sim.live_layers_at(actor_id, self.actor_sample(actor_id))).to_string()
+    }
+
+    /// Replace one temporary edit. JSON null restores animation for this part,
+    /// or all parts of this actor when part is "*". Never queue across loads.
+    pub fn set_layer_override_json(
+        &mut self,
+        actor_id: &str,
+        part: &str,
+        edit_json: &str,
+    ) -> Result<(), String> {
+        let sim = self.sim.as_mut().ok_or("No scene loaded")?;
+        let edit = serde_json::from_str(edit_json).map_err(|e| e.to_string())?;
+        sim.set_layer_override(actor_id, part, edit)?;
+        self.invalidate_actor_sample(actor_id.to_owned());
+        Ok(())
     }
 
     pub fn frame_rgba_bytes(&self, frame_index: u32) -> Vec<u8> {
@@ -745,6 +826,8 @@ impl VoxletEngineRuntime {
             | HostPacket::SetAgentState { actor_id, .. }
             | HostPacket::SetAgentParam { actor_id, .. }
             | HostPacket::ClearAgentParam { actor_id, .. }
+            | HostPacket::SetActorPalette { actor_id, .. }
+            | HostPacket::ClearSocketPart { actor_id, .. }
             | HostPacket::SetSocketPart { actor_id, .. } => Some(actor_id.clone()),
             _ => None,
         };
@@ -797,18 +880,22 @@ impl VoxletEngineRuntime {
                     gpu.renderer.cancel_cross_form_morph();
                 }
             }
-            if target == "*" {
-                self.reset_pose_comparison();
-            } else {
-                self.comparison.retain(|k, _| k.actor_id != target);
-            }
-            if self.observed.as_ref().is_some_and(|sample| {
-                target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
-            }) {
-                self.invalidated_actors.insert(target);
-            }
+            self.invalidate_actor_sample(target);
         }
         Ok(receipts)
+    }
+
+    fn invalidate_actor_sample(&mut self, target: String) {
+        if target == "*" {
+            self.reset_pose_comparison();
+        } else {
+            self.comparison.retain(|k, _| k.actor_id != target);
+        }
+        if self.observed.as_ref().is_some_and(|sample| {
+            target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
+        }) {
+            self.invalidated_actors.insert(target);
+        }
     }
 
     pub fn attach_surface(

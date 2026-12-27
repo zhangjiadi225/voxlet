@@ -26,6 +26,13 @@ pub(super) const DRIVER_SOURCE: SchemaDoc = SchemaDoc {
     schema: driver_source_schema,
     example: drivers::source_example,
 };
+pub(super) const LIVE_SOURCE: SchemaDoc = SchemaDoc {
+    kind: "entity-v5",
+    summary: "Independent RGBA8 drawings, canvas pivots and timed planar transforms",
+    used_by: SOURCE.used_by,
+    schema: live_source_schema,
+    example: live_source_example,
+};
 pub(super) const QUERY: SchemaDoc = SchemaDoc {
     kind: "entity-query",
     summary: "Measure decoded geometry, playback, visibility or candidate evidence",
@@ -123,6 +130,53 @@ fn driver_source_schema() -> Value {
     schema
 }
 
+fn live_source_example() -> Value {
+    // A one-pixel straight RGBA8 drawing shared by two articulated parts.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
+    json!({"schema_version":5,"entity_id":"hinge",
+        "parts":{"bar":{"role":"joint"},"tip":{"role":"tip","parent":"bar"}},
+        "actions":{"swing":{"beats_ms":[0,150,300],"tracks":{"bar":{"kind":"angle","keys":[
+            {"ms":0,"deg":0},{"ms":75,"deg":45},{"ms":300,"deg":0}
+        ]}}}},
+        "representations":{"front":{"kind":"pixels","canvas":[8,8],"live":{
+            "tiles":{"a":{"png":png,"origin":[3,3]},"b":{"png":png,"origin":[3,4]}},
+            "layers":[{"part":"bar","pivot":[3.5,3.5],"frames":["a"]},
+                {"part":"tip","pivot":[3.5,4.5],"frames":["b"],"sampling":"nearest",
+                 "anchors":{"end":[3.5,5]},"keys":{"swing":[{},{"hidden":true},{}]}}]
+        }}}
+    })
+}
+
+fn live_source_schema() -> Value {
+    let mut schema = driver_source_schema();
+    let props = &mut schema["properties"];
+    props["schema_version"] = json!({"const":5});
+    props["actions"]["additionalProperties"]["properties"]["representation_tracks"]["description"] =
+        json!("Representation then part. Live layer transforms use XY pixel shifts, Z rotation and XY scale relative to rest.");
+    let xy = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+    let tile = json!({"type":"object","required":["png"],"additionalProperties":false,
+        "properties":{"png":{"type":"string","contentEncoding":"base64","contentMediaType":"image/png",
+        "description":"Static RGBA8 PNG with sRGB or no profile."},"origin":xy}});
+    let key = json!({"type":"object","additionalProperties":false,"properties":{
+        "frame":{"type":"integer","minimum":0,"maximum":65534},"hidden":{"type":"boolean"}}});
+    let layer = json!({"type":"object","required":["part","pivot","frames"],"additionalProperties":false,
+        "properties":{"part":{"type":"string"},"pivot":xy,"anchors":{"type":"object","additionalProperties":xy},
+        "sampling":{"enum":["linear","nearest"]},"frames":{"type":"array","minItems":1,"items":{"type":"string"}},
+        "keys":{"type":"object","additionalProperties":{"type":"array","items":key}}}});
+    let views = &mut props["representations"]["additionalProperties"]["oneOf"];
+    views[0]["not"] = json!({"required":["live"]});
+    views.as_array_mut().unwrap().push(json!({
+        "type":"object","required":["kind","canvas","live"],"properties":{
+            "kind":{"const":"pixels"},"canvas":xy,"world_height":{"type":["number","null"],"exclusiveMinimum":0},
+            "live":{"type":"object","required":["tiles","layers"],"additionalProperties":false,
+                "properties":{"tiles":{"type":"object","additionalProperties":tile},
+                "layers":{"type":"array","minItems":1,"items":layer,
+                    "description":"Back to front. Pivots and anchors are in original canvas pixels, Y down."}}}
+        }
+    }));
+    schema
+}
+
 fn region_options() -> Value {
     json!({"type":"object","properties":{
         "grid":{"type":"array","description":"Columns and rows in a raster sheet, read left-to-right and top-to-bottom. Omit to propose a grid from transparent gutters with sprite_plan. For regions the default is one cell."},
@@ -201,7 +255,7 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -467,7 +521,7 @@ pub(crate) fn edit_schema() -> Value {
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
         "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"],"properties":{"selection":selection_schema(),"action":{"type":"string"}}},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
-        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema(),driver_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema(),driver_source_schema(),live_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":review_schema(),
         "changes":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","minItems":1,"items":edit_operation()}
@@ -514,6 +568,33 @@ fn typed_examples_are_executable() {
     let timed: voxlet_compiler::entity::Document =
         serde_json::from_value(timed_source_example()).unwrap();
     timed.encode("solid").unwrap();
+    let live: voxlet_compiler::entity::Document =
+        serde_json::from_value(live_source_example()).unwrap();
+    live.encode("front").unwrap();
+    let inspect = |request| {
+        let query: voxlet_authoring::query::Query = serde_json::from_value(request).unwrap();
+        query.run(&live, &Default::default()).unwrap()["evidence"].clone()
+    };
+    let info = inspect(json!({"op":"describe"}));
+    assert_eq!(info["parts"]["tip"]["driven_by"], json!(["swing"]));
+    assert_eq!(
+        info["representations"]["front"]["sources"]["tip"]["frames"],
+        json!(["b"])
+    );
+    let source = inspect(json!({"op":"source","rep":"front","part":"tip","frame":0}));
+    assert_eq!(source["source"]["tiles"]["b"]["origin"], json!([3, 4]));
+    let trace = inspect(json!({"op":"trace","rep":"front","action":"swing",
+        "marker":{"part":"tip","anchor":"end"},"times_ms":[0,75,150]}));
+    let samples = &trace["samples"];
+    assert_ne!(
+        samples[0]["location"]["position"],
+        samples[1]["location"]["position"]
+    );
+    assert_eq!(samples[2]["source_keys"], json!(["tip"]));
+    assert_eq!(
+        live_source_schema()["properties"]["schema_version"]["const"],
+        5
+    );
     assert_eq!(
         doc.dependency("front").unwrap(),
         timed.dependency("front").unwrap()

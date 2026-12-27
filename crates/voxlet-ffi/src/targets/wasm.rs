@@ -22,6 +22,21 @@ pub struct WasmVoxletEngine {
 
 #[wasm_bindgen]
 impl WasmVoxletEngine {
+    /// Inspect and validate scene bindings without replacing a visible canvas.
+    #[wasm_bindgen(js_name = createHeadless)]
+    pub fn create_headless() -> WasmVoxletEngine {
+        WasmVoxletEngine {
+            runtime: VoxletEngineRuntime::new(256, 1),
+        }
+    }
+
+    #[wasm_bindgen(js_name = loadEmptyStage)]
+    pub fn load_empty_stage(&mut self) -> Result<(), JsValue> {
+        self.runtime
+            .load_empty_stage()
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
     #[wasm_bindgen(js_name = createOnCanvas)]
     pub async fn create_on_canvas(
         canvas: HtmlCanvasElement,
@@ -179,6 +194,23 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = getInspectionMetaJson)]
     pub fn get_inspection_meta_json(&self) -> String {
         self.runtime.inspection_meta_json()
+    }
+
+    #[wasm_bindgen(js_name = getLiveLayersJson)]
+    pub fn get_live_layers_json(&self, actor_id: &str) -> String {
+        self.runtime.live_layers_json(actor_id)
+    }
+
+    #[wasm_bindgen(js_name = setLayerOverrideJson)]
+    pub fn set_layer_override_json(
+        &mut self,
+        actor_id: &str,
+        part: &str,
+        edit_json: &str,
+    ) -> Result<(), JsValue> {
+        self.runtime
+            .set_layer_override_json(actor_id, part, edit_json)
+            .map_err(|e| JsValue::from_str(&e))
     }
 
     #[wasm_bindgen(js_name = stepObserved)]

@@ -10,7 +10,7 @@ use voxlet_format::{
 };
 
 use super::types::{ActionClipRange, DissectSpriteReport};
-use crate::pack::{AssetPackManifest, CardManifestEntry, CompileError};
+use crate::pack::{use_indexed_delta, AssetPackManifest, CardManifestEntry, CompileError};
 use crate::recipe::SceneRecipeSpec;
 
 pub(crate) fn load_rgba_file(path: &Path) -> Result<RgbaImage, CompileError> {
@@ -220,7 +220,6 @@ pub(crate) fn build_dissected_world_bundle(
     params: &PackWriteParams<'_>,
 ) -> (VoxletWorldBundle, DissectSpriteReport) {
     let (rig, clip_ids, card_h) = build_dissected_rig_and_clips(params);
-    let scene = build_dissected_scene_parts(params.id, rig.id.clone(), &clip_ids, card_h);
 
     let mut card = PixelCardAsset {
         id: format!("{}_card", params.id),
@@ -237,32 +236,11 @@ pub(crate) fn build_dissected_world_bundle(
         card_palette: Vec::new(),
         indexed_delta_frames: Vec::new(),
     };
-    let use_indexed_delta = match params.indexed_delta {
-        Some(flag) => flag,
-        None => card.rgba_frames.len() >= 4,
-    };
-    if use_indexed_delta && !card.rgba_frames.is_empty() {
+    if use_indexed_delta(params.indexed_delta, card.rgba_frames.len()) {
         card.encode_indexed_delta(255);
     }
 
-    let bundle = VoxletWorldBundle {
-        meta: scene.meta,
-        palette: MaterialPalette::default(),
-        environment: scene.environment,
-        chunks: Vec::new(),
-        bricks: Vec::new(),
-        cards: vec![card],
-        placed_cards: Vec::new(),
-        rigs: vec![rig],
-        surfels: Vec::new(),
-        surfel_bindings: Vec::new(),
-        splines: Vec::new(),
-        actors: scene.actors,
-        director_cues: Vec::new(),
-        camera_presets: scene.camera_presets,
-        scroll_tour: scene.scroll_tour,
-    };
-
+    let bundle = sprite_stage(params.id, rig, &clip_ids, card_h, vec![card]);
     let report = DissectSpriteReport {
         frame_count: params.norm_frames.len(),
         frame_size: params.frame_size,
@@ -272,10 +250,46 @@ pub(crate) fn build_dissected_world_bundle(
     (bundle, report)
 }
 
+pub(super) fn sprite_stage(
+    id: &str,
+    rig: RigTemplate,
+    clip_ids: &[String],
+    card_h: f32,
+    cards: Vec<PixelCardAsset>,
+) -> VoxletWorldBundle {
+    let scene = build_dissected_scene_parts(id, rig.id.clone(), clip_ids, card_h);
+    VoxletWorldBundle {
+        meta: scene.meta,
+        palette: MaterialPalette::default(),
+        environment: scene.environment,
+        chunks: Vec::new(),
+        bricks: Vec::new(),
+        cards,
+        placed_cards: Vec::new(),
+        rigs: vec![rig],
+        surfels: Vec::new(),
+        surfel_bindings: Vec::new(),
+        splines: Vec::new(),
+        actors: scene.actors,
+        director_cues: Vec::new(),
+        camera_presets: scene.camera_presets,
+        scroll_tour: scene.scroll_tour,
+    }
+}
+
 pub(crate) fn write_dissected_pack_and_scene(
     params: &PackWriteParams<'_>,
     out_pack_dir: &Path,
     out_scene_dir: Option<&Path>,
+) -> Result<DissectSpriteReport, CompileError> {
+    write_sprite_pack(params, out_pack_dir, out_scene_dir, "MIT")
+}
+
+pub(super) fn write_sprite_pack(
+    params: &PackWriteParams<'_>,
+    out_pack_dir: &Path,
+    out_scene_dir: Option<&Path>,
+    license: &str,
 ) -> Result<DissectSpriteReport, CompileError> {
     let PackWriteParams {
         id,
@@ -341,7 +355,7 @@ pub(crate) fn write_dissected_pack_and_scene(
             name: format!("{id} True-Color Sprite Pack"),
             version: "1.0.0".into(),
             author: "voxlet dissect-sprite".into(),
-            license: "MIT".into(),
+            license: license.into(),
             description: format!(
                 "Dissected lossless RGBA8 {}x{} spritesheet ({} frames, {} clips).",
                 frame_size[0],

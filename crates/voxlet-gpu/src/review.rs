@@ -27,6 +27,9 @@ pub struct InspectedFrame {
 
 pub(crate) enum DrawPass<'a> {
     Playback,
+    /// Same streaming policy as playback, with straight alpha for the video sink.
+    #[cfg(not(target_arch = "wasm32"))]
+    Video,
     OrderedReadback,
     Observation {
         live: bool,

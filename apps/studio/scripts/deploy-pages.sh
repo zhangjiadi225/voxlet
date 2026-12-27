@@ -58,6 +58,13 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
   fi
 done
 
+for asset in voxbot-3d-stage.vxc voxbot-turntable-stage.vxc media/voxbot-3d-day.png media/voxbot-3d-night.png; do
+  if [[ ! -s "$DIST_DIR/$asset" ]]; then
+    echo "error: missing required build output: $DIST_DIR/$asset" >&2
+    exit 1
+  fi
+done
+
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 

@@ -90,6 +90,7 @@ fn fade_sample_value(value: RigDriverSampleValue, fade: f32) -> RigDriverSampleV
 /// actors keep their original draw ranges and never allocate these copies.
 #[derive(Debug, Clone)]
 pub(crate) struct ActorViewInput {
+    pub layer_edits: Option<crate::layers::Edits>,
     pub motion_seed: usize,
     pub preview_driver: Option<std::sync::Arc<RigDriverSpec>>,
     pub world_pos: Vec3,
@@ -104,6 +105,7 @@ pub(crate) struct ActorViewInput {
     pub reference_rotations: Vec<Quat>,
     pub overrides: HashMap<String, f32>,
     pub socket_parts: Vec<Option<usize>>,
+    pub palette_remap: Vec<(u8, u8)>,
     pub surfel_outline_override: Option<bool>,
     pub previous: Option<PreviousClip>,
 }
@@ -243,6 +245,7 @@ impl VoxletSimulation {
             // Placed cards have no actor. Retain that prefix.
             frame.card_instances.truncate(first.cards.start);
             frame.brick_instances.clear();
+            frame.layer_instances.clear();
             frame.surfel_instances.clear();
             frame.surfel_skin_matrices.clear();
             frame.surfel_morph_weights.clear();
@@ -335,6 +338,7 @@ impl VoxletSimulation {
                 &rotations,
                 previous,
                 &inputs.socket_parts,
+                &inputs.palette_remap,
                 &mut frame.brick_instances,
                 &mut frame.card_instances,
                 &mut frame.surfel_instances,
@@ -343,6 +347,8 @@ impl VoxletSimulation {
                 inputs.subframe_smooth,
                 None,
                 Some(&values),
+                inputs.layer_edits.as_ref(),
+                &mut frame.layer_instances,
                 Some(&mut actors),
             );
             if inputs.previous.is_none() {
@@ -374,6 +380,11 @@ impl VoxletSimulation {
 /// and remap palette and weight offsets together.
 fn copy_draws(src: &ActorPose, base: &SimFrameSnapshot, frame: &mut SimFrameSnapshot) -> ActorPose {
     let mut pose = src.clone();
+    let start = frame.layer_instances.len();
+    frame
+        .layer_instances
+        .extend_from_slice(&base.layer_instances[src.layers.clone()]);
+    pose.layers = start..frame.layer_instances.len();
     let start = frame.brick_instances.len();
     frame
         .brick_instances

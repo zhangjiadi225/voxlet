@@ -146,6 +146,12 @@ pub struct CardManifestEntry {
     pub indexed_delta: Option<bool>,
 }
 
+/// Resolve the true-color card codec identically for compiled packs, in-memory
+/// scenes and CLI reports. An explicit choice always wins over the legacy default.
+pub fn use_indexed_delta(requested: Option<bool>, frame_count: usize) -> bool {
+    frame_count != 0 && requested.unwrap_or(frame_count >= 4)
+}
+
 /// Source Asset Pack manifest (`pack.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetPackManifest {
@@ -252,21 +258,13 @@ pub fn compile_asset_pack_from_dir(
                 raw_bufs.push(b);
             }
             let refs: Vec<&[u8]> = raw_bufs.iter().map(|b| b.as_slice()).collect();
-            let mut card = import_png_as_rgba_card(
-                &refs,
-                entry.id.clone(),
-                entry.pivot_uv,
-                entry.facing,
-            )
-            .map_err(|source| CompileError::Import {
-                path: base_dir.join(&frame_paths[0]).display().to_string(),
-                source,
-            })?;
-            let use_indexed_delta = match entry.indexed_delta {
-                Some(flag) => flag,
-                None => card.rgba_frames.len() >= 4,
-            };
-            if use_indexed_delta && !card.rgba_frames.is_empty() {
+            let mut card =
+                import_png_as_rgba_card(&refs, entry.id.clone(), entry.pivot_uv, entry.facing)
+                    .map_err(|source| CompileError::Import {
+                        path: base_dir.join(&frame_paths[0]).display().to_string(),
+                        source,
+                    })?;
+            if use_indexed_delta(entry.indexed_delta, card.rgba_frames.len()) {
                 card.encode_indexed_delta(255);
             }
             cards.push(card);

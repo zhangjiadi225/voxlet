@@ -29,8 +29,13 @@ impl Document {
             return Err(context("time outside action or required endpoint"));
         }
         let trs = matches!(value, Some(PoseKey::Trs(_)));
-        if trs && (!local || !matches!(self.representations[rep], Representation::Surface(_))) {
-            return Err(context("TRS requires local=true on a surface"));
+        if trs
+            && (!local
+                || matches!(&self.representations[rep], Representation::Pixels(art) if art.live.is_none()))
+        {
+            return Err(context(
+                "TRS requires local=true on a surface or live layers",
+            ));
         }
         if !local
             && clip
@@ -122,15 +127,17 @@ impl Document {
         };
         if let JointTrack::Angle { keys } = track {
             if trs {
-                let Representation::Surface(model) = &self.representations[rep] else {
-                    unreachable!()
+                // Preserve all unedited hinges when a local transform key
+                // promotes this channel. Canvas motion rotates about +Z.
+                let axis = match &self.representations[rep] {
+                    Representation::Pixels(_) => glam::Vec3::Z,
+                    Representation::Surface(model) => model
+                        .nodes
+                        .get(part)
+                        .ok_or_else(|| context("missing node"))?
+                        .axis()
+                        .map_err(|s| context(&s))?,
                 };
-                let axis = model
-                    .nodes
-                    .get(part)
-                    .ok_or_else(|| context("missing node"))?
-                    .axis()
-                    .map_err(|s| context(&s))?;
                 *track = JointTrack::Trs {
                     keys: keys
                         .iter()

@@ -23,7 +23,7 @@ import {
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
-import { StoryboardEditor } from './StoryboardEditor';
+import { StoryboardEditor, type StoryboardAssetOption, type StoryboardEditorProps } from './StoryboardEditor';
 import { ActorPosePanel } from './ActorPosePanel';
 
 export type DockMode = 'frames' | 'storyboard';
@@ -134,7 +134,9 @@ export interface TimelineDockProps {
   storyboardPlayheadMs: number;
   availableClips: string[];
   availablePresets: string[];
-  availableAssets: Array<{ id: string; title: string; bundleUrl?: string }>;
+  availableAssets: StoryboardAssetOption[];
+  inspectBinding: StoryboardEditorProps['inspectBinding'];
+  onRetarget: StoryboardEditorProps['onRetarget'];
   defaultActorId: string;
   onSelectInspectActor?: (actorId: string) => void;
   onChangeStoryboard: (next: VoxletStoryboardSequence) => void;
@@ -179,6 +181,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   availableClips,
   availablePresets,
   availableAssets,
+  inspectBinding,
+  onRetarget,
   defaultActorId,
   onSelectInspectActor,
   onChangeStoryboard,
@@ -205,6 +209,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     [activeClip?.id, activeClip?.keyframeIndices]
   );
   const frameCount = keyframeIndices.length;
+  const layerCanvas = meta?.actors?.find(actor => actor.id === meta.actorId)?.layerCanvas;
+  const showPosePanel = !layerCanvas || Boolean(meta?.surfaces?.length);
   const totalTrackW = Math.max(0, frameCount * stepW - cellGap);
 
   const localFrameIdx = telemetry?.localFrameIdx ?? 0;
@@ -541,6 +547,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
       {/* Main Dock Area */}
       {dockMode === 'storyboard' ? (
         <StoryboardEditor
+          key={selectedAsset?.id}
+          meta={meta}
           sequence={storyboard}
           playing={storyboardPlaying}
           playheadMs={storyboardPlayheadMs}
@@ -548,6 +556,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           availableClips={availableClips}
           availablePresets={availablePresets}
           availableAssets={availableAssets}
+          inspectBinding={inspectBinding}
+          onRetarget={onRetarget}
           onChange={onChangeStoryboard}
           onPlay={onPlayStoryboard}
           onStop={onStopStoryboard}
@@ -562,7 +572,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             flex: 1,
             minHeight: 0,
             display: 'grid',
-            gridTemplateColumns: '1fr 316px',
+            gridTemplateColumns: showPosePanel ? '1fr 316px' : '1fr',
             overflow: 'hidden',
           }}
         >
@@ -590,7 +600,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
+                {layerCanvas ? tr('Layered 2D', '二维分层')
+                  : selectedAsset?.isMacroScene ? tr('3D Macro Scene', '3D 宏观场景') : tr('3D Actor', '3D 角色')}
               </span>
               <span style={{ fontSize: 12, color: COLORS.textPrimary, fontWeight: 600, whiteSpace: 'nowrap' }}>
                 {selectedAsset ? localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang) : ''}
@@ -604,7 +615,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   textOverflow: 'ellipsis',
                 }}
               >
-                {selectedAsset?.isMacroScene
+                {layerCanvas ? `${layerCanvas.join(' × ')} px · ${meta.actorId}`
+                  : selectedAsset?.isMacroScene
                   ? tr(
                       `32³ greedy-meshed chunks · ${meta?.sceneStats?.actors ?? 0} rigged actors · water reflection`,
                       `32³ 贪心网格区块 · ${meta?.sceneStats?.actors ?? 0} 个骨骼角色 · 水面反射`
@@ -646,7 +658,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               onChange={onSeekTime}
             />
           </div>
-          <ActorPosePanel {...poseTools} requestedTimeMs={telemetry?.requestedTimeMs} meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />
+          {showPosePanel && <ActorPosePanel {...poseTools} requestedTimeMs={telemetry?.requestedTimeMs} meta={meta} pose={pose} scope={poseScope} onScope={onPoseScope} />}
         </div>
       ) : !frameCount ? (
         <div style={{ padding: 16, fontSize: 11, color: COLORS.textTertiary }}>

@@ -72,6 +72,8 @@ pub struct MediaRenderer {
 }
 
 const SHADER: &str = concat!(
+    include_str!("../shaders/srgb.wgsl"),
+    "\n",
     include_str!("shaders/media_composite.wgsl"),
     "\n",
     include_str!("shaders/media_splat.wgsl")

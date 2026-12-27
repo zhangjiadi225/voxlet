@@ -43,6 +43,16 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports playback packets per representation. Beat-aligned actions can also export a pattern. Independent tracks report a transfer restriction to prevent timing loss. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+## Inspect visible colors before a local edit
+
+For palette-backed pixel layers, `pixel_colors` reports the source color keys that contribute to each pose of one part. See the [Airmail example](../examples/authoring/airmail/README.md) for an editable two-actor scene.
+
+```bash
+"$V" entity query examples/authoring/airmail/entity.json --request '{"op":"pixel_colors","rep":"front","action":"idle","part":"scarf"}'
+```
+
+Read `evidence.pixel_colors.palette` for key-to-RGBA values and `beats[].hits` for visible canvas pixel counts per key. Use `sampled_beat` to avoid double counting the end of a loop. `__rest` selects the rest pose. A `recolor_visible` edit uses the same ownership rules. Check `locked`, preserve the original alpha and try the edit against the revision that supplied the query. Existing checks and visual review still apply.
+
 ## Independent motion keys
 
 The v2 drawing clock stays in `beats_ms`. Its last entry defines the duration. Insert an intermediate key on one joint without retiming drawings, layer poses or beat-based rules. Reading a v2 document or editing an existing beat keeps its v2 identity rules. The first independent edit produces a v3 candidate. The active revision changes only after acceptance. Scene and pack codecs are unchanged.
@@ -178,6 +188,50 @@ A split defaults to the centroid. If the group should turn about a different poi
 Supply only the fields to change. A numeric `pivot` is a 3D position in the resulting parent's rest frame, or model coordinates for a root. Alternatively `pivot_point` uses the center of a visible named source point at that step in the edit sequence. Omitting both preserves the existing rest pivot. Set `parent:null` to detach or `limits_deg:null` to clear limits. Limits must include zero and all existing keys. The engine compensates patch centers, anchors and direct child offsets to keep the artwork fixed at rest. Existing angle tracks keep their values and may trace different paths.
 
 Use one surface representation and a rigid joint. Changes that would introduce a cycle, cross socket membership, violate a motion lock or affect a blended subtree are rejected. Review `joint_impacts` for affected descendants and actions, including inherited motion lost or gained when changing parents. With configured rules, uncovered affected tracks need goals. With no rules the trial remains unchecked. Compare rest positions and trace the hinge, a moving point and a fixed reference over the action before accepting.
+
+## Proofing a hand-drawn sprite
+
+Use a fixed-canvas proof before preparing layers. Export a static 8-bit RGBA PNG in sRGB. Untagged input is interpreted as sRGB. Convert embedded ICC or other color profiles first. The hand-drawn importer retains the entire canvas, including transparent margins and hidden RGB. It disables background removal, resizing and palette reduction. A sheet can use an explicit, evenly divisible `--grid CxR`.
+
+```sh
+"$V" dissect-sprite drawing.png --hand-drawn --out-pack target/drawing/pack --out-vxc target/drawing/still.vxc
+"$V" pack-build target/drawing/pack --out target/drawing/still.vxpack
+"$V" check target/drawing/still.vxc
+"$V" check target/drawing/still.vxpack
+"$V" render-qa target/drawing/still.vxc --hand-drawn --out target/drawing/full
+"$V" render-qa target/drawing/still.vxpack --hand-drawn --height 160 --out target/drawing/small
+```
+
+The proof requires one unquantized card with one frame. For sheets, proof the individual source frames. Each run writes the original-size `decoded.png` and four GPU renders, `transparent.png`, `black.png`, `white.png` and `color.png` (background RGB 40, 102, 174). Use separate directories to retain multiple runs. The optional height measures the full canvas and preserves aspect ratio.
+
+Compare the source against the decoded pixels first. Then compare visible color and alpha at original size. Rendering clears RGB where alpha is zero. Shrinking averages covered samples in premultiplied linear light. This explicit proof bypasses the world camera, lighting, animation and depth threshold. Ordinary sprite playback retains its existing behavior.
+
+## Live 2D drawings
+
+Use a version 5 entity with a `pixels` representation and an explicit `live` object for independently posed drawings. Existing baked sprites keep their original path. See the [eight-part companion](../showcase/authoring/cherry-companion/entity.json) and its [usage notice](../showcase/authoring/cherry-companion/NOTICE.md). To see a smaller source example and build the companion, run the following from the repository root.
+
+```sh
+V=target/debug/voxlet
+OUT=target/cherry-demo
+"$V" schema entity-v5 --example
+"$V" entity build showcase/authoring/cherry-companion/entity.json --out "$OUT"
+REL=$(node -p "require('./$OUT/entity-build.json').representations.front.vxc_path")
+SCENE="$OUT/$REL"
+"$V" check "$SCENE"
+"$V" check "$(dirname "$SCENE")/asset.vxpack"
+"$V" render-qa "$SCENE" --out "$OUT/rest" --width 1254 --height 1254 --upscale 1 --seek-ms 0 --gif-frames 0 --transparent
+"$V" render-video "$SCENE" --out "$OUT/wave" --format png-seq --clip wave --width 640 --height 640 --upscale 1 --duration-ms 2400 --fps 30 --transparent
+```
+
+The editable source owns the following data.
+
+- `parts` supplies stable IDs and parents. Parents pass motion to children even when their own drawing is hidden. The order of `live.layers` controls painting from back to front. Supply one entry for each part.
+- `live.tiles` stores named, base64-encoded straight RGBA8 PNGs. Supply the top-left pixel of each rectangle in `origin`. The canvas starts at the top left, with positive Y down. Pivots and named anchors use absolute canvas coordinates. The compiler retains the offset when it crops transparent margins.
+- Each layer lists tile names in `frames`. Drawing zero is the rest pose. For each action in `keys`, supply one local drawing index and visibility state per beat. Loop endpoints must agree. The player holds each drawing until the next beat and samples joint tracks separately. Reusing a drawing or extending a hold adds no new image.
+
+The scene carries a required live-layer capability in VXC v6. The standalone asset pack uses VXPACK v6. Use a player that supports these extensions. Keep the source to change drawings or animation and rebuild. A compiled scene can travel on its own.
+
+In Studio, import the resulting `.vxc`, pause, and open **2D layers**. Try drawing 1 on `eye`, move or hide `bangs`, or rotate `forearm`. **Reset actor** resamples the current clip at its current time. These adjustments are temporary and local to the selected actor. Export a transparent PNG at the preview size to capture them. To see the authored gesture, reset the actor, select **wave**, and seek to 720 ms.
 
 ## Turning a drawing into editable parts
 

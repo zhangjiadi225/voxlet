@@ -1,4 +1,5 @@
 mod calibration;
+mod hand_drawn;
 mod sprite_qa;
 
 pub(crate) use sprite_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
@@ -21,12 +22,13 @@ use voxlet_sim::{CameraState, VoxletSimulation};
 use super::load_or_compile_world;
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    let hand_drawn = args.iter().any(|arg| arg == "--hand-drawn");
     let mut input: Option<String> = None;
     let mut out_dir: Option<PathBuf> = None;
     let mut subject = None;
     let mut dense_particles = false;
     let mut width: u32 = 1280;
-    let mut height: u32 = 640;
+    let mut height: Option<u32> = None;
     let mut upscale: u32 = 2;
     let mut gif_frames: u32 = 16;
     let mut gif_width: Option<u32> = None;
@@ -34,6 +36,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut gif_step_ms: f32 = 650.0;
     let mut gif_delay_ms: u32 = 120;
     let mut requested_seek: Option<u64> = None;
+    let mut transparent = false;
     let mut tour_gif: bool = false;
     let mut shatter_gif: bool = false;
     let mut implode_gif: bool = false;
@@ -50,6 +53,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--hand-drawn" => {}
+            flag if hand_drawn
+                && flag.starts_with('-')
+                && !matches!(flag, "--out" | "-o" | "--height") =>
+            {
+                return Err(format!(
+                    "--hand-drawn accepts only --out and optional --height, got {flag}"
+                ));
+            }
+            "--transparent" => transparent = true,
             "--preset" => {
                 i += 1;
                 override_preset = Some(
@@ -83,11 +96,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--height" => {
                 i += 1;
-                height = args
-                    .get(i)
-                    .ok_or("missing --height")?
-                    .parse()
-                    .map_err(|_| "invalid --height")?;
+                height = Some(
+                    args.get(i)
+                        .ok_or("missing --height")?
+                        .parse()
+                        .map_err(|_| "invalid --height")?,
+                );
             }
             "--upscale" => {
                 i += 1;
@@ -203,6 +217,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 lod_bias = Some(v);
             }
             other if !other.starts_with('-') => {
+                if hand_drawn && input.is_some() {
+                    return Err("--hand-drawn expects a single input".into());
+                }
                 input = Some(other.to_string());
             }
             other => return Err(format!("unknown option '{other}'")),
@@ -210,11 +227,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
+    if hand_drawn && height == Some(0) {
+        return Err("--hand-drawn requires a positive --height".into());
+    }
     let source = input.ok_or("missing <bundle.vxc | scene.json> input path")?;
     let out = out_dir.ok_or("--out <dir> is required")?;
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
     let path = std::path::Path::new(&source);
+    if hand_drawn {
+        return hand_drawn::run(&source, &out, height);
+    }
+    let height = height.unwrap_or(640);
     if super::video::manifest(path).is_some() {
         let mode = if dense_particles {
             voxlet_format::media::ReconstructionMode::DenseParticleField
@@ -256,6 +280,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     renderer.upload_bundle(&bundle);
 
     let mut sim = VoxletSimulation::new(bundle.clone());
+    sim.transparent_bg = transparent;
     if let Some(cid) = &override_clip {
         sim.apply_packet(HostPacket::PlayActorClip {
             actor_id: "*".into(),

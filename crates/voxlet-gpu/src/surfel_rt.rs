@@ -918,7 +918,10 @@ impl SurfelRendererState {
         // a driven scene (including the unnamed Web canvas) and during readback.
         let ordered = self.has_view_drivers
             || !snapshot.view_id.is_empty()
-            || !matches!(pass, DrawPass::Playback);
+            || matches!(
+                pass,
+                DrawPass::OrderedReadback | DrawPass::Capture(_) | DrawPass::Reference { .. }
+            );
         let (visible, scratch) = match pass {
             DrawPass::Reference { plan, .. } => {
                 let scratch = plan

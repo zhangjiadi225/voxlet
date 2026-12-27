@@ -22,14 +22,14 @@ fn decode(c: vec3f) -> vec3f {
     if p.canvas.z != 0.0 {
         return select(pow((c + 0.099) / 1.099, vec3f(1.0 / 0.45)), c / 4.5, c < vec3f(0.081));
     }
-    return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+    return srgb_to_linear(c);
 }
 
 fn encode(c: vec3f) -> vec3f {
     if p.canvas.z != 0.0 {
         return select(1.099 * pow(c, vec3f(0.45)) - 0.099, c * 4.5, c < vec3f(0.018));
     }
-    return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+    return linear_to_srgb(c);
 }
 
 fn premul(c: vec4f, opacity: f32) -> vec4f {

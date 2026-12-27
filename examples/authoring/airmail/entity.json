@@ -1,0 +1,618 @@
+{
+  "schema_version": 2,
+  "entity_id": "airmail",
+  "display_name": "Airmail · Cloud Courier",
+  "license": "MIT",
+  "tags": [
+    "original",
+    "pixel",
+    "courier"
+  ],
+  "parts": {
+    "tail": {
+      "role": "tail",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "boost": {
+      "role": "boost",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "jacket": {
+      "role": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "scarf": {
+      "role": "scarf",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "hood": {
+      "role": "hood",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "goggles": {
+      "role": "goggles",
+      "parent": "jacket",
+      "locked": [
+        "shape",
+        "color"
+      ]
+    },
+    "badge": {
+      "role": "badge",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "parcel": {
+      "role": "parcel",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    },
+    "paws": {
+      "role": "paws",
+      "parent": "jacket",
+      "locked": [
+        "shape"
+      ]
+    }
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [
+        0,
+        175,
+        350,
+        525,
+        700,
+        875,
+        1050,
+        1175,
+        1350,
+        1525,
+        1700
+      ],
+      "looped": true
+    },
+    "express": {
+      "beats_ms": [
+        0,
+        125,
+        250,
+        375,
+        500,
+        625,
+        775,
+        950,
+        1100
+      ]
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [44, 42],
+      "world_height": 84,
+      "palette": {
+        "k": "#181936",
+        "n": "#32345a",
+        "b": "#464876",
+        "s": "#65b4ce",
+        "a": "#a3e8e6",
+        "t": "#26d1c1",
+        "u": "#138199",
+        "d": "#1f526e",
+        "c": "#e3b69d",
+        "e": "#ffddaf",
+        "w": "#fff3d4",
+        "i": "#fffdf4",
+        "p": "#f57e82",
+        "m": "#bd475f",
+        "o": "#ff592d",
+        "v": "#df293d",
+        "h": "#ff9b36",
+        "y": "#ffe882"
+      },
+      "layers": [
+        {
+          "part": "tail",
+          "offset": [-11, 2],
+          "frames": [
+            [
+              "..kkkk............",
+              ".kwwwwk...........",
+              "kiwkkwek.....kkk..",
+              "kwk..kwek...kwwek.",
+              "kwk..kwwekkkwoowek",
+              "kek..kweoowwoohoek",
+              ".kekkweoohwwcooek.",
+              "..kweoowwccceekk..",
+              "...kcccccceekk....",
+              "....kkkkkkkk......"
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ],
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 1] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "boost",
+          "offset": [0, 9],
+          "frames": [
+            [
+              "..ktauk....ktauk",
+              "..katk.....kstk.",
+              "...sk.......sk..",
+              "..ata......ata..",
+              "...s........s...",
+              "................",
+              "................"
+            ],
+            [
+              "..katuk....katuk",
+              "..ktak.....ktak.",
+              "...ak.......ak..",
+              "..tat......tat..",
+              "..ut........tu..",
+              "...s........s...",
+              "................"
+            ],
+            [
+              "..kaiak....kaiak",
+              "..kiak.....kiak.",
+              "..katk.....katk.",
+              "..ata......ata..",
+              "..tat......tat..",
+              "..ut........tu..",
+              "...s........s..."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ],
+            "express": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ]
+          }
+        },
+        {
+          "part": "jacket",
+          "offset": [16, 24],
+          "frames": [
+            [
+              "...kkkkkkkkkkkk..",
+              "..knnnbbbbbbbbnk.",
+              ".knbbssnnnnnnssnk",
+              "knbsuuttuttuuttnk",
+              "knusuttkwwkkuttsk",
+              "knduuttkwwkkuttdk",
+              ".knudutkwwkkutdk.",
+              ".knnnnnkkkkknnnk.",
+              ".kbbbbnyhyynbbbk.",
+              ".kndudnkkkknudnk.",
+              ".knnnnk....knnnnk",
+              ".kkkkkk....kkkkkk"
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 2] },
+              { "shift": [0, 2] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -2] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] }
+            ],
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [-1, 1] },
+              { "shift": [-2, 2] },
+              { "shift": [-2, 0] },
+              { "shift": [1, -1] },
+              { "shift": [3, -2] },
+              { "shift": [2, -2] },
+              { "shift": [1, -1] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "scarf",
+          "offset": [-13, -8],
+          "frames": [
+            [
+              "...kkkkkk.......................",
+              "..khhhoookk.....................",
+              ".koooooooookk...................",
+              "..kvvvoooooook..................",
+              "...kkkvvoooookkkkkkkkkkkkkk.....",
+              "......kkvvoookooohhhhhhhhhoookk.",
+              "........kkvooooooooooooooooooook",
+              ".........koooooooooooooooooooook",
+              ".........kvooooooooovvvooooooovk",
+              "..........kvvoooooooooooooovvvk.",
+              "...........kkvvvvvvvvvvvvvvkkk..",
+              ".............kkkkkkkkkkkkkk....."
+            ],
+            [
+              "................................",
+              "...kkk..........................",
+              "..khookkkk......................",
+              ".koooohhoookk...................",
+              ".kvvooooooookkkkkkkkkkkkkkk.....",
+              "..kkvvvoooooookoohhhhhhhhhoookk.",
+              "....kkkvvvvooooooooooooooooooook",
+              ".......kkkoooooooooooooooooooook",
+              ".........kvooooooooovvvooooooovk",
+              "..........kvvoooooooooooooovvvk.",
+              "...........kkvvvvvvvvvvvvvvkkk..",
+              ".............kkkkkkkkkkkkkk....."
+            ],
+            [
+              "................................",
+              "................................",
+              "................................",
+              "........kkkk....................",
+              "....kkkkohhokkkkkkkkkkkkkkk.....",
+              ".kkkhhhoooooookoohhhhhhhhhoookk.",
+              ".koooooooooooooooooooooooooooook",
+              "..kvvoovvvkooooooooooooooooooook",
+              "...kvvkk..kvoooooooovvvooooooovk",
+              "....kk....kvvoooooooooooooovvvk.",
+              "...........kkvvvvvvvvvvvvvvkkk..",
+              ".............kkkkkkkkkkkkkk....."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ],
+            "express": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 2 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ]
+          }
+        },
+        {
+          "part": "hood",
+          "offset": [-4, -20],
+          "frames": [
+            [
+              "...kk..............kk....",
+              "..kwwk............kwwk...",
+              "..kiwwkk........kkwwik...",
+              "..kipewwkkkkkkkkwwepwk...",
+              "..kwppwiwwwwwwwwiwppwk...",
+              "..kwpwiiwwwwwwwwiiwpwk...",
+              "..kwwwwwwwwwwwwwwwwwwk...",
+              ".kweeeeeeeeeeeeeeeeeewk..",
+              ".kwkkkkkkkkkkkkkkkkkkwk..",
+              "kkknttaaaatttttaaaaatnkkk",
+              "knkttasssstttttssssatkknk",
+              "ktkuussssstuuusssssuukktk",
+              "kuktdddddtuddutdddddtkkuk",
+              "knknuuuuunnwwnnuuuuunkknk",
+              ".kkwekkkkwwwwwwkkkkewkkk.",
+              "..kwwwppwwwmmwwwppwwwk...",
+              "..kewwwwwkwkkwkwwwwwek...",
+              "...kewwwwwkwwkwwwwwek....",
+              "....kkcceeeeeeeecckk.....",
+              "......kkkkkkkkkkkk......."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ],
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "goggles",
+          "offset": [0, -10],
+          "frames": [
+            [
+              ".ikkk......ikkk",
+              ".ikkk......ikkk",
+              "..kkk.......kkk"
+            ],
+            [
+              "...............",
+              ".kkkk......kkkk",
+              "..............."
+            ],
+            [
+              "..kk........kk.",
+              ".k..k......k..k",
+              "..............."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 1]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 1]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 1,
+                "shift": [0, -1]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              }
+            ],
+            "express": [
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 1,
+                "shift": [0, 1]
+              },
+              {
+                "frame": 1,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, -1]
+              },
+              {
+                "frame": 2,
+                "shift": [0, -1]
+              },
+              {
+                "frame": 2,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              },
+              {
+                "frame": 0,
+                "shift": [0, 0]
+              }
+            ]
+          }
+        },
+        {
+          "part": "badge",
+          "offset": [4, -19],
+          "frames": [
+            [
+              "...kkk...",
+              "..koyok..",
+              ".kohyhok.",
+              "koyyyyyok",
+              ".kohyhok.",
+              "..koyok..",
+              "...kkk..."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ],
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 1] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "parcel",
+          "offset": [4, 2],
+          "frames": [
+            [
+              "..kkkkkkkkkkkkk.",
+              ".kwwwwwwwwwwwiek",
+              ".koowwwwwwwwooek",
+              ".kweoowwwwooeeek",
+              ".kwwweoooowwweek",
+              ".kwewwwoowwwweek",
+              ".koowwwwwwwwooek",
+              ".kccccccccccccck",
+              "..kkkkkkkkkkkkk."
+            ]
+          ],
+          "keys": {
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [-1, 0] },
+              { "shift": [-1, 1] },
+              { "shift": [-1, 0] },
+              { "shift": [0, -1] },
+              { "shift": [1, -2] },
+              { "shift": [1, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "paws",
+          "offset": [0, 4],
+          "frames": [
+            [
+              "..kkkkk.........kkkk.",
+              ".kwwwwwk.......kwwwik",
+              ".kwiwiwk.......kwiiwk",
+              ".kwwwwwk.......kwwwwk",
+              "..keeeek.......keeek.",
+              "...kkkk.........kkk.."
+            ]
+          ],
+          "keys": {
+            "express": [
+              { "shift": [0, 0] },
+              { "shift": [-1, 0] },
+              { "shift": [-1, 1] },
+              { "shift": [-1, 0] },
+              { "shift": [0, -1] },
+              { "shift": [1, -2] },
+              { "shift": [1, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

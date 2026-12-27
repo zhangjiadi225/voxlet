@@ -91,6 +91,12 @@ function copyDirFlat(srcDir: string, outDir: string) {
 function voxletAssetsPlugin(): Plugin {
   return {
     name: 'voxlet-shared-assets',
+    config(_, { command }) {
+      // Vite resolves even the unused SDK fallback while serving Studio from a fresh checkout.
+      if (command === 'serve' && !hasBundledWasm && wasmDir === studioWasmDir) {
+        return { resolve: { alias: { '@voxlet/web/wasm': path.join(studioWasmDir, 'voxlet_ffi.js') } } };
+      }
+    },
     configureServer(server) {
       mountStaticDir(server, '/media', docsMediaDir);
       mountStaticDir(server, '/shanhai-media', shanhaiMediaDir);
@@ -116,18 +122,17 @@ function voxletAssetsPlugin(): Plugin {
 
 const hasBundledWasm = fs.existsSync(path.join(webWasmDir, 'voxlet_ffi.js'));
 
+// Both the stage and the editing worker use Studio's own /voxlet-wasm loader.
+const external = hasBundledWasm ? [] : ['@voxlet/web/wasm'];
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [voxletAssetsPlugin(), react()],
   optimizeDeps: {
     exclude: hasBundledWasm ? [] : ['@voxlet/web', '@voxlet/web/wasm'],
   },
-  build: {
-    rollupOptions: {
-      // Studio provides its own `/voxlet-wasm` loader; allow CI builds without prebuilt WASM.
-      external: hasBundledWasm ? [] : ['@voxlet/web/wasm'],
-    },
-  },
+  build: { rollupOptions: { external } },
+  worker: { format: 'es', rollupOptions: { external } },
   server: {
     port: 5173,
   },

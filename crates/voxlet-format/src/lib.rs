@@ -13,6 +13,7 @@ pub mod agent;
 pub mod card_codec;
 pub mod drivers;
 pub mod inventory;
+mod live_layers;
 pub mod media;
 pub mod pack;
 pub mod scene_graph;
@@ -34,9 +35,10 @@ pub use drivers::{
     RigDriverTarget, RigExtensions, RigMaterialEntry, RigParamKind, RigParamSpec, ScalarKeyframe,
     ScalarParamTrack,
 };
+pub use live_layers::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
 pub use pack::{
     AssetPackMeta, VoxletAssetPack, VXPACK_MAGIC, VXPACK_SCHEMA_VERSION, VXPACK_SCHEMA_VERSION_V2,
-    VXPACK_SCHEMA_VERSION_V3, VXPACK_SCHEMA_VERSION_V5,
+    VXPACK_SCHEMA_VERSION_V3, VXPACK_SCHEMA_VERSION_V5, VXPACK_SCHEMA_VERSION_V6,
 };
 pub use scene_graph::{
     CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
@@ -48,8 +50,8 @@ pub use surfel::{
     SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
 };
 pub use v6::{
-    CAP_DISCRETE_APPEARANCE, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH, KNOWN_CAPABILITIES,
-    VXC_SCHEMA_VERSION_V6,
+    CAP_DISCRETE_APPEARANCE, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH,
+    KNOWN_CAPABILITIES, VXC_SCHEMA_VERSION_V6,
 };
 
 pub use v5::{
@@ -820,9 +822,8 @@ pub struct RigTemplate {
     /// Optional modular rigid attachment sockets for runtime part/accessory swapping.
     #[serde(default)]
     pub sockets: Vec<RigSocketSpec>,
-    /// Optional P1 runtime parameters, drivers, directional variants, and appearance tracks (`.vxc` v6 / `.vxpack` v5).
-    /// Skipped in legacy `bincode` v2–v5 layouts to preserve bit-for-bit wire compatibility;
-    /// carried explicitly by `v6::encode`/`decode` and `pack` v5.
+    /// Optional rig data carried explicitly by `.vxc` v6 and `.vxpack` v5/v6.
+    /// Skipped here to preserve legacy binary layouts.
     #[serde(skip)]
     pub extensions: Option<drivers::RigExtensions>,
 }
@@ -1060,7 +1061,7 @@ impl VoxletWorldBundle {
                 limits.max_surfels
             )));
         }
-        drivers::validate_extensions(&self.rigs, &self.surfels, limits)?;
+        drivers::validate_extensions(&self.rigs, &self.surfels, &self.cards, limits)?;
         for s in &self.surfels {
             s.validate(limits)?;
         }
@@ -1079,24 +1080,10 @@ impl VoxletWorldBundle {
 
     /// Required capability bitmask for `.vxc` v6 encoding (`0` means legacy v5 suffices).
     pub fn required_v6_capabilities(&self) -> u32 {
-        let mut caps = 0u32;
-        for r in &self.rigs {
-            if let Some(ext) = &r.extensions {
-                if ext.has_drivers() {
-                    caps |= CAP_RIG_DRIVERS;
-                }
-                if ext.has_appearance() {
-                    caps |= CAP_DISCRETE_APPEARANCE;
-                }
-            }
-        }
-        if self.surfels.iter().any(|s| s.morph_table.is_some()) {
-            caps |= CAP_SPARSE_MORPH;
-        }
-        caps
+        v6::required_capabilities(&self.rigs, &self.surfels)
     }
 
-    /// Write an independently addressable v5 container (or v6 when capability-gated P1 features exist).
+    /// Write an independently addressable v5 container (or v6 for extended assets).
     pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {
         if self.required_v6_capabilities() != 0 {
             v6::encode(self)

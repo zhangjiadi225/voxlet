@@ -1030,6 +1030,7 @@ pub fn evaluate_actor_skeleton(
         &rotation_keys(bone_rot_overrides),
         cross_fade,
         &parts,
+        &spec.palette_remap,
         out_bricks,
         out_cards,
         out_surfels,
@@ -1038,6 +1039,8 @@ pub fn evaluate_actor_skeleton(
         false,
         None,
         None,
+        None,
+        &mut Vec::new(),
         None,
     );
 }
@@ -1084,6 +1087,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     bone_rot_overrides: &HashMap<(usize, &str), (f32, Quat)>,
     cross_fade: Option<ClipCrossFade<'_>>,
     socket_parts: &[Option<usize>],
+    palette_remap: &[(u8, u8)],
     out_bricks: &mut Vec<EvaluatedBrickInstance>,
     out_cards: &mut Vec<EvaluatedCardInstance>,
     out_surfels: &mut Vec<EvaluatedSurfelInstance>,
@@ -1092,6 +1096,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     subframe_smooth: bool,
     preview_driver: Option<&std::sync::Arc<voxlet_format::RigDriverSpec>>,
     view_values: Option<&HashMap<String, RigDriverSampleValue>>,
+    edits: Option<&crate::layers::Edits>,
+    out_layers: &mut Vec<crate::layers::EvaluatedLayer>,
     observations: Option<&mut Vec<crate::observation::ActorPose>>,
 ) {
     let starts = (out_bricks.len(), out_cards.len(), out_surfels.len());
@@ -1239,18 +1245,26 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     let actor_root_mat = Mat4::from_scale_rotation_translation(root_scale, actor_rot, world_pos);
 
     let remap0 = [
-        spec.palette_remap.first().map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.first().map(|p| p.1).unwrap_or(0),
-        spec.palette_remap.get(1).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(1).map(|p| p.1).unwrap_or(0),
+        palette_remap.first().map(|p| p.0).unwrap_or(0),
+        palette_remap.first().map(|p| p.1).unwrap_or(0),
+        palette_remap.get(1).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(1).map(|p| p.1).unwrap_or(0),
     ];
     let remap1 = [
-        spec.palette_remap.get(2).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(2).map(|p| p.1).unwrap_or(0),
-        spec.palette_remap.get(3).map(|p| p.0).unwrap_or(0),
-        spec.palette_remap.get(3).map(|p| p.1).unwrap_or(0),
+        palette_remap.get(2).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(2).map(|p| p.1).unwrap_or(0),
+        palette_remap.get(3).map(|p| p.0).unwrap_or(0),
+        palette_remap.get(3).map(|p| p.1).unwrap_or(0),
     ];
 
+    let live = rig
+        .extensions
+        .as_ref()
+        .and_then(|ext| ext.live_layers.as_ref());
+    let bone_root = live.map_or(actor_root_mat, |layers| {
+        actor_root_mat * crate::layers::canvas_to_actor(layers)
+    });
+    let mut layer_frames = live.map(|_| vec![None; rig.bones.len()]);
     let mut bone_world_mats = Vec::with_capacity(rig.bones.len());
     let mut bone_world_rots = Vec::with_capacity(rig.bones.len());
     let mut bone_world_scales = Vec::with_capacity(rig.bones.len());
@@ -1316,6 +1330,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             }
         }
 
+        let edit = edits.and_then(|e| e.get(&bi));
+        if let Some(edit) = edit {
+            edit.apply(&mut local_pos, &mut local_rot, &mut local_scale);
+        }
         let local_mat = Mat4::from_scale_rotation_translation(local_scale, local_rot, local_pos);
 
         let (parent_mat, parent_rot, parent_scale) = match bone.parent_index {
@@ -1324,7 +1342,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 bone_world_rots[pi as usize],
                 bone_world_scales[pi as usize],
             ),
-            _ => (actor_root_mat, actor_rot, root_scale),
+            _ => (bone_root, actor_rot, root_scale),
         };
 
         let world_mat = parent_mat * local_mat;
@@ -1335,7 +1353,15 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         bone_world_rots.push(world_rot);
         bone_world_scales.push(world_scale);
 
-        let hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
+        let mut hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
+        if let Some(frames) = &mut layer_frames {
+            let (frame, hidden) = edit
+                .copied()
+                .unwrap_or_default()
+                .sample(sample.frame_index, hidden_by_track);
+            frames[bi] = (!hidden).then_some(frame);
+            hidden_by_track = hidden;
+        }
         if hidden_by_track {
             hidden_bones.push(bi);
             if !matches!(&bone.visual, BoneVisual::IkLimb(_)) {
@@ -1538,6 +1564,35 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         }
     }
 
+    // Resolve the draw order only after the complete parent-first pose is known.
+    let layer_start = out_layers.len();
+    if let (Some(live), Some(frames)) = (live, layer_frames) {
+        for layer in &live.layers {
+            let bi = usize::from(layer.bone_index);
+            let Some(frame) = frames[bi] else { continue };
+            let Some(tile) = layer.frames.get(usize::from(frame)) else {
+                continue;
+            };
+            let Some(&card_index) = card_lookup.get(&tile.card_id) else {
+                continue;
+            };
+            let offset = Vec3::new(
+                f32::from(tile.origin[0]) - layer.pivot[0],
+                f32::from(tile.origin[1]) - layer.pivot[1],
+                0.,
+            );
+            out_layers.push(crate::layers::EvaluatedLayer {
+                actor_index: actor_idx,
+                bone_index: bi,
+                card_index,
+                frame,
+                sampling: layer.sampling,
+                pixels_per_voxel: f32::from(live.canvas[1])
+                    / (live.world_height * spec.scale.abs()),
+                tile_to_world: bone_world_mats[bi] * Mat4::from_translation(offset),
+            });
+        }
+    }
     let mut sockets = Vec::new();
     let mut socket_transforms = Vec::new();
     for (si, socket) in rig.sockets.iter().enumerate() {
@@ -1832,6 +1887,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             });
         let view_input = (needs_view && view_values.is_none()).then(|| {
             Box::new(crate::view::ActorViewInput {
+                layer_edits: edits.cloned(),
                 motion_seed,
                 preview_driver: preview_driver.cloned(),
                 world_pos,
@@ -1850,6 +1906,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 reference_rotations: bone_world_rots,
                 overrides: param_overrides.clone(),
                 socket_parts: socket_parts.to_vec(),
+                palette_remap: palette_remap.to_vec(),
                 surfel_outline_override,
                 previous: cross_fade.as_ref().map(|prev| crate::view::PreviousClip {
                     clip_id: prev.prev_clip_id.to_owned(),
@@ -1889,6 +1946,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             bones: bone_world_mats,
             bricks: starts.0..out_bricks.len(),
             cards: starts.1..out_cards.len(),
+            layers: layer_start..out_layers.len(),
             surfels: starts.2..out_surfels.len(),
             hidden_bones,
             resolved_params,
@@ -2892,6 +2950,100 @@ mod tests {
             .iter()
             .any(|ci| ci.anchor_world.x.abs() < 0.001));
         assert_eq!(snap.brick_instances.len(), 1);
+    }
+
+    #[test]
+    fn palette_is_per_actor_preserved_by_view_replay_and_validated_before_writes() {
+        let mut bundle = directional_bundle();
+        let mut prop = bundle.rigs[0].bones[0].clone();
+        prop.id = "prop".into();
+        prop.visual = BoneVisual::Brick {
+            brick_id: "badge".into(),
+            default_frame: 0,
+        };
+        bundle.rigs[0].bones.push(prop);
+        bundle.bricks.push(VoxelBrickAsset {
+            id: "badge".into(),
+            dims: [2, 1, 1],
+            pivot: [0.5; 3],
+            frames: vec![voxlet_format::VoxelBrickFrame {
+                name: "one".into(),
+                voxels: vec![1, 2],
+                sparse_surface: None,
+            }],
+        });
+        for (index, slot) in (1..=4).zip(&mut bundle.palette.slots[1..=4]) {
+            slot.albedo_rgba = [index, 0, 0, 255];
+        }
+        bundle.actors[0].palette_remap = vec![(1, 3)];
+        let mut second = bundle.actors[0].clone();
+        second.id = "friend".into();
+        bundle.actors.push(second);
+        let mut sim = VoxletSimulation::new(bundle);
+        let apply = |actor: &str, remap| HostPacket::SetActorPalette {
+            actor_id: actor.into(),
+            remap,
+        };
+        let before = sim.actor_palette("hero").unwrap();
+        assert_eq!(before.slots.iter().filter(|s| s.used).count(), 2);
+        assert_eq!(before.defaults, [(1, 3)]);
+        sim.try_apply_packet(apply("hero", vec![(1, 4), (2, 3)]))
+            .unwrap();
+        let sample = sim.step_observed(0.);
+        assert_eq!(sample.frame.brick_instances[0].remap_pair0, [1, 4, 2, 3]);
+        assert_eq!(sample.frame.brick_instances[1].remap_pair0, [1, 3, 0, 0]);
+        assert_eq!(sim.bundle.actors[0].palette_remap, [(1, 3)]);
+        for bad in [
+            vec![(0, 2)],
+            vec![(3, 1)],
+            vec![(1, 0)],
+            vec![(1, 5)],
+            vec![(1, 2), (1, 3)],
+            vec![(1, 2); 5],
+        ] {
+            assert!(sim.try_apply_packet(apply("*", bad)).is_err());
+        }
+        assert!(sim.try_apply_packet(apply("missing", vec![])).is_err());
+        assert_eq!(
+            sim.actor_palette("hero").unwrap().overrides,
+            [(1, 4), (2, 3)]
+        );
+        assert!(sim.actor_palette("friend").unwrap().overrides.is_empty());
+        sim.reconcile_members(sim.bundle.clone());
+        assert_eq!(
+            sim.actor_palette("hero").unwrap().overrides,
+            [(1, 4), (2, 3)]
+        );
+        let receipts = sim
+            .try_apply_packet_with_receipt(apply("*", vec![]))
+            .unwrap();
+        assert_eq!(receipts.len(), 2);
+        assert_eq!(receipts[0].actor_id.as_deref(), Some("hero"));
+        assert_eq!(receipts[0].effect, crate::PacketEffect::Changed);
+        assert_eq!(receipts[1].actor_id.as_deref(), Some("friend"));
+        assert_eq!(receipts[1].effect, crate::PacketEffect::Unchanged);
+        assert_eq!(
+            sim.evaluate_snapshot().brick_instances[0].remap_pair0,
+            [1, 3, 0, 0]
+        );
+        let view = sim.evaluate_view(
+            &sample,
+            &crate::ViewSpec {
+                view_id: "side".into(),
+                camera_version: 1,
+                camera: crate::CameraState {
+                    yaw_rad: -FRAC_PI_2,
+                    ..sample.frame.camera
+                },
+                parallax_strength: 0.,
+                lod_bias: 1.,
+            },
+        );
+        assert_eq!(view.frame.brick_instances[0].remap_pair0, [1, 4, 2, 3]);
+        assert_eq!(view.frame.brick_instances[1].remap_pair0, [1, 3, 0, 0]);
+        let mut card = VoxletSimulation::new(directional_bundle());
+        assert!(card.actor_palette("hero").is_none());
+        assert!(card.try_apply_packet(apply("hero", vec![(1, 2)])).is_err());
     }
 
     #[test]

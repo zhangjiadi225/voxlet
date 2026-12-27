@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use serde_json::json;
+use voxlet_compiler::pack::use_indexed_delta;
+use voxlet_compiler::pipelines::sprite::{import_hand_drawn_to_pack, HandDrawnOptions};
 use voxlet_compiler::{
     dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack,
     export_layer_normal_maps, parse_align_mode, parse_clip_specs, DissectActionsOptions,
@@ -23,9 +25,9 @@ fn parse_downscale_mode(s: &str) -> Result<PixelDownscaleMode, String> {
 }
 
 fn parse_action_spec(spec: &str) -> Result<SpriteActionInput, String> {
-    let (clip_id, rest) = spec
-        .split_once(':')
-        .ok_or_else(|| format!("invalid --action '{spec}', expected clip_id:src1[,src2...][:manifest.json]"))?;
+    let (clip_id, rest) = spec.split_once(':').ok_or_else(|| {
+        format!("invalid --action '{spec}', expected clip_id:src1[,src2...][:manifest.json]")
+    })?;
     let clip_id = clip_id.trim();
     if clip_id.is_empty() {
         return Err(format!("empty clip_id in --action '{spec}'"));
@@ -58,6 +60,8 @@ fn parse_action_spec(spec: &str) -> Result<SpriteActionInput, String> {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    let mut hand_drawn = false;
+    let mut incompatible = None;
     let mut image_path: Option<PathBuf> = None;
     let mut from_dir: Option<PathBuf> = None;
     let mut states_str: Option<String> = None;
@@ -90,7 +94,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        // A hand-drawn canvas is immutable. Reject conflicting options rather
+        // than silently skipping a requested transform or applying a default.
+        let arg = args[i].as_str();
+        if arg.starts_with('-')
+            && !matches!(
+                arg,
+                "--hand-drawn"
+                    | "--out-pack"
+                    | "--out-scene"
+                    | "--out-vxc"
+                    | "-o"
+                    | "--json"
+                    | "--id"
+                    | "--grid"
+                    | "--fps"
+                    | "--world-height"
+            )
+        {
+            incompatible = Some(arg);
+        }
+        match arg {
+            "--hand-drawn" => hand_drawn = true,
             "--out-pack" => {
                 i += 1;
                 out_pack = Some(PathBuf::from(args.get(i).ok_or("missing --out-pack dir")?));
@@ -121,7 +146,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--from-dir" => {
                 i += 1;
-                from_dir = Some(PathBuf::from(args.get(i).ok_or("missing --from-dir <dir>")?));
+                from_dir = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --from-dir <dir>")?,
+                ));
             }
             "--states" => {
                 i += 1;
@@ -249,7 +276,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--palette-ref" => {
                 i += 1;
                 palette_ref = Some(PathBuf::from(
-                    args.get(i).ok_or("missing --palette-ref <anchor.png|dir.vxasset>")?,
+                    args.get(i)
+                        .ok_or("missing --palette-ref <anchor.png|dir.vxasset>")?,
                 ));
             }
             "--indexed-delta" => {
@@ -279,11 +307,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 export_normal_map = true;
             }
             other if !other.starts_with('-') => {
+                if image_path.is_some() {
+                    incompatible = Some("multiple input images");
+                }
                 image_path = Some(PathBuf::from(other));
             }
             other => return Err(format!("unknown option '{other}'")),
         }
         i += 1;
+    }
+
+    if hand_drawn {
+        if let Some(arg) = incompatible {
+            return Err(format!("{arg} cannot be combined with --hand-drawn"));
+        }
+        if out_scene.is_some() && out_pack.is_none() {
+            return Err("--hand-drawn --out-scene needs a persistent --out-pack directory".into());
+        }
     }
 
     let id = id.unwrap_or_else(|| {
@@ -313,7 +353,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     });
 
     if out_pack.is_none() && out_vxc.is_none() {
-        return Err("at least one of --out-vxc <bundle.vxc> or --out-pack <dir> is required".into());
+        return Err(
+            "at least one of --out-vxc <bundle.vxc> or --out-pack <dir> is required".into(),
+        );
     }
     let _temp_work = if out_pack.is_none() || (out_vxc.is_some() && out_scene.is_none()) {
         Some(TempWorkDir::new("dissect-sprite")?)
@@ -328,7 +370,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .as_ref()
             .map(|_| _temp_work.as_ref().unwrap().0.join("scene"))
     });
-    let out_scene = effective_scene;
     let pixelize = if pixelize_mode.is_some()
         || outline_expand.is_some()
         || palette_colors.is_some()
@@ -348,10 +389,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let t0 = Instant::now();
 
-    let rep = if !actions.is_empty() {
+    let rep = if hand_drawn {
+        import_hand_drawn_to_pack(
+            image_path
+                .as_deref()
+                .ok_or("--hand-drawn requires an RGBA8 PNG")?,
+            &pack_dir,
+            effective_scene.as_deref(),
+            &HandDrawnOptions {
+                id: &id,
+                grid,
+                fps,
+                world_height_voxels,
+            },
+        )
+        .map_err(|e| e.to_string())?
+    } else if !actions.is_empty() {
         let rep = dissect_actions_to_pack(
             &pack_dir,
-            out_scene.as_deref(),
+            effective_scene.as_deref(),
             &DissectActionsOptions {
                 id: id.clone(),
                 actions,
@@ -371,8 +427,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         if export_normal_map {
-            export_layer_normal_maps(&pack_dir.join("cards"), 2.0)
-                .map_err(|e| e.to_string())?;
+            export_layer_normal_maps(&pack_dir.join("cards"), 2.0).map_err(|e| e.to_string())?;
         }
         rep
     } else if let Some(dir) = from_dir {
@@ -386,7 +441,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             &dir,
             states_filter.as_deref(),
             &pack_dir,
-            out_scene.as_deref(),
+            effective_scene.as_deref(),
             &DissectSpriteOptions {
                 id: id.clone(),
                 target_height,
@@ -414,7 +469,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         dissect_spritesheet_to_pack(
             &img,
             &pack_dir,
-            out_scene.as_deref(),
+            effective_scene.as_deref(),
             &DissectSpriteOptions {
                 id: id.clone(),
                 grid,
@@ -440,7 +495,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
 
     let vxc_bytes = if let Some(vxc_path) = out_vxc.as_deref() {
-        let scene_dir = out_scene
+        let scene_dir = effective_scene
             .as_deref()
             .ok_or("internal error: missing scene dir for --out-vxc")?;
         let (_, len) = compile_scene_dir_to_vxc(scene_dir, vxc_path)?;
@@ -449,7 +504,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         None
     };
 
-    let codec_label = if indexed_delta == Some(true) {
+    let codec_label = if !hand_drawn && use_indexed_delta(indexed_delta, rep.frame_count) {
         "indexed-delta 256c"
     } else {
         "RGBA8 lossless"
@@ -501,3 +556,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hand_drawn_rejects_pixel_processing_regardless_of_option_order() {
+        for (arguments, conflict) in [
+            ("art.png --hand-drawn --indexed-delta", "--indexed-delta"),
+            (
+                "art.png --target-height 128 --hand-drawn",
+                "--target-height",
+            ),
+            ("--hand-drawn art.png --bg-tolerance 0", "--bg-tolerance"),
+            ("--hand-drawn art.png other.png", "multiple input images"),
+        ] {
+            let args: Vec<_> = arguments.split_whitespace().map(str::to_owned).collect();
+            let error = super::run(&args).unwrap_err();
+            assert!(error.contains(conflict) && error.contains("--hand-drawn"));
+        }
+    }
+}

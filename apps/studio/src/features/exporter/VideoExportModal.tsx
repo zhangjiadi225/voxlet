@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
+import type { FrameSize, Performance } from '../projects';
 import {
   BORDER,
   COLORS,
@@ -12,6 +13,7 @@ import {
   SegmentedControl,
   Switch,
   useI18n,
+  triggerDownload,
 } from '../../shared';
 import {
   captureCanvasPng,
@@ -31,13 +33,13 @@ export interface VideoExportModalProps {
   open: boolean;
   onClose: () => void;
   renderSourceCanvas: (snapshot: boolean) => HTMLCanvasElement | null;
+  previewSize?: readonly [number, number];
   requireExactReplay?: boolean;
   storyboard: VoxletStoryboardSequence;
   bundleName: string;
   transparentBg: boolean;
   onTransparentBgChange: (next: boolean) => void;
-  onStartReplay: () => void;
-  onStopReplay: () => void;
+  createPerformance?: (sequence: VoxletStoryboardSequence, size: FrameSize, signal: AbortSignal) => Promise<Performance>;
   renderFrameAt?: (timeMs: number) => Promise<void>;
   onBeginDeterministicExport?: (size: { width: number; height: number }, snapshot: boolean) => void;
   onEndDeterministicExport?: () => void;
@@ -62,28 +64,17 @@ function sanitizeStem(name: string): string {
   return cleaned || 'voxlet_export';
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   open,
   onClose,
   renderSourceCanvas,
+  previewSize,
   requireExactReplay = false,
   storyboard,
   bundleName,
   transparentBg,
   onTransparentBgChange,
-  onStartReplay,
-  onStopReplay,
+  createPerformance,
   renderFrameAt,
   onBeginDeterministicExport,
   onEndDeterministicExport,
@@ -97,6 +88,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const [fps, setFps] = useState<number>(30);
   const [durationMs, setDurationMs] = useState<number>(storyboard.duration_ms || 4000);
   const [format, setFormat] = useState<ExportFormat>('mp4');
+  const [matchPreview, setMatchPreview] = useState(true);
   const [recording, setRecording] = useState(false);
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -111,8 +103,8 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setAspect(aspectFromStoryboard(storyboard.aspect));
-    setFps(FPS_OPTIONS.includes(storyboard.fps) ? storyboard.fps : 30);
-    setDurationMs(Math.max(500, storyboard.duration_ms || 4000));
+    setFps(storyboard.fps);
+    setDurationMs(storyboard.duration_ms || 4000);
     setErrorMsg(null);
     setStatusMsg(null);
     setProgress(0);
@@ -134,10 +126,10 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, recording, onClose]);
 
-  const dims = useMemo(
-    () => resolveExportDimensions(aspect, resolution),
-    [aspect, resolution]
-  );
+  const previewMatched = format === 'png' && matchPreview && previewSize !== undefined;
+  const dims = previewMatched
+    ? { width: previewSize[0], height: previewSize[1] }
+    : resolveExportDimensions(aspect, resolution);
 
   const mimeHint = useMemo(() => (open ? pickSupportedWebMMime() : ''), [open]);
 
@@ -164,7 +156,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     };
   }, [open, format, dims.width, dims.height, fps]);
 
-  const deterministicAvailable = Boolean(renderFrameAt && probedCodec);
+  const deterministicAvailable = Boolean((renderFrameAt || createPerformance) && probedCodec);
 
   const cliCmd = useMemo(() => {
     const stem = sanitizeStem(bundleName);
@@ -175,7 +167,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     const transparentFlag = transparentBg ? ' --transparent' : '';
     const storyboardFlag =
       storyboard.events.length > 0 ? ` --storyboard ${stem}.storyboard.json` : '';
-    return `voxlet render-video ${stem}.vxc ${outFlag} --width ${dims.width} --height ${dims.height} --fps ${fps} --duration-ms ${durationMs}${transparentFlag}${storyboardFlag}`;
+    return `voxlet render-video ${stem}.vxc ${outFlag} --clock exact --width ${dims.width} --height ${dims.height} --fps ${fps} --duration-ms ${durationMs}${transparentFlag}${storyboardFlag}`;
   }, [
     bundleName,
     dims.width,
@@ -239,20 +231,28 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     let completedOrCancelled = false;
     let webCodecsError: unknown = null;
 
-    if (renderFrameAt && isWebCodecsSupported()) {
+    if ((createPerformance || renderFrameAt) && isWebCodecsSupported()) {
+      let player: Performance | undefined;
       setActivePipelineLabel(`Encoding ${format.toUpperCase()} frame-by-frame (WebCodecs)...`);
       try {
-        onBeginDeterministicExport?.(dims, false);
-        began = true;
+        if (createPerformance) {
+          player = await createPerformance(storyboard, dims, controller.signal);
+        } else {
+          onBeginDeterministicExport?.(dims, false);
+          began = true;
+        }
         const blob = await exportDeterministicVideoWebCodecs({
-          sourceCanvas: canvas,
+          sourceCanvas: player?.canvas ?? canvas,
           width: dims.width,
           height: dims.height,
           fps,
           durationMs,
           format,
           transparent: transparentBg,
-          renderFrameAt,
+          renderFrameAt: player ? async time => {
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            player!.render(time);
+          } : renderFrameAt!,
           signal: controller.signal,
           onProgress: setProgress,
         });
@@ -266,10 +266,15 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         if ((err as Error).name === 'AbortError') {
           completedOrCancelled = true;
           setStatusMsg('Export cancelled.');
+        } else if (createPerformance && !player) {
+          // An invalid project will also fail in MediaRecorder. Keep the original cue error.
+          completedOrCancelled = true;
+          setErrorMsg(String(err));
         } else {
           webCodecsError = err;
         }
       } finally {
+        player?.close();
         if (began) onEndDeterministicExport?.();
       }
     }
@@ -280,11 +285,12 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     } else if (!completedOrCancelled) {
       setActivePipelineLabel('Recording WebGPU canvas (MediaRecorder fallback)...');
       setProgress(0);
-      const hasEvents = storyboard.events.length > 0;
-      if (hasEvents) onStartReplay();
+      let player: Performance | undefined;
       try {
+        player = await createPerformance?.(storyboard, dims, controller.signal);
         const blob = await recordCanvasToWebM({
-          sourceCanvas: canvas,
+          sourceCanvas: player?.canvas ?? canvas,
+          renderFrame: player?.render,
           width: dims.width,
           height: dims.height,
           fps,
@@ -311,7 +317,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
           setErrorMsg(`${prefix}${(err as Error).message || 'Video export failed'}`);
         }
       } finally {
-        if (hasEvents) onStopReplay();
+        player?.close();
       }
     }
 
@@ -403,13 +409,20 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
         {/* Body */}
         <div style={{ padding: 16, display: 'grid', gap: 12 }}>
           <div className="vx-card" style={{ gap: 12 }}>
+            {format === 'png' && previewSize && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>{tr('Match preview', '按预览尺寸导出')} · {previewSize.join(' × ')} px</span>
+                <Switch checked={matchPreview} disabled={recording} onChange={setMatchPreview}
+                  ariaLabel={tr('Match preview', '按预览尺寸导出')} />
+              </div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div style={{ display: 'grid', gap: 5 }}>
                 <span style={{ fontSize: 11, color: COLORS.textSecondary }}>{tr('Aspect Ratio', '画幅比例')}</span>
                 <SegmentedControl<ExportAspectRatio>
                   fullWidth
                   size="sm"
-                  disabled={recording}
+                  disabled={recording || previewMatched}
                   value={aspect}
                   onChange={setAspect}
                   options={ASPECT_OPTIONS.map((a) => ({ value: a, label: a }))}
@@ -421,7 +434,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                 <SegmentedControl<BaseResolution>
                   fullWidth
                   size="sm"
-                  disabled={recording}
+                  disabled={recording || previewMatched}
                   value={resolution}
                   onChange={setResolution}
                   options={RESOLUTION_OPTIONS.map((r) => ({ value: r, label: `${r}p` }))}
@@ -438,7 +451,8 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                   disabled={recording}
                   value={fps}
                   onChange={setFps}
-                  options={FPS_OPTIONS.map((f) => ({ value: f, label: `${f} fps` }))}
+                  options={[...new Set([...FPS_OPTIONS, storyboard.fps])].sort((a, b) => a - b)
+                    .map(f => ({ value: f, label: `${f} fps` }))}
                 />
               </div>
 
@@ -465,13 +479,13 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
                 <input
                   type="number"
                   className="vx-input vx-num"
-                  min={500}
+                  min={1}
                   max={60000}
                   step={250}
                   disabled={recording || format === 'png'}
                   value={durationMs}
                   onChange={(e) =>
-                    setDurationMs(Math.max(500, Math.min(60000, Number(e.target.value) || 4000)))
+                    setDurationMs(Math.max(1, Math.min(60000, Math.round(Number(e.target.value)) || 1)))
                   }
                   style={{
                     width: '100%',
@@ -502,6 +516,13 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
               </div>
             </div>
           </div>
+
+          {transparentBg && format !== 'png' && (
+            <div style={{ fontSize: 11, color: COLORS.amber }}>
+              {tr('Video may flatten transparency. For alpha, use Create → PNG sequence.',
+                '视频编码可能合并背景。需要保留透明通道时，请使用「创作 → 透明序列」。')}
+            </div>
+          )}
 
           {/* Pipeline Info Strip */}
           <div
@@ -612,8 +633,8 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ color: COLORS.textSecondary, fontSize: 10.5 }}>
                 {tr(
-                  'Offline Lossless CLI Command (ffmpeg · MP4 / ProRes 4444 / Alpha WebM)',
-                  '离线无损 CLI 渲染命令（ffmpeg · MP4 / ProRes 4444 / 透明 WebM）'
+                  'CLI example · use local asset and storyboard paths',
+                  '命令行示例 · 请替换为本地素材和分镜路径'
                 )}
               </span>
               <button
@@ -643,6 +664,10 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
             >
               {cliCmd}
             </pre>
+            {createPerformance && <span style={{ color: COLORS.textTertiary, fontSize: 10.5 }}>
+              {tr('This example does not read Studio projects or apply editor overrides.',
+                '此命令不会读取工作台工程或应用编辑器内的造型调整。')}
+            </span>}
           </div>
         </div>
 

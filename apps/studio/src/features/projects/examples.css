@@ -1,0 +1,69 @@
+.vx-examples {
+  width: min(840px, calc(100vw - 48px));
+  max-height: calc(100dvh - 44px);
+  padding: 18px;
+  margin: auto;
+  color: #eff1f5;
+  background: #16171a;
+  border: 1px solid #383a40;
+  border-radius: 14px;
+  box-shadow: 0 20px 80px #0009;
+  font-size: 12px;
+}
+
+.vx-examples::backdrop { background: #070a0ed4; }
+.vx-examples header, .vx-examples footer { display: flex; align-items: center; gap: 9px; }
+.vx-examples header > span, .vx-examples footer > span { flex: 1; color: #b4bac4; line-height: 1.4; }
+.vx-examples header strong { font-size: 15px; }
+
+.vx-example-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.vx-example {
+  position: relative;
+  --preview-height: clamp(118px, calc((100dvh - 310px) / 2), 221px);
+}
+.vx-example > button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  padding: 0 12px 12px;
+  position: relative;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: radial-gradient(ellipse 90% 84% at 50% 36%, color-mix(in srgb, var(--tint) 13%, #1d2026), #1d2026);
+  border: 1px solid #343842;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.vx-example > button:hover { border-color: #7e8da7; }
+.vx-example > button[aria-pressed="true"] { border-color: #5f9cff; box-shadow: 0 0 0 1px #5f9cff; }
+.vx-example > button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.vx-example img { height: var(--preview-height); width: 100%; object-fit: contain; }
+.vx-example > button > strong { font-size: 13px; margin-top: 2px; }
+.vx-example > button > span { display: flex; justify-content: space-between; color: #aeb6c5; margin-top: 5px; }
+.vx-example > button .vx-example-play {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  border: 1px solid #ffffff2e;
+  padding: 6px;
+  background: #12151d9c;
+  color: #fff;
+  border-radius: 50%;
+}
+.vx-example-preview { position: absolute; inset: 1px 1px auto; height: var(--preview-height); overflow: hidden; border-radius: 9px; }
+.vx-example-preview { --vx-preview-bg: #1d2026; }
+.vx-example-preview .vx-btn { font-size: 10px; }
+
+@media (max-width: 720px) {
+  .vx-example-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vx-examples footer { flex-wrap: wrap; }
+  .vx-examples footer > span { flex-basis: 100%; }
+}

@@ -16,6 +16,12 @@ pub(super) const UNIFIED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/composite.wgsl"),
 );
 
+pub(super) const HAND_DRAWN_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/srgb.wgsl"),
+    "\n",
+    include_str!("shaders/hand_drawn.wgsl"),
+);
+
 pub(super) const VIEW_EFFECTS_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
@@ -84,6 +90,64 @@ pub(crate) struct VoxletPipelines {
     pub blit_pipeline: wgpu::RenderPipeline,
 }
 
+pub(super) fn flat_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    vertex: &str,
+    fragment: &str,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fragment),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some(vertex),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview: None,
+        cache: None,
+    })
+}
+
+pub(super) fn texture(
+    device: &wgpu::Device,
+    [width, height]: [u32; 2],
+    label: &str,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
 fn gbuffer_targets() -> [Option<wgpu::ColorTargetState>; 3] {
     std::array::from_fn(|_| {
         Some(wgpu::ColorTargetState {
@@ -107,19 +171,25 @@ fn gbuffer_depth() -> Option<wgpu::DepthStencilState> {
 /// Delay both shader compilation and allocation until the first emitter or burst.
 pub(super) fn create_emitter_pipelines(
     device: &wgpu::Device,
-) -> (wgpu::ComputePipeline, wgpu::RenderPipeline) {
+) -> (
+    wgpu::ComputePipeline,
+    wgpu::ComputePipeline,
+    wgpu::RenderPipeline,
+) {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-persistent-particles"),
         source: wgpu::ShaderSource::Wgsl(PARTICLE_EMITTER_WGSL_SOURCE.into()),
     });
-    let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("voxlet-particle-step"),
-        layout: None,
-        module: &shader,
-        entry_point: Some("cs_particle_step_emit"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
+    let compute = |entry| {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: None,
+            module: &shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    };
     let render = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-particle-draw"),
         layout: None,
@@ -154,7 +224,11 @@ pub(super) fn create_emitter_pipelines(
         multiview: None,
         cache: None,
     });
-    (compute, render)
+    (
+        compute("cs_particle_index"),
+        compute("cs_particle_step_emit"),
+        render,
+    )
 }
 
 pub(crate) fn create_voxlet_pipelines(

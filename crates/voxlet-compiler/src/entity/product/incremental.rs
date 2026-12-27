@@ -324,7 +324,20 @@ impl Compilation {
                         work.updated_surface_tracks.push(key.clone());
                         base.update_tracks(doc, key, changed, &mut work)?
                     }
-                    _ => doc.compile_with(key, reuse.as_ref())?,
+                    _ => {
+                        // Track edits preserve every live drawing, crop origin
+                        // and source ID. Rebuild the keys from the source.
+                        let drawings = match (&base, rep) {
+                            (
+                                Base::Edited {
+                                    changed: Some(_), ..
+                                },
+                                Representation::Pixels(art),
+                            ) if art.live.is_some() => old.map(|o| &o.product),
+                            _ => None,
+                        };
+                        doc.compile_with(key, reuse.as_ref(), drawings)?
+                    }
                 };
                 if matches!(rep, Representation::Surface(_)) && doc.actions.len() > 1 {
                     for clip in &product.bundle.rigs[0].clips {

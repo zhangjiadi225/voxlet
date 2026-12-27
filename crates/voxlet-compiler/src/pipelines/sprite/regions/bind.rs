@@ -164,6 +164,7 @@ impl Confirmation {
         }
         let art = PixelArt {
             canvas: analysis.canvas,
+            live: None,
             observed: Some(super::Origin {
                 source_id: analysis.source_id.clone(),
                 grid: analysis.grid,

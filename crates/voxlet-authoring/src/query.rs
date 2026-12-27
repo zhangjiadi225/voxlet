@@ -55,6 +55,11 @@ pub enum Query {
         beat: usize,
         canvas: [u16; 2],
     },
+    PixelColors {
+        rep: String,
+        action: String,
+        part: String,
+    },
     ProbeRegion(RegionQuery),
     Pick {
         rep: String,
@@ -262,6 +267,9 @@ impl Query {
                     let mut sources = serde_json::Map::new();
                     for &part in &selected {
                         let data = match rep {
+                            Representation::Pixels(art) if art.live.is_some() => {
+                                source::live_layer(art, part, None, false)?
+                            }
                             Representation::Pixels(art) => {
                                 let l = art
                                     .layers
@@ -313,6 +321,10 @@ impl Query {
                 };
                 report["configured"] = json!(!policy.rules.is_empty());
                 report
+            }
+            Self::PixelColors { rep, action, part } => {
+                let product = load(rep)?;
+                source::pixel_colors(doc, &product.borrow().locations, rep, action, part)?
             }
             Self::Pixel {
                 rep,

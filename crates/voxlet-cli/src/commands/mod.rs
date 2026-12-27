@@ -65,9 +65,10 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "dissect-sprite",
         category: "craft",
-        usage: "dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --from-dir <dir>> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --grid CxR|--auto-slice --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor> --indexed-delta --matting-cmd <cmd> --export-normal-map --json]",
+        usage: "dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --from-dir <dir>> [--out-vxc <bundle.vxc> | --out-pack <dir> --out-scene <dir>] [--id <name> --grid CxR|--auto-slice --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 --palette-colors <K> --palette-ref <anchor> --indexed-delta --matting-cmd <cmd> --export-normal-map --json]\n  --hand-drawn preserves an sRGB RGBA8 PNG or exact --grid without cropping, keying, resizing or quantization",
         summary: "Dissect 2D spritesheets, .vxasset folders, or multi-state directories into RGBA8 / indexed-delta sprites",
         examples: &[
+            "voxlet dissect-sprite artwork.png --hand-drawn --out-vxc target/artwork.vxc --json",
             "voxlet dissect-sprite sheet.png --grid 4x2 --clips idle:0-3,walk:4-7 --out-vxc target/hero.vxc --json",
             "voxlet dissect-sprite --action idle:idle.webp:idle.json --output-fps 12 --out-vxc target/pet.vxc",
         ],
@@ -174,7 +175,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|entity-v5|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",
@@ -209,12 +210,13 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-qa",
         category: "inspect",
-        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]",
+        usage: "render-qa <bundle.vxc | scene.json | .vxvideo | .vxasset> --out <dir> [--layer <subject>] [--width 1280 --height 640 --upscale 2 --preset <id> --clip <clip_id> --transparent --gif-frames 16 --gif-step-ms 650 --gif-delay-ms 120 --seek-ms 2200 --tour --diag-views --sprite-qa]\n       render-qa <single.vxc | single.vxpack> --hand-drawn --out <dir> [--height <px>]",
         summary: "Render headless GPU QA stills, 4-panel sheet, 6-view diagnostics, sprite QA JSON/filmstrip & living GIF",
         examples: &[
             "voxlet render-qa target/pet.vxc --out target/qa --sprite-qa --width 640 --height 480",
             "voxlet render-qa target/start.vxc --out target/qa --seek-ms 0 --gif-frames 24 --gif-step-ms 100 --gif-delay-ms 100",
             "voxlet render-qa target/stage.vxc --out target/qa --diag-views",
+            "voxlet render-qa target/art.vxc --hand-drawn --out target/proof --height 160",
         ],
         run: render_qa::run,
     },

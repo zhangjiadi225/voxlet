@@ -14,6 +14,9 @@ mod camera_uniform;
 pub mod effects;
 pub use effects::{EffectCommand, STRIDE as VIEW_EFFECT_STRIDE};
 mod gbuffer;
+mod hand_drawn;
+mod layers;
+pub use hand_drawn::HandDrawnProof;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
 pub mod mesher;
@@ -298,6 +301,7 @@ pub struct VoxletGpuRenderer {
     pub queue: wgpu::Queue,
     pub adapter_info: Option<wgpu::AdapterInfo>,
     surface_format: wgpu::TextureFormat,
+    layers: Option<layers::Compositor>,
     pixel_upscale: u32,
 
     scene_bgl: wgpu::BindGroupLayout,
@@ -642,6 +646,7 @@ impl VoxletGpuRenderer {
             device,
             queue,
             adapter_info: None,
+            layers: None,
             surface_format,
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
@@ -1161,6 +1166,7 @@ impl VoxletGpuRenderer {
         )?;
         self.brick_frame_offsets = brick_frame_offsets;
         self.card_frame_offsets = card_frame_offsets;
+        self.layers = None;
         self.view_effects = None;
         self.timeline = effects::EffectTimeline::default();
         self.morph_cache.clear();
@@ -1378,12 +1384,8 @@ impl VoxletGpuRenderer {
     ) -> RenderStats {
         let observing = matches!(pass, DrawPass::Observation { .. });
         let show_particles = !matches!(pass, DrawPass::Observation { live: false, .. });
-        let show_live_effects = matches!(
-            pass,
-            DrawPass::Playback
-                | DrawPass::OrderedReadback
-                | DrawPass::Observation { live: true, .. }
-        );
+        let show_live_effects =
+            show_particles && !matches!(pass, DrawPass::Capture(_) | DrawPass::Reference { .. });
         let upscale = if let DrawPass::Observation { upscale, .. } = &pass {
             // Keep the playback setting and reuse render targets of the same size.
             snapshot.pixel_upscale_override.unwrap_or(*upscale).max(1)
@@ -1394,6 +1396,13 @@ impl VoxletGpuRenderer {
             self.pixel_upscale
         };
         let (vw, vh) = Self::view_size(upscale, output_w, output_h);
+        let layers = layers::Batch::prepare(
+            snapshot,
+            &self.card_frame_offsets,
+            [output_w, output_h],
+            &pass,
+            self.device.limits().max_texture_dimension_2d,
+        );
         self.ensure_gbuffer(vw, vh);
 
         let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
@@ -2162,11 +2171,11 @@ impl VoxletGpuRenderer {
             }
         }
         let particles = self.persistent.as_ref().filter(|_| show_particles);
-        let layers = self
+        let view_effects = self
             .view_effects
             .as_ref()
             .filter(|fx| show_live_effects && fx.visible(&frustum.uniform.view_proj));
-        if particles.is_some() || layers.is_some() {
+        if particles.is_some() || view_effects.is_some() {
             let mut ppass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-particles-and-effects-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2191,12 +2200,23 @@ impl VoxletGpuRenderer {
             if let Some(particles) = particles {
                 particles.draw(&mut ppass);
             }
-            if let Some(effects) = layers {
+            if let Some(effects) = view_effects {
                 effects.draw(&mut ppass, &self.scene_bg);
             }
         }
 
-        {
+        if layers.len() > 0 {
+            self.layers
+                .get_or_insert_with(|| layers::Compositor::new(&self.device, self.surface_format))
+                .encode(
+                    &self.device,
+                    &mut encoder,
+                    &self.voxel_pool_sbuf,
+                    targets,
+                    output_view,
+                    &layers,
+                );
+        } else {
             let mut bpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-blit-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2222,7 +2242,7 @@ impl VoxletGpuRenderer {
             visible_chunks,
             total_chunks: self.chunk_meshes.len(),
             brick_instances: gpu_bricks.len(),
-            card_instances: gpu_cards.len() + card_effects.len(),
+            card_instances: gpu_cards.len() + card_effects.len() + layers.len(),
             surfel_instances: surfel_draws.len() + usize::from(surfel_morph_draw.is_some()),
             active_surfels: active_surfels_count,
             persistent_particles_capacity: self
@@ -2375,7 +2395,14 @@ impl HeadlessFramePipeliner {
         snapshot: &SimFrameSnapshot,
     ) -> RenderStats {
         let (_, view) = &self.textures[self.next_slot];
-        renderer.render_to_view(bundle, snapshot, view, self.width, self.height)
+        renderer.draw_view(
+            bundle,
+            snapshot,
+            view,
+            self.width,
+            self.height,
+            DrawPass::Video,
+        )
     }
 
     pub fn submit_frame(

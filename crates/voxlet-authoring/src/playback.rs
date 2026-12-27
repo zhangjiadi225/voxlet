@@ -421,6 +421,46 @@ pub fn locate(
     }
     match source {
         SourceMap::Pixels { frames } => pixel_frame(world, frames, frame, pose)?.locate(marker),
+        SourceMap::LiveLayers { .. } => {
+            if marker.particle.is_some() {
+                return Err("a particle marker requires a surface".into());
+            }
+            let rig = world
+                .rigs
+                .iter()
+                .find(|r| r.id == pose.rig_id)
+                .ok_or("missing actor rig")?;
+            let index = rig
+                .bones
+                .iter()
+                .position(|b| b.id == *part)
+                .ok_or_else(|| format!("missing layer {part}"))?;
+            let basis = *pose.bones.get(index).ok_or("missing evaluated pose")?;
+            let layer = rig
+                .extensions
+                .as_ref()
+                .and_then(|e| e.live_layers.as_ref())
+                .and_then(|l| l.layers.iter().find(|l| l.bone_index as usize == index))
+                .ok_or("missing live drawing")?;
+            let point = match &marker.anchor {
+                Some(id) => *layer
+                    .anchors
+                    .get(id)
+                    .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
+                None => layer.pivot,
+            };
+            let offset = Vec2::from(point) - Vec2::from(layer.pivot);
+            Ok(Location {
+                position: basis.transform_point3(offset.extend(0.)).to_array(),
+                visible_pixels: None,
+                frame: None,
+                image_id: None,
+                bound_particles: None,
+                influences: None,
+                units: "world",
+                basis,
+            })
+        }
         SourceMap::Surface { parts } => {
             let info = parts
                 .get(part)

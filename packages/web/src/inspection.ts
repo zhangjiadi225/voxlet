@@ -1,5 +1,7 @@
 import {
   supportsVoxletExport,
+  type VoxletLayerInfo,
+  type VoxletLayerOverride,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
   type VoxletTake,
@@ -10,6 +12,28 @@ import {
 } from '@voxlet/protocol';
 
 type Engine = WasmVoxletEngineInstance | null;
+
+export function getLiveLayers(engine: Engine, actorId: string): VoxletLayerInfo[] {
+  if (!engine?.getLiveLayersJson) return [];
+  try {
+    const layers = JSON.parse(engine.getLiveLayersJson(actorId));
+    return Array.isArray(layers) ? layers : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setLayerOverride(
+  engine: Engine, actorId: string, part: string, edit: VoxletLayerOverride | null,
+): void {
+  if (!engine?.setLayerOverrideJson) throw Error('Live layer editing unavailable');
+  // JSON.stringify would convert an invalid numeric pin (e.g. frame: NaN)
+  // to null and silently resume the animated channel instead.
+  if (edit && Object.values(edit).some(v => typeof v === 'number' && !Number.isFinite(v))) {
+    throw Error('Layer adjustments must be finite');
+  }
+  engine.setLayerOverrideJson(actorId, part, JSON.stringify(edit));
+}
 
 /** The module can be older than this package or omit the authoring compiler. */
 export function runtimeCapabilities(engine: Engine, module: WasmVoxletModule | null): VoxletRuntimeCapabilities {

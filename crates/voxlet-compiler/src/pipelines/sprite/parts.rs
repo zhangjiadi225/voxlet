@@ -1,10 +1,12 @@
 //! Skeleton-aware 2D authoring. Layer order controls compositing; parent order controls motion.
+mod live;
 mod raster;
 use super::pack_writer::{build_dissected_world_bundle, PackWriteParams};
 use crate::entity::{Action, Document, REST};
 use crate::media::storage::content_hash;
 use glam::{Affine2, Vec2};
 use image::{Rgba, RgbaImage};
+pub use live::{DrawingKey, LayerSource, LiveArt, PngTile};
 pub(super) use raster::Budget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +18,13 @@ use voxlet_format::{
 #[serde(deny_unknown_fields)]
 pub struct PixelArt {
     pub canvas: [u16; 2],
+    #[serde(default)]
     pub palette: BTreeMap<String, String>,
+    #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Explicit v5 opt-in. Legacy palette layers retain their original bake path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveArt>,
     #[serde(default)]
     pub world_height: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,21 +98,48 @@ impl Region {
         })
     }
 
-    pub(crate) fn recolor(&self, rows: &mut [String], from: &str, to: &str) -> Result<(), String> {
+    // Count and edit the same contributors. A transformed source pixel can
+    // contribute to several visible canvas pixels, or to none at all.
+    fn visible_source_pixels(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         let inverse = Affine2::from_cols_array(&self.transform).inverse();
-        let mut found = false;
-        for &[y, left, right] in &self.runs {
-            for x in left..right {
+        self.runs.iter().flat_map(move |&[y, left, right]| {
+            (left..right).map(move |x| {
                 let local = inverse
                     .transform_point2(Vec2::new(x as f32 + 0.5, y as f32 + 0.5))
                     .floor();
-                let start = local.x as usize * from.len();
-                let row = rows.get_mut(local.y as usize).ok_or("bad source row")?;
-                let range = start..start + from.len();
-                if row.get(range.clone()) == Some(from) {
-                    row.replace_range(range, to);
-                    found = true;
-                }
+                (local.x as usize, local.y as usize)
+            })
+        })
+    }
+
+    /// Projected canvas pixel counts keyed by the original fixed-width glyph.
+    pub fn visible_glyphs<'a>(
+        &self,
+        rows: &'a [String],
+        width: usize,
+    ) -> Result<BTreeMap<&'a str, u32>, String> {
+        let mut counts = BTreeMap::new();
+        for (x, y) in self.visible_source_pixels() {
+            let glyph = rows
+                .get(y)
+                .and_then(|row| {
+                    row.get(x.checked_mul(width)?..x.checked_add(1)?.checked_mul(width)?)
+                })
+                .ok_or("bad source pixel")?;
+            *counts.entry(glyph).or_default() += 1;
+        }
+        Ok(counts)
+    }
+
+    pub(crate) fn recolor(&self, rows: &mut [String], from: &str, to: &str) -> Result<(), String> {
+        let mut found = false;
+        for (x, y) in self.visible_source_pixels() {
+            let start = x * from.len();
+            let row = rows.get_mut(y).ok_or("bad source row")?;
+            let range = start..start + from.len();
+            if row.get(range.clone()) == Some(from) {
+                row.replace_range(range, to);
+                found = true;
             }
         }
         if !found {
@@ -168,6 +202,29 @@ struct Colors {
 }
 
 impl PixelArt {
+    /// Part and action IDs of explicit drawing channels in either source format.
+    pub fn drawing_actions(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.layers
+            .iter()
+            .flat_map(|layer| {
+                layer
+                    .keys
+                    .keys()
+                    .map(|id| (layer.part.as_str(), id.as_str()))
+            })
+            .chain(
+                self.live
+                    .iter()
+                    .flat_map(|art| &art.layers)
+                    .flat_map(|layer| {
+                        layer
+                            .keys
+                            .keys()
+                            .map(|id| (layer.part.as_str(), id.as_str()))
+                    }),
+            )
+    }
+
     /// Original pixel grids use one byte. Fixed-width ASCII keys also represent
     /// the full palette of a multicolor import without quantization.
     pub fn glyph_width(&self) -> usize {

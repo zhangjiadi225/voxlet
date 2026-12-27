@@ -16,10 +16,12 @@ mod control;
 pub use control::{ActorQuery, NearbyActors};
 pub mod director;
 pub mod ik;
+pub mod layers;
 pub mod math;
 pub mod media;
 pub mod observation;
 pub mod packet;
+pub mod palette;
 mod preview;
 mod receipt;
 mod scene_edit;
@@ -111,6 +113,7 @@ pub struct SimFrameSnapshot {
     pub wind_strength: f32,
     pub brick_instances: Vec<EvaluatedBrickInstance>,
     pub card_instances: Vec<EvaluatedCardInstance>,
+    pub layer_instances: Vec<layers::EvaluatedLayer>,
     pub surfel_instances: Vec<EvaluatedSurfelInstance>,
     pub surfel_skin_matrices: Vec<[[f32; 4]; 3]>,
     pub surfel_morph_weights: Vec<f32>,
@@ -175,6 +178,7 @@ struct ActorRuntime {
     scale: f32,
     spawned: bool,
     visual_overrides: Vec<Option<usize>>,
+    palette_override: Vec<(u8, u8)>,
     visual_radius: f32,
     position: Vec3,
     yaw: f32,
@@ -220,6 +224,7 @@ impl ActorRuntime {
 pub struct VoxletSimulation {
     pub bundle: VoxletWorldBundle,
     brick_lookup: HashMap<String, usize>,
+    brick_materials: Vec<std::sync::OnceLock<Vec<u8>>>,
     card_lookup: HashMap<String, usize>,
     surfel_lookup: HashMap<String, usize>,
     weight_ramps: Vec<glam::Vec4>,
@@ -229,6 +234,7 @@ pub struct VoxletSimulation {
     actor_lookup: HashMap<String, usize>,
     actors: Vec<ActorRuntime>,
     bone_previews: HashMap<usize, preview::BonePreview>,
+    layer_overrides: HashMap<usize, layers::Edits>,
     pub camera: CameraState,
     camera_goal: Option<CameraState>,
     pub time_ms: u64,
@@ -403,6 +409,7 @@ impl VoxletSimulation {
                 scale: spec.scale,
                 spawned: false,
                 visual_overrides,
+                palette_override: Vec::new(),
                 visual_radius,
                 position: pos,
                 yaw,
@@ -441,6 +448,7 @@ impl VoxletSimulation {
 
         let actor_count = actors.len();
         Self {
+            brick_materials: vec![Default::default(); bundle.bricks.len()],
             bundle,
             brick_lookup,
             card_lookup,
@@ -452,6 +460,7 @@ impl VoxletSimulation {
             actor_lookup,
             actors,
             bone_previews: HashMap::new(),
+            layer_overrides: HashMap::new(),
             camera: initial_cam,
             camera_goal: None,
             time_ms: 0,
@@ -1140,13 +1149,20 @@ impl VoxletSimulation {
                     }
                 }
             }
+            HostPacket::SetActorPalette { actor_id, remap } => {
+                self.set_actor_palette(&actor_id, remap, &mut report)?
+            }
             HostPacket::SetSocketPart {
                 actor_id,
                 socket_id,
                 part_id,
             } => {
-                self.set_socket_part(&actor_id, &socket_id, part_id.as_deref(), &mut report);
+                self.set_socket_part(&actor_id, &socket_id, part_id.as_deref(), true, &mut report);
             }
+            HostPacket::ClearSocketPart {
+                actor_id,
+                socket_id,
+            } => self.set_socket_part(&actor_id, &socket_id, None, false, &mut report),
         }
         self.control_revision = self.control_revision.wrapping_add(1);
         Ok(())
@@ -1571,6 +1587,11 @@ impl VoxletSimulation {
                 }
             })
             .collect()
+    }
+
+    /// A preset's destination while the displayed camera is still gliding.
+    pub fn camera_goal(&self) -> Option<CameraState> {
+        self.camera_goal
     }
 
     pub fn current_shatter_amount(&self) -> f32 {
@@ -2036,6 +2057,7 @@ impl VoxletSimulation {
         dir_frame: director::EvaluatedDirectorFrame,
         particle_bursts: Vec<ParticleBurst>,
     ) -> SimFrameSnapshot {
+        let mut layer_instances = Vec::new();
         let mut brick_instances = Vec::with_capacity(self.actors.len() * 8);
         let mut card_instances =
             Vec::with_capacity(self.bundle.placed_cards.len() + self.actors.len());
@@ -2125,7 +2147,13 @@ impl VoxletSimulation {
                     });
             let has_cross_fade = cross_fade.is_some();
 
-            let apply_idle_motion = self.secondary_motion_enabled && self.bundle.actors.len() <= 8;
+            let apply_idle_motion = self.secondary_motion_enabled
+                && self.bundle.actors.len() <= 8
+                && rig
+                    .extensions
+                    .as_ref()
+                    .and_then(|e| e.live_layers.as_ref())
+                    .is_none();
             let ((trans_delta, yaw_delta, roll_delta, scale_mul), deform) =
                 if let Some(agent) = self.agent_states.get(actor_idx) {
                     (
@@ -2217,6 +2245,11 @@ impl VoxletSimulation {
                 &rotations,
                 cross_fade,
                 &self.socket_parts[actor_idx],
+                if st.palette_override.is_empty() {
+                    &spec.palette_remap
+                } else {
+                    &st.palette_override
+                },
                 &mut brick_instances,
                 &mut card_instances,
                 &mut surfel_instances,
@@ -2231,6 +2264,8 @@ impl VoxletSimulation {
                         _ => None,
                     }),
                 None,
+                self.layer_overrides.get(&actor_idx),
+                &mut layer_instances,
                 poses.as_deref_mut(),
             );
 
@@ -2288,6 +2323,7 @@ impl VoxletSimulation {
             wind_dir: Vec2::from_array(self.bundle.environment.wind_direction),
             wind_strength: self.bundle.environment.wind_strength,
             brick_instances,
+            layer_instances,
             card_instances,
             surfel_instances,
             surfel_skin_matrices,

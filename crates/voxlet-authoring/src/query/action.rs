@@ -256,11 +256,8 @@ pub(super) fn parts(doc: &Document, selected: &[&str]) -> Result<Value, String> 
     }
     for rep in doc.representations.values() {
         if let Representation::Pixels(art) = rep {
-            for layer in &art.layers {
-                direct
-                    .entry(&layer.part)
-                    .or_default()
-                    .extend(layer.keys.keys().map(String::as_str));
+            for (part, action) in art.drawing_actions() {
+                direct.entry(part).or_default().insert(action);
             }
         }
     }

@@ -94,6 +94,7 @@ export interface VoxletPixelPose {
 
 export interface VoxletPixelLayers {
   kind: 'pixels';
+  live?: never;
   observed?: {
     source_id: string;
     grid: XY;
@@ -113,6 +114,30 @@ export interface VoxletPixelLayers {
     keys?: Record<string, VoxletPixelPose[]>;
     reverse_angle?: boolean;
   }>;
+}
+
+/** V5. Names and parents come from parts. Coordinates are absolute pixels
+ * from the top left of the original canvas with positive Y downwards. */
+export interface VoxletLiveLayers {
+  kind: 'pixels';
+  canvas: XY;
+  world_height?: number | null;
+  live: {
+    /** Static RGBA8 PNG in standard base64. Origin precedes transparent trimming. */
+    tiles: Record<string, { png: string; origin?: XY }>;
+    /** Back to front, independent of parent order. */
+    layers: Array<{
+      part: string;
+      pivot: XY;
+      anchors?: Record<string, XY>;
+      sampling?: 'linear' | 'nearest';
+      /** Tile names. The first drawing is the rest pose. */
+      frames: string[];
+      /** One held drawing per action beat. Independent rotation and planar
+       * transform keys use the action's own tracks and representation_tracks. */
+      keys?: Record<string, Array<{ frame?: number; hidden?: boolean }>>;
+    }>;
+  };
 }
 
 /** Times are local integer milliseconds. The drawing clock is never expanded by inserting a key. */
@@ -193,16 +218,20 @@ export interface VoxletAuthorCapabilities {
   key_ops: string[];
   track_kinds: string[];
 }
+type Drawings<T = never> = {
+  representations: Record<string, VoxletPixelLayers | VoxletParticleSurface | T>;
+};
+type DrivenSource = {
+  actions?: Record<string, VoxletDrivenAction>;
+  params?: Record<string, VoxletParamSpec>;
+  drivers?: Record<string, VoxletDriverSpec>;
+  direction_variants?: Record<string, { sectors: number; variants: Record<string, string> }>;
+};
 export type VoxletEntitySource = (
-  | { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> }
-  | { schema_version: 3; actions?: Record<string, VoxletTimedAction> }
-  | {
-      schema_version: 4;
-      actions?: Record<string, VoxletDrivenAction>;
-      params?: Record<string, VoxletParamSpec>;
-      drivers?: Record<string, VoxletDriverSpec>;
-      direction_variants?: Record<string, { sectors: number; variants: Record<string, string> }>;
-    }
+  | (Drawings & { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> })
+  | (Drawings & { schema_version: 3; actions?: Record<string, VoxletTimedAction> })
+  | (Drawings & DrivenSource & { schema_version: 4 })
+  | (Drawings<VoxletLiveLayers> & DrivenSource & { schema_version: 5 })
 ) & {
   entity_id: string;
   action_provenance?: Record<string, VoxletActionProvenance>;
@@ -219,7 +248,6 @@ export type VoxletEntitySource = (
   }>;
   /** The option value is a direct child ID. Its offset is parent-local. */
   sockets?: Record<string, { parent: string; options: Record<string, string>; default?: string | null }>;
-  representations: Record<string, VoxletPixelLayers | VoxletParticleSurface>;
 };
 
 type Detail = 'coarse' | 'full';
@@ -283,7 +311,19 @@ export interface VoxletProbeGroup extends Omit<VoxletPointSelection, 'ranges'> {
   samples?: Array<{ section: number; uv: XY }>;
 }
 
+export interface VoxletPixelColors {
+  rep: string;
+  action: string;
+  part: string;
+  units: 'canvas_px';
+  locked: Array<'shape' | 'color' | 'motion'>;
+  palette: Array<{ glyph: string; rgba: [number, number, number, number] }>;
+  /** Visible contributors on this part, before color blending with other layers. */
+  beats: Array<{ beat: number; sampled_beat: number; time_ms: number; source_frame: number; hits: Record<string, number> }>;
+}
+
 type ProbeEvidence = Fields & {
+  pixel_colors?: VoxletPixelColors;
   groups?: VoxletProbeGroup[];
   final_color?: 'not_measured';
   selected_pixels?: number;
@@ -337,6 +377,7 @@ type EntityQuery =
   | { op: 'action'; action: string; pattern?: VoxletActionPattern }
   | { op: 'neighborhood'; rep: string; target: Target; seed: string; radius: number }
   | { op: 'pixel'; rep: string; action: string; beat: number; canvas: XY }
+  | { op: 'pixel_colors'; rep: string; action: string; part: string }
   | ({ op: 'pick'; rep: string; detail?: Detail } & Ray)
   | { op: 'probe_region'; rep: string; action: string; time_ms: number; size: XY; region: VoxletProbeRegion;
       revision?: string; view_deg?: XY; detail?: Detail; part?: string; patch?: string; details?: boolean }
@@ -534,9 +575,17 @@ export interface VoxletMotionSampleTime {
   extra: boolean;
 }
 
+export interface VoxletAuthorFinding extends Fields {
+  status: 'pass' | 'fail' | 'unknown';
+  code: string;
+  subject: string;
+  evidence: unknown;
+  error: number | null;
+}
+
 export interface VoxletAuthorResult extends Fields {
-  schema_version?: 2 | 3 | 4;
-  candidate_schema_version?: 2 | 3 | 4 | null;
+  schema_version?: 2 | 3 | 4 | 5;
+  candidate_schema_version?: 2 | 3 | 4 | 5 | null;
   capabilities?: VoxletAuthorCapabilities;
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;
@@ -561,9 +610,10 @@ export interface VoxletAuthorResult extends Fields {
     eligible: boolean;
     configured: boolean;
     stop: string;
+    after?: Fields & { checks: Record<string, VoxletAuthorFinding> };
     tracks: Array<{
       samples?: VoxletMotionSampleTime[];
-      supplemental_checks?: Record<string, Fields>;
+      supplemental_checks?: Record<string, VoxletAuthorFinding>;
       rep: string; action: string; parts: string[]; beats_ms: number[]; uncovered: string[]; playback_error: string | null;
     }>;
     /** Keyed by the edited joint ID. */

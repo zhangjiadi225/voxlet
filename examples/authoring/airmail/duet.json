@@ -1,0 +1,11 @@
+{
+  "id": "airmail-duet",
+  "assets": { "base": { "directory": "base", "rep": "front" } },
+  "actors": {
+    "alba": { "asset": "base", "action": "idle", "position": [-44, 0, 0] },
+    "pip": { "asset": "base", "action": "idle", "position": [44, 0, 0], "phase_ms": 350 }
+  },
+  "cameras": [
+    { "id": "front", "name": "Airmail", "target": [0, 0, 42], "pitch_rad": 0, "yaw_rad": 0, "ortho_height_voxels": 174 }
+  ]
+}

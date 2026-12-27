@@ -91,6 +91,7 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'factory-deepseek_whale_3d': '3D 鲸鱼娘 · 动捕粒子',
   'factory-deepseek_chibi_3d': 'Q版大肥鱼 · 16 动作粒子',
   'voxbot-turntable-stage': 'VoxBot 四向 · 旋转立绘',
+  'voxbot-3d-stage': 'VoxBot 3D · 换装台',
   'shanhai-jiuwei': '#01 九尾小灵狐',
   'shanhai-bifang': '#02 毕方幼鸟',
   'shanhai-danfeng': '#03 丹穴小凤',
@@ -176,4 +177,18 @@ export function localizePresetLabel(id: string, fallbackEn: string, lang: Studio
     return PRESET_ZH_LABELS[id];
   }
   return fallbackEn;
+}
+
+const EQUIPMENT_ZH: Record<string, string> = {
+  Head: '头部', 'Right Hand': '右手', Back: '背部', 'Pixel Crown': '像素王冠', 'Cyan Halo': '青色光环',
+  'Plasma Blade': '等离子剑', 'Retro Wrench': '复古扳手', 'Twin Jetpack': '双喷气背包', 'Holo Wings': '全息翼',
+};
+
+// Translate known display labels only. Imported socket and part IDs stay opaque.
+export function localizeEquipment(label: string, lang: StudioLang) {
+  return lang === 'zh' && Object.hasOwn(EQUIPMENT_ZH, label) ? EQUIPMENT_ZH[label] : label;
+}
+
+export function shortClipLabel(id: string, lang: StudioLang) {
+  return lang === 'zh' && Object.hasOwn(CLIP_ZH_LABELS, id) ? CLIP_ZH_LABELS[id] : id;
 }

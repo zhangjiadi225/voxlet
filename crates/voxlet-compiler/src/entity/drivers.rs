@@ -435,6 +435,21 @@ impl Document {
             .collect()
     }
 
+    /// A live 2D rig uses the same part and driver indices as its motion
+    /// tracks, without a surface or a morph table.
+    pub(crate) fn compile_live_extensions(
+        &self,
+        rep: &str,
+        bones: &BTreeMap<&str, u16>,
+        layers: voxlet_format::LiveLayers,
+    ) -> Result<RigExtensions, String> {
+        let mut ext = self
+            .compile_rig_extensions(rep, bones, &BTreeMap::new(), &BTreeMap::new())?
+            .unwrap_or_default();
+        ext.live_layers = Some(layers);
+        Ok(ext)
+    }
+
     pub(crate) fn compile_rig_extensions(
         &self,
         rep: &str,

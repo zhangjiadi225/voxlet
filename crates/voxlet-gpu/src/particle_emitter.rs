@@ -7,9 +7,14 @@ use wgpu::{util::DeviceExt, Buffer, BufferUsages as Usage, Device, Queue};
 
 pub(super) const CAPACITY: u32 = 16_384;
 const WORKGROUP: u32 = 128;
-const _: () = assert!(CAPACITY.is_multiple_of(WORKGROUP));
-// DrawIndirectArgs followed by one scratch word for recycling expired slots.
-const RESET: [u32; 5] = [4, 0, 0, 0, 0];
+const _: () = assert!(CAPACITY == WORKGROUP * WORKGROUP);
+// DrawIndirectArgs, survivor count, block offsets and one live bit per slot.
+const INDEX_WORDS: usize = (5 + CAPACITY / WORKGROUP + CAPACITY / 32) as usize;
+const RESET: [u32; INDEX_WORDS] = {
+    let mut words = [0; INDEX_WORDS];
+    words[0] = 4;
+    words
+};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -21,6 +26,8 @@ struct SpawnBatch {
 }
 
 pub(super) struct Emitter {
+    index: wgpu::ComputePipeline,
+    index_groups: [wgpu::BindGroup; 2],
     compute: wgpu::ComputePipeline,
     render: wgpu::RenderPipeline,
     state: [Buffer; 2],
@@ -88,7 +95,7 @@ fn compute_groups(
 
 impl Emitter {
     pub fn new(device: &Device, camera: &Buffer) -> Self {
-        let (compute, render) = create_emitter_pipelines(device);
+        let (index, compute, render) = create_emitter_pipelines(device);
         let readback = if cfg!(test) {
             Usage::COPY_SRC
         } else {
@@ -116,6 +123,19 @@ impl Emitter {
             mapped_at_creation: false,
         });
         let requests = request_buffer(device, 1);
+        let layout = index.get_bind_group_layout(0);
+        let index_groups = std::array::from_fn(|read| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("particle-index-bindings"),
+                layout: &layout,
+                entries: &[
+                    binding(4, &state[read]),
+                    binding(5, &indirect[read]),
+                    binding(7, &indirect[1 - read]),
+                    binding(8, &params),
+                ],
+            })
+        });
         let compute_groups = compute_groups(
             device, &compute, camera, &state, &indirect, &params, &requests,
         );
@@ -128,6 +148,8 @@ impl Emitter {
             })
         });
         Self {
+            index,
+            index_groups,
             compute,
             render,
             state,
@@ -185,15 +207,13 @@ impl Emitter {
         ];
         self.seed = self.seed.wrapping_add(count * 2);
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
-        queue.write_buffer(
-            &self.indirect[1 - self.current],
-            0,
-            bytemuck::cast_slice(&RESET),
-        );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("voxlet-particle-step"),
             timestamp_writes: None,
         });
+        pass.set_pipeline(&self.index);
+        pass.set_bind_group(0, &self.index_groups[self.current], &[]);
+        pass.dispatch_workgroups(1, 1, 1);
         pass.set_pipeline(&self.compute);
         pass.set_bind_group(0, &self.compute_groups[self.current], &[]);
         pass.dispatch_workgroups(CAPACITY / WORKGROUP, 1, 1);

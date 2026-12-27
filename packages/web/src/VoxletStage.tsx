@@ -9,6 +9,8 @@ import {
   type VoxletFrameParticles,
   type VoxletHostPacket,
   type VoxletInspectionMeta,
+  type VoxletLayerInfo,
+  type VoxletLayerOverride,
   type VoxletObservedFrame,
   type VoxletPlaybackTelemetry,
   type VoxletPoseResult,
@@ -21,7 +23,7 @@ import {
   type WasmVoxletModule,
 } from '@voxlet/protocol';
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
-import { inspectTake, inspectView, runtimeCapabilities } from './inspection.js';
+import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerOverride } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 import { stepObserved, type VoxletComposeEffects } from './frame.js';
 import { createVoxletController } from './control.js';
@@ -46,6 +48,11 @@ export interface VoxletStageHandle extends VoxletController {
     retargetPresets?: boolean
   ) => Uint8Array | null;
   getInspectionMeta: () => VoxletInspectionMeta | null;
+  /** In back-to-front draw order. Empty for legacy scenes and runtimes. */
+  getLiveLayers: (actorId: string) => VoxletLayerInfo[];
+  /** Replaces one live edit. Pass null to restore one part, or ("*", null) to restore the actor.
+   * Throws on invalid edits or when the requested scene is unavailable. */
+  setLayerOverride: (actorId: string, part: string, edit: VoxletLayerOverride | null) => void;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
   getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
   getActorPoseForView: (
@@ -97,6 +104,8 @@ export interface VoxletStageProps {
   interactive?: boolean;
   defaultDragMode?: 'pan' | 'orbit';
   onEvents?: (events: VoxletEngineEvent[]) => void;
+  /** Successfully decoded declarative source. Treat the shared bytes as immutable. */
+  onSourceLoaded?: (bytes: Uint8Array) => void;
   onFpsSample?: (fps: number) => void;
   onError?: (message: string) => void;
   /**
@@ -169,6 +178,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const engineRef = useRef<WasmVoxletEngineInstance | null>(null);
     const moduleRef = useRef<WasmVoxletModule | null>(null);
     const [initError, setInitError] = useState<string | null>(null);
+    const [hasLiveLayers, setHasLiveLayers] = useState(false);
     const [htmlBubbles, setHtmlBubbles] = useState<VoxletSpeechBubble[]>([]);
     const lastHtmlBubblesSigRef = useRef<string>('');
     const speechBubblesModeRef = useRef(speechBubbles);
@@ -213,6 +223,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const hasLoadedOnceRef = useRef(false);
+    const onSourceLoadedRef = useRef(props.onSourceLoaded);
+    onSourceLoadedRef.current = props.onSourceLoaded;
     const input = bundleBytes ?? (bundleUrl || null);
     const source = React.useMemo(() => new StageSource(input), [input]);
     const sourceRef = useRef({ source, sampling: props.surfelSampling });
@@ -273,6 +285,16 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     };
 
+    const getInspectionMeta = (): VoxletInspectionMeta | null => {
+      const raw = loaded()?.getInspectionMetaJson?.();
+      if (!raw || raw === '{}') return null;
+      try {
+        return JSON.parse(raw) as VoxletInspectionMeta;
+      } catch {
+        return null;
+      }
+    };
+
     const sendPacket = (pkt: VoxletHostPacket) => routePacket(pkt, false);
     const sendPackets = (batch: VoxletHostPacket[]) => {
       for (const pkt of batch) sendPacket(pkt);
@@ -291,6 +313,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         syncHtmlBubbles(null);
         setInitError(null);
       }
+      setHasLiveLayers(Boolean(engine.getLiveLayersJson && getInspectionMeta()?.actors?.some(a => a.layerCanvas)));
       hasLoadedOnceRef.current = true;
       for (const pkt of initial) deliver(engine, pkt);
     };
@@ -314,6 +337,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             engine.loadVxc(data);
           }
           finishLoad(engine);
+          onSourceLoadedRef.current?.(data);
         }, packet, packets);
         if (ready && current()) setInitError(null);
       } catch (err) {
@@ -425,15 +449,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           return null;
         }
       },
-      getInspectionMeta: () => {
-        const raw = loaded()?.getInspectionMetaJson?.();
-        if (!raw || raw === '{}') return null;
-        try {
-          return JSON.parse(raw) as VoxletInspectionMeta;
-        } catch {
-          return null;
-        }
-      },
+      getInspectionMeta,
+      getLiveLayers: actorId => getLiveLayers(loaded(), actorId),
+      setLayerOverride: (actorId, part, edit) => setLayerOverride(loaded(), actorId, part, edit),
       getPlaybackTelemetry: () => {
         const raw = loaded()?.getPlaybackTelemetryJson?.();
         if (!raw || raw === '{}') return null;
@@ -688,7 +706,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             height: '100%',
             display: 'block',
             visibility: showFallback ? 'hidden' : undefined,
-            imageRendering: 'pixelated',
+            imageRendering: style?.imageRendering ?? (hasLiveLayers ? 'auto' : 'pixelated'),
             background: transparent ? 'transparent' : undefined,
             cursor: interactive ? 'grab' : 'default',
             touchAction: 'none',

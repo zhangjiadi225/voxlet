@@ -2,7 +2,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { supportsVoxletExport } from '@voxlet/protocol';
-import { inspectTake, inspectView, runtimeCapabilities } from '../dist/inspection.js';
+import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerOverride } from '../dist/inspection.js';
+
+test('live edits preserve explicit pins and never queue across scene boundaries', () => {
+  const writes = [];
+  const layers = [{ part: 'back' }, { part: 'front' }];
+  const engine = {
+    getLiveLayersJson: actor => JSON.stringify(actor === 'hero' ? layers : []),
+    setLayerOverrideJson: (actor, part, json) => writes.push([actor, part, JSON.parse(json)]),
+  };
+  for (const unavailable of [null, {}]) {
+    assert.deepEqual(getLiveLayers(unavailable, 'hero'), []);
+    assert.throws(() => setLayerOverride(unavailable, 'hero', 'front', {}), /unavailable/);
+  }
+  assert.deepEqual(getLiveLayers(engine, 'hero'), layers);
+  assert.deepEqual(getLiveLayers(engine, 'other'), []);
+  assert.throws(() => setLayerOverride(engine, 'hero', 'front', { frame: NaN }), /finite/);
+  setLayerOverride(engine, 'hero', 'front', { dx: -7, frame: 0, hidden: false });
+  setLayerOverride(engine, 'hero', 'front', { dx: -7, frame: undefined, hidden: undefined });
+  setLayerOverride(engine, 'hero', '*', null);
+  assert.deepEqual(writes, [
+    ['hero', 'front', { dx: -7, frame: 0, hidden: false }],
+    ['hero', 'front', { dx: -7 }],
+    ['hero', '*', null],
+  ]);
+});
 
 test('export requires both a compiler and a complete destination bridge', () => {
   const caps = {

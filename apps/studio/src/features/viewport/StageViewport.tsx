@@ -27,6 +27,7 @@ import type { ShowcaseId, ViewMode } from '../header';
 import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
 import { loadStudioWasm } from './studioWasm';
+import type { LayerPreview } from './LayerPanel';
 import { CalibrationOverlay, type CalibrationViewEntry } from './calibration';
 
 const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
@@ -70,6 +71,8 @@ export interface StageViewportProps {
   onRunShowcase: (id: ShowcaseId) => void;
   onStopShowcase: () => void;
   onEvents: (events: VoxletEngineEvent[]) => void;
+  onSourceLoaded?: (bytes: Uint8Array) => void;
+  performancePreview?: React.ReactNode;
   onFpsSample: (fps: number) => void;
   onError: (msg: string) => void;
   onToggleMorphOnSwitch: () => void;
@@ -86,6 +89,7 @@ export interface StageViewportProps {
   onSelectClip: (clipId: string) => void;
   onLookAt?: (x: number, y: number) => void;
   calibrationView?: CalibrationViewEntry | null;
+  layerPreview?: LayerPreview;
   showCalibrationOverlay?: boolean;
   onMoveCalibrationAnchor?: (anchorId: string, canvasPx: { x: number; y: number }) => void;
 }
@@ -114,6 +118,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   activeShowcase,
   showcaseCaption,
   onEvents,
+  onSourceLoaded,
+  performancePreview,
   onFpsSample,
   onError,
   onToggleMorphOnSwitch,
@@ -130,11 +136,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onSelectClip,
   onLookAt,
   calibrationView = null,
+  layerPreview,
   showCalibrationOverlay,
   onMoveCalibrationAnchor,
 }) => {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
-  const renderSize = calibrationView?.camera.size;
+  const renderSize = calibrationView?.camera.size ?? layerPreview?.size;
+  // Keep the full drawing above the floating controls. Only CSS layout
+  // changes here. The fixed renderSize also drives the PNG output.
+  const availableHeight = layerPreview ? 'calc(100cqh - 72px)' : '100cqh';
   const { lang, tr } = useI18n();
   if (selectedAsset.category === 'video-particle') {
     return <VideoCompareStage asset={selectedAsset} />;
@@ -211,8 +221,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             wasmModuleLoader={loadStudioWasm}
             renderSize={renderSize}
             style={renderSize ? {
-              width: `min(100cqw, ${100 * renderSize[0] / renderSize[1]}cqh)`,
-              height: `min(100cqh, ${100 * renderSize[1] / renderSize[0]}cqw)`, flexShrink: 0,
+              width: `min(100cqw, ${availableHeight} * ${renderSize[0] / renderSize[1]})`,
+              height: `min(${availableHeight}, ${100 * renderSize[1] / renderSize[0]}cqw)`, flexShrink: 0,
+              marginBottom: layerPreview ? 56 : undefined,
+              maxWidth: layerPreview && renderSize[0] / layerPreview.density,
+              maxHeight: layerPreview && renderSize[1] / layerPreview.density,
+              imageRendering: layerPreview ? 'auto' : undefined,
             } : undefined}
             interactive={!calibrationView?.locked}
             bundleUrl={selectedAsset.bundleUrl}
@@ -227,6 +241,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             defaultDragMode={dragMode}
             paused={paused}
             onEvents={onEvents}
+            onSourceLoaded={onSourceLoaded}
             onFpsSample={onFpsSample}
             onError={onError}
           />
@@ -239,10 +254,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               maxWidth: '86%',
               objectFit: 'contain',
               borderRadius: 6,
-              imageRendering: 'pixelated',
+              imageRendering: selectedAsset.hasLiveLayers ? 'auto' : 'pixelated',
             }}
           />
         )}
+
+        {performancePreview}
 
         {/* Top-Left unobtrusive floating caption pill ONLY while a Showcase Demo is active */}
         {activeShowcase !== null && showcaseCaption && (

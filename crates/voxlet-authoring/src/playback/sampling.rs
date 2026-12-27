@@ -104,9 +104,9 @@ impl<'a> Schedule<'a> {
             }
         }
         if let Some(Representation::Pixels(art)) = doc.representations.get(rep) {
-            for layer in &art.layers {
-                if drivers.contains(layer.part.as_str()) && layer.keys.contains_key(name) {
-                    schedule.aligned.insert(&layer.part);
+            for (part, action) in art.drawing_actions() {
+                if drivers.contains(part) && action == name {
+                    schedule.aligned.insert(part);
                 }
             }
         }

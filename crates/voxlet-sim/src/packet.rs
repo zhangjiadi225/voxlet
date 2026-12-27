@@ -248,6 +248,13 @@ pub enum HostPacket {
         socket_id: String,
         part_id: Option<String>,
     },
+    /// Remove an instance override. Setting a null part instead explicitly detaches it.
+    ClearSocketPart { actor_id: String, socket_id: String },
+    /// Replace up to four dense-voxel material indices. An empty list restores the authored palette.
+    SetActorPalette {
+        actor_id: String,
+        remap: Vec<(u8, u8)>,
+    },
     /// Configure 3D hollow surface particle (`SurfelAsset`) rendering options at runtime:
     /// optional 1px silhouette outline override, progressive LOD budget multiplier (`0.25 .. 2.0`),
     /// and GPU Compute skinning pre-transform toggle.
@@ -610,6 +617,20 @@ mod tests {
                     part_id: Some("crown".into()),
                 },
                 "setSocketPart",
+            ),
+            (
+                HostPacket::ClearSocketPart {
+                    actor_id: "a".into(),
+                    socket_id: "head_top".into(),
+                },
+                "clearSocketPart",
+            ),
+            (
+                HostPacket::SetActorPalette {
+                    actor_id: "a".into(),
+                    remap: vec![(1, 2)],
+                },
+                "setActorPalette",
             ),
             (
                 HostPacket::SetSurfelStyle {

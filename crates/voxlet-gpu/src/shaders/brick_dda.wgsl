@@ -110,6 +110,14 @@ fn oct_decode(ox_u8: u32, oy_u8: u32) -> vec3<f32> {
     return normalize(vec3<f32>(nx, ny, z));
 }
 
+// WGSL discard can leave a helper invocation running. Return from fs_brick
+// on every miss so it cannot fall through to the depth/material writes.
+// Keep discard in its own function for native backends where it terminates
+// the block. This also keeps repeated WebGPU draws of overlapping bricks stable.
+fn discard_brick_fragment() {
+    discard;
+}
+
 @fragment
 fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
     let world_mat = mat4x4<f32>(in.w_col0, in.w_col1, in.w_col2, in.w_col3);
@@ -147,7 +155,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
     let t_exit = min(tbigger.x, min(tbigger.y, tbigger.z));
 
     if (t_exit <= t_enter) {
-        discard;
+        discard_brick_fragment();
+        return RaymarchedGbufferOutput();
     }
 
     let step_dir = vec3<i32>(sign(safe_rd));
@@ -292,7 +301,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
         }
 
         if (!hit) {
-            discard;
+            discard_brick_fragment();
+            return RaymarchedGbufferOutput();
         }
 
         let p_vox = ro_vox + safe_rd * t_cur;
@@ -362,7 +372,8 @@ fn fs_brick(in: BrickVsOut) -> RaymarchedGbufferOutput {
     }
 
     if (hit_mat == 0u) {
-        discard;
+        discard_brick_fragment();
+        return RaymarchedGbufferOutput();
     }
 
     let p_vox = ro_vox + safe_rd * t_cur;

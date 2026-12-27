@@ -264,8 +264,9 @@ impl VoxletSimulation {
         self.agent_states.remove(idx);
         self.socket_parts.remove(idx);
         self.socket_explicit.remove(idx);
-        // Preserve draw and broadcast order. The preview table is also indexed by slot.
+        // Preserve draw and broadcast order. Both preview tables use actor slots.
         self.bone_previews.remove(&idx);
+        self.layer_overrides.remove(&idx);
         for i in idx..self.actors.len() {
             self.actors[i].spec_idx = i;
             *self
@@ -274,6 +275,9 @@ impl VoxletSimulation {
                 .unwrap() = i;
             if let Some(preview) = self.bone_previews.remove(&(i + 1)) {
                 self.bone_previews.insert(i, preview);
+            }
+            if let Some(edits) = self.layer_overrides.remove(&(i + 1)) {
+                self.layer_overrides.insert(i, edits);
             }
         }
         Ok(())
@@ -324,9 +328,20 @@ impl VoxletSimulation {
             if old.scale != spec.scale {
                 preserved.scale = state.scale;
             }
+            let palette = std::mem::take(&mut preserved.palette_override);
             *state = preserved;
             next.agent_states[i] = self.agent_states[j].clone();
+            if let Some(edits) = self.layer_overrides.remove(&j) {
+                next.layer_overrides.insert(i, edits);
+            }
             let id = spec.id.clone();
+            if !palette.is_empty() {
+                // A replacement visual may no longer use the same material slots.
+                next.apply_packet(crate::packet::HostPacket::SetActorPalette {
+                    actor_id: id.clone(),
+                    remap: palette,
+                });
+            }
             for socket in self.actor_sockets(&id).into_iter().filter(|s| s.explicit) {
                 next.apply_packet(crate::packet::HostPacket::SetSocketPart {
                     actor_id: id.clone(),
@@ -366,6 +381,7 @@ impl VoxletSimulation {
         self.control_revision = self.control_revision.wrapping_add(1);
         self.bundle = next.bundle;
         self.brick_lookup = next.brick_lookup;
+        self.brick_materials = next.brick_materials;
         self.card_lookup = next.card_lookup;
         self.surfel_lookup = next.surfel_lookup;
         self.weight_ramps = next.weight_ramps;
@@ -375,6 +391,7 @@ impl VoxletSimulation {
         self.actor_lookup = next.actor_lookup;
         self.actors = next.actors;
         self.bone_previews.clear();
+        self.layer_overrides = next.layer_overrides;
         self.socket_parts = next.socket_parts;
         self.socket_explicit = next.socket_explicit;
         self.agent_states = next.agent_states;
