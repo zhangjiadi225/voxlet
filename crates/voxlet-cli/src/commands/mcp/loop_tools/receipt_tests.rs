@@ -5,7 +5,7 @@ use voxlet_format::{RigExtensions, RigParamKind, RigParamSpec, RigSocketSpec, So
 use voxlet_sim::VoxletSimulation;
 
 /// Same drawing on two rigs. Only the first has the action, socket and parameter.
-fn session() -> McpSession {
+pub(super) fn session() -> McpSession {
     let mut session = McpSession::default();
     let recipe = (schema::lookup("pixel-grid").unwrap().example)();
     let result = call_craft_pixel(&mut session, &recipe);
@@ -56,7 +56,7 @@ fn session() -> McpSession {
     session
 }
 
-fn send(session: &mut McpSession, args: Value) -> Value {
+pub(super) fn send(session: &mut McpSession, args: Value) -> Value {
     let result = call_send_packet(session, &args);
     assert_eq!(result["isError"], false, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
@@ -247,6 +247,14 @@ fn patrol_movement_does_not_mask_a_repeated_override() {
         assert_eq!(result["receipts"][0]["targets"][0]["status"], expected);
         assert_eq!(result["observations"]["first"]["requested_clip"], clip);
     }
+    // Patrols are observed at their current position but retain their path on export.
+    let sim = scene.sim.as_ref().unwrap();
+    let mut actor = sim.bundle.actors[0].clone();
+    let initial = actor.initial_position;
+    assert_ne!(sim.actor_transform(&actor.id).unwrap().0, initial);
+    assert!(super::placement::video_packet(sim, &actor).is_none());
+    super::placement::persist(sim, &mut actor);
+    assert_eq!(actor.initial_position, initial);
 }
 
 #[test]

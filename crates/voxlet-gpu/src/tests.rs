@@ -117,6 +117,39 @@ pub(super) fn new_headless_or_skip(pixel_upscale: u32) -> Option<VoxletGpuRender
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn intermediate_steps_keep_output_resolution_without_consuming_readbacks() {
+    let Some(mut renderer) = new_headless_or_skip(2) else {
+        return;
+    };
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    sim.transparent_bg = true;
+    renderer.try_upload_bundle(&sim.bundle).unwrap();
+    let mut video = HeadlessFramePipeliner::new(&renderer, 128, 96);
+    let visible = sim.evaluate_snapshot();
+    while !video.is_full() {
+        video
+            .submit_frame(&mut renderer, &sim.bundle, &visible)
+            .unwrap();
+    }
+    let pending = video.in_flight();
+    let mut empty = sim.step(25.);
+    empty.card_instances.clear();
+    let stats = video.advance_frame(&mut renderer, &sim.bundle, &empty);
+    assert_eq!((stats.virtual_width, stats.virtual_height), (64, 48));
+    assert_eq!(video.in_flight(), pending);
+    for _ in 0..pending {
+        let (pixels, _) = video.recv_oldest(&renderer).unwrap();
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+    }
+    video
+        .submit_frame(&mut renderer, &sim.bundle, &empty)
+        .unwrap();
+    let (pixels, _) = video.recv_oldest(&renderer).unwrap();
+    assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
+}
+
 #[test]
 fn surfel_shaders_validate_without_adapter() {
     use wgpu::naga::{front::wgsl, valid::*};
@@ -127,6 +160,7 @@ fn surfel_shaders_validate_without_adapter() {
         pipelines::UNIFIED_WGSL_SOURCE,
         pipelines::SURFEL_WGSL_SOURCE,
         pipelines::PARTICLE_EMITTER_WGSL_SOURCE,
+        pipelines::VIEW_EFFECTS_WGSL_SOURCE,
         pipelines::SURFEL_PRETRANSFORMED_WGSL_SOURCE,
         pipelines::SURFEL_MORPH_WGSL_SOURCE,
         pipelines::SURFEL_EWA_RESOLVE_WGSL_SOURCE,
@@ -353,6 +387,158 @@ fn headless_gpu_shared_indexed_animation_pages_match_resident_blends_and_shatter
     assert_ne!(render(&mut renderer, &burst), shattered);
     assert_eq!(renderer.shatter_cache.entries[&(0, 1)].buffer, cached);
     assert_eq!(render(&mut renderer, &snap), baseline);
+}
+
+#[test]
+fn projected_plane_keeps_its_uvs_through_clip_changes_shatter_and_implode() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut bundle = indexed_animation();
+    bundle.cards[0].facing = CardFacing::FixedPlane;
+    gpu.try_upload_bundle(&bundle).unwrap();
+    let mut snap = VoxletSimulation::new(bundle.clone()).evaluate_snapshot();
+    snap.transparent_bg = true;
+    let draw = |gpu: &mut VoxletGpuRenderer, frame: &SimFrameSnapshot| {
+        gpu.render_rgba8_frame(&bundle, frame, 96, 96).unwrap().0
+    };
+    // The first texel changes colour across clips. The centre stays transparent.
+    gpu.set_card_uv_projection("hero_card", &[0.; 8]).unwrap();
+    let source = draw(&mut gpu, &snap);
+    snap.card_instances[0].frame_index = 11;
+    snap.card_instances[0].frame_blend = 0.4;
+    let blend = draw(&mut gpu, &snap);
+    assert_ne!(blend, source);
+    snap.card_instances[0].is_cross_clip_morph = true;
+    assert_eq!(draw(&mut gpu, &snap), blend);
+    snap.card_instances[0].frame_blend = 0.;
+    assert_eq!(draw(&mut gpu, &snap), source);
+    snap.card_instances[0].frame_blend = 0.4;
+    snap.shatter_amount = 0.45;
+    for mode in [0, 1] {
+        snap.shatter_mode = mode;
+        assert_eq!(draw(&mut gpu, &snap), blend);
+    }
+    assert!(gpu.shatter_cache.entries.is_empty() && gpu.morph_cache.entries.is_empty());
+    let centre = [0., 0., 0.5, 0., 0., 0.5, 0., 0.];
+    gpu.set_card_uv_projection("hero_card", &centre).unwrap();
+    for amount in [0.45, 0.] {
+        snap.shatter_amount = amount;
+        assert!(draw(&mut gpu, &snap)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[3] == 0));
+    }
+    let live = gpu
+        .render_observation(&bundle, &snap, [96, 96], 1, true)
+        .unwrap()
+        .0;
+    assert!(live.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
+    let reference = gpu
+        .render_observation(&bundle, &snap, [96, 96], 1, false)
+        .unwrap()
+        .0;
+    assert!(reference.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+    gpu.set_card_uv_projection("hero_card", &[]).unwrap();
+    assert_eq!(draw(&mut gpu, &snap), reference);
+    assert!(gpu.morph_cache.entries.contains_key(&(0, 0, 11)));
+}
+
+#[test]
+fn projected_shared_material_cards_blend_color_and_preserve_air() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut bundle = make_card_test_bundle();
+    for (index, rgba) in [(1, [240, 22, 28, 255]), (2, [22, 28, 240, 255])] {
+        bundle.palette.set_slot(
+            index,
+            voxlet_format::MaterialSlot {
+                albedo_rgba: rgba,
+                night_rgba: rgba,
+                ..Default::default()
+            },
+        );
+    }
+    let card = &mut bundle.cards[0];
+    card.facing = CardFacing::FixedPlane;
+    card.rgba_frames.clear();
+    card.frames = vec![vec![1; 256], vec![2; 256], vec![0; 256]];
+    gpu.try_upload_bundle(&bundle).unwrap();
+    let mut snap = VoxletSimulation::new(bundle.clone()).evaluate_snapshot();
+    snap.transparent_bg = true;
+    let mut draw = |gpu: &mut VoxletGpuRenderer, from, to, blend, morph| {
+        let card = &mut snap.card_instances[0];
+        card.prev_frame_index = from;
+        card.frame_index = to;
+        card.frame_blend = blend;
+        card.is_cross_clip_morph = morph;
+        gpu.render_rgba8_frame(&bundle, &snap, 96, 96).unwrap().0
+    };
+    gpu.set_card_uv_projection("hero_card", &[0.; 8]).unwrap();
+    let source = draw(&mut gpu, 0, 1, 0., true);
+    let target = draw(&mut gpu, 0, 1, 1., true);
+    let mixed = draw(&mut gpu, 0, 1, 0.25, true);
+    assert!(source != target && mixed != source && mixed != target);
+    assert!(draw(&mut gpu, 0, 2, 0.25, true) == source);
+    assert!(draw(&mut gpu, 2, 1, 0.75, true) == target);
+    for (from, to, blend) in [(0, 2, 0.75), (2, 1, 0.25)] {
+        let air = draw(&mut gpu, from, to, blend, true);
+        assert!(air.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
+    }
+
+    // The non-projected shared-palette path keeps its discrete frame selection.
+    gpu.set_card_uv_projection("hero_card", &[]).unwrap();
+    assert!(draw(&mut gpu, 0, 1, 0.25, false) == target);
+}
+
+#[test]
+fn projected_planes_and_shattering_cards_share_a_paged_draw_in_scene_order() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut bundle = indexed_animation();
+    bundle.cards[0].facing = CardFacing::FixedPlane;
+    let mut other = bundle.cards[0].clone();
+    other.id = "ordinary".into();
+    bundle.cards.push(other);
+    let mut snap = VoxletSimulation::new(bundle.clone()).evaluate_snapshot();
+    let mut plane = snap.card_instances[0];
+    snap.card_instances.clear();
+    snap.shatter_amount = 0.35;
+    // Both assets exceed the eight-page window. Only the plane needs both frames.
+    for i in 0..10 {
+        plane.anchor_world.x = -31.5 + 7. * i as f32;
+        plane.size_voxels = glam::Vec2::new(6., 4.);
+        plane.prev_frame_index = i;
+        plane.frame_index = i + 1;
+        plane.frame_blend = 0.4;
+        plane.is_cross_clip_morph = true;
+        let mut other = plane;
+        other.card_index = 1;
+        other.anchor_world.z += 12.;
+        snap.card_instances.extend([plane, other]);
+    }
+    let render = |gpu: &mut VoxletGpuRenderer| {
+        gpu.try_upload_bundle(&bundle).unwrap();
+        gpu.set_card_uv_projection("hero_card", &[0.; 8]).unwrap();
+        let (pixels, stats) = gpu.render_rgba8_frame(&bundle, &snap, 256, 128).unwrap();
+        assert_eq!(stats.card_instances, 20);
+        assert_eq!(gpu.shatter_cache.entries.len(), 10);
+        assert!(gpu.shatter_cache.entries.keys().all(|&(card, _)| card == 1));
+        pixels
+    };
+    let resident = render(&mut gpu);
+    for card in [0, 1] {
+        let mut single = snap.clone();
+        single.card_instances.retain(|ci| ci.card_index == card);
+        let (pixels, _) = gpu.render_rgba8_frame(&bundle, &single, 256, 128).unwrap();
+        assert_ne!(pixels, resident);
+    }
+    gpu.indexed_card_resident_threshold = 0;
+    assert_eq!(render(&mut gpu), resident);
+    assert!(gpu.card_frame_offsets.iter().all(|m| m.pages.is_some()));
 }
 
 #[test]
@@ -698,9 +884,82 @@ fn headless_gpu_sparse_shell_matches_dense_leaf_and_reuses_masks() {
         renderer
             .render_rgba8_frame(&bundle, &snap, 192, 192)
             .unwrap();
-        assert_eq!(renderer.brick_shatter_cache, Some((mode, 296)));
+        assert_eq!(
+            renderer.brick_shatter_cache,
+            Some(BrickShatterCache {
+                mode,
+                roster_revision: snap.roster_revision,
+                count: 296,
+            })
+        );
         assert_eq!(masks, renderer.brick_frame_offsets[0][0].masks.as_ptr());
     }
+}
+
+#[test]
+fn scaled_brick_culling_uses_the_padded_box_relative_to_its_pivot() {
+    let mut sim = VoxletSimulation::new(sparse_test_bundle(vec![0, 0], vec![vec![0; 1024]]));
+    sim.secondary_motion_enabled = false;
+    sim.try_apply_packet(HostPacket::SetActorTransform {
+        actor_id: "pet_0".into(),
+        position: [62., 0., 0.],
+        yaw: 0.,
+        scale: Some(4.),
+        duration_ms: 0,
+    })
+    .unwrap();
+    let mut brick = sim.evaluate_snapshot().brick_instances[0];
+    let clip = Mat4::from_scale(Vec3::splat(1. / 32.));
+    // The 16-wide brick reaches x=30 inside the right edge at x=32.
+    assert!(!brick_outside_view(clip, &brick, 0.25));
+    brick.world_from_local.w_axis.x = 64.5;
+    assert!(brick_outside_view(clip, &brick, 0.));
+    assert!(!brick_outside_view(clip, &brick, 0.25));
+    brick.pivot[0] = 0.;
+    assert!(brick_outside_view(clip, &brick, 0.25));
+}
+
+#[test]
+fn brick_shatter_tracks_spawn_and_removal_without_overwriting_playback_on_inspection() {
+    let Some(mut renderer) = new_headless_or_skip(1) else {
+        return;
+    };
+    let block = [0xff80_60e0u32, 0x0050_8080].repeat(512);
+    let mut sim = VoxletSimulation::new(sparse_test_bundle(vec![0], vec![block]));
+    sim.secondary_motion_enabled = false;
+    sim.try_apply_packet(HostPacket::SetShatter { amount: 0.2 })
+        .unwrap();
+    renderer.try_upload_bundle(&sim.bundle).unwrap();
+    let draw = |gpu: &mut VoxletGpuRenderer, sim: &VoxletSimulation, frame: &SimFrameSnapshot| {
+        gpu.render_rgba8_frame(&sim.bundle, frame, 128, 128)
+            .unwrap()
+            .0
+    };
+    let solo = sim.evaluate_snapshot();
+    let original = draw(&mut renderer, &sim, &solo);
+    sim.try_apply_packet(HostPacket::SpawnActor {
+        actor_id: "copy".into(),
+        template_id: "pet_0".into(),
+        position: [12., 0., 0.],
+        yaw: 0.,
+    })
+    .unwrap();
+    let pair = sim.evaluate_snapshot();
+    let preview = renderer
+        .render_observation(&sim.bundle, &pair, [128, 128], 1, true)
+        .unwrap()
+        .0;
+    assert_ne!(preview, original);
+    assert_eq!(draw(&mut renderer, &sim, &solo), original);
+    assert_eq!(draw(&mut renderer, &sim, &pair), preview);
+    assert_eq!(renderer.brick_shatter_cache.unwrap().count, 1024);
+    sim.try_apply_packet(HostPacket::DespawnActor {
+        actor_id: "copy".into(),
+    })
+    .unwrap();
+    let restored = sim.evaluate_snapshot();
+    assert_eq!(draw(&mut renderer, &sim, &restored), original);
+    assert_eq!(renderer.brick_shatter_cache.unwrap().count, 512);
 }
 
 #[test]

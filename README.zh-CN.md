@@ -27,6 +27,10 @@ Voxlet 将 2D 精灵、分层切图、短视频与 3D 网格确定性地编译�
 
 ---
 
+## 用智能体指挥实时角色
+
+从[双席接力示例](packages/web/examples/agent-runtime/)开始。人在网页上指定下一轮发起方，两个本地策略分别提交动作，Voxlet 负责移动、播放和绘制。参见[源码构建与智能体接入](docs/AGENT_RUNTIME.md)、[动作与时间轴](docs/ANIMATION.md)、[原生特效](docs/EFFECTS.md)和[精灵图切分](docs/SPRITE_PLAN.md)。示例需要带编译器的网页开发版本。
+
 ## 快速开始
 
 ### 通过 npm 安装（无需安装 Rust）

@@ -1163,6 +1163,8 @@ dependencies = [
  "image",
  "log",
  "pollster",
+ "serde",
+ "serde_json",
  "thiserror 2.0.24",
  "voxlet-format",
  "voxlet-sim",

@@ -163,6 +163,7 @@ impl VoxletSimulation {
             let repeat = report.enabled() && self.actors[idx].requested_clip() == clip_id;
             if actor_id == "*" && self.actors[idx].active_clip_id == clip_id {
                 // Broadcast replay restarts the clock without a fresh blend.
+                self.actors[idx].interrupt_animation(true);
                 self.actors[idx].override_clip_id = Some(clip_id.to_owned());
                 self.actors[idx].clip_clock_ms = 0.0;
             } else {

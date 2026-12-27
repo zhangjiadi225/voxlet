@@ -10,7 +10,10 @@
 //! - [`spline`]   — Arc-length parameterized 3D navigation splines and multi-layer elevation sampling.
 
 pub mod agent_rt;
+mod animation;
 pub mod camera;
+mod control;
+pub use control::{ActorQuery, NearbyActors};
 pub mod director;
 pub mod ik;
 pub mod math;
@@ -22,6 +25,7 @@ mod receipt;
 mod scene_edit;
 pub mod skeleton;
 pub mod spline;
+pub mod timeline;
 pub mod view;
 
 use observation::ActorPose;
@@ -92,6 +96,8 @@ pub struct ParticleBurst {
 pub struct SimFrameSnapshot {
     /// Per-simulation sequence. A second view of this snapshot must not step particles again.
     pub frame_id: u64,
+    /// Membership revision for all data indexed by actor slot, shared by every view.
+    pub roster_revision: u64,
     /// Alternate cameras share a logical frame but retain independent LOD histories.
     pub view_id: String,
     pub camera_version: u64,
@@ -160,9 +166,14 @@ pub struct ActorPlaybackState {
     pub shatter_mode: u8,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct ActorRuntime {
     spec_idx: usize,
+    // Stable through compaction. Breathing, swaying and blinking must not follow draw slots.
+    motion_seed: usize,
+    movement: Option<Box<scene_edit::Movement>>,
+    scale: f32,
+    spawned: bool,
     visual_overrides: Vec<Option<usize>>,
     visual_radius: f32,
     position: Vec3,
@@ -173,6 +184,8 @@ struct ActorRuntime {
     active_clip_id: String,
     override_clip_id: Option<String>,
     clip_clock_ms: f64,
+    animation: Option<Box<animation::ActorAnimation>>,
+    pose_layer: Option<std::sync::Arc<animation::BoundPoseLayer>>,
     stop_hold_remaining_ms: f32,
     last_stop_idx: Option<usize>,
     transition_from_clip_id: Option<String>,
@@ -185,6 +198,7 @@ struct ActorRuntime {
 
 impl ActorRuntime {
     fn seek(&mut self, clip_id: &str, clock_ms: f64) {
+        self.interrupt_animation(false);
         self.transition_from_clip_id = None;
         self.transition_from_clock_ms = 0.;
         self.transition_from_frames.clear();
@@ -226,6 +240,8 @@ pub struct VoxletSimulation {
     pub tour_playing: bool,
     pub night_blend: f32,
     frame_id: u64,
+    control_revision: u64,
+    roster_revision: u64,
     particle_emitter: Option<ParticleEmitter>,
     particle_bursts: Vec<ParticleBurst>,
     shatter_manual: f32,
@@ -326,14 +342,7 @@ impl VoxletSimulation {
                     visual_radius =
                         reach.actor_radius(spec, &visual_overrides, &bundle, &brick_lookup);
                 }
-                parts = rig
-                    .sockets
-                    .iter()
-                    .map(|s| {
-                        let id = s.default_part_id.as_deref()?;
-                        s.allowed_parts.iter().position(|part| part.id == id)
-                    })
-                    .collect();
+                parts = Self::default_socket_parts(rig);
             }
             socket_parts.push(parts);
             let mut pos = Vec3::from_array(spec.initial_position);
@@ -389,6 +398,10 @@ impl VoxletSimulation {
 
             actors.push(ActorRuntime {
                 spec_idx: idx,
+                motion_seed: idx,
+                movement: None,
+                scale: spec.scale,
+                spawned: false,
                 visual_overrides,
                 visual_radius,
                 position: pos,
@@ -399,6 +412,8 @@ impl VoxletSimulation {
                 active_clip_id: clip_id,
                 override_clip_id: None,
                 clip_clock_ms,
+                animation: None,
+                pose_layer: None,
                 stop_hold_remaining_ms: 0.0,
                 last_stop_idx: None,
                 transition_from_clip_id: None,
@@ -446,6 +461,8 @@ impl VoxletSimulation {
             tour_playing: false,
             night_blend,
             frame_id: 0,
+            control_revision: 0,
+            roster_revision: 0,
             particle_emitter: None,
             particle_bursts: Vec::new(),
             shatter_manual: 0.0,
@@ -598,9 +615,50 @@ impl VoxletSimulation {
             HostPacket::SeekTimeMs { time_ms } => {
                 self.reset_and_seek(time_ms);
             }
+            HostPacket::SpawnActor {
+                actor_id,
+                template_id,
+                position,
+                yaw,
+            } => {
+                self.spawn_actor(&actor_id, &template_id, position, yaw)?;
+                report.actor(&actor_id, PacketEffect::Changed);
+            }
+            HostPacket::DespawnActor { actor_id } => {
+                self.despawn_actor(&actor_id)?;
+                report.actor(&actor_id, PacketEffect::Changed);
+            }
+            HostPacket::SetActorTransform {
+                actor_id,
+                position,
+                yaw,
+                scale,
+                duration_ms,
+            } => {
+                let effect =
+                    self.place_actor(&actor_id, Some((position, yaw, scale)), duration_ms)?;
+                report.actor(&actor_id, effect);
+            }
+            HostPacket::ResetActorTransform { actor_id } => {
+                let effect = self.place_actor(&actor_id, None, 0)?;
+                report.actor(&actor_id, effect);
+            }
             HostPacket::PlayActorClip { actor_id, clip_id } => {
                 self.play_actor_clip(&actor_id, &clip_id, &mut report);
             }
+            HostPacket::SetActorPoseLayer { actor_id, layer } => {
+                self.set_actor_pose_layer(&actor_id, layer.as_ref(), &mut report)?;
+            }
+            HostPacket::SetClipMarkers {
+                actor_id,
+                clip_id,
+                markers,
+            } => self.set_clip_markers(&actor_id, clip_id, markers, &mut report)?,
+            HostPacket::PlayActorSequence {
+                actor_id,
+                clips,
+                priority,
+            } => self.play_actor_sequence(&actor_id, clips, priority, &mut report)?,
             HostPacket::SeekActorTimeMs {
                 actor_id,
                 clip_id,
@@ -656,7 +714,7 @@ impl VoxletSimulation {
                                         + self.agent_states.get(idx).map_or(0., |agent| {
                                             compute_secondary_motion_offset(
                                                 self.time_ms as f32 * 0.001,
-                                                idx,
+                                                st.motion_seed,
                                                 agent,
                                                 &self.secondary_motion,
                                                 false,
@@ -838,15 +896,13 @@ impl VoxletSimulation {
                 self.surfel_use_compute = use_compute_skin;
             }
             HostPacket::SetAgentState { actor_id, state } => {
-                let target_indices: Vec<usize> = if actor_id == "*" {
-                    (0..self.actors.len()).collect()
-                } else if let Some(&idx) = self.actor_lookup.get(&actor_id) {
-                    vec![idx]
-                } else {
-                    Vec::new()
-                };
-                for idx in target_indices {
-                    self.apply_agent_state_to_actor(idx, state);
+                let targets = self.actor_targets(&actor_id);
+                if targets.is_empty() {
+                    report.missing(&actor_id);
+                }
+                for idx in targets {
+                    let effect = self.apply_agent_state_to_actor(idx, state);
+                    report.actor(&self.bundle.actors[idx].id, effect);
                 }
             }
             HostPacket::SetLookAt { actor_id, x, y } => {
@@ -1092,6 +1148,7 @@ impl VoxletSimulation {
                 self.set_socket_part(&actor_id, &socket_id, part_id.as_deref(), &mut report);
             }
         }
+        self.control_revision = self.control_revision.wrapping_add(1);
         Ok(())
     }
 
@@ -1111,10 +1168,11 @@ impl VoxletSimulation {
         eval_cubic_bezier(p1x, p1y, p2x, p2y, u.clamp(0., 1.))
     }
 
-    fn apply_agent_state_to_actor(&mut self, idx: usize, state: AgentBehaviorState) {
-        if idx >= self.actors.len() {
-            return;
-        }
+    fn apply_agent_state_to_actor(
+        &mut self,
+        idx: usize,
+        state: AgentBehaviorState,
+    ) -> PacketEffect {
         let spec = &self.bundle.actors[self.actors[idx].spec_idx];
         let (next_clip, rule_transition_ms, motion_boost) =
             if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
@@ -1137,7 +1195,10 @@ impl VoxletSimulation {
                 (None, None, 1.0)
             };
 
+        let mut effect = PacketEffect::Unchanged;
         if let Some(agent) = self.agent_states.get_mut(idx) {
+            effect =
+                PacketEffect::changed(agent.state != state || agent.motion_boost != motion_boost);
             agent.state = state;
             agent.motion_boost = motion_boost;
             let auto_emotion = match state {
@@ -1147,6 +1208,9 @@ impl VoxletSimulation {
                 _ => None,
             };
             if let Some(emo) = auto_emotion {
+                if effect == PacketEffect::Unchanged {
+                    effect = PacketEffect::Retriggered;
+                }
                 agent.emotion = Some((emo.to_string(), 1.0));
                 agent.emotion_burst_duration_ms = 1400.0;
                 agent.emotion_burst_remaining_ms = 1400.0;
@@ -1156,8 +1220,10 @@ impl VoxletSimulation {
         if let Some(cid) = next_clip {
             if self.actors[idx].active_clip_id != cid {
                 self.start_actor_clip_transition_with_duration(idx, &cid, rule_transition_ms);
+                effect = PacketEffect::Changed;
             }
         }
+        effect
     }
 
     fn start_actor_clip_transition(&mut self, actor_idx: usize, next_clip_id: &str) {
@@ -1174,6 +1240,7 @@ impl VoxletSimulation {
             return;
         };
         self.bone_previews.remove(&actor_idx);
+        st.interrupt_animation(true);
         let effective_dur = duration_override_ms
             .filter(|&d| d > 0.0)
             .map(|d| d.clamp(16.0, 5000.0))
@@ -1255,14 +1322,14 @@ impl VoxletSimulation {
             for bone in &rig.bones {
                 match &bone.visual {
                     BoneVisual::PixelCard { size_voxels, .. } => {
-                        max_half_w = max_half_w.max(size_voxels[0] * 0.5 * spec.scale);
-                        max_h = max_h.max((bone.rest_offset[2] + size_voxels[1]) * spec.scale);
+                        max_half_w = max_half_w.max(size_voxels[0] * 0.5 * st.scale);
+                        max_h = max_h.max((bone.rest_offset[2] + size_voxels[1]) * st.scale);
                     }
                     BoneVisual::Brick { brick_id, .. } => {
                         if let Some(&bi) = self.brick_lookup.get(brick_id) {
                             let dims = self.bundle.bricks[bi].dims;
-                            let bw = dims[0].max(dims[1]) as f32 * 0.5 * spec.scale;
-                            let bh = (bone.rest_offset[2] + dims[2] as f32) * spec.scale;
+                            let bw = dims[0].max(dims[1]) as f32 * 0.5 * st.scale;
+                            let bh = (bone.rest_offset[2] + dims[2] as f32) * st.scale;
                             max_half_w = max_half_w.max(bw);
                             max_h = max_h.max(bh);
                         }
@@ -1277,20 +1344,29 @@ impl VoxletSimulation {
                     let sw = (s.bounds_max[0] - s.bounds_min[0])
                         .max(s.bounds_max[1] - s.bounds_min[1])
                         * 0.5
-                        * spec.scale;
-                    let sh = s.bounds_max[2].max(s.bounds_max[2] - s.bounds_min[2]) * spec.scale;
+                        * st.scale;
+                    let sh = s.bounds_max[2].max(s.bounds_max[2] - s.bounds_min[2]) * st.scale;
                     max_half_w = max_half_w.max(sw);
                     max_h = max_h.max(sh);
                 }
             }
         }
         if max_half_w <= 0.1 {
-            max_half_w = 10.0 * spec.scale;
+            max_half_w = 10.0 * st.scale;
         }
         if max_h <= 0.1 {
-            max_h = 18.0 * spec.scale;
+            max_h = 18.0 * st.scale;
         }
         (max_half_w, max_h)
+    }
+
+    fn refresh_bubble_positions(&mut self) {
+        for i in 0..self.speech_bubbles.len() {
+            if let Some(&idx) = self.actor_lookup.get(&self.speech_bubbles[i].actor_id) {
+                let position = self.actor_head_world_pos(idx);
+                self.speech_bubbles[i].world_pos = position;
+            }
+        }
     }
 
     fn actor_head_world_pos(&self, actor_idx: usize) -> [f32; 3] {
@@ -1544,12 +1620,17 @@ impl VoxletSimulation {
         let rig = self.bundle.rigs.get(ri)?;
         // Full-frame packet readbacks normally preserve instance order. Culled
         // frames may omit actors, so never trust the vector position alone.
-        let pose = observed.and_then(|o| {
-            o.actors
-                .get(idx)
-                .filter(|p| p.actor_index == idx)
-                .or_else(|| o.actors.iter().find(|p| p.actor_index == idx))
-        });
+        let pose = observed
+            .filter(|o| o.frame.roster_revision == self.roster_revision)
+            .and_then(|o| {
+                let matches_actor = |p: &&ActorPose| {
+                    p.actor_index == idx && p.actor_id == actor_id && p.rig_id == spec.rig_id
+                };
+                o.actors
+                    .get(idx)
+                    .filter(matches_actor)
+                    .or_else(|| o.actors.iter().find(matches_actor))
+            });
         let resolved = match pose {
             Some(pose) => pose.resolved.as_deref(),
             None => rig
@@ -1641,6 +1722,7 @@ impl VoxletSimulation {
     }
 
     pub fn reset_and_seek(&mut self, target_ms: u64) {
+        self.control_revision = self.control_revision.wrapping_add(1);
         self.bone_previews.clear();
         let saved_cam = self.camera;
         let saved_night = self.night_blend;
@@ -1650,7 +1732,14 @@ impl VoxletSimulation {
             .iter()
             .map(|a| a.override_clip_id.clone())
             .collect();
-        let fresh = Self::new(self.bundle.clone());
+        let mut fresh = Self::new(self.bundle.clone());
+        for (next, current) in fresh.actors.iter_mut().zip(&mut self.actors) {
+            next.spawned = current.spawned;
+            next.motion_seed = current.motion_seed;
+            next.animation = current.animation.take();
+            next.pose_layer = current.pose_layer.take();
+            next.interrupt_animation(false);
+        }
         self.actors = fresh.actors;
         for (st, ov) in self.actors.iter_mut().zip(saved_overrides) {
             if let Some(cid) = ov {
@@ -1671,6 +1760,7 @@ impl VoxletSimulation {
             self.step_internal(dt as f32);
             rem -= dt;
         }
+        self.refresh_bubble_positions();
     }
 
     pub fn step(&mut self, dt_ms: f32) -> SimFrameSnapshot {
@@ -1690,6 +1780,7 @@ impl VoxletSimulation {
     ) -> SimFrameSnapshot {
         let mut elapsed_ms = 0.0;
         if !self.paused && dt_ms > 0.0 {
+            self.control_revision = self.control_revision.wrapping_add(1);
             elapsed_ms = dt_ms * self.time_scale;
             self.step_internal(elapsed_ms);
         } else {
@@ -1713,39 +1804,13 @@ impl VoxletSimulation {
                 }
             }
             let decay_ms = dt_ms.round().max(1.0) as u32;
-            let mut bubble_positions = Vec::with_capacity(self.speech_bubbles.len());
-            for b in &self.speech_bubbles {
-                let pos = self
-                    .actor_lookup
-                    .get(&b.actor_id)
-                    .map(|&idx| self.actor_head_world_pos(idx))
-                    .unwrap_or(b.world_pos);
-                bubble_positions.push(pos);
-            }
-            for (b, pos) in self.speech_bubbles.iter_mut().zip(bubble_positions) {
-                b.remaining_ms = b.remaining_ms.saturating_sub(decay_ms);
-                b.world_pos = pos;
+            for bubble in &mut self.speech_bubbles {
+                bubble.remaining_ms = bubble.remaining_ms.saturating_sub(decay_ms);
             }
             self.speech_bubbles.retain(|b| b.remaining_ms > 0);
+            self.refresh_bubble_positions();
 
-            let default_trans_dur = self.transition_duration_ms.max(40.0);
-            for st in &mut self.actors {
-                if st.transition_from_clip_id.is_some() {
-                    let trans_dur = if st.transition_duration_ms > 0.0 {
-                        st.transition_duration_ms
-                    } else {
-                        default_trans_dur
-                    };
-                    st.transition_elapsed_ms += dt_ms;
-                    if st.transition_elapsed_ms >= trans_dur {
-                        st.transition_from_clip_id = None;
-                        st.transition_from_clock_ms = 0.0;
-                        st.transition_from_frame = None;
-                        st.transition_elapsed_ms = 0.0;
-                        st.transition_duration_ms = 0.0;
-                    }
-                }
-            }
+            self.advance_animations(elapsed_ms, dt_ms);
             if let Some(elapsed) = self.shatter_pulse_ms {
                 let next = elapsed + dt_ms;
                 if next >= 2800.0 {
@@ -1782,6 +1847,7 @@ impl VoxletSimulation {
         let mut leader_progress: HashMap<usize, f32> = HashMap::new();
 
         for actor_idx in 0..self.actors.len() {
+            self.actors[actor_idx].remember_clip_clock();
             let spec = &self.bundle.actors[self.actors[actor_idx].spec_idx];
             let walk_ref_speed = self
                 .rig_lookup
@@ -1792,6 +1858,7 @@ impl VoxletSimulation {
             match &spec.behavior {
                 ActorBehavior::Stationary { clip_id, .. } => {
                     let st = &mut self.actors[actor_idx];
+                    st.advance_placement(dt_ms);
                     st.active_clip_id
                         .clone_from(st.override_clip_id.as_ref().unwrap_or(clip_id));
                     st.clip_clock_ms += dt_ms as f64;
@@ -1837,8 +1904,10 @@ impl VoxletSimulation {
                             }
                         }
 
+                        let stride_ratio = (*speed_vps / walk_ref_speed).clamp(0.45, 2.4);
                         if let Some(si) = triggered_stop {
                             let stop = &stops[si];
+                            st.record_patrol_arrival(stop.progress_u, du, dt_ms, stride_ratio);
                             st.progress_u = stop.progress_u;
                             st.stop_hold_remaining_ms = stop.hold_ms as f32;
                             st.last_stop_idx = Some(si);
@@ -1854,7 +1923,6 @@ impl VoxletSimulation {
                             }
                             st.progress_u = next_u;
                             st.active_clip_id.clone_from(walk_clip_id);
-                            let stride_ratio = (*speed_vps / walk_ref_speed).clamp(0.45, 2.4);
                             st.clip_clock_ms += (dt_ms * stride_ratio) as f64;
                             let (pos, path_yaw) = sp.sample(st.progress_u, *lateral_offset);
                             st.position.x = pos.x;
@@ -1923,7 +1991,7 @@ impl VoxletSimulation {
         for st in &mut self.actors {
             let spec = &self.bundle.actors[st.spec_idx];
             if spec.surface_mode == SurfaceMode::WaterBuoyant {
-                let phase = st.spec_idx as f32 * 1.7;
+                let phase = st.motion_seed as f32 * 1.7;
                 st.roll = (t_sec * 1.35 + phase).sin() * 0.026;
                 st.pitch = (t_sec * 0.95 + phase * 0.7).cos() * 0.015;
             }
@@ -2063,14 +2131,14 @@ impl VoxletSimulation {
                     (
                         compute_secondary_motion_offset(
                             self.time_ms as f32 * 0.001,
-                            actor_idx,
+                            st.motion_seed,
                             agent,
                             &self.secondary_motion,
                             apply_idle_motion,
                         ),
                         compute_card_deform_context(
                             self.time_ms,
-                            actor_idx,
+                            st.motion_seed,
                             agent,
                             &self.secondary_motion,
                             self.bundle.environment.wind_strength,
@@ -2093,12 +2161,16 @@ impl VoxletSimulation {
             // have independent lifetimes, including while an actor is off camera.
             let world_pos = st.position + trans_delta;
             if cull_visuals
+                && st
+                    .pose_layer
+                    .as_ref()
+                    .is_none_or(|layer| layer.spec.weight == 0.)
                 && rig.extensions.is_none()
                 && self.agent_states[actor_idx].emotion_burst_remaining_ms <= 0.0
                 && !self.speech_bubbles.iter().any(|b| b.actor_id == spec.id)
             {
                 let actor_r =
-                    st.visual_radius * spec.scale.abs() * scale_mul.abs().max_element().max(1.0)
+                    st.visual_radius * st.scale.abs() * scale_mul.abs().max_element().max(1.0)
                         + wind_reach;
                 let rel = world_pos - target;
                 if rel.dot(right).abs() > height * 3.0 + actor_r + 64.0
@@ -2116,6 +2188,7 @@ impl VoxletSimulation {
                 .unwrap_or(&empty_overrides);
             evaluate_compiled_actor_skeleton(
                 actor_idx,
+                st.motion_seed,
                 spec,
                 rig,
                 &self.compiled_rigs[rig_idx],
@@ -2124,9 +2197,11 @@ impl VoxletSimulation {
                 effective_yaw + yaw_delta,
                 st.pitch,
                 st.roll + roll_delta,
+                st.scale,
                 scale_mul,
                 effective_clip_id,
                 st.clip_clock_ms,
+                st.pose_layer.as_ref(),
                 self.camera.yaw_rad,
                 deform,
                 param_overrides,
@@ -2159,6 +2234,20 @@ impl VoxletSimulation {
                 poses.as_deref_mut(),
             );
 
+            if let Some(pose) = poses
+                .as_deref_mut()
+                .and_then(|list| list.last_mut())
+                .filter(|p| p.actor_index == actor_idx)
+            {
+                if matches!(spec.behavior, ActorBehavior::Stationary { .. }) {
+                    pose.placement = Some(observation::TakePlacement {
+                        position: st.position.to_array(),
+                        yaw: st.yaw,
+                        scale: st.scale,
+                    });
+                }
+            }
+
             if !has_cross_fade {
                 skeleton::finish_cards(&mut card_instances[cards_before..], self.subframe_smooth);
             }
@@ -2187,6 +2276,7 @@ impl VoxletSimulation {
 
         SimFrameSnapshot {
             frame_id: self.frame_id,
+            roster_revision: self.roster_revision,
             view_id: String::new(),
             camera_version: 0,
             dt_sec: 0.0,

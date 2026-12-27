@@ -90,11 +90,13 @@ fn fade_sample_value(value: RigDriverSampleValue, fade: f32) -> RigDriverSampleV
 /// actors keep their original draw ranges and never allocate these copies.
 #[derive(Debug, Clone)]
 pub(crate) struct ActorViewInput {
+    pub motion_seed: usize,
     pub preview_driver: Option<std::sync::Arc<RigDriverSpec>>,
     pub world_pos: Vec3,
     pub effective_yaw: f32,
     pub pitch: f32,
     pub roll: f32,
+    pub actor_scale: f32,
     pub actor_scale_mul: Vec3,
     pub deform: CardDeformContext,
     pub subframe_smooth: bool,
@@ -204,8 +206,16 @@ impl VoxletSimulation {
         &self,
         base: &'a ObservedFrame,
     ) -> std::borrow::Cow<'a, SimFrameSnapshot> {
+        match self.evaluated_main_view(base) {
+            Some(view) => std::borrow::Cow::Owned(view.frame),
+            None => std::borrow::Cow::Borrowed(&base.frame),
+        }
+    }
+
+    /// Only allocate a view copy when the camera changes the resolved poses.
+    pub fn evaluated_main_view(&self, base: &ObservedFrame) -> Option<EvaluatedViewFrame> {
         if !self.has_view_drivers() {
-            return std::borrow::Cow::Borrowed(&base.frame);
+            return None;
         }
         let v = ViewSpec {
             view_id: String::new(),
@@ -214,7 +224,7 @@ impl VoxletSimulation {
             parallax_strength: base.frame.parallax_strength,
             lod_bias: base.frame.surfel_lod_bias,
         };
-        std::borrow::Cow::Owned(self.evaluate_view(base, &v).frame)
+        Some(self.evaluate_view(base, &v))
     }
 
     /// View copies retain bursts. The renderer consumes them once per frame ID regardless
@@ -296,6 +306,7 @@ impl VoxletSimulation {
             // skinned surface bounds, discrete visibility and helper descendants.
             evaluate_compiled_actor_skeleton(
                 pose.actor_index,
+                inputs.motion_seed,
                 spec,
                 rig,
                 &self.compiled_rigs[ri],
@@ -304,9 +315,11 @@ impl VoxletSimulation {
                 inputs.effective_yaw,
                 inputs.pitch,
                 inputs.roll,
+                inputs.actor_scale,
                 inputs.actor_scale_mul,
                 &pose.requested,
                 pose.clock_ms,
+                pose.pose_layer.as_ref(),
                 view.camera.yaw_rad,
                 inputs.deform,
                 &inputs.overrides,
@@ -338,8 +351,10 @@ impl VoxletSimulation {
                     inputs.subframe_smooth,
                 );
             }
-            // Anchors and contact probes belong to the logical pose.
+            // Keep the logical anchor and contact probes. socket_transforms
+            // stays view-specific to match the actual on-screen attachment.
             if let Some(derived) = actors.last_mut() {
+                derived.placement = pose.placement;
                 derived.sockets.clone_from(&pose.sockets);
                 derived.ik.clone_from(&pose.ik);
             }
@@ -523,6 +538,53 @@ mod tests {
             parallax_strength: 0.,
             lod_bias: 1.,
         }
+    }
+
+    #[test]
+    fn alternate_cameras_use_the_frozen_pose_layer_before_view_corrections() {
+        use voxlet_format::{BoneKeyframe, BoneTrack};
+        let mut bundle = test_sim_with_view_driver(Quat::IDENTITY).bundle;
+        let mut overlay = bundle.rigs[0].clips[0].clone();
+        overlay.id = "lift".into();
+        overlay.tracks.push(BoneTrack {
+            bone_id: "helper".into(),
+            keyframes: vec![BoneKeyframe {
+                translation: [0., 0., 6.],
+                ..Default::default()
+            }],
+        });
+        bundle.rigs[0].clips.push(overlay);
+        let mut sim = VoxletSimulation::new(bundle);
+        sim.secondary_motion_enabled = false;
+        sim.try_apply_packet(HostPacket::SetActorPoseLayer {
+            actor_id: "a0".into(),
+            layer: Some(crate::packet::ActorPoseLayer {
+                root_bone_id: "helper".into(),
+                clip_id: "lift".into(),
+                weight: 0.5,
+            }),
+        })
+        .unwrap();
+        let frozen = sim.step_observed(50.);
+        let main = sim.evaluated_main_view(&frozen).unwrap();
+        assert_eq!(main.actors[0].bones[1].w_axis.z, 3.);
+        sim.try_apply_packet(HostPacket::SetActorPoseLayer {
+            actor_id: "a0".into(),
+            layer: None,
+        })
+        .unwrap();
+        let current = sim.peek_world();
+        for angle in [0., 45., 60.] {
+            let old = sim.evaluate_view(&frozen, &view(angle));
+            let new = sim.evaluate_view(&current, &view(angle));
+            let before = old.actors[0].bones[1].w_axis;
+            let after = new.actors[0].bones[1].w_axis;
+            assert_eq!(before.z, 3.);
+            assert_eq!(after.z, 0.);
+            assert_eq!(before.x, after.x);
+            assert_eq!(old.frame_id, frozen.frame.frame_id);
+        }
+        assert_eq!(sim.time_ms, 50);
     }
 
     #[test]
@@ -719,6 +781,16 @@ mod tests {
             assert!((diag.azimuth_deg.unwrap() - (angle - 30.)).abs() < 1e-3);
             assert_eq!(copy.frame.frame_id, base.frame.frame_id);
             assert_eq!(copy.actors[0].sockets, base.actors[0].sockets);
+            // The empty socket has an identity offset on the driven helper.
+            // Its visual transform tracks that bone, even before equipping a part.
+            let socket = copy.actors[0].socket_transform(0).unwrap();
+            assert!(socket
+                .w_axis
+                .abs_diff_eq(copy.actors[0].bones[2].w_axis, 1e-5));
+            assert_eq!(
+                socket.w_axis == base.actors[0].socket_transform(0).unwrap().w_axis,
+                angle < 0.
+            );
             assert_eq!(copy.actors[0].bones[1], base.actors[0].bones[1]);
             assert_eq!(
                 copy.actors[0].bones[2] == base.actors[0].bones[2],

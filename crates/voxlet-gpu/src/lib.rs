@@ -2,6 +2,7 @@
 //!
 //! Submodules:
 //! - [`camera_uniform`] — Texel-snapped oblique handscroll orthographic camera & frustum math.
+//! - [`effects`]        — Pose-bound clips and depth-tested screen primitives.
 //! - [`gbuffer`]        — Virtual pixel-art G-Buffer render targets & bind groups.
 //! - [`mesher`]         — Cross-chunk Greedy Quad Mesher with 4-level Voxel Corner AO.
 //! - [`overlay`]        — Pixel-native virtual-grid speech bubbles & animated emotion bursts.
@@ -10,6 +11,8 @@
 //! - [`types`]          — Pod GPU buffer layouts, error types, and render statistics.
 
 mod camera_uniform;
+pub mod effects;
+pub use effects::{EffectCommand, STRIDE as VIEW_EFFECT_STRIDE};
 mod gbuffer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
@@ -29,12 +32,12 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use bytemuck::Zeroable;
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use voxlet_format::card_codec::IndexedDeltaFrames;
 use voxlet_format::{
     CardFacing, IndexedDeltaAccessor, PixelCardAsset, VoxletWorldBundle, CHUNK_SIDE,
 };
-use voxlet_sim::SimFrameSnapshot;
+use voxlet_sim::{EvaluatedBrickInstance, SimFrameSnapshot};
 use wgpu::util::DeviceExt;
 
 use crate::camera_uniform::compute_camera_frustum;
@@ -79,6 +82,35 @@ struct CrossFormMorphRuntime {
     style: u8,
     blend: f32,
     arc_strength: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BrickShatterCache {
+    mode: u8,
+    roster_revision: u64,
+    count: u32,
+}
+
+impl BrickShatterCache {
+    fn matches(&self, snapshot: &SimFrameSnapshot) -> bool {
+        self.mode == snapshot.shatter_mode && self.roster_revision == snapshot.roster_revision
+    }
+}
+
+fn brick_outside_view(clip_from_world: Mat4, inst: &EvaluatedBrickInstance, pad: f32) -> bool {
+    // Match vs_brick's padded, pivot-relative box. Transform its half extents
+    // with absolute basis columns so scale, rotation and shear all contribute.
+    let dims = Vec3::from_array(inst.dims.map(f32::from));
+    let center = (Vec3::splat(0.5) - Vec3::from_array(inst.pivot)) * dims;
+    let half = dims * 0.5 + Vec3::splat(pad);
+    let clip = clip_from_world * inst.world_from_local;
+    let center = clip * center.extend(1.0);
+    let extent =
+        clip.x_axis.abs() * half.x + clip.y_axis.abs() * half.y + clip.z_axis.abs() * half.z;
+    // Under parallax, w varies across the box. Reject only if even its
+    // largest w cannot reach the viewport from the nearest x or y edge.
+    let max_w = center.w + extent.w;
+    center.x.abs() > max_w + extent.x || center.y.abs() > max_w + extent.y
 }
 
 fn resolve_card_frame_rgba8<'a>(
@@ -237,9 +269,21 @@ fn opaque_pixel_indices(
 
 #[derive(Default)]
 struct CardBatch {
-    end: usize,
+    // A contiguous run in either the textured instances or the shatter slots.
+    draws: std::ops::Range<usize>,
+    shatter: bool,
+    submit_before: bool,
     // Keep requests, not decoded planes, while earlier actors still need the same slots.
     uploads: Vec<(usize, usize, u32)>, // (card, frame, byte offset)
+}
+
+impl CardBatch {
+    fn record(&mut self, slot: usize) {
+        if self.draws.is_empty() {
+            self.draws.start = slot;
+        }
+        self.draws.end = slot + 1;
+    }
 }
 
 /// CPU staging data. A failed preparation leaves all live offsets, caches and GPU bindings intact.
@@ -301,6 +345,8 @@ pub struct VoxletGpuRenderer {
     surfel_state: SurfelRendererState,
     raw_surfel_color: bool,
     persistent: Option<Box<particle_emitter::Emitter>>,
+    view_effects: Option<effects::ViewEffects>,
+    timeline: effects::EffectTimeline,
 
     brick_inst_buf: wgpu::Buffer,
     brick_inst_cap: usize,
@@ -312,7 +358,7 @@ pub struct VoxletGpuRenderer {
     particle_morph_buf: wgpu::Buffer,
     particle_morph_cap: usize,
     cross_form_morph: Option<CrossFormMorphRuntime>,
-    brick_shatter_cache: Option<(u8, u32)>,
+    brick_shatter_cache: Option<BrickShatterCache>,
 
     chunk_meshes: Vec<GpuChunkMesh>,
     brick_frame_offsets: Vec<Vec<BrickFramePoolMeta>>,
@@ -650,6 +696,8 @@ impl VoxletGpuRenderer {
             particle_morph_cap,
             cross_form_morph: None,
             persistent: None,
+            view_effects: None,
+            timeline: effects::EffectTimeline::default(),
             brick_shatter_cache: None,
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
@@ -1047,6 +1095,8 @@ impl VoxletGpuRenderer {
                 (facing_base, 0u32, offsets)
             };
             card_frame_offsets.push(CardPoolMeta {
+                card_id: card.id.clone(),
+                uv_projection: types::IDENTITY_UV,
                 pages,
                 accessor,
                 width: card.width as u32,
@@ -1111,6 +1161,8 @@ impl VoxletGpuRenderer {
         )?;
         self.brick_frame_offsets = brick_frame_offsets;
         self.card_frame_offsets = card_frame_offsets;
+        self.view_effects = None;
+        self.timeline = effects::EffectTimeline::default();
         self.morph_cache.clear();
         self.shatter_cache.clear();
         let mut gpu_pal = vec![GpuMaterialSlot::zeroed(); 256];
@@ -1276,6 +1328,27 @@ impl VoxletGpuRenderer {
         self.overlay_dirty_rect = None;
     }
 
+    fn view_size(scale: u32, width: u32, height: u32) -> (u32, u32) {
+        let scale = scale.max(1);
+        ((width / scale).max(16), (height / scale).max(16))
+    }
+
+    /// Texel-snapped projection for composing effects on the upcoming draw.
+    pub fn view_projection(
+        &self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        width: u32,
+        height: u32,
+    ) -> Mat4 {
+        let upscale = snapshot
+            .pixel_upscale_override
+            .unwrap_or(self.pixel_upscale);
+        let (vw, vh) = Self::view_size(upscale, width, height);
+        let frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        Mat4::from_cols_array_2d(&frustum.uniform.view_proj)
+    }
+
     pub fn render_to_view(
         &mut self,
         bundle: &VoxletWorldBundle,
@@ -1305,6 +1378,12 @@ impl VoxletGpuRenderer {
     ) -> RenderStats {
         let observing = matches!(pass, DrawPass::Observation { .. });
         let show_particles = !matches!(pass, DrawPass::Observation { live: false, .. });
+        let show_live_effects = matches!(
+            pass,
+            DrawPass::Playback
+                | DrawPass::OrderedReadback
+                | DrawPass::Observation { live: true, .. }
+        );
         let upscale = if let DrawPass::Observation { upscale, .. } = &pass {
             // Keep the playback setting and reuse render targets of the same size.
             snapshot.pixel_upscale_override.unwrap_or(*upscale).max(1)
@@ -1314,8 +1393,7 @@ impl VoxletGpuRenderer {
             }
             self.pixel_upscale
         };
-        let vw = (output_w / upscale).max(16);
-        let vh = (output_h / upscale).max(16);
+        let (vw, vh) = Self::view_size(upscale, output_w, output_h);
         self.ensure_gbuffer(vw, vh);
 
         let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
@@ -1354,11 +1432,10 @@ impl VoxletGpuRenderer {
             // Case B: Normal frame (bricks + cards / universal shatter & implode / card morph).
             if snapshot.shatter_amount > 0.001 && !snapshot.brick_instances.is_empty() {
                 let mode = snapshot.shatter_mode;
-                let need_rebuild = match self.brick_shatter_cache {
-                    Some((cached_mode, count)) => cached_mode != mode || count == 0,
-                    None => true,
-                };
-                if need_rebuild {
+                if self
+                    .brick_shatter_cache
+                    .is_none_or(|c| !c.matches(snapshot))
+                {
                     let pts = extract_indexed_brick_points(
                         bundle,
                         &snapshot.brick_instances,
@@ -1385,16 +1462,20 @@ impl VoxletGpuRenderer {
                             0,
                             bytemuck::cast_slice(&particles),
                         );
-                        self.brick_shatter_cache = Some((mode, particles.len() as u32));
+                        self.brick_shatter_cache = Some(BrickShatterCache {
+                            mode,
+                            roster_revision: snapshot.roster_revision,
+                            count: particles.len() as u32,
+                        });
                     } else {
                         self.brick_shatter_cache = None;
                     }
                 }
-                if let Some((cached_mode, count)) = self.brick_shatter_cache {
-                    let style = if cached_mode == 1 { 1.0 } else { 2.0 };
-                    let arc = if cached_mode == 1 { 0.85 } else { 0.65 };
+                if let Some(cache) = self.brick_shatter_cache {
+                    let style = if mode == 1 { 1.0 } else { 2.0 };
+                    let arc = if mode == 1 { 0.85 } else { 0.65 };
                     frustum.uniform.morph_params = [snapshot.shatter_amount, arc, style, 0.0];
-                    brick_shatter_draw_count = count;
+                    brick_shatter_draw_count = cache.count;
                 }
             } else {
                 self.brick_shatter_cache = None;
@@ -1402,14 +1483,14 @@ impl VoxletGpuRenderer {
 
             if brick_shatter_draw_count == 0 {
                 gpu_bricks.reserve(snapshot.brick_instances.len());
+                let clip_from_world = Mat4::from_cols_array_2d(&frustum.uniform.view_proj);
                 for inst in &snapshot.brick_instances {
-                    let world_center = inst.world_from_local.w_axis.truncate();
-                    let rel = world_center - frustum.snapped_target;
-                    let bound_r =
-                        (inst.dims[0].max(inst.dims[1]).max(inst.dims[2]) as f32) * 1.2 + 8.0;
-                    if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
-                        || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
-                    {
+                    let pad = if inst.twist_yaw.abs() > 0.01 {
+                        (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
+                    } else {
+                        0.25
+                    };
+                    if brick_outside_view(clip_from_world, inst, pad) {
                         continue;
                     }
                     let Some(frames) = self.brick_frame_offsets.get(inst.brick_index as usize)
@@ -1422,11 +1503,6 @@ impl VoxletGpuRenderer {
                     let f_meta = &frames[(inst.frame_index as usize).min(frames.len() - 1)];
                     let w_cols = inst.world_from_local.to_cols_array_2d();
                     let inv_cols = inst.local_from_world.to_cols_array_2d();
-                    let pad = if inst.twist_yaw.abs() > 0.01 {
-                        (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
-                    } else {
-                        0.25
-                    };
                     let (rp0, rp1, sparse_flag) = if f_meta.is_sparse_surface {
                         let g0 =
                             (f_meta.grid_dims[0] as u32) | ((f_meta.grid_dims[1] as u32) << 16);
@@ -1528,8 +1604,18 @@ impl VoxletGpuRenderer {
                     0,
                     ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
                 ];
+                // Particle tables describe source texels. Keep projected planes
+                // on the textured path so both endpoints use the same UV map.
+                let uv_projection = if show_live_effects {
+                    meta.uv_projection
+                } else {
+                    types::IDENTITY_UV
+                };
+                let preserve_projection =
+                    (shattering || ci.is_cross_clip_morph) && uv_projection != types::IDENTITY_UV;
                 if !shattering
                     && ci.is_cross_clip_morph
+                    && !preserve_projection
                     && fa != fb
                     && ci.frame_blend.abs() > 0.005
                     && (1.0 - ci.frame_blend).abs() > 0.005
@@ -1573,18 +1659,42 @@ impl VoxletGpuRenderer {
                     }
                 }
 
-                let frames = if shattering { [fb, fb] } else { [fa, fb] };
+                let shatter_card = shattering && !preserve_projection;
+                if batch.shatter != shatter_card {
+                    // Preserve scene order, including coplanar cards. A pipeline
+                    // switch alone doesn't require submitting the encoder.
+                    if !batch.draws.is_empty() || !batch.uploads.is_empty() {
+                        card_batches.push(std::mem::take(&mut batch));
+                    }
+                    batch.shatter = shatter_card;
+                }
+                let blend_u16 = if shatter_card {
+                    0
+                } else {
+                    u32::from(pack_unorm_u16(ci.frame_blend))
+                };
+                // Unprojected shared-material cards select a single frame. Their
+                // ordinary cross-clip transitions already use particles above.
+                let discrete = !card.is_true_color() && uv_projection == types::IDENTITY_UV;
+                let frames = if shatter_card || discrete {
+                    [fb, fb]
+                } else if preserve_projection
+                    && ci.is_cross_clip_morph
+                    && blend_u16 as f32 / 65535.0 <= 0.002
+                {
+                    // fs_card skips blending at the endpoints and samples the destination.
+                    [fa, fa]
+                } else {
+                    [fa, fb]
+                };
                 let Some([prev_f_off, f_off]) = meta.resolve_pair(frames, |offset, frame| {
                     // Queue writes precede every draw in a submission. Split only if
                     // a miss would overwrite a frame still referenced by an earlier actor.
                     if pinned_pages.contains(&offset) {
                         pinned_pages.clear();
-                        batch.end = if shattering {
-                            card_effects.len()
-                        } else {
-                            gpu_cards.len()
-                        };
                         card_batches.push(std::mem::take(&mut batch));
+                        batch.shatter = shatter_card;
+                        batch.submit_before = true;
                     }
                     batch.uploads.push((c_idx, frame, offset));
                 }) else {
@@ -1594,7 +1704,7 @@ impl VoxletGpuRenderer {
                     pinned_pages.extend([prev_f_off, f_off]);
                 }
                 tex_meta[2] = f_off;
-                if shattering {
+                if shatter_card {
                     if let Some(pixels) =
                         self.shatter_cache
                             .get_or_upload(&self.device, (c_idx, fb), || {
@@ -1611,16 +1721,18 @@ impl VoxletGpuRenderer {
                                 morph_params: [0.0; 4],
                             },
                         );
+                        batch.record(card_effects.len());
                         card_effects.push(pixels);
                     }
                     continue;
                 }
-                let blend_u16 = (ci.frame_blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
                 let ffd_z = (pack_snorm_i16(ci.ffd_bend) as u32)
                     | ((pack_snorm_i16(ci.ffd_squash) as u32) << 16);
                 let ffd_w = (pack_snorm_i16(ci.ffd_hair_wave) as u32)
                     | ((pack_unorm_u16(ci.ffd_blink) as u32) << 16);
+                batch.record(gpu_cards.len());
                 gpu_cards.push(CardInstanceGpu {
+                    uv_projection,
                     anchor_yaw,
                     size_pivot,
                     tex_meta,
@@ -1714,22 +1826,14 @@ impl VoxletGpuRenderer {
         let mut encoder = new_encoder();
 
         if !observing {
-            if snapshot.particle_emitter.is_some() || !snapshot.particle_bursts.is_empty() {
-                self.persistent.get_or_insert_with(|| {
-                    Box::new(particle_emitter::Emitter::new(&self.device, &self.cam_ubuf))
-                });
-            } else if self.persistent.as_ref().is_some_and(|p| p.idle()) {
-                self.persistent = None;
-            }
-            if let Some(particles) = &mut self.persistent {
-                particles.step(
-                    &self.device,
-                    &self.queue,
-                    &self.cam_ubuf,
-                    &mut encoder,
-                    snapshot,
-                );
-            }
+            particle_emitter::encode_step(
+                &mut self.persistent,
+                &self.device,
+                &self.queue,
+                &self.cam_ubuf,
+                &mut encoder,
+                snapshot,
+            );
         }
 
         // The render-only web bridge doesn't consume native benchmark telemetry.
@@ -1842,14 +1946,8 @@ impl VoxletGpuRenderer {
                             pass.draw(0..vertices, 0..effect.pair_count);
                         }
                     };
-                batch.end = if shattering {
-                    card_effects.len()
-                } else {
-                    gpu_cards.len()
-                };
-                let mut start = 0;
-                for (i, batch) in card_batches.iter().chain([&batch]).enumerate() {
-                    if i > 0 {
+                for batch in card_batches.iter().chain([&batch]) {
+                    if batch.submit_before {
                         drop(rpass);
                         self.queue.submit([encoder.finish()]);
                         encoder = new_encoder();
@@ -1869,11 +1967,11 @@ impl VoxletGpuRenderer {
                             },
                         );
                     }
-                    if start == batch.end {
+                    if batch.draws.is_empty() {
                         continue;
                     }
-                    if shattering {
-                        draw_effects(&mut rpass, start..batch.end);
+                    if batch.shatter {
+                        draw_effects(&mut rpass, batch.draws.clone());
                     } else {
                         rpass.set_pipeline(&self.card_pipeline);
                         rpass.set_vertex_buffer(0, self.quad_vbuf.slice(..));
@@ -1882,10 +1980,9 @@ impl VoxletGpuRenderer {
                         rpass.draw_indexed(
                             0..CARD_GRID_INDEX_COUNT,
                             0,
-                            start as u32..batch.end as u32,
+                            batch.draws.start as u32..batch.draws.end as u32,
                         );
                     }
-                    start = batch.end;
                 }
                 if !shattering && !card_effects.is_empty() {
                     draw_effects(&mut rpass, 0..card_effects.len());
@@ -2054,9 +2151,24 @@ impl VoxletGpuRenderer {
             cpass.draw(0..3, 0..1);
         }
 
-        if let Some(particles) = self.persistent.as_ref().filter(|_| show_particles) {
+        if show_live_effects && !observing {
+            if let Some(layer) = &mut self.view_effects {
+                layer.begin_draw(
+                    &self.device,
+                    &self.queue,
+                    &mut self.timeline,
+                    frustum.uniform.view_proj,
+                );
+            }
+        }
+        let particles = self.persistent.as_ref().filter(|_| show_particles);
+        let layers = self
+            .view_effects
+            .as_ref()
+            .filter(|fx| show_live_effects && fx.visible(&frustum.uniform.view_proj));
+        if particles.is_some() || layers.is_some() {
             let mut ppass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("voxlet-persistent-particles-pass"),
+                label: Some("voxlet-particles-and-effects-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.composite_view,
                     resolve_target: None,
@@ -2076,7 +2188,12 @@ impl VoxletGpuRenderer {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            particles.draw(&mut ppass);
+            if let Some(particles) = particles {
+                particles.draw(&mut ppass);
+            }
+            if let Some(effects) = layers {
+                effects.draw(&mut ppass, &self.scene_bg);
+            }
         }
 
         {
@@ -2247,16 +2364,30 @@ impl HeadlessFramePipeliner {
         self.ring.in_flight()
     }
 
+    /// Advance a non-output timeline boundary at the export resolution. Smaller
+    /// scratch views would overwrite the main camera's LOD and shatter history.
+    /// The previous occupant's texture-to-buffer copy is already queued, so the
+    /// same GPU queue may reuse this target even when all readbacks are pending.
+    pub fn advance_frame(
+        &mut self,
+        renderer: &mut VoxletGpuRenderer,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+    ) -> RenderStats {
+        let (_, view) = &self.textures[self.next_slot];
+        renderer.render_to_view(bundle, snapshot, view, self.width, self.height)
+    }
+
     pub fn submit_frame(
         &mut self,
         renderer: &mut VoxletGpuRenderer,
         bundle: &VoxletWorldBundle,
         snapshot: &SimFrameSnapshot,
     ) -> Result<(), GpuError> {
+        let stats = self.advance_frame(renderer, bundle, snapshot);
         let slot = self.next_slot;
         self.next_slot = (self.next_slot + 1) % self.textures.len();
-        let (tex, view) = &self.textures[slot];
-        let stats = renderer.render_to_view(bundle, snapshot, view, self.width, self.height);
+        let (tex, _) = &self.textures[slot];
         let copy_enc = renderer
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

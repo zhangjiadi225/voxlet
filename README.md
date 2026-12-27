@@ -27,6 +27,10 @@ Voxlet compiles 2D sprites, layered cutouts, videos, and 3D meshes into compact 
 
 ---
 
+## Directing actors from source
+
+The [agent runtime guide](docs/AGENT_RUNTIME.md) connects the [two-seat VoxBot example](packages/web/examples/agent-runtime/) to live actor commands, [animation timing](docs/ANIMATION.md), [native effects](docs/EFFECTS.md) and [sprite sheet planning](docs/SPRITE_PLAN.md). It uses a compiler-enabled local web build.
+
 ## Quick Start
 
 ### Install SDKs (npm, no Rust toolchain required)

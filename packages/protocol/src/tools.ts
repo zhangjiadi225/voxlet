@@ -5,6 +5,8 @@
  * Compatible with OpenAI Tools, Anthropic Tool Use, Gemini Function Declarations, and Vercel AI SDK.
  */
 
+import { VOXLET_AGENT_STATES } from './control.js';
+
 export interface VoxletJsonSchema {
   type?: string | string[];
   description?: string;
@@ -130,6 +132,16 @@ export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
       type: 'string',
       enum: [
         'playActorClip',
+        'seekActorTimeMs',
+        'setAgentParam',
+        'clearAgentParam',
+        'setActorPoseLayer',
+        'setClipMarkers',
+        'playActorSequence',
+        'spawnActor',
+        'despawnActor',
+        'setActorTransform',
+        'resetActorTransform',
         'setAgentState',
         'setEmotion',
         'setLookAt',
@@ -150,10 +162,39 @@ export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
     },
     actor_id: { type: 'string', description: 'Exact actor_id from bundle summary (e.g. "hero_sprite").' },
     clip_id: { type: 'string', description: 'Exact clip_id from bundle summary (e.g. "idle").' },
-    state: {
-      type: 'string',
-      enum: ['idle', 'listening', 'thinking', 'speaking', 'working', 'celebrating', 'sleeping'],
+    layer: {
+      type: ['object', 'null'],
+      description: 'Host-configured local pose overlay on the specified bone and its descendants. Pass null to clear.',
+      additionalProperties: false,
+      required: ['root_bone_id', 'clip_id', 'weight'],
+      properties: {
+        root_bone_id: { type: 'string' }, clip_id: { type: 'string' },
+        weight: { type: 'number', minimum: 0, maximum: 1 },
+      },
     },
+    markers: {
+      type: ['array', 'null'],
+      description: 'setClipMarkers on one actor and clip. [] observes completion only, null removes the track.',
+      items: {
+        type: 'object',
+        required: ['name', 'time_ms'],
+        additionalProperties: false,
+        properties: { name: { type: 'string' }, time_ms: { type: 'integer', minimum: 0 } },
+      },
+    },
+    clips: {
+      type: 'array',
+      description: 'playActorSequence on one actor. Earlier clips run one cycle. Last clip keeps its native mode.',
+      minItems: 1,
+      items: { type: 'string' },
+    },
+    priority: { type: 'integer', minimum: 0, maximum: 255, default: 0 },
+    template_id: { type: 'string', description: 'Loaded stationary actor to instantiate.' },
+    position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Stationary actor world position [x,y,z].' },
+    yaw: { type: 'number', description: 'Heading in radians.' },
+    state: { type: 'string', enum: [...VOXLET_AGENT_STATES] },
+    name: { type: 'string', description: 'Host-writable parameter ID from the actor catalog.' },
+    time_ms: { type: 'integer', minimum: 0, description: 'Absolute clip time for seekActorTimeMs.' },
     emotion: { type: 'string', description: 'Emotion name (e.g. "happy", "curious", "alert").' },
     intensity: { type: 'number', minimum: 0, maximum: 1 },
     x: { type: 'number', minimum: -1, maximum: 1 },
@@ -161,13 +202,13 @@ export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
     level: { type: 'number', minimum: 0, maximum: 1 },
     text: { type: 'string' },
     emoji: { type: 'string' },
-    duration_ms: { type: 'number', minimum: 100 },
+    duration_ms: { type: 'integer', minimum: 0, description: 'Scene milliseconds. For transforms, zero places immediately.' },
     socket_id: { type: 'string' },
     part_id: { type: ['string', 'null'] },
     value: { type: 'number' },
     id: { type: 'string' },
     paused: { type: 'boolean' },
-    scale: { type: 'number' },
+    scale: { type: 'number', description: 'Positive uniform size for setActorTransform, playback speed for setTimeScale.' },
     upscale: { type: 'number', minimum: 1, maximum: 8 },
     transparent_bg: { type: 'boolean' },
     parallax_strength: { type: 'number' },
@@ -285,8 +326,8 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
           type: 'object',
           required: ['op'],
           properties: {
-            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions', 'split'] },
-            size: { type: 'array', items: { type: 'integer' }, description: 'Width and height for regions or split.' },
+            op: { type: 'string', enum: ['build', 'query', 'trial', 'repair', 'scene', 'regions', 'sprite_plan', 'split'] },
+            size: { type: 'array', items: { type: 'integer' }, description: 'Width and height for sprite_plan, regions or split.' },
             entity_id: { type: 'string', description: 'Required for split.' },
             license: { type: 'string' },
             input: {
@@ -305,10 +346,10 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
                 max_edge: { type: 'integer', minimum: 1, maximum: 65535 },
               },
             },
-            rgba_hex: { type: 'string', description: 'Row-major RRGGBBAA pixels for regions.' },
+            rgba_hex: { type: 'string', description: 'Row-major RRGGBBAA pixels for sprite_plan or regions.' },
             options: {
               type: 'object',
-              description: 'For regions use grid [columns,rows], group alpha or rgba. Supply confirm with source_id, entity_id, rep, ordered parts with role and region numbers per frame, and clip action and edges_ms for animation.',
+              description: 'For sprite_plan omit grid to infer cell boundaries. Optionally pass seed [x,y] in the first cell, include_runs and frame_ms. Review returned region_options before using them. For regions use grid [columns,rows], group alpha or rgba. Supply confirm with source_id, entity_id, rep, ordered parts with role and region numbers per frame, and clip action and edges_ms for animation.',
             },
             source: {
               type: 'object',

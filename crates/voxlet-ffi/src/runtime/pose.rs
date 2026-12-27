@@ -94,6 +94,10 @@ impl VoxletEngineRuntime {
             all(not(target_arch = "wasm32"), feature = "native-compiler"),
         ));
         json!({
+            "runtimeActors": true,
+            "actorControl": true,
+            "animationEvents": true,
+            "effectTimeline": true,
             "rigDrivers": true,
             "sparseMorph": true,
             "discreteAppearance": true,

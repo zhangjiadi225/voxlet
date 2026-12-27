@@ -21,6 +21,11 @@ export function runtimeCapabilities(engine: Engine, module: WasmVoxletModule | n
       const caps = JSON.parse(engine.getRuntimeCapabilitiesJson()) as VoxletRuntimeCapabilities;
       const author = typeof module?.authorEntity === 'function';
       const available = {
+        runtimeActors: caps.runtimeActors === true,
+        actorControl: inspect && caps.actorControl === true,
+        animationEvents: caps.animationEvents === true,
+        observedFrames: typeof engine.stepObserved === 'function',
+        effectTimeline: typeof engine.sendEffectCommand === 'function',
         rigDrivers: caps.rigDrivers === true,
         sparseMorph: caps.sparseMorph === true,
         discreteAppearance: caps.discreteAppearance === true,

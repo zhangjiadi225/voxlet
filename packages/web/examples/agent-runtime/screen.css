@@ -1,0 +1,111 @@
+:root {
+  --app: #0e0f11;
+  --panel: #16171a;
+  --edge: rgb(255 255 255 / 14%);
+  --ink: #f5f5f7;
+  --muted: #b2b7c2;
+  --blue: #64d2ff;
+  --amber: #ffba61;
+  --button: #27292e;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--ink);
+  background: var(--app);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+* { box-sizing: border-box }
+body, h1, h2, ol { margin: 0 }
+main { width: min(960px, 100% - 48px); margin: 24px auto 48px }
+header, footer, .caption, .transport, label, .strip, .labels, .timeline, li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header, .caption, .labels, .timeline { justify-content: space-between }
+header { margin-bottom: 16px }
+h1 { font-size: 20px; letter-spacing: .025em; font-weight: 600 }
+h1 span { font: 700 15px/1 var(--mono); letter-spacing: .12em; margin-right: 12px; color: var(--blue) }
+h2 { font-size: 15px; font-weight: 600 }
+header > span, #receipt, label, footer, li time { font-size: 13px; color: var(--muted) }
+.stage {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 20% 100%, #17314a, transparent 54%),
+    radial-gradient(ellipse at 80% 100%, #382931, transparent 54%),
+    #11151e;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: 55% -30% -15%;
+  transform: perspective(240px) rotateX(55deg);
+  mask-image: linear-gradient(transparent, black);
+  background-image: linear-gradient(#ffffff18 1px, transparent 1px), linear-gradient(90deg, #ffffff18 1px, transparent 1px);
+  background-size: 48px 28px;
+  z-index: -1;
+}
+canvas, img { display: block; image-rendering: pixelated }
+canvas { width: 100%; aspect-ratio: 20 / 9 }
+.labels, .timeline { position: absolute; inset-inline: 24px; pointer-events: none }
+.labels { top: 16px; font-size: 13px }
+#blue { color: var(--blue) }
+#amber { color: var(--amber) }
+#round { color: var(--muted) }
+.timeline { bottom: 16px; font: 12px/1.5 var(--mono); color: var(--muted); white-space: nowrap }
+progress { flex: 1; min-width: 0; height: 4px; border: 0; background: var(--button); accent-color: var(--sender, var(--blue)) }
+progress::-webkit-progress-bar { background: var(--button) }
+progress::-webkit-progress-value { background: var(--sender, var(--blue)) }
+.transport { flex-wrap: wrap; padding: 16px 0 24px }
+button, select {
+  padding: 0 16px;
+  min-height: 44px;
+  border: 1px solid var(--edge);
+  background: var(--button);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  border-radius: 8px;
+}
+button { transition: background-color 120ms, transform 120ms }
+button:hover:enabled, select:hover:enabled { background: #31343b }
+button:active:enabled { transform: scale(.975) }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px }
+:disabled { cursor: default; opacity: .48 }
+#toggle { min-width: 88px; background: var(--blue); color: var(--app); font-weight: 600 }
+#toggle:hover:enabled { background: #97e1ff }
+label, #save { margin-left: auto }
+select { padding-inline: 12px }
+.caption { padding-block: 16px; border-top: 1px solid var(--edge) }
+ol { list-style: none; padding: 0; min-height: 132px }
+li { min-height: 32px }
+li time { min-width: 88px; font-family: var(--mono) }
+li:not(:first-child) { color: var(--muted) }
+li strong { font-weight: 500; color: var(--team) }
+footer { flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--edge) }
+.strip { background: var(--panel); padding: 4px; gap: 4px; border-radius: 8px }
+.strip img { width: 36px; height: 36px }
+#failure { color: #ffa89e; overflow-wrap: anywhere }
+@media (max-width: 600px) {
+  main { width: calc(100% - 32px); margin-block: 16px }
+  header, footer, .transport { gap: 8px; flex-wrap: wrap }
+  h1 { font-size: 18px }
+  h1 span { margin-right: 4px; font-size: 13px }
+  .labels, .timeline { inset-inline: 12px; font-size: 11px }
+  .labels { top: 8px }
+  .timeline { bottom: 8px }
+  label { gap: 4px }
+  select, button { padding-inline: 8px }
+  #toggle { min-width: 64px }
+  #save { margin-left: 0 }
+  .strip img { width: 28px; height: 28px }
+  #receipt { text-align: right }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none }
+  button:active:enabled { transform: none }
+}

@@ -471,6 +471,31 @@ fn host_packet_schema() -> Value {
             json!({ "actor_id": "string ('*' for all)", "clip_id": "string" }),
         ),
         (
+            "setActorPoseLayer",
+            json!({ "actor_id": "one actor ID", "layer": "{root_bone_id, clip_id, weight (0..1)} for local transforms on one bone subtree, or null to remove" }),
+        ),
+        (
+            "setClipMarkers",
+            json!({ "actor_id": "one actor ID", "clip_id": "logical clip ID", "markers": "array of {name, time_ms} in clip range, [] for completion only or null to remove" }),
+        ),
+        (
+            "playActorSequence",
+            json!({ "actor_id": "one actor ID", "clips": "nonempty list of clip IDs, last keeps its loop mode", "priority": "optional integer 0..255, default 0" }),
+        ),
+        (
+            "spawnActor",
+            json!({ "actor_id": "unused ID", "template_id": "stationary actor", "position": "absolute [x,y,z]", "yaw": "radians" }),
+        ),
+        ("despawnActor", json!({ "actor_id": "runtime instance ID" })),
+        (
+            "setActorTransform",
+            json!({ "actor_id": "one stationary actor ID", "position": "absolute [x,y,z] world coordinates", "yaw": "radians", "scale": "optional positive uniform scale, preserve if omitted", "duration_ms": "optional scene milliseconds, 0 places immediately" }),
+        ),
+        (
+            "resetActorTransform",
+            json!({ "actor_id": "one stationary actor ID" }),
+        ),
+        (
             "seekActorClip",
             json!({ "actor_id": "string", "clip_id": "string", "progress": "number 0..1", "frame_index": "optional integer|null" }),
         ),
@@ -611,6 +636,9 @@ fn host_packet_example() -> Value {
     json!([
         { "cmd": "setCamera", "target": [0,0,13], "yaw_rad": 0, "pitch_rad": 0, "ortho_height_voxels": 36 },
         { "cmd": "playActorClip", "actor_id": "*", "clip_id": "idle" },
+        { "cmd": "setActorPoseLayer", "actor_id": "actor", "layer": { "root_bone_id": "arm", "clip_id": "wave", "weight": 0.75 } },
+        { "cmd": "setClipMarkers", "actor_id": "actor", "clip_id": "wave", "markers": [{"name": "accent", "time_ms": 120}] },
+        { "cmd": "playActorSequence", "actor_id": "actor", "clips": ["wave", "idle"] },
         { "cmd": "seekActorTimeMs", "actor_id": "actor", "clip_id": "idle", "time_ms": 250 },
         { "cmd": "setAgentState", "actor_id": "*", "state": "coding" },
         { "cmd": "setAgentParam", "actor_id": "actor", "name": "energy", "value": 0.0 },

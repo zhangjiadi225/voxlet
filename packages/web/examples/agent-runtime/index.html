@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>双席接力 · Voxlet</title>
+  <link rel="stylesheet" href="./screen.css">
+  <link rel="icon" href="./cards/voxbot_dir4_f0.png">
+  <script type="importmap">
+    {
+      "imports": {
+        "@voxlet/web/runtime": "./web/runtime.js",
+        "@voxlet/protocol": "./protocol/index.js",
+        "@voxlet/web/wasm": "./wasm/voxlet_ffi.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1><span>VOXLET</span> 双席接力</h1>
+      <span id="status" role="status">正在载入 VoxBot</span>
+    </header>
+    <section class="stage" aria-label="两名智能体的观战画面">
+      <canvas width="960" height="432" aria-label="左侧蓝方与右侧橙方轮流传递光束"></canvas>
+      <div class="labels" aria-hidden="true">
+        <strong id="blue">蓝方</strong>
+        <span id="round"></span>
+        <strong id="amber">橙方</strong>
+      </div>
+      <div class="timeline">
+        <time id="clock">0.00 s</time>
+        <progress aria-label="本轮进度" max="1600" value="0"></progress>
+        <span id="frame">F 0000</span>
+      </div>
+    </section>
+    <p id="failure" role="alert" hidden></p>
+    <div class="transport" role="group" aria-label="观战控制">
+      <button id="toggle" disabled>播放</button>
+      <button id="next" disabled>单帧推进</button>
+      <label>下轮指令
+        <select id="order" disabled>
+          <option value="alternate">交替发起</option>
+          <option value="0">蓝方发起</option>
+          <option value="1">橙方发起</option>
+        </select>
+      </label>
+    </div>
+    <div class="caption">
+      <h2>引擎事件</h2>
+      <span id="receipt">等待首次决策</span>
+    </div>
+    <ol id="log" aria-label="最近四条事件，最新在前"></ol>
+    <footer>
+      <div class="strip" aria-hidden="true">
+        <img src="./cards/voxbot_dir4_f0.png" alt="">
+        <img src="./cards/voxbot_dir4_f1.png" alt="">
+        <img src="./cards/voxbot_dir4_f2.png" alt="">
+        <img src="./cards/voxbot_dir4_f3.png" alt="">
+      </div>
+      <span id="sheet">VoxBot · MIT</span>
+      <button id="save" disabled>导出角色源文件</button>
+    </footer>
+  </main>
+  <script type="module" src="./main.mjs"></script>
+</body>
+</html>

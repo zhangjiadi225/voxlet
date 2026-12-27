@@ -98,6 +98,7 @@ pub(crate) fn pack_morph_table(point_count: usize, table: &SurfelMorphTable) -> 
 #[derive(Default)]
 struct ViewLodHistory {
     frame_id: u64,
+    roster_revision: u64,
     version: u64,
     bias: f32,
     counts: HashMap<(u32, u32), u32>,
@@ -798,10 +799,14 @@ impl SurfelRendererState {
                 .retain(|_, h| snapshot.frame_id.wrapping_sub(h.frame_id) <= 1);
             self.view_lods.entry(snapshot.view_id.clone()).or_default()
         };
-        if history.version != snapshot.camera_version || history.bias != snapshot.surfel_lod_bias {
+        if history.roster_revision != snapshot.roster_revision
+            || history.version != snapshot.camera_version
+            || history.bias != snapshot.surfel_lod_bias
+        {
             history.counts.clear();
         }
         history.frame_id = snapshot.frame_id;
+        history.roster_revision = snapshot.roster_revision;
         history.version = snapshot.camera_version;
         history.bias = snapshot.surfel_lod_bias;
         let mut desired_total = 0u64;

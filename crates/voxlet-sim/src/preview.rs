@@ -82,12 +82,50 @@ impl VoxletSimulation {
                 self.view_preview_target(actor_id, driver_id, *input_deg)?;
                 normalized_rotation(*rotation_quat)?;
             }
+            HostPacket::SetActorPoseLayer { actor_id, layer } => {
+                self.pose_layer_target(actor_id, layer.as_ref())?;
+            }
+            HostPacket::SetClipMarkers {
+                actor_id,
+                clip_id,
+                markers,
+            } => {
+                self.marker_target(actor_id, clip_id, markers.as_deref())?;
+            }
+            HostPacket::PlayActorSequence {
+                actor_id, clips, ..
+            } => {
+                self.sequence_target(actor_id, clips)?;
+            }
             HostPacket::SeekActorTimeMs {
                 actor_id,
                 clip_id,
                 time_ms,
             } => {
                 self.seek_target(actor_id, clip_id, *time_ms)?;
+            }
+            HostPacket::SpawnActor {
+                actor_id,
+                template_id,
+                position,
+                yaw,
+            } => {
+                self.spawn_template(actor_id, template_id, *position, *yaw)?;
+            }
+            HostPacket::DespawnActor { actor_id } => {
+                self.spawned_index(actor_id)?;
+            }
+            HostPacket::SetActorTransform {
+                actor_id,
+                position,
+                yaw,
+                scale,
+                ..
+            } => {
+                self.actor_placement(actor_id, Some((*position, *yaw, *scale)))?;
+            }
+            HostPacket::ResetActorTransform { actor_id } => {
+                self.actor_placement(actor_id, None)?;
             }
             _ => {}
         }

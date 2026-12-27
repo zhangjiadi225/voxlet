@@ -232,7 +232,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-video",
         category: "export",
-        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
+        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --clock legacy|exact --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
         summary: "Deterministically render HD animated videos or storyboards via headless GPU",
         examples: &[
             "voxlet render-video target/pet.vxc --out target/pet.gif --fps 12 --duration-ms 2000 --json",

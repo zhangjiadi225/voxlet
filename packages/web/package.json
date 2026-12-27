@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
     "./wasm": {
       "types": "./wasm/voxlet_ffi.d.ts",
       "import": "./wasm/voxlet_ffi.js"
