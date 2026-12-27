@@ -18,12 +18,12 @@ impl VoxletSimulation {
     ) {
         if actor_id == "*" {
             self.bone_previews.clear();
-        } else if let Some(idx) = self.actor_lookup.get(actor_id) {
-            self.bone_previews.remove(idx);
+        } else {
+            self.bone_previews.remove(actor_id);
         }
         for idx in self.actor_targets(actor_id) {
             let st = &mut self.actors[idx];
-            let spec = &self.bundle.actors[st.spec_idx];
+            let spec = &self.bundle.actors[idx];
             st.seek(clip_id, 0.);
 
             let Some(&ri) = self.rig_lookup.get(&spec.rig_id) else {
@@ -53,18 +53,15 @@ impl VoxletSimulation {
                         .as_ref()
                         .is_some_and(|ext| !ext.direction_variants.is_empty())
                     {
-                        let idx = st.spec_idx;
                         let yaw = st.yaw
-                            + self.agent_states.get(idx).map_or(0., |agent| {
-                                compute_secondary_motion_offset(
-                                    self.time_ms as f32 * 0.001,
-                                    st.motion_seed,
-                                    agent,
-                                    &self.secondary_motion,
-                                    false,
-                                )
-                                .1
-                            });
+                            + compute_secondary_motion_offset(
+                                self.time_ms as f32 * 0.001,
+                                st.motion_seed,
+                                &st.agent,
+                                &self.secondary_motion,
+                                false,
+                            )
+                            .1;
                         let rel = math::wrap_angle(yaw - self.camera.yaw_rad);
                         if let Some((index, _)) =
                             skeleton::resolve_direction_variant(rig, clip_id, rel)
@@ -115,7 +112,7 @@ impl VoxletSimulation {
                 self.start_actor_clip_transition(idx, clip_id);
             }
             if report.enabled() {
-                let actor = &self.bundle.actors[self.actors[idx].spec_idx];
+                let actor = &self.bundle.actors[idx];
                 let effect = match self.rig_lookup.get(&actor.rig_id) {
                     None => PacketEffect::Unresolved {
                         reason: "missing_rig",
@@ -146,7 +143,7 @@ impl VoxletSimulation {
             report.missing(actor_id);
         }
         for idx in targets {
-            let actor = &self.bundle.actors[self.actors[idx].spec_idx];
+            let actor = &self.bundle.actors[idx];
             let Some(&ri) = self.rig_lookup.get(&actor.rig_id) else {
                 report.skipped(&actor.id, "missing_rig");
                 continue;
@@ -176,10 +173,10 @@ impl VoxletSimulation {
                 }
             };
             // Explicitly clearing an inherited socket is a persistent change.
-            let changed =
-                self.socket_explicit[idx][si] != explicit || self.socket_parts[idx][si] != next;
-            self.socket_parts[idx][si] = next;
-            self.socket_explicit[idx][si] = explicit;
+            let state = &mut self.actors[idx];
+            let changed = state.socket_explicit[si] != explicit || state.socket_parts[si] != next;
+            state.socket_parts[si] = next;
+            state.socket_explicit[si] = explicit;
             report.actor(&actor.id, PacketEffect::changed(changed));
         }
     }

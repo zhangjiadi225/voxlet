@@ -414,6 +414,10 @@ fn storyboard_schema() -> Value {
                             "type": "object",
                             "required": ["kind"],
                             "properties": {
+                                "actor_id": {
+                                    "type": "string",
+                                    "description": "Actor ID for an actor event. An empty string selects the first actor in the current scene, including after a morph. '*' uses the command's wildcard behavior."
+                                },
                                 "kind": {
                                     "enum": [
                                         "play_clip", "camera_preset", "night_blend", "pixel_upscale",

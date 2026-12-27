@@ -602,7 +602,7 @@ fn headless_gpu_shaders_ffd_card_and_overlay_render_cleanly() {
         return;
     };
     let bundle = make_card_test_bundle();
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
 
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.apply_packet(HostPacket::SetLookAt {
@@ -1166,7 +1166,7 @@ fn perspective_parallax_brick_dda_renders_non_empty_pixels() {
     let Some(mut renderer) = new_headless_or_skip(2) else {
         return;
     };
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
 
     let mut sim = VoxletSimulation::new(bundle.clone());
     let mut ortho_snap = sim.evaluate_snapshot();
@@ -1307,7 +1307,7 @@ fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() 
     };
 
     // 1. Render raw RGBA8 baseline across frame 0, frame 1, blended+lit, and morph.
-    renderer.upload_bundle(&rgba_bundle);
+    renderer.try_upload_bundle(&rgba_bundle).unwrap();
     snap.card_instances[0].frame_index = 0;
     snap.card_instances[0].prev_frame_index = 0;
     snap.card_instances[0].frame_blend = 0.0;
@@ -1337,7 +1337,7 @@ fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() 
         .expect("rgba cross-clip morph render should succeed");
 
     // 2. Upload 256-color indexed-delta card and verify 4x-compact pool packing metadata.
-    renderer.upload_bundle(&indexed_bundle);
+    renderer.try_upload_bundle(&indexed_bundle).unwrap();
     let meta = &renderer.card_frame_offsets[0];
     assert_ne!(meta.facing_code & 64, 0, "bit 6 must mark is_card_indexed");
     assert_eq!(meta.facing_code & 128, 0, "bit 7 (is_rgba) must be clear");
@@ -1787,7 +1787,7 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
     let surfel = skinned_sphere(count);
 
     let bundle_a = make_surfel_bundle(surfel.clone());
-    renderer.upload_bundle(&bundle_a);
+    renderer.try_upload_bundle(&bundle_a).unwrap();
     let mut sim = VoxletSimulation::new(bundle_a.clone());
     let snap = sim.evaluate_snapshot();
     assert_eq!(snap.surfel_instances.len(), 1);
@@ -1864,7 +1864,7 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
     anime_surfel.double_sided = true;
     anime_surfel.unlit_shading = true;
     let bundle_anime = make_surfel_bundle(anime_surfel);
-    renderer.upload_bundle(&bundle_anime);
+    renderer.try_upload_bundle(&bundle_anime).unwrap();
     let (rgba_anime, _) = renderer
         .render_rgba8_frame(&bundle_anime, &snap, 256, 256)
         .expect("double-sided unlit anime EWA surfel render should succeed");
@@ -1884,7 +1884,7 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
         rgba_norm, rgba_anime,
         "unlit anime shading must visibly differ from PBR studio shading"
     );
-    renderer.upload_bundle(&bundle_a);
+    renderer.try_upload_bundle(&bundle_a).unwrap();
 
     // 4. Unified GPU Shatter & Singularity (zero CPU resampling!)
     let mut shatter_snap = snap.clone();
@@ -1934,7 +1934,7 @@ fn headless_gpu_surfel_static_skinned_compute_outline_shatter_and_morph() {
         w[2] = u32::from_le_bytes(b);
     }
     let bundle_b = make_surfel_bundle(surfel_b);
-    renderer.upload_bundle(&bundle_b);
+    renderer.try_upload_bundle(&bundle_b).unwrap();
     let mut sim_b = VoxletSimulation::new(bundle_b.clone());
     let snap_b = sim_b.evaluate_snapshot();
     assert!(renderer.begin_surfel_cross_form_morph(captured, &bundle_b, &snap_b, 500.0, 1));
@@ -1977,7 +1977,7 @@ fn oblique_particle_plane_keeps_a_solid_interior_for_both_tangent_orders() {
         );
     }
     let bundle = make_surfel_bundle(asset);
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.camera.pitch_rad = 0.085;
     for yaw in [0., std::f32::consts::FRAC_PI_2] {
@@ -2005,7 +2005,7 @@ fn budget_below_one_tier_preserves_both_hemispheres() {
     };
     // Point IDs run from north to south. Taking the first quarter loses the entire south.
     let bundle = make_surfel_bundle(skinned_sphere(1024));
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
     renderer.set_max_surfel_points_per_frame(256);
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.transparent_bg = true;
@@ -2045,7 +2045,7 @@ fn a_budget_between_tiers_keeps_the_base_and_fills_across_the_next_tier() {
         },
     );
     let bundle = make_surfel_bundle(sphere);
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
     renderer.set_max_surfel_points_per_frame(256);
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.transparent_bg = true;
@@ -2094,7 +2094,7 @@ fn fixed_surface_sampling_matches_single_tier_reviews_and_restores_automatic_lod
     sim.camera.target = glam::Vec3::Z * 10.;
     sim.camera.ortho_height_voxels = 32.;
     let snap = sim.evaluate_snapshot();
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
     let before = renderer
         .inspect_frame(&bundle, &snap, [256, 256], None)
         .unwrap();
@@ -2111,7 +2111,7 @@ fn fixed_surface_sampling_matches_single_tier_reviews_and_restores_automatic_lod
         let levels = &mut review.surfels[0].lod_levels;
         *levels = vec![*tier.level(levels).unwrap()];
         renderer.set_surfel_detail(None);
-        renderer.upload_bundle(&review);
+        renderer.try_upload_bundle(&review).unwrap();
         let reference = renderer
             .inspect_frame(&review, &snap, [256, 256], None)
             .unwrap();
@@ -2120,7 +2120,7 @@ fn fixed_surface_sampling_matches_single_tier_reviews_and_restores_automatic_lod
             reference.allocations[0].sample_interval
         );
         assert!(pinned.rgba == reference.rgba);
-        renderer.upload_bundle(&bundle);
+        renderer.try_upload_bundle(&bundle).unwrap();
     }
     renderer.set_max_surfel_points_per_frame(crate::surfel_rt::DEFAULT_MAX_SURFEL_POINTS_PER_FRAME);
     let restored = renderer
@@ -2139,7 +2139,7 @@ fn omission_reuses_the_peers_actual_budget_without_affecting_later_frames() {
     peer.id = "peer".into();
     peer.initial_position = [18., 0., 0.];
     bundle.actors.push(peer);
-    renderer.upload_bundle(&bundle);
+    renderer.try_upload_bundle(&bundle).unwrap();
     renderer.set_max_surfel_points_per_frame(501);
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.transparent_bg = true;

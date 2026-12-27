@@ -657,7 +657,7 @@ mod tests {
         assert!(sim
             .replay_take("a0", &take, |_, _| Err("cancelled".into()))
             .is_err());
-        assert!(sim.bone_previews.contains_key(&0));
+        assert!(sim.has_pose_preview());
         let restored = sim.replay_take("a0", &take, |_, _| Ok(())).unwrap();
         assert!(sim.capture_take(&restored, "a0").is_ok());
         assert_eq!(
@@ -697,9 +697,9 @@ mod tests {
         }
         sim.try_apply_packet(absolute(None)).unwrap();
         sim.try_apply_packet(edit("az_shift", 60., None)).unwrap();
-        assert!(sim.bone_previews.contains_key(&0));
+        assert!(sim.has_pose_preview());
         sim.try_apply_packet(edit("az_shift", 30., None)).unwrap();
-        assert!(sim.bone_previews.is_empty());
+        assert!(!sim.has_pose_preview());
         sim.try_apply_packet(edit("az_shift", 30., rotation))
             .unwrap();
         sim.try_apply_packet(absolute(rotation)).unwrap();
@@ -712,7 +712,7 @@ mod tests {
         sim.try_apply_packet(edit("az_shift", 30., rotation))
             .unwrap();
         sim.seek_actor_time_ms("a0", "idle", 0).unwrap();
-        assert!(sim.bone_previews.is_empty());
+        assert!(!sim.has_pose_preview());
     }
 
     #[test]

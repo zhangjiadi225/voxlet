@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'expo.modules.voxlet'
-version = '0.2.0'
+version = new groovy.json.JsonSlurper().parse(file('../package.json')).version
 
 def resolveNativeAndroidPkgDir = {
   try {

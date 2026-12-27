@@ -65,7 +65,7 @@ export function ColorPanel({ controls, asset, assets, meta, select, inspectActor
       <button className="vx-btn" type="button" disabled={busy} onClick={() => void controls.openDrawing()}>
         {tr(AIRMAIL.en, AIRMAIL.zh)}</button>
     </>}
-    {base && createPortal(<ColorDialog scene={base.scene} drawing={base.drawing}
+    {base && createPortal(<ColorDialog scene={base.view} drawing={base.drawing}
       cursorTime={base.cursorTime} original={base.src.bytes}
       apply={(drawing, bytes, color) => controls.applyColor(base, drawing, bytes, color)}
       close={() => setBase(undefined)} />, document.body)}

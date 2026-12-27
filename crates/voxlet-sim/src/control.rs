@@ -130,7 +130,7 @@ impl VoxletSimulation {
             "requestedClip": state.requested_clip(),
             "clockMs": state.clip_clock_ms,
             "controllable": matches!(spec.behavior, ActorBehavior::Stationary { .. }),
-            "state": self.agent_states[i].state,
+            "state": state.agent.state,
             "spawned": state.spawned
         });
         if let Some((position, yaw, scale, remaining)) = state.movement_target() {

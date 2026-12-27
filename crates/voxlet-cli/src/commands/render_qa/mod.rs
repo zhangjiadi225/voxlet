@@ -277,7 +277,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         renderer.set_max_surfel_points_per_frame(config.frozen_render.particle_budget);
         renderer.set_surfel_detail(config.frozen_render.detail);
     }
-    renderer.upload_bundle(&bundle);
+    renderer
+        .try_upload_bundle(&bundle)
+        .map_err(|e| format!("GPU upload failed for '{source}': {e}"))?;
 
     let mut sim = VoxletSimulation::new(bundle.clone());
     sim.transparent_bg = transparent;

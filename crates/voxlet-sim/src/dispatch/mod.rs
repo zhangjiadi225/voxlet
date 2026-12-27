@@ -335,18 +335,18 @@ impl VoxletSimulation {
                 }
                 for idx in targets {
                     let effect = self.apply_agent_state_to_actor(idx, state);
-                    report.actor(&self.bundle.actors[self.actors[idx].spec_idx].id, effect);
+                    report.actor(&self.bundle.actors[idx].id, effect);
                 }
             }
             HostPacket::SetLookAt { actor_id, x, y } => {
                 let value = [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)];
                 for idx in self.actor_targets(&actor_id) {
-                    self.agent_states[idx].look_at = value;
+                    self.actors[idx].agent.look_at = value;
                 }
             }
             HostPacket::SetAudioLevel { actor_id, level } => {
                 for idx in self.actor_targets(&actor_id) {
-                    self.agent_states[idx].audio_level = level.clamp(0.0, 1.0);
+                    self.actors[idx].agent.audio_level = level.clamp(0.0, 1.0);
                 }
             }
             HostPacket::SetSpeechBubble {
@@ -384,7 +384,7 @@ impl VoxletSimulation {
                 impulse,
             } => {
                 for idx in self.actor_targets(&actor_id) {
-                    self.agent_states[idx].apply_pointer(dx, dy, impulse);
+                    self.actors[idx].agent.apply_pointer(dx, dy, impulse);
                 }
             }
             HostPacket::SetAgentStateMachine { spec } => {
@@ -405,7 +405,7 @@ impl VoxletSimulation {
                 intensity,
             } => {
                 for idx in self.actor_targets(&actor_id) {
-                    self.agent_states[idx].set_emotion(&emotion, intensity);
+                    self.actors[idx].agent.set_emotion(&emotion, intensity);
                 }
             }
             HostPacket::SetAgentParam {

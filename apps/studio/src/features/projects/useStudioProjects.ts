@@ -102,6 +102,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     try {
       const scene = captureScene(stage.current, meta, settings);
       if (existing || title !== asset.label || (board.events.length && board !== initialBoard.current) ||
+          (scene.actors && (scene.clip || Object.keys(scene.actors).length)) ||
           scene.palette?.length || Object.keys(scene.equipment).length || Object.keys(scene.layers).length ||
           Object.keys(scene.params).length) return scene;
     } catch {
@@ -262,8 +263,9 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     const src = loaded.current;
     if (!meta || !asset.drawing || !stage.current || src?.id !== asset.id || src.generation !== meta.loadGeneration)
       throw Error(tr('Wait for the scene to load', '请等待素材加载完毕'));
-    const { scene, cursorTime } = captureView(stage.current, meta, settings);
-    return { src, scene, cursorTime, drawing: asset.drawing, board, title };
+    const { scene, cursorTime, cursorClip } = captureView(stage.current, meta, settings);
+    // The drawing editor needs the visible action even if the project inherits it.
+    return { src, scene, view: { ...scene, clip: cursorClip }, cursorTime, drawing: asset.drawing, board, title };
   };
 
   const applyColor = (base: ReturnType<typeof colorBase>, drawing: Drawing, bytes: Uint8Array,

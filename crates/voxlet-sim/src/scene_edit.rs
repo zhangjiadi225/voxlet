@@ -1,9 +1,6 @@
 //! Preserve runtime state across edits which add assets or change actor membership.
 //! Existing rig definitions, cues, splines and actor identities stay stable.
-use super::{
-    math, sample_environment_z, ActorAgentState, ActorRuntime, PacketEffect, RigReach,
-    VoxletSimulation,
-};
+use super::{math, sample_environment_z, ActorRuntime, PacketEffect, RigReach, VoxletSimulation};
 use glam::Vec3;
 use voxlet_format::{ActorBehavior, SurfaceMode, VoxletLimits, VoxletWorldBundle};
 
@@ -67,7 +64,7 @@ impl VoxletSimulation {
             .filter(|_| actor_id != "*")
             .ok_or_else(|| format!("expected one known actor, got {actor_id}"))?;
         let actor = &self.actors[idx];
-        let spec = &self.bundle.actors[actor.spec_idx];
+        let spec = &self.bundle.actors[idx];
         if !matches!(spec.behavior, ActorBehavior::Stationary { .. }) {
             return Err(format!(
                 "actor {actor_id} is controlled by a path or formation"
@@ -163,19 +160,11 @@ impl VoxletSimulation {
     ) -> Result<(), String> {
         let source = self.spawn_template(id, template, position, yaw)?;
         let mut spec = self.bundle.actors[source].clone();
-        let ActorBehavior::Stationary {
-            clip_id,
-            phase_offset_ms,
-        } = &spec.behavior
-        else {
-            unreachable!("spawn_template validated stationary ownership")
-        };
         spec.id = id.to_owned();
         spec.initial_position = position;
         spec.initial_yaw = yaw;
         spec.surface_mode = SurfaceMode::Free3D;
         let rig = &self.bundle.rigs[self.rig_lookup[&spec.rig_id]];
-        let parts = Self::default_socket_parts(rig);
         let idx = self.actors.len();
         // The initial loader defers reach computation for one- and two-actor scenes.
         // Populate those radii before switching on multi-actor culling.
@@ -200,28 +189,14 @@ impl VoxletSimulation {
                 );
             }
         }
-        let motion_seed = self
-            .actors
-            .iter()
-            .map(|state| state.motion_seed)
-            .max()
-            .map_or(0, |last| last.wrapping_add(1));
-        self.actors.push(ActorRuntime {
-            spawned: true,
-            motion_seed,
-            scale: spec.scale,
-            spec_idx: idx,
-            visual_overrides: self.actors[source].visual_overrides.clone(),
-            visual_radius: self.actors[source].visual_radius,
-            position: position.into(),
-            yaw,
-            active_clip_id: clip_id.clone(),
-            clip_clock_ms: f64::from(*phase_offset_ms),
-            ..Default::default()
-        });
-        self.socket_explicit.push(vec![false; parts.len()]);
-        self.socket_parts.push(parts);
-        self.agent_states.push(ActorAgentState::default());
+        let mut actor =
+            ActorRuntime::new(idx, &spec, &self.bundle.environment, &self.spline_lookup);
+        actor.spawned = true;
+        actor.motion_seed = self.next_motion_seed();
+        actor.visual_overrides = self.actors[source].visual_overrides.clone();
+        actor.visual_radius = self.actors[source].visual_radius;
+        actor.init_sockets(rig);
+        self.actors.push(actor);
         self.actor_lookup.insert(spec.id.clone(), idx);
         self.bundle.actors.push(spec);
         self.roster_revision = self.roster_revision.wrapping_add(1);
@@ -235,14 +210,12 @@ impl VoxletSimulation {
         Ok(())
     }
 
-    pub(super) fn default_socket_parts(rig: &voxlet_format::RigTemplate) -> Vec<Option<usize>> {
-        rig.sockets
+    fn next_motion_seed(&self) -> usize {
+        self.actors
             .iter()
-            .map(|s| {
-                let id = s.default_part_id.as_deref()?;
-                s.allowed_parts.iter().position(|part| part.id == id)
-            })
-            .collect()
+            .map(|actor| actor.motion_seed)
+            .max()
+            .map_or(0, |last| last.wrapping_add(1))
     }
 
     pub(super) fn spawned_index(&self, id: &str) -> Result<usize, String> {
@@ -261,24 +234,10 @@ impl VoxletSimulation {
         self.bundle.actors.remove(idx);
         self.roster_revision = self.roster_revision.wrapping_add(1);
         self.actors.remove(idx);
-        self.agent_states.remove(idx);
-        self.socket_parts.remove(idx);
-        self.socket_explicit.remove(idx);
-        // Preserve draw and broadcast order. Both preview tables use actor slots.
-        self.bone_previews.remove(&idx);
-        self.layer_overrides.remove(&idx);
-        for i in idx..self.actors.len() {
-            self.actors[i].spec_idx = i;
-            *self
-                .actor_lookup
-                .get_mut(&self.bundle.actors[i].id)
-                .unwrap() = i;
-            if let Some(preview) = self.bone_previews.remove(&(i + 1)) {
-                self.bone_previews.insert(i, preview);
-            }
-            if let Some(edits) = self.layer_overrides.remove(&(i + 1)) {
-                self.layer_overrides.insert(i, edits);
-            }
+        self.bone_previews.remove(id);
+        // Remove in order. The only slots to update are the ID lookups.
+        for (i, spec) in self.bundle.actors.iter().enumerate().skip(idx) {
+            *self.actor_lookup.get_mut(&spec.id).unwrap() = i;
         }
         Ok(())
     }
@@ -288,12 +247,7 @@ impl VoxletSimulation {
     pub fn reconcile_members(&mut self, bundle: VoxletWorldBundle) {
         let mut next = Self::new(bundle);
         let mut new_indices = Vec::new();
-        let mut next_seed = self
-            .actors
-            .iter()
-            .map(|actor| actor.motion_seed)
-            .max()
-            .map_or(0, |last| last.wrapping_add(1));
+        let mut next_seed = self.next_motion_seed();
         for i in 0..next.bundle.actors.len() {
             let spec = &next.bundle.actors[i];
             let Some(&j) = self
@@ -308,8 +262,19 @@ impl VoxletSimulation {
             };
             let old = &self.bundle.actors[j];
             let state = &mut next.actors[i];
-            let mut preserved = self.actors[j].clone();
-            preserved.spec_idx = i;
+            // Only explicit choices survive. A replacement rig may have different
+            // socket defaults, bone indices or available drawings.
+            let old_rig = self
+                .rig_lookup
+                .get(&old.rig_id)
+                .map(|&ri| &self.bundle.rigs[ri]);
+            let sockets = old_rig
+                .map(|rig| self.actors[j].explicit_equipment(rig))
+                .unwrap_or_default();
+            let mut preserved = std::mem::take(&mut self.actors[j]);
+            let edits = std::mem::take(&mut preserved.layer_overrides);
+            preserved.socket_parts = std::mem::take(&mut state.socket_parts);
+            preserved.socket_explicit = std::mem::take(&mut state.socket_explicit);
             preserved.visual_radius = state.visual_radius;
             preserved.visual_overrides = std::mem::take(&mut state.visual_overrides);
             if old.initial_position != spec.initial_position
@@ -329,12 +294,15 @@ impl VoxletSimulation {
                 preserved.scale = state.scale;
             }
             let palette = std::mem::take(&mut preserved.palette_override);
+            let pose_layer = preserved.pose_layer.take();
             *state = preserved;
-            next.agent_states[i] = self.agent_states[j].clone();
-            if let Some(edits) = self.layer_overrides.remove(&j) {
-                next.layer_overrides.insert(i, edits);
-            }
             let id = spec.id.clone();
+            // Clip indices and subtree masks belong to the old compiled rig.
+            if let Some(layer) = pose_layer {
+                if let Ok((_, bound)) = next.pose_layer_target(&id, Some(&layer.spec)) {
+                    next.actors[i].pose_layer = bound;
+                }
+            }
             if !palette.is_empty() {
                 // A replacement visual may no longer use the same material slots.
                 next.apply_packet(crate::packet::HostPacket::SetActorPalette {
@@ -342,12 +310,20 @@ impl VoxletSimulation {
                     remap: palette,
                 });
             }
-            for socket in self.actor_sockets(&id).into_iter().filter(|s| s.explicit) {
+            for (socket, part) in sockets {
                 next.apply_packet(crate::packet::HostPacket::SetSocketPart {
                     actor_id: id.clone(),
-                    socket_id: socket.id,
-                    part_id: socket.active_part_id,
+                    socket_id: socket.to_owned(),
+                    part_id: part.map(str::to_owned),
                 });
+            }
+            if let Some(rig) = old_rig {
+                for (index, edit) in edits {
+                    if let Some(bone) = rig.bones.get(index) {
+                        // Discard obsolete edits using the normal part and frame checks.
+                        let _ = next.set_layer_override(&id, &bone.id, Some(edit));
+                    }
+                }
             }
         }
         let discarded: Vec<_> = self
@@ -362,17 +338,9 @@ impl VoxletSimulation {
             })
             .map(|actor| actor.id.clone())
             .collect();
-        if !new_indices.is_empty()
-            || !discarded.is_empty()
-            || self
-                .bundle
-                .actors
-                .iter()
-                .zip(&next.bundle.actors)
-                .any(|(a, b)| a.id != b.id)
-        {
-            self.roster_revision = self.roster_revision.wrapping_add(1);
-        }
+        // Even an unchanged list of actor and rig IDs can have new bone slots,
+        // frame ranges and surface bindings after the rig tables are rebuilt.
+        self.roster_revision = self.roster_revision.wrapping_add(1);
         for id in discarded {
             self.forget_animation(&id);
         }
@@ -391,10 +359,6 @@ impl VoxletSimulation {
         self.actor_lookup = next.actor_lookup;
         self.actors = next.actors;
         self.bone_previews.clear();
-        self.layer_overrides = next.layer_overrides;
-        self.socket_parts = next.socket_parts;
-        self.socket_explicit = next.socket_explicit;
-        self.agent_states = next.agent_states;
         if let Some(default) = self
             .state_machine
             .as_ref()

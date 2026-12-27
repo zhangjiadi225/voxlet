@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/native-ios",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "license": "MIT",
   "description": "Prebuilt VoxletKit.xcframework (ios-arm64 + ios-arm64-simulator) for @voxlet/react-native offline npm installs",
   "os": [

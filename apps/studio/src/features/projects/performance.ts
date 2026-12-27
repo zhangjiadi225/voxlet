@@ -3,7 +3,7 @@ import type {
   WasmVoxletEngineInstance as Engine, WasmVoxletModule,
 } from '@voxlet/web';
 import {
-  assertApplied, equipmentPackets, eventPacket, playbackClock, scenePackets,
+  applyScene, assertApplied, equipmentPackets, eventPacket, playbackClock,
   type Equipment, type SceneState,
 } from '../../playback/index.ts';
 import type { StudioProject } from './sources.ts';
@@ -22,14 +22,15 @@ function send(engine: Engine, packet: Packet) {
 }
 
 function initialize(engine: Engine, scene: SceneState) {
-  const meta = inspect(engine, scene.actor);
-  for (const packet of scenePackets(scene, meta)) send(engine, packet);
-  for (const [part, edit] of Object.entries(scene.layers)) {
-    if (!engine.setLayerOverrideJson) throw Error('Layer controls unavailable');
-    engine.setLayerOverrideJson(scene.actor, part, JSON.stringify(edit));
-  }
-  assertApplied(scene, inspect(engine));
-  return meta;
+  return applyScene({
+    setInspectActor: id => engine.setInspectActor?.(id),
+    getInspectionMeta: () => inspect(engine),
+    sendPackets: packets => packets.forEach(packet => send(engine, packet)),
+    setLayerOverride(id, part, edit) {
+      if (!engine.setLayerOverrideJson) throw Error('Layer controls unavailable');
+      engine.setLayerOverrideJson(id, part, JSON.stringify(edit));
+    },
+  }, scene);
 }
 
 export function inspectSource(mod: WasmVoxletModule, bytes: Uint8Array, actor?: string) {

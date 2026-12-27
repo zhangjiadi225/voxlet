@@ -247,6 +247,8 @@ impl VoxletGpuRenderer {
         })
     }
 
+    /// Legacy logging-only API. On rejection the renderer still holds the previous world.
+    #[deprecated(note = "Use try_upload_bundle and switch the simulation only on success")]
     pub fn upload_bundle(&mut self, bundle: &VoxletWorldBundle) {
         if let Err(err) = self.try_upload_bundle(bundle) {
             log::error!("failed to upload Voxlet bundle: {err}");

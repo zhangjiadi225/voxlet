@@ -288,11 +288,73 @@ fn live_edits_follow_the_instance_when_the_cast_changes() {
     sim.apply_packet(spawn("third"));
     assert_eq!(sim.live_layers("second")[0].frame, 1);
     assert_eq!(sim.live_layers("third")[0].frame, 0);
+    let previous = sim.evaluate_rendered();
     let mut bundle = sim.bundle.clone();
     bundle.actors.swap(0, 2);
     sim.reconcile_members(bundle);
+    // A frame captured before the swap contains another actor at each slot.
+    assert_eq!(sim.live_layers_at("second", Some(&previous))[0].frame, 1);
+    assert_eq!(sim.live_layers_at("a", Some(&previous))[0].frame, 0);
+    sim.reset_and_seek(0);
     assert_eq!(sim.live_layers("second")[0].frame, 1);
     assert_eq!(sim.live_layers("a")[0].frame, 0);
+}
+
+#[test]
+fn layer_edits_rebind_by_bone_name_and_reject_obsolete_drawings() {
+    let mut sim = simulation();
+    sim.set_layer_override(
+        "a",
+        "hand",
+        Some(LayerOverride {
+            frame: Some(1),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let mut revised = sim.bundle.clone();
+    let rig = &mut revised.rigs[0];
+    // Insert a sibling before the edited hand. Both layers can display frame 1.
+    let mut sibling = rig.bones[2].clone();
+    sibling.id = "palm".into();
+    rig.bones.insert(2, sibling);
+    let live = rig
+        .extensions
+        .as_mut()
+        .unwrap()
+        .live_layers
+        .as_mut()
+        .unwrap();
+    let palm = live.layers[0].clone();
+    live.layers[0].bone_index = 3;
+    live.layers.push(palm);
+    let previous = sim.evaluate_rendered();
+    sim.reconcile_members(revised);
+    let layers = sim.live_layers_at("a", Some(&previous));
+    assert_eq!(layers[0].frame, 1);
+    assert_eq!(layers[3].frame, 0);
+    assert_eq!(layers[0].part, "hand");
+    assert_eq!(layers[0].frame_override, Some(1));
+    assert_eq!(layers[3].part, "palm");
+    assert_eq!(layers[3].frame_override, None);
+    assert_eq!(sim.actor_edits()[0].layers["hand"].frame, Some(1));
+
+    let mut revised = sim.bundle.clone();
+    let rig = &mut revised.rigs[0];
+    let live = rig
+        .extensions
+        .as_mut()
+        .unwrap()
+        .live_layers
+        .as_mut()
+        .unwrap();
+    live.layers[0].frames.truncate(1);
+    rig.clips[0].tracks[0].keyframes[1].frame_index = 0;
+    let previous = sim.evaluate_rendered();
+    sim.reconcile_members(revised);
+    assert_eq!(sim.live_layers_at("a", Some(&previous))[0].frame, 0);
+    assert!(sim.actor_edits().is_empty());
+    assert_eq!(sim.live_layers("a")[0].frame_override, None);
 }
 
 #[test]

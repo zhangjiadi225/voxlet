@@ -298,7 +298,7 @@ impl VoxletSimulation {
         };
         loop {
             let actor = &mut self.actors[idx];
-            let spec = &self.bundle.actors[actor.spec_idx];
+            let spec = &self.bundle.actors[idx];
             let requested = match (&spec.behavior, approach) {
                 (ActorBehavior::SplinePatrol { walk_clip_id, .. }, Some(_)) => {
                     actor.override_clip_id.as_deref().unwrap_or(walk_clip_id)

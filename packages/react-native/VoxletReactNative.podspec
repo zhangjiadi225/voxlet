@@ -38,7 +38,7 @@ sync_prebuilt_ios_framework(__dir__)
 
 Pod::Spec.new do |s|
   s.name           = 'VoxletReactNative'
-  s.version        = '0.2.0'
+  s.version        = JSON.parse(File.read(File.join(__dir__, 'package.json')))['version']
   s.summary        = 'Embedded Rust + wgpu GPU pixel world renderer for React Native / Expo'
   s.description    = 'NSH-style embedded CAMetalLayer wgpu view driving .vxc pixel worlds with zero JS bridge overhead'
   s.license        = { :type => 'MIT', :file => 'LICENSE' }

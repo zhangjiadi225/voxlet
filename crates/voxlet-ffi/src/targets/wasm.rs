@@ -196,6 +196,11 @@ impl WasmVoxletEngine {
         self.runtime.inspection_meta_json()
     }
 
+    #[wasm_bindgen(js_name = getActorOverridesJson)]
+    pub fn get_actor_overrides_json(&self) -> String {
+        self.runtime.actor_overrides_json()
+    }
+
     #[wasm_bindgen(js_name = getLiveLayersJson)]
     pub fn get_live_layers_json(&self, actor_id: &str) -> String {
         self.runtime.live_layers_json(actor_id)

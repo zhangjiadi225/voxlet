@@ -8,7 +8,7 @@ use voxlet_format::{LayerSampling, LiveLayers, RigTemplate};
 
 use crate::{skeleton::sample_bone_track, VoxletSimulation};
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LayerOverride {
     pub dx: f32,
@@ -16,7 +16,9 @@ pub struct LayerOverride {
     /// Clockwise degrees in canvas space.
     pub angle: f32,
     pub scale: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
 }
 
@@ -95,7 +97,7 @@ pub(crate) fn canvas_to_actor(live: &LiveLayers) -> Mat4 {
 impl VoxletSimulation {
     fn layer_rig(&self, actor: &str) -> Option<(usize, &RigTemplate, &LiveLayers)> {
         let idx = *self.actor_lookup.get(actor)?;
-        let spec = self.bundle.actors.get(self.actors.get(idx)?.spec_idx)?;
+        let spec = self.bundle.actors.get(idx)?;
         let rig = self.bundle.rigs.get(*self.rig_lookup.get(&spec.rig_id)?)?;
         Some((idx, rig, rig.extensions.as_ref()?.live_layers.as_ref()?))
     }
@@ -115,12 +117,14 @@ impl VoxletSimulation {
             return vec![];
         };
         let state = &self.actors[idx];
-        let pose = observed.and_then(|o| {
-            o.actors
-                .iter()
-                .find(|p| p.actor_index == idx)
-                .map(|p| (p, &o.frame.layer_instances[p.layers.clone()]))
-        });
+        let pose = observed
+            .filter(|o| o.frame.roster_revision == self.roster_revision)
+            .and_then(|o| {
+                o.actors
+                    .iter()
+                    .find(|p| p.actor_index == idx && p.actor_id == actor && p.rig_id == rig.id)
+                    .map(|p| (p, &o.frame.layer_instances[p.layers.clone()]))
+            });
         let clip = rig
             .clips
             .iter()
@@ -131,12 +135,7 @@ impl VoxletSimulation {
             .map(|layer| {
                 let i = usize::from(layer.bone_index);
                 let bone = &rig.bones[i];
-                let edit = self
-                    .layer_overrides
-                    .get(&idx)
-                    .and_then(|edits| edits.get(&i))
-                    .copied()
-                    .unwrap_or_default();
+                let edit = state.layer_overrides.get(&i).copied().unwrap_or_default();
                 let (frame, hidden) = if let Some((pose, draws)) = pose {
                     let frame = draws.iter().find(|d| d.bone_index == i).map(|d| d.frame);
                     (
@@ -179,7 +178,7 @@ impl VoxletSimulation {
             .layer_rig(actor)
             .ok_or_else(|| format!("actor '{actor}' has no live layers"))?;
         if part == "*" && edit.is_none() {
-            self.layer_overrides.remove(&idx);
+            self.actors[idx].layer_overrides.clear();
             return Ok(());
         }
         let layer = live
@@ -199,12 +198,9 @@ impl VoxletSimulation {
             {
                 return Err(format!("invalid layer override for '{part}'"));
             }
-            self.layer_overrides
-                .entry(idx)
-                .or_default()
-                .insert(bi, value);
-        } else if let Some(edits) = self.layer_overrides.get_mut(&idx) {
-            edits.remove(&bi);
+            self.actors[idx].layer_overrides.insert(bi, value);
+        } else {
+            self.actors[idx].layer_overrides.remove(&bi);
         }
         Ok(())
     }

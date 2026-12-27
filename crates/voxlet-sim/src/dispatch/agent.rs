@@ -77,7 +77,7 @@ impl VoxletSimulation {
             .parameter_writes(actor_id, &name, value)
             .map_err(|(idx, reason)| {
                 push_param_diagnostic(
-                    &mut self.agent_states[idx],
+                    &mut self.actors[idx].agent,
                     &name,
                     reason,
                     value.is_finite().then_some(value),
@@ -90,24 +90,17 @@ impl VoxletSimulation {
                 report.missing(actor_id);
             }
             for idx in targets {
-                report.skipped(
-                    &self.bundle.actors[self.actors[idx].spec_idx].id,
-                    "invalid_parameter",
-                );
+                report.skipped(&self.bundle.actors[idx].id, "invalid_parameter");
             }
         }
         for (idx, bound) in declared {
-            let agent = &mut self.agent_states[idx];
+            let agent = &mut self.actors[idx].agent;
             let changed = bound && agent.param_overrides.insert(name.clone(), value) != Some(value);
             if changed {
                 agent.param_version = agent.param_version.wrapping_add(1);
             }
             agent.params.insert(name.clone(), value);
-            report.parameter(
-                &self.bundle.actors[self.actors[idx].spec_idx].id,
-                bound,
-                changed,
-            );
+            report.parameter(&self.bundle.actors[idx].id, bound, changed);
         }
         Ok(())
     }
@@ -123,7 +116,7 @@ impl VoxletSimulation {
             report.missing(actor_id);
         }
         for idx in targets {
-            let agent = &mut self.agent_states[idx];
+            let agent = &mut self.actors[idx].agent;
             let changed = agent.param_overrides.remove(name).is_some();
             if changed {
                 agent.param_version = agent.param_version.wrapping_add(1);
@@ -131,11 +124,7 @@ impl VoxletSimulation {
             agent.params.remove(name);
             if report.enabled() {
                 let bound = self.declared_parameter(idx, name).is_some();
-                report.parameter(
-                    &self.bundle.actors[self.actors[idx].spec_idx].id,
-                    bound,
-                    changed,
-                );
+                report.parameter(&self.bundle.actors[idx].id, bound, changed);
             }
         }
     }

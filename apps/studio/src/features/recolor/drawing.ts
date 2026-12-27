@@ -43,6 +43,7 @@ export async function prepareDrawing(
     const { revision } = opened;
     const action = source.actions?.idle ? 'idle' : Object.keys(source.actions ?? {})[0] ?? '__rest';
     const drawing: Drawing = {
+      compilerVersion: mod.sceneCompilerVersion?.(),
       cast: {
         id: source.entity_id,
         actors: { [source.entity_id]: { asset: 'base', action } },
@@ -92,7 +93,14 @@ export async function checkDrawing(mod: WasmVoxletModule, drawing: Drawing, byte
     });
   }
   compiled ??= compileDrawing(mod, drawing);
-  if (compiled.length !== bytes.length || compiled.some((v, i) => v !== bytes[i])) throw invalid();
+  if (compiled.length !== bytes.length || compiled.some((v, i) => v !== bytes[i])) {
+    const current = mod.sceneCompilerVersion?.();
+    const saved = drawing.compilerVersion;
+    if (saved && current && saved !== current) throw new ProjectProblem(
+      `The drawing saved with Voxlet ${saved} does not match the scene rebuilt with ${current}. Open the original with ${saved}.`,
+      `源稿由 Voxlet ${saved} 保存，当前 ${current} 重建的场景与原件不一致。请使用 ${saved} 打开原件。`);
+    throw invalid();
+  }
 }
 
 function forkActor(drawing: Drawing, actor: string, source: VoxletEntitySource, revision: string): Drawing {
@@ -178,6 +186,7 @@ export class DrawingEdit {
     if (source.source_chunks) throw new ProjectProblem(
       'This source has external point blocks. Use the project editor.', '源稿引用外部分块，请在原项目中编辑。');
     const drawing = forkActor(this.drawing, this.actor, source, revision);
+    drawing.compilerVersion = this.mod.sceneCompilerVersion?.();
     return { revision, bytes: compileDrawing(this.mod, drawing, this.session.execute), drawing, changes,
       eligible: result.trial.eligible, review: !!result.requires_visual_review, configured: result.trial.configured,
       failure: result.trial.eligible ? undefined : rejection(result.trial) };

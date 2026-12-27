@@ -103,7 +103,7 @@ impl VoxletSimulation {
         idx: usize,
         state: AgentBehaviorState,
     ) -> PacketEffect {
-        let spec = &self.bundle.actors[self.actors[idx].spec_idx];
+        let spec = &self.bundle.actors[idx];
         let (next_clip, rule_transition_ms, motion_boost) =
             if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
                 let rig = &self.bundle.rigs[ri];
@@ -125,18 +125,16 @@ impl VoxletSimulation {
                 (None, None, 1.0)
             };
 
-        let mut effect = PacketEffect::Unchanged;
-        if let Some(agent) = self.agent_states.get_mut(idx) {
-            effect =
-                PacketEffect::changed(agent.state != state || agent.motion_boost != motion_boost);
-            agent.state = state;
-            agent.motion_boost = motion_boost;
-            if let Some(emo) = defaults::default_emotion(state) {
-                if effect == PacketEffect::Unchanged {
-                    effect = PacketEffect::Retriggered;
-                }
-                agent.set_emotion(emo, 1.0);
+        let agent = &mut self.actors[idx].agent;
+        let mut effect =
+            PacketEffect::changed(agent.state != state || agent.motion_boost != motion_boost);
+        agent.state = state;
+        agent.motion_boost = motion_boost;
+        if let Some(emo) = defaults::default_emotion(state) {
+            if effect == PacketEffect::Unchanged {
+                effect = PacketEffect::Retriggered;
             }
+            agent.set_emotion(emo, 1.0);
         }
 
         if let Some(cid) = next_clip {

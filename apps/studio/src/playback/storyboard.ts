@@ -134,6 +134,20 @@ export function parseStoryboard(input: unknown, defaults = EMPTY_STORYBOARD): St
   };
 }
 
+/** Standalone JSON has no editor selection. Bind only the initial scene.
+ * After a morph the destination's first actor is the default on both hosts. */
+export function standaloneEvents(sorted: Storyboard['events'], actor: string): Storyboard['events'] {
+  let initial = true;
+  return sorted.map(cue => {
+    const { event } = cue;
+    if (event.kind === 'cross_form_morph') initial = false;
+    if (initial && 'actor_id' in event && !event.actor_id) {
+      return { ...cue, event: { ...event, actor_id: actor } };
+    }
+    return cue;
+  });
+}
+
 export function eventPacket(e: Exclude<Event, { kind: 'cross_form_morph' }>, actor: string): VoxletHostPacket {
   const actor_id = ('actor_id' in e && e.actor_id) || actor;
   switch (e.kind) {
