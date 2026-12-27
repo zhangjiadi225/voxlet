@@ -1,8 +1,10 @@
+import { STYLE_INTERESTS, STYLE_STUDIES, type StyleStudy } from './styleStudies.ts';
 import type { StudioAsset } from './assetRegistry';
 import { EFFECTS, SHOWCASE_ITEMS, STUDIO_EXAMPLES, type ShowcaseId, type StudioExample } from './showcaseRegistry.ts';
 
 export const GROUPS = {
   scenes: ['Scenes', '场景'],
+  styles: ['Style gallery', '风格画廊'],
   storyboards: ['Storyboards', '分镜案例'],
   live: ['Live demos', '互动演示'],
   characters: ['Characters & models', '角色与模型'],
@@ -13,7 +15,8 @@ export const GROUPS = {
 } as const;
 export type Group = keyof typeof GROUPS;
 type Names = readonly [string, string];
-type Action = { type: 'asset'; asset: StudioAsset } | { type: 'demo'; id: ShowcaseId }
+type Action = { type: 'style'; study: StyleStudy }
+  | { type: 'asset'; asset: StudioAsset } | { type: 'demo'; id: ShowcaseId }
   | { type: 'drawing'; source?: string } | { type: 'example'; example: StudioExample };
 
 export interface PlaygroundItem {
@@ -86,6 +89,13 @@ export function playgroundItems(assets: StudioAsset[], url: Url, chinese: (a: St
     group: 'drawings', key: 'airmail', image: airmail.image, title: [airmail.en, airmail.zh],
     caption: ['Two characters · Recolor', '双人源稿 · 局部改色'], action: { type: 'drawing' },
   });
+  for (const study of STYLE_STUDIES) {
+    items.push({
+      group: 'styles', key: 'style-' + study.id, title: study.title, caption: study.caption,
+      image: new URL(`../../../../examples/styles/${study.id}/preview.png`, import.meta.url).href,
+      action: { type: 'style', study },
+    });
+  }
   for (const example of STUDIO_EXAMPLES) {
     const fx = EFFECTS.find(f => f.id === example.effect)!;
     const duration = ' · ' + (fx.duration / 1000).toFixed(1) + ' s';
@@ -120,7 +130,9 @@ export function filterItems(items: PlaygroundItem[], query: string) {
   if (!query.trim()) return items;
   const terms = query.toLowerCase().trim().split(/\s+/);
   return items.filter(item => {
-    const context = item.group === 'scenes' ? '清明上河图 汴河 虹桥 Qingming Bian River Rainbow Bridge'
+    const context = item.action.type === 'style'
+      ? item.action.study.interests.flatMap(i => STYLE_INTERESTS[i]).join(' ')
+      : item.group === 'scenes' ? '清明上河图 汴河 虹桥 Qingming Bian River Rainbow Bridge'
       : item.group === 'parts' ? '清明上河图 Qingming Bian River' : '';
     const text = [item.key, ...GROUPS[item.group], ...item.title, ...item.caption, context].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));

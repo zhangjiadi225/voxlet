@@ -1,0 +1,957 @@
+{
+  "schema_version": 5,
+  "entity_id": "study-hibit-3d",
+  "display_name": "The tide engine",
+  "license": "MIT",
+  "parts": {
+    "orrery": {"role":"orrery"},
+    "west": {"role":"west","parent":"orrery"},
+    "east": {"role":"east","parent":"orrery"},
+    "meridian": {"role":"meridian","parent":"orrery"},
+    "equator": {"role":"equator","parent":"orrery"},
+    "crystal": {"role":"crystal","parent":"orrery"},
+    "wake": {"role":"wake","parent":"orrery"}
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [0,600,1200,1800,2400,3000,3600,4200,4800],
+      "looped": true,
+      "angles_deg": {
+        "orrery": [0,-10,-26,-42,-30,-13,5,11,0],
+        "meridian": [0,45,90,135,180,225,270,315,360],
+        "equator": [0,-45,-90,-135,-180,-225,-270,-315,-360],
+        "crystal": [0,45,90,135,180,225,270,315,360],
+        "wake": [0,90,180,270,360,450,540,630,720]
+      },
+      "representation_tracks": {
+        "solid": {
+          "west": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1120,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1880,"translation":[-3.8,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":2340,"translation":[-3.8,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":3000,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":4800,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          },
+          "east": {
+            "kind": "trs",
+            "keys": [
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1120,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":1880,"translation":[3.8,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":2340,"translation":[3.8,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":3000,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+              {"ms":4800,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]}
+            ]
+          }
+        }
+      }
+    }
+  },
+  "representations": {
+    "solid": {
+      "kind": "surface",
+      "spacing": 0.165,
+      "nodes": {
+        "orrery": {
+          "offset": [0,0,0],
+          "axis": [0,0,1],
+          "patches": {
+            "stand": {
+              "center": [0,0,0],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"revolve","profile":[[0,0],[8,0],[8,1],[7,1.6],[6,1.7],[6,2.5],[4,3.4],[2,4],[2,6],[0,6]]}
+            },
+            "foot": {"center":[0,0,1.5],"material":{"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},"shape":{"kind":"cylinder","radius":7.4,"height":0.5}},
+            "neck": {"center":[0,0,3.8],"material":{"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},"shape":{"kind":"cylinder","radius":3.5,"height":0.65}},
+            "rim": {
+              "center": [0,0,2.5],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"revolve","profile":[[6,-0.24],[6.55,-0.24],[6.55,0.24],[6,0.24],[6,-0.24]]}
+            },
+            "guides": {
+              "center": [0,0,16],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"revolve","profile":[[10.72,-0.6],[11.5,-0.6],[11.5,0.6],[10.72,0.6],[10.72,-0.6]]},
+              "rotation_deg": [90,0,0]
+            },
+            "outer": {
+              "center": [0,0,16],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"revolve","profile":[[11.78,-0.4],[12.3,-0.4],[12.3,0.4],[11.78,0.4],[11.78,-0.4]]},
+              "rotation_deg": [90,0,0]
+            },
+            "index0": {
+              "center": [0,0,27.95],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,0,0]
+            },
+            "index1": {
+              "center": [3.0929,0,27.5428],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,15,0]
+            },
+            "index2": {
+              "center": [5.975,0,26.349],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,30,0]
+            },
+            "index3": {
+              "center": [8.4499,0,24.4499],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,45,0]
+            },
+            "index4": {
+              "center": [10.349,0,21.975],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,60,0]
+            },
+            "index5": {
+              "center": [11.5428,0,19.0929],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,75,0]
+            },
+            "index6": {
+              "center": [11.95,0,16],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,90,0]
+            },
+            "index7": {
+              "center": [11.5428,0,12.9071],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,105,0]
+            },
+            "index8": {
+              "center": [10.349,0,10.025],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,120,0]
+            },
+            "index9": {
+              "center": [8.4499,0,7.5501],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,135,0]
+            },
+            "index10": {
+              "center": [5.975,0,5.651],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,150,0]
+            },
+            "index11": {
+              "center": [3.0929,0,4.4572],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,165,0]
+            },
+            "index12": {
+              "center": [0,0,4.05],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,180,0]
+            },
+            "index13": {
+              "center": [-3.0929,0,4.4572],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,195,0]
+            },
+            "index14": {
+              "center": [-5.975,0,5.651],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,210,0]
+            },
+            "index15": {
+              "center": [-8.4499,0,7.5501],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,225,0]
+            },
+            "index16": {
+              "center": [-10.349,0,10.025],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,240,0]
+            },
+            "index17": {
+              "center": [-11.5428,0,12.9071],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,255,0]
+            },
+            "index18": {
+              "center": [-11.95,0,16],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,270,0]
+            },
+            "index19": {
+              "center": [-11.5428,0,19.0929],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,285,0]
+            },
+            "index20": {
+              "center": [-10.349,0,21.975],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,300,0]
+            },
+            "index21": {
+              "center": [-8.4499,0,24.4499],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"box","size":[1,1.15,1.75]},
+              "rotation_deg": [0,315,0]
+            },
+            "index22": {
+              "center": [-5.975,0,26.349],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,330,0]
+            },
+            "index23": {
+              "center": [-3.0929,0,27.5428],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.35,1.15,0.85]},
+              "rotation_deg": [0,345,0]
+            },
+            "westAxle": {
+              "center": [-12.89,0,16],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"cylinder","radius":0.64,"height":4.6},
+              "rotation_deg": [0,90,0]
+            },
+            "eastAxle": {
+              "center": [12.89,0,16],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"cylinder","radius":0.64,"height":4.6},
+              "rotation_deg": [0,90,0]
+            },
+            "innerFlange": {
+              "center": [0,0.36,16],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"revolve","profile":[[10.55,-0.54],[11.01,-0.54],[11.01,0.54],[10.55,0.54],[10.55,-0.54]]},
+              "rotation_deg": [90,0,0]
+            },
+            "outerGilt": {
+              "center": [0,0,16],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"revolve","profile":[[12.35,-0.34],[12.7,-0.34],[12.7,0.34],[12.35,0.34],[12.35,-0.34]]},
+              "rotation_deg": [90,0,0]
+            },
+            "bezel": {
+              "center": [0,0,16],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"revolve","profile":[[11.31,-0.5],[11.93,-0.5],[11.93,0.5],[11.31,0.5],[11.31,-0.5]]},
+              "rotation_deg": [90,0,0]
+            },
+            "bottomBead": {
+              "center": [0,0,0.6],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"revolve","profile":[[7.66,-0.13],[8.11,-0.13],[8.11,0.13],[7.66,0.13],[7.66,-0.13]]}
+            },
+            "topBead": {
+              "center": [0,0,1.95],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"revolve","profile":[[6.01,-0.18],[6.46,-0.18],[6.46,0.18],[6.01,0.18],[6.01,-0.18]]}
+            },
+            "flute0": {
+              "center": [0,6.81,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,0]
+            },
+            "flute1": {
+              "center": [1.3286,6.6791,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-11.25]
+            },
+            "flute2": {
+              "center": [2.6061,6.2916,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-22.5]
+            },
+            "flute3": {
+              "center": [3.7834,5.6623,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-33.75]
+            },
+            "flute4": {
+              "center": [4.8154,4.8154,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-45]
+            },
+            "flute5": {
+              "center": [5.6623,3.7834,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-56.25]
+            },
+            "flute6": {
+              "center": [6.2916,2.6061,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-67.5]
+            },
+            "flute7": {
+              "center": [6.6791,1.3286,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-78.75]
+            },
+            "flute8": {
+              "center": [6.81,0,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-90]
+            },
+            "flute9": {
+              "center": [6.6791,-1.3286,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-101.25]
+            },
+            "flute10": {
+              "center": [6.2916,-2.6061,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-112.5]
+            },
+            "flute11": {
+              "center": [5.6623,-3.7834,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-123.75]
+            },
+            "flute12": {
+              "center": [4.8154,-4.8154,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-135]
+            },
+            "flute13": {
+              "center": [3.7834,-5.6623,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-146.25]
+            },
+            "flute14": {
+              "center": [2.6061,-6.2916,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-157.5]
+            },
+            "flute15": {
+              "center": [1.3286,-6.6791,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-168.75]
+            },
+            "flute16": {
+              "center": [0,-6.81,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-180]
+            },
+            "flute17": {
+              "center": [-1.3286,-6.6791,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-191.25]
+            },
+            "flute18": {
+              "center": [-2.6061,-6.2916,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-202.5]
+            },
+            "flute19": {
+              "center": [-3.7834,-5.6623,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-213.75]
+            },
+            "flute20": {
+              "center": [-4.8154,-4.8154,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-225]
+            },
+            "flute21": {
+              "center": [-5.6623,-3.7834,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-236.25]
+            },
+            "flute22": {
+              "center": [-6.2916,-2.6061,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-247.5]
+            },
+            "flute23": {
+              "center": [-6.6791,-1.3286,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-258.75]
+            },
+            "flute24": {
+              "center": [-6.81,0,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-270]
+            },
+            "flute25": {
+              "center": [-6.6791,1.3286,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-281.25]
+            },
+            "flute26": {
+              "center": [-6.2916,2.6061,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-292.5]
+            },
+            "flute27": {
+              "center": [-5.6623,3.7834,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-303.75]
+            },
+            "flute28": {
+              "center": [-4.8154,4.8154,1.54],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-315]
+            },
+            "flute29": {
+              "center": [-3.7834,5.6623,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-326.25]
+            },
+            "flute30": {
+              "center": [-2.6061,6.2916,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-337.5]
+            },
+            "flute31": {
+              "center": [-1.3286,6.6791,1.54],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"box","size":[0.44,1.3,0.67]},
+              "rotation_deg": [0,0,-348.75]
+            },
+            "star0": {
+              "center": [0,-0.68,27.93],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,45,0]
+            },
+            "inlay0": {
+              "center": [0,-1,27.93],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,45,0]
+            },
+            "star1": {
+              "center": [5.965,-0.68,26.3317],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,75,0]
+            },
+            "inlay1": {
+              "center": [5.965,-1,26.3317],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,75,0]
+            },
+            "star2": {
+              "center": [10.3317,-0.68,21.965],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,105,0]
+            },
+            "inlay2": {
+              "center": [10.3317,-1,21.965],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,105,0]
+            },
+            "star3": {
+              "center": [11.93,-0.68,16],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,135,0]
+            },
+            "inlay3": {
+              "center": [11.93,-1,16],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,135,0]
+            },
+            "star4": {
+              "center": [10.3317,-0.68,10.035],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,165,0]
+            },
+            "inlay4": {
+              "center": [10.3317,-1,10.035],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,165,0]
+            },
+            "star5": {
+              "center": [5.965,-0.68,5.6683],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,195,0]
+            },
+            "inlay5": {
+              "center": [5.965,-1,5.6683],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,195,0]
+            },
+            "star6": {
+              "center": [0,-0.68,4.07],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,225,0]
+            },
+            "inlay6": {
+              "center": [0,-1,4.07],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,225,0]
+            },
+            "star7": {
+              "center": [-5.965,-0.68,5.6683],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,255,0]
+            },
+            "inlay7": {
+              "center": [-5.965,-1,5.6683],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,255,0]
+            },
+            "star8": {
+              "center": [-10.3317,-0.68,10.035],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,285,0]
+            },
+            "inlay8": {
+              "center": [-10.3317,-1,10.035],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,285,0]
+            },
+            "star9": {
+              "center": [-11.93,-0.68,16],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,315,0]
+            },
+            "inlay9": {
+              "center": [-11.93,-1,16],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,315,0]
+            },
+            "star10": {
+              "center": [-10.3317,-0.68,21.965],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,345,0]
+            },
+            "inlay10": {
+              "center": [-10.3317,-1,21.965],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,345,0]
+            },
+            "star11": {
+              "center": [-5.965,-0.68,26.3317],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[1.14,0.56,1.14]},
+              "rotation_deg": [0,375,0]
+            },
+            "inlay11": {
+              "center": [-5.965,-1,26.3317],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[0.69,0.24,0.69]},
+              "rotation_deg": [0,375,0]
+            },
+            "leftPillar": {"center":[-6,0,3.8],"material":{"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},"shape":{"kind":"cylinder","radius":0.52,"height":5}},
+            "leftCap": {"center":[-6,0,5.99],"material":{"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},"shape":{"kind":"cylinder","radius":0.91,"height":0.73}},
+            "leftStrut": {
+              "center": [-4.47,0,4.2],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.63,0.72,4.3]},
+              "rotation_deg": [0,-39,0]
+            },
+            "rightPillar": {"center":[6,0,3.8],"material":{"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},"shape":{"kind":"cylinder","radius":0.52,"height":5}},
+            "rightCap": {"center":[6,0,5.99],"material":{"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},"shape":{"kind":"cylinder","radius":0.91,"height":0.73}},
+            "rightStrut": {
+              "center": [4.47,0,4.2],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"box","size":[0.63,0.72,4.3]},
+              "rotation_deg": [0,39,0]
+            },
+            "northStar": {
+              "center": [0,0,29.88],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"box","size":[1.9,1.3,1.9]},
+              "rotation_deg": [0,45,0]
+            },
+            "northGem": {
+              "center": [0,-0.48,29.88],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"box","size":[1.23,0.83,1.23]},
+              "rotation_deg": [0,45,0]
+            }
+          }
+        },
+        "west": {
+          "offset": [-12,0,16],
+          "axis": [1,0,0],
+          "patches": {
+            "core": {
+              "center": [0,0,0],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"cylinder","radius":1.43,"height":3.5},
+              "rotation_deg": [0,90,0]
+            },
+            "casement": {
+              "center": [-0.35,0,0],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"cylinder","radius":1.69,"height":1.36},
+              "rotation_deg": [0,90,0]
+            },
+            "filigree": {
+              "center": [-1.37,0,0],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"cylinder","radius":1.82,"height":0.59},
+              "rotation_deg": [0,90,0]
+            },
+            "end": {
+              "center": [-1.74,0,0],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"cylinder","radius":1.24,"height":0.6},
+              "rotation_deg": [0,90,0]
+            },
+            "brace": {
+              "center": [-1.97,0,0],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"cylinder","radius":0.61,"height":0.69},
+              "rotation_deg": [0,90,0]
+            }
+          }
+        },
+        "east": {
+          "offset": [12,0,16],
+          "axis": [1,0,0],
+          "patches": {
+            "core": {
+              "center": [0,0,0],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"cylinder","radius":1.43,"height":3.5},
+              "rotation_deg": [0,90,0]
+            },
+            "casement": {
+              "center": [0.35,0,0],
+              "material": {"rgb":[150,96,66],"metallic":0.78,"roughness":0.38},
+              "shape": {"kind":"cylinder","radius":1.69,"height":1.36},
+              "rotation_deg": [0,90,0]
+            },
+            "filigree": {
+              "center": [1.37,0,0],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"cylinder","radius":1.82,"height":0.59},
+              "rotation_deg": [0,90,0]
+            },
+            "end": {
+              "center": [1.74,0,0],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"cylinder","radius":1.24,"height":0.6},
+              "rotation_deg": [0,90,0]
+            },
+            "brace": {
+              "center": [1.97,0,0],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"cylinder","radius":0.61,"height":0.69},
+              "rotation_deg": [0,90,0]
+            }
+          }
+        },
+        "meridian": {
+          "offset": [0,0,16],
+          "axis": [1,0,0],
+          "patches": {
+            "band": {
+              "center": [0,0,0],
+              "material": {"rgb":[48,49,85],"metallic":0.63,"roughness":0.3},
+              "shape": {"kind":"revolve","profile":[[9.1,-0.88],[9.9,-0.88],[9.9,0.88],[9.1,0.88],[9.1,-0.88]]},
+              "rotation_deg": [90,0,0]
+            },
+            "rim": {
+              "center": [0,0,0],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"revolve","profile":[[9.65,-0.26],[10.2,-0.26],[10.2,0.26],[9.65,0.26],[9.65,-0.26]]},
+              "rotation_deg": [90,0,0]
+            }
+          }
+        },
+        "equator": {
+          "offset": [0,0,16],
+          "axis": [0,0,1],
+          "patches": {
+            "brass": {
+              "center": [0,0,0],
+              "material": {"rgb":[239,163,65],"metallic":0.76,"roughness":0.24},
+              "shape": {"kind":"revolve","profile":[[7.74,-0.56],[8.4,-0.56],[8.4,0.56],[7.74,0.56],[7.74,-0.56]]},
+              "rotation_deg": [60,0,0]
+            },
+            "wire": {
+              "center": [0,0,0],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"revolve","profile":[[6.85,-0.25],[7.3,-0.25],[7.3,0.25],[6.85,0.25],[6.85,-0.25]]},
+              "rotation_deg": [60,0,0]
+            }
+          }
+        },
+        "crystal": {
+          "offset": [0,0,16],
+          "axis": [0,0,1],
+          "patches": {
+            "heart": {
+              "center": [0,0,0],
+              "material": {"rgb":[16,197,207],"metallic":0.28,"roughness":0.18,"emissive":0.55},
+              "shape": {"kind":"revolve","profile":[[0,-6],[3.9,-1.4],[4,0],[3.4,2.4],[0,6]]}
+            },
+            "slot0": {
+              "center": [0,3.62,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,0]
+            },
+            "slot1": {
+              "center": [3.135,1.81,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,-60]
+            },
+            "slot2": {
+              "center": [3.135,-1.81,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,-120]
+            },
+            "slot3": {
+              "center": [0,-3.62,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,-180]
+            },
+            "slot4": {
+              "center": [-3.135,-1.81,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,-240]
+            },
+            "slot5": {
+              "center": [-3.135,1.81,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[1,0.86,2.9]},
+              "rotation_deg": [0,0,-300]
+            },
+            "line": {
+              "center": [0,0,0],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {"kind":"revolve","profile":[[3.64,-0.35],[4.44,-0.35],[4.44,0.35],[3.64,0.35],[3.64,-0.35]]}
+            },
+            "spines0": {
+              "center": [0,1.99,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,0]
+            },
+            "spinen0": {
+              "center": [0,1.99,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,0]
+            },
+            "spines1": {
+              "center": [1.7234,0.995,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,-60]
+            },
+            "spinen1": {
+              "center": [1.7234,0.995,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,-60]
+            },
+            "spines2": {
+              "center": [1.7234,-0.995,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,-120]
+            },
+            "spinen2": {
+              "center": [1.7234,-0.995,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,-120]
+            },
+            "spines3": {
+              "center": [0,-1.99,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,-180]
+            },
+            "spinen3": {
+              "center": [0,-1.99,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,-180]
+            },
+            "spines4": {
+              "center": [-1.7234,-0.995,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,-240]
+            },
+            "spinen4": {
+              "center": [-1.7234,-0.995,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,-240]
+            },
+            "spines5": {
+              "center": [-1.7234,0.995,-3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [-40,0,-300]
+            },
+            "spinen5": {
+              "center": [-1.7234,0.995,3.45],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {"kind":"box","size":[0.38,0.49,4.15]},
+              "rotation_deg": [40,0,-300]
+            }
+          }
+        },
+        "wake": {
+          "offset": [0,0,16],
+          "axis": [0,1,0],
+          "patches": {
+            "comet0": {
+              "center": [0,0,0],
+              "material": {"rgb":[138,253,243],"metallic":0.16,"roughness":0.26,"emissive":0.75},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "p0": {"pos":[14.1,0,0],"normal":[0,-1,0],"radius":0.087},
+                  "p1": {"pos":[14.2379,0.5067,0.6269],"normal":[0,-1,0],"radius":0.0987},
+                  "p2": {"pos":[14.3291,1.0046,1.2642],"normal":[0,-1,0],"radius":0.1103},
+                  "p3": {"pos":[14.357,1.4851,1.9062],"normal":[0,-1,0],"radius":0.122},
+                  "p4": {"pos":[14.3097,1.9397,2.5448],"normal":[0,-1,0],"radius":0.1337},
+                  "p5": {"pos":[14.1819,2.3605,3.1713],"normal":[0,-1,0],"radius":0.1453},
+                  "p6": {"pos":[13.9755,2.7403,3.7777],"normal":[0,-1,0],"radius":0.157},
+                  "p7": {"pos":[13.6993,3.0724,4.3581],"normal":[0,-1,0],"radius":0.1687},
+                  "p8": {"pos":[13.3676,3.351,4.9099],"normal":[0,-1,0],"radius":0.1803},
+                  "p9": {"pos":[12.9981,3.5714,5.4343],"normal":[0,-1,0],"radius":0.192},
+                  "p10": {"pos":[12.6099,3.7296,5.9365],"normal":[0,-1,0],"radius":0.2037},
+                  "p11": {"pos":[12.2206,3.8229,6.4245],"normal":[0,-1,0],"radius":0.2153},
+                  "p12": {"pos":[11.8442,3.8497,6.9079],"normal":[0,-1,0],"radius":0.227},
+                  "p13": {"pos":[11.489,3.8095,7.3966],"normal":[0,-1,0],"radius":0.2387},
+                  "p14": {"pos":[11.1576,3.703,7.8983],"normal":[0,-1,0],"radius":0.2503},
+                  "p15": {"pos":[10.8458,3.5321,8.4175],"normal":[0,-1,0],"radius":0.262},
+                  "p16": {"pos":[10.5446,3.2998,8.9539],"normal":[0,-1,0],"radius":0.2737},
+                  "p17": {"pos":[10.2409,3.01,9.5022],"normal":[0,-1,0],"radius":0.2853},
+                  "p18": {"pos":[9.9205,2.6679,10.0523],"normal":[0,-1,0],"radius":0.297},
+                  "p19": {"pos":[9.5693,2.2794,10.5903],"normal":[0,-1,0],"radius":0.3087},
+                  "p20": {"pos":[9.1763,1.8512,11.1003],"normal":[0,-1,0],"radius":0.3203},
+                  "p21": {"pos":[8.7345,1.3908,11.5664],"normal":[0,-1,0],"radius":0.332},
+                  "p22": {"pos":[8.2419,0.9061,11.9752],"normal":[0,-1,0],"radius":0.3437},
+                  "p23": {"pos":[7.7018,0.4058,12.3175],"normal":[0,-1,0],"radius":0.3553},
+                  "p24": {"pos":[7.1218,-0.1017,12.5899],"normal":[0,-1,0],"radius":0.367},
+                  "p25": {"pos":[6.5124,-0.6073,12.7954],"normal":[0,-1,0],"radius":0.3787},
+                  "p26": {"pos":[5.8859,-1.1024,12.9431],"normal":[0,-1,0],"radius":0.3903},
+                  "p27": {"pos":[5.2536,-1.5783,13.0472],"normal":[0,-1,0],"radius":0.402},
+                  "p28": {"pos":[4.625,-2.0268,13.125],"normal":[0,-1,0],"radius":0.4137},
+                  "p29": {"pos":[4.0065,-2.44,13.1947],"normal":[0,-1,0],"radius":0.4253}
+                }
+              }
+            },
+            "comet1": {
+              "center": [0,0,0],
+              "material": {"rgb":[255,218,120],"metallic":0.58,"roughness":0.24,"emissive":0.2},
+              "shape": {
+                "kind": "points",
+                "points": {
+                  "p0": {"pos":[-14.1,0,0],"normal":[0,-1,0],"radius":0.087},
+                  "p1": {"pos":[-14.2379,-0.5067,-0.6269],"normal":[0,-1,0],"radius":0.0987},
+                  "p2": {"pos":[-14.3291,-1.0046,-1.2642],"normal":[0,-1,0],"radius":0.1103},
+                  "p3": {"pos":[-14.357,-1.4851,-1.9062],"normal":[0,-1,0],"radius":0.122},
+                  "p4": {"pos":[-14.3097,-1.9397,-2.5448],"normal":[0,-1,0],"radius":0.1337},
+                  "p5": {"pos":[-14.1819,-2.3605,-3.1713],"normal":[0,-1,0],"radius":0.1453},
+                  "p6": {"pos":[-13.9755,-2.7403,-3.7777],"normal":[0,-1,0],"radius":0.157},
+                  "p7": {"pos":[-13.6993,-3.0724,-4.3581],"normal":[0,-1,0],"radius":0.1687},
+                  "p8": {"pos":[-13.3676,-3.351,-4.9099],"normal":[0,-1,0],"radius":0.1803},
+                  "p9": {"pos":[-12.9981,-3.5714,-5.4343],"normal":[0,-1,0],"radius":0.192},
+                  "p10": {"pos":[-12.6099,-3.7296,-5.9365],"normal":[0,-1,0],"radius":0.2037},
+                  "p11": {"pos":[-12.2206,-3.8229,-6.4245],"normal":[0,-1,0],"radius":0.2153},
+                  "p12": {"pos":[-11.8442,-3.8497,-6.9079],"normal":[0,-1,0],"radius":0.227},
+                  "p13": {"pos":[-11.489,-3.8095,-7.3966],"normal":[0,-1,0],"radius":0.2387},
+                  "p14": {"pos":[-11.1576,-3.703,-7.8983],"normal":[0,-1,0],"radius":0.2503},
+                  "p15": {"pos":[-10.8458,-3.5321,-8.4175],"normal":[0,-1,0],"radius":0.262},
+                  "p16": {"pos":[-10.5446,-3.2998,-8.9539],"normal":[0,-1,0],"radius":0.2737},
+                  "p17": {"pos":[-10.2409,-3.01,-9.5022],"normal":[0,-1,0],"radius":0.2853},
+                  "p18": {"pos":[-9.9205,-2.6679,-10.0523],"normal":[0,-1,0],"radius":0.297},
+                  "p19": {"pos":[-9.5693,-2.2794,-10.5903],"normal":[0,-1,0],"radius":0.3087},
+                  "p20": {"pos":[-9.1763,-1.8512,-11.1003],"normal":[0,-1,0],"radius":0.3203},
+                  "p21": {"pos":[-8.7345,-1.3908,-11.5664],"normal":[0,-1,0],"radius":0.332},
+                  "p22": {"pos":[-8.2419,-0.9061,-11.9752],"normal":[0,-1,0],"radius":0.3437},
+                  "p23": {"pos":[-7.7018,-0.4058,-12.3175],"normal":[0,-1,0],"radius":0.3553},
+                  "p24": {"pos":[-7.1218,0.1017,-12.5899],"normal":[0,-1,0],"radius":0.367},
+                  "p25": {"pos":[-6.5124,0.6073,-12.7954],"normal":[0,-1,0],"radius":0.3787},
+                  "p26": {"pos":[-5.8859,1.1024,-12.9431],"normal":[0,-1,0],"radius":0.3903},
+                  "p27": {"pos":[-5.2536,1.5783,-13.0472],"normal":[0,-1,0],"radius":0.402},
+                  "p28": {"pos":[-4.625,2.0268,-13.125],"normal":[0,-1,0],"radius":0.4137},
+                  "p29": {"pos":[-4.0065,2.44,-13.1947],"normal":[0,-1,0],"radius":0.4253}
+                }
+              }
+            }
+          }
+        }
+      },
+      "double_sided": false
+    }
+  }
+}

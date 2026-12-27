@@ -25,6 +25,13 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 | **3D `.glb` / `.vrm` / `.obj` model** | `voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc --json` *(MCP: `voxlet_convert_asset`)* | `voxlet inspect hero.vxc --summary --json` + `render-qa` |
 | **Need exact `actor_id` / `clip_id` for React/RN** | `voxlet inspect hero.vxc --summary --json` *(MCP resource: `voxlet://scene/summary`)* | Paste `quick_embed.web_tsx` |
 
+## Who chooses the look?
+
+- Follow the user's brief, supplied references and the established work. Preserve intentional departures and any constraints on a particular layer or object. An incomplete brief can still have a clear direction. Fill gaps in that direction without importing a preset.
+- For an edit, inspect the accepted work first. Keep the visual identity of unaffected parts. Once a look has been accepted, continue from that result on later turns.
+- Only when the look is undecided, consult the [optional directions](references/styles.md). If the user wants choices, offer a short comparison for their subject and wait. If they delegate the choice, choose and briefly explain it. If their intent is unclear and the choice matters, ask a visual question. A subject alone does not authorize a preset.
+- An explicit preset choice takes effect within the requested scope. Open only the chosen guide or the requested combination. A user can change, combine or decline directions at any time. Keep the editable artwork authoritative.
+
 ## Editable entities
 
 Start with `voxlet schema entity-v2 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.

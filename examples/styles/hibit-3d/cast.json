@@ -1,0 +1,29 @@
+{
+  "id": "study-hibit-3d",
+  "assets": {
+    "base": {
+      "directory": "base",
+      "rep": "solid"
+    }
+  },
+  "actors": {
+    "subject": {
+      "asset": "base",
+      "action": "idle"
+    }
+  },
+  "cameras": [
+    {
+      "id": "study",
+      "name": "The tide engine",
+      "target": [
+        0,
+        0,
+        15
+      ],
+      "ortho_height_voxels": 36,
+      "yaw_rad": 0.44,
+      "pitch_rad": 0.28
+    }
+  ]
+}

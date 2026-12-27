@@ -1,0 +1,220 @@
+{
+  "schema_version": 5,
+  "entity_id": "study-retro",
+  "display_name": "Pocket surveyor",
+  "license": "MIT",
+  "parts": {
+    "basin": { "role": "basin" },
+    "beacon": { "role": "beacon" },
+    "exhaust": { "role": "exhaust" },
+    "scout": { "role": "scout" }
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [
+        0,
+        160,
+        320,
+        480,
+        640,
+        800,
+        960,
+        1120,
+        1280,
+        1440,
+        1600,
+        1760,
+        1920,
+        2080,
+        2240,
+        2400,
+        2560
+      ],
+      "looped": true
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [64, 36],
+      "world_height": 36,
+      "palette": {
+        "k": "#162e32",
+        "d": "#407565",
+        "l": "#96bd65",
+        "w": "#def18d"
+      },
+      "layers": [
+        {
+          "part": "basin",
+          "offset": [0, 0],
+          "frames": [
+            [
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkdkdkkkkkkkkkkkkkkkkkkkkkkkkkkkkdkkk",
+              "dkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkdkkkkkkkkkkkkkkkkkkkkkkdkkkkkkkkkkkkkkkdk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkdkkkkkdkkkkkkkkkkkkkkkkkkklllllkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkdkkkkkkkkkllwwwwwkkkkkkkk",
+              "kkdkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkllwwwwwwlkkkkkkk",
+              "kkkddkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkklwwwwwllwwlkkkkkk",
+              "kkkdkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkdklwwwwldllwwkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkklwwwllllddwwlkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkklwwwwwwllllwlkkkkd",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkklwwwllwwwwwllkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkllwwddwwwwlldkkkkk",
+              "kkkdkkkkkkkkkkkkkkkkkkkkkkkkkkkdkkkkkkkkkkkkkkklllllwwllldkkkkkk",
+              "kkkkkkkkkdkkkkkkkkkkkkkkkkkkkkdkkkdkkkkkkkkkkkklldllllllddkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkdkkkkkkkkkkkkkkkkkkkkkkkkkkkddlllllddkkkkkkk",
+              "kkkkkkkkkkkkkdkkkkkddddkkkkkkkkkkkkkkkkkkkkkkkkkkdddddddkkdkkkkk",
+              "kkkkkkkkkkkkkkkkkkdddddddkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkdddddkk",
+              "kkkkdkkkkkkkkkkddddddddddkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkdddddddd",
+              "kkkkkkkkkkkkkkkddddddddddddkkkkkkkkkkkkkkkkkkkkkkkkkkkdddddddddd",
+              "kkkkkkkkkkkkkkddddddddddddddkkkkkkkkkdkkkkkkkkkkkkkkkdddddddlddd",
+              "kkkkkdkkkkkkkdddddddddddddddddkkkkddddddkkkkkkkkkkkkddddddlllldd",
+              "kkkkdddddkkdddddddddddddddddddddddddddddddkkkkkkkkkddddddlllllll",
+              "kkkddddddddddddddddddddddddddddddddddddddlddkkkkkddddddlllllllll",
+              "kddddddddddddddddddddddddddddddddddddddllllldddkdddddlllllllllll",
+              "dddddddldddddddddddddddddddddddddddddllllllllldddddlllllllllllll",
+              "ddddllllllddddddddddddddddlddddddddlllllllllllldddlllllllllkkkll",
+              "llllllllllldddddddddwdllllldllllllllllllldllwlldlllldlllllkkdkll",
+              "lwllllllllllldddddllllllllllllldllllllllllllllllllwllwlllkkldkkk",
+              "kkllkklllwlllllllllllllllllllllllwlldllldlllllllllwlllllkkdddkkk",
+              "kkklkkkkdllllllldddddddddddddddddddllldllllllllllllllkkkkddkkkkk",
+              "kkkkkkkkkllkkwllllllllllllllllllllllldlllllllwlllllkkkddkkkkkkkk",
+              "kkkkkkkkkkkkkkklllllllllllwllllllllllwllllllllllllkkdkkkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkklwllllllldwlllllllllldlllldlldlkkkkkkkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+              "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+            ]
+          ]
+        },
+        {
+          "part": "beacon",
+          "offset": [8, 4],
+          "frames": [
+            [
+              "..w..",
+              "..w..",
+              "wwwww",
+              "..w..",
+              "..w.."
+            ],
+            [
+              ".....",
+              "..l..",
+              ".lwl.",
+              "..l..",
+              "....."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ]
+          }
+        },
+        {
+          "part": "exhaust",
+          "offset": [22, 22],
+          "frames": [
+            [
+              "k..k..k",
+              ".ww.ww.",
+              ".ll.ll.",
+              "..w.w.."
+            ],
+            [
+              "k..k..k",
+              ".ll.ll.",
+              "..w.w..",
+              "......."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ]
+          }
+        },
+        {
+          "part": "scout",
+          "offset": [15, 8],
+          "frames": [
+            [
+              "...........kkk......",
+              "............k.......",
+              ".......kkkkkkkl.....",
+              ".....kkwwwwwwkk.....",
+              "....kwwwwwwwwwlk....",
+              "...kwwddkkkkkklk....",
+              "...kwdkkwwkkkkdk....",
+              "...kwlkkwkkklkdk....",
+              "...kllkkkkkkkldk....",
+              "...kddllwwwlldkk....",
+              "..kkdkkddddddkkk....",
+              ".kllkwwllllllwwk....",
+              "klwkkllkkwkkdllkkwkk",
+              "kddklddkklkkddkkdddk",
+              ".kkkddddddddddkkkkk.",
+              "....kkkkkkkkkk......"
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -2] },
+              { "shift": [0, -2] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -2] },
+              { "shift": [0, -2] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

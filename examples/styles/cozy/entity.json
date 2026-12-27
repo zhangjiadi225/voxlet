@@ -1,0 +1,289 @@
+{
+  "schema_version": 5,
+  "entity_id": "study-cozy",
+  "display_name": "Warm sill",
+  "license": "MIT",
+  "parts": {
+    "window": { "role": "window" },
+    "pudding": { "role": "pudding" },
+    "tail": { "role": "tail" },
+    "mug": { "role": "mug" },
+    "steam": { "role": "steam" }
+  },
+  "actions": {
+    "idle": {
+      "beats_ms": [
+        0,
+        160,
+        320,
+        480,
+        640,
+        800,
+        960,
+        1120,
+        1280,
+        1440,
+        1600,
+        1760,
+        1920,
+        2080,
+        2240,
+        2400,
+        2560
+      ],
+      "looped": true
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [96, 54],
+      "world_height": 54,
+      "palette": {
+        "k": "#4a323c",
+        "n": "#76434a",
+        "r": "#aa5750",
+        "u": "#cd704a",
+        "s": "#ee9558",
+        "t": "#ffba75",
+        "p": "#ffdf9c",
+        "w": "#fff4cd",
+        "b": "#9ccebf",
+        "x": "#67a7a1",
+        "y": "#528288",
+        "v": "#3e6d63",
+        "l": "#6e975c",
+        "h": "#acc871",
+        "j": "#e1e99e",
+        "m": "#df9791"
+      },
+      "layers": [
+        {
+          "part": "window",
+          "offset": [0, 0],
+          "frames": [
+            [
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbpppppbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustppbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbppppsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbwwwwwwwwbbbbbbsrrbbbbbbbbbbbbbpppbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustppppppppppbbbbbbsrrbbbbbbbbbbbbbbwbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustpppppppppbbbbbbbsrrbbbbbbbbbbbbbbbpppppsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbppbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrwwwwwwwwwwwbbbpppppustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustpppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppustrrustrrustrrus",
+              "ustrrustrrustrrustrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrustrrustrrustrrus",
+              "ustrrustrrustrrustrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbwwwwwsrrwwbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbpppppppbbsrrppbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbwwwpppppppustrrustrrustrrus",
+              "ustrrustrrustrrustwwwwwwbbbbbbbbbbsrrbbbbbbbbbbbbbbppppppsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbwwwwsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustbbbbbbbbbbbbbbbbsrrbbbbbbbbbbbbppppppbbsrrbbbbbbbbbbbbbbbbbbbustrrustrrustrrus",
+              "ustrrustrrustrrustjjjhhbjjjjhhbbbjsrrhhpbbbbbbbbbbbbbbbbjsrrhhwjjjjhhpjjjjhhpppustrrlhtrrustrrus",
+              "ustrrustrrustlhustjjjhhbjjjjhhbbbjsrrhhbjjjjhhbbbbbbbbbbjsrrjjjjjjjhhhjjjjjjhhbustrvhjtrrushlrus",
+              "ustrrustrrusvhjustjjhlhjjjhhhhbbbjsrrjhhjjjjhhbbbbbbbbbbjsrrjjjjjjjhhhjjjjjjhhbuhlrvlhtrruljhrus",
+              "ustrrustrhlsvlhusthljhhhhjhhjjjjhhsrrjhhjjjjhjjjjjjjjhhbhsrrjjjjjjjhhhhhjjjjhhbujhlvlhtrrlhvrrus",
+              "ustrrustrjhlvlhustlhvhhhhjhhjjjjhhsrrjhhhhhhhjjjjjjjjhhhhsrrhhhhhhhhhhhhhhhhhhbusjlllltrlvstrrus",
+              "ustrrustrrjlllluslvhhhhhhhhhjjjjhhsrrhhhhhjjjjhhjjjjjhhhhsrrhhhhhhhhhhhhhhhhhhhustvlllvvlhhtrrus",
+              "ustrrustrruvlllvvlhhhhhjhhhhhhhhhhsrrhhhhhjjjjhhhhhjjjjhhsrrhhhhhhhhhhhhhhhhhhhustrvllhlrusvhrus",
+              "ustrrustrrusvllhlthhvhjjhhhhhhhhhhsrrhhhhhjjjjhhjhhjjjjhhsrrjjjhhhhhhhhhhjjjjjhuhhllvlvrrustrrus",
+              "ustrrustrhhllvlvsthhjjjjhhhhhhhhhhsrrhhhhhhhhhhhjhhjjjjhhsrrjjjhhjjllhhhhjjjjjhustrrvsvrrustrrus",
+              "ustrrustrrustvrvsthhjjjjhhhhhhhhhhsrrhhhhhhhhhhhlhhhhhhhhsrrjjjhhjjllhhhhjjjjjhustnnnnnnnnstrrus",
+              "ussrrussrrunnnnnnnnhhhhhhhhhhjjjjlsrrhhhhhhhhhhhlhhhhhhhhsrrhhhhhjjllhhhhhhhhhhusstsuuurrrssrrus",
+              "uuurruuurrutsuuurrrhhhhhhhllljjjjlsrrhhhhhhjjjjllhhhhhhhhsrrhhhhhllllhjjjhhhhhhuuutssuuuuruurruu",
+              "rrrrrrrrrrrtssuuuurhhhhhhhllljjjjjsrrhhhhhhjjjjllhhhhhhhhsrrhhhhhllllhjjjhhhhhhrrrrssuuurrrrrrrr",
+              "rrrrrrrrrrrrssuuurppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppprrrrsuuuurrrrrrrr",
+              "ttttttttttttsuuuurrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrnnnnnnttttttt",
+              "ttttttttttttnnnnnnpppppppppppppppppptttpppppppppppppppppppptttpppppppppppppppppppptttttttttttttt",
+              "sssssssssssssssppppppppppppppppppppsssppppppppppppppppppppsssppppppppppppppppppppsssssssssssssss",
+              "ssssssssssssssspkkkkkkkkkkkkkkkppppssspppppppppppppppppppptttppppppppppppppppppppsssssssssssssss",
+              "ssssssssssssssppntpppppppppppnkpppsssppppppppppppppppppppsssppppppppppppppppppppssssssssssssssss",
+              "ssssssssssssspppntwwwwwwwwwwpnkppsssppppppppppppppppppppsssppppppppppppppppppppsssssssssssssssss",
+              "uuuuuuuuuuuuupppnnnnnnnnnnnnnnkppuuuppppppppppppppppppppuuuppppppppppppppppppppuuuuuuuuuuuuuuuuu",
+              "rrrrrrrrrrrrppppppyyyyyyyyyyyyyyyrrpppppppppppppppppppprrrpppppppppppppppppppprrrrrrrrrrrrrrrrrr",
+              "tttttttttttpppppppkbbpppppppppwwxtpppppppppppppppppppptttppppppppppppppppppppttttttttttttttttttt",
+              "ssssssssssppppppppkxxxxxxxxxxxxxypppppppppppppppppppppsspppppppppppppppppppppsssssssssssssssssss",
+              "ssssssssssppppppppppppppppppppsssrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrppppppppppppssssssssssssssssssss",
+              "ssssssssspppppppppppppppppppppsspppppppppppppppppppppsspppppuuuuuuuuuuuuuuuuuuuussssssssssssssss",
+              "sssssssspppppppppppppppppppppsspppppppppppppppppppppsspppppppppppppppppppppsssssssssssssssssssss",
+              "uuuuuuuuppppppppppppppppppppuuuppppppppppppppppppppuuuppppppppppppppppppppuuuuuuuuuuuuuuuuuuuuuu",
+              "rrrrrrrppppppppppppppppppppprrppppppppppppppppppppprrppppppppppppppppppppprrrrrrrrrrrrrrrrrrrrrr",
+              "ttttttpppppppppppppppppppppttpppppppppppppppppppppttpppppppppppppppppppppttttttttttttttttttttttt",
+              "ssssssppppppppppppppppppppsssppppppppppppppppppppsssppppppppppppppppppppssssssssssssssssssssssss",
+              "ssssspppppppppppppppppppppsspppppppppppppppppppppsspppppppppppppppppppppttttttttssssssssssssssss",
+              "sssspppppppppppppppppppppsspppppppppppppppppppppsspppppppppppppppppppppsssssssssssssssssssssssss",
+              "ssspppppppppppppppppppppsspppppppppppppppppppppsspppppppppppppppppppppssssssssssssssssssssssssss",
+              "uuupppppppppppppppppppppuupppppppppppppppppppppuupppppppppppppppppppppuuuuuuuuuuuuuuuuuuuuuuuuuu"
+            ]
+          ]
+        },
+        {
+          "part": "pudding",
+          "offset": [33, 29],
+          "frames": [
+            [
+              "....kk........kk..............",
+              "...ktpk......kptk.............",
+              "...kpsskkkkkksspk.............",
+              "..kpsttpwwwwwttskkkkkkkkk.....",
+              "..kpppppppppppppppppppptskk...",
+              ".kwppptptptptppppppppppppssk..",
+              ".kwpppspspspppppppsppppspppsk.",
+              "kwppppppppppppppppstpppstpppsk",
+              "kwppkkkppppkkkppppsppppsppppsk",
+              "kwppppppnrppppppppppppppppppsk",
+              ".kpmmpwwwwwwpmmpppppppppppptsk",
+              ".kkkkpwwwwwwpkkktttttttttttssk",
+              "kwwpkkpptttpkkppksusssssssuuk.",
+              "kwwppkkkkkkkppptskkkkkkkkkkkk.",
+              ".kkkk......kkkkkk............."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, -1] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] },
+              { "shift": [0, 0] }
+            ]
+          }
+        },
+        {
+          "part": "tail",
+          "offset": [56, 36],
+          "frames": [
+            [
+              ".........kkk.",
+              ".........kptk",
+              "........kpsk.",
+              "..kkkkkkpssk.",
+              ".kpttpttssk..",
+              "ktsssssssk...",
+              "kkkkkkkkk...."
+            ],
+            [
+              "..........kkk",
+              ".........kppk",
+              "......kkktsk.",
+              "..kkkkppssk..",
+              ".kpttptsssk..",
+              "ktsssssssk...",
+              "kkkkkkkkk...."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 0 }
+            ]
+          }
+        },
+        {
+          "part": "mug",
+          "offset": [68, 35],
+          "frames": [
+            [
+              "kkkkkkkkk...",
+              "kppwwwwpk...",
+              "kwrrrrrtkkkk",
+              "kbxxxxxbk..k",
+              "kbxxxxxbk..k",
+              "kbxbxxxbkkk.",
+              ".kxxxxxyk...",
+              ".kyyyyyyk...",
+              "..kkkkkk...."
+            ]
+          ]
+        },
+        {
+          "part": "steam",
+          "offset": [70, 25],
+          "frames": [
+            [
+              "...w.",
+              "..w..",
+              "..w..",
+              "...w.",
+              "....w",
+              "....w",
+              "...w.",
+              "..w.."
+            ],
+            [
+              "...w.",
+              "....w",
+              "....w",
+              "...w.",
+              "..w..",
+              "..w..",
+              "...w.",
+              "....w"
+            ],
+            [
+              "..w..",
+              "...w.",
+              "....w",
+              "....w",
+              "...w.",
+              "..w..",
+              "..w..",
+              "...w."
+            ]
+          ],
+          "keys": {
+            "idle": [
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 2 },
+              { "frame": 0 }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

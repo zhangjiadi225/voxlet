@@ -1,0 +1,29 @@
+{
+  "id": "study-voxel",
+  "assets": {
+    "base": {
+      "directory": "base",
+      "rep": "solid"
+    }
+  },
+  "actors": {
+    "subject": {
+      "asset": "base",
+      "action": "idle"
+    }
+  },
+  "cameras": [
+    {
+      "id": "study",
+      "name": "Juniper",
+      "target": [
+        0,
+        0,
+        10
+      ],
+      "ortho_height_voxels": 30,
+      "yaw_rad": 0.65,
+      "pitch_rad": 0.32
+    }
+  ]
+}

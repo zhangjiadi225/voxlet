@@ -24,7 +24,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `examples/` | Official **MIT-only** examples, authoring fixtures, packs and scenes |
 | `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
 | `scripts/` | Ordered npm tarball verifier/publisher (`npm-publish.mjs`) and authoring capacity check drivers (`scripts/authoring/`) |
-| `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide) |
+| `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide), plus [optional style directions](./skills/voxlet-craft/references/styles.md) |
 | `docs/` | [Documentation map](docs/README.md), [architecture](docs/ARCHITECTURE.md), [Studio guide](docs/studio/README.md), authoring, benchmarks, verified renders and [historical records](docs/archive/README.md) |
 | `.github/workflows/` | Automated CI (`ci.yml`, splitting core SDK and independent apps) and multi-OS npm release matrix (`npm-release.yml`) |
 
@@ -53,6 +53,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | :--- | :--- |
 | Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all 18 CLI commands, connect MCP, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
 | Author editable 2D pixel parts and 3D particle surfaces, create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
+| Select a look when the user has no direction or specifically requests a preset | [Optional style skills](./skills/voxlet-craft/references/styles.md). Follow the user and existing artwork before considering any preset. |
 
 ## Verification Baseline
 

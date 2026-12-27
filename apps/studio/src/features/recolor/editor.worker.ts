@@ -3,11 +3,12 @@ import type { VoxletPixelColors } from '@voxlet/web';
 import { loadStudioWasm } from '../../shared/studioWasm';
 import { problemText } from '../../shared/problem';
 import {
-  checkDrawing, prepareDrawing, startEdit,
+  checkDrawing, prepareDrawing, prepareStudy, startEdit,
   type Candidate, type DrawingEdit,
 } from './drawing';
 
 export type SourceJob =
+  | { op: 'study'; source: Artwork['source']; cast: Drawing['cast'] }
   | { op: 'prepare'; artwork: Artwork; cast?: Drawing['cast'] }
   | { op: 'verify'; entries: Array<{ drawing: Drawing; bytes: Uint8Array }> };
 
@@ -18,6 +19,7 @@ export type EditStep =
   | { op: 'accept'; revision: string };
 
 export type Feedback =
+  | { kind: 'study'; bytes: Uint8Array; drawing?: Drawing }
   | { kind: 'prepared'; drawing: Drawing; bytes: Uint8Array }
   | { kind: 'verified' }
   | { kind: 'colors'; info: VoxletPixelColors }
@@ -34,6 +36,11 @@ let draft: Candidate | undefined;
 self.onmessage = async ({ data: { id, step } }: MessageEvent<{ id: number; step: EditStep | SourceJob }>) => {
   const reply = (result: Feedback) => self.postMessage({ id, ...result });
   try {
+    if (step.op === 'study') {
+      const prepared = await prepareStudy(await loadStudioWasm(), step.source, step.cast);
+      reply({ kind: 'study', ...prepared });
+      return;
+    }
     if (step.op === 'prepare') {
       const mod = await loadStudioWasm();
       const prepared = await prepareDrawing(mod, step.artwork, step.cast);

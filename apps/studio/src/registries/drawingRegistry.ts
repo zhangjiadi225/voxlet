@@ -4,6 +4,14 @@ import entity from '../../../../examples/authoring/airmail/entity.json' with { t
 import checks from '../../../../examples/authoring/airmail/checks.json' with { type: 'json' };
 import duet from '../../../../examples/authoring/airmail/duet.json' with { type: 'json' };
 
+export async function loadStudy(id: string) {
+  const sources = import.meta.glob<VoxletEntitySource>('../../../../examples/styles/*/entity.json', { import: 'default' });
+  const casts = import.meta.glob<Drawing['cast']>('../../../../examples/styles/*/cast.json', { import: 'default' });
+  const path = `../../../../examples/styles/${id}/`;
+  const [source, cast] = await Promise.all([sources[path + 'entity.json'](), casts[path + 'cast.json']()]);
+  return { source, cast };
+}
+
 export const AIRMAIL = {
   en: 'Airmail · Cloud couriers', zh: '云端邮差 · 双人组',
   image: new URL('../../../../examples/authoring/airmail/preview.png', import.meta.url).href,
