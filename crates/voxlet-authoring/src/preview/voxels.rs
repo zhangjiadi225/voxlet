@@ -79,11 +79,11 @@ impl Canvas {
                         .get(index as usize)
                         .ok_or("missing surface block")?;
                     let base = position(i, gw, gh) * SUBBLOCK_SIDE as f32;
-                    for (j, pair) in block.chunks_exact(2).enumerate() {
+                    for (j, [rgba, _]) in block.as_chunks::<2>().0.iter().enumerate() {
                         self.cube(
                             base + position(j, SUBBLOCK_SIDE, SUBBLOCK_SIDE) - pivot,
                             d.world_from_local,
-                            pair[0].to_le_bytes(),
+                            rgba.to_le_bytes(),
                         )?;
                     }
                 }
