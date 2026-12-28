@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+import zopfli from '@gfx/zopfli';
 import { minify_sync } from 'terser';
 import { SDK_PACKAGES, CLI_PACKAGE, inspectEngine, stagePackage } from './engine-packages.mjs';
 import { checkInstallSize, prepareReleaseAssets } from './release-assets.mjs';
@@ -45,10 +47,14 @@ function compactModules(stage) {
       .map(({ name, kind }) => kind + ':' + name).sort();
     const before = exportsOf(wasm);
     const optimizer = fileURLToPath(import.meta.resolve('binaryen/bin/wasm-opt'));
+    // Preserve function locality. Binaryen's -Oz shrinks the raw modules but
+    // increases the compressed download of all three SDKs.
     execFileSync(process.execPath, [
-      optimizer, wasm, '-Oz', '--enable-bulk-memory',
+      optimizer, wasm, '--enable-bulk-memory',
       '--enable-mutable-globals', '--enable-sign-ext', '--enable-multivalue',
-      '--enable-nontrapping-float-to-int', '--enable-reference-types', '-o', wasm,
+      '--enable-nontrapping-float-to-int', '--enable-reference-types', '--strip-producers',
+      '--coalesce-locals', '--vacuum', '--merge-blocks', '--duplicate-function-elimination',
+      '--reorder-locals', '-o', wasm,
     ], { stdio: 'inherit' });
     if (!isDeepStrictEqual(before, exportsOf(wasm))) throw new Error('Changed WebAssembly exports in ' + wasm);
     console.log('  ' + wasm + '  ' + statSync(wasm).size + ' bytes');
@@ -153,6 +159,12 @@ for (const pkg of engineOnly ? SDK_PACKAGES : [...SDK_PACKAGES, CLI_PACKAGE]) {
     continue;
   }
 
+  // Recompress the identical tar stream, including npm metadata and file modes.
+  const original = readFileSync(tgzPath);
+  const tar = gunzipSync(original);
+  const compact = await zopfli.gzipAsync(tar, { numiterations: 3 });
+  if (!tar.equals(gunzipSync(compact))) throw new Error('Changed archive contents for ' + pkg.name);
+  if (compact.length < original.length) writeFileSync(tgzPath, compact);
   const { size, unpacked, binaries, count, problems } = inspectTarball(tgzPath, pkg);
   if (problems.length) {
     hasFailure = true;

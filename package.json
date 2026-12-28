@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@gfx/zopfli": "1.0.15",
     "binaryen": "134.0.0",
     "terser": "5.51.4"
   },
