@@ -2,11 +2,13 @@
 //! - `cargo xtask package-web [--with-compiler | --compiler-only] [--out-dir <dir>]` -> One wasm-bindgen module per mode.
 //! - `cargo xtask package-ios [--render-only]` -> Device and simulator VoxletKit.xcframework.
 //! - `cargo xtask package-android [--render-only] [--skip-aar]` -> arm64-v8a and x86_64 JNI + Kotlin bridge.
-//! Native combined SDKs go to packages/native/<platform>/prebuilt, players to target/native-<platform>-player.
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
 //! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
 //! - `cargo xtask package-engine`             -> Stages the embeddable SDKs without CLI/MCP binaries
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
+//!
+//! Combined native SDKs go to `packages/native/<platform>/prebuilt`.
+//! Playback-only builds go to `target/native-<platform>-player`.
 
 use std::env;
 use std::fs;
