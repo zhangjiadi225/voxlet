@@ -68,8 +68,22 @@ voxlet bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> \
   [--out-scene <scene.vxc> --id <name> --resolution 320 \
   --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> \
   --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> \
-  --attach-modular-sockets --auto-rig-cmd <cmd>]
+  --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]
 ```
+
+For a source that must remain editable, query the installed MCP server's `tools/list` for `inspect_editable`. Call `voxlet_convert_asset` with these separate requests, substituting local paths.
+
+```json
+{"input_path":"model.glb","id":"model","resolution":128,"inspect_editable":true}
+```
+
+```json
+{"input_path":"model.glb","id":"model","resolution":128,"representation":"surfel","out_vxc_path":"take.vxc","editable_out":"model-project"}
+```
+
+The first call only classifies the input. The second saves playback and requests a separate source. Use a fresh playback path outside the project, or retry with identical bytes. Check `editable.editable`, `editable.out`, `editable.revision` and `editable.source_content_id`. Compare the IDs with the probe if the input may have changed. A rejection lists `editable.reasons`. A previous model project returns `existing_project_preserved` with a topology comparison. Preserve the existing version. Playback representation, outline, preset retargeting and added sockets apply to the playback bundle. Retain the original model alongside the complete project.
+
+The command-line equivalent for the second request is `voxlet bake-mesh model.glb --id model --resolution 128 --representation surfel --out-vxc take.vxc --editable-out model-project --json`.
 
 ## 7. `voxlet pack-build`
 Validates and packs a reusable Asset Pack into an LZ4 `.vxpack`.

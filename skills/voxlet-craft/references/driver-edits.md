@@ -37,7 +37,7 @@ This request assumes a v5 surface called `solid` with a `bar` part whose existin
 }
 ```
 
-Verify `candidate_schema_version` is 4, `active_revision` remains the original and `entry.candidate_revision` identifies the result. Query the candidate with top-level `draft` set to the operation ID. Check `describe`, `checks` and the saved `trial` audit. A failed check prevents acceptance. An unchanged or locked part needs no attempt to rewrite the source.
+For this v5 source verify `candidate_schema_version` is 5, `active_revision` remains the original and `entry.candidate_revision` identifies the result. Query the candidate with top-level `draft` set to the operation ID. Check `describe`, `checks` and the saved `trial` audit. A failed check prevents acceptance. An unchanged or locked part needs no attempt to rewrite the source.
 
 ## Compare the original and the candidate
 

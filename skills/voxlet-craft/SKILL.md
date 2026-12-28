@@ -55,6 +55,8 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 ## Editable entities
 
+For a measured character, building, plant or articulated object, use [construction and handoff](references/measured-assets.md). It covers source ownership, editable mesh import, stable point sampling and the next local edit. Use it selectively. A palette correction on an existing sprite needs only the original layer and its keys.
+
 Start with `voxlet schema entity-v5 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
 For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded v5 surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.

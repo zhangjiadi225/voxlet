@@ -14,6 +14,14 @@ Start with the user's intended effect and the decisions they already approved. K
 - Note how the eye finds the subject. Compare silhouettes, contrast, specular response, edge density and changes in lighting. Check if a change is tied to a surface, a light, a backdrop or the camera. A single frame rarely settles this.
 - Keep a short table of time, observed event, interpretation and a testable decision. Use actual timestamps from the clip. Flag uncertainty and trim entries that do not affect the work.
 
+## Lock a measurable view
+
+For a reconstruction, label two well-separated fixed landmarks and at least one independent check point. Store the original image dimensions, crop origin, pixel coordinates (x right, y down), view, pose and time. Fit translation and uniform scale once using the fixed pair. Use the ratio of the two distances for scale. Record the residual vector at the independent point. Keep roll fixed unless the reference establishes camera roll. Recentring each crop or scaling x and y separately can hide the error the user cares about.
+
+Record each important dimension with a name, value, unit, evidence and owner. For example, a measured eave span belongs to a roof section, an inferred depth remains adjustable, and the approved door clearance belongs to the entrance. Keep observed, inferred and intentionally stylized values distinct. Use the same named landmarks in the front, oblique and side views. A hidden surface has no measured color.
+
+For a calibrated project, inspect `calibration_deviation` at the same revision, representation, action, time and point budget. Use `fitting_mode:true` to keep holdout views out of tuning. Read anchor deltas, contour overlap, occlusion order, broken lines and unknown items separately. A missing observation supplies no pass. Reserve an unseen angle or beat for review. The guarded `propose_calibration` path needs complete reports with `fitting_mode:false` when supplying deviations. Preserve both report identities and review any regressions before acceptance.
+
 ## Carry a design across drawings
 
 When extending an approved design, keep the original at its native size alongside the working copy. Identify the source revision, view, canvas, intended display height and fixed reference points. An explicit target takes precedence over a style preset. Use the approved art for appearance and a separate performance clip for movement when the brief assigns those roles.

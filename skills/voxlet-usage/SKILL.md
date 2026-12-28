@@ -62,6 +62,8 @@ Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) bef
 
 For [an editable handoff](../../docs/AUTHORING.md#hand-off-editable-work), retain the complete project, pinned sources and image proofs. For `voxlet_craft_pixel`, supply `out_recipe_path` alongside the playable output. A new session can pass only `read_recipe_path` to get the source without replacing the active scene.
 
+For a mesh, [inspect editability](references/cli-reference.md#6-voxlet-bake-mesh) with `voxlet_convert_asset` and `inspect_editable:true` before making a playback copy. A successful probe creates no project. Request `editable_out` when converting and check the returned directory and revision.
+
 For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `voxlet_entity_edit` mode `split` in a fresh project with aligned back-to-front RGBA layers or a still with a mask or seed. Portable `authorEntity` takes `op: "split"` with `size` and inline RGBA hex and returns a candidate. Imported `dots` and generated particles share trial op `split` with a named part, patch and a picked `seed` or exact `ids`. Inspect the draft before accepting.
 
 Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabled build (`web-compiler` or `native-compiler`). These operations return files and evidence. The host saves revisions and manages approval. Playback-only builds can remain lean.

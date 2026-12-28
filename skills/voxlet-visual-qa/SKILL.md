@@ -15,6 +15,10 @@ Record the exact source revision, cast, clip, camera, dimensions, sampling setti
 - Play through the wrap and compare the final sample, the first sample and the neighbours on both sides. For synchronized motion, jump to a late event, pause, reverse if supported, then resume. Compare background, pose, particle coverage and camera with forward playback at that time. For stateful simulation use a controlled restart.
 - If a defect appears, isolate one layer or one track. Change one cause and rerun the affected interval plus the original wide view. Preserve accepted elements.
 
+## Compare a local revision
+
+Use [matched frame comparison](references/matched-frames.md) for measured targets or a protected edit. Compare the approved and candidate frames at a fixed scale with an explicit allowed region. Inspect the difference map alongside both full frames. A lower average error can hide a changed face, sign or attachment.
+
 ## Review drawn action
 
 Compare the approved art, the returned drawings and the actual playback at the same events. Find the first stage where they diverge. Arrange the relevant poses side by side at a common scale with times and a ground guide. Inspect enlarged strips of the head, hands with their prop, and feet with the ground. Include a neighbouring pose on each side of a suspected error. Keep full frames alongside crops so recentering cannot hide travel.

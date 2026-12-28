@@ -4,7 +4,7 @@ import type {
 } from '@voxlet/web';
 import { ProjectProblem } from '../../shared/problem.ts';
 import { colorChanges, rejection } from './colors.ts';
-import type { Artwork, Drawing } from '../../shared/drawing';
+import { hasPixelLayers, type Artwork, type Drawing } from '../../shared/drawing.ts';
 
 type Session = Awaited<ReturnType<typeof openAuthoringSession>>;
 
@@ -56,8 +56,8 @@ export async function prepareDrawing(
   });
 }
 
-// Only a single pixel source can be opened as one local recoloring document.
-// Compose surface studies with their own cast, including any scenery.
+// Surface studies use the composer's pins, including any scenery. The
+// imported cast is shared with the library and must stay revision-free.
 export async function prepareStudy(
   mod: WasmVoxletModule, sources: Record<string, VoxletEntitySource>, cast: Drawing['cast'],
 ): Promise<{ bytes: Uint8Array; drawing?: Drawing }> {
@@ -69,7 +69,17 @@ export async function prepareStudy(
   const { files } = authorEntity(mod, { op: 'scene', cast, sources });
   const bytes = files.get('scene.vxc');
   if (!bytes) throw invalid();
-  return { bytes };
+  if (view.kind !== 'surface') return { bytes };
+  const manifest = files.get('cast.json');
+  if (!manifest) throw invalid();
+  const pinned: Drawing['cast'] = JSON.parse(new TextDecoder().decode(manifest)).stage.cast;
+  const assets = Object.fromEntries(Object.entries(cast.assets).map(([alias, ref]) => {
+    const revision = pinned.assets[alias]?.revision;
+    if (!revision || ref.directory !== alias || !sources[alias]) throw invalid();
+    return [alias, { ...ref, revision }];
+  }));
+  const documents = Object.fromEntries(Object.keys(assets).map(alias => [alias, { source: sources[alias], policy: {} }]));
+  return { bytes, drawing: { compilerVersion: mod.sceneCompilerVersion?.(), cast: { ...cast, assets }, documents } };
 }
 
 function compileDrawing(mod: WasmVoxletModule, drawing: Drawing, execute?: Session['execute']) {
@@ -80,7 +90,7 @@ function compileDrawing(mod: WasmVoxletModule, drawing: Drawing, execute?: Sessi
   }));
   for (const actor of Object.keys(cast.actors)) {
     const { source, rep } = actorSource(drawing, actor);
-    pixelLayers(source, rep);
+    if (source.representations[rep]?.kind !== 'surface') pixelLayers(source, rep);
   }
   // A single pinned document can use the already built session products.
   // After an actor forks, the multi-document composer verifies each revision.
@@ -99,13 +109,18 @@ export async function checkDrawing(mod: WasmVoxletModule, drawing: Drawing, byte
   const used = new Set(Object.values(drawing.cast.actors).map(a => a.asset));
   if (!used.size || used.size !== Object.keys(drawing.documents).length ||
       used.size !== Object.keys(drawing.cast.assets).length) throw invalid();
+  // Rebuild a surface through the same composer that wrote it. This also
+  // checks each requested revision. An empty policy adds no session checks.
+  const palette = hasPixelLayers(drawing);
   let compiled;
   for (const alias of used) {
     const document = drawing.documents[alias];
     const revision = drawing.cast.assets[alias]?.revision;
-    if (!document?.policy || !revision) throw invalid();
+    if (!document?.policy || typeof document.policy !== 'object' || Array.isArray(document.policy) || !revision)
+      throw invalid();
+    if (!palette && !Object.keys(document.policy).length) continue;
     await withAuthoringSession(mod, { ...document, revision }, (_, execute) => {
-      if (used.size === 1) compiled = compileDrawing(mod, drawing, execute);
+      if (palette && used.size === 1) compiled = compileDrawing(mod, drawing, execute);
     });
   }
   compiled ??= compileDrawing(mod, drawing);
@@ -151,6 +166,7 @@ export interface Candidate {
 
 export async function startEdit(mod: WasmVoxletModule, drawing: Drawing, actor: string) {
   const { source, policy, revision, rep } = actorSource(drawing, actor);
+  pixelLayers(source, rep);
   const session = await openAuthoringSession(mod, { source, policy, revision });
   return new DrawingEdit(mod, drawing, actor, rep, session);
 }

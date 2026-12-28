@@ -104,7 +104,7 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
       'Save this project in Calibrate. Open another asset or project to edit cues.',
       '请在「校准」保存此工程。打开其他素材或工程即可编辑分镜。')}</div>}
 
-    {!controls.calibration && <MotionPanel controls={controls} />}
+    {!controls.calibration && <MotionPanel controls={controls} drawing={asset.drawing} />}
     {!controls.calibration && <ColorPanel controls={controls} asset={asset} assets={assets}
       meta={meta} select={select} inspectActor={inspectActor} />}
 

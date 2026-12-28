@@ -5,6 +5,7 @@ import type { VoxletInspectionMeta } from '@voxlet/web';
 import { AIRMAIL, type StudioAsset } from '../../registries';
 import { cardTitleStyle, COLORS, IconReset, IconUpload, useI18n } from '../../shared';
 import { problemText } from '../../shared/problem';
+import { hasPixelLayers } from '../../shared/drawing';
 import type { useStudioProjects } from './useStudioProjects';
 import { ColorDialog } from '../recolor';
 
@@ -43,7 +44,7 @@ export function ColorPanel({ controls, asset, assets, meta, select, inspectActor
         title={tr('Select entity.json and checks.json together', '同时选择 entity.json 和 checks.json')}
         onClick={() => input.current?.click()}><IconUpload size={12} />{tr('Open source', '打开源稿')}</button>
     </div>
-    {asset.drawing ? <>
+    {hasPixelLayers(asset.drawing) ? <>
       <div className="vx-color-row">
         <select className="vx-input" aria-label={tr('Actor to recolor', '改色角色')}
           value={meta?.actorId ?? ''} disabled={busy || !meta || (meta.actors?.length ?? 0) < 2}

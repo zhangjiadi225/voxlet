@@ -20,7 +20,10 @@ export function usePreview(onError: (reason: unknown) => void) {
   }, []);
   useEffect(() => () => current.current?.abort(), []);
 
-  const play = async (board: Board, create: (size: FrameSize, signal: AbortSignal) => Promise<Performance>) => {
+  const play = async (
+    board: Board, create: (size: FrameSize, signal: AbortSignal) => Promise<Performance>,
+    still?: { ms: number; canvas: React.RefObject<HTMLCanvasElement | null> },
+  ) => {
     stop();
     const task = new AbortController();
     current.current = task;
@@ -49,7 +52,19 @@ export function usePreview(onError: (reason: unknown) => void) {
           if (elapsed >= board.duration_ms && index === samples.length) return stop();
           // Catch up without skipping simulation steps. The exporter visits the same samples.
           while (index < samples.length && samples[index].time <= elapsed) {
-            performance.render(samples[index++].time);
+            const time = samples[index++].time;
+            performance.render(time);
+            // Capture the same logical sample in both versions before the
+            // next step or renderer disposal. No extra render or GPU session.
+            if (still && time === still.ms && still.canvas.current) {
+              const poster = still.canvas.current;
+              const ctx = poster.getContext('2d');
+              if (ctx) {
+                ctx.clearRect(0, 0, poster.width, poster.height);
+                ctx.drawImage(performance.canvas, 0, 0, poster.width, poster.height);
+                poster.dataset.captured = 'true';
+              }
+            }
           }
           setPlayhead(samples[index - 1].time);
           frame = requestAnimationFrame(draw);

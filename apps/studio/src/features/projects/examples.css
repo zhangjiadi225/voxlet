@@ -113,6 +113,7 @@
 .vx-example img { height: 100%; width: 100%; object-fit: contain; }
 .vx-example-info { display: grid; align-content: center; gap: 4px; padding: 12px; min-width: 0; line-height: 1.4; }
 .vx-example-info strong { font-size: 13px; font-weight: 600; }
+.vx-example-info strong svg { margin-left: 6px; vertical-align: -1px; color: var(--accent-text); }
 .vx-example-info > span { color: var(--text-secondary); font-size: 11px; }
 .vx-example-info > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vx-group-live .vx-example-info > span, .vx-group-studies .vx-example-info strong { white-space: normal; }
@@ -152,6 +153,9 @@
 }
 .vx-style-choices + .vx-group-styles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .vx-group-styles img { image-rendering: pixelated; }
+.vx-study-still { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--bg-card); }
+.vx-study-still[hidden], .vx-study-still:not([data-captured]) { display: none; }
+.vx-examples footer .vx-style-choices { margin: 0; }
 .vx-group-scenes[data-featured="true"] { grid-template-columns: 1.45fr 1fr; }
 .vx-group-scenes[data-featured="true"] .vx-example:first-child { grid-row: span 3; }
 .vx-group-scenes[data-featured="true"] .vx-example:first-child .vx-example-art { flex: 1; }

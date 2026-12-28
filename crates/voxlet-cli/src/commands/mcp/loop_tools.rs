@@ -971,7 +971,7 @@ pub(super) fn get_prompt(name: &str, args: &Value) -> Result<Value, String> {
                 .unwrap_or("compose a multi-actor Voxlet stage");
             format!(
                 "Compose and verify a Voxlet stage for '{goal}':\n\
-                 1. Convert source `.glb/.vrm` via `voxlet_convert_asset` (`representation: \"surfel\"`, `retarget_presets: true`, `load_into_session: true`) or load a scene with `voxlet_load_scene`.\n\
+                 1. For editable mesh work, first call `voxlet_convert_asset` with `input_path` and `inspect_editable: true`. Convert separately with `out_vxc_path` and `editable_out`. Retain the original and check for `editable.out` and `editable.revision`. Playback can succeed without editable source. For playback use `representation: \"surfel\"`, `retarget_presets: true`, `load_into_session: true` or load a scene with `voxlet_load_scene`.\n\
                  2. Bring in additional characters/props via `voxlet_import_pack`, then place/adjust them with `voxlet_actor_place`, `voxlet_actor_update`, or `voxlet_actor_remove`.\n\
                  3. Frame with `voxlet_camera_frame_object`, test animations/sockets/particles via `voxlet_send_packet` (see `voxlet://schemas/host-packet`), and inspect with `voxlet_render_view`.\n\
                  4. Run `voxlet_validate`, save with `voxlet_save_scene`, and optionally export a clip via `voxlet_render_video`."

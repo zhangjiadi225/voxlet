@@ -1,5 +1,7 @@
 use super::*;
 
+mod mesh;
+
 #[test]
 fn mcp_initialize_and_tools_list() {
     let mut session = McpSession::default();

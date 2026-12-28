@@ -218,12 +218,14 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v6 bundle, optionally loading it straight into the active MCP session.",
+            "description": "Convert an image, spritesheet or .glb/.vrm/.obj mesh to .vxc v6. For a mesh, inspect_editable checks the original without writing. On conversion, editable_out also requests a separate editable project. Check editable.editable and editable.out before claiming a source was saved.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "input_path": { "type": "string", "description": "Source image, spritesheet, or .glb/.vrm/.obj path." },
-                    "out_vxc_path": { "type": "string", "description": "Destination .vxc output path." },
+                    "out_vxc_path": { "type": "string", "description": "Destination .vxc for conversion. With editable_out use a separate new path or an identical retry." },
+                    "inspect_editable": { "type":"boolean", "description":"Read-only mesh classification. Supply input_path and optionally id and resolution. No playback, output files or session change." },
+                    "editable_out": { "type":"string", "minLength":1, "description":"Mesh only. Save the editable source in a fresh directory when supported. Existing projects are preserved. Playback-only options do not carry into the source." },
                     "id": { "type": "string", "description": "Optional asset identifier." },
                     "grid": { "type": "string", "description": "Optional spritesheet grid 'COLSxROWS' (e.g. '4x2') to slice a multi-frame sprite sheet." },
                     "auto_slice": { "type": "boolean", "description": "When true on an image, auto-slice disconnected sprite frames via connected components." },
@@ -242,7 +244,10 @@ pub(super) fn tool_definitions() -> Vec<Value> {
                     "attach_modular_sockets": { "type": "boolean", "description": "Attach procedural head_top/hand_r/back sockets when converting rigged 3D meshes (default false)." },
                     "load_into_session": { "type": "boolean", "description": "When true, immediately load the converted .vxc into the active MCP session for voxlet_render_view (default false)." }
                 },
-                "required": ["input_path", "out_vxc_path"],
+                "required": ["input_path"],
+                "if": {"required":["inspect_editable"],"properties":{"inspect_editable":{"const":true}}},
+                "then": {"propertyNames":{"enum":["input_path","id","resolution","inspect_editable"]}},
+                "else": {"required":["out_vxc_path"]},
                 "additionalProperties": false
             }
         }),

@@ -394,6 +394,12 @@ The [two-actor diagnostic](../examples/authoring/inspector/preview.mjs) takes a 
 
 ### Hand off editable work
 
+For a model, call `voxlet_convert_asset` with `{"input_path":"model.glb","resolution":128,"inspect_editable":true}` for a read-only classification. This examines the original mesh, creates no project and leaves the active scene alone. Supply only the input path, optional ID and resolution with this flag. A true `editable.editable` in this response means the input is representable.
+
+For conversion, omit the inspection flag and supply separate `out_vxc_path` and `editable_out` paths. With this option the playback file must be new or byte-identical. Keep the original input, the whole returned `editable.out` directory and `editable.revision`. See [mesh import](../skills/voxlet-usage/references/cli-reference.md#6-voxlet-bake-mesh) for the equivalent CLI invocation. Playback can succeed while the authoring result lists unsupported joints or influences. Existing model projects are preserved. Inspect the topology report and use a separate directory for a new import. Playback-only presets, sockets and outline settings do not reconstruct the editable source.
+
+For the [Studio gallery handoff](../examples/styles/README.md#compare-an-edit), retain the full project archive. Surface and palette studies carry their pinned documents, including the separate scenery of a multi-asset cast. An older playback-only copy cannot recover lost geometry by reopening it.
+
 For a pixel-grid animation that should stop on its final drawing, specify
 `"looped": false` on the clip and make it the first entry in `clips` for
 automatic playback. A four-frame example is

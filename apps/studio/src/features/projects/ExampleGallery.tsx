@@ -62,6 +62,12 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
   const current = useRef<AbortController | null>(null);
   const [interest, setInterest] = useState<Interest>();
   const [selection, setSelection] = useState<PlaygroundItem>();
+  const [varied, setVaried] = useState(false);
+  const originalFrame = useRef<HTMLCanvasElement>(null);
+  const editedFrame = useRef<HTMLCanvasElement>(null);
+  // Keep at most one pair while comparing. A frame and the project opened
+  // by "Edit a copy" must always come from the same compilation.
+  const versions = useRef(new Map<boolean, StudioProject>());
   const [work, setWork] = useState<StudioProject>();
   const [error, setError] = useState('');
   const preview = usePreview(reason => setError(problemText(reason, lang)));
@@ -71,9 +77,10 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     return () => { current.current?.abort(); node.close(); };
   }, []);
 
-  async function open(item: PlaygroundItem) {
+  async function open(item: PlaygroundItem, vary = false) {
     current.current?.abort();
     preview.stop();
+    if (item.key !== selection?.key) versions.current.clear();
     const spec = item.action;
     if (spec.type !== 'example' && spec.type !== 'style') {
       close();
@@ -87,15 +94,27 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     const { signal } = controller;
     setError('');
     setSelection(item);
+    setVaried(vary);
     setWork(undefined);
     try {
-      const project = spec.type === 'example'
+      const edit = spec.type === 'style' && spec.study.variation;
+      const canvas = vary ? editedFrame : originalFrame;
+      const saved = versions.current.get(vary);
+      const project = saved ?? (spec.type === 'example'
         ? await controls.example(spec.example, signal)
-        : await controls.study(spec.study, signal);
+        : await controls.study(spec.study, signal, vary));
       signal.throwIfAborted();
       setWork(project);
-      await preview.play(project.board, async (size, run) =>
-        createPerformance(await loadStudioWasm(), transparentPass(project), size, run));
+      if (edit) versions.current.set(vary, project);
+      // Switch instantly once both matching samples exist. Reselecting the
+      // same version or clicking the card always replays the full action.
+      if (saved && vary !== varied && originalFrame.current?.dataset.captured && editedFrame.current?.dataset.captured)
+        return;
+      await preview.play(
+        project.board,
+        async (size, run) => createPerformance(await loadStudioWasm(), transparentPass(project), size, run),
+        edit ? { ms: edit.frameMs, canvas } : undefined,
+      );
     } catch (reason) {
       if (!signal.aborted) setError(problemText(reason, lang));
     }
@@ -104,6 +123,7 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
   function browse(group: Group | 'all', text: string, topic?: Interest) {
     current.current?.abort();
     preview.stop();
+    versions.current.clear();
     setSelection(undefined);
     setWork(undefined);
     setError('');
@@ -114,6 +134,7 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
   }
 
   const example = selection?.action.type === 'example' ? selection.action.example : undefined;
+  const variation = selection?.action.type === 'style' ? selection.action.study.variation : undefined;
   const incompatible = example?.effect === 'roles' && meta && !supportsRoles(meta);
   const layered = example?.effect === 'evolve' && meta?.actors?.some(actor => actor.layerCanvas);
   const canReuse = !!example && !!work && meta && !controls.calibration && !incompatible && !layered;
@@ -122,6 +143,7 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     : layered ? tr('Use a sprite or a 3D asset for morphs.', '请选择平面精灵或三维素材来变形。')
     : !selection ? tr('Select a scene to preview it.', '点选画面试播案例。')
     : !work ? tr('Loading example…', '正在载入案例…')
+    : variation ? tr(...variation.detail)
     : selection.action.type === 'style' ? tr('Edit a separate copy. Your current artwork stays unchanged.', '打开独立副本进行编辑，当前作品保持原样。')
     : canReuse && appendAt == null ? tr('Use keeps your current subject and look.', '套用将保留当前角色和造型。')
     : canReuse ? tr('Use replaces cues. Append keeps them.', '套用会替换分镜，接在末尾会保留原分镜。')
@@ -132,21 +154,27 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     const selected = item.key === selection?.key;
     const title = tr(...item.title);
     const caption = tr(...item.caption);
+    const edit = item.action.type === 'style' && item.action.study.variation;
     const verb = demo ? tr('Preview ', '试播') : item.group === 'drawings' ? tr('Edit ', '编辑') : tr('Open ', '打开');
     const local = item.action.type === 'asset' && item.action.asset.localOnly;
     return <div className="vx-example" key={item.key}>
-      <button type="button" onClick={() => open(item)} aria-pressed={demo ? selected : undefined}
-        aria-label={verb + title}
-        title={title + ' · ' + caption + (local ? tr(' · Non-commercial', ' · 仅限非商业演示') : '')}
+      <button type="button" onClick={() => open(item, selected && varied)} aria-pressed={demo ? selected : undefined}
+        aria-label={verb + title + (edit ? ' · ' + tr(...edit.label) : '')}
+        title={title + ' · ' + caption + (edit ? ' · ' + tr(...edit.label) : '') +
+          (local ? tr(' · Non-commercial', ' · 仅限非商业演示') : '')}
         style={{ '--tint': item.tint ?? '#7ea7c4' } as React.CSSProperties}>
         <span className="vx-example-art">
           <img src={item.image} loading="lazy" alt="" />
+          {selected && variation && <>
+            <canvas ref={originalFrame} className="vx-study-still" width="640" height="360" hidden={varied} aria-hidden="true" />
+            <canvas ref={editedFrame} className="vx-study-still" width="640" height="360" hidden={!varied} aria-hidden="true" />
+          </>}
           <span className="vx-example-play">{item.group === 'drawings'
             ? <ArrowUpRight size={14} /> : <IconPlay size={12} />}</span>
         </span>
         <span className="vx-example-info">
-          <strong>{title}</strong>
-          <span>{caption}</span>
+          <strong>{title}{edit && <IconSparkles size={12} />}</strong>
+          <span>{selected && varied && variation ? tr(...variation.label) : caption}</span>
         </span>
       </button>
       {selected && preview.playing && <div className="vx-example-preview">{preview.overlay}</div>}
@@ -213,6 +241,14 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     </div>
     {selection && <footer>
       <span role="status">{error || hint}</span>
+      {variation && <div className="vx-style-choices" role="group" aria-label={tr('Compare versions', '对照试播')}>
+        <button type="button" aria-pressed={!varied} onClick={() => open(selection)}>
+          {tr('Original', '原作')}
+        </button>
+        <button type="button" aria-pressed={varied} onClick={() => open(selection, true)}>
+          {tr(...variation.label)}
+        </button>
+      </div>}
       {example && <button type="button" className="vx-btn" disabled={!canReuse} onClick={() => {
         if (work) { close(); apply(work); }
       }}><IconSparkles size={12} />{tr('Use on my asset', '套用到当前素材')}</button>}

@@ -1,4 +1,5 @@
 import type { StudioAsset } from './assetRegistry';
+import { fourthStorey, glide, jadeSilk, type StudyVariation } from './studyVariations.ts';
 
 // Browsing never selects a style for the current project. A study is an
 // independent source with its own actor, action, camera and editable copy.
@@ -17,19 +18,23 @@ export interface StyleStudy {
   title: readonly [string, string];
   caption: readonly [string, string];
   interests: Interest[];
+  variation?: StudyVariation;
 }
 
 export const STYLE_STUDIES: StyleStudy[] = [
   { id: 'cinematic', category: '2d-sprite', title: ['Cinematic pixel', '电影感像素'], interests: ['place', 'motion'],
     caption: ['Last watch · Lamplight and a wish', '值夜人 · 灯下的心愿'] },
   { id: 'anime', category: '2d-sprite', title: ['Anime pixel', '日系精细像素'], interests: ['character', 'motion'],
+    variation: jadeSilk,
     caption: ['Wind courier · Steel and silk', '驭风信使 · 剑锋与绸带'] },
   { id: 'hibit-3d', category: '3d-voxel', title: ['Hi-bit 3D', '高精度立体像素'], interests: ['object', 'motion'],
     keywords: 'COD 梵高 检视动画 画笔',
     caption: ['Paint the midnight · Rifle inspection', '画出星夜 · 画板与枪械检视'] },
   { id: 'isometric', category: '3d-voxel', title: ['Isometric diorama', '等距微缩世界'], interests: ['place', 'object'],
+    variation: fourthStorey,
     caption: ['Maple crossing · Across the red bridge', '枫桥渡 · 从灯笼小店到塔楼'] },
   { id: 'particle', category: '3d-voxel', title: ['Particle art', '粒子艺术'], interests: ['motion'],
+    variation: glide,
     keywords: '粒子动画 蝴蝶 butterfly',
     caption: ['Flight of light · Spiral, wave and wings', '流光蝶 · 星旋、波浪与振翅'] },
   { id: 'retro', category: '2d-sprite', title: ['Retro pixel', '复古限色像素'], interests: ['character', 'object'],

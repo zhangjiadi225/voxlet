@@ -3,8 +3,11 @@
 use std::{fs, path::Path};
 
 use super::{recipe, tool_error, tool_text_ok, McpSession};
-use crate::commands::{load_or_compile_world, render_qa::evaluate_sprite_qa};
+use crate::commands::{
+    bake_mesh::editable_report, load_or_compile_world, render_qa::evaluate_sprite_qa, write_once,
+};
 use serde_json::{json, Value};
+use voxlet_compiler::pipelines::mesh::{load_animated_glb_bytes, load_animated_glb_file};
 use voxlet_compiler::{
     bake_mesh_assets, convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
     craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack, parse_clip_specs, BakeAnimOptions,
@@ -18,8 +21,40 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
         Some(p) if !p.trim().is_empty() => Path::new(p),
         _ => return tool_error("missing required string argument 'input_path'"),
     };
-    let out_vxc_path = match args.get("out_vxc_path").and_then(Value::as_str) {
-        Some(p) if !p.trim().is_empty() => Path::new(p),
+    let inspect = match args.get("inspect_editable") {
+        None => false,
+        Some(Value::Bool(flag)) => *flag,
+        _ => return tool_error("inspect_editable must be a boolean"),
+    };
+    let editable_out = match args.get("editable_out") {
+        None => None,
+        Some(Value::String(dir)) if !dir.trim().is_empty() => Some(Path::new(dir)),
+        _ => return tool_error("editable_out must be a nonempty project directory"),
+    };
+    let ext = input_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let mesh = matches!(ext.as_str(), "glb" | "vrm" | "obj");
+    if (inspect || editable_out.is_some()) && !mesh {
+        return tool_error("editable import requires a .glb, .vrm or .obj mesh");
+    }
+    if inspect
+        && args.as_object().is_some_and(|fields| {
+            fields.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "input_path" | "id" | "resolution" | "inspect_editable"
+                )
+            })
+        })
+    {
+        return tool_error("inspect_editable only accepts input_path, id and resolution");
+    }
+    let output = match args.get("out_vxc_path").and_then(Value::as_str) {
+        Some(p) if !p.trim().is_empty() => Some(Path::new(p)),
+        None if inspect => None,
         _ => return tool_error("missing required string argument 'out_vxc_path'"),
     };
     let load_into_session = args
@@ -43,6 +78,32 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
         .unwrap_or(default_id)
         .to_string();
 
+    let resolution = args
+        .get("resolution")
+        .and_then(Value::as_u64)
+        .unwrap_or(256)
+        .clamp(16, 384) as u16;
+    let classify = |dir: Option<&Path>| -> Result<Value, String> {
+        let loaded = if ext == "obj" {
+            load_animated_glb_file(input_path)
+        } else {
+            load_animated_glb_bytes(&bytes, &input_path.display().to_string())
+        }
+        .map_err(|e| e.to_string())?;
+        editable_report(&id, &loaded, resolution, None, dir)
+    };
+    let Some(out_vxc_path) = output else {
+        return match classify(None) {
+            Ok(status) => tool_text_ok(json!({
+                "kind":"mesh_editability", "id":id, "input_path":input_path,
+                "resolution":resolution, "editable":status, "loaded":false
+            })),
+            Err(e) => tool_error(e),
+        };
+    };
+    if editable_out.is_some_and(|dir| out_vxc_path.starts_with(dir)) {
+        return tool_error("keep out_vxc_path separate from the editable project directory");
+    }
     if let Some(parent) = out_vxc_path.parent() {
         if !parent.as_os_str().is_empty() {
             if let Err(e) = fs::create_dir_all(parent) {
@@ -54,18 +115,7 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
         }
     }
 
-    let ext = input_path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-
-    if ext == "glb" || ext == "vrm" || ext == "obj" {
-        let resolution = args
-            .get("resolution")
-            .and_then(Value::as_u64)
-            .unwrap_or(256)
-            .clamp(16, 384) as u16;
+    if mesh {
         let rep = match args
             .get("representation")
             .and_then(Value::as_str)
@@ -139,15 +189,32 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
                 )
             };
 
-        if let Err(e) = fs::write(out_vxc_path, &vxc_bytes) {
+        let editable = if let Some(dir) = editable_out {
+            // As for pixel recipes, never overwrite a handed-off file. An
+            // identical playback retry is safe and still checks the project.
+            if let Err(e) = write_once(out_vxc_path, &vxc_bytes) {
+                return tool_error(e);
+            }
+            match classify(Some(dir)) {
+                Ok(status) => Some(status),
+                Err(e) => {
+                    return tool_error(format!(
+                        "playback retained at '{}', editable import failed: {e}",
+                        out_vxc_path.display()
+                    ))
+                }
+            }
+        } else if let Err(e) = fs::write(out_vxc_path, &vxc_bytes) {
             return tool_error(format!("failed writing '{}': {e}", out_vxc_path.display()));
-        }
+        } else {
+            None
+        };
         if load_into_session {
             if let Err(error) = session.load_converted(&vxc_bytes, out_vxc_path) {
                 return tool_error(error);
             }
         }
-        tool_text_ok(json!({
+        let mut payload = json!({
             "kind": if rep == MeshRepresentation::Surfel { "surfel" } else { "mesh" },
             "representation": if rep == MeshRepresentation::Surfel { "surfel" } else { "sparse_voxel" },
             "surfel_outline": surfel_outline,
@@ -160,7 +227,16 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
             "active_voxels": active_voxels,
             "occupancy_pct": occupancy_pct,
             "vxc_bytes": vxc_bytes.len()
-        }))
+        });
+        if let Some(status) = editable {
+            payload["input_path"] = json!(input_path);
+            payload["editable"] = status;
+            payload["playback_only_options"] = json!({
+                "representation":payload["representation"], "surfel_outline":surfel_outline,
+                "retarget_presets":retarget_presets, "attach_modular_sockets":attach_modular_sockets
+            });
+        }
+        tool_text_ok(payload)
     } else if args.get("grid").is_some()
         || args
             .get("auto_slice")

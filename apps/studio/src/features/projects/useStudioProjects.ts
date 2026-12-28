@@ -238,12 +238,16 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     return exampleProject(mod, spec, tr(spec.en, spec.zh), primary, target);
   };
 
-  const study = async (spec: StyleStudy, signal: AbortSignal) => {
+  const study = async (spec: StyleStudy, signal: AbortSignal, vary = false) => {
     const [mod, { sources, cast }] = await Promise.all([loadStudioWasm(), loadStudy(spec.id)]);
-    const prepared = await runSourceJob({ op: 'study', sources, cast }, signal);
+    signal.throwIfAborted();
+    const edit = vary && spec.variation;
+    const input = edit ? { ...sources, base: edit.apply(sources.base) } : sources;
+    const prepared = await runSourceJob({ op: 'study', sources: input, cast }, signal);
     if (prepared.kind !== 'study') throw Error('Missing study');
     signal.throwIfAborted();
-    return studyProject(mod, cast, tr(...spec.title), sources.base.license, prepared);
+    const title = tr(...spec.title) + (edit ? ' · ' + tr(...edit.label) : '');
+    return studyProject(mod, cast, title, sources.base.license, prepared);
   };
 
   const loadLibraryStudy = (spec: StyleStudy, ready: (work: StudioProject) => void) =>

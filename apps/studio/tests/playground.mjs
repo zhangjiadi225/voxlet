@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { filterItems, playgroundItems, preparedAssets } from '../src/registries/playground.ts';
 import { SHOWCASE_ITEMS, STUDIO_EXAMPLES } from '../src/registries/showcaseRegistry.ts';
 import { STYLE_ASSETS } from '../src/registries/styleStudies.ts';
@@ -9,6 +9,57 @@ const url = path => '/voxlet/' + path;
 const airmail = { en: 'Airmail', zh: '云端邮差', image: 'airmail.png' };
 const browse = (assets, prepared = true) =>
   playgroundItems(assets, url, a => a.labelZh ?? a.label, airmail, prepared);
+
+test('gallery variations are reproducible local edits of the existing three studies', () => {
+  const studies = STYLE_ASSETS.map(a => a.study).filter(s => s.variation);
+  assert.deepEqual(studies.map(s => s.id), ['anime', 'isometric', 'particle']);
+  for (const { id, variation } of studies) {
+    const original = JSON.parse(readFileSync(new URL('../../../examples/styles/' + id + '/entity.json', import.meta.url)));
+    const before = structuredClone(original);
+    const after = variation.apply(original);
+    assert.deepEqual(original, before);
+    assert.deepEqual(variation.apply(original), after);
+    assert.equal(variation.frameMs % 50, 0);
+    assert.ok(variation.frameMs < after.actions.idle.beats_ms.at(-1));
+    assert.deepEqual(after.parts, original.parts);
+    if (id === 'anime') {
+      const { front } = after.representations;
+      const old = original.representations.front;
+      assert.deepEqual(after.actions, original.actions);
+      for (const [key, color] of Object.entries(old.palette)) assert.equal(front.palette[key], color);
+      for (const [i, layer] of front.layers.entries()) {
+        if (layer.part !== 'streamers') assert.deepEqual(layer, old.layers[i]);
+        else for (const [j, frame] of layer.frames.entries()) {
+          const tokens = rows => rows.flatMap(row => row.match(/../g));
+          const prev = tokens(old.layers[i].frames[j]);
+          const next = tokens(frame);
+          assert.ok(next.some(k => k.startsWith('s')));
+          assert.deepEqual(next.map(k => k === '..'), prev.map(k => k === '..'));
+          assert.ok(next.every(k => k === '..' || front.palette[k]));
+        }
+      }
+    } else if (id === 'isometric') {
+      const old = original.representations.solid.nodes;
+      const nodes = after.representations.solid.nodes;
+      assert.deepEqual(after.actions, original.actions);
+      for (const key in old) if (key !== 'bell_tower') assert.deepEqual(nodes[key], old[key]);
+      const patches = nodes.bell_tower.patches;
+      assert.equal(Object.keys(patches).filter(k => k.startsWith('loft_')).length, 70);
+      assert.deepEqual(patches.deck, old.bell_tower.patches.deck);
+      assert.ok(patches.loft_ridge_209.center[2] > patches.ridge_209.center[2]);
+      assert.ok(Math.abs(patches.spire.center[2] - patches.loft_ridge_209.center[2] - 1.65) < 1e-6);
+    } else {
+      const { angles_deg, beats_ms } = after.actions.idle;
+      assert.deepEqual(after.representations, original.representations);
+      assert.deepEqual(after.actions.idle.param_tracks, original.actions.idle.param_tracks);
+      assert.equal(angles_deg.east[beats_ms.indexOf(3500)], 14);
+      for (const [i, ms] of beats_ms.entries()) {
+        assert.equal(angles_deg.west[i] + angles_deg.east[i], 0);
+        if (ms < 3500 || ms > 4480) assert.equal(angles_deg.east[i], original.actions.idle.angles_deg.east[i]);
+      }
+    }
+  }
+});
 
 test('prepared entries retain the camera, authoring restrictions and the original asset when opened', () => {
   const [river, study] = preparedAssets([
@@ -84,6 +135,8 @@ test('library styles share previews with the gallery and loading a scene does no
   }
   assert.deepEqual(filterItems(gallery, 'cod 检视').map(i => i.key), ['style-hibit-3d']);
   assert.deepEqual(filterItems(gallery, '粒子动画').map(i => i.key), ['style-particle']);
+  assert.deepEqual(filterItems(gallery, '展翅滑翔').map(i => i.key), ['style-particle']);
+  assert.deepEqual(filterItems(gallery, 'jade ribbons').map(i => i.key), ['style-anime']);
 });
 
 test('style choices have independent previews, bilingual discovery and no automatic application', () => {
