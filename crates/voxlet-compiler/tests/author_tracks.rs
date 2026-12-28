@@ -398,3 +398,92 @@ fn driver_validation_rejects_reverse_drive_and_conflicting_writers_and_compiles(
         .insert("dup_child".into(), doc.drivers["valid_child"].clone());
     assert!(dup.validate().unwrap_err().contains("conflicting"));
 }
+
+#[test]
+fn path_and_easing_bake_into_the_playable_scene_without_expanding_the_source() {
+    let mut doc = inspector();
+    let action = json!({
+        "beats_ms":[0,1000],
+        "tracks":{"upper.r":{"kind":"angle","keys":[{"ms":0,"deg":0},{"ms":1000,"deg":60,"ease":"ease_in"}]}},
+        "representation_tracks":{"solid":{"body":{"kind":"trs","keys":[
+            {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]},
+            {"ms":1000,"translation":[10,0,0],"rotation_quat":[0,0,0,1],"scale":[2,2,2],
+             "ease":[0.42,0,0.58,1],"path":{"controls":[[0,8,0],[10,8,0]],"orient":true}}
+        ]}}}
+    });
+    doc.actions.insert(
+        "move".into(),
+        serde_json::from_value(action.clone()).unwrap(),
+    );
+    let id = doc.revision().unwrap();
+    let encoded = doc.encode("solid").unwrap();
+    let world = encoded.decode().unwrap().bundle;
+    let clip = world.rigs[0].clips.iter().find(|c| c.id == "move").unwrap();
+    let body = clip.tracks.iter().find(|t| t.bone_id == "body").unwrap();
+    assert_eq!(
+        doc.actions["move"]
+            .track("solid", "body")
+            .unwrap()
+            .times()
+            .count(),
+        2
+    );
+    assert_eq!(id, doc.revision().unwrap());
+    let mid = body.keyframes.iter().find(|k| k.t == 0.5).unwrap();
+    assert!((mid.translation[0] - 5.).abs() < 0.002 && (mid.translation[1] - 6.).abs() < 0.002);
+    assert!((mid.scale[0] - 1.5).abs() < 0.001);
+    let forward = Quat::from_array(body.keyframes[0].rotation_quat) * glam::Vec3::X;
+    assert!(forward.dot(glam::Vec3::Y) > 0.999);
+    let head = clip.tracks.iter().find(|t| t.bone_id == "upper.r").unwrap();
+    let angle = doc.actions["move"]
+        .angle_at("front", "upper.r", 500)
+        .unwrap();
+    assert!((18.0..20.0).contains(&angle));
+    let key = head.keyframes.iter().find(|k| k.t == 0.5).unwrap();
+    assert!(
+        (Quat::from_array(key.rotation_quat)
+            .to_axis_angle()
+            .1
+            .to_degrees()
+            - angle)
+            .abs()
+            < 0.05
+    );
+    for (key, ease) in [(0, json!("ease_in")), (1, json!([0, 0, 1, 2]))] {
+        let mut bad = action.clone();
+        bad["tracks"]["upper.r"]["keys"][key]["ease"] = ease;
+        doc.actions
+            .insert("move".into(), serde_json::from_value(bad).unwrap());
+        assert!(doc.validate().is_err());
+    }
+}
+
+#[test]
+fn delayed_paths_hold_tangent_orientation_before_and_after_motion() {
+    let mut doc = inspector();
+    let held = |ms: u32, x: f32| json!({"ms":ms,"translation":[x,0,0],"rotation_quat":[0,0,0,1],"scale":[1,1,1]});
+    let mut arrival = held(800, 10.);
+    arrival["path"] = json!({"controls":[[0,8,0],[10,8,0]],"orient":true});
+    let action = json!({
+        "beats_ms":[0,1000],
+        "representation_tracks":{"solid":{"body":{"kind":"trs","keys":[
+            held(0,0.),held(200,0.),arrival,held(1000,10.)
+        ]}}}
+    });
+    doc.actions
+        .insert("move".into(), serde_json::from_value(action).unwrap());
+    let world = doc.encode("solid").unwrap().decode().unwrap().bundle;
+    let clip = world.rigs[0].clips.iter().find(|c| c.id == "move").unwrap();
+    let keys = &clip
+        .tracks
+        .iter()
+        .find(|t| t.bone_id == "body")
+        .unwrap()
+        .keyframes;
+    for key in keys.iter().take(2) {
+        assert!((Quat::from_array(key.rotation_quat) * glam::Vec3::X).y > 0.999);
+    }
+    for key in keys.iter().rev().take(2) {
+        assert!((Quat::from_array(key.rotation_quat) * glam::Vec3::X).y < -0.999);
+    }
+}

@@ -278,6 +278,28 @@ fn exact_seek_retains_unwrapped_time_and_uncertified_commands_are_excluded() {
 }
 
 #[test]
+fn timeline_seek_reports_and_observes_the_complete_group() {
+    let mut scene = session();
+    let world = scene.bundle.as_mut().unwrap();
+    for (index, actor) in world.actors.iter_mut().enumerate() {
+        actor.behavior = voxlet_format::ActorBehavior::Synced {
+            group: "cast".into(),
+            clip_id: "idle".into(),
+            phase_offset_ms: index as u32 * 100,
+        };
+    }
+    scene.sim = Some(VoxletSimulation::new(world.clone()));
+    let packet = json!({"cmd":"seekTimeline", "group":"cast", "time_ms":500});
+    let reply = send(&mut scene, json!({"packets":[packet,packet]}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["time_ms"], 500);
+    assert_eq!(reply["receipts"][0]["group"], "cast");
+    assert_eq!(reply["receipts"][1]["status"], "unchanged");
+    assert_eq!(reply["observations"]["first"]["clock_ms"], 500.);
+    assert_eq!(reply["observations"]["other"]["clock_ms"], 600.);
+}
+
+#[test]
 fn pending_particle_inputs_survive_readback_until_the_next_clock_step() {
     let mut scene = session();
     let mut particle = json!({

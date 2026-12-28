@@ -69,6 +69,7 @@ function sourceProject(
   const meta = inspectSource(mod, primary.bytes);
   const action = cast.actors[meta.actorId].action ?? '__rest';
   const scene = initialScene(primary, meta, action);
+  if (cast.actors[meta.actorId].sync_group) scene.time = cast.actors[meta.actorId].phase_ms ?? 0;
   scene.style.sprite_lighting = 0;
   scene.style.transparent_bg = true;
   scene.fitFrame = aspect === undefined;

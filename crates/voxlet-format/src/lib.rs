@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub mod agent;
+mod bezier;
+pub use bezier::eval_cubic_bezier;
 pub mod card_codec;
 pub mod chunks;
 pub mod drivers;
@@ -16,6 +18,7 @@ pub mod pack;
 mod rig;
 mod scene;
 pub mod scene_graph;
+pub mod staging;
 pub mod storyboard;
 pub mod surfel;
 pub mod v6;
@@ -56,8 +59,8 @@ pub use surfel::{
     SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
 };
 pub use v6::{
-    CAP_DISCRETE_APPEARANCE, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH,
-    KNOWN_CAPABILITIES, VXC_SCHEMA_VERSION_V6,
+    CAP_DISCRETE_APPEARANCE, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH, CAP_STAGING,
+    CAP_SYNC_GROUPS, KNOWN_CAPABILITIES, VXC_SCHEMA_VERSION_V6,
 };
 
 pub use chunks::{
@@ -615,6 +618,16 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
 
 impl VoxletWorldBundle {
     pub fn validate_limits(&self, limits: &VoxletLimits) -> Result<(), FormatError> {
+        if self
+            .actors
+            .iter()
+            .filter_map(|a| a.behavior.sync_group())
+            .any(|g| g.trim().is_empty() || g == "*")
+        {
+            return Err(FormatError::Codec(
+                "sync groups require a nonempty, exact name".into(),
+            ));
+        }
         if self.chunks.len() > limits.max_chunks {
             return Err(FormatError::LimitExceeded(format!(
                 "chunks count {} exceeds limit {}",
@@ -643,6 +656,9 @@ impl VoxletWorldBundle {
                 limits.max_surfels
             )));
         }
+        if let Some(staging) = &self.environment.staging {
+            staging.validate(self, limits)?;
+        }
         drivers::validate_extensions(&self.rigs, &self.surfels, &self.cards, limits)?;
         for s in &self.surfels {
             s.validate(limits)?;
@@ -662,7 +678,18 @@ impl VoxletWorldBundle {
 
     /// Required capability bitmask for `.vxc` v6 encoding (zero for core chunks only).
     pub fn required_v6_capabilities(&self) -> u32 {
-        v6::required_capabilities(&self.rigs, &self.surfels)
+        let mut caps = v6::required_capabilities(&self.rigs, &self.surfels);
+        if self
+            .actors
+            .iter()
+            .any(|a| a.behavior.sync_group().is_some())
+        {
+            caps |= CAP_SYNC_GROUPS;
+        }
+        if self.environment.staging.is_some() {
+            caps |= CAP_STAGING;
+        }
+        caps
     }
 
     pub fn encode_vxc(&self) -> Result<Vec<u8>, FormatError> {

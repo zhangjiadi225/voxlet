@@ -55,6 +55,8 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | Author editable 2D pixel parts and 3D particle surfaces, create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
 | Select a look when the user has no direction or specifically requests a preset | [Optional style skills](./skills/voxlet-craft/references/styles.md). Follow the user and existing artwork before considering any preset. |
 
+For a supplied visual target, timed motion or playback review, also use [reference analysis](skills/voxlet-reference/SKILL.md), [motion design](skills/voxlet-motion/SKILL.md) or [dynamic visual QA](skills/voxlet-visual-qa/SKILL.md) as appropriate. Existing style presets remain optional when direction is open.
+
 ## Verification Baseline
 
 ```bash

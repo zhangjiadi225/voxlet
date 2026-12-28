@@ -51,6 +51,27 @@ fn events(sim: &mut VoxletSimulation) -> Vec<Value> {
 }
 
 #[test]
+fn timeline_seek_and_reverse_are_silent_until_forward_play_crosses_a_marker() {
+    let mut sim = scene();
+    subscribe(&mut sim, "pet_0", "idle_breath", &[40]);
+    sim.try_apply_packet(HostPacket::SeekTimeline {
+        time_ms: 80,
+        group: Some("*".into()),
+    })
+    .unwrap();
+    sim.try_apply_packet(HostPacket::SetTimeScale { scale: -1. })
+        .unwrap();
+    sim.step(60.);
+    assert!(events(&mut sim).is_empty());
+    sim.try_apply_packet(HostPacket::SetTimeScale { scale: 1. })
+        .unwrap();
+    sim.step(30.);
+    let fired = events(&mut sim);
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0]["clock_ms"], 40);
+}
+
+#[test]
 fn repeated_and_ping_pong_boundaries_keep_their_arriving_direction() {
     let mut sim = scene();
     subscribe(&mut sim, "pet_0", "happy_jump", &[100, 0, 40]);

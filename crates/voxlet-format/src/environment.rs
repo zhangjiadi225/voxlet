@@ -82,6 +82,12 @@ pub struct EnvironmentSpec {
     /// Day and night background colors retain their original serialized names.
     pub silk_bg_day_rgba: [u8; 4],
     pub silk_bg_night_rgba: [u8; 4],
+    #[serde(
+        default,
+        with = "crate::staging::wire",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub staging: Option<crate::staging::Staging>,
 }
 
 impl Default for EnvironmentSpec {
@@ -100,6 +106,7 @@ impl Default for EnvironmentSpec {
             wind_strength: 1.0,
             silk_bg_day_rgba: [232, 216, 184, 255],
             silk_bg_night_rgba: [18, 24, 42, 255],
+            staging: None,
         }
     }
 }

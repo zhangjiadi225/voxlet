@@ -89,18 +89,12 @@
             "kind": "trs",
             "keys": [
               {"ms":0,"translation":[0,8,-44],"rotation_quat":[-0.0055508,0.0067336,0.636054,0.7715952],"scale":[0.01,0.01,0.01]},
-              {"ms":360,"translation":[-10,9,-34],"rotation_quat":[-0.0055508,0.0067336,0.636054,0.7715952],"scale":[0.48,0.48,0.48]},
-              {"ms":548,"translation":[-10,9,-30],"rotation_quat":[-0.0055508,0.0067336,0.636054,0.7715952],"scale":[0.53,0.53,0.53]},
-              {"ms":728,"translation":[-9.5,8,-24],"rotation_quat":[0.0080716,0.0177635,0.6290822,0.7770939],"scale":[0.57,0.57,0.57]},
-              {"ms":939,"translation":[-8.7,7,-15.98],"rotation_quat":[0.0032211,0.0244665,0.6083344,0.7932971],"scale":[0.59,0.59,0.59]},
-              {"ms":1190,"translation":[-7,6.3,-9.25],"rotation_quat":[-0.003031,0.0192745,0.5804684,0.814049],"scale":[0.64,0.64,0.64]},
-              {"ms":1424,"translation":[-5,5.66,-5.61],"rotation_quat":[-0.0013395,0.0194653,0.5073105,0.8615424],"scale":[0.69,0.69,0.69]},
-              {"ms":1675,"translation":[-3,5.21,-3.01],"rotation_quat":[0.0103701,0.0202309,0.390396,0.9203663],"scale":[0.75,0.75,0.75]},
-              {"ms":1910,"translation":[-2,4,-1.59],"rotation_quat":[0.0147112,0.0128169,0.2501849,0.9680015],"scale":[0.82,0.82,0.82]},
-              {"ms":2207,"translation":[-0.76,3,-0.4],"rotation_quat":[0.0218777,0.0005449,0.1045413,0.9942797],"scale":[0.91,0.91,0.91]},
-              {"ms":2489,"translation":[-0.26,1,0.11],"rotation_quat":[0.0262521,-0.0075032,0.0101478,0.9995757],"scale":[0.98,0.98,0.98]},
-              {"ms":2755,"translation":[-0.07,0.1,0.12],"rotation_quat":[0.0284762,-0.0050363,-0.0112924,0.999518],"scale":[1.006,1.006,1.006]},
-              {"ms":3115,"translation":[0,0,-0.28],"rotation_quat":[0.0261768,0.0028788,-0.0000754,0.9996532],"scale":[1,1,1]},
+              {"ms":548,"translation":[-10,9,-30],"rotation_quat":[-0.0055508,0.0067336,0.636054,0.7715952],"scale":[0.53,0.53,0.53],"ease":[0.26,0.35,0.6,0.95],"path":{"controls":[[-5,8,-41],[-10,9,-36]]}},
+              {"ms":1190,"translation":[-7,6.3,-9.25],"rotation_quat":[-0.003031,0.0192745,0.5804684,0.814049],"scale":[0.64,0.64,0.64],"ease":[0.29,0.19,0.65,0.76],"path":{"controls":[[-9.8,8,-22],[-8.9,7,-14]]}},
+              {"ms":1675,"translation":[-3,5.21,-3.01],"rotation_quat":[0.0103701,0.0202309,0.390396,0.9203663],"scale":[0.75,0.75,0.75],"ease":[0.32,0.17,0.73,0.77],"path":{"controls":[[-5.8,5.8,-6],[-4.3,5.5,-4.2]]}},
+              {"ms":2207,"translation":[-0.76,3,-0.4],"rotation_quat":[0.0218777,0.0005449,0.1045413,0.9942797],"scale":[0.91,0.91,0.91],"ease":[0.31,0.29,0.63,0.78],"path":{"controls":[[-2.2,4.6,-1.9],[-1.5,3.4,-0.92]]}},
+              {"ms":2755,"translation":[-0.07,0.1,0.12],"rotation_quat":[0.0284762,-0.0050363,-0.0112924,0.999518],"scale":[1.006,1.006,1.006],"ease":"ease_out","path":{"controls":[[-0.35,1.7,0.12],[-0.25,0.45,0.2]]}},
+              {"ms":3115,"translation":[0,0,-0.28],"rotation_quat":[0.0261768,0.0028788,-0.0000754,0.9996532],"scale":[1,1,1],"ease":"ease_in_out"},
               {"ms":4060,"translation":[1.8,0,0.43],"rotation_quat":[0.0201706,-0.0116027,0.0089606,0.9996891],"scale":[1.06,1.06,1.06]},
               {"ms":4940,"translation":[-2,0,0.66],"rotation_quat":[0.0351145,0.0078047,-0.0264645,0.9990023],"scale":[1.05,1.05,1.05]},
               {"ms":6070,"translation":[-1.5,0,1.8],"rotation_quat":[0.0088322,0.0121399,-0.0088322,0.9998483],"scale":[1.08,1.08,1.08]},
@@ -143,313 +137,183 @@
           "outline1": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[0.001,0.001,0.001]},
-              {"ms":3598,"translation":[0,3,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[0.001,0.001,0.001]},
-              {"ms":3600,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[0.014,1,0.21]},
-              {"ms":3713,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[0.47,1,0.81]},
-              {"ms":3870,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.6520333,0,0.7581903],"scale":[1,1,1]}
             ]
           },
           "outline2": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[0.001,0.001,0.001]},
-              {"ms":4059,"translation":[0,3,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[0.001,0.001,0.001]},
-              {"ms":4060,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[0.014,1,0.21]},
-              {"ms":4295,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[0.47,1,0.81]},
-              {"ms":4620,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.0131795,0,0.9999131],"scale":[1,1,1]}
             ]
           },
           "outline3": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[0.001,0.001,0.001]},
-              {"ms":4649,"translation":[0,3,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[0.001,0.001,0.001]},
-              {"ms":4650,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[0.014,1,0.21]},
-              {"ms":4717,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[0.47,1,0.81]},
-              {"ms":4810,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.034713,0,0.9993973],"scale":[1,1,1]}
             ]
           },
           "outline4": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[0.001,0.001,0.001]},
-              {"ms":4909,"translation":[0,3,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[0.001,0.001,0.001]},
-              {"ms":4910,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[0.014,1,0.21]},
-              {"ms":4965,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[0.47,1,0.81]},
-              {"ms":5040,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.8228897,0,0.5682012],"scale":[1,1,1]}
             ]
           },
           "outline5": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[0.001,0.001,0.001]},
-              {"ms":5049,"translation":[0,3,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[0.001,0.001,0.001]},
-              {"ms":5050,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[0.014,1,0.21]},
-              {"ms":5231,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[0.47,1,0.81]},
-              {"ms":5480,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.9992551,0,0.038592],"scale":[1,1,1]}
             ]
           },
           "outline6": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[0.001,0.001,0.001]},
-              {"ms":5589,"translation":[0,3,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[0.001,0.001,0.001]},
-              {"ms":5590,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[0.014,1,0.21]},
-              {"ms":5666,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[0.47,1,0.81]},
-              {"ms":5770,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.8335045,0,0.5525127],"scale":[1,1,1]}
             ]
           },
           "outline7": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[0.001,0.001,0.001]},
-              {"ms":5779,"translation":[0,3,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[0.001,0.001,0.001]},
-              {"ms":5780,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[0.014,1,0.21]},
-              {"ms":5818,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[0.47,1,0.81]},
-              {"ms":5870,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.0536779,0,0.9985583],"scale":[1,1,1]}
             ]
           },
           "outline8": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[0.001,0.001,0.001]},
-              {"ms":5889,"translation":[0,3,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[0.001,0.001,0.001]},
-              {"ms":5890,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[0.014,1,0.21]},
-              {"ms":5945,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[0.47,1,0.81]},
-              {"ms":6020,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.572198,0,0.8201155],"scale":[1,1,1]}
             ]
           },
           "outline9": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[0.001,0.001,0.001]},
-              {"ms":6149,"translation":[0,3,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[0.001,0.001,0.001]},
-              {"ms":6150,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[0.014,1,0.21]},
-              {"ms":6251,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[0.47,1,0.81]},
-              {"ms":6390,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.5662818,0,0.8242117],"scale":[1,1,1]}
             ]
           },
           "outline10": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[0.001,0.001,0.001]},
-              {"ms":6399,"translation":[0,3,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[0.001,0.001,0.001]},
-              {"ms":6400,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[0.014,1,0.21]},
-              {"ms":6442,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[0.47,1,0.81]},
-              {"ms":6500,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.2156768,0,0.9764648],"scale":[1,1,1]}
             ]
           },
           "outline11": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[0.001,0.001,0.001]},
-              {"ms":6509,"translation":[0,3,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[0.001,0.001,0.001]},
-              {"ms":6510,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[0.014,1,0.21]},
-              {"ms":6590,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[0.47,1,0.81]},
-              {"ms":6700,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.8272198,0,0.5618784],"scale":[1,1,1]}
             ]
           },
           "outline12": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[0.001,0.001,0.001]},
-              {"ms":6819,"translation":[0,3,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[0.001,0.001,0.001]},
-              {"ms":6820,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[0.014,1,0.21]},
-              {"ms":6883,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[0.47,1,0.81]},
-              {"ms":6970,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.986891,0,0.1613882],"scale":[1,1,1]}
             ]
           },
           "outline13": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[0.001,0.001,0.001]},
-              {"ms":7079,"translation":[0,3,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[0.001,0.001,0.001]},
-              {"ms":7080,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[0.014,1,0.21]},
-              {"ms":7118,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[0.47,1,0.81]},
-              {"ms":7170,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.6647959,0,0.747025],"scale":[1,1,1]}
             ]
           },
           "outline14": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[0.001,0.001,0.001]},
-              {"ms":7179,"translation":[0,3,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[0.001,0.001,0.001]},
-              {"ms":7180,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[0.014,1,0.21]},
-              {"ms":7277,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[0.47,1,0.81]},
-              {"ms":7410,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.0329237,0,0.9994579],"scale":[1,1,1]}
             ]
           },
           "outline15": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[0.001,0.001,0.001]},
-              {"ms":7429,"translation":[0,3,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[0.001,0.001,0.001]},
-              {"ms":7430,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[0.014,1,0.21]},
-              {"ms":7464,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[0.47,1,0.81]},
-              {"ms":7510,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.7771289,0,0.6293414],"scale":[1,1,1]}
             ]
           },
           "pigment16": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[0.001,0.001,0.001]},
-              {"ms":8449,"translation":[0,3,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[0.001,0.001,0.001]},
-              {"ms":8450,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[0.014,1,0.21]},
-              {"ms":8584,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[0.47,1,0.81]},
-              {"ms":8770,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.0549938,0,0.9984867],"scale":[1,1,1]}
             ]
           },
           "pigment17": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[0.001,0.001,0.001]},
-              {"ms":8839,"translation":[0,3,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[0.001,0.001,0.001]},
-              {"ms":8840,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[0.014,1,0.21]},
-              {"ms":8924,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[0.47,1,0.81]},
-              {"ms":9040,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.9662936,0,0.2574424],"scale":[1,1,1]}
             ]
           },
           "pigment18": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[0.001,0.001,0.001]},
-              {"ms":9189,"translation":[0,3,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[0.001,0.001,0.001]},
-              {"ms":9190,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[0.014,1,0.21]},
-              {"ms":9345,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[0.47,1,0.81]},
-              {"ms":9560,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.0183889,0,0.9998309],"scale":[1,1,1]}
             ]
           },
           "pigment19": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[0.001,0.001,0.001]},
-              {"ms":9619,"translation":[0,3,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[0.001,0.001,0.001]},
-              {"ms":9620,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[0.014,1,0.21]},
-              {"ms":9746,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[0.47,1,0.81]},
-              {"ms":9920,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.007285,0,0.9999735],"scale":[1,1,1]}
             ]
           },
           "pigment20": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[0.001,0.001,0.001]},
-              {"ms":9979,"translation":[0,3,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[0.001,0.001,0.001]},
-              {"ms":9980,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[0.014,1,0.21]},
-              {"ms":10098,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[0.47,1,0.81]},
-              {"ms":10260,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.998472,0,0.0552591],"scale":[1,1,1]}
             ]
           },
           "pigment21": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[0.001,0.001,0.001]},
-              {"ms":10779,"translation":[0,3,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[0.001,0.001,0.001]},
-              {"ms":10780,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[0.014,1,0.21]},
-              {"ms":10919,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[0.47,1,0.81]},
-              {"ms":11110,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.0014153,0,0.999999],"scale":[1,1,1]}
             ]
           },
           "pigment22": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[0.001,0.001,0.001]},
-              {"ms":11149,"translation":[0,3,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[0.001,0.001,0.001]},
-              {"ms":11150,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[0.014,1,0.21]},
-              {"ms":11226,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[0.47,1,0.81]},
-              {"ms":11330,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.040749,0,0.9991694],"scale":[1,1,1]}
             ]
           },
           "pigment23": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[0.001,0.001,0.001]},
-              {"ms":11469,"translation":[0,3,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[0.001,0.001,0.001]},
-              {"ms":11470,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[0.014,1,0.21]},
-              {"ms":11533,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[0.47,1,0.81]},
-              {"ms":11620,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.5660268,0,0.8243868],"scale":[1,1,1]}
             ]
           },
           "pigment24": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[0.001,0.001,0.001]},
-              {"ms":11789,"translation":[0,3,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[0.001,0.001,0.001]},
-              {"ms":11790,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[0.014,1,0.21]},
-              {"ms":11857,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[0.47,1,0.81]},
-              {"ms":11950,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.5357983,0,0.844346],"scale":[1,1,1]}
             ]
           },
           "pigment25": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[0.001,0.001,0.001]},
-              {"ms":12109,"translation":[0,3,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[0.001,0.001,0.001]},
-              {"ms":12110,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[0.014,1,0.21]},
-              {"ms":12186,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[0.47,1,0.81]},
-              {"ms":12290,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,-0.0194804,0,0.9998102],"scale":[1,1,1]}
             ]
           },
           "pigment26": {
             "kind": "trs",
             "keys": [
-              {"ms":0,"translation":[0,3,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[0.001,0.001,0.001]},
-              {"ms":12439,"translation":[0,3,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[0.001,0.001,0.001]},
-              {"ms":12440,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[0.014,1,0.21]},
-              {"ms":12503,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[0.47,1,0.81]},
-              {"ms":12590,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[1,1,1]},
-              {"ms":20980,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[1,1,1]},
-              {"ms":21000,"translation":[0,3,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[0.001,0.001,0.001]}
+              {"ms":0,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[1,1,1]},
+              {"ms":21000,"translation":[0,0,0],"rotation_quat":[0,0.9652745,0,0.2612377],"scale":[1,1,1]}
             ]
           },
           "touch": {

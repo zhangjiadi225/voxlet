@@ -11,7 +11,7 @@ use voxlet_compiler::{
 mod preview;
 mod world;
 pub use preview::{ScenePreview, SceneView};
-pub use world::WorldEdit;
+pub use world::{MountedWorld, WorldEdit};
 
 impl Index {
     /// Only committed history is reusable. A draft needs explicit acceptance.

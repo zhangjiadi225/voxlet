@@ -6,6 +6,7 @@
 
 pub(super) mod operations;
 mod preview;
+mod provider;
 mod regions;
 mod review;
 mod scene;
@@ -25,14 +26,15 @@ use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 
 pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
   voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--max-vxc-bytes N] [--qa] [--render-video <out.mp4>]
+  voxlet entity segment <image.png> --id <entity_id> --out <directory> --provider <executable> [--inpaint <executable>] [--options <json file>] [--license <license>] [--max-vxc-bytes N]
   voxlet entity inspect <entity.json | entity-build.json> [--json]
   voxlet entity query <directory | source.json | sheet.png | scene.vxc | scene.json> [--request <JSON | file>] [--draft <operation_id>]
     Use preview_cpu for an unlit PNG or budget for scene bytes and posed point counts.
-    Use world_history on a composed scene directory to read base_revision.
+    Use world_history on a composed scene directory to read base_revision, or world_delta with base_scene_id.
     Use sprite_plan for grid, clip and anchor proposals. Review region_options before a regions query.
   voxlet entity edit <directory> --request <JSON | file>
     Use mode split on a new directory with image, mask, layers or named segments.
-    For an existing scene, use world_trial / world_accept / world_discard / world_restore at the library root.
+    For an existing scene, use world_trial / world_accept / world_discard / world_restore / world_compact at the library root.
     Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.
     Use insert_key, update_key or remove_key in milliseconds for independent joint tracks.
     Read history and describe before editing drivers. See voxlet schema entity-edit --schema.
@@ -47,6 +49,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("voxlet {USAGE}");
             Ok(())
         }
+        "segment" => provider::run(&args[1..]),
         "init" => run_init(&args[1..]),
         "build" => run_build(&args[1..]),
         "query" | "edit" => operations::run(sub == "edit", &args[1..]),

@@ -154,6 +154,15 @@ pub fn dispatch(
     if matches!(op, "preview_cpu" | "budget") {
         return super::preview::inspect(path, request, draft);
     }
+    if op == "world_delta" {
+        let base = request["base_scene_id"]
+            .as_str()
+            .ok_or("world_delta requires base_scene_id")?;
+        if draft.is_some() || request != json!({"op":"world_delta","base_scene_id":base}) {
+            return Err("world_delta takes only the scene directory and base_scene_id".into());
+        }
+        return voxlet_authoring::scene::Scene::world_delta(path, base);
+    }
     if op == "world_history" {
         if draft.is_some() || request != json!({"op":"world_history"}) {
             return Err("world_history takes only the scene directory".into());

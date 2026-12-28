@@ -21,6 +21,7 @@ pub enum VxcChunkKind {
     SurfelMorphTable = 8,
     DiscreteAppearance = 9,
     LiveLayers = 10,
+    SceneStaging = 11,
 }
 
 #[repr(u8)]

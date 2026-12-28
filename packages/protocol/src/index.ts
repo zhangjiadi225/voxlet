@@ -66,8 +66,11 @@ export type VoxletHostPacket =
   | { cmd: 'selectPreset'; id: string }
   | { cmd: 'setTourPlaying'; playing: boolean }
   | { cmd: 'setPaused'; paused: boolean }
+  /** Signed speed, magnitude clamped to 0.1–6. Reverse requires a stationary cast. */
   | { cmd: 'setTimeScale'; scale: number }
   | { cmd: 'seekTimeMs'; time_ms: number }
+  /** Move the scene clock. Include a sync group (or '*' for all stationary actors) to sample current clips with authored offsets. */
+  | { cmd: 'seekTimeline'; time_ms: number; group?: string }
   | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
   /** One layer per actor. Explicit null clears it without restarting playback. */
   | { cmd: 'setActorPoseLayer'; actor_id: string; layer: VoxletActorPoseLayer | null }
@@ -220,6 +223,8 @@ export interface VoxletInspectionClip {
   frameCount: number;
   startFrame: number;
   keyframeIndices: number[];
+  /** Drawing times for the inspected rig, in clip order. */
+  keyframeTimesMs?: number[];
 }
 
 export interface VoxletActorSummary {
@@ -228,6 +233,9 @@ export interface VoxletActorSummary {
   roleTag: string;
   /** True when the host may set an absolute position and yaw. */
   controllable?: boolean;
+  syncGroup?: string | null;
+  phaseMs?: number;
+  initialClipId?: string;
   spawned?: boolean;
   clipCount: number;
   clips: VoxletInspectionClip[];
@@ -416,6 +424,7 @@ export interface VoxletActorOverrides {
 }
 
 export interface VoxletInspectionMeta {
+  timeline?: { timeMs: number; scale: number; paused: boolean; tour: boolean };
   camera?: VoxletCamera;
   /** Selected preset while the displayed camera glides. A manual adjustment clears it. */
   cameraGoal?: VoxletCamera | null;
@@ -489,6 +498,7 @@ export interface VoxletPlaybackTelemetry {
   resolvedClipId?: string | null;
   /** Clip controlling time and seeks when a directional variant supplies the drawings. */
   clockClipId?: string | null;
+  sceneTimeMs?: number;
   requestedTimeMs?: number;
   sampledTimeMs?: number;
   direction?: 1 | -1;
@@ -768,6 +778,8 @@ export interface VoxletBundleActorInfo {
   id: string;
   rig_id: string;
   active_clip: string;
+  sync_group?: string | null;
+  phase_ms?: number;
   clips: string[];
   sockets: Array<{
     id: string;

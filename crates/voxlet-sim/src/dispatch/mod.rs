@@ -124,7 +124,11 @@ impl VoxletSimulation {
                 report.assign(&mut self.paused, paused);
             }
             HostPacket::SetTimeScale { scale } => {
-                report.assign(&mut self.time_scale, scale.clamp(0.1, 6.0));
+                let speed = self.timeline_speed(scale)?;
+                report.assign(&mut self.time_scale, speed);
+            }
+            HostPacket::SeekTimeline { time_ms, group } => {
+                self.seek_timeline(time_ms, group.as_deref(), &mut report)?;
             }
             HostPacket::SeekTimeMs { time_ms } => {
                 self.reset_and_seek(time_ms);

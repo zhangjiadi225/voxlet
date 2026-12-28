@@ -1,6 +1,6 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI and entity authoring, native MCP tools, schema resources and prompts, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI and entity authoring, native MCP tools, schema resources and prompts, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (VoxletView), WebGPU (VoxletStage), HostPacket/MediaPacket control, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
@@ -10,6 +10,8 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 > To **produce** 2D sprites, 2.5D cutouts, 3D baked PBR/Surfel meshes, Asset Packs, or choreographed worlds, use [`skills/voxlet-craft/SKILL.md`](../voxlet-craft/SKILL.md) instead.
 
 ## Quick Architecture Overview
+
+For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](../../docs/STAGING.md). For a trusted local model or configured server see [semantic import](../../docs/MODEL_PLANES.md).
 
 For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh. Source v5, Studio v3, VXC v6 and VXPACK v6 are required.
 

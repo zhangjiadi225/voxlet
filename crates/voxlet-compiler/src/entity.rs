@@ -50,7 +50,7 @@ pub use product::{
     AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap,
 };
 pub use sockets::{select_equipment, Socket, Sockets};
-pub use tracks::{AngleKey, JointTrack, PoseKey, TrsKey};
+pub use tracks::{AngleKey, JointTrack, MotionPath, PoseKey, TimingCurve, TimingPreset, TrsKey};
 
 pub const ENTITY_SCHEMA_VERSION: u32 = AUTHORING_VERSION;
 

@@ -87,6 +87,7 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
                     "part_id",
                     "name",
                     "time_ms",
+                    "group",
                 ] {
                     if let Some(value) = packet.get(key) {
                         item[key] = value.clone();
@@ -145,6 +146,7 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
                 | HostPacket::ResetActorTransform { .. }
                 | HostPacket::SpawnActor { .. }
                 | HostPacket::SeekActorTimeMs { .. }
+                | HostPacket::SeekTimeline { .. }
                 | HostPacket::SetSocketPart { .. }
                 | HostPacket::SetBonePreview { .. }
                 | HostPacket::SetViewRotationPreview { .. }

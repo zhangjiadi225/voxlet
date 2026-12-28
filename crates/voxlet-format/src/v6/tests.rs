@@ -291,3 +291,104 @@ fn morph_table_rejects_duplicate_and_out_of_range_indices() {
     };
     assert!(bad_dup.validate(1, &limits).is_err());
 }
+
+#[test]
+fn staging_roundtrips_separately_and_rejects_bad_links_keys_and_masks() {
+    use crate::staging::{LightKey, Reveal, Staging, SurfaceKey, SurfaceTrack};
+    let mut world = base_bundle();
+    let core_environment = bincode::serialize(&world.environment).unwrap();
+    world.actors.push(crate::SceneActorSpec {
+        id: "actor".into(),
+        role_tag: String::new(),
+        rig_id: "rig0".into(),
+        initial_position: [0.; 3],
+        initial_yaw: 0.,
+        scale: 1.,
+        outline_group: 0,
+        palette_remap: vec![],
+        visual_overrides: vec![],
+        surface_mode: crate::SurfaceMode::Free3D,
+        behavior: crate::ActorBehavior::Stationary {
+            clip_id: "idle".into(),
+            phase_offset_ms: 0,
+        },
+    });
+    world.surfel_bindings.push(crate::SurfelRigBinding {
+        rig_id: "rig0".into(),
+        surfel_id: "s0".into(),
+        root_bone_id: None,
+        inverse_bind_matrices: vec![],
+    });
+    let track = SurfaceTrack {
+        actor: "actor".into(),
+        part: Some("head".into()),
+        param: None,
+        trail: 0.2,
+        reveal: Reveal::Path {
+            points: vec![[0.; 3], [1.; 3]],
+        },
+        keys: vec![SurfaceKey {
+            ms: 100,
+            progress: 0.5,
+            emission: 0.6,
+            flow: 1.,
+            glow: 0.3,
+        }],
+    };
+    world.environment.staging = Some(Staging {
+        duration_ms: 200,
+        lighting: vec![LightKey {
+            ms: 50,
+            night: 0.7,
+            intensity: 0.6,
+        }],
+        surfaces: vec![track.clone()],
+        ..Default::default()
+    });
+    assert_eq!(
+        bincode::serialize(&world.environment).unwrap(),
+        core_environment
+    );
+    let mut bytes = encode(&world).unwrap();
+    assert_eq!(bytes[6], CAP_STAGING as u8);
+    let bounds = VoxletLimits::default();
+    let recovered = decode(&bytes, &bounds).unwrap();
+    assert_eq!(recovered.environment.staging, world.environment.staging);
+    let (editable, cache) = decode_reusable(&bytes, &bounds).unwrap();
+    assert_eq!(editable.environment.staging, world.environment.staging);
+    assert_eq!(encode_with_cache(&editable, Some(&cache)).unwrap(), bytes);
+    bytes[6] = 0;
+    assert!(decode(&bytes, &bounds).is_err());
+    for broken in [
+        SurfaceTrack {
+            part: Some("unknown".into()),
+            ..track.clone()
+        },
+        SurfaceTrack {
+            param: Some("unknown".into()),
+            ..track.clone()
+        },
+        SurfaceTrack {
+            keys: vec![track.keys[0]; 2],
+            ..track.clone()
+        },
+        SurfaceTrack {
+            reveal: Reveal::Path {
+                points: vec![[0.; 3]; 2],
+            },
+            ..track.clone()
+        },
+        SurfaceTrack {
+            reveal: Reveal::Mask {
+                size: [2, 2],
+                values: vec![0; 3],
+            },
+            ..track.clone()
+        },
+    ] {
+        world.environment.staging.as_mut().unwrap().surfaces = vec![broken];
+        assert!(encode(&world).is_err());
+    }
+    world.environment.staging.as_mut().unwrap().surfaces = vec![track.clone(), track];
+    assert!(encode(&world).is_err());
+}

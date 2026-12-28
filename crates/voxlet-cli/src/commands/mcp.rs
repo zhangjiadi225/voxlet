@@ -352,8 +352,11 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
     if Path::new(path).is_dir() {
         return world::load(session, path, args).unwrap_or_else(tool_error);
     }
-    if args.get("base_scene_id").is_some() {
-        return tool_error("base_scene_id requires a composed scene directory");
+    if ["base_scene_id", "delta", "region"]
+        .iter()
+        .any(|key| args.get(*key).is_some())
+    {
+        return tool_error("base_scene_id, delta and region require a composed scene directory");
     }
     let bundle = match load_or_compile_world(path) {
         Ok(b) => b,

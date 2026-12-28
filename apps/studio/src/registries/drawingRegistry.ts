@@ -17,6 +17,8 @@ export async function loadStudy(id: string) {
   return { sources: Object.fromEntries(entries), cast };
 }
 
+export const loadMotionExample = async () => ({ ...await loadStudy('hibit-3d'), part: 'easel', segment: 2 });
+
 export const AIRMAIL = {
   en: 'Airmail · Cloud couriers', zh: '云端邮差 · 双人组',
   image: new URL('../../../../examples/authoring/airmail/preview.png', import.meta.url).href,

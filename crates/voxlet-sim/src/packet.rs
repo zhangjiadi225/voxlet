@@ -54,10 +54,16 @@ pub enum HostPacket {
     SetTourPlaying { playing: bool },
     /// Pause or resume world simulation clock.
     SetPaused { paused: bool },
-    /// Adjust simulation playback speed multiplier (`0.25 .. 4.0`).
+    /// Signed speed (magnitude 0.1 .. 6). Negative plays stationary casts backward.
     SetTimeScale { scale: f32 },
     /// Scrub deterministically to an exact simulation timestamp in milliseconds.
     SeekTimeMs { time_ms: u64 },
+    /// Seek the scene clock and optionally one named group. "*" selects all stationary actors.
+    SeekTimeline {
+        time_ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+    },
     /// Switch a specific actor (or `"*"` for all actors) to a named `MotionClip3D` at runtime.
     PlayActorClip { actor_id: String, clip_id: String },
     /// Blend another clip's local transforms on one subtree. Explicit null clears.
@@ -364,6 +370,13 @@ mod tests {
             (HostPacket::SetPaused { paused: false }, "setPaused"),
             (HostPacket::SetTimeScale { scale: 1.0 }, "setTimeScale"),
             (HostPacket::SeekTimeMs { time_ms: 500 }, "seekTimeMs"),
+            (
+                HostPacket::SeekTimeline {
+                    time_ms: 500,
+                    group: Some("a".into()),
+                },
+                "seekTimeline",
+            ),
             (
                 HostPacket::SpawnActor {
                     actor_id: "copy".into(),

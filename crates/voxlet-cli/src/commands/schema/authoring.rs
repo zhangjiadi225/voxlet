@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod driver_tests;
 mod drivers;
+mod staging;
 
 use super::SchemaDoc;
 use serde_json::{json, Value};
@@ -75,13 +76,18 @@ fn timed_source_example() -> Value {
 
 fn motion_key(trs: bool) -> Value {
     let ms = json!({"type":"integer","minimum":0,"maximum":u32::MAX});
+    let ease = json!({"oneOf":[{"enum":["ease_in","ease_out","ease_in_out"]},
+        {"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1}}],
+        "description":"Incoming timing curve. Omit on the initial key and for linear motion."});
     if !trs {
         return json!({"type":"object","required":["ms","deg"],"additionalProperties":false,
-            "properties":{"ms":ms,"deg":{"type":"number"}}});
+            "properties":{"ms":ms,"deg":{"type":"number"},"ease":ease}});
     }
     let vector = |n, items: Value| json!({"type":"array","minItems":n,"maxItems":n,"items":items});
     json!({"type":"object","required":["ms","translation","rotation_quat","scale"],"additionalProperties":false,
-        "properties":{"ms":ms,
+        "properties":{"ms":ms,"ease":ease,
+            "path":{"type":"object","required":["controls"],"additionalProperties":false,
+              "properties":{"controls":vector(2,vector(3,json!({"type":"number"}))),"orient":{"type":"boolean"}}},
             "translation":vector(3,json!({"type":"number"})),
             "rotation_quat":vector(4,json!({"type":"number"})),
             "scale":vector(3,json!({"type":"number","exclusiveMinimum":0}))}})
@@ -232,7 +238,8 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["preview_cpu","budget","world_history","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["preview_cpu","budget","world_history","world_delta","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta supply the published scene_id currently mounted."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -293,6 +300,7 @@ pub(crate) fn query_schema() -> Value {
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
     schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render","preview_cpu","budget"]}}}},
+        {"if":{"properties":{"op":{"const":"world_delta"}}},"then":{"required":["base_scene_id"]}},
         {"if":{"properties":{"op":{"const":"source"}}},
          "then":{"required":["rep","part"],"description":"Inspect one part. For surfaces also pass a patch from describe. Use describe for part limits, locks, drivers and action tracks."}},
         {"if":{"properties":{"op":{"const":"action"}}},
@@ -503,12 +511,12 @@ fn review_schema() -> Value {
 
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","save_calibration","relink_calibration","propose_calibration"]},
+        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
-        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
+        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":staging::environment(),"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Set sync_group to an exact name other than * for linked seeks. phase_ms adds a nonnegative offset up to the clip duration. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"],"properties":{"selection":selection_schema(),"action":{"type":"string"}}},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
         "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":live_source_schema(),"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":review_schema(),
@@ -536,7 +544,7 @@ pub(crate) fn edit_schema() -> Value {
     props["base_deviation"] = deviation.clone();
     props["candidate_deviation"] = deviation;
     schema["allOf"] = json!([
-        {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore"]}}},
+        {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore","world_compact"]}}},
             "then":{"required":["scene","base_revision"]}},
         {"if":{"properties":{"mode":{"enum":["world_accept","world_discard"]}}},
             "then":{"required":["candidate_revision"]}},

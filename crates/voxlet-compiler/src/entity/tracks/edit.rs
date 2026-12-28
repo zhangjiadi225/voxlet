@@ -71,7 +71,11 @@ impl Document {
                 .beats_ms
                 .iter()
                 .zip(angles)
-                .map(|(&ms, deg)| AngleKey { ms, deg })
+                .map(|(&ms, deg)| AngleKey {
+                    ms,
+                    deg,
+                    ease: None,
+                })
                 .collect();
             clip.tracks.insert(part.into(), JointTrack::Angle { keys });
         }
@@ -114,10 +118,15 @@ impl Document {
                 } else {
                     JointTrack::Angle {
                         keys: vec![
-                            AngleKey { ms: 0, deg: 0. },
+                            AngleKey {
+                                ms: 0,
+                                deg: 0.,
+                                ease: None,
+                            },
                             AngleKey {
                                 ms: duration,
                                 deg: 0.,
+                                ease: None,
                             },
                         ],
                     }
@@ -144,6 +153,7 @@ impl Document {
                         .map(|k| TrsKey {
                             rotation_quat: Quat::from_axis_angle(axis, k.deg.to_radians())
                                 .to_array(),
+                            ease: k.ease,
                             ..TrsKey::rest(k.ms)
                         })
                         .collect(),
@@ -179,6 +189,8 @@ impl Document {
                     let last = keys.len() - 1;
                     keys[last - i] = TrsKey {
                         ms: duration - ms,
+                        ease: keys[last - i].ease,
+                        path: keys[last - i].path,
                         ..next.ok_or_else(|| context("required endpoint"))?
                     };
                 }
@@ -196,6 +208,8 @@ impl TrsKey {
             translation: [0.; 3],
             rotation_quat: Quat::IDENTITY.to_array(),
             scale: [1.; 3],
+            ease: None,
+            path: None,
         }
     }
 }

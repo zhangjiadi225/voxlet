@@ -64,7 +64,9 @@ fn track(
 ) -> Result<Vec<BoneKeyframe>, String> {
     let part = &layer.part;
     let drawings = layer.keys.get(name);
-    let joint = action.track(rep, part);
+    let original = action.track(rep, part);
+    let baked = original.map(JointTrack::baked).transpose()?.flatten();
+    let joint = baked.as_ref().or(original);
     let duration = action.duration_ms();
     let mut times = vec![0, duration];
     if let Some(keys) = drawings {

@@ -1,5 +1,7 @@
 //! Independent joint times. Drawing beats and their indices are never edited here.
+mod curve;
 mod edit;
+pub use curve::{MotionPath, Preset as TimingPreset, TimingCurve};
 
 use super::{Action, Document, Representation};
 use glam::{Quat, Vec3};
@@ -20,6 +22,8 @@ pub(crate) fn needs_midpoint(delta_deg: f32) -> bool {
 pub struct AngleKey {
     pub ms: u32,
     pub deg: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<TimingCurve>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -29,6 +33,10 @@ pub struct TrsKey {
     pub translation: [f32; 3],
     pub rotation_quat: [f32; 4],
     pub scale: [f32; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<TimingCurve>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<MotionPath>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -80,6 +88,7 @@ impl JointTrack {
         }
         let left = &keys[i - 1];
         let u = f64::from(ms - left.ms) / f64::from(right.ms - left.ms);
+        let u = right.ease.map_or(u, |curve| f64::from(curve.at(u as f32)));
         Some((f64::from(left.deg) + f64::from(right.deg - left.deg) * u) as f32)
     }
 }
@@ -144,7 +153,7 @@ impl Action {
             // Alignment permits reuse of another surface's pre-split legacy
             // column only if it compiles to the exact same list of keyframes.
             let same_column = matches!(track, JointTrack::Angle { keys }
-                if keys.iter().map(|k| k.ms).eq(self.beats_ms.iter().copied())
+                if keys.iter().all(|k| k.ease.is_none()) && keys.iter().map(|k| k.ms).eq(self.beats_ms.iter().copied())
                 && keys.windows(2).all(|pair| !needs_midpoint(pair[0].deg - pair[1].deg)));
             if pixels || same_column {
                 let angles = (0..self.beats_ms.len())
@@ -328,7 +337,14 @@ impl Document {
                 for k in keys {
                     let q = Quat::from_array(k.rotation_quat);
                     let scale = Vec3::from(k.scale);
-                    if live && (k.translation[2] != 0. || q.x != 0. || q.y != 0. || scale.z != 1.) {
+                    if live
+                        && (k.translation[2] != 0.
+                            || q.x != 0.
+                            || q.y != 0.
+                            || scale.z != 1.
+                            || k.path
+                                .is_some_and(|p| p.controls.iter().any(|point| point[2] != 0.)))
+                    {
                         return Err(format!(
                             "{} ms: live layers require XY translation/scale and Z rotation",
                             k.ms
@@ -379,6 +395,10 @@ impl Document {
                     return Err("loop transforms must close".into());
                 }
             }
+        }
+        if let Some(baked) = track.baked()? {
+            // Generated poses must pass the same limits, loop and hinge checks as direct keys.
+            return self.check_track(action, part, &baked, view);
         }
         Ok(count)
     }

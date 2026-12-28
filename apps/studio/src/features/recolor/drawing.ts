@@ -62,7 +62,8 @@ export async function prepareStudy(
   mod: WasmVoxletModule, sources: Record<string, VoxletEntitySource>, cast: Drawing['cast'],
 ): Promise<{ bytes: Uint8Array; drawing?: Drawing }> {
   const source = sources.base;
-  if (Object.keys(cast.assets).length === 1 && source.representations[cast.assets.base.rep].kind === 'pixels') {
+  const view = source.representations[cast.assets.base.rep];
+  if (Object.keys(cast.assets).length === 1 && view.kind === 'pixels' && !view.live) {
     return prepareDrawing(mod, { source, policy: {} }, cast);
   }
   const { files } = authorEntity(mod, { op: 'scene', cast, sources });

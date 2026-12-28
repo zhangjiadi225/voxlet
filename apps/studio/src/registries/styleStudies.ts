@@ -1,6 +1,3 @@
-import type { VoxletHostPacket, VoxletInspectionMeta } from '@voxlet/web';
-import inspection from '../../../../examples/styles/hibit-3d/cast.json' with { type: 'json' };
-
 // Browsing never selects a style for the current project. A study is an
 // independent source with its own actor, action, camera and editable copy.
 export const STYLE_INTERESTS = {
@@ -40,14 +37,3 @@ export const STYLE_STUDIES: StyleStudy[] = [
   { id: 'voxel', title: ['Voxel art', '体素艺术'], interests: ['character', 'object'],
     caption: ['Juniper and the fireflies', '杜松狐与萤火虫'] },
 ];
-
-// A seek normally belongs to one actor. In this study the painted sky and the
-// prop use the same clock. Scrubbing the sky itself still edits just that actor.
-export function studyScenerySeek(meta: VoxletInspectionMeta, clip: string, time: number): VoxletHostPacket | undefined {
-  if (meta.bundleId !== inspection.id || meta.actorId !== 'subject' || clip !== inspection.actors.subject.action) return;
-  const action = inspection.actors.vista.action;
-  const sky = meta.actors?.find(actor => actor.id === 'vista');
-  if (sky?.clips.some(c => c.id === action)) {
-    return { cmd: 'seekActorTimeMs', actor_id: sky.id, clip_id: action, time_ms: time };
-  }
-}

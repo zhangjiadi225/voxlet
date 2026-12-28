@@ -48,6 +48,11 @@ impl Scene {
 }
 
 impl Archive {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn cast(&self) -> &super::Cast {
+        &self.manifest.stage.cast
+    }
+
     pub fn decode(&self) -> Result<Scene, String> {
         self.verify_digest()?;
         self.verify(self.unpack()?)

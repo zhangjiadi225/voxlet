@@ -2,7 +2,6 @@
 //! Do not evaluate all bones or step a clock just to acknowledge a movement.
 use super::{HostPacket, VoxletSimulation};
 use serde_json::{json, Value};
-use voxlet_format::ActorBehavior;
 
 /// A live observation reads the same instance state as the motion controller.
 /// The optional allowlist is applied before a distance ranking or result limit.
@@ -129,7 +128,7 @@ impl VoxletSimulation {
             "scale": state.scale,
             "requestedClip": state.requested_clip(),
             "clockMs": state.clip_clock_ms,
-            "controllable": matches!(spec.behavior, ActorBehavior::Stationary { .. }),
+            "controllable": spec.behavior.is_stationary(),
             "state": state.agent.state,
             "spawned": state.spawned
         });

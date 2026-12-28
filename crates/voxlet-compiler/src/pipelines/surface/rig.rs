@@ -55,7 +55,8 @@ impl SurfaceModel {
             for (bone, track) in action.independent(rep) {
                 let time = |ms| crate::entity::tracks::normalized(ms, action.duration_ms());
                 let mut keyframes = Vec::new();
-                match track {
+                let baked = track.baked()?;
+                match baked.as_ref().unwrap_or(track) {
                     JointTrack::Angle { keys } => {
                         let axis = self.nodes[bone].axis()?;
                         let pose = |t, deg: f32| BoneKeyframe {

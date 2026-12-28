@@ -1,5 +1,6 @@
 //! Validate storage limits and stage the whole bundle before replacing live GPU bindings.
 
+use crate::surfel_rt::SurfaceUpload;
 use bytemuck::Zeroable;
 use std::collections::HashMap;
 use voxlet_format::{
@@ -262,10 +263,22 @@ impl VoxletGpuRenderer {
 
     /// Return the number of unchanged particle assets whose GPU buffers survived.
     pub fn try_upload_editable(&mut self, bundle: &VoxletWorldBundle) -> Result<usize, GpuError> {
+        self.try_upload_editable_report(bundle).map(|s| s.unchanged)
+    }
+
+    /// Includes incremental writes to changed point buffers, excluding other resource classes.
+    pub fn try_upload_editable_report(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+    ) -> Result<SurfaceUpload, GpuError> {
         self.upload(bundle, true)
     }
 
-    fn upload(&mut self, bundle: &VoxletWorldBundle, editable: bool) -> Result<usize, GpuError> {
+    fn upload(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        editable: bool,
+    ) -> Result<SurfaceUpload, GpuError> {
         let limits = self.device.limits();
         let limit = limits
             .max_buffer_size
@@ -415,7 +428,7 @@ impl VoxletGpuRenderer {
         self.brick_shatter_cache = None;
         let reused = self
             .surfel_state
-            .upload_surfels(&self.device, bundle, editable);
+            .upload_surfels(&self.device, &self.queue, bundle, editable);
         self.persistent = None;
         Ok(reused)
     }

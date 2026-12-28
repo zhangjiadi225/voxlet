@@ -6,6 +6,7 @@ license.workspace = true
 description = "Voxlet editable entities, isolated playback observations and verified revisions"
 
 [dependencies]
+base64 = "0.22"
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

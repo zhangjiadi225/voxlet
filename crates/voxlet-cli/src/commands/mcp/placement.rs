@@ -1,5 +1,5 @@
 //! Keep runtime placement separate from the authored scene until explicit export.
-use voxlet_format::{ActorBehavior, SceneActorSpec, SurfaceMode, VoxletWorldBundle};
+use voxlet_format::{SceneActorSpec, SurfaceMode, VoxletWorldBundle};
 use voxlet_sim::{packet::HostPacket, spline::sample_environment_z, VoxletSimulation};
 
 /// The existing spatial and diagnostic tools read placement from scene specs.
@@ -49,7 +49,7 @@ fn stationary_override(
     sim: &VoxletSimulation,
     actor: &SceneActorSpec,
 ) -> Option<([f32; 3], f32, f32)> {
-    if !matches!(actor.behavior, ActorBehavior::Stationary { .. }) {
+    if !actor.behavior.is_stationary() {
         return None;
     }
     let live = sim.actor_transform(&actor.id)?;
@@ -70,9 +70,7 @@ pub(super) fn edit_override(
     yaw: Option<f32>,
     scale: Option<f32>,
 ) -> Result<(), String> {
-    if !matches!(actor.behavior, ActorBehavior::Stationary { .. })
-        || (position.is_none() && yaw.is_none() && scale.is_none())
-    {
+    if !actor.behavior.is_stationary() || (position.is_none() && yaw.is_none() && scale.is_none()) {
         return Ok(());
     }
     let Some((live_position, live_yaw, _)) = sim.actor_transform(&actor.id) else {

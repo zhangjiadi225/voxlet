@@ -8,6 +8,7 @@ import type {
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
+import { seekScope, type SeekScope } from '../../playback';
 import {
   BORDER,
   COLORS,
@@ -115,6 +116,8 @@ export interface TimelineDockProps {
   poseTools: Pick<React.ComponentProps<typeof ActorPosePanel>, 'onSetParam' | 'compare' | 'onCompare' | 'comparison'>;
   paused: boolean;
   timeScale: number;
+  scope: SeekScope;
+  onScope: (scope: SeekScope) => void;
   subframeSmooth: boolean;
   clipMorph: boolean;
   effectMode: 'shatter' | 'implode';
@@ -161,6 +164,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onPoseScope, poseTools,
   paused,
   timeScale,
+  scope,
+  onScope,
   subframeSmooth,
   clipMorph,
   effectMode,
@@ -209,7 +214,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     [activeClip?.id, activeClip?.keyframeIndices]
   );
   const frameCount = keyframeIndices.length;
-  const layerCanvas = meta?.actors?.find(actor => actor.id === meta.actorId)?.layerCanvas;
+  const actor = meta?.actors?.find(actor => actor.id === meta.actorId);
+  const layerCanvas = actor?.layerCanvas;
+  const stationary = seekScope(meta, 'scene') === 'scene';
   const showPosePanel = !layerCanvas || Boolean(meta?.surfaces?.length);
   const totalTrackW = Math.max(0, frameCount * stepW - cellGap);
 
@@ -217,7 +224,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const globalFrameIdx = telemetry?.globalFrameIdx ?? keyframeIndices[localFrameIdx] ?? 0;
   const durationMs = activeClip?.durationMs ?? telemetry?.durationMs ?? 0;
   const progress = Math.max(0, Math.min(1, telemetry?.progress ?? 0));
-  const currentMs = telemetry?.sampledTimeMs ?? telemetry?.clipClockMs ?? progress * durationMs;
+  const sceneMs = scope !== 'actor' ? telemetry?.sceneTimeMs : undefined;
+  const currentMs = sceneMs ?? telemetry?.sampledTimeMs ?? telemetry?.clipClockMs ?? progress * durationMs;
+  const sliderMs = sceneMs !== undefined && durationMs > 0 && sceneMs > durationMs
+    ? (activeClip?.loopMode === 'Loop' ? sceneMs % durationMs : durationMs) : currentMs;
   const canSeek = Boolean(activeClip && telemetry && (
     surfaceView ? telemetry.sampledTimeMs !== undefined && telemetry.resolvedClipId : frameCount > 0
   ));
@@ -298,7 +308,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const resolvedCardCodec = cardCodec ?? meta?.cardCodec;
   const resolvedPaletteColors = cardPaletteColors ?? meta?.cardPaletteColors;
 
-  const normalizedSpeed =
+  const normalizedSpeed = timeScale < 0 ? -1 :
     Math.abs(timeScale - 0.5) < 0.05 ? 0.5 : Math.abs(timeScale - 2) < 0.05 ? 2 : 1;
 
   return (
@@ -437,7 +447,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             }}
           >
             {surfaceView ? (
-              telemetry ? `${telemetry.direction === -1 ? '←' : '→'} ${Math.round(progress * 100)}%` : '—'
+              telemetry ? `${(telemetry.direction ?? 1) * timeScale < 0 ? '←' : '→'} ${Math.round(progress * 100)}%` : '—'
             ) : frameCount > 0 ? (
               <>
                 F{String(localFrameIdx).padStart(2, '0')}/{frameCount}
@@ -476,6 +486,21 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               </label>
             </>
           )}
+          {(actor?.syncGroup || stationary) && (
+            <select
+              aria-label={tr('Seek scope', '定位范围')}
+              className="vx-input"
+              value={scope}
+              onChange={(event) => onScope(event.target.value as SeekScope)}
+              style={{ height: 24, padding: '0 6px', fontSize: 11, maxWidth: 148, cursor: 'pointer' }}
+            >
+              <option value="actor">{tr('Actor only', '当前角色')}</option>
+              {actor?.syncGroup && (
+                <option value="group">{tr('Group', '同步组')} · {actor.syncGroup}</option>
+              )}
+              {stationary && <option value="scene">{tr('Whole scene', '整个场景')}</option>}
+            </select>
+          )}
           {meta?.hasCard && !!meta.surfaces?.length && (
             <SegmentedControl<'image' | 'surface'>
               size="xs"
@@ -498,6 +523,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             value={normalizedSpeed}
             onChange={onSetTimeScale}
             options={[
+              ...(stationary ? [{ value: -1, label: '−1×' }] : []),
               { value: 0.5, label: '0.5×' },
               { value: 1, label: '1×' },
               { value: 2, label: '2×' },
@@ -653,8 +679,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               max={durationMs}
               step={1}
               disabled={!canSeek}
-              value={Math.round(currentMs)}
-              ariaLabel={tr('Actor clip time in milliseconds', '角色动作时间（毫秒）')}
+              value={Math.round(sliderMs)}
+              ariaLabel={sceneMs === undefined ? tr('Actor clip time in milliseconds', '角色动作时间（毫秒）')
+                : tr('Scene time in milliseconds', '场景时间（毫秒）')}
               onChange={onSeekTime}
             />
           </div>

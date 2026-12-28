@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use voxlet_format::{
-    ActorBehavior, BoneVisual, CameraFramingReport, CameraPreset, EnvironmentSpec, SceneActorSpec,
-    SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge, SpatialInspectReport,
-    SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, SurfaceMode, VoxletWorldBundle,
-    WorldAabb, CHUNK_SIDE,
+    BoneVisual, CameraFramingReport, CameraPreset, EnvironmentSpec, SceneActorSpec, SceneGraphNode,
+    SceneNodeKind, SemanticSceneGraph, SpatialEdge, SpatialInspectReport, SpatialIssue,
+    SpatialIssueSeverity, SpatialRelationKind, SurfaceMode, VoxletWorldBundle, WorldAabb,
+    CHUNK_SIDE,
 };
 
 const SUPPORT_TOLERANCE_VOXELS: f32 = 1.5;
@@ -586,18 +586,6 @@ pub fn resolve_recipe_spatial_rules(
     }
 }
 
-fn active_clip_name(behavior: &ActorBehavior) -> Option<String> {
-    match behavior {
-        ActorBehavior::Stationary { clip_id, .. } => Some(clip_id.clone()),
-        ActorBehavior::SplinePatrol { walk_clip_id, .. } => Some(walk_clip_id.clone()),
-        ActorBehavior::FormationFollow { active_clip_id, .. } => Some(active_clip_id.clone()),
-    }
-}
-
-fn is_stationary(actor: &SceneActorSpec) -> bool {
-    matches!(actor.behavior, ActorBehavior::Stationary { .. })
-}
-
 fn project_aabb_rect(
     aabb: WorldAabb,
     origin: Vec3,
@@ -767,7 +755,7 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
             aabb,
             position: actor.initial_position,
             yaw_rad: actor.initial_yaw,
-            active_clip: active_clip_name(&actor.behavior),
+            active_clip: Some(actor.initial_clip_id().to_owned()),
         });
 
         let pos = actor.initial_position;
@@ -817,7 +805,7 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
                 relation: SpatialRelationKind::FloatingAbove,
                 distance: delta_z,
             });
-            if is_stationary(actor) {
+            if actor.behavior.is_stationary() {
                 issues.push(SpatialIssue {
                     severity: SpatialIssueSeverity::Warning,
                     code: "floating_above".to_string(),
@@ -835,7 +823,7 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
                 relation: SpatialRelationKind::BuriedIn,
                 distance: -delta_z,
             });
-            if is_stationary(actor) {
+            if actor.behavior.is_stationary() {
                 issues.push(SpatialIssue {
                     severity: SpatialIssueSeverity::Warning,
                     code: "buried_in".to_string(),
@@ -874,8 +862,8 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
                 });
             }
 
-            let both_stationary_or_free =
-                is_stationary(&bundle.actors[i]) && is_stationary(&bundle.actors[j]);
+            let both_stationary_or_free = bundle.actors[i].behavior.is_stationary()
+                && bundle.actors[j].behavior.is_stationary();
             if both_stationary_or_free {
                 let vol = actor_aabbs[i].overlap_volume(&actor_aabbs[j]);
                 if vol > OVERLAP_EDGE_MIN_VOLUME {
@@ -985,8 +973,8 @@ pub fn inspect_world_bundle(bundle: &VoxletWorldBundle) -> SpatialInspectReport 
 mod tests {
     use super::*;
     use voxlet_format::{
-        BoneVisual, BundleMetadata, ElevatedDeckSpan, LoopMode, MaterialPalette, MotionClip3D,
-        RigBoneSpec, RigTemplate, VoxelBrickAsset, VoxelBrickFrame,
+        ActorBehavior, BoneVisual, BundleMetadata, ElevatedDeckSpan, LoopMode, MaterialPalette,
+        MotionClip3D, RigBoneSpec, RigTemplate, VoxelBrickAsset, VoxelBrickFrame,
     };
 
     fn make_test_bundle() -> VoxletWorldBundle {

@@ -118,7 +118,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_send_packet",
-            "description": "Send ordered HostPacket commands or inspect actors without replay. Strict preflight rejects the whole batch. Check receipts[].targets for skipped, unresolved, unchanged, changed, retriggered, queued or unverified effects. accepted includes unchanged. applied counts packets with a change, restart or queued effect. ok requires verified dispatches and resolved observations. After playActorClip, seekActorTimeMs, setSocketPart or parameter edits, check observations by actor ID for requested/effective/resolved clips, transition, clock_ms, sockets and params. Sampling includes offscreen actors. Verify visibility with voxlet_render_view. Check observations[id].control for the live transform before animation offsets, even when status is no_visual_evaluation. Read events after step_ms. After a timeout use observe alone before retrying.",
+            "description": "Send ordered HostPacket commands or inspect actors without replay. Strict preflight rejects the whole batch. Check receipts[].targets for skipped, unresolved, unchanged, changed, retriggered, queued or unverified effects. accepted includes unchanged. applied counts packets with a change, restart or queued effect. ok requires verified dispatches and resolved observations. Use seekTimeline with a sync_group name in group to sample the world clock and linked actors together. After playActorClip, seekActorTimeMs, seekTimeline, setSocketPart or parameter edits, check observations by actor ID for requested/effective/resolved clips, transition, clock_ms, sockets and params. Sampling includes offscreen actors. Verify visibility with voxlet_render_view. Check observations[id].control for the live transform before animation offsets, even when status is no_visual_evaluation. Read events after step_ms. After a timeout use observe alone before retrying.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -400,8 +400,8 @@ fn call_save_scene(session: &mut McpSession, args: &Value) -> Value {
             for actor in &mut bundle.actors {
                 placement::persist(sim, actor);
                 if let Some(pb) = sim.actor_playback(&actor.id) {
-                    if let voxlet_format::ActorBehavior::Stationary { clip_id, .. } =
-                        &mut actor.behavior
+                    if let voxlet_format::ActorBehavior::Stationary { clip_id, .. }
+                    | voxlet_format::ActorBehavior::Synced { clip_id, .. } = &mut actor.behavior
                     {
                         *clip_id = pb.clip_id;
                     }

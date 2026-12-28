@@ -21,8 +21,15 @@ pub const CAP_RIG_DRIVERS: u32 = 1 << 0;
 pub const CAP_SPARSE_MORPH: u32 = 1 << 1;
 pub const CAP_DISCRETE_APPEARANCE: u32 = 1 << 2;
 pub const CAP_LIVE_LAYERS: u32 = 1 << 3;
-pub const KNOWN_CAPABILITIES: u32 =
-    CAP_RIG_DRIVERS | CAP_SPARSE_MORPH | CAP_DISCRETE_APPEARANCE | CAP_LIVE_LAYERS;
+pub const CAP_STAGING: u32 = 1 << 4;
+/// Group membership is stored directly on cast actors in the core manifest.
+pub const CAP_SYNC_GROUPS: u32 = 1 << 5;
+pub const KNOWN_CAPABILITIES: u32 = CAP_RIG_DRIVERS
+    | CAP_SPARSE_MORPH
+    | CAP_DISCRETE_APPEARANCE
+    | CAP_LIVE_LAYERS
+    | CAP_STAGING
+    | CAP_SYNC_GROUPS;
 
 pub(crate) fn required_capabilities(
     rigs: &[crate::RigTemplate],
@@ -155,6 +162,10 @@ pub fn encode_with_cache(
         let raw = crate::live_layers::encode_table(&bundle.rigs)?;
         ext_entries.push((VxcChunkKind::LiveLayers, 0, 0, raw));
     }
+    if let Some(stage) = &bundle.environment.staging {
+        let raw = bincode::serialize(stage).map_err(|e| FormatError::Codec(e.to_string()))?;
+        ext_entries.push((VxcChunkKind::SceneStaging, 0, 0, raw));
+    }
     let total_count = core_count + ext_entries.len();
     if total_count > limits.max_chunks {
         return Err(FormatError::LimitExceeded("too many v6 chunks".into()));
@@ -286,7 +297,7 @@ fn split_v6(
         }
         if !entries.insert((kind, asset_idx, sub_idx))
             || (kind >= 7 && sub_idx != 0)
-            || (kind == VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
+            || (kind >= VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
         {
             return Err(FormatError::Codec(
                 "duplicate or invalid v6 directory index".into(),
@@ -298,7 +309,7 @@ fn split_v6(
             .ok_or_else(|| FormatError::LimitExceeded("v6 uncompressed byte budget".into()))?;
         if kind <= 6 {
             base_entries_raw.push(e.to_vec());
-        } else if matches!(kind, 7..=10) {
+        } else if matches!(kind, 7..=11) {
             ext_entries.push((
                 kind, codec, asset_idx, sub_idx, offset, comp_len, uncomp_len, checksum,
             ));
@@ -307,6 +318,11 @@ fn split_v6(
         }
     }
 
+    if entries.contains(&(VxcChunkKind::SceneStaging as u16, 0, 0)) != (caps & CAP_STAGING != 0) {
+        return Err(FormatError::Codec(
+            "missing or unexpected SceneStaging chunk".into(),
+        ));
+    }
     if entries.contains(&(VxcChunkKind::LiveLayers as u16, 0, 0)) != (caps & CAP_LIVE_LAYERS != 0) {
         return Err(FormatError::Codec(
             "missing or unexpected LiveLayers chunk".into(),
@@ -475,6 +491,7 @@ fn apply_v6_extensions(
                 }
             }
             10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw)?,
+            11 => bundle.environment.staging = Some(decode_extension(&raw)?),
             _ => unreachable!(),
         }
     }
@@ -505,12 +522,29 @@ pub fn clip_ids(bytes: &[u8], limits: &VoxletLimits) -> Result<Vec<String>, Form
     VxcCoreArchive::open(&base, limits)?.clip_ids()
 }
 
+// A synced actor lives in the manifest, so clearing the header bit must not
+// allow the core-only fast path to accept an undeclared capability.
+fn check_core_manifest(bundle: &VoxletWorldBundle) -> Result<(), FormatError> {
+    if bundle
+        .actors
+        .iter()
+        .any(|actor| actor.behavior.sync_group().is_some())
+    {
+        return Err(FormatError::Codec(
+            "missing v6 sync-group capability".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn decode_reusable(
     bytes: &[u8],
     limits: &VoxletLimits,
 ) -> Result<(VoxletWorldBundle, crate::chunks::SurfelCache), FormatError> {
     if core_only(bytes) {
-        return VxcCoreArchive::open(bytes, limits)?.decode_reusable();
+        let decoded = VxcCoreArchive::open(bytes, limits)?.decode_reusable()?;
+        check_core_manifest(&decoded.0)?;
+        return Ok(decoded);
     }
     let (caps, base, extensions) = split_v6(bytes, limits)?;
     let (mut bundle, cache) = VxcCoreArchive::open(&base, limits)?.decode_reusable()?;
@@ -522,7 +556,9 @@ pub fn decode_reusable(
 /// missing required chunks, corrupt indices, duplicate entries, or budget overflows.
 pub fn decode(bytes: &[u8], limits: &VoxletLimits) -> Result<VoxletWorldBundle, FormatError> {
     if core_only(bytes) {
-        return VxcCoreArchive::open(bytes, limits)?.decode_full();
+        let bundle = VxcCoreArchive::open(bytes, limits)?.decode_full()?;
+        check_core_manifest(&bundle)?;
+        return Ok(bundle);
     }
     let (caps, core_buf, ext_entries) = split_v6(bytes, limits)?;
     let mut bundle = VxcCoreArchive::open(&core_buf, limits)?.decode_full()?;

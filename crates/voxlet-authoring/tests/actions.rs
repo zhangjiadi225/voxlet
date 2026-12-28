@@ -206,9 +206,21 @@ fn mapping_preview_flips_opposite_axis_blocks_ambiguity_and_preserves_local_edit
         "forearm.r".into(),
         voxlet_compiler::entity::JointTrack::Angle {
             keys: vec![
-                voxlet_compiler::entity::AngleKey { ms: 0, deg: 0.0 },
-                voxlet_compiler::entity::AngleKey { ms: 250, deg: 24.0 },
-                voxlet_compiler::entity::AngleKey { ms: 1200, deg: 0.0 },
+                voxlet_compiler::entity::AngleKey {
+                    ms: 0,
+                    deg: 0.0,
+                    ease: None,
+                },
+                voxlet_compiler::entity::AngleKey {
+                    ms: 250,
+                    deg: 24.0,
+                    ease: None,
+                },
+                voxlet_compiler::entity::AngleKey {
+                    ms: 1200,
+                    deg: 0.0,
+                    ease: None,
+                },
             ],
         },
     );

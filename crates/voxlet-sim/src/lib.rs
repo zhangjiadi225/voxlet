@@ -31,7 +31,9 @@ mod receipt;
 mod scene_edit;
 pub mod skeleton;
 pub mod spline;
+pub mod staging;
 pub mod timeline;
+mod transport;
 pub mod view;
 
 use observation::ActorPose;
@@ -111,6 +113,7 @@ pub struct SimFrameSnapshot {
     pub particle_emitter: Option<ParticleEmitter>,
     pub particle_bursts: Vec<ParticleBurst>,
     pub time_ms: u64,
+    pub staging: Option<staging::StagedFrame>,
     pub camera: CameraState,
     pub night_blend: f32,
     pub wind_dir: Vec2,
@@ -958,8 +961,12 @@ impl VoxletSimulation {
         let mut elapsed_ms = 0.0;
         if !self.paused && dt_ms > 0.0 {
             self.control_revision = self.control_revision.wrapping_add(1);
-            elapsed_ms = dt_ms * self.time_scale;
-            self.step_internal(elapsed_ms);
+            if self.time_scale < 0.0 {
+                self.rewind_timeline(f64::from(dt_ms) * -f64::from(self.time_scale));
+            } else {
+                elapsed_ms = dt_ms * self.time_scale;
+                self.step_internal(elapsed_ms);
+            }
         } else {
             advance_camera_track(
                 &mut self.camera,
@@ -1034,7 +1041,8 @@ impl VoxletSimulation {
                 .unwrap_or(12.0);
 
             match &spec.behavior {
-                ActorBehavior::Stationary { clip_id, .. } => {
+                ActorBehavior::Stationary { clip_id, .. }
+                | ActorBehavior::Synced { clip_id, .. } => {
                     let st = &mut self.actors[actor_idx];
                     st.advance_placement(dt_ms);
                     st.active_clip_id
@@ -1231,6 +1239,7 @@ impl VoxletSimulation {
             let frame_idx =
                 ((self.time_ms / 180) as usize + pc.outline_group as usize) % frame_count;
             card_instances.push(EvaluatedCardInstance {
+                backdrop: None,
                 anchor_world: Vec3::from_array(pc.position),
                 size_voxels: Vec2::from_array(pc.size_voxels),
                 yaw: pc.yaw,
@@ -1333,7 +1342,14 @@ impl VoxletSimulation {
             // Cull only visual emission. Movement, cues, springs, clocks and overlays
             // have independent lifetimes, including while an actor is off camera.
             let world_pos = st.position + trans_delta;
+            let backdrop = self
+                .bundle
+                .environment
+                .staging
+                .as_ref()
+                .and_then(|stage| stage.projection(&spec.id));
             if cull_visuals
+                && backdrop.is_none()
                 && st
                     .pose_layer
                     .as_ref()
@@ -1413,7 +1429,7 @@ impl VoxletSimulation {
                 .and_then(|list| list.last_mut())
                 .filter(|p| p.actor_index == actor_idx)
             {
-                if matches!(spec.behavior, ActorBehavior::Stationary { .. }) {
+                if spec.behavior.is_stationary() {
                     pose.placement = Some(observation::TakePlacement {
                         position: st.position.to_array(),
                         yaw: st.yaw,
@@ -1422,6 +1438,11 @@ impl VoxletSimulation {
                 }
             }
 
+            if backdrop.is_some() {
+                for card in &mut card_instances[cards_before..] {
+                    card.backdrop = backdrop;
+                }
+            }
             if !has_cross_fade {
                 skeleton::finish_cards(&mut card_instances[cards_before..], self.subframe_smooth);
             }
@@ -1447,6 +1468,7 @@ impl VoxletSimulation {
             }
         }
 
+        let staging = self.sample_staging();
         SimFrameSnapshot {
             frame_id: self.frame_id,
             roster_revision: self.roster_revision,
@@ -1457,7 +1479,11 @@ impl VoxletSimulation {
             particle_bursts,
             time_ms: self.time_ms,
             camera: self.camera,
-            night_blend: self.night_blend,
+            night_blend: staging
+                .as_ref()
+                .and_then(|s| s.lighting)
+                .map_or(self.night_blend, |k| k.night),
+            staging,
             wind_dir: Vec2::from_array(self.bundle.environment.wind_direction),
             wind_strength: self.bundle.environment.wind_strength,
             brick_instances,

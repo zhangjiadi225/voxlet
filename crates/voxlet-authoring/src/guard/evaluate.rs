@@ -4,7 +4,7 @@ use glam::{Affine2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use voxlet_compiler::entity::{
-    AngleKey, Change, Document, Edit, PoseKey, Product, Representation, SourceMap,
+    AngleKey, Change, Document, Edit, JointTrack, PoseKey, Product, Representation, SourceMap,
 };
 
 impl Policy {
@@ -144,10 +144,17 @@ fn angle_edits(
             .get(rep)
             .is_some_and(|m| m.contains_key(&joint.part));
         let beat = clip.beats_ms.binary_search(&ms).ok();
-        let keyed = track.is_some_and(|track| track.times().any(|t| t == ms));
+        let current_key = match track {
+            Some(JointTrack::Angle { keys }) => keys.iter().find(|k| k.ms == ms),
+            _ => None,
+        };
         for &delta in &joint.deltas_deg {
             let degrees = current + delta;
-            let key = PoseKey::Angle(AngleKey { ms, deg: degrees });
+            let key = PoseKey::Angle(AngleKey {
+                ms,
+                deg: degrees,
+                ease: current_key.and_then(|k| k.ease),
+            });
             let action = action.to_owned();
             let change = if let (None, Some(beat)) = (track, beat) {
                 Change::Angle {
@@ -155,7 +162,7 @@ fn angle_edits(
                     beat,
                     degrees,
                 }
-            } else if keyed {
+            } else if current_key.is_some() {
                 Change::UpdateKey { action, local, key }
             } else {
                 Change::InsertKey { action, local, key }

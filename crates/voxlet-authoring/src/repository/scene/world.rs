@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod compact;
+mod delta;
+pub use delta::MountedWorld;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct History {
@@ -41,6 +45,11 @@ pub enum WorldEdit {
         scene: String,
         base_revision: String,
         candidate_revision: String,
+    },
+    #[serde(rename = "world_compact")]
+    Compact {
+        scene: String,
+        base_revision: String,
     },
     #[serde(rename = "world_restore")]
     Restore {
@@ -81,7 +90,7 @@ impl History {
     }
 
     fn archive(&self, root: &Path, id: &str) -> Result<Archive, String> {
-        let archive = Scene::read_archive(&self.path(root, id)?)?;
+        let archive = self.read_revision(root, id)?;
         if archive.manifest.id != id {
             return Err("world revision mismatch".into());
         }
@@ -141,6 +150,10 @@ impl WorldEdit {
                 base_revision,
                 ..
             }
+            | Self::Compact {
+                scene,
+                base_revision,
+            }
             | Self::Restore {
                 scene,
                 base_revision,
@@ -169,6 +182,16 @@ impl WorldEdit {
                 for id in remove_actors {
                     if actors.contains_key(&id) || cast.actors.remove(&id).is_none() {
                         return Err(format!("conflicting or missing actor {id}"));
+                    }
+                    if let Some(stage) = cast
+                        .environment
+                        .as_mut()
+                        .and_then(|env| env.staging.as_mut())
+                    {
+                        stage.surfaces.retain(|track| track.actor != id);
+                        if stage.projection(&id).is_some() {
+                            stage.backdrop = None;
+                        }
                     }
                 }
                 cast.actors.extend(actors);
@@ -213,7 +236,7 @@ impl WorldEdit {
                 }
                 let dest = h.path(&root, &id)?;
                 if dest.try_exists().map_err(|e| e.to_string())? {
-                    h.archive(&root, &id)?.decode()?;
+                    h.materialize(&root, &id)?;
                 } else {
                     Scene::save_archive(&dest, archive)?;
                 }
@@ -249,10 +272,16 @@ impl WorldEdit {
                 h.revisions.push(candidate_revision);
                 h.drafts.clear();
             }
+            Self::Compact { .. } => {
+                let mut reply = h.summary(&root)?;
+                reply["compact"] = h.compact(&root)?;
+                return Ok(reply);
+            }
             Self::Restore { revision, .. } => {
                 if !h.revisions.contains(&revision) {
                     return Err("unpublished world revision".into());
                 }
+                h.materialize(&root, &revision)?;
                 h.revisions.push(revision);
                 h.drafts.clear();
             }

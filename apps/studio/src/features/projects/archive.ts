@@ -60,6 +60,13 @@ function parseActor(raw: unknown): ActorState {
   };
 }
 
+function timeline(raw: unknown) {
+  const t = record(raw, 'timeline');
+  const scale = scalar(t.scale, 'playback speed', -6, 6);
+  if (Math.abs(scale) < 0.1) throw Error('Invalid playback speed');
+  return { timeMs: integer(t.timeMs, 'timeline time', 0, Number.MAX_SAFE_INTEGER), scale, tour: flag(t.tour, 'tour') };
+}
+
 function settings(s: Record<string, unknown>) {
   const t = record(s.transition, 'transition');
   const a = record(s.style, 'style');
@@ -68,6 +75,7 @@ function settings(s: Record<string, unknown>) {
     night: scalar(s.night, 'night', 0, 1), upscale: integer(s.upscale, 'upscale', 1, 8),
     secondary: flag(s.secondary, 'secondary'), fitFrame: flag(s.fitFrame ?? false, 'fitFrame'),
     camera: parseCamera(s.camera),
+    ...(s.timeline === undefined ? {} : { timeline: timeline(s.timeline) }),
     transition: {
       p1x: scalar(t.p1x, 'p1x'), p1y: scalar(t.p1y, 'p1y'), p2x: scalar(t.p2x, 'p2x'), p2y: scalar(t.p2y, 'p2y'),
       duration_ms: scalar(t.duration_ms, 'transition duration', 40, 2500),

@@ -19,6 +19,8 @@ use crate::types::{PretransformedSurfelGpu, SurfelDrawUniformGpu, SurfelMorphUni
 
 pub const DEFAULT_MAX_SURFEL_POINTS_PER_FRAME: u32 = 650_000;
 
+mod patch;
+pub use patch::SurfaceUpload;
 mod sampling;
 pub(crate) use sampling::Sampling;
 
@@ -195,6 +197,7 @@ pub(crate) struct SurfelRendererState {
     pub dummy_u32_buf: wgpu::Buffer,
     pub morph_weights_buf: wgpu::Buffer,
     pub morph_weights_cap: usize,
+    stage: crate::staging::StageBuffers,
     pub surfel_morph: Option<SurfelCrossFormMorphRuntime>,
 }
 
@@ -243,6 +246,7 @@ impl SurfelRendererState {
             dummy_u32_buf,
             morph_weights_buf,
             morph_weights_cap: 1,
+            stage: Default::default(),
             surfel_morph: None,
         }
     }
@@ -250,9 +254,11 @@ impl SurfelRendererState {
     pub fn upload_surfels(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         bundle: &VoxletWorldBundle,
         editable: bool,
-    ) -> usize {
+    ) -> SurfaceUpload {
+        self.stage = crate::staging::StageBuffers::new(bundle.environment.staging.as_ref());
         let mut previous = HashMap::new();
         for asset in self.assets.drain(..) {
             if editable {
@@ -261,7 +267,7 @@ impl SurfelRendererState {
                 }
             }
         }
-        let mut reused = 0;
+        let mut stats = SurfaceUpload::default();
         self.view_lods.clear();
         self.has_view_drivers = bundle.rigs.iter().any(|rig| {
             rig.extensions.as_ref().is_some_and(|ext| {
@@ -274,14 +280,14 @@ impl SurfelRendererState {
         self.cached_draw_bgs.clear();
         self.cached_compute_bgs.clear();
         for s in &bundle.surfels {
-            if let Some(asset) = previous
-                .remove(&s.id)
-                .filter(|a| a.source.as_ref() == Some(s))
-            {
-                self.assets.push(asset);
-                reused += 1;
-                continue;
+            if let Some(mut asset) = previous.remove(&s.id) {
+                if stats.retain(&mut asset, s, queue) {
+                    self.assets.push(asset);
+                    continue;
+                }
             }
+            stats.allocated += 1;
+            stats.point_bytes += s.points.len() * 16;
             let pts_slice: &[[u32; 4]] = if s.points.is_empty() {
                 &[[0u32; 4]]
             } else {
@@ -290,7 +296,12 @@ impl SurfelRendererState {
             let points_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("voxlet-surfel-points"),
                 contents: bytemuck::cast_slice(pts_slice),
-                usage: wgpu::BufferUsages::STORAGE,
+                usage: wgpu::BufferUsages::STORAGE
+                    | if editable {
+                        wgpu::BufferUsages::COPY_DST
+                    } else {
+                        wgpu::BufferUsages::empty()
+                    },
             });
 
             let mut packed_skin = Vec::new();
@@ -355,7 +366,7 @@ impl SurfelRendererState {
                 lod_levels: s.lod_levels.clone(),
             }));
         }
-        reused
+        stats
     }
 
     /// Captures the primary Surfel endpoint (delegates to `capture_endpoint_for`).
@@ -836,6 +847,15 @@ impl SurfelRendererState {
         history.bias = snapshot.surfel_lod_bias;
         let mut desired_total = 0u64;
         for (index, inst) in snapshot.surfel_instances.iter().enumerate() {
+            // Hidden tracks should not consume the visible actors' LOD budget.
+            if snapshot
+                .staging
+                .as_ref()
+                .and_then(|s| s.surfaces.get(&(inst.actor_index, inst.binding_index)))
+                .is_some_and(|(_, key)| key.progress <= 0.)
+            {
+                continue;
+            }
             let rel = inst.bounds_center - frustum.snapped_target;
             let cull_r = if snapshot.shatter_amount > 0.001 {
                 inst.bounds_radius * 2.8
@@ -995,8 +1015,10 @@ impl SurfelRendererState {
                 bytemuck::cast_slice(&snapshot.surfel_skin_matrices),
             );
         }
-        let weight_count = snapshot.surfel_morph_weights.len();
+        let prefix = self.stage.prefix.len();
+        let weight_count = prefix + snapshot.surfel_morph_weights.len();
         if weight_count > self.morph_weights_cap {
+            self.stage.pending = prefix > 0;
             self.morph_weights_cap = weight_count.next_power_of_two();
             self.morph_weights_buf = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("voxlet-surfel-morph-weights"),
@@ -1008,10 +1030,18 @@ impl SurfelRendererState {
             self.cached_draw_bgs.clear();
             self.cached_compute_bgs.clear();
         }
-        if weight_count > 0 {
+        if self.stage.pending {
             queue.write_buffer(
                 &self.morph_weights_buf,
                 0,
+                bytemuck::cast_slice(&self.stage.prefix),
+            );
+            self.stage.pending = false;
+        }
+        if !snapshot.surfel_morph_weights.is_empty() {
+            queue.write_buffer(
+                &self.morph_weights_buf,
+                (prefix * std::mem::size_of::<f32>()) as u64,
                 bytemuck::cast_slice(&snapshot.surfel_morph_weights),
             );
         }
@@ -1138,13 +1168,16 @@ impl SurfelRendererState {
                 weight_ramp: inst.weight_ramp.to_array(),
                 sample_params: [active_count, base, end, slot],
                 morph_params: [
-                    inst.morph_weight_offset,
+                    prefix as u32 + inst.morph_weight_offset,
                     inst.morph_weight_count.min(asset.morph_target_count),
                     asset.point_count,
                     0,
                 ],
                 material_override_rgb: mat_rgb,
                 material_override_pbr: mat_pbr,
+                staging: self
+                    .stage
+                    .uniform(snapshot, inst.actor_index, inst.binding_index),
             };
             queue.write_buffer(&self.draw_ubufs[i], 0, bytemuck::bytes_of(&uniform));
 

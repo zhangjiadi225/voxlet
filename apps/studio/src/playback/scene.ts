@@ -1,10 +1,37 @@
 import type {
   VoxletCamera, VoxletHostPacket as Packet, VoxletInspectionMeta as Meta, VoxletLayerOverride,
-  VoxletStageHandle,
+  VoxletInspectionClip, VoxletStageHandle,
 } from '@voxlet/web';
 import { ProjectProblem } from '../shared/problem.ts';
 import { equipmentPackets, readEquipment, readOverrides, sameEquipment, sameTarget, type Equipment } from './equipment.ts';
 import { checkPalette, samePalette, type Palette } from './palette.ts';
+
+export type SeekScope = 'actor' | 'group' | 'scene';
+
+export function seekScope(meta: Meta | null, choice: SeekScope): SeekScope {
+  if (choice === 'group' && meta?.actors?.find(a => a.id === meta.actorId)?.syncGroup) return 'group';
+  if (choice === 'scene' && meta?.actors?.length && meta.actors.every(a => a.controllable && a.clipCount)) return 'scene';
+  return 'actor';
+}
+
+/** A linked seek moves the world and samples the group's active clips in one
+ * packet. An isolated actor edit can switch clips without moving the world. */
+export function timelineSeek(meta: Meta, clip: string, timeMs: number, scope: SeekScope = 'group'): Packet {
+  const group = scope === 'scene' ? '*' : scope === 'group' && meta.actors?.find(a => a.id === meta.actorId)?.syncGroup;
+  if (group) return { cmd: 'seekTimeline', group, time_ms: timeMs };
+  return { cmd: 'seekActorTimeMs', actor_id: meta.actorId, clip_id: clip, time_ms: timeMs };
+}
+
+/** The film strip is in drawing order, even when the scene clock leads it. */
+export function drawingSceneTime(meta: Meta, clip: VoxletInspectionClip, drawingMs: number): number {
+  const phase = meta.actors?.find(a => a.id === meta.actorId)?.phaseMs ?? 0;
+  const local = drawingMs - phase;
+  if (local >= 0) return local;
+  const duration = Math.max(16, clip.durationMs);
+  if (clip.loopMode === 'Loop') return (local % duration + duration) % duration;
+  if (clip.loopMode === 'PingPong') return Math.max(0, 2 * duration - drawingMs - phase);
+  return 0;
+}
 
 export interface SceneSettings {
   night: number;
@@ -28,6 +55,7 @@ export interface ActorState {
 export interface SceneState extends SceneSettings, ActorState {
   actor: string;
   camera: VoxletCamera;
+  timeline?: { timeMs: number; scale: number; tour: boolean };
   /** The focused actor has the fields above. Only other edited actors live here. */
   actors?: Record<string, ActorState>;
 }
@@ -54,7 +82,11 @@ function captureCast(stage: VoxletStageHandle, meta: Meta) {
 function readScene(stage: VoxletStageHandle, expected: Meta, settings: SceneSettings) {
   const meta = stage.getInspectionMeta();
   if (!meta?.camera || !sameTarget(meta, expected)) throw Error('Scene changed');
-  const base = { ...settings, camera: meta.cameraGoal ?? meta.camera, actor: meta.actorId };
+  const clock = meta.timeline;
+  const timeline = clock && (clock.scale !== 1 || clock.tour || (clock.paused && clock.timeMs > 0))
+    ? { timeMs: clock.paused || clock.scale < 0 ? clock.timeMs : 0, scale: clock.scale, tour: clock.tour }
+    : undefined;
+  const base = { ...settings, camera: meta.cameraGoal ?? meta.camera, actor: meta.actorId, timeline };
   const cast = meta.actors && meta.actors.length > 1 ? captureCast(stage, meta) : null;
   return { meta, base, cast };
 }
@@ -74,8 +106,10 @@ function readPose(stage: VoxletStageHandle, meta: Meta) {
   if (meta.clips.length && !meta.clips.some(c => c.id === clip)) throw Error(`Unknown clip · ${clip}`);
 
   const cursorTime = t ? Math.max(0, Math.floor(t.sampledTimeMs ?? t.clipClockMs)) : 0;
-  // A playing clip starts at zero on every replay. Pause to pin an exact starting pose.
-  const time = t?.paused ? Math.max(0, Math.floor(t.requestedTimeMs ?? cursorTime)) : 0;
+  // Forward replay restarts the group. Reverse starts at the saved pose.
+  const actor = meta.actors?.find(a => a.id === meta.actorId);
+  const time = t && (t.paused || t.timeScale < 0) ? Math.max(0, Math.floor(t.requestedTimeMs ?? cursorTime))
+    : actor?.syncGroup ? actor.phaseMs ?? 0 : 0;
   return { cursorTime, time, clip: meta.clips.length ? clip! : null };
 }
 
@@ -100,8 +134,16 @@ export function captureView(stage: VoxletStageHandle, expected: Meta, settings: 
 }
 
 export function scenePackets(scene: SceneState, meta: Meta): Packet[] {
+  const clock = scene.timeline;
+  const transport: Packet[] = clock ? [
+    { cmd: 'setTimeScale', scale: clock.scale },
+    { cmd: 'setTourPlaying', playing: clock.tour },
+    // Actor overrides below already contain absolute clocks, including each offset.
+    { cmd: 'seekTimeline', time_ms: clock.timeMs },
+  ] : [];
   return [
     { cmd: 'setCamera', ...scene.camera },
+    ...transport,
     { cmd: 'setTransitionConfig', ...scene.transition },
     { cmd: 'setNightBlend', value: scene.night },
     { cmd: 'setRenderStyle', ...scene.style },

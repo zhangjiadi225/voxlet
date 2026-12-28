@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as mod from '../../wasm/voxlet_ffi.js';
-import { STYLE_STUDIES, studyScenerySeek } from '../../src/registries/styleStudies.ts';
+import { STYLE_STUDIES } from '../../src/registries/styleStudies.ts';
+import { timelineSeek } from '../../src/playback/scene.ts';
 import { prepareStudy, checkDrawing } from '../../src/features/recolor/drawing.ts';
 import { studyProject } from '../../src/features/projects/examples.ts';
 import { packProject, unpackProject } from '../../src/features/projects/archive.ts';
@@ -29,7 +30,7 @@ for (const study of STYLE_STUDIES) {
     if (study.id === 'hibit-3d') {
       checkInspectionSeek(copy, binding.meta);
     } else {
-      assert.equal(studyScenerySeek(binding.meta, copy.scene.clip, 15570), undefined);
+      assert.equal(timelineSeek(binding.meta, copy.scene.clip, 15570).cmd, 'seekActorTimeMs');
     }
     const action = source.actions[copy.scene.clip];
     assert.equal(action.looped, true);
@@ -52,12 +53,12 @@ for (const study of STYLE_STUDIES) {
 function checkInspectionSeek(copy, meta) {
   const { clip } = copy.scene;
   const time = 15570;
-  const packet = studyScenerySeek(meta, clip, time);
-  assert.deepEqual(packet, { cmd: 'seekActorTimeMs', actor_id: 'vista', clip_id: 'idle', time_ms: time });
-  assert.equal(studyScenerySeek({ ...meta, bundleId: 'other' }, clip, time), undefined);
-  assert.equal(studyScenerySeek({ ...meta, actorId: 'vista' }, clip, time), undefined);
-  assert.equal(studyScenerySeek(meta, '__rest', time), undefined);
-  assert.equal(studyScenerySeek({ ...meta, actors: [] }, clip, time), undefined);
+  const packet = timelineSeek(meta, clip, time);
+  assert.deepEqual(packet, { cmd: 'seekTimeline', group: 'inspection', time_ms: time });
+  assert.deepEqual(timelineSeek({ ...meta, bundleId: 'other' }, clip, time), packet);
+  assert.deepEqual(timelineSeek({ ...meta, actorId: 'vista' }, 'idle', time), packet);
+  assert.deepEqual(timelineSeek(meta, clip, time, 'actor'),
+    { cmd: 'seekActorTimeMs', actor_id: 'subject', clip_id: clip, time_ms: time });
 
   const engine = mod.WasmVoxletEngine.createHeadless();
   try {
@@ -65,6 +66,8 @@ function checkInspectionSeek(copy, meta) {
     engine.sendPacket(JSON.stringify({ cmd: 'setPaused', paused: true }));
     engine.sendPacket(JSON.stringify(packet));
     engine.stepDeterministic(0);
+    assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).sceneTimeMs, time);
+    assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
     engine.setInspectActor('vista');
     assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
   } finally {

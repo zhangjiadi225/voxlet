@@ -279,7 +279,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
         onErrorRef.current?.('Runtime commands require a loaded scene');
         return;
       }
-      if (!declarative && pkt.cmd === 'seekActorTimeMs' && engineRef.current) {
+      if (!declarative && (pkt.cmd === 'seekActorTimeMs' || pkt.cmd === 'seekTimeline') && engineRef.current) {
         onErrorRef.current?.('An exact seek requires a loaded scene');
         return;
       }

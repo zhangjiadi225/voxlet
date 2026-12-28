@@ -351,6 +351,17 @@ impl VoxletSimulation {
                 &mut frame.layer_instances,
                 Some(&mut actors),
             );
+            if let Some(projection) = self
+                .bundle
+                .environment
+                .staging
+                .as_ref()
+                .and_then(|stage| stage.projection(&spec.id))
+            {
+                for card in &mut frame.card_instances[cards_before..] {
+                    card.backdrop = Some(projection);
+                }
+            }
             if inputs.previous.is_none() {
                 finish_cards(
                     &mut frame.card_instances[cards_before..],

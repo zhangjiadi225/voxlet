@@ -16,6 +16,8 @@ Use this skill for editable pixel and particle entities and whenever **creating,
 - Preserve supplied artwork where it carries important visual detail. Separate the parts that need independent control. Generate or draw missing material only where the brief calls for it, and keep inferred areas distinguishable from observed ones.
 - Keep identities and relationships stable across edits. Read the current revision, locks and checks. Trial the smallest meaningful change, compare it with the original under the same conditions, and inspect neighboring and hidden areas before accepting.
 
+Use [reference analysis](../voxlet-reference/SKILL.md) when the user supplies a target, [motion design](../voxlet-motion/SKILL.md) for timed action and [dynamic visual QA](../voxlet-visual-qa/SKILL.md) before accepting an animated result. These workflows apply across styles. A reference or an established direction takes precedence over presets.
+
 For file formats, coordinate conventions, editing commands and preview limits, see [particle world authoring](../../docs/PARTICLE_WORLDS.md).
 
 ## 1-Page Quick Router (For First-Time Agents)

@@ -7,7 +7,7 @@ import { changePair, checkPalette, replacePalette, samePalette } from '../src/pl
 import {
   equipmentPackets, readEquipment, readOverrides, replaceEquipment,
 } from '../src/playback/equipment.ts';
-import { assertApplied, captureScene, captureView, scenePackets } from '../src/playback/scene.ts';
+import { assertApplied, captureScene, captureView, drawingSceneTime, scenePackets } from '../src/playback/scene.ts';
 import { collectProject, resolveAsset } from '../src/features/projects/sources.ts';
 import { eventPacket, parseStoryboard, sparkParams, standaloneEvents, EMPTY_STORYBOARD } from '../src/playback/storyboard.ts';
 import { problemText } from '../src/shared/problem.ts';
@@ -49,6 +49,22 @@ const effect = id => {
   return makeEffect({ effect: id, color, duration, target: target.id }, meta, EMPTY_STORYBOARD);
 };
 const project = { title: '副本', primary, scene, board: effect('evolve'), targets: [target] };
+
+test('scrubbing a phase-shifted drawing uses its first reachable scene time', () => {
+  const focused = { ...meta, actors: [{ id: meta.actorId, phaseMs: 150 }] };
+  const at = (loopMode, ms) => drawingSceneTime(focused, { durationMs: 500, loopMode }, ms);
+  assert.equal(at('Loop', 275), 125);
+  assert.equal(at('Loop', 75), 425);
+  assert.equal(at('PingPong', 75), 775);
+  assert.equal(at('Once', 75), 0);
+});
+
+test('project clocks reject unsafe or unplayable values before export', async () => {
+  for (const [timeMs, scale] of [[-1, 1], [2 ** 53, 1], [0, 0], [0, -7]]) {
+    const timeline = { timeMs, scale, tour: false };
+    await assert.rejects(packProject({ ...project, scene: { ...scene, timeline } }, 'local'), /time|speed/);
+  }
+});
 
 test('standalone exports bind the selected actor until the morph, preserving explicit and broadcast targets', () => {
   const clip = actor_id => ({ time_ms: 0, event: { kind: 'play_clip', actor_id, clip_id: 'idle' } });

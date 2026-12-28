@@ -141,8 +141,12 @@ export interface VoxletLiveLayers {
 }
 
 /** Times are local integer milliseconds. The drawing clock is never expanded by inserting a key. */
-export type VoxletAngleKey = { ms: number; deg: number };
+export type VoxletTimingCurve = 'ease_in' | 'ease_out' | 'ease_in_out' | [number, number, number, number];
+export type VoxletAngleKey = { ms: number; deg: number; ease?: VoxletTimingCurve };
 export type VoxletTrsKey = {
+  /** Incoming segment, expressed in local translation coordinates. */
+  ease?: VoxletTimingCurve;
+  path?: { controls: [XYZ, XYZ]; orient?: boolean };
   ms: number;
   translation: XYZ;
   /** Unit quaternion in x, y, z, w order, relative to rest. */
@@ -187,7 +191,7 @@ export interface VoxletDriverSpec {
     input: number;
     value:
       | { kind: 'scalar'; value: number }
-      | ({ kind: 'trs' } & Omit<VoxletTrsKey, 'ms'>)
+      | ({ kind: 'trs' } & Omit<VoxletTrsKey, 'ms' | 'ease' | 'path'>)
       | { kind: 'bool'; value: boolean }
       | { kind: 'material_index'; index: number };
   }>;
@@ -543,6 +547,30 @@ export type VoxletSplitInput =
       max_edge?: number;
     };
 
+export type VoxletSurfaceReveal =
+  | { kind: 'horizontal' }
+  | { kind: 'axis'; from: XYZ; to: XYZ }
+  | { kind: 'radial'; center: XYZ; radius: number }
+  | { kind: 'noise'; seed: number }
+  | { kind: 'mask'; size: XY; values: number[] }
+  | { kind: 'path'; points: XYZ[] };
+
+/** Ordered keys on the scene clock. A positive duration loops, zero holds. */
+export interface VoxletStaging {
+  duration_ms?: number;
+  backdrop?: { actor: string; projection: 'screen' | 'panorama' } | null;
+  lighting?: Array<{ ms: number; night: number; intensity?: number }>;
+  surfaces?: Array<{
+    actor: string;
+    part?: string | null;
+    /** Use a resolved actor parameter in place of the progress keys. */
+    param?: string | null;
+    trail?: number;
+    reveal?: VoxletSurfaceReveal;
+    keys?: Array<{ ms: number; progress?: number; emission?: number; flow?: number; glow?: number }>;
+  }>;
+}
+
 export type VoxletAuthorRequest =
   | { op: 'split'; entity_id: string; license?: string; size: XY; input: VoxletSplitInput }
   | { op: 'sprite_plan'; size: XY; rgba_hex: string; options?: VoxletSpritePlanOptions }
@@ -559,10 +587,10 @@ export type VoxletAuthorRequest =
         assets: Record<string, { directory: string; rep: string; revision?: string | null; require_approved?: boolean }>;
         actors: Record<string, {
           asset: string; position?: XYZ; yaw_deg?: number; scale?: number; action?: string;
-          phase_ms?: number; equipment?: Record<string, string | null>;
+          phase_ms?: number; sync_group?: string; equipment?: Record<string, string | null>;
         }>;
         cameras?: Array<{ id: string; name: string; target: XYZ; yaw_rad: number; pitch_rad: number; ortho_height_voxels: number }>;
-        environment?: Fields;
+        environment?: Fields & { staging?: VoxletStaging };
         acceptance?: VoxletSceneInspection;
       };
       perform?: { selection: Selection; action: string };

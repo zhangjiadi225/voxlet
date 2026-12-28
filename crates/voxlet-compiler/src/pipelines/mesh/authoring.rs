@@ -439,6 +439,8 @@ fn actions(
                     translation: key.translation,
                     rotation_quat: key.rotation_quat,
                     scale: key.scale,
+                    path: None,
+                    ease: None,
                 });
             }
             tracks.insert(names[joint].clone(), JointTrack::Trs { keys });

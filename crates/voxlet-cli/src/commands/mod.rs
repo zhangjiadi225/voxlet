@@ -403,6 +403,8 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
                 "id": a.id,
                 "rig_id": a.rig_id,
                 "active_clip": a.initial_clip_id(),
+                "sync_group": a.behavior.sync_group(),
+                "phase_ms": a.behavior.phase_ms(),
                 "position": a.initial_position,
                 "scale": a.scale,
                 "clips": clips,

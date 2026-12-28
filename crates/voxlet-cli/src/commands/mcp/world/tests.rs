@@ -1,7 +1,8 @@
 use super::{load, McpSession};
 use crate::commands::entity::operations::dispatch;
 use image::{Rgba, RgbaImage};
-use serde_json::json;
+use serde_json::{json, Value};
+use std::fs;
 use voxlet_compiler::media::storage::ScratchDir;
 
 #[test]
@@ -97,12 +98,55 @@ fn a_tiled_source_can_grow_a_cast_without_changing_the_mounted_take() {
     assert_eq!(history()["cast"]["actors"]["b"]["asset"], "sand");
     assert!(edit(accept.clone()).is_err());
     assert_eq!(session.sim.as_ref().unwrap().bundle.actors.len(), 1);
-    let refresh = json!({"base_scene_id":initial["scene_id"]});
-    load(&mut session, path, &refresh).unwrap();
+
+    let query = json!({"op":"world_delta","base_scene_id":initial["scene_id"]});
+    assert!(dispatch(false, &scene, query.clone(), Some("draft")).is_err());
+    let result = dispatch(false, &scene, query, None).unwrap();
+    assert!(result["delta_bytes"].as_u64() < result["full_bytes"].as_u64());
+    let refresh = json!({"base_scene_id":initial["scene_id"],"delta":result["delta"]});
+    let mut bad = refresh.clone();
+    bad["delta"]["vxc"]["data"] = json!("AAAA");
+    let generation = session.generation;
+    assert!(load(&mut session, path, &bad).is_err());
+    assert!(load(&mut session, path, &json!({"delta":result["delta"]})).is_err());
+    assert_eq!(generation, session.generation);
+    // No reading the target payloads, even on a machine that has only
+    // received the new cast metadata and the opaque patch.
+    let files = [
+        candidate.join("scene.vxc"),
+        candidate.join("locations.json"),
+    ];
+    for file in &files {
+        fs::rename(file, file.with_extension("held")).unwrap();
+    }
+    let update = load(&mut session, path, &refresh).unwrap();
+    assert_eq!(payload(update)["delta_applied"], true);
+    for file in &files {
+        fs::rename(file.with_extension("held"), file).unwrap();
+    }
     assert!(load(&mut session, path, &refresh).is_err());
     let sim = session.sim.as_ref().unwrap();
     assert_eq!(sim.bundle.actors.len(), 2);
     assert_eq!(sim.camera.yaw_rad, 0.3);
+    let focus = |region| json!({"base_scene_id":published["scene_id"],"region":region});
+    let invalid = focus(json!({"min":[0,0,0],"max":[1,0,1]}));
+    assert!(load(&mut session, path, &invalid).is_err());
+    let window = focus(json!({"min":[0,-1,-1],"max":[8,1,1]}));
+    let left = payload(load(&mut session, path, &window).unwrap());
+    assert_eq!(left["unloaded_actors"], json!(["b"]));
+    assert_eq!(left["reset_actors"], json!([]));
+    let empty = focus(json!({"min":[1,-1,-1],"max":[8,1,1]}));
+    let reply = payload(load(&mut session, path, &empty).unwrap());
+    assert_eq!(reply["resident_surfaces"], 0);
+    assert!(session.sim.as_ref().unwrap().bundle.rigs.is_empty());
+    let pinned = focus(json!({"min":[1,-1,-1],"max":[8,1,1],"always_loaded":["b"]}));
+    let right = payload(load(&mut session, path, &pinned).unwrap());
+    assert_eq!(right["reset_actors"], json!(["b"]));
+    assert_eq!(session.sim.as_ref().unwrap().bundle.actors[0].id, "b");
+    let all = payload(load(&mut session, path, &focus(Value::Null)).unwrap());
+    assert_eq!(all["reset_actors"], json!(["a"]));
+    assert_eq!(all["actors"], 2);
+    assert_eq!(session.sim.as_ref().unwrap().camera.yaw_rad, 0.3);
     let removal = edit(json!({
         "mode":"world_trial","scene":"scenes/arena",
         "base_revision":published["base_revision"],"remove_actors":["a"]
@@ -120,4 +164,54 @@ fn a_tiled_source_can_grow_a_cast_without_changing_the_mounted_take() {
     assert_eq!(restored["scene_id"], base["scene_id"]);
     assert_ne!(restored["base_revision"], base["base_revision"]);
     assert!(edit(accept).is_err());
+    let compact = |base: &Value| {
+        edit(json!({"mode":"world_compact","scene":"scenes/arena","base_revision":base}))
+    };
+    assert!(compact(&published["base_revision"]).is_err());
+    let pending=edit(json!({"mode":"world_trial","scene":"scenes/arena",
+        "base_revision":restored["base_revision"], "actors":{"c":{"asset":"sand","position":[12,0,0]}}})).unwrap();
+    let packed = compact(&restored["base_revision"]).unwrap();
+    assert_eq!(packed["compact"]["packed"][0], published["scene_id"]);
+    assert!(packed["compact"]["bytes_saved"].as_u64().unwrap() > 0);
+    assert_eq!(packed["drafts"][0], pending["candidate_revision"]);
+    let draft = std::path::Path::new(pending["candidate_path"].as_str().unwrap());
+    assert!(draft.join("scene.vxc").is_file());
+    assert!(scene.join("scene.vxc").is_file());
+    assert!(candidate.join("world.delta.json").is_file());
+    assert!(files.iter().all(|p| !p.exists()));
+    assert_eq!(
+        compact(&restored["base_revision"]).unwrap()["compact"]["bytes_saved"],
+        0
+    );
+    // The mounted publication is now a compacted base. A reverse delta
+    // can still be built, verified and applied.
+    let reverse = dispatch(
+        false,
+        &scene,
+        json!({"op":"world_delta","base_scene_id":published["scene_id"]}),
+        None,
+    )
+    .unwrap();
+    let reverse = json!({"base_scene_id":published["scene_id"],"delta":reverse["delta"]});
+    load(&mut session, path, &reverse).unwrap();
+    assert_eq!(session.sim.as_ref().unwrap().bundle.actors.len(), 1);
+    let reselect = || {
+        edit(json!({"mode":"world_restore","scene":"scenes/arena",
+        "base_revision":restored["base_revision"],"revision":published["scene_id"]}))
+    };
+    let saved = fs::read(candidate.join("world.delta.json")).unwrap();
+    fs::write(candidate.join("world.delta.json"), b"{}").unwrap();
+    assert!(reselect().is_err());
+    assert_eq!(history()["scene_id"], restored["scene_id"]);
+    fs::write(candidate.join("world.delta.json"), saved).unwrap();
+    let again = reselect().unwrap();
+    assert_eq!(again["scene_id"], published["scene_id"]);
+    assert!(files.iter().all(|p| p.is_file()));
+    assert_eq!(again["cast"], published["cast"]);
 }
+
+fn payload(result: Value) -> Value {
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+mod growth;

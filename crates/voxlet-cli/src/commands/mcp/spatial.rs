@@ -257,7 +257,7 @@ pub(super) fn call_actor_update(session: &mut McpSession, args: &Value) -> Value
     let mut warnings: Vec<String> = Vec::new();
     if let Some(ref cid) = new_clip {
         match &mut actor.behavior {
-            ActorBehavior::Stationary { clip_id, .. } => {
+            ActorBehavior::Stationary { clip_id, .. } | ActorBehavior::Synced { clip_id, .. } => {
                 *clip_id = cid.clone();
             }
             ActorBehavior::SplinePatrol { walk_clip_id, .. } => {

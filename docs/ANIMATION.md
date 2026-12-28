@@ -2,6 +2,33 @@
 
 An action has a local clock that advances even when the camera culls the actor or several video frames share a single drawing. Use this clock for action events. Use the scene clock for scheduling commands across actors. Rendering resolves direction, art ticks and blends separately.
 
+## Linked actors and scene time
+
+Use an exact `sync_group` name on each stationary cast member that should scrub together. Membership travels with the compiled actor in a v6 scene (capability `CAP_SYNC_GROUPS`). Each actor keeps its own clip and can lead by `phase_ms`, from zero through the authored clip duration. A duet might use the following cast fragment.
+
+```json
+{
+  "actors": {
+    "lead": { "asset": "dancer", "action": "swing", "sync_group": "duet" },
+    "echo": { "asset": "dancer", "action": "swing", "sync_group": "duet", "phase_ms": 150 }
+  }
+}
+```
+
+Send the host packets below in order. Evaluate a frame with zero elapsed time to inspect the paused result. The scene is at 500 ms. The lead requests 500 ms and the echo requests 650 ms. Each clip then applies its own loop, hold and art cadence. The active camera tour, scene lighting, surface reveals and effects following scene time sample the same 500 ms.
+
+```json
+[
+  { "cmd": "setPaused", "paused": true },
+  { "cmd": "seekTimeline", "time_ms": 500, "group": "duet" }
+]
+```
+
+- `seekTimeline` with `group: "*"` includes every stationary actor. Omit `group` to move only the scene clock, for example while restoring saved local playheads. A missing group or invalid target fails before any writes. Placements and other groups retain their current state.
+- To change a single clip or correct one actor independently, use `seekActorTimeMs` with its actor and clip IDs. The next group seek uses that clip and reapplies the authored offset. Studio exposes the same choice in **Seek scope**. Its millisecond input shows scene time in linked modes and sampled clip time in actor mode.
+- Send `{"cmd":"setTimeScale","scale":-1}` then `{"cmd":"setPaused","paused":false}` to run a stationary cast backwards. Return to scale 1 to advance from the current pose. Speed magnitude is clamped to 0.1–6. Reverse clamps at the start, clears active clip queues and transitions, and emits no forward clip crossings. Scenes with patrols or formations reject negative speed.
+- A seek samples authored tracks. Persistent emitters, physics, runtime bursts, manual effect clocks and other stateful inputs require replay from their origin to reconstruct history. For a fresh simulation replay use `seekTimeMs` or the exact storyboard clock below.
+
 ## Subscribe and play
 
 Use the actor and action IDs from the loaded scene. For the [inspector duet](../examples/authoring/inspector/duet-front.json), pass the following arguments to `voxlet_send_packet` or send the two `HostPacket` objects in order. In Rust, advance with `VoxletSimulation::step` and read `drain_events()` once per update.
@@ -78,7 +105,7 @@ Positive playback emits crossings in `(previous, current]`. Explicit playback al
 
 Passive patrol subscriptions follow the actual stride rate. A stop reports crossings through the distance traveled, then the stop action enters at clock zero. The navigation system holds that pose for the remainder of the update. A requested sequence keeps its own playback rate during patrols. A final `Once` or `Hold` action releases its priority on completion. Its clock continues at scene speed and its final pose stays visible across patrol stops until another playback request or seek.
 
-Pausing, evaluating the current picture and inspecting from another camera produce no action crossings. Exact or indexed seeks clear that actor's queue and move silently. A scene seek clears all queues and keeps the subscriptions. The next positive advance starts at the new clock. Already delivered actions belong to the host, which decides how to handle replay and side effects. Removing an instance also removes its tracks and undrained action events. A new instance that reuses the ID starts fresh. Subscriptions and queues are runtime state and do not change the bundle format.
+Pausing, evaluating the current picture and inspecting from another camera produce no action crossings. Exact or indexed seeks clear that actor's queue and move silently. The reset-and-replay command `seekTimeMs` clears all queues and keeps the subscriptions. A linked seek silently interrupts only its targeted clips. The next positive advance starts at the new clock. Already delivered actions belong to the host, which decides how to handle replay and side effects. Removing an instance also removes its tracks and undrained action events. A new instance that reuses the ID starts fresh. Subscriptions and queues are runtime state and do not change the bundle format.
 
 Drain frequently. Once the pending event queue reaches 4,096 entries, additional action notifications are dropped and one `animationOverflow` warning is added. Playback continues. Discard assumptions about missed markers and observe current playback before deciding what to do next.
 

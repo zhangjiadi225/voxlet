@@ -55,7 +55,9 @@ pub(super) fn driver(route: Route) -> Value {
     let mut axis = vector(3);
     axis["description"] = json!("Nonzero local axis. Scalar samples add a rotation in degrees.");
     let mut trs = super::motion_key(true);
-    trs["properties"].as_object_mut().unwrap().remove("ms");
+    for key in ["ms", "ease", "path"] {
+        trs["properties"].as_object_mut().unwrap().remove(key);
+    }
     trs["properties"]["kind"] = json!({"const":"trs"});
     trs["required"] = json!(["kind", "translation", "rotation_quat", "scale"]);
     trs["description"] = json!("Use a unit XYZW quaternion and positive scales.");

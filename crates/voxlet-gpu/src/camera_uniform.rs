@@ -178,7 +178,15 @@ pub(crate) fn compute_camera_frustum(
         ],
         morph_anchor_yaw: [0.0; 4],
         morph_size_pivot: [0.0; 4],
-        surface_options: [0.0; 4],
+        surface_options: [
+            0.0,
+            snap.staging
+                .as_ref()
+                .and_then(|s| s.lighting)
+                .map_or(1., |k| k.intensity),
+            0.0,
+            0.0,
+        ],
         morph_params: [0.0; 4],
         hd2d_params,
     };

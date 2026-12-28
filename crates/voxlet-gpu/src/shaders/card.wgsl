@@ -113,6 +113,12 @@ fn vs_card(@location(0) quad_uv: vec2<f32>, inst: CardInstanceIn) -> CardVsOut {
     out.blend_meta = inst.blend_meta;
     out.world_right = right_dir;
     out.world_up = up_dir;
+    if (facing == 3u || facing == 4u) {
+        // A backdrop is a camera layer. Do not inherit actor pivot, wind or FFD.
+        out.clip_pos = vec4<f32>(quad_uv * 2.0 - 1.0, 0.999, 1.0);
+        out.uv = tex;
+        out.world_normal = -u_cam.cam_forward.xyz;
+    }
     return out;
 }
 
@@ -161,12 +167,27 @@ fn sample_card_bevel_height(
 fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let w = i32(max(in.tex_meta.x & 65535u, 1u));
     let h = i32(max(in.tex_meta.x >> 16u, 1u));
-    let uv = clamp(in.uv.xy / in.uv.z, vec2<f32>(0.0), vec2<f32>(1.0));
+    let facing = in.tex_meta.w & 63u;
+    let background = facing == 3u || facing == 4u;
+    var uv = clamp(in.uv.xy / in.uv.z, vec2<f32>(0.0), vec2<f32>(1.0));
+    let aspect = u_cam.viewport_time.x / u_cam.viewport_time.y;
+    if (facing == 3u) {
+        // Cover, cropping around the center rather than stretching the artwork.
+        let ratio = aspect * f32(h) / f32(w);
+        uv = (uv - 0.5) * min(vec2<f32>(ratio, 1.0 / ratio), vec2<f32>(1.0)) + 0.5;
+    } else if (facing == 4u) {
+        // 60-degree vertical sky lens also works with orthographic foregrounds.
+        let ray = normalize(u_cam.cam_forward.xyz
+            + 0.57735027 * ((uv.x * 2.0 - 1.0) * aspect * u_cam.cam_right.xyz
+                          + (1.0 - uv.y * 2.0) * u_cam.cam_up.xyz));
+        uv = vec2<f32>(fract(0.5 + atan2(ray.x, ray.y) / 6.2831853),
+            0.5 - asin(clamp(ray.z, -1.0, 1.0)) / 3.14159265);
+    }
     let tx = clamp(i32(floor(uv.x * f32(w))), 0, w - 1);
     let is_true_color = (in.tex_meta.w & 192u) != 0u;
     let ffd_blink = f32(in.blend_meta.w >> 16u) / 65535.0;
     var uv_y = uv.y;
-    if (is_true_color && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
+    if (!background && is_true_color && ffd_blink > 0.15 && uv_y >= 0.24 && uv_y <= 0.38) {
         let eye_scale = max(1.0 - ffd_blink * 0.55, 0.25);
         uv_y = clamp(0.31 + (uv_y - 0.31) / eye_scale, 0.24, 0.38);
     }
@@ -175,7 +196,7 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
     let id_rg = encode_outline_id(outline_grp);
 
     var out: RaymarchedGbufferOutput;
-    out.depth = compute_ortho_depth(in.world_pos);
+    out.depth = select(compute_ortho_depth(in.world_pos), 0.999, background);
     let pix_idx = u32(ty * w + tx);
     let b = f32(in.blend_meta.y) / 65535.0;
     let blending = b > 0.002 && b < 0.998 && in.blend_meta.x != in.tex_meta.z;
@@ -195,7 +216,7 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
         }
         var out_normal = normalize(in.world_normal);
         let sprite_lit = u_cam.hd2d_params.w;
-        if (sprite_lit > 0.01) {
+        if (!background && sprite_lit > 0.01) {
             let h_l = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx - 1, ty);
             let h_r = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx + 1, ty);
             let h_u = sample_card_bevel_height(in.tex_meta, in.blend_meta.x, b, w, h, tx, ty - 1);
@@ -211,7 +232,7 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
         }
         out.albedo_emissive = vec4<f32>(out_rgb, 0.0);
         out.normal_ao = vec4<f32>(out_normal * 0.5 + 0.5, 1.0);
-        out.id_mat = vec4<f32>(id_rg.x, id_rg.y, 7.0 / 16.0, 0.78);
+        out.id_mat = vec4<f32>(id_rg.x, id_rg.y, select(7.0, 12.0, background) / 16.0, 0.78);
         return out;
     }
 
@@ -239,7 +260,7 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
 
     out.albedo_emissive = vec4<f32>(base_col, slot.params.x);
     out.normal_ao = vec4<f32>(normalize(in.world_normal) * 0.5 + 0.5, 0.92);
-    out.id_mat = vec4<f32>(id_rg.x, id_rg.y, slot.params.w / 16.0, slot.params.y);
+    out.id_mat = vec4<f32>(id_rg.x, id_rg.y, select(slot.params.w, 12.0, background) / 16.0, slot.params.y);
     return out;
 }
 

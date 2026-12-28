@@ -97,6 +97,12 @@ impl VoxletSimulation {
             } => {
                 self.sequence_target(actor_id, clips)?;
             }
+            HostPacket::SetTimeScale { scale } => {
+                self.timeline_speed(*scale)?;
+            }
+            HostPacket::SeekTimeline { time_ms, group } => {
+                self.timeline_targets(*time_ms, group.as_deref())?;
+            }
             HostPacket::SeekActorTimeMs {
                 actor_id,
                 clip_id,
