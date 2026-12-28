@@ -172,3 +172,46 @@ fn batch_rejects_a_retained_last_surface_before_touching_the_first() {
         changed
     );
 }
+
+#[test]
+fn same_resolution_card_releases_surface_targets_and_can_return_to_3d() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let world = make_surfel_bundle(skinned_sphere(8192));
+    let mut snap = VoxletSimulation::new(world.clone()).evaluate_snapshot();
+    snap.surfel_use_compute = true;
+    gpu.try_upload_editable(&world).unwrap();
+    let before = gpu.estimated_scene_bytes();
+    assert!(gpu.last_render_stats().is_none());
+    let (original, stats) = gpu.render_rgba8_frame(&world, &snap, 384, 384).unwrap();
+    assert!(stats.active_surfels > 0);
+    assert!(gpu.targets.as_ref().unwrap().ewa.is_some());
+    assert!(gpu.surfel_state.pretransformed_buf.is_some());
+    assert!(gpu.estimated_scene_bytes() >= before + 384 * 384 * 52);
+
+    let mut idle = snap.clone();
+    idle.surfel_instances.clear();
+    for _ in 0..119 {
+        gpu.advance_headless_frame(&world, &idle);
+    }
+    assert!(gpu.surfel_state.pretransformed_buf.is_some());
+    gpu.advance_headless_frame(&world, &idle);
+    assert!(gpu.surfel_state.pretransformed_buf.is_none());
+    gpu.render_rgba8_frame(&world, &snap, 384, 384).unwrap();
+    assert!(gpu.surfel_state.pretransformed_buf.is_some());
+
+    let card = super::make_card_test_bundle();
+    gpu.try_upload_bundle(&card).unwrap();
+    assert!(gpu.last_render_stats().is_none());
+    assert!(gpu.surfel_state.pretransformed_buf.is_none());
+    assert!(gpu.targets.as_ref().unwrap().ewa.is_none());
+    let snap2 = VoxletSimulation::new(card.clone()).evaluate_snapshot();
+    gpu.render_rgba8_frame(&card, &snap2, 384, 384).unwrap();
+    assert_eq!(gpu.last_render_stats().unwrap().active_surfels, 0);
+    gpu.try_upload_bundle(&world).unwrap();
+    assert_eq!(
+        gpu.render_rgba8_frame(&world, &snap, 384, 384).unwrap().0,
+        original
+    );
+}

@@ -191,6 +191,11 @@ impl WasmVoxletEngine {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    #[wasm_bindgen(js_name = getPerformanceJson)]
+    pub fn get_performance_json(&self) -> String {
+        self.runtime.performance_json()
+    }
+
     #[wasm_bindgen(js_name = getInspectionMetaJson)]
     pub fn get_inspection_meta_json(&self) -> String {
         self.runtime.inspection_meta_json()

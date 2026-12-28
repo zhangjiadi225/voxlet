@@ -175,6 +175,51 @@ impl SurfelMorphTable {
     }
 }
 
+/// A packed point stream is shared across scene, simulation and editable GPU
+/// snapshots. A write detaches only this surface, once per shared snapshot.
+/// The serialized field is still the original vector of 16-byte records.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SurfelPoints(std::sync::Arc<Vec<[u32; 4]>>);
+
+impl From<Vec<[u32; 4]>> for SurfelPoints {
+    fn from(words: Vec<[u32; 4]>) -> Self {
+        Self(std::sync::Arc::new(words))
+    }
+}
+
+impl std::ops::Deref for SurfelPoints {
+    type Target = Vec<[u32; 4]>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SurfelPoints {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<'a> IntoIterator for &'a SurfelPoints {
+    type Item = &'a [u32; 4];
+    type IntoIter = std::slice::Iter<'a, [u32; 4]>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut SurfelPoints {
+    type Item = &'a mut [u32; 4];
+    type IntoIter = std::slice::IterMut<'a, [u32; 4]>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 /// Hollow 3D Surface Particle Shell asset stored in progressive prefix-LOD order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SurfelAsset {
@@ -192,7 +237,7 @@ pub struct SurfelAsset {
     /// - `w1`: `(pos_z_u16) | (radius_u16 << 16)`
     /// - `w2`: `le_bytes([r, g, b, metallic_u8])`
     /// - `w3`: `le_bytes([oct_nx, oct_ny, roughness_u8, emissive_u8])`
-    pub points: Vec<[u32; 4]>,
+    pub points: SurfelPoints,
     /// Optional 4-bone skeletal skinning stream (`8 B/surfel` compact or `12 B/surfel` >256 joints).
     pub skin: Option<SurfelSkinStream>,
     /// Offline-calibrated progressive prefix LOD table sorted ascending by `count`.
@@ -841,7 +886,7 @@ impl WireSurfelAsset {
             bounds_max: self.bounds_max,
             radius_scale: self.radius_scale,
             surface_area: self.surface_area,
-            points,
+            points: points.into(),
             skin,
             lod_levels: self.lod_levels,
             outline_enabled: (self.surface_flags & 1) != 0,
@@ -879,7 +924,7 @@ mod tests {
             bounds_max: bmax,
             radius_scale: r_scale,
             surface_area: 100.0,
-            points: vec![packed],
+            points: vec![packed].into(),
             skin: None,
             lod_levels: vec![SurfelLodLevel {
                 count: 1,
@@ -949,7 +994,7 @@ mod tests {
             bounds_max: bmax,
             radius_scale: 4.0,
             surface_area: 512.0,
-            points: pts,
+            points: pts.into(),
             skin: Some(SurfelSkinStream {
                 joint_palette: vec![0, 1, 2, 3],
                 influences: infs,

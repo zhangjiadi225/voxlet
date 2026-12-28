@@ -723,6 +723,7 @@ export interface WasmVoxletEngineInstance {
   getLiveLayersJson?(actorId: string): string;
   setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
   getPlaybackTelemetryJson?(): string;
+  getPerformanceJson?(): string;
   getActorPoseJson?(actorId: string, surfaceId: string): string;
   getActorPoseForViewJson?(actorId: string, surfaceId: string, viewJson: string): string;
   getRuntimeCapabilitiesJson?(): string;

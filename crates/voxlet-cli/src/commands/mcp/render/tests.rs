@@ -94,6 +94,28 @@ fn temporary_pose_is_available_now_and_never_substituted_with_a_replay() {
     assert!(active.renderer.is_none());
 }
 
+fn performance(active: &mut McpSession) -> Value {
+    let reply = super::super::handle_mcp_request(
+        active,
+        &json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "voxlet_performance", "arguments": {}}
+        }),
+    )
+    .unwrap();
+    serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn performance_without_a_renderer_is_read_only() {
+    let mut active = session();
+    let stats = performance(&mut active);
+    assert!(stats["resident_surfels"].as_u64().unwrap() > 0);
+    assert!(stats["estimated_gpu_bytes"].is_null());
+    assert!(stats["last_submission"].is_null());
+    assert!(active.renderer.is_none());
+}
+
 #[test]
 fn single_reverse_strip_and_six_views_return_actual_pixels_without_changing_the_scene() {
     let mut renderer = match VoxletGpuRenderer::new_headless(1) {
@@ -129,6 +151,13 @@ fn single_reverse_strip_and_six_views_return_actual_pixels_without_changing_the_
     preview(sim);
     let before = sim.peek_observed();
     let current = render(&mut active, json!({"width":96,"height":96}));
+    let stats = performance(&mut active);
+    assert_eq!(
+        stats["last_submission"]["submitted_surfels"],
+        current["active_surfels"]
+    );
+    assert!(stats["estimated_gpu_bytes"].as_u64().unwrap() > 0);
+    assert!(stats["last_submission"]["render_readback_ms"].is_number());
     let views = render(&mut active, json!({"diag_views":true,"night_blend":0.9}));
     assert_eq!(current["source"], "live");
     assert_eq!(views["samples"].as_array().unwrap().len(), 6);

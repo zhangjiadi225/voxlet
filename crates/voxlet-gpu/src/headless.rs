@@ -99,6 +99,8 @@ impl VoxletGpuRenderer {
         height: u32,
         pass: DrawPass<'_>,
     ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let start = std::time::Instant::now();
         let out_tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("voxlet-headless-out-tex"),
             size: wgpu::Extent3d {
@@ -116,6 +118,15 @@ impl VoxletGpuRenderer {
         let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let stats = self.draw_view(bundle, snapshot, &out_view, width, height, pass);
         let rgba = readback_texture_rgba8(&self.device, &self.queue, &out_tex, width, height)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let stats = {
+            let timed = RenderStats {
+                render_readback_ms: Some(start.elapsed().as_secs_f64() * 1000.0),
+                ..stats
+            };
+            self.last_render = Some(timed);
+            timed
+        };
         Ok((rgba, stats))
     }
 }

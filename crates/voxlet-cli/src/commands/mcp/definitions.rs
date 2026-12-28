@@ -45,6 +45,11 @@ pub(super) fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "voxlet_performance",
+            "description": "Read loaded surface points, estimated scene GPU bytes and the last submitted draw in this MCP session. No rendering or playback advance. Use voxlet_render_view for a new sample and render/readback time. No continuous FPS or Studio cache in this host.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }),
+        json!({
             "name": "voxlet_scene_graph",
             "description": "Inspect the active bundle's authored placements, spatial relations, issues and preset framing. Read current placement via voxlet_send_packet with observe.",
             "inputSchema": {

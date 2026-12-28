@@ -28,6 +28,7 @@ export interface McpSpatialModalProps {
 const MCP_TOOLS: readonly string[] = [
   'voxlet_load_scene',
   'voxlet_scene_graph',
+  'voxlet_performance',
   'voxlet_actor_place',
   'voxlet_camera_frame_object',
   'voxlet_validate',

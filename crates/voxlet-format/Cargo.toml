@@ -8,5 +8,5 @@ description = "Compact .vxc binary format and universal pixel/voxel world data s
 [dependencies]
 bincode.workspace = true
 lz4_flex.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true

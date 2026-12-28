@@ -7,3 +7,4 @@ export {
   type CubicBezierCurve,
 } from './CurveEditor';
 export { useAgentControls } from './useAgentControls';
+export { PerformanceCard } from './PerformanceCard';

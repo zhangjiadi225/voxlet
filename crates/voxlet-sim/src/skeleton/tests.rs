@@ -172,7 +172,7 @@ fn panel() -> SurfelAsset {
         bounds_max: [1.; 3],
         radius_scale: 1.,
         surface_area: 1.,
-        points: vec![[0; 4]],
+        points: vec![[0; 4]].into(),
         skin: None,
         lod_levels: Vec::new(),
         outline_enabled: false,

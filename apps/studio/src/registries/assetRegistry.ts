@@ -37,7 +37,7 @@ export interface StudioAsset {
   label: string;
   labelZh?: string;
   group?: 'scenes' | 'studies';
-  /** Load the original cast on first selection, then retain its editable scene on this card. */
+  /** Reloadable study. Scene and timeline edits live separately from its compiled bytes. */
   study?: StyleStudy;
   /** Fit the stage to the authored composition without changing render resolution. */
   frame?: [number, number];

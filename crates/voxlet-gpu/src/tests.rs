@@ -1467,7 +1467,7 @@ fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
         bounds_max: bmax,
         radius_scale: r_scale,
         surface_area: 4.0 * std::f32::consts::PI * 64.0,
-        points,
+        points: points.into(),
         skin: Some(SurfelSkinStream {
             joint_palette: vec![0, 1],
             influences,

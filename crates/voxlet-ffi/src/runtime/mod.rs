@@ -456,6 +456,21 @@ impl VoxletEngineRuntime {
         Ok(())
     }
 
+    /// Read the latest completed submission without advancing the scene.
+    pub fn performance_json(&self) -> String {
+        let (Some(sim), Some(gpu)) = (&self.sim, &self.gpu) else {
+            return String::new();
+        };
+        let renderer = &gpu.renderer;
+        json!({
+            "loadGeneration": self.load_generation,
+            "residentSurfels": sim.bundle.surfels.iter().map(|s| s.point_count()).sum::<usize>(),
+            "submittedSurfels": renderer.last_render_stats().map(|s| s.active_surfels),
+            "estimatedGpuBytes": renderer.estimated_scene_bytes(),
+        })
+        .to_string()
+    }
+
     pub fn inspection_meta_json(&self) -> String {
         let Some(sim) = &self.sim else {
             return "{}".to_string();

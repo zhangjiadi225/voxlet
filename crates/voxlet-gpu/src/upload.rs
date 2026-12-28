@@ -429,6 +429,15 @@ impl VoxletGpuRenderer {
         let reused = self
             .surfel_state
             .upload_surfels(&self.device, &self.queue, bundle, editable);
+        self.last_render = None;
+        if bundle.surfels.is_empty() {
+            // Also release these on same-size 3D -> 2D switches. Submitted
+            // commands retain their own references until they finish.
+            if let Some(targets) = &mut self.targets {
+                targets.ewa = None;
+            }
+            self.surfel_state.release_scratch();
+        }
         self.persistent = None;
         Ok(reused)
     }

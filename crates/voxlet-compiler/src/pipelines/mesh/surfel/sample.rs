@@ -1201,7 +1201,7 @@ fn pack_surfel_asset(
         bounds_max,
         radius_scale,
         surface_area,
-        points,
+        points: points.into(),
         skin,
         lod_levels,
         outline_enabled,
