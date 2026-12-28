@@ -41,9 +41,24 @@ pnpm add @voxlet/web
 # React Native / Expo（自动通过 optionalDependencies 安装离线原生包）
 pnpm add @voxlet/react-native
 
-# 资产编译与 MCP CLI（自动匹配平台预编译二进制）
+# 独立开发工具。嵌入引擎无需安装此包
 npx @voxlet/cli --help
 ```
+
+### 选择引擎包
+
+按应用需要选一列。生成与播放在同一应用内运行时，合并版共用一份引擎。若智能体在服务器上生成，客户端只需播放版。下表列出当前源码的打包目标，新增包随对应版本发布后才可从 npm 安装。
+
+| 接入环境 | 仅播放 | 本地生成并播放 |
+| --- | --- | --- |
+| 网页 | `@voxlet/web` | `@voxlet/web-full` |
+| React Native / Expo | `@voxlet/react-native-player` | `@voxlet/react-native` |
+| 原生 iOS | `@voxlet/native-ios-player` | `@voxlet/native-ios` |
+| 原生 Android | `@voxlet/native-android-player` | `@voxlet/native-android` |
+
+只需生成的智能体可用 `@voxlet/compiler`。它提供 WebAssembly（可嵌入的二进制模块）和调用接口，省去渲染器、画布和 React 依赖。网页合并版通过 `@voxlet/web-full/wasm` 提供同一套生成接口。移动端跨平台组件自动选择对应原生库，无需额外安装另一列。
+
+引擎分发包只含引擎、接入代码、类型和必要的包信息。Studio 工作台、示例素材、技能、MCP 工具服务和命令行程序独立分发。维护者可用 `pnpm run package:engine` 准备各端引擎，再用 `pnpm run pack:engine` 在 `target/engine-pack/` 检查各压缩包、展开体积和单架构二进制大小。
 
 ### 在 Web 或 React Native 中嵌入
 

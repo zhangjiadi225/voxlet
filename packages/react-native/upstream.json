@@ -1,5 +1,5 @@
 {
-  "tag": "v1.0.0",
+  "tag": "v1.1.0",
   "repository": "https://github.com/zhangjiadi225/voxlet",
   "sha256": {
     "voxlet-embed-ios.zip": "LOCAL_XTASK_OR_RELEASE_SHA256",

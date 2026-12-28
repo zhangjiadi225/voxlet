@@ -41,9 +41,24 @@ pnpm add @voxlet/web
 # React Native / Expo (bundles offline @voxlet/native-ios & @voxlet/native-android)
 pnpm add @voxlet/react-native
 
-# CLI & MCP server (prebuilt platform binary)
+# Separate CLI and MCP server, optional for embedded applications
 npx @voxlet/cli --help
 ```
+
+### Choose an engine package
+
+Choose one package per host. Use a player for content generated on a server. For local generation and playback, the combined package shares a single engine. The table describes the build targets in this checkout. New names become available on npm when the corresponding version ships.
+
+| Host | Playback | Generation and playback |
+| --- | --- | --- |
+| Web | `@voxlet/web` | `@voxlet/web-full` |
+| React Native / Expo | `@voxlet/react-native-player` | `@voxlet/react-native` |
+| Native iOS | `@voxlet/native-ios-player` | `@voxlet/native-ios` |
+| Native Android | `@voxlet/native-android-player` | `@voxlet/native-android` |
+
+For generation alone, `@voxlet/compiler` provides WebAssembly bindings without the renderer, canvas or React. The combined web package exposes the same compiler functions through `@voxlet/web-full/wasm`. The React Native packages select the matching native libraries automatically.
+
+Studio, sample assets, skills, the MCP server and the CLI are distributed separately. Maintainers can use `pnpm run package:engine` followed by `pnpm run pack:engine` to stage the SDK tarballs in `target/engine-pack/` and report packed, unpacked and per-architecture sizes.
 
 ### Embed in Web or React Native
 

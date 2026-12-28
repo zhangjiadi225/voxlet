@@ -1,10 +1,14 @@
 //! Cross-platform packaging automation for pure-npm zero-download distribution:
-//! - `cargo xtask package-web [--with-compiler] [--out-dir <dir>]` -> Builds `wasm32-unknown-unknown` + `wasm-bindgen` into `packages/web/wasm` (slim render-only) or `--out-dir` (`--with-compiler` defaults to `target/wasm-compiler`)
-//! - `cargo xtask package-ios [--render-only]`     -> Builds `VoxletKit.xcframework` into `packages/native/ios/prebuilt` (+ RN `.cache/ios`, includes on-device `native-compiler` by default)
-//! - `cargo xtask package-android [--render-only] [--skip-aar]` -> Auto-discovers NDK, builds `arm64-v8a`/`x86_64` `.so` + Kotlin bridge into `packages/native/android/prebuilt` (includes `native-compiler` by default)
+//! - `cargo xtask package-web [--with-compiler | --compiler-only] [--out-dir <dir>]` -> One wasm-bindgen module per mode.
+//! - `cargo xtask package-ios [--render-only]` -> Device and simulator VoxletKit.xcframework.
+//! - `cargo xtask package-android [--render-only] [--skip-aar]` -> arm64-v8a and x86_64 JNI + Kotlin bridge.
 //! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
 //! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
+//! - `cargo xtask package-engine`             -> Stages the embeddable SDKs without CLI/MCP binaries
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
+//!
+//! Combined native SDKs go to `packages/native/<platform>/prebuilt`.
+//! Playback-only builds go to `target/native-<platform>-player`.
 
 use std::env;
 use std::fs;
@@ -32,6 +36,50 @@ fn repo_root() -> PathBuf {
         .parent()
         .unwrap()
         .to_path_buf()
+}
+
+const DIST_PROFILE: &str = "dist";
+const MOBILE_PROFILE: &str = "mobile";
+
+fn engine_build(subcommand: &str, profile: &str) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(repo_root())
+        .args([subcommand, "--profile", profile, "-p", "voxlet-ffi"]);
+    cmd
+}
+
+fn mobile_build(target: &str, with_compiler: bool) -> Command {
+    let android = target.ends_with("-android");
+    let mut cmd = engine_build(if android { "rustc" } else { "build" }, MOBILE_PROFILE);
+    cmd.args(["--target", target]);
+    if with_compiler {
+        cmd.args(["--features", "native-compiler"]);
+    }
+    let mut flags = Vec::new();
+    // Rust panic locations otherwise repeat the build user's absolute registry path.
+    if let Some(home) = env::var_os("CARGO_HOME") {
+        let registry = Path::new(&home).join("registry/src");
+        flags.push(format!("--remap-path-prefix={}=deps", registry.display()));
+    }
+    if android {
+        // Keep frame pointers for profilers without emitting an unwind record
+        // for every outlined Rust helper in this panic-abort profile.
+        flags.push("-Cforce-unwind-tables=no".into());
+        flags.push("-Cforce-frame-pointers=yes".into());
+    }
+    if !flags.is_empty() {
+        cmd.arg("--config")
+            .arg(format!("target.{target}.rustflags={flags:?}"));
+    }
+    cmd
+}
+
+fn report_binary(path: &Path, target: &str, mode: &str) -> Result<(), String> {
+    let bytes = fs::metadata(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .len();
+    println!("{target} ({mode}): {bytes} bytes -> {}", path.display());
+    Ok(())
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {
@@ -139,27 +187,20 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
     ];
 
     let swift_src = root.join("native/ios/VoxletKit.swift");
+    // The dynamic framework exports Swift, Objective-C and the entire C ABI.
+    // Rust's private v0 and legacy mangled names must not root otherwise dead code.
+    let private_symbols = stage.join("rust-private.txt");
+    fs::write(&private_symbols, "__R*\n__ZN*\n").map_err(|e| e.to_string())?;
     let mut framework_paths = Vec::new();
 
     for (rust_target, sdk, swift_target, module_triple, dir_tag) in slices {
-        let mut cargo_cmd = Command::new("cargo");
-        cargo_cmd.current_dir(&root).args([
-            "build",
-            "--release",
-            "-p",
-            "voxlet-ffi",
-            "--target",
-            rust_target,
-        ]);
-        if with_compiler {
-            cargo_cmd.args(["--features", "native-compiler"]);
-        }
-        run(&mut cargo_cmd)?;
+        run(&mut mobile_build(rust_target, with_compiler))?;
 
         let static_lib = root
             .join("target")
             .join(rust_target)
-            .join("release/libvoxlet_ffi.a");
+            .join(MOBILE_PROFILE)
+            .join("libvoxlet_ffi.a");
 
         let fw_dir = stage.join(dir_tag).join("VoxletKit.framework");
         let mod_dir = fw_dir.join("Modules/VoxletKit.swiftmodule");
@@ -186,15 +227,28 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
             "VoxletKit",
             "-target",
             swift_target,
-            "-O",
+            "-Osize",
             swift_src.to_str().unwrap(),
             "-Xlinker",
             "-install_name",
             "-Xlinker",
             "@rpath/VoxletKit.framework/VoxletKit",
             "-Xlinker",
-            "-all_load",
+            "-force_load",
+            "-Xlinker",
             static_lib.to_str().unwrap(),
+            "-Xlinker",
+            "-unexported_symbols_list",
+            "-Xlinker",
+            private_symbols.to_str().unwrap(),
+            "-Xlinker",
+            "-dead_strip",
+            // Omit the Rust archive's debug map (including local object paths)
+            // before the linker signs the simulator slice.
+            "-Xlinker",
+            "-S",
+            "-Xlinker",
+            "-x",
             "-framework",
             "UIKit",
             "-framework",
@@ -205,6 +259,15 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
             "-o",
             bin_out.to_str().unwrap(),
         ]))?;
+        // Swift emits source locations and an ABI comparison report beside the
+        // importable module. Neither belongs in the distributed framework.
+        for suffix in ["swiftsourceinfo", "abi.json"] {
+            let sidecar = mod_dir.join(format!("{module_triple}.{suffix}"));
+            if sidecar.exists() {
+                fs::remove_file(&sidecar).map_err(|e| format!("{}: {e}", sidecar.display()))?;
+            }
+        }
+        report_binary(&bin_out, rust_target, native_mode(with_compiler))?;
 
         let version = env!("CARGO_PKG_VERSION");
         let plist = format!(
@@ -227,7 +290,7 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
         framework_paths.push(fw_dir);
     }
 
-    let npm_xcf = root.join("packages/native/ios/prebuilt/VoxletKit.xcframework");
+    let npm_xcf = native_prebuilt(&root, "ios", with_compiler).join("VoxletKit.xcframework");
     if npm_xcf.exists() {
         fs::remove_dir_all(&npm_xcf).map_err(|e| e.to_string())?;
     }
@@ -255,43 +318,46 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn package_web(with_compiler: bool, out_dir_arg: Option<String>) -> Result<(), String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebPackage {
+    Player,
+    Compiler,
+    Full,
+}
+
+fn package_web(package: WebPackage, out_dir_arg: Option<String>) -> Result<(), String> {
     let root = repo_root();
-    let mut cmd = Command::new("cargo");
-    cmd.current_dir(&root).args([
-        "build",
-        "--release",
-        "-p",
-        "voxlet-ffi",
-        "--target",
-        "wasm32-unknown-unknown",
-    ]);
-    if with_compiler {
+    let mut cmd = engine_build("build", DIST_PROFILE);
+    cmd.args(["--target", "wasm32-unknown-unknown"]);
+    if package == WebPackage::Compiler {
+        cmd.arg("--no-default-features");
+    }
+    if package != WebPackage::Player {
         cmd.args(["--features", "web-compiler"]);
     }
     run(&mut cmd)?;
 
-    let wasm_in = root.join("target/wasm32-unknown-unknown/release/voxlet_ffi.wasm");
-    // Keep slim render-only `@voxlet/web/wasm` strictly separate from `--with-compiler` outputs.
-    let out_dir = match out_dir_arg {
-        Some(dir) => {
-            let p = PathBuf::from(dir);
-            if p.is_absolute() { p } else { root.join(p) }
-        }
-        None if with_compiler => root.join("target/wasm-compiler"),
-        None => root.join("packages/web/wasm"),
+    let wasm_in = root
+        .join("target/wasm32-unknown-unknown")
+        .join(DIST_PROFILE)
+        .join("voxlet_ffi.wasm");
+    let (mode, default_dir) = match package {
+        WebPackage::Player => ("render-only", "packages/web/wasm"),
+        WebPackage::Compiler => ("compiler-only", "target/wasm-compiler-only"),
+        WebPackage::Full => ("player + compiler", "target/wasm-compiler"),
     };
+    let out_dir = root.join(out_dir_arg.as_deref().unwrap_or(default_dir));
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
-    let mode = if with_compiler {
-        "with web-compiler"
-    } else {
-        "render-only"
-    };
-    if Command::new("wasm-bindgen").arg("--version").output().is_ok() {
+    if Command::new("wasm-bindgen")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
         run(Command::new("wasm-bindgen").args([
             "--target",
             "web",
+            "--remove-name-section",
             "--out-dir",
             out_dir.to_str().unwrap(),
             wasm_in.to_str().unwrap(),
@@ -299,9 +365,9 @@ fn package_web(with_compiler: bool, out_dir_arg: Option<String>) -> Result<(), S
         // Remove stale unoptimized raw binary so npm tarballs only ship the wasm-bindgen output.
         let stale_raw = out_dir.join("voxlet_ffi.wasm");
         if stale_raw.exists() {
-            let _ = fs::remove_file(&stale_raw);
+            fs::remove_file(&stale_raw).map_err(|e| e.to_string())?;
         }
-        println!("Generated wasm-bindgen web package ({mode}) -> {}", out_dir.display());
+        report_binary(&out_dir.join("voxlet_ffi_bg.wasm"), "web", mode)?;
     } else {
         fs::copy(&wasm_in, out_dir.join("voxlet_ffi.wasm")).map_err(|e| e.to_string())?;
         println!(
@@ -310,6 +376,24 @@ fn package_web(with_compiler: bool, out_dir_arg: Option<String>) -> Result<(), S
         );
     }
     Ok(())
+}
+
+// Keep each variant isolated so a local playback build cannot silently
+// replace the compiler-enabled binary in a subsequent npm release.
+fn native_prebuilt(root: &Path, platform: &str, with_compiler: bool) -> PathBuf {
+    if with_compiler {
+        root.join("packages/native").join(platform).join("prebuilt")
+    } else {
+        root.join(format!("target/native-{platform}-player"))
+    }
+}
+
+fn native_mode(with_compiler: bool) -> &'static str {
+    if with_compiler {
+        "with native-compiler"
+    } else {
+        "render-only"
+    }
 }
 
 fn discover_android_ndk_bin() -> Option<PathBuf> {
@@ -360,6 +444,32 @@ fn discover_android_ndk_bin() -> Option<PathBuf> {
     None
 }
 
+// Keep the NDK clang driver, CRT and sysroot. Its bundled linker can predate
+// compression-aware section ordering, so also check the host Rust toolchain.
+fn android_size_linker(ndk_bin: &Path) -> Option<PathBuf> {
+    let name = format!("ld.lld{}", env::consts::EXE_SUFFIX);
+    let supports_sort = |path: &Path| {
+        Command::new(path).arg("--help").output().is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains("--bp-compression-sort-section=")
+        })
+    };
+    let ndk = ndk_bin.join(&name);
+    if supports_sort(&ndk) {
+        return Some(ndk);
+    }
+    let output = Command::new("rustc")
+        .args(["--print", "target-libdir"])
+        .output()
+        .ok()?;
+    let lib = String::from_utf8(output.stdout).ok()?;
+    let rust = Path::new(lib.trim())
+        .parent()?
+        .join("bin/gcc-ld")
+        .join(name);
+    supports_sort(&rust).then_some(rust)
+}
+
 fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
     let root = repo_root();
     let ndk_bin = discover_android_ndk_bin()
@@ -370,6 +480,8 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
     let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
     let cmd_suffix = if cfg!(windows) { ".cmd" } else { "" };
     let ar_bin = ndk_bin.join(format!("llvm-ar{exe_suffix}"));
+    let strip_bin = ndk_bin.join(format!("llvm-strip{exe_suffix}"));
+    let size_linker = android_size_linker(&ndk_bin);
 
     let targets = [
         (
@@ -386,7 +498,7 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
         ),
     ];
 
-    let npm_prebuilt = root.join("packages/native/android/prebuilt");
+    let npm_prebuilt = native_prebuilt(&root, "android", with_compiler);
     if npm_prebuilt.exists() {
         fs::remove_dir_all(&npm_prebuilt).map_err(|e| e.to_string())?;
     }
@@ -400,40 +512,51 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
         }
 
         let env_lower = rust_target.replace('-', "_");
-        let mut cargo_cmd = Command::new("cargo");
+        let mut cargo_cmd = mobile_build(rust_target, with_compiler);
         cargo_cmd
-            .current_dir(&root)
             .env(format!("CARGO_TARGET_{env_upper}_LINKER"), &clang)
             .env(format!("CC_{env_lower}"), &clang)
             .env(format!("CXX_{env_lower}"), &clangxx)
-            .env(format!("AR_{env_lower}"), &ar_bin)
-            .args([
-                "build",
-                "--release",
-                "-p",
-                "voxlet-ffi",
-                "--target",
-                rust_target,
-            ]);
-        if with_compiler {
-            cargo_cmd.args(["--features", "native-compiler"]);
+            .env(format!("AR_{env_lower}"), &ar_bin);
+        // Only the final shared library needs the linker arguments. Leave the
+        // minimum API configurable and retain support for 16 KiB page devices.
+        cargo_cmd.args([
+            "--",
+            "-Clink-arg=-Wl,--icf=safe,-z,max-page-size=16384,-z,common-page-size=16384",
+        ]);
+        if api_level.parse::<u32>().is_ok_and(|api| api >= 23) {
+            cargo_cmd.arg("-Clink-arg=-Wl,--pack-dyn-relocs=android");
+        }
+        if let Some(linker) = &size_linker {
+            cargo_cmd
+                .arg(format!("-Clink-arg=--ld-path={}", linker.display()))
+                .args([
+                    "-Clink-arg=-Wl,--bp-compression-sort-section=.text*",
+                    "-Clink-arg=-Wl,--bp-compression-sort-section=.rodata*",
+                ]);
         }
         run(&mut cargo_cmd)?;
 
         let so_src = root
             .join("target")
             .join(rust_target)
-            .join("release/libvoxlet_ffi.so");
+            .join(MOBILE_PROFILE)
+            .join("libvoxlet_ffi.so");
 
         // Stage into monorepo native/android jniLibs for Gradle AAR builds & local dev.
         let native_dst_dir = root.join("native/android/src/main/jniLibs").join(abi_dir);
         fs::create_dir_all(&native_dst_dir).map_err(|e| e.to_string())?;
-        fs::copy(&so_src, native_dst_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
+        let stripped = native_dst_dir.join("libvoxlet_ffi.so");
+        run(Command::new(&strip_bin)
+            .args(["--strip-unneeded", "-o"])
+            .arg(&stripped)
+            .arg(&so_src))?;
+        report_binary(&stripped, abi_dir, native_mode(with_compiler))?;
 
         // Stage directly into @voxlet/native-android/prebuilt/jniLibs.
         let npm_dst_dir = npm_prebuilt.join("jniLibs").join(abi_dir);
         fs::create_dir_all(&npm_dst_dir).map_err(|e| e.to_string())?;
-        fs::copy(&so_src, npm_dst_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
+        fs::copy(&stripped, npm_dst_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
     }
 
     // Copy Kotlin wrapper + ProGuard consumer rules so @voxlet/native-android works standalone even without prebuilt AAR.
@@ -542,7 +665,7 @@ fn package_cli(target_arg: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn package_npm() -> Result<(), String> {
+fn package_npm(include_cli: bool) -> Result<(), String> {
     let mut built = Vec::new();
     let mut skipped = Vec::new();
 
@@ -550,21 +673,26 @@ fn package_npm() -> Result<(), String> {
     built.push("licenses");
 
     if target_installed("wasm32-unknown-unknown") {
-        package_web(false, None)?;
-        built.push("web (render-only wasm)");
+        package_web(WebPackage::Player, None)?;
+        package_web(WebPackage::Compiler, None)?;
+        package_web(WebPackage::Full, None)?;
+        built.push("web (player, compiler, combined)");
     } else {
         skipped.push("web (missing wasm32-unknown-unknown target)");
     }
 
-    package_cli(None)?;
-    built.push("cli (host)");
+    if include_cli {
+        package_cli(None)?;
+        built.push("cli (host)");
+    }
 
     if env::consts::OS == "macos"
         && target_installed("aarch64-apple-ios")
         && target_installed("aarch64-apple-ios-sim")
     {
+        package_ios(false)?;
         package_ios(true)?;
-        built.push("native-ios (xcframework + native-compiler)");
+        built.push("native-ios (player, combined)");
     } else {
         skipped.push("native-ios (requires macOS + ios rustup targets)");
     }
@@ -573,13 +701,19 @@ fn package_npm() -> Result<(), String> {
         && target_installed("aarch64-linux-android")
         && target_installed("x86_64-linux-android")
     {
+        package_android(false, true)?;
         package_android(true, false)?;
-        built.push("native-android (arm64-v8a + x86_64 + native-compiler)");
+        built.push("native-android (player, combined)");
     } else {
         skipped.push("native-android (requires Android NDK + android rustup targets)");
     }
 
-    println!("\n=== package-npm summary ===");
+    let task = if include_cli {
+        "package-npm"
+    } else {
+        "package-engine"
+    };
+    println!("\n=== {task} summary ===");
     println!("Built:   {}", built.join(", "));
     if !skipped.is_empty() {
         println!("Skipped: {}", skipped.join(", "));
@@ -617,12 +751,20 @@ fn main() {
             }
         }
         "package-web" => {
-            let mut with_compiler = false;
+            let mut package = WebPackage::Player;
             let mut out_dir = None;
             let mut unknown = None;
             while let Some(flag) = args.next() {
-                if flag == "--with-compiler" {
-                    with_compiler = true;
+                if matches!(flag.as_str(), "--with-compiler" | "--compiler-only") {
+                    if package != WebPackage::Player {
+                        unknown = Some(flag);
+                        break;
+                    }
+                    package = if flag == "--compiler-only" {
+                        WebPackage::Compiler
+                    } else {
+                        WebPackage::Full
+                    };
                 } else if flag == "--out-dir" {
                     match args.next() {
                         Some(dir) => out_dir = Some(dir),
@@ -640,9 +782,9 @@ fn main() {
             }
             match unknown {
                 Some(flag) => Err(format!(
-                    "unknown package-web flag '{flag}' (expected --with-compiler or --out-dir <dir>)"
+                    "invalid package-web flag '{flag}' (choose at most one of --with-compiler and --compiler-only, plus optional --out-dir <dir>)"
                 )),
-                None => package_web(with_compiler, out_dir),
+                None => package_web(package, out_dir),
             }
         }
         "package-cli" => {
@@ -657,9 +799,10 @@ fn main() {
             package_cli(target)
         }
         "sync-licenses" => sync_licenses(),
-        "package-npm" => package_npm(),
+        "package-engine" => package_npm(false),
+        "package-npm" => package_npm(true),
         _ => Err(
-            "Usage: cargo xtask <package-ios | package-android | package-web [--with-compiler] [--out-dir <dir>] | package-cli [--target T] | sync-licenses | package-npm>"
+            "Usage: cargo xtask <package-ios | package-android | package-web [--with-compiler | --compiler-only] [--out-dir <dir>] | package-cli [--target T] | sync-licenses | package-engine | package-npm>"
                 .into(),
         ),
     };

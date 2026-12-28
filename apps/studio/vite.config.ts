@@ -94,7 +94,7 @@ function voxletAssetsPlugin(): Plugin {
     config(_, { command }) {
       // Vite resolves even the unused SDK fallback while serving Studio from a fresh checkout.
       if (command === 'serve' && !hasBundledWasm && wasmDir === studioWasmDir) {
-        return { resolve: { alias: { '@voxlet/web/wasm': path.join(studioWasmDir, 'voxlet_ffi.js') } } };
+        return { resolve: { alias: { '../wasm/voxlet_ffi.js': path.join(studioWasmDir, 'voxlet_ffi.js') } } };
       }
     },
     configureServer(server) {
@@ -123,13 +123,13 @@ function voxletAssetsPlugin(): Plugin {
 const hasBundledWasm = fs.existsSync(path.join(webWasmDir, 'voxlet_ffi.js'));
 
 // Both the stage and the editing worker use Studio's own /voxlet-wasm loader.
-const external = hasBundledWasm ? [] : ['@voxlet/web/wasm'];
+const external = ['../wasm/voxlet_ffi.js'];
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [voxletAssetsPlugin(), react()],
   optimizeDeps: {
-    exclude: hasBundledWasm ? [] : ['@voxlet/web', '@voxlet/web/wasm'],
+    exclude: hasBundledWasm ? [] : ['@voxlet/web'],
   },
   build: { rollupOptions: { external } },
   worker: { format: 'es', rollupOptions: { external } },

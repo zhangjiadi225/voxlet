@@ -1,5 +1,4 @@
-import { requireOptionalNativeModule } from 'expo';
-import { readCapabilities } from './runtime.js';
+import { getNativeModule } from './native.js';
 import {
   VOXLET_AGENT_TOOLS,
   type VoxletAgentToolDefinition,
@@ -14,43 +13,8 @@ import {
   type VoxletCompileResult,
   type VoxletHostPacket,
   type VoxletPixelGridRecipe,
-  type VoxletRuntimeCapabilities,
   type VoxletValidateResult,
 } from '@voxlet/protocol';
-
-interface NativeVoxletCompilerModule {
-  isNativeLibraryLoaded?: boolean;
-  runtimeCapabilitiesJson?: string;
-  compileExec?(requestJson: string): Promise<string>;
-}
-
-let cachedModule: NativeVoxletCompilerModule | null | undefined;
-
-function getNativeModule(): NativeVoxletCompilerModule | null {
-  if (cachedModule !== undefined) return cachedModule;
-  try {
-    cachedModule = requireOptionalNativeModule<NativeVoxletCompilerModule>('VoxletReactNative');
-  } catch {
-    cachedModule = null;
-  }
-  return cachedModule;
-}
-
-/** Query the installed binary before loading an asset. Missing capabilities are unavailable. */
-export function getRuntimeCapabilities(): VoxletRuntimeCapabilities {
-  const mod = getNativeModule();
-  return readCapabilities(mod?.isNativeLibraryLoaded === false ? undefined : mod?.runtimeCapabilitiesJson);
-}
-
-/**
- * Returns true when both the Expo module AND the Rust native binary are loaded on this device
- * (false in Expo Go or unsupported 32-bit Android ABIs so hosts can cleanly fall back to static posters).
- */
-export function isVoxletNativeAvailable(): boolean {
-  const mod = getNativeModule();
-  if (!mod) return false;
-  return mod.isNativeLibraryLoaded !== false;
-}
 
 /** Strip `file://` prefix (and optional `?query`) so pure-Rust std::fs receives a plain sandbox filesystem path. */
 function normalizeFsPath(uriOrPath: string): string {

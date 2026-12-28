@@ -239,17 +239,29 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 
 ## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
+Choose one SDK for each host. The Web player is `@voxlet/web`. For local generation and playback, import the stage from `@voxlet/web-full` and the compiler bindings from `@voxlet/web-full/wasm`. Both imports resolve to the same module. Generation alone uses `@voxlet/compiler` with the raw wasm-bindgen API. React Native uses `@voxlet/react-native-player` for playback or `@voxlet/react-native` for local generation and playback. Both register the same Expo module, so install only one. Check the target release for availability.
+
 ```bash
 cargo xtask package-web                                      # -> slim render-only packages/web/wasm/*
+cargo xtask package-web --compiler-only                      # -> target/wasm-compiler-only, no renderer
+cargo xtask package-web --with-compiler                      # -> target/wasm-compiler, one combined module
 cargo xtask package-web --with-compiler --out-dir apps/studio/wasm  # -> Studio WASM with Pixel Lab compiler exports
-cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler by default; pass --render-only for render-only)
-cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler by default; pass --render-only for render-only)
+cargo xtask package-ios --render-only   # -> target/native-ios-player/VoxletKit.xcframework
+cargo xtask package-android --render-only --skip-aar  # -> target/native-android-player
+cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler)
+cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler)
+pnpm run package:engine                 # -> prepare SDKs only, no CLI or MCP server
+pnpm run pack:engine                    # -> inspect SDK tarballs under target/engine-pack
 cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
-cargo xtask sync-licenses               # -> copies LICENSE into all 11 publishable packages
+cargo xtask sync-licenses               # -> copies LICENSE into the source packages
 pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build
 pnpm run pack:npm                       # -> verifies archive contents and executable modes
 pnpm run publish:npm                    # -> packs, verifies the batch, then publishes those same tarballs
 ```
+
+Both native packaging commands use the release-derived Cargo `mobile` profile. The combined SDK links the renderer and the on-device compiler into one library per architecture. Use it alone when the host needs both. The npm download also includes the iOS simulator or Android x86_64 library. For app size, compare one device architecture against the same empty host.
+
+The mobile profile optimizes for size and aborts on a Rust panic. Ordinary request errors still use the existing return values. Android keeps frame pointers but omits optional unwind tables, which can shorten native crash traces. When available, the NDK or Rust linker groups similar code and data for better download compression. The size report printed by `xtask` measures the uncompressed library, before app packaging.
 
 The release workflow passes `--require-all` to reject missing platform builds. Local runs can skip unavailable platforms. For new Unix executables, list the package-relative path in `publishConfig.executableFiles` and in the verifier's `requiredExecutables`. pnpm sets archive modes from the manifest even if the source file is already executable.
 

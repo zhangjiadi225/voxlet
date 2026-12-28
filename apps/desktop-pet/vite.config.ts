@@ -38,26 +38,12 @@ function mountStaticDir(server: import('vite').ViteDevServer, route: string, roo
   });
 }
 
-function copyDirFlat(srcDir: string, outDir: string) {
-  if (!fs.existsSync(srcDir)) return;
-  fs.mkdirSync(outDir, { recursive: true });
-  for (const entry of fs.readdirSync(srcDir)) {
-    const src = path.join(srcDir, entry);
-    if (fs.statSync(src).isFile()) {
-      fs.copyFileSync(src, path.join(outDir, entry));
-    }
-  }
-}
-
 function voxletWasmAssetsPlugin(): Plugin {
   return {
     name: 'voxlet-desktop-pet-assets',
     configureServer(server) {
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/media', mediaDir);
-    },
-    closeBundle() {
-      copyDirFlat(wasmDir, path.resolve(__dirname, 'dist/voxlet-wasm'));
     },
   };
 }
@@ -76,7 +62,7 @@ export default defineConfig({
     target: 'esnext',
     rollupOptions: {
       // Allow CI builds without prebuilt WASM binaries; runtime falls back cleanly.
-      external: hasBundledWasm ? [] : ['@voxlet/web/wasm'],
+      external: hasBundledWasm ? [] : ['../wasm/voxlet_ffi.js'],
     },
   },
 });

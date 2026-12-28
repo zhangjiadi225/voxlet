@@ -95,7 +95,7 @@ export interface VoxletStageHandle extends VoxletController {
 }
 
 export interface VoxletStageProps {
-  /** Optional custom WASM glue loader. Omit to use the bundled `@voxlet/web/wasm` module automatically. */
+  /** Optional custom WASM glue loader. Omit to use this package's bundled module. */
   wasmModuleLoader?: () => Promise<WasmVoxletModule>;
   /** Optional custom URL/source for `voxlet_ffi_bg.wasm`. Omit to auto-resolve the bundled binary. */
   wasmBinaryUrl?: string;

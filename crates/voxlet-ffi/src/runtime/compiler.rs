@@ -10,17 +10,15 @@ mod authoring;
 #[cfg(feature = "native-compiler")]
 mod impl_enabled {
     use std::fs;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::path::Path;
 
     use image::codecs::png::PngEncoder;
     use image::{ExtendedColorType, ImageEncoder};
     use serde::Deserialize;
     use serde_json::{json, Value};
     use voxlet_compiler::{
-        bake_mesh_assets, compile_scene_file,
-        convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
-        craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack, parse_clip_specs,
+        bake_mesh_assets, convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
+        craft_pixel_grid_to_vxc, dissect_spritesheet_to_vxc, parse_clip_specs,
         validate_world_bundle, validate_world_spatial, BakeAnimOptions, DissectSpriteOptions,
         ImageConvertOptions, MeshRepresentation, PixelDownscaleMode, PixelGridRecipe,
         PixelizeConfig,
@@ -28,41 +26,6 @@ mod impl_enabled {
     use voxlet_format::{
         IndexedDeltaAccessor, PixelCardAsset, VoxletLimits, VoxletWorldBundle,
     };
-
-    static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-    struct ScopedTempDir(PathBuf);
-
-    impl ScopedTempDir {
-        fn create_next_to(target_file: &Path, tag: &str) -> Result<Self, String> {
-            let base = target_file
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."));
-            fs::create_dir_all(base).map_err(|e| {
-                format!(
-                    "failed creating writable output directory '{}': {e}",
-                    base.display()
-                )
-            })?;
-            let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = base.join(format!(".voxlet_tmp_{tag}_{}_{}", std::process::id(), seq));
-            fs::create_dir_all(&dir).map_err(|e| {
-                format!("failed creating staging directory '{}': {e}", dir.display())
-            })?;
-            Ok(Self(dir))
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for ScopedTempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[derive(Deserialize)]
     #[serde(tag = "op", rename_all = "snake_case")]
@@ -385,9 +348,6 @@ mod impl_enabled {
                             Some(s) if !s.trim().is_empty() => parse_clip_specs(s)?,
                             _ => Vec::new(),
                         };
-                        let stage = ScopedTempDir::create_next_to(out_path, "sheet")?;
-                        let pack_dir = stage.path().join("pack");
-                        let scene_dir = stage.path().join("scene");
                         let opts = DissectSpriteOptions {
                             id: resolved_id.clone(),
                             grid: parsed_grid,
@@ -398,16 +358,8 @@ mod impl_enabled {
                             bg_tolerance: bg_tolerance.unwrap_or(38.0).max(0.0),
                             ..DissectSpriteOptions::default()
                         };
-                        let rep = dissect_spritesheet_to_pack(
-                            in_path,
-                            &pack_dir,
-                            Some(scene_dir.as_path()),
-                            &opts,
-                        )
-                        .map_err(|e| e.to_string())?;
-                        let compiled = compile_scene_file(&scene_dir.join("scene.json"), &limits)
+                        let (bytes, rep) = dissect_spritesheet_to_vxc(in_path, &opts, &limits)
                             .map_err(|e| e.to_string())?;
-                        let bytes = compiled.encode_vxc().map_err(|e| e.to_string())?;
                         (bytes, rep.frame_count, rep.frame_size, rep.clip_ids)
                     } else {
                         let raw = fs::read(in_path).map_err(|e| {

@@ -8,18 +8,24 @@ use voxlet_compiler::{
     convert_glb_bytes_to_surfel_vxc_with_options, convert_glb_bytes_to_vxc,
     convert_image_bytes_to_vxc, craft_pixel_grid_to_vxc, ImageConvertOptions, PixelGridRecipe,
 };
-use voxlet_gpu::VoxletGpuRenderer;
 use wasm_bindgen::prelude::*;
-use web_sys::js_sys::{Float32Array, Function};
-use web_sys::HtmlCanvasElement;
+#[cfg(feature = "player")]
+use {
+    crate::runtime::{EmbeddedSurfaceState, VoxletEngineRuntime},
+    voxlet_gpu::VoxletGpuRenderer,
+    web_sys::{
+        js_sys::{Float32Array, Function},
+        HtmlCanvasElement,
+    },
+};
 
-use crate::runtime::{EmbeddedSurfaceState, VoxletEngineRuntime};
-
+#[cfg(feature = "player")]
 #[wasm_bindgen]
 pub struct WasmVoxletEngine {
     runtime: VoxletEngineRuntime,
 }
 
+#[cfg(feature = "player")]
 #[wasm_bindgen]
 impl WasmVoxletEngine {
     /// Inspect and validate scene bindings without replacing a visible canvas.

@@ -6,6 +6,7 @@ use voxlet_format::{
     ActorBehavior, BoneKeyframe, BoneTrack, BoneVisual, BundleMetadata, CameraKeyframe,
     CameraPreset, CardFacing, EasingKind, EnvironmentSpec, LoopMode, MotionClip3D, PixelCardAsset,
     PointLightSpec, RigBoneSpec, RigTemplate, SceneActorSpec, SurfaceMode, VoxelBrickAsset,
+    VoxletWorldBundle,
 };
 
 use super::contrast::{pixelize_rgba_image, PixelizeConfig};
@@ -19,7 +20,6 @@ use crate::pipelines::mesh::{
     MeshRepresentation,
 };
 use crate::pipelines::sprite::{remove_background_floodfill, tight_alpha_bbox};
-use crate::recipe::{compile_recipe, SceneRecipeSpec};
 
 /// Options for converting raw PNG/WebP/JPEG bytes into a single-frame `.vxc` sprite bundle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -271,15 +271,14 @@ pub fn convert_image_bytes_to_vxc(
 
     let target_z = card_h * 0.48;
     let ortho_h = card_h * 1.28;
-    let recipe = SceneRecipeSpec {
+    let bundle = VoxletWorldBundle {
         meta: BundleMetadata {
             id: format!("{}-stage", opts.id),
             title: format!("{} — Imported Pixel Sprite", opts.id),
             author: "voxlet pixelize".into(),
             description: "Lossless RGBA8 sprite converted in-memory from source artwork.".into(),
         },
-        packs: Vec::new(),
-        palette: None,
+        palette: Default::default(),
         environment: EnvironmentSpec {
             world_min: [-48.0, -48.0, 0.0],
             world_max: [48.0, 48.0, card_h + 24.0],
@@ -295,13 +294,13 @@ pub fn convert_image_bytes_to_vxc(
             silk_bg_night_rgba: [14, 20, 36, 255],
             ..EnvironmentSpec::default()
         },
-        world_ops: Vec::new(),
-        extra_bricks: Vec::new(),
-        extra_cards: vec![card],
+        chunks: Vec::new(),
+        bricks: Vec::new(),
+        cards: vec![card],
         placed_cards: Vec::new(),
-        extra_rigs: vec![rig],
-        extra_surfels: Vec::new(),
-        extra_surfel_bindings: Vec::new(),
+        rigs: vec![rig],
+        surfels: Vec::new(),
+        surfel_bindings: Vec::new(),
         splines: Vec::new(),
         actors: vec![SceneActorSpec {
             id: "hero_sprite".into(),
@@ -354,11 +353,8 @@ pub fn convert_image_bytes_to_vxc(
                 easing: EasingKind::EaseInOutSine,
             },
         ],
-        spatial_placements: Vec::new(),
-        auto_frame_cameras: Vec::new(),
     };
 
-    let bundle = compile_recipe(&recipe);
     let encoded = bundle.encode_vxc()?;
     let report = ImageConvertReport {
         width,

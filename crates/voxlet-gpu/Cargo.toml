@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Cross-platform wgpu hybrid pixel/voxel renderer (OBB 3D-DDA raymarching, greedy chunks, 2.5D pixel cards, planar water reflections, cel-palette lighting, and 1px outlines)"
 
+[features]
+default = ["native-media"]
+# File-backed media rendering is independent of the embedded scene renderer.
+native-media = ["dep:image"]
+
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
@@ -17,7 +22,7 @@ voxlet-sim.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-image.workspace = true
+image = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
