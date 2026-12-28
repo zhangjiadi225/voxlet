@@ -4,8 +4,22 @@ import entity from '../../../../examples/authoring/airmail/entity.json' with { t
 import checks from '../../../../examples/authoring/airmail/checks.json' with { type: 'json' };
 import duet from '../../../../examples/authoring/airmail/duet.json' with { type: 'json' };
 
+export async function loadStudy(id: string) {
+  const entities = import.meta.glob<VoxletEntitySource>('../../../../examples/styles/**/entity.json', { import: 'default' });
+  const casts = import.meta.glob<Drawing['cast']>('../../../../examples/styles/*/cast.json', { eager: true, import: 'default' });
+  const path = `../../../../examples/styles/${id}/`;
+  const cast = casts[path + 'cast.json'];
+  const directories = new Set(Object.values(cast.assets).map(asset => asset.directory));
+  const entries = await Promise.all([...directories].map(async directory => {
+    const folder = directory === 'base' ? path : path + directory + '/';
+    return [directory, await entities[folder + 'entity.json']()] as const;
+  }));
+  return { sources: Object.fromEntries(entries), cast };
+}
+
 export const AIRMAIL = {
   en: 'Airmail · Cloud couriers', zh: '云端邮差 · 双人组',
+  image: new URL('../../../../examples/authoring/airmail/preview.png', import.meta.url).href,
   artwork: { source: entity as unknown as VoxletEntitySource, policy: checks as VoxletAuthorPolicy },
   cast: duet as unknown as Drawing['cast'],
   part: 'scarf',

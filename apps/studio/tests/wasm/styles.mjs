@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import * as mod from '../../wasm/voxlet_ffi.js';
+import { STYLE_STUDIES, studyScenerySeek } from '../../src/registries/styleStudies.ts';
+import { prepareStudy, checkDrawing } from '../../src/features/recolor/drawing.ts';
+import { studyProject } from '../../src/features/projects/examples.ts';
+import { packProject, unpackProject } from '../../src/features/projects/archive.ts';
+import { validateProject } from '../../src/features/projects/performance.ts';
+
+const read = path => readFileSync(new URL(path, import.meta.url));
+mod.initSync({ module: read('../../wasm/voxlet_ffi_bg.wasm') });
+
+for (const study of STYLE_STUDIES) {
+  test(`style study ${study.id} keeps its camera, loop and artwork through a project round trip`, async () => {
+    const folder = '../../../../examples/styles/' + study.id + '/';
+    const source = JSON.parse(read(folder + 'entity.json'));
+    const cast = JSON.parse(read(folder + 'cast.json'));
+    const pixels = source.representations[cast.assets.base.rep].kind === 'pixels';
+    const sources = { base: source };
+    for (const { directory } of Object.values(cast.assets)) {
+      sources[directory] ??= JSON.parse(read(folder + directory + '/entity.json'));
+      assert.equal(sources[directory].license, 'MIT');
+    }
+    const prepared = await prepareStudy(mod, sources, cast);
+    const project = studyProject(mod, cast, study.title[0], source.license, prepared);
+    const copy = await unpackProject(await packProject(project, 'share'));
+    const { binding } = validateProject(mod, copy);
+    if (study.id === 'hibit-3d') {
+      checkInspectionSeek(copy, binding.meta);
+    } else {
+      assert.equal(studyScenerySeek(binding.meta, copy.scene.clip, 15570), undefined);
+    }
+    const action = source.actions[copy.scene.clip];
+    assert.equal(action.looped, true);
+    assert.equal(copy.board.duration_ms, action.beats_ms.at(-1));
+    assert.equal(copy.board.aspect, 'landscape16x9');
+    assert.equal(copy.scene.fitFrame, false);
+    assert.ok(Math.abs(copy.scene.camera.ortho_height_voxels - cast.cameras[0].ortho_height_voxels) < 1e-4);
+    assert.equal(copy.primary.notice, 'MIT');
+    assert.equal(copy.primary.category, pixels ? '2d-sprite' : '3d-voxel');
+    assert.equal(!!copy.primary.drawing, pixels);
+    assert.deepEqual(copy.primary.bytes, prepared.bytes);
+    if (pixels) {
+      const saved = copy.primary.drawing;
+      assert.deepEqual(saved.documents.base.source, source);
+      await checkDrawing(mod, saved, prepared.bytes);
+    }
+  });
+}
+
+function checkInspectionSeek(copy, meta) {
+  const { clip } = copy.scene;
+  const time = 15570;
+  const packet = studyScenerySeek(meta, clip, time);
+  assert.deepEqual(packet, { cmd: 'seekActorTimeMs', actor_id: 'vista', clip_id: 'idle', time_ms: time });
+  assert.equal(studyScenerySeek({ ...meta, bundleId: 'other' }, clip, time), undefined);
+  assert.equal(studyScenerySeek({ ...meta, actorId: 'vista' }, clip, time), undefined);
+  assert.equal(studyScenerySeek(meta, '__rest', time), undefined);
+  assert.equal(studyScenerySeek({ ...meta, actors: [] }, clip, time), undefined);
+
+  const engine = mod.WasmVoxletEngine.createHeadless();
+  try {
+    engine.loadVxc(copy.primary.bytes);
+    engine.sendPacket(JSON.stringify({ cmd: 'setPaused', paused: true }));
+    engine.sendPacket(JSON.stringify(packet));
+    engine.stepDeterministic(0);
+    engine.setInspectActor('vista');
+    assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
+  } finally {
+    engine.free();
+  }
+}

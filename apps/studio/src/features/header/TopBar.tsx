@@ -1,6 +1,6 @@
 import React from 'react';
 import type { VoxletInspectionMeta } from '@voxlet/web';
-import type { LiveShowcase, ShowcaseId, StudioAsset } from '../../registries';
+import { SHOWCASE_ITEMS, type LiveShowcase, type ShowcaseId, type StudioAsset } from '../../registries';
 import {
   BORDER,
   COLORS,
@@ -19,47 +19,7 @@ import {
   useI18n,
 } from '../../shared';
 
-const SHOWCASE_ITEMS: readonly {
-  id: LiveShowcase;
-  label: string;
-  labelZh: string;
-  title: string;
-  titleZh: string;
-  Icon: React.FC<{ size?: number; color?: string }>;
-}[] = [
-  {
-    id: 'actions',
-    label: 'Action Chain',
-    labelZh: '动作连播',
-    title: 'Preview smooth multi-action Bezier chaining and universal particle VFX',
-    titleZh: '演示多动作平滑衔接与通用粒子炸开/聚拢特效',
-    Icon: IconFilm,
-  },
-  {
-    id: 'morph',
-    label: 'Morph',
-    labelZh: '跨形态变形',
-    title: 'Cross-asset Oklab particle morph between 2.5D and 3D (Flow / Vortex / Reform)',
-    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2.5D ↔ 3D）',
-    Icon: IconShuffle,
-  },
-  {
-    id: 'agent',
-    label: 'Agent',
-    labelZh: '智能体交互',
-    title: 'Interactive agent state machine, emotion bursts, and lip-sync speech bubbles',
-    titleZh: '演示像素智能体状态机、情绪爆发与口型同步气泡',
-    Icon: IconBot,
-  },
-  {
-    id: 'hd2d',
-    label: 'HD-2D Night',
-    labelZh: 'HD-2D 夜景',
-    title: 'HD-2D sprite lighting, depth parallax, and day-to-night tour',
-    titleZh: 'HD-2D 精灵光照、景深视差与昼夜光影巡航',
-    Icon: IconMoon,
-  },
-];
+const icons = { actions: IconFilm, morph: IconShuffle, agent: IconBot, hd2d: IconMoon };
 
 export type ViewMode = 'live' | 'preview';
 
@@ -91,7 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMcpModal,
 }) => {
   const { lang, toggleLang, tr } = useI18n();
-  const displayAssetLabel = localizeAssetLabel(selectedAsset.id, selectedAsset.label, lang);
+  const displayAssetLabel = localizeAssetLabel(selectedAsset, lang);
 
   const specText =
     selectedAsset.category === '3d-voxel'
@@ -193,7 +153,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       >
         {examples}
         <div className="vx-seg" style={{ padding: 3, borderRadius: 9 }}>
-          {SHOWCASE_ITEMS.map(({ id, label, labelZh, title, titleZh, Icon }) => {
+          {SHOWCASE_ITEMS.map(({ id, label, labelZh, title, titleZh }) => {
+            const Icon = icons[id];
             const running = activeShowcase === id;
             return (
               <button

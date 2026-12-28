@@ -109,7 +109,7 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
     <section className="vx-card" style={card}>
       <div style={row}><IconSparkles size={13} color={COLORS.accent} />
         <span style={cardTitleStyle}>{tr('Effects', '效果案例')}</span>
-        <span style={{ ...truncate, ...muted, textAlign: 'right' }}>{localizeAssetLabel(asset.id, asset.label, lang)}</span>
+        <span style={{ ...truncate, ...muted, textAlign: 'right' }}>{localizeAssetLabel(asset, lang)}</span>
       </div>
       <select aria-label={tr('Effect', '效果')} className="vx-input" style={{ width: '100%' }} value={effect}
         onChange={e => {
@@ -126,7 +126,7 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
         {effect === 'evolve' && !noMorph && <label style={row}>{tr('Into', '变成')}
           <select aria-label={tr('Target asset', '目标素材')} className="vx-input" style={fill} value={to?.id ?? ''}
             onChange={e => setOptions({ ...options, target: e.target.value })}>
-            {targets.map(a => <option key={a.id} value={a.id}>{localizeAssetLabel(a.id, a.label, lang)}</option>)}
+            {targets.map(a => <option key={a.id} value={a.id}>{localizeAssetLabel(a, lang)}</option>)}
           </select>
         </label>}
         <div style={row}>

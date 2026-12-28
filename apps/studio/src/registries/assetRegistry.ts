@@ -34,6 +34,11 @@ export interface StudioClip {
 export interface StudioAsset {
   id: string;
   label: string;
+  labelZh?: string;
+  group?: 'scenes' | 'parts' | 'studies';
+  /** Fit the stage to the authored composition without changing render resolution. */
+  frame?: [number, number];
+  startClip?: string;
   /** Opening a copy uses the work title in the library, retaining the source name in the archive. */
   sourceLabel?: string;
   category: StudioAssetCategory;
