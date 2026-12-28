@@ -181,21 +181,17 @@ impl Request {
                 sources,
                 perform,
                 inspection,
-            } => Output::scene(cast.compile_sources(&sources)?, perform, &inspection, true),
+            } => Output::scene(cast.compose_sources(&sources, perform)?, &inspection, true),
         }
     }
 }
 
 impl Output {
     fn scene(
-        mut scene: Scene,
-        perform: Option<Perform>,
+        (scene, selected): (Scene, Option<String>),
         inspection: &Inspection,
         export: bool,
     ) -> Result<Self, String> {
-        let selected = perform
-            .map(|p| scene.perform(&p.selection, &p.action))
-            .transpose()?;
         let archive = scene.encode()?;
         let observed = archive.decode()?.inspect(inspection)?;
         let result = json!({"scene_id":archive.manifest.id, "selected":selected,"acceptance":archive.manifest.acceptance, "inspection":observed});

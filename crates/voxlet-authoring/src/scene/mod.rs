@@ -122,7 +122,16 @@ impl Cast {
     /// Compose from editable sources without a filesystem. Reference keys
     /// address a host-owned library. The normal revision checks still apply.
     pub fn compile_sources(self, sources: &BTreeMap<String, Document>) -> Result<Scene, String> {
+        self.compose_sources(sources, None).map(|(scene, _)| scene)
+    }
+
+    pub(crate) fn compose_sources(
+        self,
+        sources: &BTreeMap<String, Document>,
+        perform: Option<Perform>,
+    ) -> Result<(Scene, Option<String>), String> {
         self.compile_fitted(
+            perform,
             |_, reference| {
                 let source = sources
                     .get(&reference.directory)
@@ -158,16 +167,19 @@ impl Cast {
         mut resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,
     ) -> Result<Scene, String> {
         self.compile_fitted(
+            None,
             |_, reference| resolve(reference),
             |_| Err("changing equipment requires the pinned editable source".into()),
         )
+        .map(|(scene, _)| scene)
     }
 
     pub(crate) fn compile_fitted(
         mut self,
+        perform: Option<Perform>,
         mut resolve: impl FnMut(&str, &Reference) -> Result<(Provenance, Product), String>,
         mut document: impl FnMut(&Reference) -> Result<Document, String>,
-    ) -> Result<Scene, String> {
+    ) -> Result<(Scene, Option<String>), String> {
         let limits = VoxletLimits::default();
         if self.id.trim().is_empty()
             || self.actors.is_empty()
@@ -354,7 +366,7 @@ impl Cast {
         if !report.is_valid() {
             return Err(report.errors.join(", "));
         }
-        let scene = Scene {
+        let mut scene = Scene {
             stage: Stage {
                 cast: self,
                 sources,
@@ -363,8 +375,15 @@ impl Cast {
             world,
             maps: fittings.maps,
         };
-        scene.validate_sites()?;
-        Ok(scene)
+        // Selection may need the fitted camera. Only the final opening pose
+        // determines whether all site markers resolve at time zero.
+        let selected = if let Some(p) = perform {
+            Some(scene.perform(&p.selection, &p.action)?)
+        } else {
+            scene.validate_sites()?;
+            None
+        };
+        Ok((scene, selected))
     }
 }
 

@@ -89,12 +89,7 @@ impl Scene {
 
     pub fn perform(&mut self, selection: &Selection, action: &str) -> Result<String, String> {
         let id = self.select(selection)?;
-        let entry = self
-            .stage
-            .cast
-            .actors
-            .get_mut(&id)
-            .ok_or("missing cast member")?;
+        let entry = &self.stage.cast.actors[&id];
         if self.stage.cast.assets[&entry.asset].require_approved
             && !self.stage.sources[&entry.asset]
                 .approved_actions
@@ -106,16 +101,29 @@ impl Scene {
         let target = self
             .world
             .actors
-            .iter_mut()
-            .find(|a| a.id == id)
+            .iter()
+            .position(|a| a.id == id)
             .ok_or("missing actor")?;
+        let previous = self.world.actors[target].behavior.clone();
         set_action(
             &self.world.rigs,
-            target,
+            &mut self.world.actors[target],
             action,
             0,
             entry.sync_group.as_deref(),
         )?;
+        // Probe the new behavior before committing it to the cast. A failed
+        // edit must leave both the replay clock and the authored action intact.
+        if let Err(error) = self.validate_sites() {
+            self.world.actors[target].behavior = previous;
+            return Err(error);
+        }
+        let entry = self
+            .stage
+            .cast
+            .actors
+            .get_mut(&id)
+            .ok_or("missing cast member")?;
         entry.action = action.into();
         entry.phase_ms = 0;
         Ok(id)

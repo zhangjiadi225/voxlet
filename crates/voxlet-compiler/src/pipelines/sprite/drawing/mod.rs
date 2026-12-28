@@ -11,7 +11,7 @@ use crate::media::storage::{self, ScratchDir};
 use image::{GenericImageView, RgbaImage};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs::File, io, path::Path};
+use std::{fs::File, path::Path};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,7 +158,7 @@ impl Sheet {
                 return Err("mark requires a populated guide slot".into());
             }
             let offset = u32::from(mark.slot) * w;
-            let mask = load_mask(root, &mark.mask, [w, h]).map_err(|e| e.to_string())?;
+            let mask = load_mask(root, &mark.mask, [w, h])?;
             for (x, y, p) in mask.enumerate_pixels() {
                 if p[0] == 0 {
                     continue;
@@ -187,14 +187,8 @@ impl Sheet {
         mask: &str,
     ) -> Result<Value, String> {
         let [u, v] = self.origin(cell)?;
-        let file = storage::local_path(root, patch)
-            .and_then(File::open)
-            .map_err(|e| e.to_string())?;
-        let patch = read_png(file, (1, 1), self.canvas)?;
-        if patch.dimensions() != self.canvas.into() {
-            return Err("patch must match one source cell".into());
-        }
-        let mask = load_mask(root, mask, self.canvas).map_err(|e| e.to_string())?;
+        let patch = load_cell(root, patch, self.canvas)?;
+        let mask = load_mask(root, mask, self.canvas)?;
         let (mut changed, mut ignored) = (0, 0);
         for (x, y, pixel) in patch.enumerate_pixels() {
             let original = self.pixels.get_pixel_mut(u + x, v + y);
@@ -219,20 +213,24 @@ impl Sheet {
     }
 }
 
-fn load_mask(root: &Path, name: &str, canvas: [u32; 2]) -> io::Result<RgbaImage> {
-    let path = storage::local_path(root, name)?;
-    if image::image_dimensions(&path).map_err(io::Error::other)? != canvas.into() {
-        return Err(storage::invalid("mask must match one source cell"));
+fn load_cell(root: &Path, name: &str, canvas: [u32; 2]) -> Result<RgbaImage, String> {
+    let file = storage::local_path(root, name)
+        .and_then(File::open)
+        .map_err(|e| e.to_string())?;
+    let cell = read_png(file, (1, 1), canvas)?;
+    if cell.dimensions() != canvas.into() {
+        return Err(format!("{name} must match one source cell"));
     }
-    let mask = storage::load_rgba8(&path)?;
-    if mask.dimensions() != canvas.into()
-        || mask
-            .pixels()
-            .any(|p| !matches!(p.0, [0, 0, 0, 255] | [255, 255, 255, 255]))
+    Ok(cell)
+}
+
+fn load_mask(root: &Path, name: &str, canvas: [u32; 2]) -> Result<RgbaImage, String> {
+    let mask = load_cell(root, name, canvas)?;
+    if mask
+        .pixels()
+        .any(|p| !matches!(p.0, [0, 0, 0, 255] | [255, 255, 255, 255]))
     {
-        return Err(storage::invalid(
-            "use an opaque binary mask, white selects, black protects",
-        ));
+        return Err("use an opaque binary mask, white selects, black protects".into());
     }
     Ok(mask)
 }

@@ -100,7 +100,7 @@ voxlet entity query "$LIB/scenes/canal" --request '{"op":"world_sites",
   "time_ms":0,"filter":{"near":"fox","purpose":"sketch","available_only":true}}'
 ```
 
-The saved query opens the verified scene and samples its initial playback in isolation. Optionally supply a preset `camera` and a scene `time_ms`. A site's `actor` selects the instance. Its `marker` uses the existing part, anchor or particle address, resolved on the sampled pose. Omit it for the root. Unknown occupants, invalid references and markers that cannot resolve at the initial pose fail composition. A marker unavailable at a later sample is reported in `unresolved` and omitted from the ranked results.
+The saved query opens the verified scene and samples its initial playback in isolation. Optionally supply a preset `camera` and a scene `time_ms`. A site's `actor` selects the instance. Its `marker` uses the existing part, anchor or particle address, resolved on the sampled pose. Omit it for the root. Composition checks all sites at time zero after applying any `perform` action. Unknown occupants, invalid references and markers that cannot resolve in that opening pose fail composition. A marker unavailable at a later sample is reported in `unresolved` and omitted from the ranked results.
 
 The cast owns the `uses` strings and optional `occupied_by` actor ID. Omit `purpose` to include all uses. `available` means the site has no occupant. With `near` the result is ordered by 3D distance from that actor's current root to the site, then by site ID. Without `near`, distance is null and ordering is by ID. Check clearance, reach, support, visibility and authorization separately.
 

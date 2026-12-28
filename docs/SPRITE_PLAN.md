@@ -73,7 +73,7 @@ After reviewing the proposal, use the same pixels with `op:"regions"` and the re
 
 ## Guide and repair a drawing
 
-The native CLI and `voxlet_entity_edit` share `mode:"drawing"`. Use a working directory as `path`. Paths in the request stay under that directory. Use a new output directory for each candidate. Inputs are static RGBA8 PNGs, untagged or sRGB, with fixed cell dimensions. Masks use opaque white to select and opaque black to protect. The original stays in place.
+The native CLI and `voxlet_entity_edit` share `mode:"drawing"`. Use a working directory as `path`. Paths in the request stay under that directory. Use a new output directory for each candidate. Sheets, patches and masks must be static RGBA8 PNGs, untagged or sRGB, with fixed cell dimensions. Masks use exact opaque white to select and opaque black to protect. The original stays in place.
 
 In this example, `keys.png` contains two approved poses. Review the grid and cells, then reuse the `source_id` from `sprite_plan` for this exact image, grid and grouping. Use `group:"rgba"` on both requests if the plan used that grouping.
 

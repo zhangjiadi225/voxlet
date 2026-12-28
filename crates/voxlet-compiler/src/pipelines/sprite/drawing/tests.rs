@@ -109,6 +109,22 @@ fn share_remaps_only_selected_cells_and_keeps_holds_and_events() {
 }
 
 #[test]
+fn guide_and_repair_reject_masks_that_only_round_to_white() {
+    let (tmp, req) = fixture();
+    let root = tmp.path();
+    let mask = image::ImageBuffer::from_pixel(2, 2, Rgba([65534u16, 65534, 65534, 65535]));
+    mask.save(root.join("near-white.png")).unwrap();
+    for task in [
+        json!({"kind":"guide","cells":[1],"marks":[{"slot":0,"mask":"near-white.png","rgb":[255,0,1]}]}),
+        json!({"kind":"repair","cell":1,"mask":"near-white.png","patch":"mask.png"}),
+    ] {
+        let error = run(root, req.clone(), task).unwrap_err();
+        assert!(error.contains("RGBA8"), "{error}");
+        assert!(!root.join("result").exists());
+    }
+}
+
+#[test]
 fn stale_sources_invalid_masks_and_bad_clocks_publish_nothing() {
     let (tmp, req) = fixture();
     let root = tmp.path();

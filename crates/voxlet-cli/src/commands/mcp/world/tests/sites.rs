@@ -1,6 +1,82 @@
 use super::{dispatch, growth::split, json, ScratchDir, Value};
 
 #[test]
+fn sites_use_the_final_opening_action_in_native_and_portable_scenes() {
+    use voxlet_authoring::portable::{Request, Session};
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let lib = tmp.path();
+    let root = lib.join("studio");
+    let source = json!({"schema_version":5,"entity_id":"desk","license":"MIT",
+        "parts":{"top":{"role":"surface"}},
+        "actions":{"fold":{"beats_ms":[0,200],"appearance_tracks":{"solid":{"top":{
+            "visibility":[{"ms":0,"visible":false}]}}}},"open":{"beats_ms":[0,200]}},
+        "representations":{"solid":{"kind":"surface","spacing":0.5,"nodes":{"top":{
+            "axis":[0,1,0],"patches":{"board":{"center":[0,0,1],"material":{"rgb":[180,130,80]},
+            "shape":{"kind":"box","size":[4,3,1]}}}}}}}});
+    dispatch(
+        true,
+        &lib.join("desk"),
+        json!({"mode":"create","source":source}),
+        None,
+    )
+    .unwrap();
+    let edit = |req| dispatch(true, lib, req, None);
+    let mut session = Session::default();
+    let mut step = |req| {
+        session
+            .execute(serde_json::from_value(req).unwrap())
+            .map(|out| out.result)
+    };
+    step(json!({"op":"append","sequence":0,"text":source.to_string()})).unwrap();
+    let revision = step(json!({"op":"open"})).unwrap()["revision"].clone();
+    let mut compose = |initial: &str, action: &str| {
+        let cast = json!({"id":"studio","assets":{"desk":{"directory":"desk","rep":"solid"}},
+            "actors":{"table":{"asset":"desk","action":initial}},
+            "sites":{"writing":{"actor":"table","uses":["write"],"marker":{"part":"top"}}}});
+        let perform = json!({"selection":{"by":"id","actor":"table"},"action":action});
+        let preview = step(json!({"op":"scene","cast":cast,"perform":perform,
+            "directory":"desk","revision":revision,"inspection":{"site_filter":{}}}));
+        let portable = serde_json::from_value::<Request>(json!({"op":"scene","cast":cast,
+            "sources":{"desk":source},"perform":perform,"inspection":{"site_filter":{}}}))
+        .unwrap()
+        .run()
+        .map(|out| out.result);
+        let native =
+            edit(json!({"mode":"compose","output":"studio","cast":cast,"perform":perform}));
+        (native, portable, preview)
+    };
+    let (native, portable, preview) = compose("open", "fold");
+    for result in [native, portable, preview] {
+        let error = result.unwrap_err();
+        assert!(error.contains("writing"), "{error}");
+    }
+    assert!(!root.exists());
+    let (native, portable, preview) = compose("fold", "open");
+    assert_eq!(native.unwrap()["cast"]["actors"]["table"]["action"], "open");
+    let saved = dispatch(false, &root, json!({"op":"world_sites"}), None).unwrap();
+    assert_eq!(saved["sites"][0]["id"], "writing");
+    for result in [portable, preview] {
+        let result = result.unwrap();
+        assert_eq!(result["selected"], "table");
+        assert_eq!(
+            result["inspection"]["samples"][0]["site_query"]["sites"],
+            saved["sites"]
+        );
+    }
+    let draft = edit(
+        json!({"mode":"world_trial","scene":"studio","base_revision":saved["base_revision"],
+        "actors":{"second":{"asset":"desk","position":[12,0,0]}}}),
+    )
+    .unwrap();
+    let accepted = edit(
+        json!({"mode":"world_accept","scene":"studio","base_revision":saved["base_revision"],
+        "candidate_revision":draft["candidate_revision"]}),
+    )
+    .unwrap();
+    assert_eq!(accepted["cast"]["actors"]["second"]["asset"], "desk");
+}
+
+#[test]
 fn world_sites_follow_pinned_poses_and_occupancy_across_publications() {
     let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let lib = tmp.path();

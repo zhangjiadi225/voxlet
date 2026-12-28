@@ -303,6 +303,27 @@ fn portable_edits_require_policy_and_return_a_separate_inspectable_candidate() {
 }
 
 #[test]
+fn rejected_opening_action_preserves_the_cast_and_playback_phase() {
+    let mut doc = json!(source());
+    doc["actions"]["swing"]["appearance_tracks"] = json!({"solid":{"lever":{
+        "visibility":[{"ms":0,"visible":false},{"ms":150,"visible":true}]
+    }}});
+    let mut cast = json!(recipe("solid"));
+    cast["actors"]["a"]["action"] = json!("swing");
+    cast["actors"]["a"]["phase_ms"] = json!(150);
+    cast["sites"] = json!({"handle":{"actor":"a","uses":["lift"],"marker":{"part":"lever"}}});
+    let mut scene = serde_json::from_value::<Cast>(cast)
+        .unwrap()
+        .compile_sources(&[("unit".into(), serde_json::from_value(doc).unwrap())].into())
+        .unwrap();
+    let before = scene.inspect(&Default::default()).unwrap();
+    let actor = Selection::Id { actor: "a".into() };
+    let error = scene.perform(&actor, "swing").unwrap_err();
+    assert!(error.contains("handle"), "{error}");
+    assert_eq!(scene.inspect(&Default::default()).unwrap(), before);
+}
+
+#[test]
 fn portable_site_inspection_uses_the_same_sample_as_markers() {
     for rep in ["ink", "solid"] {
         let mut cast = json!(recipe(rep));
