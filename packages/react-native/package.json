@@ -1,9 +1,9 @@
 {
   "name": "@voxlet/react-native",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "sideEffects": false,
-  "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and offline npm native binaries)",
+  "description": "Voxlet React Native and Expo view with on-device generation and playback",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhangjiadi225/voxlet.git",
@@ -32,7 +32,8 @@
     "expo-module.config.json",
     "VoxletReactNative.podspec",
     "app.plugin.js",
-    "upstream.json",
+    "prepare-native.cjs",
+    "release.cjs",
     "LICENSE"
   ],
   "scripts": {
@@ -40,10 +41,6 @@
   },
   "dependencies": {
     "@voxlet/protocol": "workspace:*"
-  },
-  "optionalDependencies": {
-    "@voxlet/native-ios": "workspace:*",
-    "@voxlet/native-android": "workspace:*"
   },
   "peerDependencies": {
     "expo": ">=51.0.0",
@@ -53,5 +50,6 @@
   "devDependencies": {
     "@types/react": "^19.0.0",
     "typescript": "^5.7.0"
-  }
+  },
+  "private": true
 }

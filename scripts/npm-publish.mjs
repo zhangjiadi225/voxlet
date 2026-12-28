@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { enginePackages, inspectEngine, stagePackage } from './engine-packages.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { minify_sync } from 'terser';
+import { SDK_PACKAGES, CLI_PACKAGE, inspectEngine, stagePackage } from './engine-packages.mjs';
+import { checkInstallSize, prepareReleaseAssets } from './release-assets.mjs';
+import { publishReleaseAssets } from './upload-assets.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
@@ -12,125 +16,15 @@ const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
 const engineOnly = args.includes('--engine-only');
 const PACK_OUT_DIR = join(REPO_ROOT, 'target', engineOnly ? 'engine-pack' : 'npm-pack');
-const requireAll = args.includes('--require-all');
+const assetsDir = join(PACK_OUT_DIR, 'release');
+const version = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+const requireAll = !dryRun || args.includes('--require-all');
+if (engineOnly && !dryRun) throw new Error('Use --engine-only for local packing only');
 const provenance = args.includes('--provenance');
 const tagIdx = args.indexOf('--tag');
 const distTag = tagIdx >= 0 ? args[tagIdx + 1] : null;
 const onlyIdx = args.indexOf('--only');
 const onlySet = onlyIdx >= 0 && args[onlyIdx + 1] ? new Set(args[onlyIdx + 1].split(',').map((s) => s.trim())) : null;
-
-const UNIX_CLI = {
-  requiredExecutables: ['bin/voxlet'],
-  readyCheck: ['bin/voxlet'],
-  optionalPlatform: true,
-};
-
-/** Ordered publishable package registry (leaf dependencies first). */
-const SDK_PACKAGES = [
-  {
-    name: '@voxlet/protocol',
-    dir: 'packages/protocol',
-    requiredEntries: ['dist/index.js', 'dist/index.d.ts'],
-    readyCheck: ['dist/index.js'],
-  },
-  {
-    name: '@voxlet/web',
-    dir: 'packages/web',
-    requiredEntries: [
-      'dist/index.js',
-      'dist/index.d.ts',
-      'wasm/voxlet_ffi.js',
-      'wasm/voxlet_ffi.d.ts',
-      'wasm/voxlet_ffi_bg.wasm',
-    ],
-    readyCheck: ['dist/index.js', 'wasm/voxlet_ffi.js', 'wasm/voxlet_ffi_bg.wasm'],
-  },
-  {
-    name: '@voxlet/native-ios',
-    dir: 'packages/native/ios',
-    requiredEntries: ['index.cjs', 'prebuilt/VoxletKit.xcframework/Info.plist'],
-    requiredExecutables: [
-      'prebuilt/VoxletKit.xcframework/ios-arm64/VoxletKit.framework/VoxletKit',
-      'prebuilt/VoxletKit.xcframework/ios-arm64-simulator/VoxletKit.framework/VoxletKit',
-    ],
-    readyCheck: ['prebuilt/VoxletKit.xcframework/Info.plist'],
-    optionalPlatform: true,
-  },
-  {
-    name: '@voxlet/native-android',
-    dir: 'packages/native/android',
-    requiredEntries: [
-      'index.cjs',
-      'prebuilt/jniLibs/arm64-v8a/libvoxlet_ffi.so',
-      'prebuilt/jniLibs/x86_64/libvoxlet_ffi.so',
-      'prebuilt/java/com/voxlet/VoxletView.kt',
-    ],
-    readyCheck: [
-      'prebuilt/jniLibs/arm64-v8a/libvoxlet_ffi.so',
-      'prebuilt/jniLibs/x86_64/libvoxlet_ffi.so',
-    ],
-    optionalPlatform: true,
-  },
-  {
-    name: '@voxlet/react-native',
-    dir: 'packages/react-native',
-    requiredEntries: [
-      'dist/index.js',
-      'dist/index.d.ts',
-      'dist/player.js',
-      'dist/player.d.ts',
-      'dist/native.js',
-      'dist/native.d.ts',
-      'dist/runtime.js',
-      'dist/runtime.d.ts',
-      'dist/compiler.js',
-      'dist/compiler.d.ts',
-      'ios/VoxletReactNativeModule.swift',
-      'android/src/main/java/expo/modules/voxlet/VoxletReactNativeModule.kt',
-      'VoxletReactNative.podspec',
-      'android/build.gradle',
-      'app.plugin.js',
-    ],
-    readyCheck: ['dist/index.js'],
-  },
-].flatMap(enginePackages);
-
-const CLI_PACKAGES = [
-  {
-    name: '@voxlet/cli-darwin-arm64',
-    dir: 'packages/cli-platforms/darwin-arm64',
-    ...UNIX_CLI,
-  },
-  {
-    name: '@voxlet/cli-darwin-x64',
-    dir: 'packages/cli-platforms/darwin-x64',
-    ...UNIX_CLI,
-  },
-  {
-    name: '@voxlet/cli-linux-arm64',
-    dir: 'packages/cli-platforms/linux-arm64',
-    ...UNIX_CLI,
-  },
-  {
-    name: '@voxlet/cli-linux-x64',
-    dir: 'packages/cli-platforms/linux-x64',
-    ...UNIX_CLI,
-  },
-  {
-    name: '@voxlet/cli-win32-x64',
-    dir: 'packages/cli-platforms/win32-x64',
-    requiredEntries: ['bin/voxlet.exe'],
-    readyCheck: ['bin/voxlet.exe'],
-    optionalPlatform: true,
-  },
-  {
-    name: '@voxlet/cli',
-    dir: 'packages/cli',
-    requiredEntries: ['scripts/resolve-binary.mjs'],
-    requiredExecutables: ['bin/voxlet.mjs'],
-    readyCheck: ['bin/voxlet.mjs'],
-  },
-];
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -140,6 +34,25 @@ function formatBytes(bytes) {
 
 function isReady(pkgDir, checks) {
   return checks.every((rel) => existsSync(join(pkgDir, rel)));
+}
+
+// Compact only the staging copies. Preserve module boundaries, public names,
+// bundler annotations and the original declarations used by editors.
+function compactModules(stage) {
+  for (const dir of ['dist', 'wasm']) {
+    const folder = join(stage, dir);
+    if (!existsSync(folder)) continue;
+    for (const file of readdirSync(folder, { recursive: true })) {
+      if (!file.endsWith('.js')) continue;
+      const path = join(folder, file);
+      const source = readFileSync(path, 'utf8');
+      const { code } = minify_sync(source, {
+        module: true, compress: false, keep_classnames: true, keep_fnames: true,
+        format: { preserve_annotations: true },
+      });
+      if (code.length < source.length) writeFileSync(path, code);
+    }
+  }
 }
 
 function inspectTarball(tgzPath, pkg) {
@@ -157,8 +70,17 @@ function inspectTarball(tgzPath, pkg) {
       problems.push(`missing execute permission on ${path}`);
     }
   }
+  const readEntry = path => execFileSync('tar', ['-xOf', tgzPath, 'package/' + path], { encoding: 'utf8' });
+  const meta = JSON.parse(readEntry('package.json'));
+  if (meta.private || meta.version !== version) problems.push('wrong package version or private package');
+  if (!isDeepStrictEqual(meta.voxletAssets ?? {}, pins[pkg.name] ?? {})) {
+    problems.push('release asset pins do not match the verified downloads');
+  }
+  if (pkg.name === '@voxlet/cli' && (meta.dependencies || meta.optionalDependencies)) {
+    problems.push('unexpected CLI dependencies');
+  }
+  checkInstallSize(pkg.name, statSync(tgzPath).size, meta.voxletAssets, archive.files);
   if (SDK_PACKAGES.includes(pkg) && !problems.length) {
-    const readEntry = path => execFileSync('tar', ['-xOf', tgzPath, 'package/' + path], { encoding: 'utf8' });
     problems.push(...inspectEngine(pkg, archive.files, readEntry));
   }
   const binaries = archive.files
@@ -174,17 +96,18 @@ execFileSync('cargo', ['xtask', 'sync-licenses'], {
   env: { ...process.env, PATH: `${process.env.HOME || ''}/.cargo/bin:${process.env.PATH || ''}` },
 });
 
-if (dryRun) rmSync(PACK_OUT_DIR, { recursive: true, force: true });
-mkdirSync(PACK_OUT_DIR, { recursive: true });
+rmSync(PACK_OUT_DIR, { recursive: true, force: true });
+mkdirSync(assetsDir, { recursive: true });
+const pins = prepareReleaseAssets(REPO_ROOT, assetsDir, { engineOnly, requireAll, version });
 
 const results = [];
 const verified = [];
 let hasFailure = false;
 
-for (const pkg of engineOnly ? SDK_PACKAGES : [...SDK_PACKAGES, ...CLI_PACKAGES]) {
+for (const pkg of engineOnly ? SDK_PACKAGES : [...SDK_PACKAGES, CLI_PACKAGE]) {
   if (onlySet && !onlySet.has(pkg.name)) continue;
 
-  const pkgDir = stagePackage(REPO_ROOT, pkg);
+  const pkgDir = stagePackage(REPO_ROOT, pkg, pins[pkg.name] ?? {});
   if (pkg.dir === 'packages/web' && existsSync(join(pkgDir, 'wasm/voxlet_ffi.wasm'))) {
     hasFailure = true;
     results.push({ name: pkg.name, status: 'MISSING', detail: 'raw WASM present, regenerate bindings with wasm-bindgen' });
@@ -192,15 +115,12 @@ for (const pkg of engineOnly ? SDK_PACKAGES : [...SDK_PACKAGES, ...CLI_PACKAGES]
   }
   const ready = isReady(pkgDir, pkg.readyCheck);
   if (!ready) {
-    if (pkg.optionalPlatform && !requireAll) {
-      results.push({ name: pkg.name, status: 'SKIPPED', detail: `missing ${pkg.readyCheck.join(', ')}` });
-      continue;
-    }
     hasFailure = true;
     results.push({ name: pkg.name, status: 'MISSING', detail: `missing ${pkg.readyCheck.join(', ')}` });
     continue;
   }
 
+  if (SDK_PACKAGES.includes(pkg)) compactModules(pkgDir);
   const out = execFileSync('pnpm', ['pack', '--pack-destination', PACK_OUT_DIR], {
     cwd: pkgDir,
     encoding: 'utf8',
@@ -233,11 +153,14 @@ console.log('\n=== Voxlet npm pack verification summary ===');
 for (const row of results) {
   console.log(`  [${row.status.padEnd(14)}] ${row.name.padEnd(26)} ${row.detail}`);
 }
+if (onlySet && results.length !== onlySet.size) throw new Error('Unknown package in --only');
+if (!onlySet && results.length !== (engineOnly ? 6 : 7)) throw new Error('Unexpected package count');
 if (hasFailure) process.exit(1);
 
 // Verify every selected package before the first upload. Publishing a directory
 // would pack it again and discard the guarantee about the checked bytes.
 if (!dryRun) {
+  publishReleaseAssets(assetsDir, version);
   for (const { pkgDir, tgzPath } of verified) {
     const pubArgs = ['publish', tgzPath, '--access', 'public', '--no-git-checks'];
     if (distTag) pubArgs.push('--tag', distTag);

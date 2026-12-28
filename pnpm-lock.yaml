@@ -107,7 +107,11 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      terser:
+        specifier: 5.51.4
+        version: 5.51.4
 
   apps/desktop-pet:
     dependencies:
@@ -183,37 +187,7 @@ importers:
         specifier: ^6.1.0
         version: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
 
-  packages/cli:
-    optionalDependencies:
-      '@voxlet/cli-darwin-arm64':
-        specifier: workspace:*
-        version: link:../cli-platforms/darwin-arm64
-      '@voxlet/cli-darwin-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/darwin-x64
-      '@voxlet/cli-linux-arm64':
-        specifier: workspace:*
-        version: link:../cli-platforms/linux-arm64
-      '@voxlet/cli-linux-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/linux-x64
-      '@voxlet/cli-win32-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/win32-x64
-
-  packages/cli-platforms/darwin-arm64: {}
-
-  packages/cli-platforms/darwin-x64: {}
-
-  packages/cli-platforms/linux-arm64: {}
-
-  packages/cli-platforms/linux-x64: {}
-
-  packages/cli-platforms/win32-x64: {}
-
-  packages/native/android: {}
-
-  packages/native/ios: {}
+  packages/cli: {}
 
   packages/protocol:
     devDependencies:
@@ -242,13 +216,6 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
-    optionalDependencies:
-      '@voxlet/native-android':
-        specifier: workspace:*
-        version: link:../native/android
-      '@voxlet/native-ios':
-        specifier: workspace:*
-        version: link:../native/ios
 
   packages/web:
     dependencies:

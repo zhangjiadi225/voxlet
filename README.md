@@ -32,33 +32,24 @@ The [agent runtime guide](docs/AGENT_RUNTIME.md) connects the [two-seat VoxBot e
 
 ## Quick Start
 
-### Install SDKs (npm, no Rust toolchain required)
+### Choose an integration
+
+These instructions apply to Voxlet 1.2.0. For 1.1.0 use the [versioned instructions](https://github.com/zhangjiadi225/voxlet/blob/v1.1.0/README.md). Choose one package per app. The combined package shares one engine and the component installs its protocol dependency automatically.
+
+| Host | Playback | Local generation and playback |
+| --- | --- | --- |
+| Web | `npm i @voxlet/web` | `npm i @voxlet/web-full` |
+| React Native / Expo | `npm i @voxlet/react-native-player` | `npm i @voxlet/react-native` |
+
+- **Generation only**. Run `npm i @voxlet/compiler` for standalone WebAssembly bindings. The combined web package already exposes them at `@voxlet/web-full/wasm`.
+- **Native mobile**. React Native retrieves and verifies matching libraries at native build time. Swift and Kotlin hosts can pick the iOS framework or an Android architecture directly from [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases). See [native integration and caching](skills/voxlet-usage/references/host-integration.md#native-distribution).
+- **Agent tools**. Install the global CLI and all skills, and register the MCP server for detected Codex, Claude Code and Cursor clients. Engine packages exclude these tools, Studio and sample assets.
 
 ```bash
-# Web / Electron / Tauri (bundled render-only WebGPU WASM)
-pnpm add @voxlet/web
-
-# React Native / Expo (bundles offline @voxlet/native-ios & @voxlet/native-android)
-pnpm add @voxlet/react-native
-
-# Separate CLI and MCP server, optional for embedded applications
-npx @voxlet/cli --help
+npx -y @voxlet/cli setup
 ```
 
-### Choose an engine package
-
-Choose one package per host. Use a player for content generated on a server. For local generation and playback, the combined package shares a single engine. The table describes the build targets in this checkout. New names become available on npm when the corresponding version ships.
-
-| Host | Playback | Generation and playback |
-| --- | --- | --- |
-| Web | `@voxlet/web` | `@voxlet/web-full` |
-| React Native / Expo | `@voxlet/react-native-player` | `@voxlet/react-native` |
-| Native iOS | `@voxlet/native-ios-player` | `@voxlet/native-ios` |
-| Native Android | `@voxlet/native-android-player` | `@voxlet/native-android` |
-
-For generation alone, `@voxlet/compiler` provides WebAssembly bindings without the renderer, canvas or React. The combined web package exposes the same compiler functions through `@voxlet/web-full/wasm`. The React Native packages select the matching native libraries automatically.
-
-Studio, sample assets, skills, the MCP server and the CLI are distributed separately. Maintainers can use `pnpm run package:engine` followed by `pnpm run pack:engine` to stage the SDK tarballs in `target/engine-pack/` and report packed, unpacked and per-architecture sizes.
+Use Node.js 18+, npm, curl, tar and a writable global npm prefix. Append `--agent codex`, `--agent claude-code` or `--agent cursor` to select a single client. Restart clients after setup. Run `voxlet update` to upgrade or `voxlet uninstall` to remove the global launcher and managed links and registrations. Cached files remain available.
 
 ### Embed in Web or React Native
 
@@ -92,7 +83,7 @@ export function NativeAvatar() {
 }
 ```
 
-### Connect via MCP
+### Manual MCP configuration for other clients
 
 ```json
 {
@@ -132,7 +123,7 @@ voxlet render-qa target/hero.vxc --out target/qa --sprite-qa
 voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms 3000
 ```
 
-Run `voxlet --help` or `voxlet <command> --help` for all 18 commands and JSON schema templates.
+Run `voxlet --help` or `voxlet <command> --help` for all commands and JSON schema templates.
 
 ---
 
@@ -143,7 +134,7 @@ Web and desktop apps use the publishable SDKs to call the Rust engine (`apps/* â
 | Path | Role | License |
 | :--- | :--- | :--- |
 | `crates/` | Rust core (`voxlet-format`, `voxlet-sim`, `voxlet-gpu`, `voxlet-compiler`, `voxlet-authoring`, `voxlet-ffi`, `voxlet-cli`) | MIT |
-| `packages/` | Publishable npm SDKs (`@voxlet/protocol`, `web`, `react-native`, `cli`, `native-*`, `cli-platforms/*`) | MIT |
+| `packages/` | Publishable npm SDKs (protocol, three web variants, two React Native variants and the CLI) | MIT |
 | `native/` | iOS Swift (`VoxletKit.xcframework`) and Android Kotlin/JNI (`voxlet.aar`) wrappers | MIT |
 | `xtask/` | Cross-platform packaging automation (`package-{web,ios,android,cli,npm}`) | MIT |
 | `examples/` | Minimal MIT packs, scenes, and authoring fixtures (`airmail`, `voxbot-*`, `shanhai-dex`, `inspector`, `flex`, `vessel`, `bust`) | MIT |

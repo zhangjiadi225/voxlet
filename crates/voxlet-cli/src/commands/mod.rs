@@ -20,6 +20,7 @@ mod pack_build;
 mod render_qa;
 mod render_video;
 pub(crate) mod schema;
+mod setup;
 mod video;
 
 use std::fs;
@@ -241,6 +242,30 @@ pub const COMMANDS: &[CommandSpec] = &[
             "voxlet render-video target/stage.vxc --storyboard reel.json --out target/demo.mp4",
         ],
         run: render_video::run,
+    },
+    CommandSpec {
+        name: "setup",
+        category: "export",
+        usage: "setup [--agent codex|claude-code|cursor]",
+        summary: "Install the npm CLI, Voxlet skills and a user-scoped MCP server for detected clients",
+        examples: &["npx -y @voxlet/cli setup", "voxlet setup --agent codex"],
+        run: |args| setup::run("setup", args),
+    },
+    CommandSpec {
+        name: "update",
+        category: "export",
+        usage: "update [--agent codex|claude-code|cursor]",
+        summary: "Update the CLI and agent integrations from the latest npm release",
+        examples: &["voxlet update"],
+        run: |args| setup::run("update", args),
+    },
+    CommandSpec {
+        name: "uninstall",
+        category: "export",
+        usage: "uninstall",
+        summary: "Remove Voxlet-managed skill links, MCP registrations and global CLI",
+        examples: &["voxlet uninstall"],
+        run: |args| setup::run("uninstall", args),
     },
     CommandSpec {
         name: "mcp",

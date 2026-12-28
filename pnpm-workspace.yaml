@@ -2,9 +2,7 @@ packages:
   - 'packages/protocol'
   - 'packages/web'
   - 'packages/react-native'
-  - 'packages/native/*'
   - 'packages/cli'
-  - 'packages/cli-platforms/*'
   - 'apps/*'
 
 allowBuilds:

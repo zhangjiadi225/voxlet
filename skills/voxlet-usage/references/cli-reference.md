@@ -1,4 +1,4 @@
-# Voxlet CLI Complete Reference (All 18 Commands)
+# Voxlet CLI Complete Reference
 
 Binary: `target/release/voxlet` (built via `cargo build --release -p voxlet-cli`, or `npx -y @voxlet/cli`).
 Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../../crates/voxlet-cli/src/commands/mod.rs) (`COMMANDS`).
@@ -150,3 +150,11 @@ voxlet batch <manifest.json> --out <dir> \
   [--jobs <N> --render-qa --qa-size 360 --bench-frames 60 --upscale 1]
 ```
 Outputs `bundles/*.vxc`, `qa/*.png`, `factory-contact-sheet.png`, `factory-report.json`, and `factory-report.md`.
+
+## npm launcher management
+
+- `npx -y @voxlet/cli setup` installs a persistent global CLI, links all versioned skills and configures a local MCP server for detected clients. Pass `--agent codex`, `--agent claude-code` or `--agent cursor` to limit the change. Requires Node.js 18+, npm, curl, tar and a writable global npm prefix.
+- `voxlet update` upgrades the global npm package and runs setup from the new version. Repeat the client selector to limit the update.
+- `voxlet uninstall` removes managed links, unmodified server entries and the global npm launcher. Cached assets and downloaded skill sources remain in the user profile.
+
+Setup checks for collisions before making client changes. Resolve conflicting `voxlet` server names or independently installed skill directories before retrying. Restart clients after setup. Manual `voxlet mcp` still works without setup.

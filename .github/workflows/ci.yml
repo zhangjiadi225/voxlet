@@ -43,6 +43,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
+      - name: Check distribution boundaries and agent setup
+        run: node --test scripts/tests/distribution.mjs
       - name: Exercise the web and React Native bindings
         run: node --test packages/web/tests/*.mjs packages/react-native/tests/*.mjs
 

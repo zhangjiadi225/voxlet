@@ -6,79 +6,35 @@ plugins {
 group = 'expo.modules.voxlet'
 version = new groovy.json.JsonSlurper().parse(file('../package.json')).version
 
-def resolveNativeAndroidPkgDir = {
-  try {
-    def proc = ['node', '-e', "console.log(require('path').dirname(require.resolve('@voxlet/native-android/package.json',{paths:[process.cwd()]})))"]
-      .execute(null, projectDir)
-    def out = new StringBuilder()
-    def err = new StringBuilder()
-    proc.waitForProcessOutput(out, err)
-    if (proc.exitValue() == 0) {
-      def p = out.toString().trim()
-      if (p) {
-        def dir = file(p)
-        if (dir.exists()) return dir
-      }
-    }
-  } catch (Throwable ignored) {
+// Expo and bare RN builds share this resolver. Respect the project's ABI
+// selection and Android Studio's single-device build before fetching any libs.
+def requested = providers.gradleProperty('android.injected.build.abi')
+    .orElse(providers.gradleProperty('reactNativeArchitectures'))
+    .getOrElse('arm64-v8a,x86_64').split(',').collect { it.trim() }
+def abis = ['arm64-v8a', 'x86_64'].findAll { requested.contains(it) }
+if (!abis) throw new GradleException("Voxlet supports arm64-v8a and x86_64, requested ${requested}")
+def roots = abis.collect { abi ->
+  def result = providers.exec {
+    workingDir projectDir
+    commandLine 'node', '../prepare-native.cjs', 'android', abi
   }
-  return null
-}
-
-def npmNativeAndroidDir = resolveNativeAndroidPkgDir()
-def npmAar = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/voxlet.aar') : null
-def npmJniLibs = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/jniLibs') : null
-def npmJavaDir = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/java') : null
-def npmConsumerRules = npmNativeAndroidDir != null ? new File(npmNativeAndroidDir, 'prebuilt/consumer-rules.pro') : null
-
-def localCacheAar = file('../.cache/android/voxlet.aar')
-def localCacheJniLibs = file('../.cache/android/jniLibs')
-def monorepoAndroidDir = file('../../../native/android')
-
-def hasNpmAar = npmAar != null && npmAar.exists()
-def hasNpmJniLibs = npmJniLibs != null && npmJniLibs.exists()
-def hasLocalCacheAar = localCacheAar.exists()
+  file(result.standardOutput.asText.get().trim())
+}.unique()
 
 android {
   namespace 'expo.modules.voxlet'
   defaultConfig {
     minSdkVersion 26
-    if (!hasNpmAar && npmConsumerRules != null && npmConsumerRules.exists()) {
-      consumerProguardFiles npmConsumerRules
-    }
+    consumerProguardFiles new File(roots.first(), 'consumer-rules.pro')
   }
-
-  if (hasNpmAar) {
-    // Resolved offline from @voxlet/native-android prebuilt AAR.
-  } else if (hasNpmJniLibs) {
-    sourceSets {
-      main {
-        if (npmJavaDir != null && npmJavaDir.exists()) {
-          java.srcDirs += [npmJavaDir]
-        }
-        jniLibs.srcDirs += [npmJniLibs]
-      }
-    }
-  } else if (!hasLocalCacheAar) {
-    sourceSets {
-      main {
-        if (monorepoAndroidDir.exists()) {
-          java.srcDirs += ['../../../native/android/src/main/java']
-          jniLibs.srcDirs += ['../../../native/android/src/main/jniLibs']
-        }
-        if (localCacheJniLibs.exists()) {
-          jniLibs.srcDirs += [localCacheJniLibs]
-        }
-      }
+  sourceSets {
+    main {
+      java.srcDir new File(roots.first(), 'java')
+      roots.each { dir -> jniLibs.srcDir new File(dir, 'jniLibs') }
     }
   }
 }
 
 dependencies {
-  if (hasNpmAar) {
-    api files(npmAar)
-  } else if (!hasNpmJniLibs && hasLocalCacheAar) {
-    api files(localCacheAar)
-  }
   implementation 'com.facebook.react:react-android'
 }

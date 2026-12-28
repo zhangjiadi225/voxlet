@@ -1,9 +1,9 @@
 {
   "name": "@voxlet/cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "type": "module",
-  "description": "Zero-Rust-install CLI wrapper for Voxlet (craft-pixel, dissect-sprite, dissect-video, dissect-layers, bake-mesh, entity, build, image, video, check, inspect, mcp, render-qa, render-video, bench, batch)",
+  "description": "Voxlet CLI, MCP server and agent setup",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhangjiadi225/voxlet.git",
@@ -19,13 +19,11 @@
   "files": [
     "bin",
     "scripts",
+    "release.cjs",
     "LICENSE"
   ],
-  "optionalDependencies": {
-    "@voxlet/cli-darwin-arm64": "workspace:*",
-    "@voxlet/cli-darwin-x64": "workspace:*",
-    "@voxlet/cli-linux-arm64": "workspace:*",
-    "@voxlet/cli-linux-x64": "workspace:*",
-    "@voxlet/cli-win32-x64": "workspace:*"
+  "private": true,
+  "engines": {
+    "node": ">=18"
   }
 }

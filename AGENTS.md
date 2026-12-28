@@ -14,16 +14,16 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 | `crates/voxlet-gpu/` | `wgpu` renderer + WGSL shaders (`brick_dda.wgsl`, `card.wgsl`, `surfel*.wgsl`, `particle_emitter.wgsl`, `composite.wgsl`), 2-Pass EWA surfel splatting, Compute pre-transform + `draw_indirect`, 8-slot LRU paged card window, opt-in GPU Compute Ping-Pong persistent particle emitter, native-resolution media splat fast path, 3-slot `AsyncReadbackRing`, planar water reflection, AAA PBR studio shader |
 | `crates/voxlet-compiler/` | Zero-token-waste asset compiler with unified **`pipelines::PIPELINE_REGISTRY`** (9 job kinds including `surface`, `image_hd`, `video_hd`): `pipelines/sprite/` (`chroma`, `manifest`, `pack_writer`, `dissect`, `layers`, `parts`, `regions`, `pixel_grid`, `video`), `pipelines/mesh/` (`obj`, `glb`, `voxelize`, `surfel`, `showroom`), `pipelines/surface/`, `entity/` (v5 manifests and editable entities, independent tracks, drivers/morphs/appearance & incremental reuse), CSG builder, `.vox`/PNG codec, validator |
 | `crates/voxlet-ffi/` | Cross-platform bindings split into `runtime/` (`engine`, `compiler`, `media`, `particles`, `pose`, `take`) and `targets/` (`c_abi`, `android_jni`, `wasm`), with optional `web-compiler` and `native-compiler` Cargo features |
-| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated grouped `--help` & per-command `--help`): `craft-pixel`, `entity`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `schema`, `check`, `inspect`, `mcp`, `render-qa`, `render-video`, `bench`, `batch` |
+| `crates/voxlet-cli/` | `voxlet` CLI driven by unified **`commands::COMMANDS` registry** (auto-generated grouped `--help` & per-command `--help`): `craft-pixel`, `entity`, `dissect-sprite`, `dissect-video`, `dissect-layers`, `bake-mesh`, `pack-build`, `build`, `video`, `image`, `schema`, `check`, `inspect`, `mcp`, `setup`, `update`, `uninstall`, `render-qa`, `render-video`, `bench`, `batch` |
 | `packages/protocol/` | Single-source TypeScript types for `VoxletHostPacket` / `VoxletEngineEvent` / authoring sessions |
 | `packages/web/` | `<VoxletStage />` React + bundled WASM + WebGPU component (zero-config, no secondary download) |
-| `packages/react-native/` | `<VoxletView />` Expo/Fabric native bridge (`CAMetalLayer` iOS, `TextureView` Android) with optional offline npm native packages |
-| `packages/native/{ios,android}/` | Prebuilt npm binary packages (`@voxlet/native-ios`, `@voxlet/native-android`) consumed offline by `@voxlet/react-native` |
-| `packages/cli/`, `packages/cli-platforms/*` | `@voxlet/cli` JS launcher + per-OS/arch prebuilt binary packages (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`) |
+| `packages/react-native/` | `<VoxletView />` Expo/Fabric bridge with build-time native retrieval for combined and playback-only packages |
+| `packages/distribution/` | Shared build-time resolver for versioned, checksum-pinned GitHub release files |
+| `packages/cli/` | `@voxlet/cli` npm launcher, on-demand desktop binary, skill and MCP setup |
 | `native/ios/`, `native/android/` | Native Swift (`VoxletKit.xcframework`) and Kotlin/JNI (`voxlet.aar`) wrappers |
 | `examples/` | Official **MIT-only** examples, authoring fixtures, packs and scenes |
 | `xtask/` | Cross-platform packager (`cargo xtask package-{ios,android,web,cli,npm}`, `sync-licenses`) |
-| `scripts/` | Ordered npm tarball verifier/publisher (`npm-publish.mjs`) and authoring capacity check drivers (`scripts/authoring/`) |
+| `scripts/` | Release asset packaging, size budgets and ordered seven-package npm verifier/publisher (`npm-publish.mjs`) and authoring capacity check drivers (`scripts/authoring/`) |
 | `skills/` | Agent skills: **`voxlet-usage`** (engine/CLI/host guide) & **`voxlet-craft`** (asset/world production guide), plus [optional style directions](./skills/voxlet-craft/references/styles.md) |
 | `docs/` | [Documentation map](docs/README.md), [architecture](docs/ARCHITECTURE.md), [Studio guide](docs/studio/README.md), authoring, benchmarks, verified renders and [historical records](docs/archive/README.md) |
 | `.github/workflows/` | Automated CI (`ci.yml`, splitting core SDK and independent apps) and multi-OS npm release matrix (`npm-release.yml`) |
@@ -51,7 +51,7 @@ Voxlet is a **domain-agnostic Rust + `wgpu` hybrid pixel engine** supporting los
 
 | Task | Load Skill |
 | :--- | :--- |
-| Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all 18 CLI commands, connect MCP, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
+| Integrate `<VoxletView />` / `<VoxletStage />`, send `HostPacket`, run all CLI commands, connect MCP, launch/deploy Studio, package iOS/Android/Web | [`skills/voxlet-usage/SKILL.md`](./skills/voxlet-usage/SKILL.md) |
 | Author editable 2D pixel parts and 3D particle surfaces, create/dissect 2D sprites, 2.5D layered cutouts, 3D sparse PBR surface meshes (`.glb`/`.vrm`/`.obj`), Asset Packs, or choreographed worlds + run visual QA | [`skills/voxlet-craft/SKILL.md`](./skills/voxlet-craft/SKILL.md) |
 | Select a look when the user has no direction or specifically requests a preset | [Optional style skills](./skills/voxlet-craft/references/styles.md). Follow the user and existing artwork before considering any preset. |
 

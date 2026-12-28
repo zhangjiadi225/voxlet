@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- Run `npx -y @voxlet/cli setup` to install the global CLI, link all 15 skills and register the MCP server for detected Codex, Claude Code and Cursor clients. Select a single client with `--agent`. Use `voxlet update` and `voxlet uninstall` to manage the installation.
+- Agents can work with persistent world sites, query poses and export standalone drawings.
+
+### Changed
+
+- Seven npm packages cover the shared protocol, three web variants, two React Native variants and the CLI. The combined variants still share a single engine for generation and playback.
+- Native builds and the CLI fetch versioned files from GitHub Releases, verify their checksums and reuse a local cache. The SDKs exclude the CLI, MCP server, skills, Studio and sample assets.
+
+### Upgrade notes
+
+- React Native apps should keep one bridge and remove any explicit `@voxlet/native-*` dependencies. Pure native apps can use the [iOS and Android archives](skills/voxlet-usage/references/host-integration.md#native-distribution) directly.
+- Allow access to GitHub Releases on the first native build or CLI invocation. Offline builders can reuse a populated cache for the same version and target. The app itself needs no network access to load the engine.
+
 ## 1.1.0
 
 ### Added

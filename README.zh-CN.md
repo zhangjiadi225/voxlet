@@ -32,33 +32,24 @@
 
 ## 快速开始
 
-### 通过 npm 安装（无需安装 Rust）
+### 选择一个接入入口
+
+以下安装方式适用于 Voxlet 1.2.0。使用 1.1.0 时请看[该版本的安装说明](https://github.com/zhangjiadi225/voxlet/blob/v1.1.0/README.zh-CN.md)。每个应用按需选一个包，合并版共用一份引擎。共享协议包随组件自动安装。
+
+| 需求 | 仅播放 | 本地生成并播放 |
+| --- | --- | --- |
+| 网页 | `npm i @voxlet/web` | `npm i @voxlet/web-full` |
+| React Native / Expo | `npm i @voxlet/react-native-player` | `npm i @voxlet/react-native` |
+
+- **只生成**。运行 `npm i @voxlet/compiler`，通过 WebAssembly（可嵌入的二进制模块）调用生成接口。网页合并版已有 `@voxlet/web-full/wasm`，无需再装生成包。
+- **原生移动端**。React Native 首次构建时按平台下载并校验对应版本的库。纯原生项目直接从 [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases) 选择 iOS 框架或 Android 对应架构的压缩包。详见[原生接入和缓存](skills/voxlet-usage/references/host-integration.md#native-distribution)。
+- **智能体工具**。下方命令在用户目录安装 CLI（命令行工具）和全部技能，并为检测到的 Codex、Claude Code、Cursor 注册 MCP（智能体调用工具的服务）。引擎包中没有这些开发工具、Studio 或示例素材。
 
 ```bash
-# Web / Electron / Tauri（内置精简纯渲染 WebGPU WASM）
-pnpm add @voxlet/web
-
-# React Native / Expo（自动通过 optionalDependencies 安装离线原生包）
-pnpm add @voxlet/react-native
-
-# 独立开发工具。嵌入引擎无需安装此包
-npx @voxlet/cli --help
+npx -y @voxlet/cli setup
 ```
 
-### 选择引擎包
-
-按应用需要选一列。生成与播放在同一应用内运行时，合并版共用一份引擎。若智能体在服务器上生成，客户端只需播放版。下表列出当前源码的打包目标，新增包随对应版本发布后才可从 npm 安装。
-
-| 接入环境 | 仅播放 | 本地生成并播放 |
-| --- | --- | --- |
-| 网页 | `@voxlet/web` | `@voxlet/web-full` |
-| React Native / Expo | `@voxlet/react-native-player` | `@voxlet/react-native` |
-| 原生 iOS | `@voxlet/native-ios-player` | `@voxlet/native-ios` |
-| 原生 Android | `@voxlet/native-android-player` | `@voxlet/native-android` |
-
-只需生成的智能体可用 `@voxlet/compiler`。它提供 WebAssembly（可嵌入的二进制模块）和调用接口，省去渲染器、画布和 React 依赖。网页合并版通过 `@voxlet/web-full/wasm` 提供同一套生成接口。移动端跨平台组件自动选择对应原生库，无需额外安装另一列。
-
-引擎分发包只含引擎、接入代码、类型和必要的包信息。Studio 工作台、示例素材、技能、MCP 工具服务和命令行程序独立分发。维护者可用 `pnpm run package:engine` 准备各端引擎，再用 `pnpm run pack:engine` 在 `target/engine-pack/` 检查各压缩包、展开体积和单架构二进制大小。
+需要 Node.js 18 及以上版本、npm、curl、tar 和 npm 全局安装权限。可追加 `--agent codex`、`--agent claude-code` 或 `--agent cursor` 只配置一个客户端。重启客户端后使用。`voxlet update` 更新工具，`voxlet uninstall` 卸载全局命令和由安装器管理的链接与配置，保留缓存。
 
 ### 在 Web 或 React Native 中嵌入
 
@@ -92,7 +83,7 @@ export function NativeAvatar() {
 }
 ```
 
-### 接入 MCP Server
+### 其他客户端手动接入 MCP
 
 ```json
 {
@@ -132,7 +123,7 @@ voxlet render-qa target/hero.vxc --out target/qa --sprite-qa
 voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms 3000
 ```
 
-运行 `voxlet --help` 或 `voxlet <command> --help` 查看全部 18 个子命令与 JSON 模板。
+运行 `voxlet --help` 或 `voxlet <command> --help` 查看全部子命令与 JSON 模板。
 
 ---
 
@@ -143,7 +134,7 @@ voxlet render-video target/hero.vxc --out target/hero.mp4 --fps 30 --duration-ms
 | 目录 | 职责 | 协议 |
 | :--- | :--- | :--- |
 | `crates/` | Rust 核心库与 CLI（`voxlet-format`、`sim`、`gpu`、`compiler`、`authoring`、`ffi`、`cli`） | MIT |
-| `packages/` | 对外发布的 npm SDK（`@voxlet/protocol`、`web`、`react-native`、`cli`、`native-*`、`cli-platforms/*`） | MIT |
+| `packages/` | 对外发布的 npm SDK（协议、三种网页包、两种移动端接入包和命令行入口） | MIT |
 | `native/` | iOS Swift（`VoxletKit.xcframework`）与 Android Kotlin/JNI（`voxlet.aar`）原生桥接 | MIT |
 | `xtask/` | 跨平台构建与发包脚本（`package-{web,ios,android,cli,npm}`） | MIT |
 | `examples/` | 轻量 MIT 官方示例与测试夹具（`airmail`、`voxbot-*`、`shanhai-dex`、`inspector`、`flex`、`vessel`、`bust`） | MIT |

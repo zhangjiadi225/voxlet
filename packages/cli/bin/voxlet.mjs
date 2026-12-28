@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { resolveVoxletBinary } from '../scripts/resolve-binary.mjs';
 
 let binaryPath;
@@ -13,6 +14,11 @@ try {
 const child = spawn(binaryPath, process.argv.slice(2), {
   stdio: 'inherit',
   windowsHide: false,
+  env: {
+    ...process.env,
+    VOXLET_NODE: process.execPath,
+    VOXLET_SETUP_SCRIPT: fileURLToPath(new URL('../scripts/setup.mjs', import.meta.url)),
+  },
 });
 
 child.on('error', (err) => {

@@ -54,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-android
-          path: packages/native/android/prebuilt/
+          path: target/native-android/
       - uses: actions/upload-artifact@v4
         with:
           name: wasm-compiler-only
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-ios
-          path: packages/native/ios/prebuilt/
+          path: target/native-ios/
       - uses: actions/upload-artifact@v4
         with:
           name: native-ios-player
@@ -96,11 +96,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cli-darwin-arm64
-          path: packages/cli-platforms/darwin-arm64/bin/
+          path: target/cli-darwin-arm64/
       - uses: actions/upload-artifact@v4
         with:
           name: cli-darwin-x64
-          path: packages/cli-platforms/darwin-x64/bin/
+          path: target/cli-darwin-x64/
 
   build-cli:
     name: Build CLI (${{ matrix.pkg_dir }})
@@ -132,9 +132,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.pkg_dir }}
-          path: packages/cli-platforms/${{ matrix.pkg_dir }}/bin/
+          path: target/cli-${{ matrix.pkg_dir }}/
 
   publish:
+    permissions:
+      contents: write
+      id-token: write
     name: Pack & Publish npm Packages
     needs: [build-web-and-android, build-apple, build-cli]
     runs-on: ubuntu-latest
@@ -156,7 +159,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-android
-          path: packages/native/android/prebuilt/
+          path: target/native-android/
       - uses: actions/download-artifact@v4
         with:
           name: wasm-compiler-only
@@ -172,7 +175,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-ios
-          path: packages/native/ios/prebuilt/
+          path: target/native-ios/
       - uses: actions/download-artifact@v4
         with:
           name: native-ios-player
@@ -180,30 +183,31 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: cli-darwin-arm64
-          path: packages/cli-platforms/darwin-arm64/bin/
+          path: target/cli-darwin-arm64/
       - uses: actions/download-artifact@v4
         with:
           name: cli-darwin-x64
-          path: packages/cli-platforms/darwin-x64/bin/
+          path: target/cli-darwin-x64/
       - uses: actions/download-artifact@v4
         with:
           name: cli-linux-arm64
-          path: packages/cli-platforms/linux-arm64/bin/
+          path: target/cli-linux-arm64/
       - uses: actions/download-artifact@v4
         with:
           name: cli-linux-x64
-          path: packages/cli-platforms/linux-x64/bin/
+          path: target/cli-linux-x64/
       - uses: actions/download-artifact@v4
         with:
           name: cli-win32-x64
-          path: packages/cli-platforms/win32-x64/bin/
+          path: target/cli-win32-x64/
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
       - name: Pack and verify npm tarballs (dry-run)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: pnpm run pack:npm --require-all
-      - name: Pack, verify and publish npm tarballs
+      - name: Verify sizes, publish release assets, then publish seven npm packages
         if: ${{ github.event_name == 'push' || !inputs.dry_run }}
         env:
+          GH_TOKEN: ${{ github.token }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/npm-publish.mjs --provenance --require-all
