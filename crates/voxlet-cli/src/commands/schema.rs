@@ -3,7 +3,7 @@
 //! Shared between the `voxlet schema <kind>` CLI command and `voxlet://schemas/<kind>` MCP
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
-mod authoring;
+pub(crate) mod authoring;
 pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
 
@@ -44,9 +44,6 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
         schema: entity_schema,
         example: entity_example,
     },
-    authoring::SOURCE,
-    authoring::TIMED_SOURCE,
-    authoring::DRIVER_SOURCE,
     authoring::LIVE_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
@@ -353,9 +350,9 @@ fn entity_schema() -> Value {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "EntityManifest",
         "type": "object",
-        "required": ["entity_id", "representations"],
+        "required": ["schema_version", "entity_id", "representations"],
         "properties": {
-            "schema_version": { "type": "integer", "default": 1 },
+            "schema_version": { "const": 5 },
             "entity_id": { "type": "string" },
             "display_name": { "type": "string" },
             "license": { "type": "string", "default": "MIT" },
@@ -378,7 +375,7 @@ fn entity_schema() -> Value {
 
 fn entity_example() -> Value {
     json!({
-        "schema_version": 1,
+        "schema_version": 5,
         "entity_id": "star_buddy",
         "display_name": "Star Buddy",
         "license": "MIT",
@@ -469,8 +466,15 @@ fn host_packet_schema() -> Value {
         ("selectPreset", json!({ "id": "string (preset id)" })),
         ("setTourPlaying", json!({ "playing": "boolean" })),
         ("setPaused", json!({ "paused": "boolean" })),
-        ("setTimeScale", json!({ "scale": "number" })),
+        (
+            "setTimeScale",
+            json!({ "scale": "number, negative for reverse on stationary casts" }),
+        ),
         ("seekTimeMs", json!({ "time_ms": "integer >= 0" })),
+        (
+            "seekTimeline",
+            json!({ "time_ms": "integer >= 0", "group": "optional sync group or * for all stationary actors. Omit for world clock only." }),
+        ),
         (
             "playActorClip",
             json!({ "actor_id": "string ('*' for all)", "clip_id": "string" }),
@@ -645,6 +649,7 @@ fn host_packet_example() -> Value {
         { "cmd": "setClipMarkers", "actor_id": "actor", "clip_id": "wave", "markers": [{"name": "accent", "time_ms": 120}] },
         { "cmd": "playActorSequence", "actor_id": "actor", "clips": ["wave", "idle"] },
         { "cmd": "seekActorTimeMs", "actor_id": "actor", "clip_id": "idle", "time_ms": 250 },
+        { "cmd": "seekTimeline", "group": "*", "time_ms": 500 },
         { "cmd": "setAgentState", "actor_id": "*", "state": "coding" },
         { "cmd": "setAgentParam", "actor_id": "actor", "name": "energy", "value": 0.0 },
         { "cmd": "clearAgentParam", "actor_id": "actor", "name": "energy" },
@@ -730,6 +735,7 @@ mod tests {
         assert!(enum_cmds.iter().any(|cmd| cmd == "setBonePreview"));
         assert!(enum_cmds.iter().any(|cmd| cmd == "setViewRotationPreview"));
         assert!(enum_cmds.iter().any(|cmd| cmd == "seekActorTimeMs"));
+        assert!(enum_cmds.iter().any(|cmd| cmd == "seekTimeline"));
         for packet in host_packet_example().as_array().unwrap() {
             assert!(enum_cmds.contains(&packet["cmd"]), "undocumented {packet}");
         }

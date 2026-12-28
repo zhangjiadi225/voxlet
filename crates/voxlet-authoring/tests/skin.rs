@@ -10,7 +10,7 @@ fn arm() -> Document {
     let dot = |z: i32| json!({"pos":[1,0,z],"normal":[0,-1,0],"radius":0.1});
     let points = |points: Value| json!({"material":{"rgb":[255,180,30]},"shape":{"kind":"points","points":points}});
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"hinge",
+        "schema_version":5,"entity_id":"hinge",
         "parts":{"fixed":{"role":"support"},"link":{"role":"lever","parent":"fixed","limits_deg":[-90,90]}},
         "actions":{"turn":{"beats_ms":[0,300,600,900,1200],"angles_deg":{"link":[0,90,0,-90,0]}}},
         "representations":{"shell":{"kind":"surface","spacing":0.2,"nodes":{
@@ -140,7 +140,7 @@ fn bindings_respect_locks_and_require_measurable_parent_influence() {
 
 fn sleeve() -> Document {
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"fold",
+        "schema_version":5,"entity_id":"fold",
         "parts":{"base":{"role":"support"},"tube":{"role":"link","parent":"base","limits_deg":[-90,90]}},
         "actions":{"turn":{"beats_ms":[0,300,600,900,1200],"angles_deg":{"tube":[0,90,0,-90,0]}}},
         "representations":{"shell":{"kind":"surface","spacing":0.05,"nodes":{

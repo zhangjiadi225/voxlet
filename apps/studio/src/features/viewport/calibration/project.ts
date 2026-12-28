@@ -168,16 +168,15 @@ export function calibrationRecord(project: Project) {
   };
 }
 
-// Both fixed-camera controls use a v3 source with no live view corrections.
+// Both fixed-camera controls use a v5 source with no live view corrections.
 export async function compileControls(source: VoxletEntitySource): Promise<Uint8Array> {
-  if (source.schema_version !== 4) throw Error('Missing live driver source');
+  if (source.schema_version !== 5) throw Error('Missing live driver source');
   const { params, drivers, direction_variants, ...base } = structuredClone(source);
   delete base.actions?.turn_live;
   const model = base.representations.solid;
   if (model.kind !== 'surface') throw Error('Missing surface');
   delete model.morph_targets;
-  const fixed: VoxletEntitySource = { ...base, schema_version: 3 };
-  const { result, files } = authorEntity(await loadStudioWasm(), { op: 'build', source: fixed, rep: 'solid' });
+  const { result, files } = authorEntity(await loadStudioWasm(), { op: 'build', source: base, rep: 'solid' });
   const bytes = files.get(result.primary_vxc_path ?? '');
   if (!bytes) throw Error('Missing control scene');
   return bytes;

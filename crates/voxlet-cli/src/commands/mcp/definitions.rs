@@ -6,11 +6,20 @@ pub(super) fn tool_definitions() -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "voxlet_load_scene",
-            "description": "Load a compiled .vxc bundle or compile a scene.json recipe into the active MCP session.",
+            "description": "Load a compiled .vxc bundle, scene.json recipe or verified composed scene directory. Refresh a mounted directory with a delta or change its runtime region.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Path to a .vxc bundle or scene.json file." }
+                    "path": { "type": "string", "description": "Path to a .vxc bundle, scene.json or composed scene directory." },
+                    "base_scene_id": {"type":"string","description":"Use the previously mounted scene_id when refreshing the same directory after world_accept. Retain unchanged actors and camera."},
+                    "delta":{"type":"object","description":"Pass the delta returned by world_delta plus base_scene_id to avoid reading full target payloads."},
+                    "region":{"type":["object","null"],"description":"Load actors whose authored pivots fall in [min,max) world coordinates. Omit on refresh to retain the current window or use null to clear it.",
+                        "required":["min","max"],"additionalProperties":false,"properties":{
+                            "min":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},
+                            "max":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},
+                            "always_loaded":{"type":"array","items":{"type":"string"},"uniqueItems":true}
+                        }
+                    }
                 },
                 "required": ["path"],
                 "additionalProperties": false
@@ -180,7 +189,7 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v5 bundle, optionally loading it straight into the active MCP session.",
+            "description": "Convert a PNG/WebP/JPEG image, multi-frame spritesheet (with grid/auto_slice), or .glb/.vrm/.obj 3D mesh into a compressed .vxc v6 bundle, optionally loading it straight into the active MCP session.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

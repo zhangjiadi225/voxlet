@@ -8,7 +8,7 @@ fn step(session: &mut Session, value: Value) -> Result<Output, String> {
 
 fn sail() -> Value {
     json!({
-        "schema_version":2,"entity_id":"sail","display_name":"帆 🟢",
+        "schema_version":5,"entity_id":"sail","display_name":"帆 🟢",
         "parts":{"flag":{"role":"cloth"}},
         "actions":{"wind":{"beats_ms":[0,100,200],"angles_deg":{"flag":[0,5,0]}}},
         "representations":{"small":{"kind":"pixels","canvas":[12,12],"palette":{"x":"#ffeecc"},
@@ -143,11 +143,11 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
         (session, output.result)
     };
     let (mut session, opened) = open(source);
-    assert_eq!(opened["schema_version"], 2);
+    assert_eq!(opened["schema_version"], 5);
     assert_eq!(
         opened["capabilities"],
         json!({
-            "source_versions":[2,3,4,5],
+            "source_versions":[5],
             "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
                 "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
             "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,
@@ -161,7 +161,7 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
     }]}]});
     let first = step(&mut session, trial.clone()).unwrap().result;
     let revision = &first["candidate_revision"];
-    assert_eq!(first["candidate_schema_version"], 3);
+    assert_eq!(first["candidate_schema_version"], 5);
     assert_eq!(
         first["trial"]["eligible"], true,
         "{}",
@@ -203,7 +203,7 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
     );
     let confirm = json!({"op":"accept","base_revision":base,"candidate_revision":revision});
     let accepted = step(&mut session, confirm.clone()).unwrap().result;
-    assert_eq!(accepted["schema_version"], 3);
+    assert_eq!(accepted["schema_version"], 5);
     assert_eq!(accepted["checks"]["checks"], *checks);
     assert!(step(&mut session, confirm).is_err());
     let overwrite = json!({"op":"trial","base_revision":revision,"changes":[{"rep":"solid","ops":[{
@@ -345,7 +345,7 @@ fn review_cannot_be_bypassed_and_session_scene_checks_pin_the_source() {
     .result;
     let timed_revision = &timed["candidate_revision"];
     assert_eq!(timed["trial"]["eligible"], true);
-    assert_eq!(timed["candidate_schema_version"], 3);
+    assert_eq!(timed["candidate_schema_version"], 5);
     assert!(step(
         &mut s,
         json!({"op":"accept","base_revision":base,
@@ -439,8 +439,8 @@ fn a_split_reuses_the_covered_layer_and_reopens_with_independent_point_owners() 
     let manifest: Value =
         serde_json::from_slice(&saved[&format!("sources/{}.json", revision.as_str().unwrap())])
             .unwrap();
-    assert_eq!(manifest["schema_version"], 2);
-    assert_eq!(manifest["source"]["schema_version"], 2);
+    assert_eq!(manifest["schema_version"], 5);
+    assert_eq!(manifest["source"]["schema_version"], 5);
     assert_eq!(manifest["revision"], *revision);
     assert_eq!(manifest["source_chunks"], 1);
     drop(session);
@@ -576,7 +576,6 @@ fn single_rep_calibration_cannot_change_a_shared_action() {
     }
 
     let mut source = sail();
-    source["schema_version"] = json!(4);
     source["params"] = json!({
         "gust":{"kind":"scalar","default_value":0.5,"min":0.0,"max":1.0}
     });
@@ -591,7 +590,7 @@ fn single_rep_calibration_cannot_change_a_shared_action() {
     let archive = step(&mut session, json!({"op":"export","revision":revision})).unwrap();
     let doc: Document =
         serde_json::from_slice(&archive.files[&format!("sources/{revision}.json")]).unwrap();
-    assert_eq!(doc.schema_version, 4);
+    assert_eq!(doc.schema_version, 5);
     assert_eq!(doc.params["gust"].default_value, 0.5);
     assert_eq!(doc.actions["wind"].angle_at("small", "flag", 100), Some(9.));
     assert_eq!(doc.actions["wind"].angle_at("solid", "flag", 100), Some(5.));

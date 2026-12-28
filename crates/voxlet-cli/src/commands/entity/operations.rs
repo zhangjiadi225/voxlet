@@ -56,6 +56,14 @@ pub fn dispatch(
         if draft.is_some() {
             return Err("edit takes operation_id in its request".into());
         }
+        if request["mode"]
+            .as_str()
+            .is_some_and(|mode| mode.starts_with("world_"))
+        {
+            let edit: voxlet_authoring::repository::WorldEdit =
+                serde_json::from_value(request).map_err(|e| e.to_string())?;
+            return edit.apply(path);
+        }
         if request["mode"] == "compose" {
             return super::scene::compose(path, request);
         }
@@ -143,6 +151,24 @@ pub fn dispatch(
         false
     };
     let op = request["op"].as_str().ok_or("missing query op")?;
+    if matches!(op, "preview_cpu" | "budget") {
+        return super::preview::inspect(path, request, draft);
+    }
+    if op == "world_delta" {
+        let base = request["base_scene_id"]
+            .as_str()
+            .ok_or("world_delta requires base_scene_id")?;
+        if draft.is_some() || request != json!({"op":"world_delta","base_scene_id":base}) {
+            return Err("world_delta takes only the scene directory and base_scene_id".into());
+        }
+        return voxlet_authoring::scene::Scene::world_delta(path, base);
+    }
+    if op == "world_history" {
+        if draft.is_some() || request != json!({"op":"world_history"}) {
+            return Err("world_history takes only the scene directory".into());
+        }
+        return voxlet_authoring::scene::Scene::world_history(path);
+    }
     if matches!(op, "scene" | "scene_render") {
         if draft.is_some() {
             return Err("a saved scene is already pinned".into());
@@ -150,7 +176,7 @@ pub fn dispatch(
         return super::scene::query(path, request);
     }
     if request.get("preview").is_some() {
-        return Err("preview only applies to scene and scene_render".into());
+        return Err("preview requires scene, scene_render, preview_cpu or budget".into());
     }
     if matches!(op, "regions" | "sprite_plan") {
         if draft.is_some() {
@@ -207,7 +233,7 @@ pub fn dispatch(
                     e.to_string()
                 }
             })?
-            .ok_or("expected an editable v2, v3 or v4 source")?;
+            .ok_or("expected an editable v5 source")?;
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
         return finish(query.run(&source, &Policy::default())?);
     }
@@ -252,7 +278,7 @@ pub fn dispatch(
     finish(result)
 }
 
-fn read_build(
+pub(super) fn read_build(
     root: &Path,
     draft: Option<&str>,
 ) -> Result<(EntityBuildReport, Policy, Option<String>), String> {
@@ -270,14 +296,6 @@ fn read_build(
         return Ok((snapshot.build, policy, snapshot.calibration_revision));
     }
     let build: EntityBuildReport = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-    if !super::supports_authoring_version(build.schema_version)
-        && build.schema_version != super::ENTITY_SCHEMA_VERSION
-    {
-        return Err(format!(
-            "unsupported entity build schema {}",
-            build.schema_version
-        ));
-    }
     for rep in build.representations.values() {
         rep.verify(root).map_err(|e| e.to_string())?;
     }

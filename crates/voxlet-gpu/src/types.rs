@@ -68,7 +68,7 @@ pub struct CameraUniformGpu {
     pub effect_params: [f32; 4], // x = shatter_amount, y = shatter_phase, z = floor_z, w = mode
     pub morph_anchor_yaw: [f32; 4], // xyz = world anchor, w = yaw
     pub morph_size_pivot: [f32; 4], // xy = size_voxels, zw = pivot_uv
-    pub surface_options: [f32; 4], // x = display raw surface albedo
+    pub surface_options: [f32; 4], // x = raw surface albedo, y = staged light intensity
     pub morph_params: [f32; 4], // card morph: [frame_blend, arc_strength, pixel_world_sz, facing_code]; particle morph: [t_eased, arc_strength, style_code, per_particle_blend_flag]
     pub hd2d_params: [f32; 4], // x = transparent_bg, y = parallax_strength, z = dof_strength, w = sprite_lighting
 }
@@ -300,6 +300,7 @@ pub struct SurfelDrawUniformGpu {
     pub material_override_rgb: [f32; 4],
     /// `[metallic, roughness, emissive, 0.0]` override when bit 256 is set in `meta_counts.w`.
     pub material_override_pbr: [f32; 4],
+    pub(crate) staging: crate::staging::StageUniform,
 }
 
 #[repr(C)]

@@ -23,7 +23,7 @@ fn sheet() -> Document {
     );
     points.insert("island".into(), sample(3.6, 0., 0., 1));
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"sheet","parts":{"panel":{"role":"panel"}},
+        "schema_version":5,"entity_id":"sheet","parts":{"panel":{"role":"panel"}},
         "representations":{
             "paper":{"kind":"pixels","canvas":[8,8],"palette":{"x":"#123456"},"layers":[
                 {"part":"panel","offset":[1,2],"frames":[[".xx","xxx"],["x..",".xx"]]}]},

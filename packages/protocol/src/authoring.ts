@@ -141,8 +141,12 @@ export interface VoxletLiveLayers {
 }
 
 /** Times are local integer milliseconds. The drawing clock is never expanded by inserting a key. */
-export type VoxletAngleKey = { ms: number; deg: number };
+export type VoxletTimingCurve = 'ease_in' | 'ease_out' | 'ease_in_out' | [number, number, number, number];
+export type VoxletAngleKey = { ms: number; deg: number; ease?: VoxletTimingCurve };
 export type VoxletTrsKey = {
+  /** Incoming segment, expressed in local translation coordinates. */
+  ease?: VoxletTimingCurve;
+  path?: { controls: [XYZ, XYZ]; orient?: boolean };
   ms: number;
   translation: XYZ;
   /** Unit quaternion in x, y, z, w order, relative to rest. */
@@ -187,7 +191,7 @@ export interface VoxletDriverSpec {
     input: number;
     value:
       | { kind: 'scalar'; value: number }
-      | ({ kind: 'trs' } & Omit<VoxletTrsKey, 'ms'>)
+      | ({ kind: 'trs' } & Omit<VoxletTrsKey, 'ms' | 'ease' | 'path'>)
       | { kind: 'bool'; value: boolean }
       | { kind: 'material_index'; index: number };
   }>;
@@ -227,12 +231,8 @@ type DrivenSource = {
   drivers?: Record<string, VoxletDriverSpec>;
   direction_variants?: Record<string, { sectors: number; variants: Record<string, string> }>;
 };
-export type VoxletEntitySource = (
-  | (Drawings & { schema_version: 2; actions?: Record<string, VoxletAction & { tracks?: never; representation_tracks?: never }> })
-  | (Drawings & { schema_version: 3; actions?: Record<string, VoxletTimedAction> })
-  | (Drawings & DrivenSource & { schema_version: 4 })
-  | (Drawings<VoxletLiveLayers> & DrivenSource & { schema_version: 5 })
-) & {
+export type VoxletEntitySource = Drawings<VoxletLiveLayers> & DrivenSource & {
+  schema_version: 5;
   entity_id: string;
   action_provenance?: Record<string, VoxletActionProvenance>;
   display_name?: string;
@@ -449,7 +449,8 @@ export type VoxletAuthorEdit = { part: string } & (
   | { op: 'add_patch'; patch: string; source: VoxletSurfacePatch }
   | { op: 'remove_patch'; patch: string }
   | { op: 'resample'; patch: string; spacing: number }
-  | { op: 'add_point'; patch: string; point_id: string; point: VoxletSurfacePoint }
+  | { op: 'add_point' | 'update_point'; patch: string; point_id: string; point: VoxletSurfacePoint }
+  | { op: 'remove_point'; patch: string; point_id: string }
   | { op: 'sculpt'; patch: string; seed: string; radius: number; tool: Tool }
 );
 type Mutation = { rep: string; ops: VoxletAuthorEdit[] };
@@ -524,12 +525,51 @@ export type VoxletSplitInput =
     }
   | { kind: 'mask'; image: string; mask: string; channel?: 'luma' | 'alpha'; pivot?: XY }
   | {
+      kind: 'segments';
+      /** Named, aligned RGBA planes, back to front. Mask and fill share the source canvas. */
+      parts: Array<{
+        id: string;
+        role: string;
+        parent?: string;
+        image: string;
+        mask?: string;
+        channel?: 'luma' | 'alpha';
+        fill?: string;
+        pivot?: XY;
+        tile_size?: number;
+      }>;
+    }
+  | {
       kind: 'layers';
       /** Aligned planes, back to front. */
       layers: string[];
       /** Optional longest edge after nearest-neighbor downsampling. */
       max_edge?: number;
     };
+
+export type VoxletSurfaceReveal =
+  | { kind: 'horizontal' }
+  | { kind: 'axis'; from: XYZ; to: XYZ }
+  | { kind: 'radial'; center: XYZ; radius: number }
+  | { kind: 'noise'; seed: number }
+  | { kind: 'mask'; size: XY; values: number[] }
+  | { kind: 'path'; points: XYZ[] };
+
+/** Ordered keys on the scene clock. A positive duration loops, zero holds. */
+export interface VoxletStaging {
+  duration_ms?: number;
+  backdrop?: { actor: string; projection: 'screen' | 'panorama' } | null;
+  lighting?: Array<{ ms: number; night: number; intensity?: number }>;
+  surfaces?: Array<{
+    actor: string;
+    part?: string | null;
+    /** Use a resolved actor parameter in place of the progress keys. */
+    param?: string | null;
+    trail?: number;
+    reveal?: VoxletSurfaceReveal;
+    keys?: Array<{ ms: number; progress?: number; emission?: number; flow?: number; glow?: number }>;
+  }>;
+}
 
 export type VoxletAuthorRequest =
   | { op: 'split'; entity_id: string; license?: string; size: XY; input: VoxletSplitInput }
@@ -547,10 +587,10 @@ export type VoxletAuthorRequest =
         assets: Record<string, { directory: string; rep: string; revision?: string | null; require_approved?: boolean }>;
         actors: Record<string, {
           asset: string; position?: XYZ; yaw_deg?: number; scale?: number; action?: string;
-          phase_ms?: number; equipment?: Record<string, string | null>;
+          phase_ms?: number; sync_group?: string; equipment?: Record<string, string | null>;
         }>;
         cameras?: Array<{ id: string; name: string; target: XYZ; yaw_rad: number; pitch_rad: number; ortho_height_voxels: number }>;
-        environment?: Fields;
+        environment?: Fields & { staging?: VoxletStaging };
         acceptance?: VoxletSceneInspection;
       };
       perform?: { selection: Selection; action: string };
@@ -584,8 +624,8 @@ export interface VoxletAuthorFinding extends Fields {
 }
 
 export interface VoxletAuthorResult extends Fields {
-  schema_version?: 2 | 3 | 4 | 5;
-  candidate_schema_version?: 2 | 3 | 4 | 5 | null;
+  schema_version?: 5;
+  candidate_schema_version?: 5 | null;
   capabilities?: VoxletAuthorCapabilities;
   /** Named source point counts by part and patch, including erased points. */
   source_point_counts?: Record<string, Record<string, number>>;

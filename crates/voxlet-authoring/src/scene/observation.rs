@@ -107,7 +107,13 @@ impl Scene {
             .iter_mut()
             .find(|a| a.id == id)
             .ok_or("missing actor")?;
-        set_action(&self.world.rigs, target, action, 0)?;
+        set_action(
+            &self.world.rigs,
+            target,
+            action,
+            0,
+            entry.sync_group.as_deref(),
+        )?;
         entry.action = action.into();
         entry.phase_ms = 0;
         Ok(id)

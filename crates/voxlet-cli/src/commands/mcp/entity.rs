@@ -9,7 +9,7 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use sprite_plan on a sheet to propose a grid, clips and anchors before confirming regions. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use preview_cpu for an unlit PNG, budget for size and particle warnings, world_history on a saved directory for the active scene and revision, world_delta for a patch against a mounted base_scene_id. Use sprite_plan on a sheet to propose a grid, clips and anchors before confirming regions. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, a local image for sprite_plan or regions, saved scene directory for scene/scene_render, or library root for request.preview."},
                 "draft":{"type":"string","description":"Optional pending entity operation ID. Omit draft when using request.preview."},
@@ -18,7 +18,7 @@ pub(super) fn definitions() -> [Value; 2] {
                 "expected_artifact":{"type":"string","description":"Check the selected original against its image.artifact."},
                 "expected_image_id":{"type":"string","description":"Check the selected original against its image.image_id."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Use split with segments for labelled layers. For world_trial, world_discard, world_accept, world_restore and world_compact use the library root with the base_revision from world_history. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
                 "request":crate::commands::schema::edit_schema()}}}),
@@ -99,9 +99,7 @@ fn calibration_proposals_share_the_cli_contract_but_require_human_acceptance() {
         schema["properties"]["spec"]["properties"]["max_budget"]["maximum"],
         u16::MAX
     );
-    let source = (crate::commands::schema::lookup("entity-v2")
-        .unwrap()
-        .example)();
+    let source = crate::commands::schema::authoring::source_example();
     let created = dispatch(true, &path, json!({"mode":"create","source":source}), None).unwrap();
     let base = &created["revision"];
     let view = |id: &str, role: &str, yaw: i32| {
@@ -214,7 +212,7 @@ fn fresh_process_reads_the_same_archived_motion_and_rejects_stale_edits() {
     let example = |name| (lookup(name).unwrap().example)();
     let create = request(
         NAMES[1],
-        json!({"mode":"create","source":example("entity-v2")}),
+        json!({"mode":"create","source":crate::commands::schema::authoring::source_example()}),
     );
     assert_eq!(create["isError"], false, "{create}");
     let query = example("entity-query");
@@ -442,7 +440,7 @@ fn particle_map_and_joint_edits_reopen_at_the_confirmed_revision() {
     let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
     let path = scratch.path().join("unit");
     let created = dispatch(true, &path, json!({"mode":"create","source":{
-        "schema_version":2,"entity_id":"unit","parts":{"arm":{"role":"arm"}},
+        "schema_version":5,"entity_id":"unit","parts":{"arm":{"role":"arm"}},
         "representations":{"dots":{"kind":"surface","spacing":0.5,"nodes":{
             "arm":{"patches":{"ink":{"material":{"rgb":[8,40,80]},"shape":{"kind":"points","points":{
                 "a":{"pos":[-1,0,0],"normal":[0,-1,0],"radius":0.6},
@@ -537,8 +535,8 @@ fn timed_trial_has_the_same_revision_through_cli_mcp_and_portable_session() {
     assert_eq!(via_mcp["isError"], false, "{via_mcp}");
     let draft: Value =
         serde_json::from_str(via_mcp["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(draft["schema_version"], 2);
-    assert_eq!(draft["candidate_schema_version"], 3);
+    assert_eq!(draft["schema_version"], 5);
+    assert_eq!(draft["candidate_schema_version"], 5);
     assert_eq!(draft["active_revision"], *base);
     let candidate = &draft["entry"]["candidate_revision"];
     let again = dispatch(true, &project, trial, None).unwrap();
@@ -564,7 +562,7 @@ fn timed_trial_has_the_same_revision_through_cli_mcp_and_portable_session() {
     )
     .unwrap();
     assert_eq!(confirmed["active_revision"], *candidate);
-    assert_eq!(confirmed["schema_version"], 3);
+    assert_eq!(confirmed["schema_version"], 5);
     let accepted = send(json!({"op":"accept","base_revision":base,"candidate_revision":candidate}));
     let reopened = dispatch(false, &project, json!({"op":"history"}), None).unwrap();
     assert_eq!(reopened["active_revision"], accepted["revision"]);

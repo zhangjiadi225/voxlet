@@ -133,10 +133,7 @@ fn flip_track(track: &JointTrack) -> JointTrack {
         JointTrack::Angle { keys } => JointTrack::Angle {
             keys: keys
                 .iter()
-                .map(|k| AngleKey {
-                    ms: k.ms,
-                    deg: -k.deg,
-                })
+                .map(|k| AngleKey { deg: -k.deg, ..*k })
                 .collect(),
         },
         JointTrack::Trs { keys } => JointTrack::Trs { keys: keys.clone() },
@@ -150,10 +147,12 @@ fn scale_track_translation(track: &JointTrack, factor: f32) -> JointTrack {
             keys: keys
                 .iter()
                 .map(|k| TrsKey {
-                    ms: k.ms,
                     translation: k.translation.map(|v| v * factor),
-                    rotation_quat: k.rotation_quat,
-                    scale: k.scale,
+                    path: k.path.map(|mut path| {
+                        path.controls = path.controls.map(|p| p.map(|v| v * factor));
+                        path
+                    }),
+                    ..*k
                 })
                 .collect(),
         },
@@ -165,7 +164,7 @@ fn has_nonzero_translation(track: &JointTrack) -> bool {
         JointTrack::Angle { .. } => false,
         JointTrack::Trs { keys } => keys
             .iter()
-            .any(|k| k.translation.iter().any(|v| v.abs() > 1e-6)),
+            .any(|k| k.path.is_some() || k.translation.iter().any(|v| v.abs() > 1e-6)),
     }
 }
 

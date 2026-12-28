@@ -504,3 +504,33 @@ fn two_actors_wide_palette_morph_keeps_exact_view_surface_and_lod_point_ids() {
     let (same, _) = gpu.render_rgba8_frame(&sim.bundle, &dst, 128, 128).unwrap();
     assert_eq!(same, half);
 }
+
+#[test]
+fn staging_mask_keeps_dynamic_morph_weights_separate() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut sim = surface_fixture(false);
+    sim.bundle.environment.staging = Some(
+        serde_json::from_value(serde_json::json!({"surfaces":[{
+            "actor":"hero","reveal":{"kind":"mask","size":[2,1],"values":[0,255]},
+            "keys":[{"ms":0,"progress":0.5}]
+        }]}))
+        .unwrap(),
+    );
+    gpu.try_upload_bundle(&sim.bundle).unwrap();
+    for compute in [false, true] {
+        let mut sample = |slide| {
+            set_param(&mut sim, "hero", "slide", slide);
+            let mut frame = sim.evaluate_snapshot();
+            frame.surfel_use_compute = compute;
+            let (rgba, _) = gpu
+                .render_rgba8_frame(&sim.bundle, &frame, 128, 128)
+                .unwrap();
+            center(&rgba, 128)
+        };
+        let (x, y) = sample(0.);
+        let (mx, my) = sample(1.);
+        assert!(x < 60. && (mx - x - 16.).abs() < 1. && (my - y).abs() < 1.);
+    }
+}

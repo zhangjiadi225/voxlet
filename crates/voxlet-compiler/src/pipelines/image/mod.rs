@@ -1,7 +1,7 @@
 mod dissect;
 mod layers;
 use image::RgbaImage;
-pub use layers::{LayerImport, LayerInput, MaskChannel};
+pub use layers::{LayerImport, LayerInput, MaskChannel, Segment};
 
 #[cfg(test)]
 mod tests;

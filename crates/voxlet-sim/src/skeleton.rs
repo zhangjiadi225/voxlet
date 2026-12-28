@@ -38,6 +38,8 @@ pub struct EvaluatedMaterialOverride {
 #[derive(Debug, Clone, Copy)]
 pub struct EvaluatedSurfelInstance {
     pub surfel_index: u32,
+    /// Distinguishes attachment points that reuse the same surface asset.
+    pub binding_index: u32,
     pub actor_index: u32,
     /// Offset into `SimFrameSnapshot.surfel_skin_matrices`.
     pub matrix_offset: u32,
@@ -98,6 +100,7 @@ pub struct CardDeformContext {
 
 #[derive(Debug, Clone, Copy)]
 pub struct EvaluatedCardInstance {
+    pub backdrop: Option<voxlet_format::staging::Projection>,
     pub anchor_world: Vec3,
     pub size_voxels: Vec2,
     pub yaw: f32,
@@ -873,6 +876,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     actor_scale * actor_scale_mul.z,
                 );
                 out_cards.push(EvaluatedCardInstance {
+                    backdrop: None,
                     anchor_world: bone_world_pos,
                     size_voxels: Vec2::from_array(*size_voxels) * card_scale_xy,
                     yaw: e_yaw,
@@ -1066,6 +1070,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let dir_frame_offset = directional_frame(card, rel, hold);
                 let final_fi = dir_frame_offset.min(max_frame);
                 out_cards.push(EvaluatedCardInstance {
+                    backdrop: None,
                     anchor_world: s_pos,
                     size_voxels: Vec2::from_array(*size_voxels) * card_scale_xy,
                     yaw: e_yaw,
@@ -1219,6 +1224,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 let uniform_scale = (root_scale.x + root_scale.y + root_scale.z) / 3.0;
                 out_surfels.push(EvaluatedSurfelInstance {
                     surfel_index: s_idx as u32,
+                    binding_index: binding_idx as u32,
                     actor_index: actor_idx as u32,
                     matrix_offset,
                     matrix_count: j_count as u32,
@@ -1259,6 +1265,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
             ((bmax - bmin).length() * 0.5 * max_s + surfel.radius_scale * max_s).max(1.0);
         out_surfels.push(EvaluatedSurfelInstance {
             surfel_index: s_idx as u32,
+            binding_index: binding_idx as u32,
             actor_index: actor_idx as u32,
             matrix_offset,
             matrix_count: 1,

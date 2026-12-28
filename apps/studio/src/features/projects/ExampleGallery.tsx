@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import type { VoxletInspectionMeta as Meta } from '@voxlet/web';
 import { ArrowUpRight, Search } from 'lucide-react';
 import {
-  AIRMAIL, GROUPS, filterItems, playgroundItems,
-  type Group, type PlaygroundItem, type ShowcaseId, type StudioAsset, type StudioExample,
+  AIRMAIL, GROUPS, STYLE_INTERESTS, filterItems, playgroundItems,
+  type Group, type Interest, type PlaygroundItem, type ShowcaseId, type StudioAsset,
 } from '../../registries';
 import { assetUrl, localizeAssetLabel, IconClose, IconGrid3, IconPlay, IconSparkles, useI18n } from '../../shared';
 import { loadStudioWasm } from '../../shared/studioWasm';
@@ -43,6 +43,7 @@ export function ExampleGallery(props: Props) {
 }
 
 const groups = Object.keys(GROUPS) as Group[];
+const interests = Object.keys(STYLE_INTERESTS) as Interest[];
 
 function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collection,
   onDemo, onAsset, onDrawing }: Props & { close: () => void }) {
@@ -59,7 +60,8 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
   const visible = sections.filter(s => s.items.length && (section === 'all' || s.key === section));
   const content = useRef<HTMLDivElement>(null);
   const current = useRef<AbortController | null>(null);
-  const [selection, setSelection] = useState<StudioExample>();
+  const [interest, setInterest] = useState<Interest>();
+  const [selection, setSelection] = useState<PlaygroundItem>();
   const [work, setWork] = useState<StudioProject>();
   const [error, setError] = useState('');
   const preview = usePreview(reason => setError(problemText(reason, lang)));
@@ -69,17 +71,27 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     return () => { current.current?.abort(); node.close(); };
   }, []);
 
-  const select = async (spec: StudioExample) => {
+  async function open(item: PlaygroundItem) {
     current.current?.abort();
     preview.stop();
+    const spec = item.action;
+    if (spec.type !== 'example' && spec.type !== 'style') {
+      close();
+      if (spec.type === 'asset') onAsset(spec.asset);
+      else if (spec.type === 'drawing') onDrawing(spec.source);
+      else onDemo(spec.id);
+      return;
+    }
     const controller = new AbortController();
     current.current = controller;
     const { signal } = controller;
     setError('');
-    setSelection(spec);
+    setSelection(item);
     setWork(undefined);
     try {
-      const project = await controls.example(spec, signal);
+      const project = spec.type === 'example'
+        ? await controls.example(spec.example, signal)
+        : await controls.study(spec.study, signal);
       signal.throwIfAborted();
       setWork(project);
       await preview.play(project.board, async (size, run) =>
@@ -87,44 +99,37 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     } catch (reason) {
       if (!signal.aborted) setError(problemText(reason, lang));
     }
-  };
-  function browse(group: Group | 'all', text: string) {
+  }
+
+  function browse(group: Group | 'all', text: string, topic?: Interest) {
     current.current?.abort();
     preview.stop();
     setSelection(undefined);
     setWork(undefined);
     setError('');
+    setInterest(topic);
     setSection(group);
     setQuery(text);
     content.current?.scrollTo(0, 0);
   }
 
-  function open(item: PlaygroundItem) {
-    const action = item.action;
-    if (action.type === 'example') return void select(action.example);
-    current.current?.abort();
-    preview.stop();
-    close();
-    if (action.type === 'asset') onAsset(action.asset);
-    else if (action.type === 'drawing') onDrawing(action.source);
-    else onDemo(action.id);
-  }
-
-  const incompatible = selection?.effect === 'roles' && meta && !supportsRoles(meta);
-  const layered = selection?.effect === 'evolve' && meta?.actors?.some(actor => actor.layerCanvas);
-  const canReuse = !!work && meta && !controls.calibration && !incompatible && !layered;
+  const example = selection?.action.type === 'example' ? selection.action.example : undefined;
+  const incompatible = example?.effect === 'roles' && meta && !supportsRoles(meta);
+  const layered = example?.effect === 'evolve' && meta?.actors?.some(actor => actor.layerCanvas);
+  const canReuse = !!example && !!work && meta && !controls.calibration && !incompatible && !layered;
   const hint = incompatible
     ? tr('These outfits need VoxBot 3D. Open a copy to try them.', '三职业需要机器人的挂点与动作。打开副本即可试装。')
     : layered ? tr('Use a sprite or a 3D asset for morphs.', '请选择平面精灵或三维素材来变形。')
     : !selection ? tr('Select a scene to preview it.', '点选画面试播案例。')
     : !work ? tr('Loading example…', '正在载入案例…')
+    : selection.action.type === 'style' ? tr('Edit a separate copy. Your current artwork stays unchanged.', '打开独立副本进行编辑，当前作品保持原样。')
     : canReuse && appendAt == null ? tr('Use keeps your current subject and look.', '套用将保留当前角色和造型。')
     : canReuse ? tr('Use replaces cues. Append keeps them.', '套用会替换分镜，接在末尾会保留原分镜。')
     : tr('Open a copy to edit this scene.', '打开案例副本即可编辑。');
 
   function tile(item: PlaygroundItem) {
-    const demo = item.action.type === 'example';
-    const selected = item.action.type === 'example' && item.action.example === selection;
+    const demo = item.action.type === 'example' || item.action.type === 'style';
+    const selected = item.key === selection?.key;
     const title = tr(...item.title);
     const caption = tr(...item.caption);
     const verb = demo ? tr('Preview ', '试播') : item.group === 'drawings' ? tr('Edit ', '编辑') : tr('Open ', '打开');
@@ -173,18 +178,29 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
           </button>)}
       </nav>
       <div ref={content} className="vx-gallery-content">
-        {collection !== 'ready' && <p role="status">{collection === 'loading'
+        {section !== 'styles' && collection !== 'ready' && <p role="status">{collection === 'loading'
           ? tr('Loading scenes…', '正在载入场景…')
           : tr('For the full collection, run', '要载入长卷和全部习作，请运行') + ' pnpm --filter @voxlet/studio prepare:assets'}</p>}
         {visible.map(({ key, items }) =>
           <section key={key} aria-label={tr(GROUPS[key][0], GROUPS[key][1])}>
             <h3>{tr(GROUPS[key][0], GROUPS[key][1])}
+              {key === 'styles' && <small>{tr('Preview a look or open a copy', '点选试播，喜欢再打开副本')}</small>}
               {key === 'storyboards' && <small>{tr('Preview and remix', '点击试播，可套用到当前素材')}</small>}
               {(key === 'scenes' || key === 'parts') && <small>{tr('Non-commercial', '仅限非商业演示')}</small>}
             </h3>
+            {section === 'styles' && <div className="vx-style-choices" role="group"
+              aria-label={tr('Find a style by subject', '按创作方向推荐风格')}>
+              <button type="button" aria-pressed={!interest} onClick={() => browse('styles', query)}>
+                {tr('All styles', '全部风格')}
+              </button>
+              {interests.map(i => <button type="button" key={i} aria-pressed={interest === i}
+                disabled={!items.some(item => item.action.type === 'style' && item.action.study.interests.includes(i))}
+                onClick={() => browse('styles', query, i)}>{tr(STYLE_INTERESTS[i][0], STYLE_INTERESTS[i][1])}</button>)}
+            </div>}
             <div className={'vx-example-grid vx-group-' + key}
               data-featured={key === 'scenes' && !query.trim() && items.length === 4}>
-              {items.map(tile)}
+              {items.filter(item => !interest || item.action.type !== 'style' ||
+                item.action.study.interests.includes(interest)).map(tile)}
             </div>
           </section>)}
         {!visible.length && <div className="vx-gallery-empty" role="status">
@@ -197,10 +213,10 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
     </div>
     {selection && <footer>
       <span role="status">{error || hint}</span>
-      <button type="button" className="vx-btn" disabled={!canReuse} onClick={() => {
+      {example && <button type="button" className="vx-btn" disabled={!canReuse} onClick={() => {
         if (work) { close(); apply(work); }
-      }}><IconSparkles size={12} />{tr('Use on my asset', '套用到当前素材')}</button>
-      {appendAt != null && <button type="button" className="vx-btn" disabled={!canReuse}
+      }}><IconSparkles size={12} />{tr('Use on my asset', '套用到当前素材')}</button>}
+      {example && appendAt != null && <button type="button" className="vx-btn" disabled={!canReuse}
         onClick={() => { if (work) { close(); apply(work, appendAt); } }}>
         {tr('Append', '接在末尾')}
       </button>}

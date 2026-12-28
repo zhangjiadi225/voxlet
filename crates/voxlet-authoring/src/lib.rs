@@ -5,6 +5,7 @@ pub mod calibration;
 pub mod guard;
 pub mod playback;
 pub mod portable;
+pub mod preview;
 pub mod query;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod repository;

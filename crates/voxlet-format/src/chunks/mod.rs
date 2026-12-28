@@ -1,4 +1,4 @@
-//! Addressable .vxc v5. Each payload has its own compression context and checksum.
+//! Addressable .vxc core chunks. Each payload has its own compression context and checksum.
 //!
 //! The 20-byte header is followed by 36 bytes per directory entry (including
 //! the full 64-bit offset and both 32-bit lengths). All integers are little-endian.
@@ -23,7 +23,7 @@ use crate::{
 use bincode::Options;
 pub use card_blocks::CARD_GOP_SIZE;
 pub use directory::{
-    VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcV5Archive, ENTRY_SIZE, HEADER_SIZE,
+    VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcCoreArchive, ENTRY_SIZE, HEADER_SIZE,
 };
 use serde::{Deserialize, Serialize};
 pub use surfel_cache::SurfelCache;
@@ -46,14 +46,14 @@ fn limit(reason: &str) -> FormatError {
 }
 
 fn narrow(n: usize) -> Result<u32> {
-    n.try_into().map_err(|_| limit("v5 field exceeds u32"))
+    n.try_into().map_err(|_| limit("core field exceeds u32"))
 }
 
 fn charge(budget: &mut usize, count: usize, stride: usize) -> Result<()> {
     *budget = count
         .checked_mul(stride)
         .and_then(|n| budget.checked_sub(n))
-        .ok_or_else(|| limit("expanded v5 data exceeds byte budget"))?;
+        .ok_or_else(|| limit("expanded core data exceeds byte budget"))?;
     Ok(())
 }
 
@@ -75,7 +75,7 @@ impl<'a> Reader<'a> {
         let (head, tail) = self
             .0
             .split_at_checked(n)
-            .ok_or_else(|| bad("truncated v5 data"))?;
+            .ok_or_else(|| bad("truncated core data"))?;
         self.0 = tail;
         Ok(head)
     }
@@ -95,7 +95,7 @@ impl<'a> Reader<'a> {
 
     fn finish(self) -> Result<()> {
         if !self.0.is_empty() {
-            return Err(bad("trailing v5 data"));
+            return Err(bad("trailing core data"));
         }
         Ok(())
     }
@@ -104,7 +104,7 @@ impl<'a> Reader<'a> {
 /// Scene metadata and lightweight asset headers. The world has no chunk, brick frame,
 /// card plane, clip or surfel payloads. Surfel headers live in tier zero for direct access.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct VxcV5Manifest {
+pub struct VxcManifest {
     pub world: VoxletWorldBundle,
     pub brick_frame_counts: Vec<u32>,
     /// Indexed, RGBA and material frame counts, respectively.
@@ -124,7 +124,7 @@ fn gops(counts: &[u32; 3]) -> usize {
     (*counts.iter().max().unwrap() as usize).div_ceil(CARD_GOP_SIZE)
 }
 
-impl VxcV5Manifest {
+impl VxcManifest {
     fn from_world(b: &VoxletWorldBundle) -> Result<Self> {
         let world = VoxletWorldBundle {
             meta: b.meta.clone(),
@@ -222,7 +222,7 @@ impl VxcV5Manifest {
             .chain(self.card_frame_counts.iter().map(gops))
             .chain(self.surfels.iter().map(|s| s.tier_count as usize))
             .try_fold(2usize, usize::checked_add)
-            .ok_or_else(|| limit("v5 chunk count overflow"))
+            .ok_or_else(|| limit("core chunk count overflow"))
     }
 }
 
@@ -231,7 +231,7 @@ pub(crate) fn encode(bundle: &VoxletWorldBundle) -> Result<Vec<u8>> {
 }
 
 fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Result<Vec<u8>> {
-    let manifest = VxcV5Manifest::from_world(bundle)?;
+    let manifest = VxcManifest::from_world(bundle)?;
     let mut out = directory::Writer::new(manifest.chunk_count()?)?;
     out.push(Manifest, 0, 0, &serialize(&manifest)?)?;
     out.push(WorldChunks, 0, 0, &serialize(&bundle.chunks)?)?;
@@ -269,9 +269,9 @@ fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Resul
     Ok(out.finish())
 }
 
-impl VxcV5Archive<'_> {
-    pub fn decode_manifest(&self) -> Result<VxcV5Manifest> {
-        let m: VxcV5Manifest = deserialize(&self.payload(Manifest, 0, 0)?)?;
+impl VxcCoreArchive<'_> {
+    pub fn decode_manifest(&self) -> Result<VxcManifest> {
+        let m: VxcManifest = deserialize(&self.payload(Manifest, 0, 0)?)?;
         let b = &m.world;
         if b.bricks.len() != m.brick_frame_counts.len()
             || b.cards.len() != m.card_frame_counts.len()
@@ -287,7 +287,7 @@ impl VxcV5Archive<'_> {
             })
             || b.rigs.iter().any(|r| !r.clips.is_empty())
         {
-            return Err(bad("inconsistent v5 manifest"));
+            return Err(bad("inconsistent core manifest"));
         }
         if m.surfels.len() > self.limits.max_surfels
             || m.surfels

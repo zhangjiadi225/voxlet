@@ -7,7 +7,7 @@ test('the preview and draft add the same local rotation to one existing key', ()
   const view = { locked: true, role: 'fit', fit: {}, reference: {}, yawDeg: 0 };
   const base = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
   const source = {
-    schema_version: 4,
+    schema_version: 5,
     parts: { helper: {} },
     drivers: { turn: {
       scope: 'view_relative', rep: 'solid', input: { kind: 'view_azimuth_deg' },

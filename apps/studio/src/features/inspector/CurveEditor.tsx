@@ -1,20 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { COLORS, IconPlay, IconReset, MONO, SANS, useI18n } from '../../shared';
 
-export interface CubicBezierCurve {
-  p1x: number;
-  p1y: number;
-  p2x: number;
-  p2y: number;
-}
-
-export const CURVE_PRESETS: Array<{ label: string; labelZh: string; curve: CubicBezierCurve }> = [
-  { label: 'Apple Out', labelZh: '苹果缓出', curve: { p1x: 0.22, p1y: 1.0, p2x: 0.36, p2y: 1.0 } },
-  { label: 'Linear', labelZh: '线性', curve: { p1x: 0.0, p1y: 0.0, p2x: 1.0, p2y: 1.0 } },
-  { label: 'Ease In-Out', labelZh: '缓入缓出', curve: { p1x: 0.42, p1y: 0.0, p2x: 0.58, p2y: 1.0 } },
-  { label: 'Snappy', labelZh: '轻快', curve: { p1x: 0.16, p1y: 1.0, p2x: 0.3, p2y: 1.0 } },
-  { label: 'Spring', labelZh: '回弹', curve: { p1x: 0.34, p1y: 1.42, p2x: 0.64, p2y: 1.0 } },
-];
+import { CURVE_PRESETS, MOTION_PRESETS, type CubicBezierCurve } from './curves';
+export { CURVE_PRESETS, type CubicBezierCurve } from './curves';
 
 export function evalCubicBezierJs(c: CubicBezierCurve, x: number): number {
   const cx = Math.max(0, Math.min(1, x));
@@ -43,6 +31,7 @@ interface CurveEditorProps {
   playheadT: number; // 0..1 when animating, < 0 when idle
   onReplayMorph: () => void;
   compact?: boolean;
+  bounded?: boolean;
 }
 
 const PAD_L = 32;
@@ -75,6 +64,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
   playheadT,
   onReplayMorph,
   compact = false,
+  bounded = false,
 }) => {
   const { lang, tr } = useI18n();
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -84,11 +74,13 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
     const svg = svgRef.current;
     if (!svg) return { x: 0.5, y: 0.5 };
     const rect = svg.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / rect.width) * VIEW_W;
-    const sy = ((clientY - rect.top) / rect.height) * VIEW_H;
+    const scale = Math.min(rect.width / VIEW_W, rect.height / VIEW_H);
+    const sx = (clientX - rect.left - rect.width / 2) / scale + VIEW_W / 2;
+    const sy = (clientY - rect.top - rect.height / 2) / scale + VIEW_H / 2;
+    const y = Number(fromSvgY(sy).toFixed(2));
     return {
       x: Number(fromSvgX(sx).toFixed(2)),
-      y: Number(fromSvgY(sy).toFixed(2)),
+      y: bounded ? Math.max(0, Math.min(1, y)) : y,
     };
   };
 
@@ -291,8 +283,8 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
             <button
               type="button"
               className="vx-btn"
-              onClick={() => onChange({ p1x: 0.22, p1y: 1.0, p2x: 0.36, p2y: 1.0 })}
-              title={tr('Reset to default Apple Out curve', '重置为默认苹果缓出曲线')}
+              onClick={() => onChange((bounded ? MOTION_PRESETS : CURVE_PRESETS)[0].curve)}
+              title={bounded ? tr('Reset to linear', '重置为线性') : tr('Reset to default Apple Out curve', '重置为默认苹果缓出曲线')}
               style={{ padding: '4px 7px', fontSize: 11 }}
             >
               <IconReset size={11} color={COLORS.textSecondary} />
@@ -301,7 +293,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          {CURVE_PRESETS.map((preset) => {
+          {(bounded ? MOTION_PRESETS : CURVE_PRESETS).map((preset) => {
             const active =
               Math.abs(preset.curve.p1x - value.p1x) < 0.01 &&
               Math.abs(preset.curve.p1y - value.p1y) < 0.01 &&
@@ -323,7 +315,7 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
         </div>
 
         <div style={{ fontSize: 10.5, color: COLORS.textTertiary, lineHeight: 1.5 }}>
-          {tr(
+          {bounded ? tr('Drag the handles to change the timing of this segment.', '拖动控制点调整这一段的速度。') : tr(
             'Drag P1 / P2 handles to shape cross-clip transitions and particle VFX easing. Pull above 1.0 for spring overshoot.',
             '拖动 P1 / P2 控制柄调整跨动作过渡与粒子特效缓动曲线，拉高超过 1.0 可获得回弹过冲效果。'
           )}

@@ -32,7 +32,13 @@ impl VoxletSimulation {
                     .filter(|(_, edit)| **edit != LayerOverride::default())
                     .map(|(&bone, &edit)| (rig.bones[bone].id.as_str(), edit))
                     .collect();
-                let clip_id = actor.override_clip_id.as_deref();
+                // Paused groups and reverse playback need the current clocks even
+                // when the cast inherited its initial clips from the scene.
+                let grouped = spec.behavior.sync_group().is_some();
+                let clip_id = actor.override_clip_id.as_deref().or_else(|| {
+                    ((self.paused && grouped) || self.time_scale < 0.)
+                        .then(|| actor.requested_clip())
+                });
                 let params = &actor.agent.param_overrides;
                 if clip_id.is_none()
                     && equipment.is_empty()
@@ -45,11 +51,12 @@ impl VoxletSimulation {
                 Some(ActorEdits {
                     actor_id: &spec.id,
                     clip_id,
-                    // Playing clips restart on replay. A paused edit pins its unwrapped clock.
-                    time_ms: if self.paused && clip_id.is_some() {
-                        actor.clip_clock_ms as u64
-                    } else {
-                        0
+                    time_ms: match clip_id {
+                        Some(_) if self.paused || self.time_scale < 0. => {
+                            actor.clip_clock_ms as u64
+                        }
+                        Some(_) if grouped => u64::from(spec.behavior.phase_ms()),
+                        _ => 0,
                     },
                     equipment,
                     palette: &actor.palette_override,

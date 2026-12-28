@@ -21,7 +21,7 @@
 Voxlet 把点阵、图片、分层原画、视频和三维模型编译成可复用的角色和场景。网页、移动应用和离线导出共用 Rust 引擎来求值动作、处理指令和绘制画面。
 
 - **看效果。** 在 [Studio](docs/studio/README.md) 试播[官方案例](docs/studio/showcases.md)，把九尾的星冠套到机器人上。可以[保存工程或提取粒子](docs/studio/export.md)。
-- **改素材。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份源稿并独立改色。保留 `entity.json` 和检查规则才能继续做部件级编辑。源稿支持 v2–v5，v5 增加实时分层。
+- **改素材。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份源稿并独立改色。保留 `entity.json` 和检查规则才能继续做部件级编辑。[粒子世界工作流](docs/PARTICLE_WORLDS.md)支持命名分层、无显卡预览和场景版本管理。仅支持 v5 源稿、v3 工作台工程、v6 播放场景和 v6 资产包。
 - **接入引擎。** 应用加载 `.vxc` 场景、发送指令并读取执行结果。源稿编译、智能体决策和演示预设可以留在运行时之外。
 
 [文档导航](docs/README.md) · [模块与格式版本](docs/ARCHITECTURE.md) · [官方开源素材](examples/)
@@ -106,7 +106,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. L3 3D 网格（.glb / .vrm / .obj）烘焙为稀疏微体素或表面粒子壳
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. 构建、查询与编辑版本化 v2–v5 实体（详见 docs/AUTHORING.md）
+# 4. 构建、查询与编辑版本化 v5 实体（详见 docs/AUTHORING.md）
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 

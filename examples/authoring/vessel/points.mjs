@@ -1,4 +1,4 @@
-// Generate a v2 source from named oriented samples. No faces, volume or
+// Generate a v5 source from named oriented samples. No faces, volume or
 // parametric primitive survives into the file. Redirect stdout to source.json.
 const { PI, sin, cos, exp, hypot, round } = Math;
 const gold = { rgb: [219, 158, 74], metallic: 0.66, roughness: 0.31 };
@@ -71,7 +71,7 @@ for (let i = 0; i <= 104; ++i) {
 }
 
 const source = {
-  schema_version: 2, entity_id: 'fluted-jug', display_name: 'Fluted jug', license: 'MIT',
+  schema_version: 5, entity_id: 'fluted-jug', display_name: 'Fluted jug', license: 'MIT',
   tags: ['hollow', 'ceramic'],
   parts: {
     cup: { role: 'vessel' },

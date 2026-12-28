@@ -124,7 +124,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "build",
         category: "compose",
         usage: "build <scene.json> --out <bundle.vxc> [--json]",
-        summary: "Compile and validate a scene recipe into a compressed .vxc v5 bundle",
+        summary: "Compile and validate a scene recipe into a compressed .vxc v6 bundle",
         examples: &[
             "voxlet build showcase/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc --json",
         ],
@@ -175,11 +175,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|entity-v2|entity-v3|entity-v4|entity-v5|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-v5|entity-query|entity-edit|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",
-            "voxlet schema entity-v2 --example > entity.json",
+            "voxlet schema entity-v5 --example > entity.json",
             "voxlet schema pixel-grid --example > sprite.json",
             "voxlet schema storyboard --example > reel.json",
         ],
@@ -223,7 +223,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "bench",
         category: "inspect",
-        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline --json]",
+        usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --target-fps 60 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline --json]",
         summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait) with draw-path & VRAM telemetry",
         examples: &[
             "voxlet bench target/pet.vxc --frames 60 --json",
@@ -268,7 +268,7 @@ pub fn print_usage() {
         }
     }
     eprintln!("\nQuick Decision Tree:");
-    eprintln!("  Editable 2D / particles -> voxlet schema entity-v2 --example > entity.json && voxlet entity build entity.json --out project");
+    eprintln!("  Editable 2D / particles -> voxlet schema entity-v5 --example > entity.json && voxlet entity build entity.json --out project");
     eprintln!("  Zero-image pixel sprite -> voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc");
     eprintln!("  2D spritesheet / video  -> voxlet dissect-sprite ... --out-vxc pet.vxc  |  voxlet dissect-video ... --auto-loop --out-vxc pet.vxc");
     eprintln!("  3D .glb / .vrm / .obj   -> voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc");
@@ -349,7 +349,7 @@ impl Drop for TempWorkDir {
     }
 }
 
-/// Compiles `<scene_dir>/scene.json`, validates limits, and writes a `.vxc` v5 bundle to `out_vxc`.
+/// Compiles `<scene_dir>/scene.json`, validates limits, and writes a `.vxc` v6 bundle to `out_vxc`.
 pub(crate) fn compile_scene_dir_to_vxc(
     scene_dir: &Path,
     out_vxc: &Path,
@@ -403,6 +403,8 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
                 "id": a.id,
                 "rig_id": a.rig_id,
                 "active_clip": a.initial_clip_id(),
+                "sync_group": a.behavior.sync_group(),
+                "phase_ms": a.behavior.phase_ms(),
                 "position": a.initial_position,
                 "scale": a.scale,
                 "clips": clips,
@@ -469,8 +471,12 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
 pub(crate) fn load_or_compile_world(path_str: &str) -> Result<VoxletWorldBundle, String> {
     let path = Path::new(path_str);
     let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+    read_or_compile_world(path, &bytes)
+}
+
+fn read_or_compile_world(path: &Path, bytes: &[u8]) -> Result<VoxletWorldBundle, String> {
     if bytes.starts_with(b"VXC1") {
-        VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default())
+        VoxletWorldBundle::decode_vxc(bytes, &VoxletLimits::default())
             .map_err(|e| format!("failed to decode .vxc: {e}"))
     } else {
         compile_scene_file(path, &VoxletLimits::default()).map_err(|e| e.to_string())

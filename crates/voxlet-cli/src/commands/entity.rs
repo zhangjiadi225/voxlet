@@ -5,6 +5,8 @@
 //! and renders L4 storyboards referencing representations as `@<rep_key>`.
 
 pub(super) mod operations;
+mod preview;
+mod provider;
 mod regions;
 mod review;
 mod scene;
@@ -14,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use voxlet_compiler::entity::{load_document, supports_authoring_version, ENTITY_SCHEMA_VERSION};
+use voxlet_compiler::entity::load_document;
 use voxlet_compiler::{
     compile_entity_manifest, load_entity_manifest, scaffold_entity_manifest, EntityBuildReport,
 };
@@ -23,15 +25,19 @@ use voxlet_format::{VoxletLimits, VoxletWorldBundle};
 use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 
 pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
-  voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--qa] [--render-video <out.mp4>]
+  voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--max-vxc-bytes N] [--qa] [--render-video <out.mp4>]
+  voxlet entity segment <image.png> --id <entity_id> --out <directory> --provider <executable> [--inpaint <executable>] [--options <json file>] [--license <license>] [--max-vxc-bytes N]
   voxlet entity inspect <entity.json | entity-build.json> [--json]
-  voxlet entity query <directory | source.json | sheet.png> [--request <JSON | file>] [--draft <operation_id>]
+  voxlet entity query <directory | source.json | sheet.png | scene.vxc | scene.json> [--request <JSON | file>] [--draft <operation_id>]
+    Use preview_cpu for an unlit PNG or budget for scene bytes and posed point counts.
+    Use world_history on a composed scene directory to read base_revision, or world_delta with base_scene_id.
     Use sprite_plan for grid, clip and anchor proposals. Review region_options before a regions query.
   voxlet entity edit <directory> --request <JSON | file>
-    Use mode split on a new directory to import a seeded image, mask or ordered RGBA layers.
+    Use mode split on a new directory with image, mask, layers or named segments.
+    For an existing scene, use world_trial / world_accept / world_discard / world_restore / world_compact at the library root.
     Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.
-    Use insert_key, update_key or remove_key in milliseconds for independent v3 joint tracks.
-    Read history and describe before editing v4 drivers. See voxlet schema entity-edit --schema.
+    Use insert_key, update_key or remove_key in milliseconds for independent joint tracks.
+    Read history and describe before editing drivers. See voxlet schema entity-edit --schema.
     For scene or scene_render with request.preview use the library root and omit --draft.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -43,11 +49,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("voxlet {USAGE}");
             Ok(())
         }
+        "segment" => provider::run(&args[1..]),
         "init" => run_init(&args[1..]),
         "build" => run_build(&args[1..]),
         "query" | "edit" => operations::run(sub == "edit", &args[1..]),
         "inspect" => run_inspect(&args[1..]),
-        other => Err(format!("unknown entity subcommand '{other}'\nusage:\n  voxlet {USAGE}")),
+        other => Err(format!(
+            "unknown entity subcommand '{other}'\nusage:\n  voxlet {USAGE}"
+        )),
     }
 }
 
@@ -95,6 +104,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
     let mut manifest_path: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
     let mut only_rep: Option<String> = None;
+    let mut max_bytes: Option<usize> = None;
     let mut run_qa = false;
     let mut checks = None;
     let mut video_out: Option<String> = None;
@@ -109,6 +119,15 @@ fn run_build(args: &[String]) -> Result<(), String> {
             "--only" => {
                 i += 1;
                 only_rep = Some(args.get(i).ok_or("missing --only <rep_key>")?.to_string());
+            }
+            "--max-vxc-bytes" => {
+                i += 1;
+                max_bytes = Some(
+                    args.get(i)
+                        .ok_or("missing --max-vxc-bytes")?
+                        .parse()
+                        .map_err(|_| "invalid --max-vxc-bytes")?,
+                );
             }
             "--checks" => {
                 i += 1;
@@ -143,7 +162,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
         }
         let source = load_document(&mpath)
             .map_err(|e| e.to_string())?
-            .ok_or("--checks expects an editable v2, v3 or v4 entity")?;
+            .ok_or("--checks expects a v5 entity with editable parts")?;
         let policy = voxlet_compiler::media::storage::read_json(path).map_err(|e| e.to_string())?;
         voxlet_authoring::repository::Index::create(&out, &source, policy)?.build
     } else {
@@ -161,6 +180,12 @@ fn run_build(args: &[String]) -> Result<(), String> {
         println!("  anchor: {anchor}");
     }
     for rep in report.representations.values() {
+        if let Some(budget) = max_bytes.filter(|b| rep.vxc_bytes > *b) {
+            eprintln!(
+                "warning: {} uses {} bytes, exceeding --max-vxc-bytes {budget}",
+                rep.key, rep.vxc_bytes
+            );
+        }
         println!(
             "  - {} [{}]: {:.1} KB ({} frames, {}, clips: [{}]) -> {}",
             rep.key,
@@ -178,9 +203,14 @@ fn run_build(args: &[String]) -> Result<(), String> {
         fs::create_dir_all(&qa_root).map_err(|e| e.to_string())?;
         let limits = VoxletLimits::default();
         for rep in report.representations.values() {
-            let path = if rep.asset.is_some() { out.join(&rep.vxc_path) } else { PathBuf::from(&rep.vxc_path) };
+            let path = if rep.asset.is_some() {
+                out.join(&rep.vxc_path)
+            } else {
+                PathBuf::from(&rep.vxc_path)
+            };
             let bytes = fs::read(path).map_err(|e| e.to_string())?;
-            let bundle = VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
+            let bundle =
+                VoxletWorldBundle::decode_vxc(&bytes, &limits).map_err(|e| e.to_string())?;
             let has_tc_card = bundle.cards.iter().any(|c| c.is_true_color());
             if !has_tc_card {
                 continue;
@@ -249,12 +279,14 @@ fn run_inspect(args: &[String]) -> Result<(), String> {
     let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
 
     if let Ok(build_rep) = serde_json::from_str::<EntityBuildReport>(&raw) {
-        if build_rep.schema_version != ENTITY_SCHEMA_VERSION && !supports_authoring_version(build_rep.schema_version) {
-            return Err(format!("unsupported entity build schema {}", build_rep.schema_version));
-        }
-        if supports_authoring_version(build_rep.schema_version) {
+        if build_rep
+            .representations
+            .values()
+            .any(|rep| rep.asset.is_some())
+        {
             for rep in build_rep.representations.values() {
-                rep.verify(p.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+                rep.verify(p.parent().unwrap_or(Path::new(".")))
+                    .map_err(|e| e.to_string())?;
             }
         }
         if as_json {
@@ -281,10 +313,13 @@ fn run_inspect(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    if let Some(doc) = load_document(&p).map_err(|e|e.to_string())? {
+    if let Some(doc) = load_document(&p).map_err(|e| e.to_string())? {
         doc.validate()?;
         if as_json {
-            println!("{}", serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+            );
         } else {
             println!("Entity '{}' ({})", doc.entity_id, doc.revision()?);
             for id in doc.part_order()? {

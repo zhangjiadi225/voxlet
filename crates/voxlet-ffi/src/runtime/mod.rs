@@ -106,23 +106,28 @@ pub struct VoxletEngineRuntime {
     pending_packets: Vec<HostPacket>,
 }
 
-fn serialize_rig_clips(rig: &RigTemplate) -> Vec<Value> {
+fn serialize_rig_clips(rig: &RigTemplate, include_times: bool) -> Vec<Value> {
     rig.clips
         .iter()
         .map(|c| {
-            let keyframe_indices: Vec<_> = card_keys(rig, c)
-                .iter()
-                .map(|k| k.frame_index as u32)
-                .collect();
+            let keys = card_keys(rig, c);
+            let keyframe_indices: Vec<_> = keys.iter().map(|k| k.frame_index as u32).collect();
             let start_frame = keyframe_indices.first().copied().unwrap_or(0);
-            json!({
+            let mut clip = json!({
                 "id": c.id,
                 "durationMs": c.duration_ms,
                 "loopMode": c.mode,
                 "frameCount": keyframe_indices.len(),
                 "startFrame": start_frame,
                 "keyframeIndices": keyframe_indices,
-            })
+            });
+            if include_times && !keys.is_empty() {
+                clip["keyframeTimesMs"] = json!(keys
+                    .iter()
+                    .map(|k| (f64::from(k.t) * f64::from(c.duration_ms)).round() as u32)
+                    .collect::<Vec<_>>());
+            }
+            clip
         })
         .collect()
 }
@@ -473,14 +478,18 @@ impl VoxletEngineRuntime {
             })
             .unwrap_or((0, 0, 0, "none", 0));
         let rig = self.resolve_inspected_rig(bundle);
-        let clips = rig.map(serialize_rig_clips).unwrap_or_default();
+        let clips = rig
+            .map(|r| serialize_rig_clips(r, true))
+            .unwrap_or_default();
         let surfaces = rig.map_or(&[][..], |r| self.surfaces.for_rig(&r.id));
         let actors: Vec<Value> = bundle
             .actors
             .iter()
             .map(|actor| {
                 let actor_rig = bundle.rigs.iter().find(|rig| rig.id == actor.rig_id);
-                let actor_clips = actor_rig.map(serialize_rig_clips).unwrap_or_default();
+                let actor_clips = actor_rig
+                    .map(|r| serialize_rig_clips(r, false))
+                    .unwrap_or_default();
                 let has_card = actor_rig.is_some_and(|r| {
                     r.bones
                         .iter()
@@ -490,7 +499,10 @@ impl VoxletEngineRuntime {
                     "id": actor.id,
                     "rigId": actor.rig_id,
                     "roleTag": actor.role_tag,
-                    "controllable": matches!(actor.behavior, voxlet_format::ActorBehavior::Stationary { .. }),
+                    "controllable": actor.behavior.is_stationary(),
+                    "syncGroup": actor.behavior.sync_group(),
+                    "phaseMs": actor.behavior.phase_ms(),
+                    "initialClipId": actor.initial_clip_id(),
                     "spawned": sim.is_runtime_actor(&actor.id),
                     "hasCard": has_card,
                     "layerCanvas": actor_rig.and_then(|r| r.extensions.as_ref())
@@ -548,6 +560,10 @@ impl VoxletEngineRuntime {
             "bundleId": bundle.meta.id,
             "camera": camera(sim.camera),
             "cameraGoal": sim.camera_goal().map(camera),
+            "timeline": {
+                "timeMs": sim.time_ms, "scale": sim.time_scale,
+                "paused": sim.paused, "tour": sim.tour_playing,
+            },
             "loadGeneration": self.load_generation,
             "hasCard": total_frames > 0,
             "surfaces": surfaces,
@@ -744,6 +760,7 @@ impl VoxletEngineRuntime {
             "resolvedClipId": pb.resolved_clip_id,
             "clockClipId": pb.clock_clip_id,
             "requestedTimeMs": pb.sample.requested_ms,
+            "sceneTimeMs": sim.time_ms,
             "sampledTimeMs": pb.sample.sampled_ms,
             "direction": pb.sample.direction,
             "transition": pb.transition.map(|t| json!({
@@ -789,7 +806,10 @@ impl VoxletEngineRuntime {
             ) {
                 return Err("runtime commands require a loaded scene".into());
             }
-            if matches!(packet, HostPacket::SeekActorTimeMs { .. }) {
+            if matches!(
+                packet,
+                HostPacket::SeekActorTimeMs { .. } | HostPacket::SeekTimeline { .. }
+            ) {
                 return Err("an exact seek requires a loaded scene".into());
             }
             if self.pending_packets.len() >= 64 {
@@ -817,6 +837,7 @@ impl VoxletEngineRuntime {
         };
         let invalidate = match &packet {
             HostPacket::SeekTimeMs { .. }
+            | HostPacket::SeekTimeline { .. }
             | HostPacket::SetAgentStateMachine { .. }
             | HostPacket::SetTransitionConfig { .. }
             | HostPacket::SetSecondaryMotion { .. } => Some("*".to_owned()),
@@ -843,6 +864,7 @@ impl VoxletEngineRuntime {
         let seek = matches!(
             packet,
             HostPacket::SeekTimeMs { .. }
+                | HostPacket::SeekTimeline { .. }
                 | HostPacket::SeekActorTimeMs { .. }
                 | HostPacket::SeekActorClip { .. }
         );

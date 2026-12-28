@@ -113,7 +113,7 @@ test('the project rejects stale source stamps, bad policies and unrelated compil
 
 test('a static translucent layer can replace multiple equivalent glyphs without changing shape', async () => {
   const source = {
-    schema_version: 2, entity_id: 'flag', parts: { flag: { role: 'flag', locked: ['shape'] } },
+    schema_version: 5, entity_id: 'flag', parts: { flag: { role: 'flag', locked: ['shape'] } },
     representations: { front: { kind: 'pixels', canvas: [9, 9],
       palette: { aa: '#2a675ab0', bb: '#2a675ab0' },
       layers: [{ part: 'flag', offset: [0, 0], frames: [['aabb', 'bbaa']] }] } },

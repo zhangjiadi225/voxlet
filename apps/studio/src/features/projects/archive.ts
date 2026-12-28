@@ -6,9 +6,7 @@ import {
   type ActorState, type SceneState,
 } from '../../playback/index.ts';
 
-const PLAYBACK_VERSION = 1;
-const EDITABLE_VERSION = 2;
-const CAST_VERSION = 3;
+const PROJECT_VERSION = 3;
 export const MAX_PROJECT_BYTES = 256 * 1024 * 1024; // Same input budget as the browser runtime.
 const MANIFEST = 'project.json';
 const BOARD = 'storyboard.json';
@@ -62,6 +60,13 @@ function parseActor(raw: unknown): ActorState {
   };
 }
 
+function timeline(raw: unknown) {
+  const t = record(raw, 'timeline');
+  const scale = scalar(t.scale, 'playback speed', -6, 6);
+  if (Math.abs(scale) < 0.1) throw Error('Invalid playback speed');
+  return { timeMs: integer(t.timeMs, 'timeline time', 0, Number.MAX_SAFE_INTEGER), scale, tour: flag(t.tour, 'tour') };
+}
+
 function settings(s: Record<string, unknown>) {
   const t = record(s.transition, 'transition');
   const a = record(s.style, 'style');
@@ -70,6 +75,7 @@ function settings(s: Record<string, unknown>) {
     night: scalar(s.night, 'night', 0, 1), upscale: integer(s.upscale, 'upscale', 1, 8),
     secondary: flag(s.secondary, 'secondary'), fitFrame: flag(s.fitFrame ?? false, 'fitFrame'),
     camera: parseCamera(s.camera),
+    ...(s.timeline === undefined ? {} : { timeline: timeline(s.timeline) }),
     transition: {
       p1x: scalar(t.p1x, 'p1x'), p1y: scalar(t.p1y, 'p1y'), p2x: scalar(t.p2x, 'p2x'), p2y: scalar(t.p2y, 'p2y'),
       duration_ms: scalar(t.duration_ms, 'transition duration', 40, 2500),
@@ -87,32 +93,33 @@ function settings(s: Record<string, unknown>) {
   };
 }
 
-// Old readers can still open single-actor projects. A cast needs v3 so an
-// older reader cannot appear to succeed while silently dropping other edits.
+function checkSource(bytes: Uint8Array, drawing?: Source['drawing']) {
+  if (bytes[0] !== 86 || bytes[1] !== 88 || bytes[2] !== 67 || bytes[3] !== 49 ||
+    bytes[4] !== 6 || bytes[5] !== 0) throw Error('Expected a VXC v6 scene');
+  if (drawing && Object.values(drawing.documents).some(doc => doc.source?.schema_version !== 5))
+    throw Error('Expected v5 editable sources');
+}
+
 function archiveScene(scene: SceneState) {
   const shared = settings(record(scene, 'scene'));
   const actor = scene.actor === '' ? '' : name(scene.actor, 'actor');
   const selected = parseActor(scene);
-  if (scene.actors === undefined) return { ...shared, actor, ...selected };
-  const actors = dictionary(scene.actors, 'actors', parseActor);
+  if (!actor && !scene.actors) return { ...shared, actor, actors: {}, ...selected };
+  const actors = dictionary(scene.actors ?? {}, 'actors', parseActor);
   if (!actor || actor === '*' || Object.hasOwn(actors, '*') || Object.hasOwn(actors, actor))
     throw Error('Invalid actor binding');
   return { ...shared, actor, actors: { ...actors, [actor]: selected } };
 }
 
-function parseScene(raw: unknown, version: number): SceneState {
+function parseScene(raw: unknown): SceneState {
   const s = record(raw, 'scene');
-  if (version !== CAST_VERSION) {
-    if (s.actors !== undefined) throw Error('Unexpected actors in legacy project');
-    const actor = s.actor === '' ? '' : name(s.actor, 'actor');
-    return { ...settings(s), actor, ...parseActor(s) };
-  }
-  const actor = name(s.actor, 'actor');
   const actors = dictionary(s.actors, 'actors', parseActor);
+  if (s.actor === '' && !Object.keys(actors).length) return { ...settings(s), actor: '', ...parseActor(s) };
+  const actor = name(s.actor, 'actor');
   if (!Object.hasOwn(actors, actor) || Object.hasOwn(actors, '*')) throw Error('Invalid actor binding');
   const selected = actors[actor];
   delete actors[actor];
-  return { ...settings(s), actor, ...selected, actors };
+  return { ...settings(s), actor, ...selected, ...(Object.keys(actors).length ? { actors } : {}) };
 }
 
 function budget(bytes: number) {
@@ -125,13 +132,13 @@ export async function packProject(project: StudioProject, mode: 'local' | 'share
   const aliases = new Map<string, string>();
   const files: Record<string, Uint8Array> = {};
   const sources = [];
-  let version = project.scene.actors === undefined ? PLAYBACK_VERSION : CAST_VERSION;
   let size = 0;
   for (const source of [project.primary, ...project.targets]) {
     if (mode === 'share' && source.localOnly) throw new ProjectProblem(
       `Local only · ${source.label}. Use Save copy.`, `「${source.label}」仅供本地使用，请选择「另存副本」。`);
     if (aliases.has(source.id)) throw Error(`Duplicate source · ${source.id}`);
     budget(source.bytes.byteLength);
+    checkSource(source.bytes, source.drawing);
     const id: string = `source-${sources.length}`;
     aliases.set(source.id, id);
     const sha256 = await digest(source.bytes);
@@ -144,7 +151,6 @@ export async function packProject(project: StudioProject, mode: 'local' | 'share
     const { label, category, notice, upscale, localOnly } = source;
     let drawing;
     if (source.drawing) {
-      if (version === PLAYBACK_VERSION) version = EDITABLE_VERSION;
       const entry: string = `sources/${sources.length}.json`;
       const data = encode(source.drawing);
       budget(size += data.length);
@@ -160,7 +166,7 @@ export async function packProject(project: StudioProject, mode: 'local' | 'share
   });
   files[BOARD] = encode(board);
   files[MANIFEST] = encode({
-    kind: 'voxlet-studio', version, title: name(project.title.trim(), 'Title'),
+    kind: 'voxlet-studio', version: PROJECT_VERSION, title: name(project.title.trim(), 'Title'),
     scene: archiveScene(project.scene), sources, storyboardSha256: await digest(files[BOARD]),
   });
   budget(size + files[BOARD].length + files[MANIFEST].length);
@@ -190,9 +196,8 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
   });
   if (!files[MANIFEST] || !files[BOARD]) throw Error('Incomplete Voxlet project');
   const manifest = record(decode(files[MANIFEST]), MANIFEST);
-  if (manifest.kind !== 'voxlet-studio' ||
-      (manifest.version !== PLAYBACK_VERSION && manifest.version !== EDITABLE_VERSION &&
-       manifest.version !== CAST_VERSION)) throw Error('Unsupported project version');
+  if (manifest.kind !== 'voxlet-studio' || manifest.version !== PROJECT_VERSION)
+    throw Error('Unsupported project version. Expected Studio v3.');
   if (manifest.storyboardSha256 !== await digest(files[BOARD])) throw Error('Storyboard checksum mismatch');
   if (!Array.isArray(manifest.sources) || !manifest.sources.length) throw Error('Missing sources');
 
@@ -204,8 +209,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
     const id = name(s.id, 'source.id');
     const path = name(s.path, 'source.path');
     const bytes = files[path];
-    if (!/^source-\d+$/.test(id) || assets.has(id) || !ASSET_PATH.test(path) || !bytes ||
-      bytes[0] !== 86 || bytes[1] !== 88 || bytes[2] !== 67 || bytes[3] !== 49)
+    if (!/^source-\d+$/.test(id) || assets.has(id) || !ASSET_PATH.test(path) || !bytes)
       throw Error(`Invalid source · ${id}`);
     const hash = checked.get(path) ?? await digest(bytes);
     if (s.sha256 !== hash) throw Error(`Asset checksum mismatch · ${path}`);
@@ -215,7 +219,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
       const ref = record(s.drawing, 'drawing');
       const entry = `sources/${id.slice('source-'.length)}.json`;
       const data = files[entry];
-      if (manifest.version === PLAYBACK_VERSION || ref.path !== entry || !data || ref.sha256 !== await digest(data))
+      if (ref.path !== entry || !data || ref.sha256 !== await digest(data))
         throw Error(`Drawing checksum mismatch · ${entry}`);
       const doc = decode(data);
       record(doc?.documents, 'documents');
@@ -224,6 +228,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
       drawing = doc;
       drawings++;
     }
+    checkSource(bytes, drawing);
     assets.set(id, {
       ...(drawing ? { drawing } : {}),
       id, bytes, label: name(s.label, 'label'), notice: typeof s.notice === 'string' ? s.notice : '',
@@ -232,7 +237,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
     });
   }
   const primary = assets.get('source-0');
-  if (!primary || checked.size + drawings + 2 !== names.size || (manifest.version === EDITABLE_VERSION && !drawings))
+  if (!primary || checked.size + drawings + 2 !== names.size)
     throw Error('Unexpected project assets');
   const targets = new Set<Source>();
   const board = mapTargets(parseStoryboard(decode(files[BOARD])), (id, i) => {
@@ -243,7 +248,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
   });
   if (targets.size + 1 !== assets.size) throw Error('Unused sources');
   return {
-    title: name(manifest.title, 'title'), scene: parseScene(manifest.scene, manifest.version),
+    title: name(manifest.title, 'title'), scene: parseScene(manifest.scene),
     board, primary, targets: [...targets],
   };
 }

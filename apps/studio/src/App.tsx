@@ -12,7 +12,10 @@ import { VideoExportModal } from './features/exporter';
 import {
   ExampleGallery, MaterialPanel, ProjectPanel, ProjectStatus, useStudioProjects, useWardrobe, Wardrobe,
 } from './features/projects';
-import { EMPTY_STORYBOARD, eventPacket, restoreScene, type SceneState } from './playback';
+import {
+  EMPTY_STORYBOARD, drawingSceneTime, eventPacket, restoreScene, seekScope, timelineSeek,
+  type SceneState, type SeekScope,
+} from './playback';
 import { TopBar, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
 import { InspectorPanel, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
@@ -151,6 +154,7 @@ export const App: React.FC = () => {
   const [paused, setPaused] = useState(false);
   const [nightBlend, setNightBlend] = useState(0);
   const [timeScale, setTimeScale] = useState(1);
+  const [scope, setScope] = useState<SeekScope>('group');
   const [activeClipId, setActiveClipId] = useState<string>('idle');
   const [prevClipId, setPrevClipId] = useState<string>('');
   const activeClipIdRef = useRef<string>(activeClipId);
@@ -664,12 +668,32 @@ export const App: React.FC = () => {
   const handleTriggerShatter = () => { resume(); triggerEffect({ kind: 'trigger_shatter' }); };
   const handleTriggerImplode = () => { resume(); triggerEffect({ kind: 'trigger_implode' }); };
 
+  const targeting = seekScope(inspectionMeta, scope);
+  const linked = targeting !== 'actor';
+
+  const seekTime = useCallback((timeMs: number, autoPause = true) => {
+    const stage = stageRef.current;
+    const ms = Math.round(Math.max(0, timeMs));
+    if (!stage || !inspectionMeta?.actorId || !activeInspectionClip || !Number.isSafeInteger(ms)) return;
+    calibration.resetPreview.current?.();
+    if (autoPause) {
+      setPaused(true);
+      stage.sendPacket({ cmd: 'setPaused', paused: true });
+    }
+    stage.sendPacket(timelineSeek(inspectionMeta, activeClipId, ms, targeting));
+    stage.stepDeterministic(0);
+    syncTelemetry();
+  }, [activeClipId, activeInspectionClip, inspectionMeta, targeting, syncTelemetry, calibration.resetPreview]);
+
   const seekFrame = useCallback(
     (localIdx: number, autoPause = false) => {
       if (!activeInspectionClip?.frameCount || surfaceView) return;
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
       const maxIdx = activeInspectionClip.frameCount - 1;
       const clamped = Math.max(0, Math.min(maxIdx, localIdx));
+      const keyTime = activeInspectionClip.keyframeTimesMs?.[clamped];
+      if (linked && inspectionMeta && keyTime !== undefined)
+        return seekTime(drawingSceneTime(inspectionMeta, activeInspectionClip, keyTime), autoPause);
       if (autoPause) {
         setPaused(true);
         stageRef.current?.sendPacket({ cmd: 'setPaused', paused: true });
@@ -686,32 +710,15 @@ export const App: React.FC = () => {
       if (activeClipId !== activeInspectionClip.id) stageRef.current?.stepDeterministic(0);
       syncTelemetry();
     },
-    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
+    [activeClipId, activeInspectionClip, inspectionMeta, selectedAsset.actorId, surfaceView, syncTelemetry, linked, seekTime]
   );
-
-  const seekTime = useCallback((timeMs: number) => {
-    const stage = stageRef.current;
-    const ms = Math.round(Math.max(0, timeMs));
-    if (!stage || !inspectionMeta?.actorId || !activeInspectionClip || !Number.isSafeInteger(ms)) return;
-    calibration.resetPreview.current?.();
-    setPaused(true);
-    stage.sendPacket({ cmd: 'setPaused', paused: true });
-    stage.sendPacket({
-      cmd: 'seekActorTimeMs',
-      actor_id: inspectionMeta.actorId,
-      clip_id: activeClipId,
-      time_ms: ms,
-    });
-    // Evaluate the new pose while paused, without advancing any actor or the scene.
-    stage.stepDeterministic(0);
-    syncTelemetry();
-  }, [activeClipId, activeInspectionClip, inspectionMeta?.actorId, syncTelemetry, calibration.resetPreview]);
 
   const stepTrack = useCallback((delta: number) => {
     if (surfaceView) {
       const t = stageRef.current?.getPlaybackTelemetry();
       if (t?.resolvedClipId && t.sampledTimeMs !== undefined && t.actorId === inspectionMeta?.actorId &&
           t.loadGeneration === inspectionMeta?.loadGeneration) {
+        if (linked && t.sceneTimeMs !== undefined) return seekTime(t.sceneTimeMs + delta);
         const mode = activeInspectionClip?.loopMode;
         const requested = t.requestedTimeMs ?? t.sampledTimeMs;
         const time = mode === 'Once' || mode === 'Hold' ? Math.min(requested, t.durationMs) : requested;
@@ -720,11 +727,16 @@ export const App: React.FC = () => {
     } else {
       seekFrame((telemetry?.localFrameIdx ?? 0) + delta, true);
     }
-  }, [surfaceView, inspectionMeta, activeInspectionClip, seekFrame, seekTime, telemetry?.localFrameIdx]);
+  }, [surfaceView, inspectionMeta, activeInspectionClip, seekFrame, seekTime, telemetry?.localFrameIdx, linked]);
 
   const seekProgress = useCallback(
     (progress: number) => {
       if (!activeInspectionClip?.frameCount || surfaceView) return;
+      const position = Math.max(0, Math.min(0.9999, progress));
+      if (linked && inspectionMeta) {
+        const local = Math.floor(position * activeInspectionClip.durationMs);
+        return seekTime(drawingSceneTime(inspectionMeta, activeInspectionClip, local));
+      }
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
       setPaused(true);
       stageRef.current?.sendPacket({ cmd: 'setPaused', paused: true });
@@ -734,13 +746,13 @@ export const App: React.FC = () => {
         cmd: 'seekActorClip',
         actor_id: actorId,
         clip_id: activeClipId,
-        progress: Math.max(0, Math.min(0.9999, progress)),
+        progress: position,
         frame_index: null,
       });
       if (activeClipId !== activeInspectionClip.id) stageRef.current?.stepDeterministic(0);
       syncTelemetry();
     },
-    [activeClipId, activeInspectionClip, inspectionMeta?.actorId, selectedAsset.actorId, surfaceView, syncTelemetry]
+    [activeClipId, activeInspectionClip, inspectionMeta, selectedAsset.actorId, surfaceView, syncTelemetry, linked, seekTime]
   );
 
   const resetCamera = useCallback(() => {
@@ -861,6 +873,8 @@ export const App: React.FC = () => {
       asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
     );
     const scene = restoredScenes.current.get(asset.id);
+    setScope('group');
+    setTimeScale(speed => scene?.timeline?.scale ?? (scene || speed < 0 ? 1 : speed));
     setFitFrame(scene?.fitFrame ?? (asset.category === '2.5d-layer' && !asset.hasLiveLayers));
     if (scene) {
       const { p1x, p1y, p2x, p2y, duration_ms, arc_strength, subframe_smooth, clip_morph } = scene.transition;
@@ -881,7 +895,7 @@ export const App: React.FC = () => {
       setSurfelLodBias(scene.surface.lod_bias);
       setSurfelComputeSkin(scene.surface.use_compute_skin);
       setPaused(true);
-      setTimeScale(1);
+      setTourPlaying(scene.timeline?.tour ?? false);
     }
   }, [clearInspection, draft, refreshInspection, stopStoryboard]);
 
@@ -1462,6 +1476,8 @@ export const App: React.FC = () => {
           onCompare: inspection.setCompare, comparison: inspection.comparison }}
         paused={paused}
         timeScale={timeScale}
+        scope={targeting}
+        onScope={setScope}
         subframeSmooth={subframeSmooth}
         clipMorph={clipMorph}
         effectMode={effectMode}
@@ -1474,6 +1490,9 @@ export const App: React.FC = () => {
           });
         }}
         onSetTimeScale={(s) => {
+          const sample = stageRef.current?.getPlaybackTelemetry();
+          if (s < 0 && activeInspectionClip && (linked ? sample?.sceneTimeMs : sample?.requestedTimeMs) === 0)
+            seekTime(activeInspectionClip.durationMs, false);
           setTimeScale(s);
           stageRef.current?.sendPacket({ cmd: 'setTimeScale', scale: s });
         }}

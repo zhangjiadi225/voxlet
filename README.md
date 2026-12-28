@@ -21,7 +21,7 @@
 Voxlet compiles pixel grids, images, layered drawings, video and meshes into reusable characters and scenes. Web, mobile and offline rendering share the Rust engine for animation, command processing and drawing.
 
 - **Try the engine.** Open the [Studio playground](docs/studio/README.md), [try a scene](docs/studio/showcases.md) and transfer the fox's star crown to the robot. [Save a project or extract a particle effect](docs/studio/export.md).
-- **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows two actors sharing a drawing with independent color changes. Keep `entity.json` and its checks for part-level edits. Editable sources span v2–v5, with live layers in v5.
+- **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows two actors sharing a drawing with independent color changes. Keep `entity.json` and its checks for part-level edits. Use [particle world authoring](docs/PARTICLE_WORLDS.md) to import named planes, preview without a GPU and publish scene revisions. Only v5 sources, Studio v3 projects, v6 scenes and v6 packs are supported.
 - **Embed a scene.** An application can load a `.vxc`, issue commands and read the results. The compiler, agent decisions and demo presets can stay outside the playback runtime.
 
 [Documentation](docs/README.md) · [Module and format boundaries](docs/ARCHITECTURE.md) · [Official examples](examples/)
@@ -106,7 +106,7 @@ voxlet dissect-video walk.mp4 --fps 24 --auto-loop --out-vxc target/walker.vxc
 # 3. Bake textured 3D mesh (.glb / .vrm / .obj) into sparse micro-voxels or surfels
 voxlet bake-mesh model.glb --representation surfel --resolution 256 --out-vxc target/model.vxc
 
-# 4. Build, query, and edit versioned v2–v5 entities (see docs/AUTHORING.md)
+# 4. Build, query, and edit versioned v5 entities (see docs/AUTHORING.md)
 voxlet entity build examples/authoring/inspector/entity.json --out target/inspector \
   --checks examples/authoring/inspector/checks.json
 

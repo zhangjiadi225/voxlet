@@ -12,7 +12,7 @@ fn directional_robot() -> Document {
     use voxlet_compiler::entity::{Action, DirectionVariantMap};
 
     let mut doc = robot();
-    doc.schema_version = 4;
+    doc.schema_version = 5;
     doc.actions.insert(
         "side".into(),
         Action {

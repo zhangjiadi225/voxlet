@@ -12,7 +12,7 @@ fn fixture() -> Document {
         "patches":{"p":{"material":{"rgb":[color,80,70]},"shape":{"kind":"plane","size":[2,2]}}}})
     };
     serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"tool",
+        "schema_version":5,"entity_id":"tool",
         "parts":{"arm":{"role":"joint"},"cap":{"role":"cover","parent":"arm"},
             "lamp":{"role":"emitter","parent":"arm"},"pin":{"role":"fastener","parent":"lamp"}},
         "sockets":{"tip":{"parent":"arm","options":{"light":"lamp","cover":"cap"},"default":"cover"}},

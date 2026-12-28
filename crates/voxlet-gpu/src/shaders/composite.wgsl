@@ -106,6 +106,7 @@ fn shade_pixel_lit(albedo: vec3<f32>, emissive: f32, normal: vec3<f32>, ao: f32,
         lit_rgb += albedo * lantern_acc + lantern_acc * 0.20;
     }
 
+    lit_rgb *= u_cam.surface_options.y;
     if (emissive > 0.02) {
         let glow = mix(0.45, 1.30, night) * emissive;
         lit_rgb = mix(lit_rgb, albedo * (1.15 + glow * 0.45), clamp(emissive * 0.9, 0.0, 1.0));
@@ -248,6 +249,8 @@ fn shade_pbr_studio(
     let rim_pow = pow(1.0 - ndotv, 4.0);
     color += mix(vec3<f32>(0.48, 0.62, 0.86), vec3<f32>(0.36, 0.62, 1.0), night) * rim_pow * mix(0.22, 0.42, night);
 
+    color *= u_cam.surface_options.y;
+
     // Emissive HDR glow (headlights, taillights, neon strips)
     color += albedo * emissive * mix(1.8, 3.4, night);
 
@@ -298,6 +301,7 @@ fn shade_anime_surface(
         rgb += albedo_srgb * p_acc;
     }
 
+    rgb *= u_cam.surface_options.y;
     if (emissive > 0.02) {
         rgb = mix(
             rgb,
@@ -336,7 +340,9 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     if (has_geo) {
         let wpos = reconstruct_world_pos(px, raw_depth);
         center_mat_kind = i32(round(idm.z * 16.0));
-        if (center_mat_kind == 7) {
+        if (center_mat_kind == 12) {
+            final_rgb = alb.rgb;
+        } else if (center_mat_kind == 7) {
             // Preserve lossless illustration / anime RGB colors in daylight without muddy cel banding,
             // while letting bright high-saturation neon highlights retain subtle emissive pop at night.
             let c_max = max(alb.r, max(alb.g, alb.b));
@@ -373,6 +379,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
                 }
                 final_rgb = clamp(final_rgb + alb.rgb * lantern_acc, vec3<f32>(0.0), vec3<f32>(1.0));
             }
+            final_rgb *= u_cam.surface_options.y;
         } else if (u_cam.surface_options.x > 0.5 && center_mat_kind >= 8 && center_mat_kind <= 11) {
             final_rgb = alb.rgb;
         } else if (center_mat_kind == 8 || center_mat_kind == 9) {
@@ -469,7 +476,7 @@ fn fs_composite(in: FsQuadOut) -> @location(0) vec4<f32> {
     }
 
     // Subtle ground contact shadow beneath 3D bricks, surfels, and 2D sprites on opaque stages.
-    if (!transparent_bg && !did_hit_water && (!has_geo || (sprite_lit_amt > 0.01 && center_mat_kind != 7))) {
+    if (!transparent_bg && !did_hit_water && (!has_geo || (sprite_lit_amt > 0.01 && center_mat_kind != 7 && center_mat_kind != 12))) {
         let max_scan = select(6, 8, sprite_lit_amt > 0.01);
         var shadow_hit = 0.0;
         for (var sy = 1; sy <= max_scan; sy = sy + 1) {

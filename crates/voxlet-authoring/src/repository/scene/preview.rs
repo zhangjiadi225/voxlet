@@ -22,6 +22,7 @@ pub struct SceneView {
     scene: Scene,
     original_asset: Option<(String, String)>,
     pub base_scene_id: String,
+    pub base_vxc_bytes: usize,
 }
 
 impl SceneView {
@@ -30,7 +31,7 @@ impl SceneView {
     pub fn open(root: &Path, preview: Option<&ScenePreview>) -> Result<Self, String> {
         if let Some(req) = preview {
             let path = files::path(root, &req.scene)?;
-            let (original, id) = Scene::open_identified(&path)?;
+            let (original, id, base_vxc_bytes) = Scene::open_identified(&path)?;
             if req.scene_id != id {
                 return Err("preview scene_id does not match the saved scene".into());
             }
@@ -46,13 +47,15 @@ impl SceneView {
                 scene: req.replace(root, original, &alias)?,
                 original_asset: Some((req.actor.clone(), alias)),
                 base_scene_id: id,
+                base_vxc_bytes,
             });
         }
-        let (scene, base_scene_id) = Scene::open_identified(root)?;
+        let (scene, base_scene_id, base_vxc_bytes) = Scene::open_identified(root)?;
         Ok(Self {
             scene,
             original_asset: None,
             base_scene_id,
+            base_vxc_bytes,
         })
     }
 

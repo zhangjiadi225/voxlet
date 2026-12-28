@@ -2,7 +2,7 @@
 //! Existing rig definitions, cues, splines and actor identities stay stable.
 use super::{math, sample_environment_z, ActorRuntime, PacketEffect, RigReach, VoxletSimulation};
 use glam::Vec3;
-use voxlet_format::{ActorBehavior, SurfaceMode, VoxletLimits, VoxletWorldBundle};
+use voxlet_format::{SurfaceMode, VoxletLimits, VoxletWorldBundle};
 
 type Placement = ([f32; 3], f32, Option<f32>);
 
@@ -65,7 +65,7 @@ impl VoxletSimulation {
             .ok_or_else(|| format!("expected one known actor, got {actor_id}"))?;
         let actor = &self.actors[idx];
         let spec = &self.bundle.actors[idx];
-        if !matches!(spec.behavior, ActorBehavior::Stationary { .. }) {
+        if !spec.behavior.is_stationary() {
             return Err(format!(
                 "actor {actor_id} is controlled by a path or formation"
             ));
@@ -191,6 +191,9 @@ impl VoxletSimulation {
         }
         let mut actor =
             ActorRuntime::new(idx, &spec, &self.bundle.environment, &self.spline_lookup);
+        if spec.behavior.sync_group().is_some() {
+            actor.clip_clock_ms += self.time_ms as f64 + self.clock_remainder_ms;
+        }
         actor.spawned = true;
         actor.motion_seed = self.next_motion_seed();
         actor.visual_overrides = self.actors[source].visual_overrides.clone();
@@ -245,16 +248,28 @@ impl VoxletSimulation {
     /// Use for additive imports, placing/removing actors and updating initial
     /// transforms. Loading a different scene still requires a fresh simulation.
     pub fn reconcile_members(&mut self, bundle: VoxletWorldBundle) {
+        self.reconcile_cast(bundle, &Default::default());
+    }
+
+    /// An edited source, clock or fitting invalidates that actor's live state.
+    /// Preserve the clock and overrides of other instances, including after reorder.
+    pub fn reconcile_cast(
+        &mut self,
+        bundle: VoxletWorldBundle,
+        reset: &std::collections::BTreeSet<String>,
+    ) {
         let mut next = Self::new(bundle);
         let mut new_indices = Vec::new();
         let mut next_seed = self.next_motion_seed();
         for i in 0..next.bundle.actors.len() {
             let spec = &next.bundle.actors[i];
-            let Some(&j) = self
-                .actor_lookup
-                .get(&spec.id)
-                .filter(|&&j| self.bundle.actors[j].rig_id == spec.rig_id)
-            else {
+            let Some(&j) = self.actor_lookup.get(&spec.id).filter(|&&j| {
+                !reset.contains(&spec.id) && self.bundle.actors[j].rig_id == spec.rig_id
+            }) else {
+                // A newly resident group member joins the live scene clock.
+                if spec.behavior.sync_group().is_some() {
+                    next.actors[i].clip_clock_ms += self.time_ms as f64 + self.clock_remainder_ms;
+                }
                 next.actors[i].motion_seed = next_seed;
                 next_seed = next_seed.wrapping_add(1);
                 new_indices.push(i);
@@ -280,7 +295,7 @@ impl VoxletSimulation {
             if old.initial_position != spec.initial_position
                 || old.initial_yaw != spec.initial_yaw
                 || old.scale != spec.scale
-                || !matches!(spec.behavior, ActorBehavior::Stationary { .. })
+                || !spec.behavior.is_stationary()
             {
                 preserved.movement = None;
             }
@@ -331,10 +346,11 @@ impl VoxletSimulation {
             .actors
             .iter()
             .filter(|actor| {
-                !next
-                    .actor_lookup
-                    .get(&actor.id)
-                    .is_some_and(|&idx| next.bundle.actors[idx].rig_id == actor.rig_id)
+                reset.contains(&actor.id)
+                    || !next
+                        .actor_lookup
+                        .get(&actor.id)
+                        .is_some_and(|&idx| next.bundle.actors[idx].rig_id == actor.rig_id)
             })
             .map(|actor| actor.id.clone())
             .collect();
@@ -344,10 +360,20 @@ impl VoxletSimulation {
         for id in discarded {
             self.forget_animation(&id);
         }
-        self.speech_bubbles
-            .retain(|b| next.actor_lookup.contains_key(&b.actor_id));
+        self.speech_bubbles.retain(|b| {
+            !reset.contains(&b.actor_id) && next.actor_lookup.contains_key(&b.actor_id)
+        });
         self.control_revision = self.control_revision.wrapping_add(1);
         self.bundle = next.bundle;
+        if self.time_scale < 0.
+            && self
+                .bundle
+                .actors
+                .iter()
+                .any(|actor| !actor.behavior.is_stationary())
+        {
+            self.time_scale = -self.time_scale;
+        }
         self.brick_lookup = next.brick_lookup;
         self.brick_materials = next.brick_materials;
         self.card_lookup = next.card_lookup;

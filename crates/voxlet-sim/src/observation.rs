@@ -352,10 +352,7 @@ impl VoxletSimulation {
         }
         let idx = self.seek_target(actor_id, &take.clip, take.time_ms as u64)?;
         let (_, pose_layer) = self.pose_layer_target(actor_id, take.pose_layer.as_ref())?;
-        let stationary = matches!(
-            self.bundle.actors[idx].behavior,
-            voxlet_format::ActorBehavior::Stationary { .. }
-        );
+        let stationary = self.bundle.actors[idx].behavior.is_stationary();
         let placement = if stationary || take.placement.is_some() {
             let transform = take.placement.map(|p| (p.position, p.yaw, Some(p.scale)));
             Some(self.actor_placement(actor_id, transform)?)

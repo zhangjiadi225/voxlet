@@ -50,25 +50,23 @@ pub use product::{
     AssetDescriptor, BuildWork, Compilation, Encoded, EntityArchive, Product, SourceMap,
 };
 pub use sockets::{select_equipment, Socket, Sockets};
-pub use tracks::{AngleKey, JointTrack, PoseKey, TrsKey};
+pub use tracks::{AngleKey, JointTrack, MotionPath, PoseKey, TimingCurve, TimingPreset, TrsKey};
 
-pub const ENTITY_SCHEMA_VERSION: u32 = 1;
-/// New actions with independent joint keys opt into this source version.
-pub const TRACK_VERSION: u32 = 3;
-/// Parameters, drivers, sparse morph targets, and discrete appearance opt into v4.
-pub const DRIVER_VERSION: u32 = 4;
-/// Original RGBA drawings, evaluated per layer at playback time.
-pub const LIVE_LAYER_VERSION: u32 = 5;
+pub const ENTITY_SCHEMA_VERSION: u32 = AUTHORING_VERSION;
 
 pub fn supports_authoring_version(version: u32) -> bool {
-    matches!(
-        version,
-        AUTHORING_VERSION | TRACK_VERSION | DRIVER_VERSION | LIVE_LAYER_VERSION
-    )
+    version == AUTHORING_VERSION
 }
 
-fn default_schema_version() -> u32 {
-    ENTITY_SCHEMA_VERSION
+fn read_version<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u32, D::Error> {
+    let version = u32::deserialize(input)?;
+    if supports_authoring_version(version) {
+        Ok(version)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "unsupported entity schema_version {version} (expected {AUTHORING_VERSION})"
+        )))
+    }
 }
 
 fn default_license() -> String {
@@ -191,7 +189,7 @@ impl EntityRepresentationSpec {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityManifest {
-    #[serde(default = "default_schema_version")]
+    #[serde(deserialize_with = "read_version")]
     pub schema_version: u32,
     pub entity_id: String,
     #[serde(default)]
@@ -236,6 +234,7 @@ pub struct CompiledRepresentation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityBuildReport {
+    #[serde(deserialize_with = "read_version")]
     pub schema_version: u32,
     pub entity_id: String,
     pub display_name: String,
@@ -246,12 +245,14 @@ pub struct EntityBuildReport {
     pub representations: BTreeMap<String, CompiledRepresentation>,
 }
 
-/// Read an editable document, leaving v1 path-based recipes to the original loader.
+/// Read an editable document, leaving path-based recipes without a parts table to the manifest loader.
 pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
     #[derive(Deserialize)]
     struct Version {
         source_chunks: Option<u32>,
-        schema_version: Option<u32>,
+        #[serde(rename = "schema_version", deserialize_with = "read_version")]
+        _schema_version: u32,
+        parts: Option<serde::de::IgnoredAny>,
     }
     let raw = fs::read(path).map_err(|e| CompileError::Io {
         path: path.display().to_string(),
@@ -277,21 +278,15 @@ pub fn load_document(path: &Path) -> Result<Option<Document>, CompileError> {
             message,
         });
     }
-    match ver.schema_version.unwrap_or(ENTITY_SCHEMA_VERSION) {
-        ENTITY_SCHEMA_VERSION => Ok(None),
-        version if supports_authoring_version(version) => {
-            let doc: Document = serde_json::from_slice(&raw).map_err(error)?;
-            doc.validate().map_err(|message| CompileError::Json {
-                path: path.display().to_string(),
-                message,
-            })?;
-            Ok(Some(doc))
-        }
-        version => Err(CompileError::Json {
-            path: path.display().to_string(),
-            message: format!("unsupported entity schema_version {version}"),
-        }),
+    if ver.parts.is_none() {
+        return Ok(None);
     }
+    let doc: Document = serde_json::from_slice(&raw).map_err(error)?;
+    doc.validate().map_err(|message| CompileError::Json {
+        path: path.display().to_string(),
+        message,
+    })?;
+    Ok(Some(doc))
 }
 
 pub fn load_entity_manifest(path: &Path) -> Result<EntityManifest, CompileError> {
@@ -303,15 +298,6 @@ pub fn load_entity_manifest(path: &Path) -> Result<EntityManifest, CompileError>
         path: path.display().to_string(),
         message: e.to_string(),
     })?;
-    if manifest.schema_version != ENTITY_SCHEMA_VERSION {
-        return Err(CompileError::Json {
-            path: path.display().to_string(),
-            message: format!(
-                "unsupported entity schema_version {} (expected {ENTITY_SCHEMA_VERSION})",
-                manifest.schema_version
-            ),
-        });
-    }
     check_id(&manifest.entity_id).map_err(|e| CompileError::Json {
         path: path.display().to_string(),
         message: e.to_string(),
@@ -861,7 +847,7 @@ mod tests {
         fs::write(
             &entity_path,
             serde_json::to_string_pretty(&serde_json::json!({
-                "schema_version": 1,
+                "schema_version": 5,
                 "entity_id": "test_kit",
                 "display_name": "Test Kit",
                 "license": "MIT",

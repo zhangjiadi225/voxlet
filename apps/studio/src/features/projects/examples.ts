@@ -45,20 +45,40 @@ function initialScene(primary: Source, meta: VoxletInspectionMeta, clip: string)
 export function drawingProject(
   mod: WasmVoxletModule, drawing: Drawing, bytes: Uint8Array, title: string,
 ): StudioProject {
-  const meta = inspectSource(mod, bytes);
   const notices = [...new Set(Object.values(drawing.documents).map(d => d.source.license || 'NOASSERTION'))];
   const primary: Source = {
     id: drawing.cast.id, label: title, category: '2d-sprite', notice: notices.join(' · '), upscale: 1,
     drawing, bytes,
   };
-  const action = drawing.cast.actors[meta.actorId].action ?? '__rest';
+  return sourceProject(mod, drawing.cast, primary);
+}
+
+export function studyProject(
+  mod: WasmVoxletModule, cast: Drawing['cast'], title: string, license: string | undefined,
+  { bytes, drawing }: Pick<Source, 'bytes' | 'drawing'>,
+): StudioProject {
+  return sourceProject(mod, cast, {
+    id: cast.id, label: title, category: drawing ? '2d-sprite' : '3d-voxel',
+    notice: license ?? 'NOASSERTION', upscale: 1, bytes, drawing,
+  }, 'landscape16x9');
+}
+
+function sourceProject(
+  mod: WasmVoxletModule, cast: Drawing['cast'], primary: Source, aspect?: StudioProject['board']['aspect'],
+): StudioProject {
+  const meta = inspectSource(mod, primary.bytes);
+  const action = cast.actors[meta.actorId].action ?? '__rest';
   const scene = initialScene(primary, meta, action);
+  if (cast.actors[meta.actorId].sync_group) scene.time = cast.actors[meta.actorId].phase_ms ?? 0;
   scene.style.sprite_lighting = 0;
   scene.style.transparent_bg = true;
-  scene.fitFrame = true;
+  scene.fitFrame = aspect === undefined;
   const duration = meta.clips.find(c => c.id === action)?.durationMs ?? 2400;
-  const board = { ...EMPTY_STORYBOARD, fps: 20, duration_ms: Math.min(duration, 60000), transparent_bg: true };
-  const project = { scene, board, title, primary, targets: [] };
+  const board = {
+    ...EMPTY_STORYBOARD, fps: 20, duration_ms: Math.min(duration, 60000), transparent_bg: true,
+    aspect: aspect ?? EMPTY_STORYBOARD.aspect,
+  };
+  const project = { scene, board, title: primary.label, primary, targets: [] };
   validateProject(mod, project);
   return project;
 }

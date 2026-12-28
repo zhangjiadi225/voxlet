@@ -1,6 +1,6 @@
 ---
 name: voxlet-usage
-description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI and entity authoring, native MCP tools, schema resources and prompts, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (<VoxletView />), WebGPU (<VoxletStage />), HostPacket/MediaPacket control, and iOS/Android/Web builds.
+description: Use, run, integrate, and package the Voxlet cross-platform Rust + wgpu pixel/voxel engine — CLI and entity authoring, native MCP tools, schema resources and prompts, interactive VOXLET STUDIO Playground, GitHub Pages deploy, React Native (VoxletView), WebGPU (VoxletStage), HostPacket/MediaPacket control, and iOS/Android/Web builds.
 ---
 
 # Voxlet Usage Guide (使用指南)
@@ -11,11 +11,15 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 ## Quick Architecture Overview
 
-Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v5/v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, reads v2–v5 and gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
+For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](../../docs/STAGING.md). For a trusted local model or configured server see [semantic import](../../docs/MODEL_PLANES.md).
+
+For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh. Source v5, Studio v3, VXC v6 and VXPACK v6 are required.
+
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
 2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
 3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.
-4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated v5 GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
+4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
 5. **Choreography, Persistent Particles & Native Media**: Spline patrol actors, 7-state Pixel Agent runtime, opt-in GPU Compute Ping-Pong persistent particle emitter (`setParticleEmitter` / `spawnParticleBurst`), native-resolution `.vxasset`/`.vxvideo` Gaussian/aligned particle renderer, water reflection, and camera tours.
 
 ## 1. Build & Run the CLI
@@ -44,7 +48,7 @@ Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigrav
 }
 ```
 
-Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v2 through v5 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v5 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
 
 Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) before retrying. Use `{"observe":["mira"]}` with `voxlet_send_packet` for a read-only sample. Omit timestamps in `voxlet_render_view` for the current pose. For [one pending instance](../../docs/AUTHORING.md#preview-a-change-on-one-actor), pass the library as `path` and put `preview` inside the scene request. Entity queries use a top-level `draft` instead. Check omitted frames with [image_index](../../docs/AUTHORING.md#retrieve-matching-frames).
 

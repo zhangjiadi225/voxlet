@@ -14,6 +14,7 @@ mod spatial;
 #[cfg(test)]
 mod tests;
 mod video;
+mod world;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -43,6 +44,7 @@ pub struct McpSession {
     pub source_path: Option<String>,
     media_jobs: video::Jobs,
     generation: u64,
+    world: Option<world::Loaded>,
 }
 
 impl McpSession {
@@ -64,6 +66,7 @@ impl McpSession {
     ) -> Result<(), String> {
         self.upload_if_active(&bundle)?;
         self.generation = self.generation.wrapping_add(1);
+        self.world = None;
         self.sim = Some(VoxletSimulation::new(bundle.clone()));
         self.bundle = Some(bundle);
         self.source_path = source_path;
@@ -346,6 +349,15 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         Some(p) if !p.trim().is_empty() => p,
         _ => return tool_error("missing required string argument 'path'"),
     };
+    if Path::new(path).is_dir() {
+        return world::load(session, path, args).unwrap_or_else(tool_error);
+    }
+    if ["base_scene_id", "delta", "region"]
+        .iter()
+        .any(|key| args.get(*key).is_some())
+    {
+        return tool_error("base_scene_id, delta and region require a composed scene directory");
+    }
     let bundle = match load_or_compile_world(path) {
         Ok(b) => b,
         Err(e) => return tool_error(format!("failed to load scene '{path}': {e}")),

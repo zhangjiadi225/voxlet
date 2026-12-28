@@ -75,6 +75,11 @@ impl ActorRuntime {
             ActorBehavior::Stationary {
                 clip_id,
                 phase_offset_ms,
+            }
+            | ActorBehavior::Synced {
+                clip_id,
+                phase_offset_ms,
+                ..
             } => (clip_id, f64::from(*phase_offset_ms), 0., None),
             ActorBehavior::SplinePatrol {
                 spline_id,

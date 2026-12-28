@@ -1,9 +1,7 @@
 //! Capability-gated `.vxc` v6 container (M5 / I2 / J3).
 //!
-//! Legacy bundles without extensions continue encoding as byte-identical
-//! `.vxc` v5. Bundles requiring any extended feature
-//! encode as v6 with explicit capability bits stored in the header `flags` field
-//! and strictly validated extension chunks (kinds 7..=10).
+//! Core scenes use zero flags. Required extensions are declared in the header
+//! and checked against the extension chunks before playback.
 #[cfg(test)]
 mod tests;
 
@@ -11,11 +9,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::chunks::{
+    VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcCoreArchive, ENTRY_SIZE, HEADER_SIZE,
+};
 use crate::drivers::{ClipExtensions, DiscreteAppearanceTrack, RigExtensions, RigMaterialEntry};
 use crate::surfel::SurfelMorphTable;
-use crate::v5::{
-    VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcV5Archive, ENTRY_SIZE, HEADER_SIZE,
-};
 use crate::{fnv1a_64, FormatError, VoxletLimits, VoxletWorldBundle, VXC_MAGIC};
 
 pub const VXC_SCHEMA_VERSION_V6: u16 = 6;
@@ -23,8 +21,15 @@ pub const CAP_RIG_DRIVERS: u32 = 1 << 0;
 pub const CAP_SPARSE_MORPH: u32 = 1 << 1;
 pub const CAP_DISCRETE_APPEARANCE: u32 = 1 << 2;
 pub const CAP_LIVE_LAYERS: u32 = 1 << 3;
-pub const KNOWN_CAPABILITIES: u32 =
-    CAP_RIG_DRIVERS | CAP_SPARSE_MORPH | CAP_DISCRETE_APPEARANCE | CAP_LIVE_LAYERS;
+pub const CAP_STAGING: u32 = 1 << 4;
+/// Group membership is stored directly on cast actors in the core manifest.
+pub const CAP_SYNC_GROUPS: u32 = 1 << 5;
+pub const KNOWN_CAPABILITIES: u32 = CAP_RIG_DRIVERS
+    | CAP_SPARSE_MORPH
+    | CAP_DISCRETE_APPEARANCE
+    | CAP_LIVE_LAYERS
+    | CAP_STAGING
+    | CAP_SYNC_GROUPS;
 
 pub(crate) fn required_capabilities(
     rigs: &[crate::RigTemplate],
@@ -77,36 +82,32 @@ struct DiscreteAppearancePayload {
 }
 
 /// Encode a `VoxletWorldBundle` as `.vxc` v6 by appending capability-gated
-/// chunks onto the validated v5 chunk directory.
+/// chunks onto the validated core chunk directory.
 pub fn encode(bundle: &VoxletWorldBundle) -> Result<Vec<u8>, FormatError> {
     encode_with_cache(bundle, None)
 }
 
-/// Encode a bundle as `.vxc` v5 (when `caps == 0`) or `.vxc` v6 (when any v6
-/// extension is present), reusing verified static surfel LOD tiers from `cache`.
+/// Reuse verified static surfel tiers when assembling a v6 scene.
 pub fn encode_with_cache(
     bundle: &VoxletWorldBundle,
-    cache: Option<&crate::v5::SurfelCache>,
+    cache: Option<&crate::chunks::SurfelCache>,
 ) -> Result<Vec<u8>, FormatError> {
     let caps = bundle.required_v6_capabilities();
-    if caps == 0 {
-        return match cache {
-            Some(c) => c.encode(bundle),
-            None => crate::v5::encode(bundle),
-        };
-    }
     let limits = VoxletLimits::default();
-    bundle.validate_limits(&limits)?;
-
-    // Start from the v5 payload bytes (which omit v6 extension fields cleanly).
-    let base_v5 = match cache {
+    if caps != 0 {
+        bundle.validate_limits(&limits)?;
+    }
+    let core_bytes = match cache {
         Some(c) => c.encode(bundle)?,
-        None => crate::v5::encode(bundle)?,
+        None => crate::chunks::encode(bundle)?,
     };
-    let v5_count = u32::from_le_bytes(base_v5[8..12].try_into().unwrap()) as usize;
-    let v5_dir_start = HEADER_SIZE;
-    let v5_dir_len = v5_count * ENTRY_SIZE;
-    let v5_payload_start = v5_dir_start + v5_dir_len;
+    if caps == 0 {
+        return Ok(core_bytes);
+    }
+    let core_count = u32::from_le_bytes(core_bytes[8..12].try_into().unwrap()) as usize;
+    let core_dir_start = HEADER_SIZE;
+    let core_dir_len = core_count * ENTRY_SIZE;
+    let core_payload_start = core_dir_start + core_dir_len;
 
     let mut ext_entries: Vec<(VxcChunkKind, u32, u32, Vec<u8>)> = Vec::new();
     for (ri, rig) in bundle.rigs.iter().enumerate() {
@@ -161,7 +162,11 @@ pub fn encode_with_cache(
         let raw = crate::live_layers::encode_table(&bundle.rigs)?;
         ext_entries.push((VxcChunkKind::LiveLayers, 0, 0, raw));
     }
-    let total_count = v5_count + ext_entries.len();
+    if let Some(stage) = &bundle.environment.staging {
+        let raw = bincode::serialize(stage).map_err(|e| FormatError::Codec(e.to_string()))?;
+        ext_entries.push((VxcChunkKind::SceneStaging, 0, 0, raw));
+    }
+    let total_count = core_count + ext_entries.len();
     if total_count > limits.max_chunks {
         return Err(FormatError::LimitExceeded("too many v6 chunks".into()));
     }
@@ -169,17 +174,17 @@ pub fn encode_with_cache(
     let delta_offset = (ext_entries.len() * ENTRY_SIZE) as u64;
 
     let mut directory = Vec::with_capacity(new_dir_len);
-    // Copy v5 directory entries with shifted offsets.
-    for i in 0..v5_count {
-        let off = v5_dir_start + i * ENTRY_SIZE;
-        let mut entry = base_v5[off..off + ENTRY_SIZE].to_vec();
+    // Copy core directory entries with shifted offsets.
+    for i in 0..core_count {
+        let off = core_dir_start + i * ENTRY_SIZE;
+        let mut entry = core_bytes[off..off + ENTRY_SIZE].to_vec();
         let old_payload_off = u64::from_le_bytes(entry[12..20].try_into().unwrap());
         let shifted = old_payload_off + delta_offset;
         entry[12..20].copy_from_slice(&shifted.to_le_bytes());
         directory.extend_from_slice(&entry);
     }
 
-    let mut payload_bytes = base_v5[v5_payload_start..].to_vec();
+    let mut payload_bytes = core_bytes[core_payload_start..].to_vec();
     let base_payload_offset = (HEADER_SIZE + new_dir_len) as u64;
 
     for (kind, asset_index, sub_index, raw) in ext_entries {
@@ -223,7 +228,7 @@ pub fn encode_with_cache(
     Ok(out)
 }
 
-/// Extract `(version, caps, v5_buf, ext_entries)` after validating header,
+/// Extract `(version, caps, core_buf, ext_entries)` after validating header,
 /// directory checksum, capability bits, and byte budgets.
 #[allow(clippy::type_complexity)]
 fn split_v6(
@@ -292,7 +297,7 @@ fn split_v6(
         }
         if !entries.insert((kind, asset_idx, sub_idx))
             || (kind >= 7 && sub_idx != 0)
-            || (kind == VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
+            || (kind >= VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
         {
             return Err(FormatError::Codec(
                 "duplicate or invalid v6 directory index".into(),
@@ -304,7 +309,7 @@ fn split_v6(
             .ok_or_else(|| FormatError::LimitExceeded("v6 uncompressed byte budget".into()))?;
         if kind <= 6 {
             base_entries_raw.push(e.to_vec());
-        } else if matches!(kind, 7..=10) {
+        } else if matches!(kind, 7..=11) {
             ext_entries.push((
                 kind, codec, asset_idx, sub_idx, offset, comp_len, uncomp_len, checksum,
             ));
@@ -313,6 +318,11 @@ fn split_v6(
         }
     }
 
+    if entries.contains(&(VxcChunkKind::SceneStaging as u16, 0, 0)) != (caps & CAP_STAGING != 0) {
+        return Err(FormatError::Codec(
+            "missing or unexpected SceneStaging chunk".into(),
+        ));
+    }
     if entries.contains(&(VxcChunkKind::LiveLayers as u16, 0, 0)) != (caps & CAP_LIVE_LAYERS != 0) {
         return Err(FormatError::Codec(
             "missing or unexpected LiveLayers chunk".into(),
@@ -322,29 +332,29 @@ fn split_v6(
     if ranges.windows(2).any(|p| p[0].1 > p[1].0) {
         return Err(FormatError::Codec("overlapping v6 chunks".into()));
     }
-    // Reconstruct a temporary valid v5 slice to reuse the audited v5 decoder.
-    let v5_count = base_entries_raw.len();
-    let v5_dir_len = v5_count * ENTRY_SIZE;
+    // Reconstruct a temporary valid core slice to reuse the audited core decoder.
+    let core_count = base_entries_raw.len();
+    let core_dir_len = core_count * ENTRY_SIZE;
     let shift = (ext_entries.len() * ENTRY_SIZE) as u64;
-    let mut v5_dir = Vec::with_capacity(v5_dir_len);
+    let mut core_dir = Vec::with_capacity(core_dir_len);
     for mut e in base_entries_raw {
         let off = u64::from_le_bytes(e[12..20].try_into().unwrap());
         let new_off = off
             .checked_sub(shift)
             .ok_or_else(|| FormatError::Codec("v6 base offset underflow".into()))?;
         e[12..20].copy_from_slice(&new_off.to_le_bytes());
-        v5_dir.extend_from_slice(&e);
+        core_dir.extend_from_slice(&e);
     }
-    let mut v5_buf =
-        Vec::with_capacity(HEADER_SIZE + v5_dir.len() + bytes.len() - HEADER_SIZE - dir_len);
-    v5_buf.extend_from_slice(&VXC_MAGIC);
-    v5_buf.extend_from_slice(&5u16.to_le_bytes());
-    v5_buf.extend_from_slice(&0u16.to_le_bytes());
-    v5_buf.extend_from_slice(&(v5_count as u32).to_le_bytes());
-    v5_buf.extend_from_slice(&fnv1a_64(&v5_dir).to_le_bytes());
-    v5_buf.extend_from_slice(&v5_dir);
-    v5_buf.extend_from_slice(&bytes[HEADER_SIZE + dir_len..]);
-    Ok((caps, v5_buf, ext_entries))
+    let mut core_buf =
+        Vec::with_capacity(HEADER_SIZE + core_dir.len() + bytes.len() - HEADER_SIZE - dir_len);
+    core_buf.extend_from_slice(&VXC_MAGIC);
+    core_buf.extend_from_slice(&VXC_SCHEMA_VERSION_V6.to_le_bytes());
+    core_buf.extend_from_slice(&0u16.to_le_bytes());
+    core_buf.extend_from_slice(&(core_count as u32).to_le_bytes());
+    core_buf.extend_from_slice(&fnv1a_64(&core_dir).to_le_bytes());
+    core_buf.extend_from_slice(&core_dir);
+    core_buf.extend_from_slice(&bytes[HEADER_SIZE + dir_len..]);
+    Ok((caps, core_buf, ext_entries))
 }
 
 pub(crate) fn decode_extension<'a, T: Deserialize<'a>>(raw: &'a [u8]) -> Result<T, FormatError> {
@@ -481,6 +491,7 @@ fn apply_v6_extensions(
                 }
             }
             10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw)?,
+            11 => bundle.environment.staging = Some(decode_extension(&raw)?),
             _ => unreachable!(),
         }
     }
@@ -497,40 +508,60 @@ fn apply_v6_extensions(
     bundle.validate_limits(limits)
 }
 
-/// Return clip IDs from either a `.vxc` v5 or v6 container without decoding surfel payloads.
-pub fn clip_ids(bytes: &[u8], limits: &VoxletLimits) -> Result<Vec<String>, FormatError> {
-    if bytes.len() >= 6 && bytes[0..4] == VXC_MAGIC {
-        let ver = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if ver == VXC_SCHEMA_VERSION_V6 {
-            let (_caps, v5_buf, _ext) = split_v6(bytes, limits)?;
-            return VxcV5Archive::open(&v5_buf, limits)?.clip_ids();
-        }
-    }
-    VxcV5Archive::open(bytes, limits)?.clip_ids()
+// Core-only archives can borrow the input directly. The chunk reader checks
+// magic, version, flags, directory integrity and all allocation limits.
+fn core_only(bytes: &[u8]) -> bool {
+    bytes.get(6..8) == Some(&[0, 0][..])
 }
 
-/// Decode a `.vxc` v5 or v6 container while retaining verified static surfel LOD tiers.
+pub fn clip_ids(bytes: &[u8], limits: &VoxletLimits) -> Result<Vec<String>, FormatError> {
+    if core_only(bytes) {
+        return VxcCoreArchive::open(bytes, limits)?.clip_ids();
+    }
+    let (_, base, _) = split_v6(bytes, limits)?;
+    VxcCoreArchive::open(&base, limits)?.clip_ids()
+}
+
+// A synced actor lives in the manifest, so clearing the header bit must not
+// allow the core-only fast path to accept an undeclared capability.
+fn check_core_manifest(bundle: &VoxletWorldBundle) -> Result<(), FormatError> {
+    if bundle
+        .actors
+        .iter()
+        .any(|actor| actor.behavior.sync_group().is_some())
+    {
+        return Err(FormatError::Codec(
+            "missing v6 sync-group capability".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn decode_reusable(
     bytes: &[u8],
     limits: &VoxletLimits,
-) -> Result<(VoxletWorldBundle, crate::v5::SurfelCache), FormatError> {
-    if bytes.len() >= 6 && bytes[0..4] == VXC_MAGIC {
-        let ver = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if ver == VXC_SCHEMA_VERSION_V6 {
-            let (caps, v5_buf, ext_entries) = split_v6(bytes, limits)?;
-            let (mut bundle, cache) = VxcV5Archive::open(&v5_buf, limits)?.decode_reusable()?;
-            apply_v6_extensions(bytes, caps, ext_entries, &mut bundle, limits)?;
-            return Ok((bundle, cache));
-        }
+) -> Result<(VoxletWorldBundle, crate::chunks::SurfelCache), FormatError> {
+    if core_only(bytes) {
+        let decoded = VxcCoreArchive::open(bytes, limits)?.decode_reusable()?;
+        check_core_manifest(&decoded.0)?;
+        return Ok(decoded);
     }
-    VxcV5Archive::open(bytes, limits)?.decode_reusable()
+    let (caps, base, extensions) = split_v6(bytes, limits)?;
+    let (mut bundle, cache) = VxcCoreArchive::open(&base, limits)?.decode_reusable()?;
+    apply_v6_extensions(bytes, caps, extensions, &mut bundle, limits)?;
+    Ok((bundle, cache))
 }
 
 /// Strictly decode a `.vxc` v6 container, rejecting unknown capability bits,
 /// missing required chunks, corrupt indices, duplicate entries, or budget overflows.
 pub fn decode(bytes: &[u8], limits: &VoxletLimits) -> Result<VoxletWorldBundle, FormatError> {
-    let (caps, v5_buf, ext_entries) = split_v6(bytes, limits)?;
-    let mut bundle = VxcV5Archive::open(&v5_buf, limits)?.decode_full()?;
+    if core_only(bytes) {
+        let bundle = VxcCoreArchive::open(bytes, limits)?.decode_full()?;
+        check_core_manifest(&bundle)?;
+        return Ok(bundle);
+    }
+    let (caps, core_buf, ext_entries) = split_v6(bytes, limits)?;
+    let mut bundle = VxcCoreArchive::open(&core_buf, limits)?.decode_full()?;
     apply_v6_extensions(bytes, caps, ext_entries, &mut bundle, limits)?;
     Ok(bundle)
 }

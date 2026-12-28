@@ -1,5 +1,7 @@
 //! Reusable, revision-pinned casts. The document owns placement and the initial
 //! action. One compiled asset and one address map serve every actor of a type.
+mod residency;
+pub use residency::WorldRegion;
 mod acceptance;
 pub use acceptance::Expect;
 mod archive;
@@ -9,7 +11,7 @@ pub mod measure;
 pub(crate) use measure::{posed_hit, Frame};
 mod observation;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use archive::Archive;
+pub(crate) use archive::{Archive, Manifest};
 use glam::Vec3;
 pub use measure::{DeviationReport, ObservedViewMeasurement, Probe, Region, Subject};
 pub use observation::{Inspection, Selection};
@@ -69,6 +71,8 @@ pub struct Instance {
     pub action: String,
     #[serde(default)]
     pub phase_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_group: Option<String>,
     #[serde(default)]
     pub equipment: Equipment,
 }
@@ -207,12 +211,12 @@ impl Cast {
                 || !bundle.placed_cards.is_empty()
                 || !bundle.bricks.is_empty()
             {
-                return Err(format!("{key}: expected a single v2 preview"));
+                return Err(format!("{key}: expected a single v5 preview"));
             }
             let mut template = bundle.actors.remove(0);
             // Namespace rebasing touches asset IDs only. Part, socket and clip
             // identities are local to the entity. The alias length disambiguates separators.
-            let prefix = format!("{}_{}.", key.len(), key);
+            let prefix = residency::namespace(key);
             template.rig_id.insert_str(0, &prefix);
             for (id, fit) in &mut fittings.actors {
                 if self.actors[id].asset == *key {
@@ -301,7 +305,13 @@ impl Cast {
             actor.initial_position = instance.position;
             actor.initial_yaw = instance.yaw_deg.to_radians();
             actor.scale = instance.scale;
-            set_action(&world.rigs, &mut actor, &instance.action, instance.phase_ms)?;
+            set_action(
+                &world.rigs,
+                &mut actor,
+                &instance.action,
+                instance.phase_ms,
+                instance.sync_group.as_deref(),
+            )?;
             if !fittings.actors.contains_key(id) && !instance.equipment.is_empty() {
                 choices.insert(id.clone(), instance.equipment.clone());
             }
@@ -355,6 +365,7 @@ fn set_action(
     actor: &mut SceneActorSpec,
     action: &str,
     phase_ms: u32,
+    group: Option<&str>,
 ) -> Result<(), String> {
     let clip = rigs
         .iter()
@@ -364,9 +375,16 @@ fn set_action(
     if phase_ms > clip.duration_ms {
         return Err(format!("{}: phase exceeds {action}", actor.id));
     }
-    actor.behavior = ActorBehavior::Stationary {
-        clip_id: action.into(),
-        phase_offset_ms: phase_ms,
+    actor.behavior = match group {
+        Some(group) => ActorBehavior::Synced {
+            group: group.into(),
+            clip_id: action.into(),
+            phase_offset_ms: phase_ms,
+        },
+        None => ActorBehavior::Stationary {
+            clip_id: action.into(),
+            phase_offset_ms: phase_ms,
+        },
     };
     Ok(())
 }

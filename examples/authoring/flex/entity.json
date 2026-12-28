@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 5,
   "entity_id": "flex",
   "license": "MIT",
   "display_name": "Flex joint",

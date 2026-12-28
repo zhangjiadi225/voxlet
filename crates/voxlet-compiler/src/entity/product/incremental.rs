@@ -14,7 +14,9 @@ use std::{
     path::Path,
     sync::Arc,
 };
-use voxlet_format::{v5::SurfelCache, MotionClip3D, SurfelAsset, SurfelRigBinding, VoxletLimits};
+use voxlet_format::{
+    chunks::SurfelCache, MotionClip3D, SurfelAsset, SurfelRigBinding, VoxletLimits,
+};
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct BuildWork {
@@ -184,7 +186,7 @@ fn part_keys(doc: &Document, key: &str) -> Result<BTreeMap<String, u64>, String>
             node,
         ))
         .map_err(|e| e.to_string())?;
-        if doc.schema_version >= crate::entity::DRIVER_VERSION {
+        if !model.morph_targets.is_empty() || !model.materials.is_empty() {
             let part_morphs: BTreeMap<_, _> = model
                 .morph_targets
                 .iter()
@@ -280,11 +282,11 @@ impl Compilation {
                 continue;
             }
             let changed = match (&base, rep) {
-                // v4 action edits may also add parameter tracks or change the
+                // Driven action edits may also add parameter tracks or change the
                 // owning part of a discrete appearance channel. Rebuild the rig,
                 // retaining the independent geometry draws through PartReuse.
                 (Base::Edited { changed, .. }, Representation::Surface(_))
-                    if doc.schema_version < crate::entity::DRIVER_VERSION =>
+                    if !doc.uses_driver_features() =>
                 {
                     *changed
                 }

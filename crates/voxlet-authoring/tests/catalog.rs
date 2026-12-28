@@ -28,7 +28,7 @@ const UPGRADED_CATALOG: &[&str] = &[
 ];
 
 #[test]
-fn upgraded_authoring_v2_catalog_validates_and_passes_all_policies() {
+fn authoring_v5_catalog_validates_and_passes_all_policies() {
     let root = repo_root();
 
     // Non-commercial third-party showcase keeps per-directory NOTICE.md.
@@ -40,7 +40,7 @@ fn upgraded_authoring_v2_catalog_validates_and_passes_all_policies() {
         let doc_raw = fs::read_to_string(dir.join("entity.json"))
             .unwrap_or_else(|e| panic!("failed reading {rel}/entity.json: {e}"));
         let doc: Document = serde_json::from_str(&doc_raw)
-            .unwrap_or_else(|e| panic!("invalid v2 document in {rel}: {e}"));
+            .unwrap_or_else(|e| panic!("invalid v5 document in {rel}: {e}"));
         doc.validate()
             .unwrap_or_else(|e| panic!("document validation failed for {rel}: {e}"));
 

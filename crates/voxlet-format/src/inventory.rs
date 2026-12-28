@@ -74,7 +74,7 @@ impl VoxletWorldBundle {
     }
 }
 
-impl crate::VxcV5Archive<'_> {
+impl crate::VxcCoreArchive<'_> {
     /// Flat report in rig order. Read only motion chunks, never decode a movie or point cloud
     /// to discover its clip IDs. Runtime resolution must still match the owning rig.
     pub fn clip_ids(&self) -> Result<Vec<String>, crate::FormatError> {
@@ -97,7 +97,9 @@ impl SceneActorSpec {
     /// Requested at load time. This is not an observation of live playback.
     pub fn initial_clip_id(&self) -> &str {
         match &self.behavior {
-            ActorBehavior::Stationary { clip_id, .. } => clip_id,
+            ActorBehavior::Stationary { clip_id, .. } | ActorBehavior::Synced { clip_id, .. } => {
+                clip_id
+            }
             ActorBehavior::SplinePatrol { walk_clip_id, .. } => walk_clip_id,
             ActorBehavior::FormationFollow { active_clip_id, .. } => active_clip_id,
         }

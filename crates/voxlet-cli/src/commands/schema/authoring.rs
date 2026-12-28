@@ -1,35 +1,15 @@
 #[cfg(test)]
 mod driver_tests;
 mod drivers;
+mod staging;
 
 use super::SchemaDoc;
 use serde_json::{json, Value};
 
-pub(super) const SOURCE: SchemaDoc = SchemaDoc {
-    kind: "entity-v2",
-    summary: "Portable entity ID, named parts, timed motion, pixel layers and particle patches",
-    used_by: "voxlet entity build <entity.json> --out project --checks checks.json",
-    schema: source_schema,
-    example: source_example,
-};
-pub(super) const TIMED_SOURCE: SchemaDoc = SchemaDoc {
-    kind: "entity-v3",
-    summary: "Independent local-time hinge or surface transform keys, with stable drawing beats",
-    used_by: SOURCE.used_by,
-    schema: timed_source_schema,
-    example: timed_source_example,
-};
-pub(super) const DRIVER_SOURCE: SchemaDoc = SchemaDoc {
-    kind: "entity-v4",
-    summary: "Declared parameters, pose/shared/view-relative drivers, sparse morph targets, and discrete appearance tracks",
-    used_by: SOURCE.used_by,
-    schema: driver_source_schema,
-    example: drivers::source_example,
-};
 pub(super) const LIVE_SOURCE: SchemaDoc = SchemaDoc {
     kind: "entity-v5",
-    summary: "Independent RGBA8 drawings, canvas pivots and timed planar transforms",
-    used_by: SOURCE.used_by,
+    summary: "Named pixel layers, particle surfaces, timed tracks, drivers and live drawings",
+    used_by: "voxlet entity build <entity.json> --out project --checks checks.json",
     schema: live_source_schema,
     example: live_source_example,
 };
@@ -51,8 +31,9 @@ pub(super) const EDIT: SchemaDoc = SchemaDoc {
     },
 };
 
-fn source_example() -> Value {
-    json!({"schema_version":2,"entity_id":"pendulum","parts":{"bar":{"role":"lever","limits_deg":[-80,80]}},
+#[cfg(test)]
+pub(crate) fn source_example() -> Value {
+    json!({"schema_version":5,"entity_id":"pendulum","parts":{"bar":{"role":"lever","limits_deg":[-80,80]}},
     "actions":{"swing":{"beats_ms":[0,150,300],"angles_deg":{"bar":[0,45,0]}}},
     "representations":{
         "front":{"kind":"pixels","canvas":[8,8],"palette":{"a":"#50adff"},
@@ -64,7 +45,7 @@ fn source_example() -> Value {
 }
 pub(crate) fn source_schema() -> Value {
     json!({"type":"object","required":["schema_version","entity_id","parts","representations"],"properties":{
-        "schema_version":{"const":2},"entity_id":{"type":"string"},"display_name":{"type":"string"},"license":{"type":"string"},
+        "schema_version":{"const":5},"entity_id":{"type":"string"},"display_name":{"type":"string"},"license":{"type":"string"},
         "tags":{"type":"array","items":{"type":"string"}},
         "parts":{"type":"object","additionalProperties":{"type":"object","required":["role"],"properties":{
             "role":{"type":"string"},"parent":{"type":"string"},"side":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},
@@ -81,9 +62,9 @@ pub(crate) fn source_schema() -> Value {
         ]}}
     }})
 }
+#[cfg(test)]
 fn timed_source_example() -> Value {
     let mut doc = source_example();
-    doc["schema_version"] = json!(3);
     doc["actions"]["swing"] = json!({
         "beats_ms":[0,150,300],
         "tracks":{"bar":{"kind":"angle","keys":[
@@ -95,13 +76,18 @@ fn timed_source_example() -> Value {
 
 fn motion_key(trs: bool) -> Value {
     let ms = json!({"type":"integer","minimum":0,"maximum":u32::MAX});
+    let ease = json!({"oneOf":[{"enum":["ease_in","ease_out","ease_in_out"]},
+        {"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1}}],
+        "description":"Incoming timing curve. Omit on the initial key and for linear motion."});
     if !trs {
         return json!({"type":"object","required":["ms","deg"],"additionalProperties":false,
-            "properties":{"ms":ms,"deg":{"type":"number"}}});
+            "properties":{"ms":ms,"deg":{"type":"number"},"ease":ease}});
     }
     let vector = |n, items: Value| json!({"type":"array","minItems":n,"maxItems":n,"items":items});
     json!({"type":"object","required":["ms","translation","rotation_quat","scale"],"additionalProperties":false,
-        "properties":{"ms":ms,
+        "properties":{"ms":ms,"ease":ease,
+            "path":{"type":"object","required":["controls"],"additionalProperties":false,
+              "properties":{"controls":vector(2,vector(3,json!({"type":"number"}))),"orient":{"type":"boolean"}}},
             "translation":vector(3,json!({"type":"number"})),
             "rotation_quat":vector(4,json!({"type":"number"})),
             "scale":vector(3,json!({"type":"number","exclusiveMinimum":0}))}})
@@ -109,7 +95,6 @@ fn motion_key(trs: bool) -> Value {
 
 fn timed_source_schema() -> Value {
     let mut schema = source_schema();
-    schema["properties"]["schema_version"] = json!({"const":3});
     let joint = |kind: &str| {
         json!({"type":"object","required":["kind","keys"],"additionalProperties":false,
         "properties":{"kind":{"const":kind},"keys":{"type":"array","minItems":2,"items":motion_key(kind == "trs")}}})
@@ -125,7 +110,6 @@ fn timed_source_schema() -> Value {
 
 fn driver_source_schema() -> Value {
     let mut schema = timed_source_schema();
-    schema["properties"]["schema_version"] = json!({"const":4});
     drivers::extend_source(&mut schema);
     schema
 }
@@ -150,7 +134,6 @@ fn live_source_example() -> Value {
 fn live_source_schema() -> Value {
     let mut schema = driver_source_schema();
     let props = &mut schema["properties"];
-    props["schema_version"] = json!({"const":5});
     props["actions"]["additionalProperties"]["properties"]["representation_tracks"]["description"] =
         json!("Representation then part. Live layer transforms use XY pixel shifts, Z rotation and XY scale relative to rest.");
     let xy = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
@@ -255,7 +238,8 @@ fn policy_schema() -> Value {
 
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["preview_cpu","budget","world_history","world_delta","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta supply the published scene_id currently mounted."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -274,7 +258,9 @@ pub(crate) fn query_schema() -> Value {
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
-    schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render. Inspect image.capture.allocations for actual counts."});
+    schema["properties"]["max_surface_bytes"] = json!({"type":"integer","minimum":0,"description":"Estimated packed point and skin buffer budget. Excludes morph tables, render targets and scratch buffers."});
+    schema["properties"]["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional byte warning for budget and preview_cpu. No frame rate is inferred."});
+    schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render inspect image.capture.allocations for actual counts. For budget and preview_cpu this warns on full-detail demand."});
     schema["properties"]["size"] = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1},"description":"[width,height] in pixels. For render or scene_render each dimension must be 16..4096. Check difference_edges on comparisons. If the subject touches the left or right edge, widen both images and compare again."});
     schema["properties"]["region"] = probe_region_schema();
     schema["properties"]["preview"] = json!({
@@ -313,7 +299,8 @@ pub(crate) fn query_schema() -> Value {
         "properties":{"detail":{"default":"full"},"map":{"type":"boolean","default":false}},
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
-    schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render"]}}}},
+    schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render","preview_cpu","budget"]}}}},
+        {"if":{"properties":{"op":{"const":"world_delta"}}},"then":{"required":["base_scene_id"]}},
         {"if":{"properties":{"op":{"const":"source"}}},
          "then":{"required":["rep","part"],"description":"Inspect one part. For surfaces also pass a patch from describe. Use describe for part limits, locks, drivers and action tracks."}},
         {"if":{"properties":{"op":{"const":"action"}}},
@@ -356,7 +343,7 @@ fn stroke_schema() -> Value {
 
 fn edit_operation() -> Value {
     let mut schema = json!({"type":"object","required":["op","part"],"properties":{
-        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","insert_key","update_key","remove_key","move_patch","draw","add_patch","remove_patch","resample","add_point","sculpt","split","bind","set_joint","name_pose"]},
+        "part":{"type":"string"},"op":{"enum":["paint_pixel","recolor_visible","shift_layer","animate","angle","insert_key","update_key","remove_key","move_patch","draw","add_patch","remove_patch","resample","add_point","update_point","remove_point","sculpt","split","bind","set_joint","name_pose"]},
         "new_part":{"type":"string","default":"target","description":"For split, extract a connected seed region, exact ids or a probe selection from an explicit point patch in a single surface representation. A child keeps its point IDs. Supported backing becomes <new_part>_inferred on the parent."},
         "tolerance":{"type":"integer","minimum":0,"maximum":442,"description":"RGB distance from seed. Defaults to 32, or unrestricted when radius is given."},
         "pose":{"type":"string","description":"Pose name for this part and representation."},
@@ -393,6 +380,8 @@ fn edit_operation() -> Value {
         {"if":{"properties":{"op":{"const":"split"}}},"then":{"required":["patch"],
             "oneOf":[{"required":["seed"]},{"required":["ids"]},{"required":["selection"]}],
             "if":{"anyOf":[{"required":["radius"]},{"required":["tolerance"]}]},"then":{"required":["seed"]}}},
+        {"if":{"properties":{"op":{"enum":["add_point","update_point"]}}},"then":{"required":["patch","point_id","point"]}},
+        {"if":{"properties":{"op":{"const":"remove_point"}}},"then":{"required":["patch","point_id"]}},
         {"if":{"properties":{"op":{"const":"draw"}}},"then":{"required":["patch","stroke"]}},
         {"if":{"properties":{"op":{"const":"set_joint"}}},"then":{
             "description":"Rebase a rigid joint in a single surface representation. Preserve the resting artwork, children and anchors. Omitted fields stay unchanged.",
@@ -415,6 +404,14 @@ fn split_input() -> Value {
         {"required":["kind","image","mask"],"additionalProperties":false,"properties":{
             "kind":{"const":"mask"},"image":{"type":"string"},"mask":{"type":"string"},
             "channel":{"enum":["luma","alpha"],"default":"luma"},"pivot":pivot
+        }},
+        {"required":["kind","parts"],"additionalProperties":false,"properties":{
+            "kind":{"const":"segments"},
+            "parts":{"type":"array","minItems":1,"description":"Named aligned planes in back-to-front order. Fill is unobserved artwork behind missing pixels.",
+                "items":{"type":"object","required":["id","role","image"],"additionalProperties":false,
+                    "properties":{"id":{"type":"string"},"role":{"type":"string"},"image":{"type":"string"},"parent":{"type":"string"},
+                        "mask":{"type":"string"},"channel":{"enum":["luma","alpha"]},"pivot":pivot,"fill":{"type":"string"},
+                        "tile_size":{"type":"integer","minimum":1,"maximum":65535}}}}
         }},
         {"required":["kind","layers"],"additionalProperties":false,"properties":{
             "kind":{"const":"layers"},"layers":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Same-size RGBA files, back to front."},
@@ -514,14 +511,14 @@ fn review_schema() -> Value {
 
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","save_calibration","relink_calibration","propose_calibration"]},
+        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
         "output":{"type":"string","description":"New scene or adopted project directory under the library."},
-        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":{"type":"object"},"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
+        "cast":{"type":"object","required":["id","assets","actors"],"properties":{"environment":staging::environment(),"acceptance":inspection_schema()},"description":"Named assets use directory, rep, optional revision and require_approved. Optional cameras are orthographic presets. Actors reference an asset. Set sync_group to an exact name other than * for linked seeks. phase_ms adds a nonnegative offset up to the clip duration. Equipment maps sockets to option IDs or null. Missing sockets inherit defaults."},
         "perform":{"type":"object","required":["selection","action"],"properties":{"selection":selection_schema(),"action":{"type":"string"}}},"operation_id":{"type":"string"},"base_revision":{"type":"string"},
-        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":{"oneOf":[source_schema(),timed_source_schema(),driver_source_schema(),live_source_schema()]},"policy":policy_schema(),"add_goals":policy_schema(),
+        "candidate_revision":{"type":"string"},"revision":{"type":"string"},"source":live_source_schema(),"policy":policy_schema(),"add_goals":policy_schema(),
         "budget":{"type":"integer","minimum":0,"maximum":65535},"review":review_schema(),
         "changes":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["rep","ops"],"properties":{
             "rep":{"type":"string"},"ops":{"type":"array","minItems":1,"items":edit_operation()}
@@ -534,6 +531,11 @@ pub(crate) fn edit_schema() -> Value {
             "time_ms":{"type":"integer","minimum":0},"fitting_mode":{"const":false},"point_budget":{"type":"integer","minimum":1},
             "views":{"type":"array","items":{"type":"object","required":["view_id","role","anchor_errors","occlusion_checks","unknown_items"]}}}});
     let props = &mut schema["properties"];
+    props["scene"] = json!({"type":"string","description":"For world_* operations use the library root as path. Supply the relative scene directory and base_revision from world_history."});
+    props["actors"] = json!({"type":"object","description":"world_trial upserts complete instance records by ID. Omitted instances remain pinned."});
+    props["assets"] = json!({"type":"object","description":"world_trial upserts complete asset references with explicit revision."});
+    props["remove_actors"] = json!({"type":"array","items":{"type":"string"},"uniqueItems":true});
+    props["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional output size warning for split."});
     props["view_id"] = json!({"type":"string"});
     props["image"] =
         project["properties"]["views"]["additionalProperties"]["properties"]["reference"].clone();
@@ -542,6 +544,12 @@ pub(crate) fn edit_schema() -> Value {
     props["base_deviation"] = deviation.clone();
     props["candidate_deviation"] = deviation;
     schema["allOf"] = json!([
+        {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore","world_compact"]}}},
+            "then":{"required":["scene","base_revision"]}},
+        {"if":{"properties":{"mode":{"enum":["world_accept","world_discard"]}}},
+            "then":{"required":["candidate_revision"]}},
+        {"if":{"properties":{"mode":{"const":"world_restore"}}},
+            "then":{"required":["revision"]}},
         {"if":{"properties":{"mode":{"const":"trial"}}},
             "then":{"required":["operation_id","base_revision","changes"],"additionalProperties":false,
                 "properties":{"mode":{},"operation_id":{},"base_revision":{},"changes":{},"add_goals":{}},

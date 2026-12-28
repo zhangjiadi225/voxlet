@@ -55,6 +55,37 @@ pub enum ActorBehavior {
         lateral_offset: f32,
         active_clip_id: String,
     },
+    /// A stationary actor whose authored clock can be addressed by group.
+    Synced {
+        group: String,
+        clip_id: String,
+        phase_offset_ms: u32,
+    },
+}
+
+impl ActorBehavior {
+    pub fn is_stationary(&self) -> bool {
+        matches!(self, Self::Stationary { .. } | Self::Synced { .. })
+    }
+
+    pub fn sync_group(&self) -> Option<&str> {
+        match self {
+            Self::Synced { group, .. } => Some(group),
+            _ => None,
+        }
+    }
+
+    pub fn phase_ms(&self) -> u32 {
+        match self {
+            Self::Synced {
+                phase_offset_ms, ..
+            }
+            | Self::Stationary {
+                phase_offset_ms, ..
+            } => *phase_offset_ms,
+            _ => 0,
+        }
+    }
 }
 
 /// Per-actor bone visual override enabling 1 shared rig template + 50 costume/hat/prop bricks -> 800 unique citizens!

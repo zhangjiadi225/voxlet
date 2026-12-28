@@ -6,6 +6,7 @@ use voxlet_format::{
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
+mod staging;
 mod surface_drivers;
 
 pub(super) fn make_card_test_bundle() -> VoxletWorldBundle {
@@ -1487,6 +1488,8 @@ fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
         morph_table: None,
     }
 }
+
+mod world_upload;
 
 fn make_surfel_bundle(asset: voxlet_format::SurfelAsset) -> VoxletWorldBundle {
     use voxlet_format::SurfelRigBinding;

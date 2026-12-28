@@ -204,7 +204,7 @@ pub(super) fn adapt(
         ));
     }
     loop {
-        let decoded = match voxlet_format::v5::roundtrip_rig_clip(&clip) {
+        let decoded = match voxlet_format::chunks::roundtrip_rig_clip(&clip) {
             Ok(decoded) => decoded,
             Err(e) => {
                 warnings.push(format!("cannot verify encoded clip: {e}"));

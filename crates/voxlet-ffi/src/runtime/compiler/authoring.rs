@@ -3,8 +3,8 @@ use std::{
     collections::BTreeMap,
     path::Path,
     sync::{
-        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
     },
 };
 use voxlet_authoring::portable::{Output, Request, Session, SessionCommand};
@@ -119,7 +119,7 @@ mod tests {
     fn native_export_is_reusable_without_replacing_existing_files() {
         let root = ScratchDir::new(&std::env::temp_dir()).unwrap();
         let dir = root.path().join("unit");
-        let source = json!({"schema_version":2,"entity_id":"plank","parts":{"wood":{"role":"deck"}},
+        let source = json!({"schema_version":5,"entity_id":"plank","parts":{"wood":{"role":"deck"}},
         "representations":{"solid":{"kind":"surface","spacing":0.25,"nodes":{"wood":{"patches":{
             "top":{"shape":{"kind":"plane","size":[2,1]},"material":{"rgb":[181,136,66]}}
         }}}}}});

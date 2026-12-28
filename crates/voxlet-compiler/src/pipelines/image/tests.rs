@@ -159,3 +159,36 @@ fn bg_tolerance_keys_solid_white_background_and_bridges_to_rgba_frames() {
     assert_eq!(frames[0].dimensions(), (8, 12));
     assert_eq!(frames[0].get_pixel(4, 6).0, [230, 95, 65, 255]);
 }
+
+#[test]
+fn named_segments_keep_canvas_pivots_and_require_unique_aligned_ownership() {
+    use crate::entity::Representation;
+    use serde_json::json;
+    let import = |parts| {
+        let input: LayerInput =
+            serde_json::from_value(json!({"kind":"segments","parts":parts})).unwrap();
+        input.from_hex("stage".into(), String::new(), [2, 1])
+    };
+    let root =
+        json!({"id":"base","role":"root","image":"111111ff222222ff","pivot":[0,1],"tile_size":1});
+    let child = json!({"id":"top","role":"detail","parent":"base","image":"0000000000000000","pivot":[1,0],"fill":"aaaaaaff00000000"});
+    let art = import(json!([root, child])).unwrap();
+    let Representation::Surface(model) = &art.candidate.representations["dots"] else {
+        panic!()
+    };
+    assert_eq!(model.nodes["base"].offset, [-1., 0., -0.5]);
+    assert_eq!(model.nodes["base.tile.1.0"].offset, [0.; 3]);
+    assert_eq!(model.nodes["top"].offset, [1., -1.75, 1.]);
+    assert_eq!(art.source_point_counts()["top"]["inferred"], 1);
+    assert!(import(json!([root, root])).is_err());
+    assert!(import(json!([child])).is_err());
+    for (key, value) in [
+        ("mask", json!("ffffffff")),
+        ("tile_size", json!(0)),
+        ("pivot", json!([1, 2])),
+    ] {
+        let mut bad = root.clone();
+        bad[key] = value;
+        assert!(import(json!([bad])).is_err());
+    }
+}

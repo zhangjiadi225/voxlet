@@ -79,7 +79,7 @@ for (const driver of Object.values(courier.drivers)) {
 }
 // Strip live-only bindings when comparing unmodified and baked tracks. This
 // prevents the runtime's per-view correction from affecting either control.
-courier.schema_version = 3;
+courier.schema_version = 5;
 delete courier.params;
 delete courier.drivers;
 delete courier.actions.turn_live;

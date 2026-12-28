@@ -1,5 +1,5 @@
 //! Domain-agnostic parameter, driver, directional variant, and discrete appearance
-//! specifications stored optionally on `RigTemplate.extensions` (encoded in `.vxc` v6 / `.vxpack` v5).
+//! specifications stored optionally on `RigTemplate.extensions` (encoded in `.vxc` v6 / `.vxpack` v6).
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -235,7 +235,7 @@ pub struct RigExtensions {
     pub materials: Vec<RigMaterialEntry>,
     #[serde(default)]
     pub clip_extensions: BTreeMap<String, ClipExtensions>,
-    /// Stored separately in v6 scenes and packs to preserve the v5 pack layout.
+    /// Stored separately in the live layer table of v6 scenes and packs.
     #[serde(skip)]
     pub live_layers: Option<crate::LiveLayers>,
 }

@@ -1,4 +1,4 @@
-// Build, policy-check, discover, validate, and compose all upgraded Authoring v2 catalog assets.
+// Build, policy-check, discover, validate, and compose all Authoring v5 catalog assets.
 // Usage: node examples/authoring/verify-catalog.mjs [voxlet-bin] [output-parent] [--render]
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

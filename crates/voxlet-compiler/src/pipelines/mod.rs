@@ -94,7 +94,7 @@ pub const PIPELINE_REGISTRY: &[PipelineSpec] = &[
     },
     PipelineSpec {
         kind: "surface",
-        summary: "Entity v2 oriented particles -> bound 3D surface",
+        summary: "Entity v5 oriented particles -> bound 3D surface",
         run: surface::run_job,
     },
     media::IMAGE_HD,

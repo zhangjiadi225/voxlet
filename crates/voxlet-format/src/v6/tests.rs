@@ -7,7 +7,7 @@ use crate::drivers::{
 use crate::surfel::{SurfelMorphDelta, SurfelMorphTarget};
 use crate::{
     BoneVisual, BundleMetadata, CameraPreset, EnvironmentSpec, MaterialPalette, RigBoneSpec,
-    SurfelAsset, SurfelLodLevel, UnpackedSurfel, VXC_SCHEMA_VERSION_V5,
+    SurfelAsset, SurfelLodLevel, UnpackedSurfel,
 };
 
 mod live_layers;
@@ -108,13 +108,13 @@ fn pack_from(bundle: &VoxletWorldBundle) -> crate::VoxletAssetPack {
 }
 
 #[test]
-fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
+fn core_scene_and_extensions_use_v6_and_roundtrip_driver_morph_and_appearance() {
     let limits = VoxletLimits::default();
     let plain = base_bundle();
-    let v5_bytes = plain.encode_vxc().unwrap();
+    let plain_bytes = plain.encode_vxc().unwrap();
     assert_eq!(
-        u16::from_le_bytes([v5_bytes[4], v5_bytes[5]]),
-        VXC_SCHEMA_VERSION_V5
+        u16::from_le_bytes([plain_bytes[4], plain_bytes[5]]),
+        VXC_SCHEMA_VERSION_V6
     );
 
     let mut ext_bundle = plain;
@@ -190,7 +190,7 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         u16::from_le_bytes([encoded[4], encoded[5]]),
         VXC_SCHEMA_VERSION_V6
     );
-    assert!(VxcV5Archive::open(&encoded, &limits).is_err());
+    assert!(VxcCoreArchive::open(&encoded, &limits).is_err());
 
     let decoded = VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
     assert_eq!(decoded.rigs[0].extensions, ext_bundle.rigs[0].extensions);
@@ -199,11 +199,9 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         ext_bundle.surfels[0].morph_table
     );
 
-    assert!(ext_bundle.encode_vxc_v4().is_err());
-    assert!(ext_bundle.encode_vxc_v5().is_err());
     let pack = pack_from(&ext_bundle);
     let ext = pack.rigs[0].extensions.as_ref().unwrap();
-    // Pre-layer v5 bincode layout: no new presence bit between records.
+    // Live layers belong in their own table, outside each rig record.
     let old = (
         &ext.params,
         &ext.drivers,
@@ -216,7 +214,13 @@ fn legacy_bundle_stays_v5_and_v6_roundtrips_driver_morph_and_appearance() {
         bincode::serialize(&old).unwrap()
     );
     let bytes = pack.encode_vxpack().unwrap();
-    assert_eq!(bytes[4], 5);
+    assert_eq!(bytes[4], 6);
+    let mut old = bytes.clone();
+    old[4] = 5;
+    assert!(matches!(
+        crate::VoxletAssetPack::decode_vxpack(&old, &limits),
+        Err(FormatError::UnsupportedVersion(5))
+    ));
     let copy = crate::VoxletAssetPack::decode_vxpack(&bytes, &limits).unwrap();
     assert_eq!(copy.rigs[0].extensions, pack.rigs[0].extensions);
     assert_eq!(copy.surfels[0].morph_table, pack.surfels[0].morph_table);
@@ -286,4 +290,105 @@ fn morph_table_rejects_duplicate_and_out_of_range_indices() {
         max_influences_per_point: 4,
     };
     assert!(bad_dup.validate(1, &limits).is_err());
+}
+
+#[test]
+fn staging_roundtrips_separately_and_rejects_bad_links_keys_and_masks() {
+    use crate::staging::{LightKey, Reveal, Staging, SurfaceKey, SurfaceTrack};
+    let mut world = base_bundle();
+    let core_environment = bincode::serialize(&world.environment).unwrap();
+    world.actors.push(crate::SceneActorSpec {
+        id: "actor".into(),
+        role_tag: String::new(),
+        rig_id: "rig0".into(),
+        initial_position: [0.; 3],
+        initial_yaw: 0.,
+        scale: 1.,
+        outline_group: 0,
+        palette_remap: vec![],
+        visual_overrides: vec![],
+        surface_mode: crate::SurfaceMode::Free3D,
+        behavior: crate::ActorBehavior::Stationary {
+            clip_id: "idle".into(),
+            phase_offset_ms: 0,
+        },
+    });
+    world.surfel_bindings.push(crate::SurfelRigBinding {
+        rig_id: "rig0".into(),
+        surfel_id: "s0".into(),
+        root_bone_id: None,
+        inverse_bind_matrices: vec![],
+    });
+    let track = SurfaceTrack {
+        actor: "actor".into(),
+        part: Some("head".into()),
+        param: None,
+        trail: 0.2,
+        reveal: Reveal::Path {
+            points: vec![[0.; 3], [1.; 3]],
+        },
+        keys: vec![SurfaceKey {
+            ms: 100,
+            progress: 0.5,
+            emission: 0.6,
+            flow: 1.,
+            glow: 0.3,
+        }],
+    };
+    world.environment.staging = Some(Staging {
+        duration_ms: 200,
+        lighting: vec![LightKey {
+            ms: 50,
+            night: 0.7,
+            intensity: 0.6,
+        }],
+        surfaces: vec![track.clone()],
+        ..Default::default()
+    });
+    assert_eq!(
+        bincode::serialize(&world.environment).unwrap(),
+        core_environment
+    );
+    let mut bytes = encode(&world).unwrap();
+    assert_eq!(bytes[6], CAP_STAGING as u8);
+    let bounds = VoxletLimits::default();
+    let recovered = decode(&bytes, &bounds).unwrap();
+    assert_eq!(recovered.environment.staging, world.environment.staging);
+    let (editable, cache) = decode_reusable(&bytes, &bounds).unwrap();
+    assert_eq!(editable.environment.staging, world.environment.staging);
+    assert_eq!(encode_with_cache(&editable, Some(&cache)).unwrap(), bytes);
+    bytes[6] = 0;
+    assert!(decode(&bytes, &bounds).is_err());
+    for broken in [
+        SurfaceTrack {
+            part: Some("unknown".into()),
+            ..track.clone()
+        },
+        SurfaceTrack {
+            param: Some("unknown".into()),
+            ..track.clone()
+        },
+        SurfaceTrack {
+            keys: vec![track.keys[0]; 2],
+            ..track.clone()
+        },
+        SurfaceTrack {
+            reveal: Reveal::Path {
+                points: vec![[0.; 3]; 2],
+            },
+            ..track.clone()
+        },
+        SurfaceTrack {
+            reveal: Reveal::Mask {
+                size: [2, 2],
+                values: vec![0; 3],
+            },
+            ..track.clone()
+        },
+    ] {
+        world.environment.staging.as_mut().unwrap().surfaces = vec![broken];
+        assert!(encode(&world).is_err());
+    }
+    world.environment.staging.as_mut().unwrap().surfaces = vec![track.clone(), track];
+    assert!(encode(&world).is_err());
 }

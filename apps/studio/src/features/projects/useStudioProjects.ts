@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { VoxletInspectionMeta, VoxletStageHandle, VoxletStoryboardSequence as Board } from '@voxlet/web';
-import { AIRMAIL, loadShanhaiDrawing, createImportedVxcAsset, type StudioAsset, type StudioExample } from '../../registries';
+import {
+  AIRMAIL, createImportedVxcAsset, loadShanhaiDrawing, loadStudy,
+  type StudioAsset, type StudioExample, type StyleStudy,
+} from '../../registries';
 import { triggerDownload, useI18n } from '../../shared';
 import { loadStudioWasm } from '../../shared/studioWasm';
 import { runSourceJob, verifyDrawings } from '../recolor';
@@ -20,7 +23,7 @@ import { usePreview } from './usePreview';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
 import { problemText } from '../../shared/problem';
 import { appendEffect, makeEffect, type EffectOptions } from './templates';
-import { drawingProject, exampleProject } from './examples';
+import { drawingProject, exampleProject, studyProject } from './examples';
 
 interface Options {
   stage: RefObject<VoxletStageHandle | null>;
@@ -227,6 +230,14 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     return exampleProject(mod, spec, tr(spec.en, spec.zh), primary, target);
   };
 
+  const study = async (spec: StyleStudy, signal: AbortSignal) => {
+    const [mod, { sources, cast }] = await Promise.all([loadStudioWasm(), loadStudy(spec.id)]);
+    const prepared = await runSourceJob({ op: 'study', sources, cast }, signal);
+    if (prepared.kind !== 'study') throw Error('Missing study');
+    signal.throwIfAborted();
+    return studyProject(mod, cast, tr(...spec.title), sources.base.license, prepared);
+  };
+
   const openCopy = (project: StudioProject) => {
     const restored = restoreAssets(project);
     stopDemo();
@@ -391,7 +402,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   return {
     title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
-    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, openCopy,
+    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, openCopy,
     calibration, draft, fitFrame: settings.fitFrame, openDrawing, colorBase, applyColor,
   };
 }

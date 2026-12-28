@@ -18,6 +18,10 @@ struct SurfelDrawUniform {
     morph_params: vec4<u32>,        // x = weights_offset, y = target_count, z = point_count, w = 0
     material_override_rgb: vec4<f32>, // xyz = rgb [0..1], w = active
     material_override_pbr: vec4<f32>, // x = metallic, y = roughness, z = emissive, w = 0
+    stage_mode: vec4<u32>,          // mode, static offset, width/seed/count, height
+    stage_origin: vec4<f32>,        // xyz = origin, w = trail fraction
+    stage_direction: vec4<f32>,     // xyz = axis or x = inverse distance, w = flow enabled
+    stage_appearance: vec4<f32>,    // progress, emission, flow phase, glow
 };
 
 struct PretransformedSurfel {
@@ -153,6 +157,49 @@ fn rotate_around_axis(v: vec3<f32>, axis: vec3<f32>, ang: f32) -> vec3<f32> {
     return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
 
+fn stage_path_point(offset: u32) -> vec4<f32> {
+    return vec4<f32>(
+        s_surfel_morph_weights[offset], s_surfel_morph_weights[offset + 1u],
+        s_surfel_morph_weights[offset + 2u], s_surfel_morph_weights[offset + 3u]
+    );
+}
+
+// Bind-space coordinates and packed ID are stable across skinning, camera
+// changes and LOD refinement. Cutouts affect depth and color identically.
+fn stage_rank(p: vec3<f32>, uv: vec2<f32>, pid: u32) -> f32 {
+    let spec = u_surfel.stage_mode;
+    let v = u_surfel.stage_direction.xyz;
+    let d = p - u_surfel.stage_origin.xyz;
+    switch spec.x {
+        case 2u: { return clamp(dot(d, v), 0.0, 1.0); }
+        case 3u: { return min(length(d) * v.x, 1.0); }
+        case 4u: { return surfel_hash(pid ^ spec.z); }
+        case 5u: {
+            let xy = min(vec2<u32>(uv * vec2<f32>(spec.zw)), spec.zw - vec2<u32>(1u));
+            return s_surfel_morph_weights[spec.y + xy.y * spec.z + xy.x];
+        }
+        case 6u: {
+            var a = stage_path_point(spec.y);
+            var best = 3.402823e+38;
+            var arc = 0.0;
+            for (var i = 1u; i < spec.z; i++) {
+                let b = stage_path_point(spec.y + i * 4u);
+                let axis = b.xyz - a.xyz;
+                let t = clamp(dot(p - a.xyz, axis) / dot(axis, axis), 0.0, 1.0);
+                let delta = p - (a.xyz + axis * t);
+                let distance_sq = dot(delta, delta);
+                if (distance_sq < best) {
+                    best = distance_sq;
+                    arc = mix(a.w, b.w, t);
+                }
+                a = b;
+            }
+            return min(arc * v.x, 1.0);
+        }
+        default: { return uv.x; }
+    }
+}
+
 fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
     // Match Sampling::point on the CPU. Point, skin and tangent data must
     // all refer to the original packed ID, including on the compute path.
@@ -175,6 +222,14 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
     let bmax = u_surfel.bounds_max_lodmul.xyz;
     var local_pos = mix(bmin, bmax, vec3<f32>(qx, qy, qz));
     var base_radius = qr * u_surfel.bounds_min_rscale.w * u_surfel.bounds_max_lodmul.w;
+    let appearance = u_surfel.stage_appearance;
+    var rank = 0.0;
+    if (u_surfel.stage_mode.x != 0u) {
+        rank = stage_rank(local_pos, vec2<f32>(qx, 1.0 - qz), pid);
+        if (appearance.x <= 0.0 || rank > appearance.x) {
+            return EvaluatedSurfel();
+        }
+    }
 
     let rgba_m = unpack4x8unorm(w.z);
     var albedo = rgba_m.rgb;
@@ -222,6 +277,27 @@ fn eval_surfel_core(lane: u32) -> EvaluatedSurfel {
         metallic = u_surfel.material_override_pbr.x;
         roughness = u_surfel.material_override_pbr.y;
         emissive = u_surfel.material_override_pbr.z;
+    }
+
+    // Dense discs overlap. Dropping a random half can still leave a solid
+    // silhouette. Grow each surviving disc from its own threshold instead.
+    if (u_surfel.stage_mode.x == 4u && appearance.x < 1.0) {
+        base_radius *= smoothstep(rank, 1.0, appearance.x);
+    }
+
+    if (u_surfel.stage_mode.x != 0u && u_cam.surface_options.x < 0.5) {
+        // The luminous edge follows the same progress coordinate as the cut,
+        // so it can be scrubbed backwards without retaining frame history.
+        let trail = max(u_surfel.stage_origin.w, 0.01);
+        let edge = 1.0 - smoothstep(0.0, trail, appearance.x - rank);
+        var sheen = 0.0;
+        if (u_surfel.stage_direction.w > 0.0) {
+            let wave = 0.5 + 0.5 * cos(6.2831853 * (rank * 3.0 - appearance.z));
+            sheen = 0.32 * wave * wave * wave;
+        }
+        let glow = appearance.w * edge + sheen;
+        albedo = mix(albedo, vec3<f32>(1.0), clamp(0.36 * glow, 0.0, 1.0));
+        emissive = clamp(emissive + appearance.y + glow, 0.0, 1.0);
     }
 
     let basis = build_orthonormal_basis(local_norm);

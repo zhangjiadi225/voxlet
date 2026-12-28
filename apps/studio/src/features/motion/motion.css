@@ -1,0 +1,37 @@
+.vx-motion-dialog {
+  width: min(1020px, calc(100vw - 32px));
+}
+.vx-motion-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(336px, 38%);
+  border-block: 1px solid var(--border-hairline);
+}
+.vx-motion-grid .vx-color-canvas { aspect-ratio: 16 / 9; height: auto; cursor: default; }
+.vx-motion-grid input[type=range] { accent-color: var(--accent-text); min-width: 0; }
+.vx-motion-edit, .vx-motion-window, .vx-motion-path {
+  display: flex;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+.vx-motion-edit {
+  min-width: 0;
+  padding: 16px;
+  flex-direction: column;
+}
+.vx-motion-edit label, .vx-motion-window {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vx-motion-edit > label { justify-content: space-between; }
+.vx-motion-edit select { width: 76%; }
+.vx-motion-window { flex-wrap: wrap; margin-block: 18px 4px; }
+.vx-motion-window input { width: 76px; }
+.vx-motion-path { flex-wrap: wrap; border-top: 1px solid var(--border-hairline); padding-top: 10px; }
+.vx-motion-path > div { width: 100%; }
+.vx-motion-path input[type=number] { flex: 1; min-width: 0; }
+@media (max-width: 800px) {
+  .vx-motion-grid { grid-template-columns: minmax(0, 1fr); }
+  .vx-motion-dialog footer { flex-wrap: wrap; }
+  .vx-motion-dialog footer > span { flex: 1 0 100%; order: 1; }
+}

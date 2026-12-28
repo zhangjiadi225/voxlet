@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync } from 'node:fs';
 import { filterItems, playgroundItems, preparedAssets } from '../src/registries/playground.ts';
 import { SHOWCASE_ITEMS, STUDIO_EXAMPLES } from '../src/registries/showcaseRegistry.ts';
 
@@ -50,4 +51,19 @@ test('registered storyboards, live controls and the video viewer stay available 
     [...SHOWCASE_ITEMS.map(d => d.id), 'density', 'mesh']);
   assert.equal(filterItems(items, '视频对比')[0].action.asset, video);
   assert.equal(new Set(items.map(i => i.key)).size, items.length);
+});
+
+test('style choices have independent previews, bilingual discovery and no automatic application', () => {
+  const styles = browse([], false).filter(i => i.group === 'styles');
+  assert.equal(styles.length, 10);
+  for (const item of styles) {
+    assert.equal(item.action.type, 'style');
+    assert.ok(item.image.endsWith('/' + item.action.study.id + '/preview.png'));
+    assert.ok(existsSync(new URL(item.image)));
+    assert.ok(item.action.study.interests.length);
+    for (const name of item.title) assert.ok(filterItems(styles, name).includes(item));
+  }
+  assert.deepEqual(filterItems(styles, '粒子 动效').map(i => i.key), ['style-particle']);
+  assert.deepEqual(filterItems(styles, 'places cozy').map(i => i.key), ['style-cozy']);
+  assert.deepEqual(filterItems(styles, '清明上河图'), []);
 });

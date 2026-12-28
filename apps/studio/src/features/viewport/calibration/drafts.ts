@@ -2,19 +2,17 @@ import type { VoxletEntitySource } from '@voxlet/web';
 import type { Project } from './project';
 import type { CalibrationViewEntry } from './types';
 
-type Driven = Extract<VoxletEntitySource, { schema_version: 4 }>;
-
-function copyForEdit(project: Project, view: CalibrationViewEntry): Driven {
+function copyForEdit(project: Project, view: CalibrationViewEntry): VoxletEntitySource {
   if (!view.locked || view.role !== 'fit' || !view.fit || view.reference?.missing || !view.reference) {
     throw Error('Lock a calibrated view with its reference first');
   }
-  if (project.source.schema_version !== 4 || project.clip !== 'turn_live') {
+  if (project.source.schema_version !== 5 || project.clip !== 'turn_live') {
     throw Error('Use the live driver clip');
   }
   return structuredClone(project.source);
 }
 
-export function helperKey(source: Driven, driverId: string, yawDeg: number) {
+export function helperKey(source: VoxletEntitySource, driverId: string, yawDeg: number) {
   const driver = source.drivers?.[driverId];
   const sample = driver?.samples.find(s => s.input === yawDeg);
   if (driver?.target.kind !== 'bone_trs' || driver.scope !== 'view_relative' ||

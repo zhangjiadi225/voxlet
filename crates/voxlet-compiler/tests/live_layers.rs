@@ -296,8 +296,13 @@ fn reject_ambiguous_or_unsafe_layer_sources() {
         .validate()
         .unwrap_err()
         .contains("reserved"));
+    let mut obsolete = raw.clone();
+    obsolete["schema_version"] = json!(4);
+    assert!(serde_json::from_value::<Document>(obsolete)
+        .unwrap_err()
+        .to_string()
+        .contains("unsupported entity schema_version 4"));
     for (pointer, bad) in [
-        ("/schema_version", json!(4)),
         ("/parts/head/parent", json!("eye")),
         ("/representations/front/canvas", json!([65535, 65535])),
         ("/representations/front/live/layers/1/part", json!("head")),

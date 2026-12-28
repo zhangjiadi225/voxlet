@@ -61,7 +61,7 @@ fn layered() -> VoxletWorldBundle {
 }
 
 #[test]
-fn empty_extensions_preserve_legacy_bytes_and_mixed_rigs_roundtrip() {
+fn empty_extensions_preserve_core_bytes_and_mixed_rigs_roundtrip() {
     let limits = VoxletLimits::default();
     let mut plain = base_bundle();
     let scene = plain.encode_vxc().unwrap();
@@ -72,7 +72,6 @@ fn empty_extensions_preserve_legacy_bytes_and_mixed_rigs_roundtrip() {
 
     let bundle = layered();
     assert_eq!(bundle.required_v6_capabilities(), CAP_LIVE_LAYERS);
-    assert!(bundle.encode_vxc_v5().is_err());
     let scene = bundle.encode_vxc().unwrap();
     let (decoded, cache) = decode_reusable(&scene, &limits).unwrap();
     assert_eq!(scene, encode_with_cache(&decoded, Some(&cache)).unwrap());

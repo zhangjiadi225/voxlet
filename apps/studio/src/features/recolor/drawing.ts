@@ -56,6 +56,22 @@ export async function prepareDrawing(
   });
 }
 
+// Only a single pixel source can be opened as one local recoloring document.
+// Compose surface studies with their own cast, including any scenery.
+export async function prepareStudy(
+  mod: WasmVoxletModule, sources: Record<string, VoxletEntitySource>, cast: Drawing['cast'],
+): Promise<{ bytes: Uint8Array; drawing?: Drawing }> {
+  const source = sources.base;
+  const view = source.representations[cast.assets.base.rep];
+  if (Object.keys(cast.assets).length === 1 && view.kind === 'pixels' && !view.live) {
+    return prepareDrawing(mod, { source, policy: {} }, cast);
+  }
+  const { files } = authorEntity(mod, { op: 'scene', cast, sources });
+  const bytes = files.get('scene.vxc');
+  if (!bytes) throw invalid();
+  return { bytes };
+}
+
 function compileDrawing(mod: WasmVoxletModule, drawing: Drawing, execute?: Session['execute']) {
   const { cast, documents } = drawing;
   const sources = Object.fromEntries(Object.entries(documents).map(([alias, doc]) => {

@@ -16,7 +16,7 @@ fn signal() -> Document {
     layer["poses"] = json!({"stop":{},"go":{"frame":1,"shift":[1,0]},"off":{"hidden":true}});
     layer["keys"] = json!({"change":[{},{"frame":1,"shift":[1,0]},{"hidden":true},{}]});
     serde_json::from_value(
-        json!({"schema_version":2,"entity_id":"signal","parts":{"dot":{"role":"light"}},
+        json!({"schema_version":5,"entity_id":"signal","parts":{"dot":{"role":"light"}},
             "actions":{"change":{"beats_ms":[0,120,400,600]}},
             "representations":{"flat":flat}
         }),
@@ -32,7 +32,7 @@ fn two_views() -> Document {
     right["layers"][0]["poses"] =
         json!({"go":{"frame":0,"shift":[2,0]},"stop":{"frame":1},"off":{"hidden":true}});
     serde_json::from_value(
-        json!({"schema_version":2,"entity_id":"target","parts":{"led":{"role":"light"}},
+        json!({"schema_version":5,"entity_id":"target","parts":{"led":{"role":"light"}},
             "representations":{"left":left,"right":right}
         }),
     )
@@ -199,7 +199,7 @@ fn a_pixel_only_sequence_cannot_claim_a_surface_performance() {
 #[test]
 fn repair_joins_one_beat_without_defeating_an_open_pose() {
     let doc: Document = serde_json::from_value(json!({
-        "schema_version":2,"entity_id":"catch",
+        "schema_version":5,"entity_id":"catch",
         "parts":{"arm":{"role":"lever","limits_deg":[0,90]},"stop":{"role":"stop"}},
         "actions":{"lock":{"beats_ms":[0,100,200],"angles_deg":{"arm":[0,0,0]}}},
         "representations":{"front":{"kind":"pixels","canvas":[8,8],"palette":{"a":"#ffaa00"},

@@ -45,7 +45,12 @@ impl<'a> Selection<'a> {
             artifact: string("expected_artifact")?,
             image_id: string("expected_image_id")?,
         };
-        if edit || !matches!(op, "render" | "scene_render" | "regions" | "probe_region") {
+        if edit
+            || !matches!(
+                op,
+                "render" | "scene_render" | "regions" | "probe_region" | "preview_cpu"
+            )
+        {
             if selection.original_requested() || selection.revision.is_some() {
                 return Err("image selection requires a render or map query".into());
             }

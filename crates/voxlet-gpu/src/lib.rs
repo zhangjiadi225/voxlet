@@ -31,6 +31,7 @@ mod readback;
 mod review;
 use review::DrawPass;
 pub use review::{InspectedFrame, SurfelAllocation};
+mod staging;
 pub mod surfel_rt;
 mod transition;
 pub mod types;
@@ -969,8 +970,9 @@ impl VoxletGpuRenderer {
                 }
                 let rel = ci.anchor_world - frustum.snapped_target;
                 let bound_r = ci.size_voxels.max_element() + 8.0;
-                if rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
-                    || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r
+                if ci.backdrop.is_none()
+                    && (rel.dot(frustum.cam_right).abs() > frustum.half_w + bound_r
+                        || rel.dot(frustum.cam_up).abs() > frustum.half_h + bound_r)
                 {
                     continue;
                 }
@@ -1000,6 +1002,15 @@ impl VoxletGpuRenderer {
                     0,
                     ((ci.outline_group as u32) << 8) | (meta.facing_code & 255),
                 ];
+                if let Some(projection) = ci.backdrop {
+                    use voxlet_format::staging::Projection;
+                    let facing = match projection {
+                        Projection::Screen => 3,
+                        Projection::Panorama => 4,
+                    };
+                    // Retain texture encoding, suppress outline and rig facing.
+                    tex_meta[3] = (meta.facing_code & 192) | facing;
+                }
                 // Particle tables describe source texels. Keep projected planes
                 // on the textured path so both endpoints use the same UV map.
                 let uv_projection = if show_live_effects {
@@ -1007,8 +1018,9 @@ impl VoxletGpuRenderer {
                 } else {
                     types::IDENTITY_UV
                 };
-                let preserve_projection =
-                    (shattering || ci.is_cross_clip_morph) && uv_projection != types::IDENTITY_UV;
+                let preserve_projection = ci.backdrop.is_some()
+                    || ((shattering || ci.is_cross_clip_morph)
+                        && uv_projection != types::IDENTITY_UV);
                 if !shattering
                     && ci.is_cross_clip_morph
                     && !preserve_projection
