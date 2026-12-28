@@ -4,7 +4,7 @@ import { inspectSource, validateProject } from './performance.ts';
 import type { Source, StudioProject } from './sources.ts';
 import { EMPTY_STORYBOARD, type SceneState } from '../../playback/index.ts';
 import { makeEffect } from './templates.ts';
-import type { Drawing } from '../../shared/drawing';
+import { hasPixelLayers, type Drawing } from '../../shared/drawing.ts';
 
 /** The gallery builds an independent, editable work from its official sources.
  * Camera, actors, clips and bindings are read from the same bytes used to play it.
@@ -57,7 +57,7 @@ export function studyProject(
   { bytes, drawing }: Pick<Source, 'bytes' | 'drawing'>,
 ): StudioProject {
   return sourceProject(mod, cast, {
-    id: cast.id, label: title, category: drawing ? '2d-sprite' : '3d-voxel',
+    id: cast.id, label: title, category: hasPixelLayers(drawing) ? '2d-sprite' : '3d-voxel',
     notice: license ?? 'NOASSERTION', upscale: 1, bytes, drawing,
   }, 'landscape16x9');
 }

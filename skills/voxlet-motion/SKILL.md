@@ -29,4 +29,8 @@ For independent actors, use [scene interactions](../../docs/MOTION_LINKS.md). Pi
 
 ## Revise with evidence
 
+For a localized timing request, write down the beats that must survive and which track owns the change. In [Flight of light](../../examples/styles/README.md#compare-an-edit), the scalar `pulse` assembles the butterfly. The opposing `west` and `east` angles fold the wings. Lengthen the glide during the assembled interval by changing those angles together. Keep the point addresses, morph deltas, formation curve and wrap. Check the two extremes, the crossing, and the transition back into dispersal.
+
+For secondary motion, mark when the parent changes direction, where the tip should trail, and when it settles. Keep the root attached. Check overlap with the face or a carried prop from a second angle. For a fixed action, try a short independent child track before considering a runtime response to arbitrary forces.
+
 Review the whole motion before refining details. If a contact slips, isolate the parent transform, pivot, path, camera and progress in that order. For a loop compare the approach and departure velocities as well as the endpoint pose. For reversible action check both directions and a direct seek. Save the editable source and cast, then run [dynamic visual QA](../voxlet-visual-qa/SKILL.md).

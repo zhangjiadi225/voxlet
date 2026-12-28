@@ -9,3 +9,10 @@ export interface Drawing {
   cast: Extract<VoxletAuthorRequest, { op: 'scene' }>['cast'];
   documents: Record<string, Artwork>;
 }
+
+export function hasPixelLayers(drawing?: Drawing) {
+  return !!drawing && Object.entries(drawing.cast.assets).every(([id, asset]) => {
+    const view = drawing.documents[id]?.source?.representations?.[asset.rep];
+    return view?.kind === 'pixels' && !view.live && !!view.layers?.length;
+  });
+}

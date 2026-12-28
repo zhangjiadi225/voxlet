@@ -19,12 +19,24 @@ These ten original studies are [MIT-licensed](../../LICENSE). Each image links t
 | [![Pixel illustration](illustration/preview.png)](illustration/preview.png) | [**Pixel illustration · 像素插画**](../../skills/voxlet-style-illustration/SKILL.md)<br>**Headland at sunset** · Follow the sail and terns past the lighthouse. Compare the poppies in the foreground with the broad shapes along the horizon.<br>[Art and animation](illustration/entity.json) · [Cast and camera](illustration/cast.json) |
 | [![Voxel art](voxel/preview.png)](voxel/preview.png) | [**Voxel art · 体素艺术**](../../skills/voxlet-style-voxel/SKILL.md)<br>**Juniper and the fireflies** · Watch the fox turn its head, blink and flick the tip of its tail by the brook. The joints move box surfaces. Editing individual cells would require a voxel world.<br>[Art and animation](voxel/entity.json) · [Cast and camera](voxel/cast.json) |
 
+## Compare an edit
+
+Select a card with a sparkle in **Playground → Style gallery**. Preview **Original** and its local edit. Once both reach the sample time, switch versions to compare the two stills in place. Click the card to replay. **Edit a copy** takes the selected source into Studio. The library keeps the original. The [variation recipes](../../apps/studio/src/registries/studyVariations.ts) use only the existing studies.
+
+| Study | First change | Check in both versions | Follow-up after reopening |
+| --- | --- | --- | --- |
+| Wind courier | Jade ribbons on all three drawings | 1,200 ms. Face, jacket, gold trim and ribbon silhouette | Recolor just the lightest silk swatch on `streamers` |
+| Maple crossing | Add a tapered fourth storey and lift the spire | 4,000 ms. Lower floors, bridge, pilgrim and skiff | Ease the rise of `bell_tower` without retiming the traveller |
+| Flight of light | Glide through the second wing beat | 3,500 ms. Compare the fold, then check the initial spiral and final dispersal | Ease both wing tracks and leave `pulse` and point IDs intact |
+
+For a handoff exercise, save the chosen copy and reopen its project in a fresh session. Give the next editor the project and the follow-up alone. Record the source revision before and after, time to the first accepted result, model calls and usage if available, retries and failed steps, package bytes, changed protected areas and whether the next edit worked. Report successful local edits over attempts and distinguish an unreviewed draft from an accepted result.
+
 ## Try an edit
 
 - **Pixel layers** — Open a copy of *The wind courier*. Under **Create → Local color → Edit colors**, select `streamers`, choose a red swatch and compare the change at 840 ms and through the full action. The six flat studies carry the editable grid, palette and layer ownership in the project. They have no custom check policies. Review the result before creating a new look.
 - **Inspection** — Open *Paint the midnight*. With `subject` selected, seek to 1,210 ms for the easel, 9,550 ms for a brushstroke and 15,570 ms for the night reveal. The `inspection` group moves the scenery with the prop. Orbit to inspect the model against a screen-locked landscape. Open Create → Motion curves to edit the easel's [entry path](../../docs/MOTION.md). The [brush tip](../../docs/MOTION_LINKS.md) drives 15 outlines and 11 color strokes. Retime the brush alone and check that the outlines follow it. The final gold uses a separate radial [reveal](../../docs/STAGING.md).
 - **Surface animation** — Open *Flight of light*. Select **Time → Pose** in the timeline, enter `0`, `0.5` or `1` under **Override pulse** and press Enter for a spiral, wave or wings. The wing joints keep moving while the shape is held. **Clear** returns control to the action track. The host controls the same parameter on actor `subject`. No microphone is involved.
-- **Geometry** — All ten copies support camera and storyboard editing. The four surface projects save their compiled scenes. To rebuild geometry, change the linked entity source and use the original cast. Keep point addresses and the base geometry revision in sync when [editing a morph](../../skills/voxlet-craft/references/driver-edits.md).
+- **Geometry** — All ten copies support camera and storyboard editing. Surface projects retain the cast, pinned source documents and compiled scene together. In a downloaded project follow the primary source's `drawing.path` to its `documents` and `cast`. Studio checks the revisions and recompiles the sources against the saved playback bytes on reopen. Use **Create → Motion curves → Edit current motion in a copy** for unlocked tracks. This starts a new work from the source cast. For geometry edits retain the original project, edit the extracted source separately and update only its pin when composing a new scene. Keep point addresses and the base geometry revision in sync when [editing a morph](../../skills/voxlet-craft/references/driver-edits.md).
 
 ## Reproduce the covers
 

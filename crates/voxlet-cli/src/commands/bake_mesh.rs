@@ -1,14 +1,60 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use voxlet_compiler::pipelines::mesh::{
-    bake_mesh_file_with_anim_options, BakeAnimMode, BakeAnimOptions, MeshRepresentation,
+    bake_mesh_file_with_anim_options, classify_editable_glb_at, detect_topology_change,
+    BakeAnimMode, BakeAnimOptions, EditableImportClassification, LoadedAnimatedGlb,
+    MeshRepresentation,
 };
 
 use super::TempWorkDir;
+
+/// Inspect the original mesh, before playback-only rig or material changes.
+/// Without a destination this only classifies the input and never writes a project.
+pub(super) fn editable_report(
+    id: &str,
+    loaded: &LoadedAnimatedGlb,
+    resolution: u16,
+    max_surfels: Option<usize>,
+    destination: Option<&Path>,
+) -> Result<Value, String> {
+    use voxlet_authoring::repository::Index;
+
+    match classify_editable_glb_at(id, loaded, 0.5, resolution, max_surfels) {
+        EditableImportClassification::PlaybackOnly { reasons } => {
+            Ok(json!({"editable":false,"reasons":reasons}))
+        }
+        EditableImportClassification::Editable {
+            document,
+            provenance,
+        } => {
+            let mut report = json!({
+                "editable":true, "revision":document.revision()?,
+                "source_content_id":provenance.source_content_id, "samples":provenance.samples.len()
+            });
+            if let Some(dir) = destination {
+                if dir.join("entity-build.json").exists() {
+                    let old = Index::open(dir)?.current(dir)?.source(dir)?;
+                    let prior = old
+                        .model_provenance
+                        .as_ref()
+                        .ok_or("output already contains an unrelated project")?;
+                    let diff = detect_topology_change(prior, &provenance);
+                    return Ok(json!({
+                        "editable":false,"existing_project_preserved":true,"topology":diff,
+                        "reason":"reimport requires a new project directory or explicit rebinding"
+                    }));
+                }
+                Index::create(dir, &document, Default::default())?;
+                report["out"] = json!(dir);
+            }
+            Ok(report)
+        }
+    }
+}
 
 fn parse_representation(s: &str) -> Result<MeshRepresentation, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -222,40 +268,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let rep = res?;
     let editable_status = match (editable_out, editable) {
-        (Some(dir), Some(loaded)) => {
-            use voxlet_authoring::repository::Index;
-            use voxlet_compiler::pipelines::mesh::{
-                classify_editable_glb_at, detect_topology_change, EditableImportClassification,
-            };
-            let loaded = loaded.map_err(|e| e.to_string())?;
-            Some(
-                match classify_editable_glb_at(&id, &loaded, 0.5, resolution, anim_opts.max_surfels)
-                {
-                    EditableImportClassification::Editable {
-                        document,
-                        provenance,
-                    } => {
-                        if dir.join("entity-build.json").exists() {
-                            let old = Index::open(&dir)?.current(&dir)?.source(&dir)?;
-                            let prior = old
-                                .model_provenance
-                                .as_ref()
-                                .ok_or("output already contains an unrelated project")?;
-                            let diff = detect_topology_change(prior, &provenance);
-                            json!({"editable":false,"existing_project_preserved":true,"topology":diff,
-                            "reason":"reimport requires a new project directory or explicit rebinding"})
-                        } else {
-                            Index::create(&dir, &document, Default::default())?;
-                            json!({"editable":true,"out":dir,"revision":document.revision()?,
-                            "source_content_id":provenance.source_content_id, "samples":provenance.samples.len()})
-                        }
-                    }
-                    EditableImportClassification::PlaybackOnly { reasons } => {
-                        json!({"editable":false,"reasons":reasons})
-                    }
-                },
-            )
-        }
+        (Some(dir), Some(loaded)) => Some(editable_report(
+            &id,
+            &loaded.map_err(|e| e.to_string())?,
+            resolution,
+            anim_opts.max_surfels,
+            Some(&dir),
+        )?),
         _ => None,
     };
     if !as_json {

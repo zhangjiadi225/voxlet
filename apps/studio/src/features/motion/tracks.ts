@@ -1,4 +1,26 @@
 import type { VoxletEntitySource, VoxletJointTrack, VoxletTrsKey } from '@voxlet/web';
+import type { Drawing } from '../../shared/drawing';
+
+// This editor makes an independent copy of the subject. Never silently
+// detach another actor from a shared source or drop a frozen check policy.
+export function motionInput(drawing?: Drawing) {
+  if (!drawing) return;
+  const { cast, documents } = drawing;
+  if (cast.actors.subject?.asset !== 'base' || !cast.assets.base ||
+      Object.values(cast.actors).filter(actor => actor.asset === 'base').length !== 1 ||
+      Object.values(documents).some(doc => Object.keys(doc.policy).length)) return;
+  const sources = Object.fromEntries(Object.entries(documents).map(([alias, doc]) => [alias, doc.source]));
+  if (!channels(sources.base, cast.assets.base.rep).length) return;
+  return { sources, cast };
+}
+
+export function motionCast(cast: Drawing['cast'], clip: string, changed: boolean) {
+  const next = structuredClone(cast);
+  next.actors.subject.action = clip;
+  // Re-pin only the changed document. Scenery keeps its saved revision.
+  if (changed) delete next.assets.base.revision;
+  return next;
+}
 
 export type Channel = {
   rep: string;

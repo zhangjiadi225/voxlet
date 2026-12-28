@@ -133,7 +133,8 @@ export function filterItems(items: PlaygroundItem[], query: string) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   return items.filter(item => {
     const context = item.action.type === 'style'
-      ? [...item.action.study.interests.flatMap(i => STYLE_INTERESTS[i]), item.action.study.keywords].join(' ')
+      ? [...item.action.study.interests.flatMap(i => STYLE_INTERESTS[i]), item.action.study.keywords,
+        ...(item.action.study.variation?.label ?? [])].join(' ')
       : item.key === 'bianhe-particles' ? '清明上河图 汴河 Qingming Bian River' : '';
     const text = [item.key, ...GROUPS[item.group], ...item.title, ...item.caption, context].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));

@@ -14,14 +14,18 @@ import { studyProject } from '../projects/examples';
 import type { StudioProject } from '../projects/sources';
 import type { useStudioProjects } from '../projects/useStudioProjects';
 import { runSourceJob } from '../recolor';
-import { arc, changeTrack, channels, retime, type Channel } from './tracks';
+import { arc, changeTrack, channels, motionCast, motionInput, retime, type Channel } from './tracks';
 import './motion.css';
 
 type Input = { sources: Record<string, VoxletEntitySource>; cast?: Drawing['cast']; part?: string; segment?: number };
 
-export function MotionPanel({ controls }: { controls: Pick<ReturnType<typeof useStudioProjects>, 'openCopy' | 'report' | 'busy'> }) {
+export function MotionPanel({ controls, drawing }: {
+  controls: Pick<ReturnType<typeof useStudioProjects>, 'openCopy' | 'report' | 'busy'>;
+  drawing?: Drawing;
+}) {
   const { tr, lang } = useI18n();
   const [input, setInput] = useState<Input>();
+  const current = useMemo(() => motionInput(drawing), [drawing]);
   const file = useRef<HTMLInputElement>(null);
   const open = async (chosen?: File) => {
     try {
@@ -45,6 +49,8 @@ export function MotionPanel({ controls }: { controls: Pick<ReturnType<typeof use
       <button type="button" className="vx-btn" style={{ marginLeft: 'auto' }} disabled={!!controls.busy}
         onClick={() => file.current?.click()}><IconUpload size={12} />entity.json</button>
     </div>
+    {current && <button type="button" className="vx-btn vx-btn-primary" disabled={!!controls.busy}
+      onClick={() => setInput(current)}>{tr('Edit current motion in a copy', '用副本调整当前动作')}</button>}
     <button type="button" className="vx-btn" disabled={!!controls.busy}
       onClick={() => void open()}>{tr('Try the easel path', '试调画架入场轨迹')}</button>
     {input && createPortal(<MotionEditor input={input} close={() => setInput(undefined)} openCopy={controls.openCopy}/>, document.body)}
@@ -92,11 +98,10 @@ function MotionEditor({ input, close, openCopy }: {
     play(false);
     const timer = setTimeout(async () => {
       try {
-        const cast: Drawing['cast'] = input.cast ? structuredClone(input.cast) : {
+        const cast: Drawing['cast'] = input.cast ? motionCast(input.cast, clip, source !== input.sources.base) : {
           id: source.entity_id, assets: { base: { directory: 'base', rep } },
-          actors: { subject: { asset: 'base' } },
+          actors: { subject: { asset: 'base', action: clip } },
         };
-        cast.actors.subject.action = clip;
         const result = await runSourceJob({ op: 'study', cast, sources: { ...input.sources, base: source } }, signal);
         const mod = await loadStudioWasm();
         signal.throwIfAborted();

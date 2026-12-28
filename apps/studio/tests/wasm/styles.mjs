@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as mod from '../../wasm/voxlet_ffi.js';
 import { STYLE_STUDIES } from '../../src/registries/styleStudies.ts';
-import { changeTrack, channels, retime } from '../../src/features/motion/tracks.ts';
+import { changeTrack, channels, motionCast, motionInput, retime } from '../../src/features/motion/tracks.ts';
 import { timelineSeek } from '../../src/playback/scene.ts';
-import { prepareStudy, checkDrawing } from '../../src/features/recolor/drawing.ts';
+import { prepareStudy, checkDrawing, startEdit } from '../../src/features/recolor/drawing.ts';
+import { hasPixelLayers } from '../../src/shared/drawing.ts';
 import { studyProject } from '../../src/features/projects/examples.ts';
 import { packProject, unpackProject } from '../../src/features/projects/archive.ts';
 import { validateProject } from '../../src/features/projects/performance.ts';
@@ -43,12 +44,44 @@ for (const study of STYLE_STUDIES) {
     assert.equal(copy.primary.notice, 'MIT');
     assert.equal(copy.primary.category, pixels ? '2d-sprite' : '3d-voxel');
     assert.equal(study.category, copy.primary.category);
-    assert.equal(!!copy.primary.drawing, pixels);
     assert.deepEqual(copy.primary.bytes, prepared.bytes);
-    if (pixels) {
-      const saved = copy.primary.drawing;
-      assert.deepEqual(saved.documents.base.source, source);
-      await checkDrawing(mod, saved, prepared.bytes);
+    const saved = copy.primary.drawing;
+    assert.equal(hasPixelLayers(saved), pixels);
+    for (const [id, original] of Object.entries(sources)) {
+      assert.deepEqual(saved.documents[id].source, original);
+      assert.ok(saved.cast.assets[id].revision);
+      assert.equal(cast.assets[id].revision, undefined);
+    }
+    await checkDrawing(mod, saved, prepared.bytes);
+    if (study.id === 'hibit-3d') {
+      const next = motionCast(motionInput(saved).cast, 'idle', true);
+      assert.equal(next.assets.base.revision, undefined);
+      assert.equal(next.assets.setting.revision, saved.cast.assets.setting.revision);
+    }
+    if (study.variation) {
+      const candidate = study.variation.apply(source);
+      const next = await prepareStudy(mod, { ...sources, base: candidate }, cast);
+      const edited = studyProject(mod, cast, study.title[0], source.license, next);
+      const { primary, board, scene } = await unpackProject(await packProject(edited, 'share'));
+      await checkDrawing(mod, primary.drawing, primary.bytes);
+      assert.deepEqual(scene.camera, copy.scene.camera);
+      assert.deepEqual(board, copy.board);
+      assert.notEqual(primary.drawing.cast.assets.base.revision, saved.cast.assets.base.revision);
+      assert.deepEqual(primary.drawing.documents.base.source, candidate);
+      if (pixels) {
+        const edit = await startEdit(mod, primary.drawing, 'subject');
+        try { assert.ok(edit.colors('streamers', 'idle')); } finally { edit.close(); }
+      } else {
+        const input = motionInput(primary.drawing);
+        const track = channels(input.sources.base, 'solid').find(c =>
+          c.part === (study.id === 'particle' ? 'west' : 'bell_tower'));
+        const changed = changeTrack(input.sources.base, track, t => { t.keys[1].ease = 'ease_in'; });
+        const updated = { ...input.sources, base: changed };
+        await assert.rejects(prepareStudy(mod, updated, input.cast));
+        const again = await prepareStudy(mod, updated, motionCast(input.cast, track.clip, true));
+        assert.notEqual(again.drawing.cast.assets.base.revision, input.cast.assets.base.revision);
+        await checkDrawing(mod, again.drawing, again.bytes);
+      }
     }
   });
 }
