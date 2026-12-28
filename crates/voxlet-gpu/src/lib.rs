@@ -20,7 +20,7 @@ mod headless;
 pub use headless::HeadlessFramePipeliner;
 mod layers;
 pub use hand_drawn::HandDrawnProof;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native-media", not(target_arch = "wasm32")))]
 pub mod media;
 pub mod mesher;
 pub mod morph;

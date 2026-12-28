@@ -9,32 +9,34 @@ description = "NSH-inspired cross-platform host FFI for Voxlet (C-ABI for iOS CA
 crate-type = ["lib", "staticlib", "cdylib"]
 
 [features]
-default = []
+default = ["player"]
+# A compiler-only WebAssembly module must not link the renderer or canvas bindings.
+player = ["dep:voxlet-gpu", "dep:wgpu", "dep:pollster", "dep:wasm-bindgen-futures", "dep:web-sys"]
 # Optional in-browser asset conversion and editable entity authoring.
 # Keep disabled for slim render-only `@voxlet/web` WASM builds.
 web-compiler = ["dep:voxlet-compiler", "dep:voxlet-authoring"]
 # Optional on-device pure-Rust compiler exports for iOS/Android/desktop (L0 pixel craft,
 # L1 image/spritesheet, L3 GLB/VRM/OBJ, transparent poster PNG, and bundle inspect/validate).
-native-compiler = ["dep:voxlet-compiler", "dep:voxlet-authoring", "dep:image"]
+native-compiler = ["player", "dep:voxlet-compiler", "dep:voxlet-authoring", "dep:image"]
 
 [dependencies]
 glam.workspace = true
 image = { workspace = true, optional = true }
 log.workspace = true
-pollster.workspace = true
+pollster = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 voxlet-compiler = { workspace = true, optional = true }
 voxlet-authoring = { workspace = true, optional = true }
 voxlet-format.workspace = true
-voxlet-gpu.workspace = true
+voxlet-gpu = { workspace = true, optional = true }
 voxlet-sim.workspace = true
-wgpu.workspace = true
+wgpu = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", optional = true, features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

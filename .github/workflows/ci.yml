@@ -24,6 +24,8 @@ jobs:
       - run: cargo test -p voxlet-ffi --features native-compiler
       - name: Check slim render-only WASM build
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown
+      - name: Check standalone compiler without the player
+        run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown --no-default-features --features web-compiler
       - name: Check web-compiler WASM feature
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
 

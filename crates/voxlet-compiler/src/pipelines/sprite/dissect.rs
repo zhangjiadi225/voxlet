@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
+use voxlet_format::VoxletLimits;
 
 use super::chroma::{
     auto_slice_components, normalize_frames_with_pixelize, premultiplied_lanczos_resize,
@@ -10,7 +11,9 @@ use super::chroma::{
 };
 use super::manifest::{slice_manifest_frames, subsample_frames, try_load_manifest_for_source};
 use super::normal_map::generate_sprite_normal_map;
-use super::pack_writer::{load_rgba_file, write_dissected_pack_and_scene, PackWriteParams};
+use super::pack_writer::{
+    build_dissected_world_bundle, load_rgba_file, write_dissected_pack_and_scene, PackWriteParams,
+};
 use super::types::{
     ActionClipRange, DissectActionsOptions, DissectSpriteOptions, DissectSpriteReport,
 };
@@ -162,6 +165,34 @@ pub fn dissect_spritesheet_to_pack(
     out_scene_dir: Option<&Path>,
     opts: &DissectSpriteOptions,
 ) -> Result<DissectSpriteReport, CompileError> {
+    with_spritesheet(image_path, opts, |params| {
+        let rep = write_dissected_pack_and_scene(params, out_pack_dir, out_scene_dir)?;
+        if opts.export_normal_map {
+            write_sprite_normal_maps(&opts.id, params.norm_frames, out_pack_dir)?;
+        }
+        Ok(rep)
+    })
+}
+
+/// Compile the same frames and clips directly, without exporting a source pack
+/// or pulling the general-purpose scene and asset-pack importers into mobile SDKs.
+pub fn dissect_spritesheet_to_vxc(
+    image_path: &Path,
+    opts: &DissectSpriteOptions,
+    limits: &VoxletLimits,
+) -> Result<(Vec<u8>, DissectSpriteReport), CompileError> {
+    let (bundle, report) = with_spritesheet(image_path, opts, |params| {
+        Ok(build_dissected_world_bundle(params))
+    })?;
+    bundle.validate_limits(limits)?;
+    Ok((bundle.encode_vxc()?, report))
+}
+
+fn with_spritesheet<T>(
+    image_path: &Path,
+    opts: &DissectSpriteOptions,
+    finish: impl FnOnce(&PackWriteParams<'_>) -> Result<T, CompileError>,
+) -> Result<T, CompileError> {
     let (raw_frames, base_fps, detected_bg, used_manifest) = if is_vxasset_dir(image_path) {
         let (frames, fps) = load_vxasset_frames(image_path)?;
         let sliced = if frames.len() == 1 {
@@ -229,6 +260,7 @@ pub fn dissect_spritesheet_to_pack(
         used_manifest,
         effective_pixelize.as_ref(),
     );
+    drop(subsampled);
 
     let clip_ranges: Vec<ActionClipRange> = if opts.clips.is_empty() {
         vec![ActionClipRange {
@@ -251,23 +283,15 @@ pub fn dissect_spritesheet_to_pack(
             .collect()
     };
 
-    let rep = write_dissected_pack_and_scene(
-        &PackWriteParams {
-            id: &opts.id,
-            norm_frames: &norm_frames,
-            frame_size,
-            clip_ranges: &clip_ranges,
-            world_height_voxels: opts.world_height_voxels,
-            detected_bg_rgb: detected_bg,
-            indexed_delta: opts.indexed_delta,
-        },
-        out_pack_dir,
-        out_scene_dir,
-    )?;
-    if opts.export_normal_map {
-        write_sprite_normal_maps(&opts.id, &norm_frames, out_pack_dir)?;
-    }
-    Ok(rep)
+    finish(&PackWriteParams {
+        id: &opts.id,
+        norm_frames: &norm_frames,
+        frame_size,
+        clip_ranges: &clip_ranges,
+        world_height_voxels: opts.world_height_voxels,
+        detected_bg_rgb: detected_bg,
+        indexed_delta: opts.indexed_delta,
+    })
 }
 
 /// Dissects multiple named actions (each a spritesheet + optional manifest OR a list of frame images)

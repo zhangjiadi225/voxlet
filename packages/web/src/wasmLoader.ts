@@ -1,12 +1,11 @@
 import type { WasmVoxletModule } from '@voxlet/protocol';
 
 /**
- * Loads the bundled wasm-bindgen WebGPU glue module shipped inside `@voxlet/web`.
- * Uses a static package specifier so Vite, Rollup, Webpack 5, Next.js, and native ESM
- * can resolve and serve `voxlet_ffi.js` alongside `voxlet_ffi_bg.wasm`.
+ * Resolve the glue within this distribution. A package-name import would make
+ * the combined SDK pull in the separate playback-only package as well.
  */
 export async function loadBundledVoxletWasm(): Promise<WasmVoxletModule> {
-  return (await import('@voxlet/web/wasm')) as unknown as WasmVoxletModule;
+  return (await import('../wasm/voxlet_ffi.js')) as unknown as WasmVoxletModule;
 }
 
 /**

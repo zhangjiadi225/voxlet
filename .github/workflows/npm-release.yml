@@ -36,12 +36,17 @@ jobs:
         id: setup-ndk
         with:
           ndk-version: r27c
-      - name: Build Web WASM
-        run: cargo xtask package-web
+      - name: Build playback, compiler and combined WebAssembly modules
+        run: |
+          cargo xtask package-web
+          cargo xtask package-web --compiler-only
+          cargo xtask package-web --with-compiler
       - name: Build Android JNI libs
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: cargo xtask package-android --skip-aar
+        run: |
+          cargo xtask package-android --render-only --skip-aar
+          cargo xtask package-android --skip-aar
       - uses: actions/upload-artifact@v4
         with:
           name: web-wasm
@@ -50,6 +55,18 @@ jobs:
         with:
           name: native-android
           path: packages/native/android/prebuilt/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-compiler-only
+          path: target/wasm-compiler-only/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-compiler
+          path: target/wasm-compiler/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-android-player
+          path: target/native-android-player/
 
   build-apple:
     name: Build iOS XCFramework & macOS CLI
@@ -61,7 +78,9 @@ jobs:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Build iOS XCFramework
-        run: cargo xtask package-ios
+        run: |
+          cargo xtask package-ios --render-only
+          cargo xtask package-ios
       - name: Build CLI (darwin-arm64)
         run: cargo xtask package-cli --target aarch64-apple-darwin
       - name: Build CLI (darwin-x64)
@@ -70,6 +89,10 @@ jobs:
         with:
           name: native-ios
           path: packages/native/ios/prebuilt/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-ios-player
+          path: target/native-ios-player/
       - uses: actions/upload-artifact@v4
         with:
           name: cli-darwin-arm64
@@ -136,8 +159,24 @@ jobs:
           path: packages/native/android/prebuilt/
       - uses: actions/download-artifact@v4
         with:
+          name: wasm-compiler-only
+          path: target/wasm-compiler-only/
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm-compiler
+          path: target/wasm-compiler/
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-android-player
+          path: target/native-android-player/
+      - uses: actions/download-artifact@v4
+        with:
           name: native-ios
           path: packages/native/ios/prebuilt/
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-ios-player
+          path: target/native-ios-player/
       - uses: actions/download-artifact@v4
         with:
           name: cli-darwin-arm64

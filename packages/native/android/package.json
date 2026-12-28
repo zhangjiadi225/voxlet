@@ -18,7 +18,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "prebuilt",
+    "prebuilt/jniLibs/*/libvoxlet_ffi.so",
+    "prebuilt/java/com/voxlet/VoxletView.kt",
+    "prebuilt/consumer-rules.pro",
     "index.cjs",
     "LICENSE"
   ]

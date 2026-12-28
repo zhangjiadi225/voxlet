@@ -11,6 +11,8 @@
     "build:cli": "cargo xtask package-cli",
     "build:ts": "pnpm -r --filter './packages/*' build",
     "build:apps": "pnpm -r --filter './apps/*' build",
+    "package:engine": "cargo xtask package-engine && pnpm run build:ts",
+    "pack:engine": "node scripts/npm-publish.mjs --dry-run --engine-only",
     "package:npm": "cargo xtask package-npm && pnpm run build:ts",
     "pack:npm": "node scripts/npm-publish.mjs --dry-run",
     "publish:npm": "node scripts/npm-publish.mjs",

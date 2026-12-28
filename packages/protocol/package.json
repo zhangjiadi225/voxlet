@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "description": "Zero-dependency shared Host <-> Rust Engine packet & event protocol across Web WASM and React Native",
   "repository": {
     "type": "git",
@@ -22,11 +23,12 @@
     }
   },
   "files": [
-    "dist",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json --sourceMap false --declarationMap false"
   },
   "devDependencies": {
     "typescript": "^5.7.0"

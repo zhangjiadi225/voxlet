@@ -1,4 +1,4 @@
-declare module '@voxlet/web/wasm' {
+declare module '*/wasm/voxlet_ffi.js' {
   import type { WasmVoxletModule } from '@voxlet/protocol';
   const init: WasmVoxletModule['default'];
   export const authorEntity: WasmVoxletModule['authorEntity'];

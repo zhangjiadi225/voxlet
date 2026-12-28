@@ -153,7 +153,7 @@ pub struct SceneRecipeSpec {
     pub auto_frame_cameras: Vec<AutoFrameCameraRule>,
 }
 
-fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F) -> usize
+pub(crate) fn upsert_by_id<T, F>(list: &mut Vec<T>, item: T, id_fn: F) -> usize
 where
     F: Fn(&T) -> &str,
 {

@@ -26,7 +26,10 @@ mod types;
 mod video;
 
 pub use chroma::{remove_background_floodfill, run_matting_sidecar, tight_alpha_bbox};
-pub use dissect::{dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack};
+pub use dissect::{
+    dissect_actions_to_pack, dissect_dir_to_pack, dissect_spritesheet_to_pack,
+    dissect_spritesheet_to_vxc,
+};
 pub use hand_drawn::{import_hand_drawn_to_pack, HandDrawnOptions};
 pub use layers::{
     auto_depth_layers_from_image, depth_map_layers_from_image, dissect_layers_to_pack,
@@ -55,6 +58,46 @@ mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
     use std::fs;
+
+    #[test]
+    fn direct_sheet_matches_pack_import_and_applies_limits() {
+        use crate::{media::storage::ScratchDir, recipe::compile_scene_file};
+        use voxlet_format::VoxletLimits;
+
+        let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let source = tmp.path().join("sheet.png");
+        let scene = tmp.path().join("scene");
+        let pack = tmp.path().join("pack");
+        let mut sheet = RgbaImage::new(32, 16);
+        for y in 4..12 {
+            for x in 4..12 {
+                sheet.put_pixel(x, y, Rgba([180, 30, 10, 255]));
+                sheet.put_pixel(x + 16, y, Rgba([10, 30, 180, 255]));
+            }
+        }
+        sheet.save(&source).unwrap();
+        let opts = DissectSpriteOptions {
+            id: "sample".into(),
+            grid: Some((2, 1)),
+            target_height: 16,
+            indexed_delta: Some(true),
+            ..DissectSpriteOptions::default()
+        };
+        let limits = VoxletLimits::default();
+        let (bytes, report) = dissect_spritesheet_to_vxc(&source, &opts, &limits).unwrap();
+        let saved = dissect_spritesheet_to_pack(&source, &pack, Some(&scene), &opts).unwrap();
+        let world = compile_scene_file(&scene.join("scene.json"), &limits).unwrap();
+        assert_eq!(report.frame_count, 2);
+        assert_eq!(report.frame_size, saved.frame_size);
+        assert_eq!(report.clip_ids, saved.clip_ids);
+        assert_eq!(bytes, world.encode_vxc().unwrap());
+
+        let restricted = VoxletLimits {
+            max_actors: 0,
+            ..limits
+        };
+        assert!(dissect_spritesheet_to_vxc(&source, &opts, &restricted).is_err());
+    }
 
     #[test]
     fn parses_aboutme_pets_manifest_and_preserves_jump_in_union_mode() {

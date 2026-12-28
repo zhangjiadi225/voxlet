@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "description": "WebAssembly + WebGPU browser binding for the Rust Voxlet hybrid pixel engine (zero-config bundled WASM)",
   "repository": {
     "type": "git",
@@ -31,12 +32,16 @@
     "./wasm/voxlet_ffi_bg.wasm": "./wasm/voxlet_ffi_bg.wasm"
   },
   "files": [
-    "dist",
-    "wasm",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "wasm/voxlet_ffi.js",
+    "wasm/voxlet_ffi.d.ts",
+    "wasm/voxlet_ffi_bg.wasm",
+    "wasm/voxlet_ffi_bg.wasm.d.ts",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json --sourceMap false --declarationMap false"
   },
   "dependencies": {
     "@voxlet/protocol": "workspace:*"

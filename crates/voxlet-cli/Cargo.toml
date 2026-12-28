@@ -16,6 +16,6 @@ serde_json.workspace = true
 voxlet-compiler.workspace = true
 voxlet-authoring.workspace = true
 voxlet-format.workspace = true
-voxlet-gpu.workspace = true
+voxlet-gpu = { workspace = true, features = ["native-media"] }
 voxlet-sim.workspace = true
 wgpu.workspace = true

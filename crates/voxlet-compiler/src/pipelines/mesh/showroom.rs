@@ -17,7 +17,7 @@ use super::surfel::{bake_animated_glb_to_surfel, bake_mesh_to_surfel};
 use super::types::{BakeAnimMode, BakeAnimOptions, BakeMeshReport, MeshRepresentation};
 use super::voxelize::bake_mesh_to_sparse_brick;
 use crate::pack::CompileError;
-use crate::recipe::SceneRecipeSpec;
+use crate::recipe::upsert_by_id;
 
 fn default_static_clips(_max_dim: f32) -> Vec<MotionClip3D> {
     let quat_euler_zyx = |yaw: f32, pitch: f32, roll: f32| -> [f32; 4] {
@@ -131,7 +131,13 @@ pub(crate) fn build_showroom_from_parts(
     let light_radius = max_dim * 1.85;
     let target_z = height_z * 0.45;
     let tour_h = (max_dim * 1.42).max(40.0);
-    let recipe = SceneRecipeSpec {
+    // The stage has a fixed camera tour and no world operations. Keep the
+    // recipe's last-write-wins brick IDs without cloning a second full scene.
+    let mut stage_bricks = Vec::with_capacity(bricks.len());
+    for brick in bricks {
+        upsert_by_id(&mut stage_bricks, brick, |b| b.id.as_str());
+    }
+    let bundle = VoxletWorldBundle {
         meta: BundleMetadata {
             id: format!("{id}-stage"),
             title: format!("{id} — 3D Sparse Surface Showroom"),
@@ -139,8 +145,7 @@ pub(crate) fn build_showroom_from_parts(
             description:
                 "Baked sparse surface shell with studio lighting and 3D skeletal animations.".into(),
         },
-        packs: vec![],
-        palette: None,
+        palette: pal,
         environment: EnvironmentSpec {
             world_min: [-hf - 8.0, -hf - 8.0, 0.0],
             world_max: [hf + 8.0, hf + 8.0, max_dim + 24.0],
@@ -179,13 +184,13 @@ pub(crate) fn build_showroom_from_parts(
             silk_bg_night_rgba: [10, 14, 24, 255],
             ..EnvironmentSpec::default()
         },
-        world_ops: vec![],
-        extra_bricks: bricks,
-        extra_cards: vec![],
+        chunks: vec![],
+        bricks: stage_bricks,
+        cards: vec![],
         placed_cards: vec![],
-        extra_rigs: vec![rig],
-        extra_surfels: vec![],
-        extra_surfel_bindings: vec![],
+        rigs: vec![rig],
+        surfels: vec![],
+        surfel_bindings: vec![],
         splines: vec![],
         actors: vec![SceneActorSpec {
             id: "baked_mesh".into(),
@@ -248,11 +253,7 @@ pub(crate) fn build_showroom_from_parts(
                 easing: voxlet_format::EasingKind::Linear,
             })
             .collect(),
-        spatial_placements: vec![],
-        auto_frame_cameras: vec![],
     };
-    let mut bundle = crate::recipe::compile_recipe(&recipe);
-    bundle.palette = pal;
 
     (pack, bundle)
 }
