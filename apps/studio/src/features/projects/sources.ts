@@ -2,7 +2,7 @@ import type { VoxletStoryboardSequence as Board } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
 import { parseStoryboard, type SceneState } from '../../playback/index.ts';
 
-export type Source = Pick<StudioAsset, 'id' | 'category' | 'label' | 'notice' | 'upscale' | 'localOnly' | 'drawing'> & {
+export type Source = Pick<StudioAsset, 'id' | 'category' | 'hasParallax' | 'label' | 'notice' | 'upscale' | 'localOnly' | 'drawing'> & {
   bytes: Uint8Array;
 };
 
@@ -22,8 +22,8 @@ export interface LoadedSource {
 
 export function sourceOf(asset: StudioAsset, bytes: Uint8Array): Source {
   // Keep editor thumbnails, object URLs and calibration reference images out of the project.
-  const { id, category, sourceLabel, label, notice, upscale, localOnly } = asset;
-  return { id, category, label: sourceLabel ?? label, notice, upscale, localOnly, bytes, drawing: asset.drawing };
+  const { id, category, hasParallax, sourceLabel, label, notice, upscale, localOnly } = asset;
+  return { id, category, hasParallax, label: sourceLabel ?? label, notice, upscale, localOnly, bytes, drawing: asset.drawing };
 }
 
 // Legacy boards used a registered URL or a label. Resolve them once, never fetch a

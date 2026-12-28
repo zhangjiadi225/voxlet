@@ -54,7 +54,7 @@ test('a cast reopens with independent live layers, exact seeks and inherited pha
   const bytes = duet();
   const engine = mod.WasmVoxletEngine.createHeadless();
   const stage = headlessStage(engine);
-  const primary = { id: 'duet', bytes, category: '2.5d-layer', label: 'Duet', notice: 'MIT', upscale: 1 };
+  const primary = { id: 'duet', bytes, category: '2d-sprite', hasParallax: true, label: 'Duet', notice: 'MIT', upscale: 1 };
   try {
     engine.loadVxc(bytes);
     stage.sendPackets([{ cmd: 'setPaused', paused: true },
@@ -95,7 +95,7 @@ test('group offsets and a local correction survive export setup, reverse and pro
   const bytes = duet('swing-pair');
   const engine = mod.WasmVoxletEngine.createHeadless();
   const stage = headlessStage(engine);
-  const primary = { id: 'duet', bytes, category: '2.5d-layer', label: 'Duet', notice: 'MIT', upscale: 1 };
+  const primary = { id: 'duet', bytes, category: '2d-sprite', hasParallax: true, label: 'Duet', notice: 'MIT', upscale: 1 };
   try {
     engine.loadVxc(bytes);
     const meta = stage.getInspectionMeta();

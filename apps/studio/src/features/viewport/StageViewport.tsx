@@ -153,7 +153,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   }
   const showDragToggle =
     surfaceView || selectedAsset.category === '3d-voxel' ||
-    selectedAsset.category === '2.5d-layer' ||
+    selectedAsset.hasParallax ||
     selectedAsset.defaultDragMode === 'orbit';
   const showTourToggle = surfaceView || selectedAsset.category === '3d-voxel' || tourPlaying;
   const morphNames = lang === 'zh' ? MORPH_STYLE_NAMES_ZH : MORPH_STYLE_NAMES_EN;

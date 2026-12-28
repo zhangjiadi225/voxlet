@@ -141,7 +141,7 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
         style={{ '--tint': item.tint ?? '#7ea7c4' } as React.CSSProperties}>
         <span className="vx-example-art">
           <img src={item.image} loading="lazy" alt="" />
-          <span className="vx-example-play">{item.group === 'drawings' || item.group === 'parts'
+          <span className="vx-example-play">{item.group === 'drawings'
             ? <ArrowUpRight size={14} /> : <IconPlay size={12} />}</span>
         </span>
         <span className="vx-example-info">
@@ -186,7 +186,7 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
             <h3>{tr(GROUPS[key][0], GROUPS[key][1])}
               {key === 'styles' && <small>{tr('Preview a look or open a copy', '点选试播，喜欢再打开副本')}</small>}
               {key === 'storyboards' && <small>{tr('Preview and remix', '点击试播，可套用到当前素材')}</small>}
-              {(key === 'scenes' || key === 'parts') && <small>{tr('Non-commercial', '仅限非商业演示')}</small>}
+              {key === 'scenes' && <small>{tr('Non-commercial', '仅限非商业演示')}</small>}
             </h3>
             {section === 'styles' && <div className="vx-style-choices" role="group"
               aria-label={tr('Find a style by subject', '按创作方向推荐风格')}>
