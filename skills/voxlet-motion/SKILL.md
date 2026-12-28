@@ -1,11 +1,17 @@
 ---
 name: voxlet-motion
-description: Design and revise Voxlet motion, including entrances, contact, follow-through, coordinated actors, camera beats and progressive particle effects. Use when poses read well but playback feels abrupt, disconnected, mistimed or hard to follow.
+description: Design and revise Voxlet motion, from a still or video to key poses, in-betweens, timed holds, directional walks and loops. Use for contact, follow-through, coordinated actors, camera beats, progressive particle effects or playback that feels abrupt or mistimed.
 ---
 
 # Direct the action
 
 State the main visual event in a sentence. Use the brief, approved poses and [reference observations](../voxlet-reference/SKILL.md) to decide where attention belongs before, during and after the event. Omit helpers that compete with it. Leave the user's style in control.
+
+## Choose what needs to move
+
+Try the existing drawings, joints and clocks first. A held expression can follow a rotating head. Turning a hand edge-on may require a new drawing. For a late impact, try shortening the preceding hold before changing the art.
+
+For drawn action, use [key poses, selective in-betweens and timing](references/drawn-actions.md) to block a move from a still, adapt a performance clip or repair a stride. Pass the ordered poses, holds, support intervals, contact cues and protected details to [drawing production](../voxlet-craft/references/drawing-sheets.md). For an existing rig or effect, continue with its tracks below.
 
 ## Block the event
 

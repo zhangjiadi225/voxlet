@@ -1,6 +1,6 @@
 ---
 name: voxlet-craft
-description: Produce, dissect, bake, batch-manufacture, choreograph, and GPU-QA high-quality Voxlet Asset Packs (`pack.json` / `.vxpack`) and hybrid pixel/voxel worlds (`scene.json` / `.vxc`) using zero-token-waste Rust CLI tools.
+description: Create or revise Voxlet assets and worlds. Use for sprite sheets, drawn animation, local frame repairs, editable layers, particle surfaces, 3D mesh baking, batch production, choreography and GPU review of packs (pack.json or .vxpack) and scenes (scene.json or .vxc).
 ---
 
 # Voxlet Craft — Asset & World Production Guide (生产指南)
@@ -18,6 +18,8 @@ Use this skill for editable pixel and particle entities and whenever **creating,
 
 Use [reference analysis](../voxlet-reference/SKILL.md) when the user supplies a target, [motion design](../voxlet-motion/SKILL.md) for timed action and [dynamic visual QA](../voxlet-visual-qa/SKILL.md) before accepting an animated result. These workflows apply across styles. A reference or an established direction takes precedence over presets.
 
+For a new action from a still or video, a set of views, or a correction to one drawing, use [drawing production and repair](references/drawing-sheets.md). Start at the first missing step. Keep the accepted art untouched and draw only what existing poses, transforms or timing cannot convey.
+
 For [image layers and inpainting](../../docs/MODEL_PLANES.md), reuse the user's masks or layers when available. Mark each part's missing area in `targets`. Check the requested, applied and discarded pixel counts. Move the occluder in a trial and inspect the exposed area. Keep inferred backing separate from observed pixels. With only a flattened image, review the segmenter's boundaries before relying on the result.
 
 For file formats, coordinate conventions, editing commands and preview limits, see [particle world authoring](../../docs/PARTICLE_WORLDS.md).
@@ -32,7 +34,9 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 | **No image** (8–48px retro pet, icon, Socket prop) | `voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc --json` *(MCP: `voxlet_craft_pixel`)* | `voxlet render-qa pet.vxc --out qa --sprite-qa` *(MCP: `voxlet_sprite_qa`)* |
 | **Unlabelled PNG or sheet → editable parts** | `voxlet entity query sheet.png --request '{"op":"regions","options":{"grid":[4,2],"group":"rgba"},"map":{"frame":0}}'` | Inspect the numbered runs, [confirm ownership](../../docs/AUTHORING.md#turning-a-drawing-into-editable-parts) with the returned `source_id`, and leave hidden colors and ambiguous sides unknown |
 | **Convert layers to editable particles** | `voxlet entity edit project --request '{"mode":"split","entity_id":"sample","input":{"kind":"layers","layers":["rear.png","front.png"]}}'` | Use a fresh project. Supply aligned back-to-front planes from external tools. For one still, a [mask or seed](../../docs/AUTHORING.md#split-one-editable-target) selects particles during import. Check `source_point_counts` and `partial_alpha`. |
-| **2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
+| **Editable sheet with uneven holds** | [Plan and confirm the sheet](references/drawing-sheets.md#keep-uneven-holds) with `sprite_plan` and `regions` | Compare source cells, `beats_ms` and the drawing on each side of contact |
+| **Fixed-canvas hand drawing** | `voxlet dissect-sprite art.png --hand-drawn --out-vxc art.vxc` | [Proof a single unquantized frame](../../docs/AUTHORING.md#proofing-a-hand-drawn-sprite) over different backgrounds |
+| **Uniform-rate 2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |
 | **Short video / GIF → pixel sprite** | `voxlet dissect-video walk.mp4 --fps 16 --auto-loop --out-vxc walker.vxc --json` *(NOT `voxlet video`)* | `voxlet check walker.vxc --json` + `--sprite-qa` |
 | **2.5D layered cutouts** | `voxlet dissect-layers --from-image art.png --auto-layers 3 --out-vxc diorama.vxc --json` | `voxlet render-qa diorama.vxc --out qa` |
 | **3D `.glb` / `.vrm` / `.obj` model** | `voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc --json` *(MCP: `voxlet_convert_asset`)* | `voxlet inspect hero.vxc --summary --json` + `render-qa` |
@@ -89,7 +93,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 ## Standard Production Loop
 
 1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v5|storyboard|host-packet> --example`.
-2. **Run one-step asset builder** (`craft-pixel`, `dissect-sprite`, `dissect-video`, `dissect-layers`, or `bake-mesh`) with `--out-vxc target/<name>.vxc --json` (or `--out-pack` + `--out-scene` when authoring reusable packs). Follow [`references/pipeline-recipes.md`](./references/pipeline-recipes.md).
+2. **Build from the chosen source.** For an editable entity use `voxlet entity build` and take the representation's `.vxc` path from `entity-build.json`. For direct asset conversion follow the [pipeline recipes](./references/pipeline-recipes.md) with `--out-vxc target/<name>.vxc --json` or `--out-pack` + `--out-scene` for reusable packs.
 3. **Validate & inspect IDs**:
    ```bash
    ./target/release/voxlet check target/<name>.vxc --json

@@ -1,6 +1,6 @@
 ---
 name: voxlet-visual-qa
-description: Verify moving Voxlet assets and scenes with engine checks, GPU frames, playback and matched comparisons. Use before accepting a trial, shipping a scene, reporting fidelity, or diagnosing a difference between a still and playback.
+description: Review moving Voxlet assets and scenes with engine checks, GPU frames, playback and matched comparisons. Use for grip errors, sliding feet, jitter, loop seams, local repairs, fidelity reports and review before acceptance or delivery.
 ---
 
 # Review the performance
@@ -15,4 +15,22 @@ Record the exact source revision, cast, clip, camera, dimensions, sampling setti
 - Play through the wrap and compare the final sample, the first sample and the neighbours on both sides. For synchronized motion, jump to a late event, pause, reverse if supported, then resume. Compare background, pose, particle coverage and camera with forward playback at that time. For stateful simulation use a controlled restart.
 - If a defect appears, isolate one layer or one track. Change one cause and rerun the affected interval plus the original wide view. Preserve accepted elements.
 
-Report the exact evidence, reproduction time, remaining limitations and what was actually watched. If a required check is unavailable, leave the candidate unaccepted. Keep review renders outside the source tree unless a published preview was requested.
+## Review drawn action
+
+Compare the approved art, the returned drawings and the actual playback at the same events. Find the first stage where they diverge. Arrange the relevant poses side by side at a common scale with times and a ground guide. Inspect enlarged strips of the head, hands with their prop, and feet with the ground. Include a neighbouring pose on each side of a suspected error. Keep full frames alongside crops so recentering cannot hide travel.
+
+| Symptom | Evidence to inspect | Smallest useful response |
+|---|---|---|
+| Hands swap, double or lose a grip | Follow each sleeve to its shoulder across the overlap. Compare grip order, handle length in like views, negative space and any temporary color left behind. | Revisit ambiguous masks or the pose instruction. [Repair a single drawing](../voxlet-craft/references/drawing-sheets.md#repair-one-occurrence) when its neighbours are sound. |
+| Scale flickers or a limb snaps back | Compare a stable landmark and the same point over three poses. Check row scale, pixel spacing, holds and camera movement. A deliberate rebound can reverse just as fast. | Correct a shared layout error once. Redraw only a faulty silhouette. |
+| Contact looks late or disappears | Check the last clear gap, first contact and release on the actor clock. Inspect the resolved action, pose and draw order. An anchor can move correctly while the hand is hidden or its drawn fingertip has shifted. | Fix timing, attachment or artwork according to the first mismatch. Review visibility in the actual render. |
+| A walk repeats the same leg or pops on turning | Compare same-foot contacts, travel direction and velocity across the wrap. Turn actor and camera separately through each relevant sector edge. Check asymmetric details and [the displayed variant](../../docs/AUTHORING.md#playback-identity-and-sampling). | Recut a half-stride loop or revise just the affected view and contact phase. |
+| A local fix changes another pose | Compare source pixels including alpha outside the allowed region, other uses of the drawing, loop endpoints and other actors sharing the asset. Compare the final composite separately under matched settings. | Restore the last good version, check source sharing and make a narrower candidate. |
+
+**Measure support in one coordinate system.** Label the supported foot and interval from the action. Follow the same sole point relative to the ground, including actor and window travel exactly once. Continue across a loop seam when the foot stays planted. For example, 8 pixels of travel and 5 pixels of opposite local foot motion leave 3 pixels of slip. Report peak drift, units, time and any tolerance from the brief. Exclude swing and flight. If the foot is obscured or the ground motion is unknown, mark that interval unresolved. The bottom of a sprite or a card's `--sprite-qa` estimate can belong to a shadow or prop.
+
+**Check cues separately.** In the [strike example](../voxlet-motion/references/drawn-actions.md#worked-timing-for-a-single-hammer-strike), inspect 166, 167, 199 and 200 ms for the gap, contact and release. If a host subscribes, advancing from 149 to 201 ms should cross the 167 ms cue once, even if no displayed frame catches it. An [actor seek](../../docs/ANIMATION.md#event-boundaries) is silent. A cue alone cannot prove visual contact.
+
+## Report the result
+
+Distinguish measured failures, suspected visual defects and unobserved intervals. Give the actor, action, part, reproduction time, expected result, actual evidence and smallest next correction for each issue. Report what was actually watched. If a required check is unavailable, leave the candidate unaccepted. Keep review renders outside the source tree unless a published preview was requested.
