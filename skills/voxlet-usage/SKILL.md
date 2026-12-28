@@ -104,6 +104,8 @@ See [`references/host-integration.md`](./references/host-integration.md) for `Vo
 
 For a live session follow the [agent runtime guide](../../docs/AGENT_RUNTIME.md). Query `actorControl` on the mounted renderer. Use `observeActors({ near: { actorId, radius, limit } })` or the CLI tool `voxlet_observe_actors` for live positions before requesting full pose samples. Use `beginVoxletTurn` for simultaneous decisions and expose only each assigned seat's tools. Echo both `cursor` and `seatToken`. Re-observe stale decisions. The host controls membership, the clock and external game rules. Read [action timing](../../docs/ANIMATION.md) and [native effects](../../docs/EFFECTS.md) before attaching a visual to an animation marker. The CLI MCP session and mounted browser have independent scene state.
 
+For [performance readings](../../docs/AGENT_RUNTIME.md#inspect-performance) use `stage.current?.getPerformance()` in the web host. In native MCP, render the current view and call `voxlet_performance` with `{}`. Compare the same viewport, camera and pose. Report synchronous readback time separately from browser frame intervals.
+
 ## 4. Verification Commands
 
 ```bash

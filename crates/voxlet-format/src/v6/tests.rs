@@ -72,7 +72,7 @@ fn base_bundle() -> VoxletWorldBundle {
             bounds_max: [1.0; 3],
             radius_scale: 1.0,
             surface_area: 1.0,
-            points: vec![pt],
+            points: vec![pt].into(),
             skin: None,
             lod_levels: vec![SurfelLodLevel {
                 count: 1,

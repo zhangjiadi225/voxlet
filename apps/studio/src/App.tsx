@@ -18,7 +18,7 @@ import {
 } from './playback';
 import { TopBar, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
-import { InspectorPanel, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
+import { InspectorPanel, PerformanceCard, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import {
@@ -155,6 +155,7 @@ export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('live');
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [fps, setFps] = useState(60);
+  const readPerformance = useRef<(() => void) | null>(null);
   const [paused, setPaused] = useState(false);
   const [nightBlend, setNightBlend] = useState(0);
   const [timeScale, setTimeScale] = useState(1);
@@ -439,6 +440,17 @@ export const App: React.FC = () => {
       setDockMode('storyboard');
     },
   });
+  const { cache, downloadCount } = projects;
+  const [cacheBytes, setCacheBytes] = useState(0);
+  useEffect(() => {
+    const boards = [...savedBoards.current.values(), storyboard];
+    if (previousBoard) boards.push(previousBoard);
+    const { bytes, evicted } = cache.trim(projectAssets, selectedAssetId, boards);
+    setCacheBytes(bytes);
+    if (evicted.size) setAssets(prev => prev.map(a => a.study && evicted.has(a.id)
+      ? { ...a, bundleBytes: undefined, drawing: undefined } : a));
+  }, [cache, downloadCount, projectAssets, selectedAssetId, storyboard, previousBoard]);
+
   const { cancel: stopStoryboard, preview, draft } = projects;
   const playStoryboard = () => { void preview.play(storyboard); };
   const changeBoard = (next: VoxletStoryboardSequence, undo = false) => {
@@ -908,8 +920,9 @@ export const App: React.FC = () => {
       if (request !== selectionRequestRef.current) return;
       const ready = { ...asset, bundleBytes: primary.bytes, drawing: primary.drawing,
         notice: primary.notice, actorId: scene.actor, category: primary.category };
-      savedBoards.current.set(asset.id, board);
-      restoredScenes.current.set(asset.id, scene);
+      // A cold revisit rebuilds the immutable source, never the user's draft.
+      if (!savedBoards.current.has(asset.id)) savedBoards.current.set(asset.id, board);
+      if (!restoredScenes.current.has(asset.id)) restoredScenes.current.set(asset.id, scene);
       setAssets(prev => prev.map(a => a.id === asset.id ? ready : a));
       selectAsset(ready);
     });
@@ -1303,7 +1316,10 @@ export const App: React.FC = () => {
           onRunShowcase={runShowcase}
           onStopShowcase={stopShowcase}
           onEvents={handleEvents}
-          onFpsSample={setFps}
+          onFpsSample={rate => {
+            setFps(rate);
+            readPerformance.current?.();
+          }}
           onError={(msg) => {
             setFallbackReason(msg);
             setViewMode('preview');
@@ -1343,6 +1359,9 @@ export const App: React.FC = () => {
         />
 
         <InspectorPanel
+          performance={viewMode === 'live' && (
+            <PerformanceCard stage={stageRef} cacheBytes={cacheBytes} assetId={selectedAssetId} read={readPerformance} />
+          )}
           creationStatus={<ProjectStatus controls={projects} />}
           creation={<ProjectPanel key={selectedAsset.id} controls={projects} asset={selectedAsset}
             assets={projectAssets} meta={calibrating ? null : inspectionMeta} board={storyboard} clip={activeClipId}

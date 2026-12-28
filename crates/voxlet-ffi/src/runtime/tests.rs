@@ -922,7 +922,7 @@ fn build_surfel_bundle() -> VoxletWorldBundle {
         bounds_max,
         radius_scale,
         surface_area: 16.0,
-        points: pts,
+        points: pts.into(),
         skin: None,
         lod_levels: vec![SurfelLodLevel {
             count: 2,

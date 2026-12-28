@@ -57,7 +57,7 @@ pub use scene_graph::{
 pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
 pub use surfel::{
     SurfelAsset, SurfelLodLevel, SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget,
-    SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
+    SurfelPoints, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
 };
 pub use v6::{
     CAP_DISCRETE_APPEARANCE, CAP_INTERACTIONS, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH,
@@ -772,7 +772,7 @@ mod tests {
             bounds_max: [1.0, 1.0, 2.0],
             radius_scale: 1.0,
             surface_area: 12.0,
-            points: vec![packed],
+            points: vec![packed].into(),
             skin: None,
             lod_levels: vec![SurfelLodLevel {
                 count: 1,
@@ -798,7 +798,7 @@ mod tests {
             .expect("decode .vxc");
         assert_eq!(shell_dec.surfels.len(), 1);
         assert_eq!(shell_dec.surfel_bindings.len(), 1);
-        assert_eq!(shell_dec.surfels[0].points, vec![packed]);
+        assert_eq!(shell_dec.surfels[0].points[..], [packed]);
     }
 
     #[test]

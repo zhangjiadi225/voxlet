@@ -185,6 +185,7 @@ pub(crate) struct SurfelRendererState {
     pub draw_ubufs: Vec<wgpu::Buffer>,
     pub pretransformed_buf: Option<wgpu::Buffer>,
     pub pretransformed_cap: usize,
+    low_usage_frames: u8,
     pub indirect_buf: wgpu::Buffer,
     pub buf_generation: u64,
     cached_draw_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
@@ -202,6 +203,26 @@ pub(crate) struct SurfelRendererState {
 }
 
 impl SurfelRendererState {
+    pub(crate) fn release_scratch(&mut self) {
+        self.low_usage_frames = 0;
+        self.pretransformed_buf = None;
+        self.pretransformed_cap = 0;
+        self.cached_compute_bgs.clear();
+        self.cached_pre_bg = None;
+    }
+
+    // Give camera motion and brief LOD changes time to settle before resizing.
+    fn trim_scratch(&mut self, used: usize) {
+        if self.pretransformed_cap > 4096 && used <= self.pretransformed_cap / 4 {
+            self.low_usage_frames += 1;
+            if self.low_usage_frames >= 120 {
+                self.release_scratch();
+            }
+        } else {
+            self.low_usage_frames = 0;
+        }
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let skin_mats_cap = 256usize; // 256 affine 3x4 bone matrices (12 KiB)
         let skin_mats_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -234,6 +255,7 @@ impl SurfelRendererState {
             draw_ubufs: Vec::new(),
             pretransformed_buf: None,
             pretransformed_cap: 0,
+            low_usage_frames: 0,
             indirect_buf,
             buf_generation: 1,
             cached_draw_bgs: Vec::new(),
@@ -953,6 +975,7 @@ impl SurfelRendererState {
         pass: DrawPass<'_>,
     ) -> (Vec<PreparedSurfelDraw>, usize) {
         if snapshot.surfel_instances.is_empty() || self.assets.is_empty() {
+            self.trim_scratch(0);
             return (Vec::new(), 0);
         }
 
@@ -990,6 +1013,7 @@ impl SurfelRendererState {
                 (draws, scratch)
             }
         };
+        self.trim_scratch(scratch);
         if visible.is_empty() {
             return (Vec::new(), 0);
         }

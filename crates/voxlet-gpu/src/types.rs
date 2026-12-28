@@ -26,6 +26,9 @@ pub enum GpuError {
 
 #[derive(Debug, Clone, Copy)]
 pub struct RenderStats {
+    /// Elapsed time for an explicit synchronous offscreen draw and pixel readback.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub render_readback_ms: Option<f64>,
     pub visible_chunks: usize,
     pub total_chunks: usize,
     pub brick_instances: usize,

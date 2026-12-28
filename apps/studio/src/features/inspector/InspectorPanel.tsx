@@ -148,6 +148,7 @@ export interface InspectorPanelProps {
   onApplyStateMachine: (preset: AgentStateMachinePresetId, active: boolean) => void;
   calibration: React.ReactNode;
   creation: React.ReactNode;
+  performance: React.ReactNode;
   creationStatus: React.ReactNode;
   layers?: React.ReactNode;
 }
@@ -247,6 +248,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onApplyStateMachine,
   calibration,
   creation,
+  performance,
   creationStatus,
   layers,
 }) => {
@@ -317,6 +319,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           gap: 10,
         }}
       >
+        {performance}
         {activeTab === 'motion' && (
           <>
             {layers}

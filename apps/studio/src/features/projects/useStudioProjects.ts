@@ -23,6 +23,7 @@ import { usePreview } from './usePreview';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
 import { problemText } from '../../shared/problem';
 import { appendEffect, makeEffect, type EffectOptions } from './templates';
+import { LibraryCache } from './libraryCache';
 import { drawingProject, exampleProject, studyProject } from './examples';
 
 interface Options {
@@ -68,15 +69,22 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   const loaded = useRef<LoadedSource | null>(null);
   // Local imports already own their bytes. Cache only registered downloads so a
   // preview, a subsequent save and an export resolve the same target.
-  const sources = useRef(new Map<string, Source>());
+  const [cache] = useState(() => new LibraryCache());
+  const [downloadCount, setDownloadCount] = useState(0);
   const resolve = useCallback(async (target: StudioAsset, signal: AbortSignal) => {
     if (target.bundleBytes) return readSource(target, signal);
-    const cached = sources.current.get(target.id);
-    if (cached) return cached;
+    const cached = cache.downloads.get(target.id);
+    if (cached) {
+      cache.touch(target.id);
+      return cached;
+    }
     const source = await readSource(target, signal);
-    sources.current.set(target.id, source);
+    signal.throwIfAborted();
+    cache.downloads.set(target.id, source);
+    cache.touch(target.id);
+    setDownloadCount(n => n + 1);
     return source;
-  }, []);
+  }, [cache]);
 
   const inspectBinding = useCallback(async (key: string | undefined, actor: string, signal: AbortSignal) => {
     const target = key ? resolveAsset(assets, key) : asset;
@@ -408,7 +416,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   });
 
   return {
-    title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
+    cache, downloadCount, title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
     preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, loadLibraryStudy, openCopy,
     calibration, draft, fitFrame: settings.fitFrame, openDrawing, colorBase, applyColor,
   };

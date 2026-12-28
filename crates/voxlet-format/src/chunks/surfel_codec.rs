@@ -30,7 +30,7 @@ pub(super) fn header_bytes(a: &SurfelAsset) -> Result<Vec<u8>> {
         bounds_max: a.bounds_max,
         radius_scale: a.radius_scale,
         surface_area: a.surface_area,
-        points: vec![],
+        points: vec![].into(),
         skin: a.skin.as_ref().map(|s| SurfelSkinStream {
             joint_palette: s.joint_palette.clone(),
             influences: vec![],

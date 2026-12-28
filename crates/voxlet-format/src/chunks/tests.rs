@@ -102,7 +102,7 @@ fn shell(n: usize, extended: bool) -> SurfelAsset {
         bounds_max: [1.; 3],
         radius_scale: 1.,
         surface_area: 1.,
-        points,
+        points: points.into(),
         skin: Some(skin),
         lod_levels: vec![
             SurfelLodLevel {
@@ -233,7 +233,7 @@ fn skin_modes_local_deltas_and_remainder_are_bit_exact() {
         }
         let archive = VxcCoreArchive::open(&encoded, &VoxletLimits::default()).unwrap();
         let partial = archive.decode_surfel_up_to_lod(0, 1).unwrap();
-        assert_eq!(partial.points, b.surfels[0].points[..16380]);
+        assert_eq!(partial.points[..], b.surfels[0].points[..16380]);
         assert_eq!(archive.decode_full().unwrap().surfels, b.surfels);
         assert_eq!(
             VoxletWorldBundle::decode_vxc(&encoded, &VoxletLimits::default())
@@ -311,7 +311,7 @@ fn independent_chunks_survive_corrupt_neighbors() {
     );
     assert_eq!(a.decode_rig_clip(0, 1).unwrap().tracks.len(), 10);
     let coarse = a.decode_surfel_up_to_lod(0, 0).unwrap();
-    assert_eq!(coarse.points, b.surfels[0].points[..65]);
+    assert_eq!(coarse.points[..], b.surfels[0].points[..65]);
     assert_eq!(coarse.skin.unwrap().influences.len(), 65);
     assert_eq!(coarse.lod_levels.len(), 1);
     assert!(a.decode_card_gop(0, 0).is_err());
@@ -557,4 +557,22 @@ fn rejects_duplicate_addresses_overlap_and_oversized_expanded_frames() {
             Err(FormatError::Codec(_))
         ));
     }
+}
+
+#[test]
+fn shared_points_preserve_vector_encoding_and_isolate_edits() {
+    let mut a = shell(100, false);
+    let b = a.clone();
+    assert_eq!(a.points.as_ptr(), b.points.as_ptr());
+    assert_eq!(
+        bincode::serialize(&a.points).unwrap(),
+        bincode::serialize(a.points.as_slice()).unwrap()
+    );
+    let original = b.points[3];
+    a.points[3][2] ^= 1;
+    assert_eq!(b.points[3], original);
+    assert_ne!(a.points[3], original);
+    let detached = a.points.as_ptr();
+    a.points[4][2] ^= 1;
+    assert_eq!(detached, a.points.as_ptr());
 }

@@ -340,6 +340,7 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
             .map(tool_text_ok)
             .unwrap_or_else(tool_error),
         "voxlet_load_scene" => call_load_scene(session, args),
+        "voxlet_performance" => call_performance(session),
         "voxlet_scene_graph" => call_scene_graph(session),
         "voxlet_validate" => call_validate(session, args),
         "voxlet_actor_place" => call_actor_place(session, args),
@@ -401,6 +402,27 @@ fn call_load_scene(session: &mut McpSession, args: &Value) -> Value {
         return tool_error(error);
     }
     tool_text_ok(summary)
+}
+
+fn call_performance(session: &McpSession) -> Value {
+    let Some(bundle) = &session.bundle else {
+        return tool_error("no active scene loaded (call voxlet_load_scene first)");
+    };
+    let gpu = session.renderer.as_ref();
+    let last = gpu.and_then(VoxletGpuRenderer::last_render_stats);
+    tool_text_ok(json!({
+        "host": "native_mcp", "generation": session.generation,
+        "scene": bundle.meta.id,
+        "resident_surfels": bundle.surfels.iter().map(|s| s.point_count()).sum::<usize>(),
+        "estimated_gpu_bytes": gpu.map(VoxletGpuRenderer::estimated_scene_bytes),
+        "last_submission": last.map(|stats| json!({
+            "submitted_surfels": stats.active_surfels,
+            "render_readback_ms": stats.render_readback_ms,
+            "virtual_width": stats.virtual_width,
+            "virtual_height": stats.virtual_height,
+        })),
+        "fps": null,
+    }))
 }
 
 fn call_scene_graph(session: &McpSession) -> Value {

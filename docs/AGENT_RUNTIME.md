@@ -123,6 +123,14 @@ Decide each trigger and cancellation once in the host. Let the renderer own the 
 
 For storyboard export, `--clock exact` advances the old state to each boundary, applies equal-time events in file order and then advances the remaining time. The default retains the earlier timing. The [timing guide](ANIMATION.md#export-at-exact-event-times) explains the difference. A new export process does not inherit live tracks.
 
+### Inspect performance
+
+Call `stage.current?.getPerformance()` on the mounted web stage. The snapshot includes `loadGeneration`, `residentSurfels`, `submittedSurfels`, `estimatedGpuBytes`, `fps` and `frameIntervalMs`. The rate and interval cover foreground render callbacks, including stalls. They are null until a fresh half-second sample is ready. Studio counts its own reloadable library bytes separately.
+
+For a native MCP session, call `voxlet_performance` with `{}`. This reads the current upload and its last submission without rendering. With no device the GPU estimate and submission are null. After moving the camera or editing, use `voxlet_render_view` at a known size for a new sample, then read `last_submission.render_readback_ms`. It includes synchronous pixel transfer. A replay or diagnostic sheet leaves the last sampled view here. This session has no continuous frame rate.
+
+Loaded points count stored surface assets once. Submitted counts include instances after culling and detail selection. The estimate counts the main scene buffers, card effect caches, internal render targets and surface scratch space. It excludes browser memory, driver overhead and transient passes.
+
 ### Mobile and command-line hosts
 
 The React Native view provides asynchronous `observeActors`, `checkActions`, `act` and `sendEffectCommand` through its mounted handle. Check `ok` after each call. A detached or replaced view can return `noScene` or `staleSample`. The view's `paused` property stops its drawing loop. Send a `setPaused` packet and leave the view loop running when decisions should stop scene time but new placements should remain visible. The observation's `paused` describes simulation time.

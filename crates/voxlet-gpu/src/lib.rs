@@ -31,6 +31,7 @@ mod readback;
 mod review;
 use review::DrawPass;
 pub use review::{InspectedFrame, SurfelAllocation};
+mod performance;
 mod staging;
 pub mod surfel_rt;
 mod transition;
@@ -357,6 +358,7 @@ pub struct VoxletGpuRenderer {
     overlay_dirty_rect: Option<[u32; 4]>,
 
     targets: Option<PixelGbufferTargets>,
+    last_render: Option<RenderStats>,
 }
 
 fn begin_gbuffer_pass<'a>(
@@ -649,6 +651,7 @@ impl VoxletGpuRenderer {
             overlay_rgba_buf: Vec::new(),
             overlay_dirty_rect: None,
             targets: None,
+            last_render: None,
         }
     }
 
@@ -1637,7 +1640,9 @@ impl VoxletGpuRenderer {
 
         self.queue.submit(std::iter::once(encoder.finish()));
 
-        RenderStats {
+        let stats = RenderStats {
+            #[cfg(not(target_arch = "wasm32"))]
+            render_readback_ms: None,
             visible_chunks,
             total_chunks: self.chunk_meshes.len(),
             brick_instances: gpu_bricks.len(),
@@ -1658,7 +1663,9 @@ impl VoxletGpuRenderer {
             voxel_pool_bytes: self.voxel_pool_sbuf.size(),
             virtual_width: vw,
             virtual_height: vh,
-        }
+        };
+        self.last_render = Some(stats);
+        stats
     }
 
     /// Returns `true` while persistent GPU particles have active/unexpired instances.

@@ -28,8 +28,20 @@ import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerO
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 import { stepObserved, type VoxletComposeEffects } from './frame.js';
 import { createVoxletController } from './control.js';
+import { FrameCadence } from './frameCadence.js';
 import { StageSource } from './stageSource.js';
 import { sendEffectCommand } from './effects.js';
+
+/** Scene data plus the mean interval between successful foreground render ticks.
+ * Submitted surfels count instances. The memory estimate excludes browser/driver overhead. */
+export interface VoxletStagePerformance {
+  loadGeneration: number;
+  residentSurfels: number;
+  submittedSurfels: number | null;
+  estimatedGpuBytes: number;
+  fps: number | null;
+  frameIntervalMs: number | null;
+}
 
 export interface VoxletStageHandle extends VoxletController {
   sendEffectCommand: (command: VoxletEffectCommand) => void;
@@ -57,6 +69,7 @@ export interface VoxletStageHandle extends VoxletController {
    * Throws on invalid edits or when the requested scene is unavailable. */
   setLayerOverride: (actorId: string, part: string, edit: VoxletLayerOverride | null) => void;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
+  getPerformance: () => VoxletStagePerformance | null;
   getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
   getActorPoseForView: (
     actorId: string,
@@ -189,6 +202,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     const pausedRef = useRef(paused);
     pausedRef.current = paused;
     const renderLoopPausedRef = useRef(false);
+    const [cadence] = useState(() => new FrameCadence());
     const exportSize = useRef<{ width: number; height: number } | undefined>(undefined);
     const renderSize = useRef(props.renderSize);
     renderSize.current = props.renderSize;
@@ -309,6 +323,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     };
 
     const finishLoad = (engine: WasmVoxletEngineInstance, direct = false) => {
+      cadence.reset();
       applyUpscale(engine, pixelUpscaleRef.current);
       if (transparentRef.current) deliver(engine, stageStyle(true));
       const initial = sourceRef.current.source.finish(pausedRef.current, direct);
@@ -460,6 +475,12 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       },
       getLiveLayers: actorId => getLiveLayers(loaded(), actorId),
       setLayerOverride: (actorId, part, edit) => setLayerOverride(loaded(), actorId, part, edit),
+      getPerformance: () => {
+        const raw = loaded()?.getPerformanceJson?.();
+        if (!raw) return null;
+        const frameIntervalMs = cadence.meanMs;
+        return { ...JSON.parse(raw), frameIntervalMs, fps: frameIntervalMs ? 1000 / frameIntervalMs : null };
+      },
       getPlaybackTelemetry: () => {
         const raw = loaded()?.getPlaybackTelemetryJson?.();
         if (!raw || raw === '{}') return null;
@@ -523,6 +544,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       getCanvasElement: () => canvasRef.current,
       setRenderLoopPaused: (nextPaused, output) => {
         exportSize.current = nextPaused ? output : undefined;
+        cadence.reset();
         renderLoopPausedRef.current = nextPaused;
         resizeCanvas();
       },
@@ -586,6 +608,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
     useEffect(() => {
       let cancelled = false;
       let rafId = 0;
+      const resetCadence = () => cadence.reset();
+      document.addEventListener('visibilitychange', resetCadence);
 
       (async () => {
         const canvas = canvasRef.current;
@@ -614,8 +638,6 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           if (cancelled) return;
 
           let lastMs = performance.now();
-          let fpsAccum = 0;
-          let fpsFrames = 0;
 
           const tick = (nowMs: number) => {
             if (cancelled) return;
@@ -627,16 +649,13 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
             const rawDtMs = nowMs - lastMs;
             const simDtMs = Math.min(50, Math.max(1, rawDtMs));
             lastMs = nowMs;
-            fpsFrames += 1;
-            fpsAccum += Math.max(0.1, rawDtMs);
-            if (fpsAccum >= 500) {
-              onFpsSample?.(Math.round((fpsFrames * 1000) / fpsAccum));
-              fpsFrames = 0;
-              fpsAccum = 0;
-            }
-
             try {
               const evJson = engine.stepAndRender(simDtMs);
+              if (document.hidden) cadence.reset();
+              else {
+                const fps = cadence.sample(nowMs);
+                if (fps !== undefined) onFpsSample?.(fps);
+              }
               syncHtmlBubbles(engine);
               if (evJson && onEventsRef.current) {
                 const parsed = decodeVoxletEvents(evJson);
@@ -660,7 +679,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
 
       return () => {
         cancelled = true;
+        document.removeEventListener('visibilitychange', resetCadence);
         sourceRef.current.source.reset();
+        cadence.reset();
         renderLoopPausedRef.current = false;
         if (rafId) cancelAnimationFrame(rafId);
         engineRef.current?.free?.();

@@ -347,7 +347,7 @@ mod tests {
         });
         source.surfels.push(SurfelAsset {
             id: "shell".into(), bounds_min: [-1.; 3], bounds_max: [1.; 3],
-            radius_scale: 1., surface_area: 1., points: vec![[0; 4]],
+            radius_scale: 1., surface_area: 1., points: vec![[0; 4]].into(),
             skin: None, lod_levels: vec![], outline_enabled: false,
             double_sided: false, unlit_shading: false,
             morph_table: Some(serde_json::from_value(json!({
