@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/react-native",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "sideEffects": false,
   "description": "NSH-style React Native / Expo native GPU view for Voxlet (.vxc bundles, CAMetalLayer / TextureView wgpu rendering, and offline npm native binaries)",

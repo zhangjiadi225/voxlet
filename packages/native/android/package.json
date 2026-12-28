@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/native-android",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "description": "Prebuilt Android JNI libraries (arm64-v8a + x86_64) and Kotlin bridge for @voxlet/react-native offline npm installs",
   "repository": {

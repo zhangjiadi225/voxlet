@@ -1,6 +1,6 @@
 {
   "name": "@voxlet/cli-linux-arm64",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "description": "Prebuilt Voxlet CLI binary for Linux arm64 (linux-arm64)",
   "os": [
