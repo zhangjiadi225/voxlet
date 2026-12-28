@@ -29,6 +29,8 @@ Compare the approved art, the returned drawings and the actual playback at the s
 
 **Measure support in one coordinate system.** Label the supported foot and interval from the action. Follow the same sole point relative to the ground, including actor and window travel exactly once. Continue across a loop seam when the foot stays planted. For example, 8 pixels of travel and 5 pixels of opposite local foot motion leave 3 pixels of slip. Report peak drift, units, time and any tolerance from the brief. Exclude swing and flight. If the foot is obscured or the ground motion is unknown, mark that interval unresolved. The bottom of a sprite or a card's `--sprite-qa` estimate can belong to a shadow or prop.
 
+For a sheet with confirmed anchors, [measure drift](../../docs/SPRITE_PLAN.md#share-selected-drawings) in a private export candidate. Read the returned `contacts[].drift_px` against the clip starts. An anchor track is public in the exported manifest. Remove private labels from the delivery request.
+
 **Check cues separately.** In the [strike example](../voxlet-motion/references/drawn-actions.md#worked-timing-for-a-single-hammer-strike), inspect 166, 167, 199 and 200 ms for the gap, contact and release. If a host subscribes, advancing from 149 to 201 ms should cross the 167 ms cue once, even if no displayed frame catches it. An [actor seek](../../docs/ANIMATION.md#event-boundaries) is silent. A cue alone cannot prove visual contact.
 
 ## Report the result

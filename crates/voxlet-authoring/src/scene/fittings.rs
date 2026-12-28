@@ -18,13 +18,19 @@ pub struct Fitting {
 
 impl Scene {
     pub fn source_map(&self, actor: &str) -> Result<&SourceMap, String> {
-        let source = self.stage.cast.actors.get(actor).ok_or("unknown actor")?;
-        let key = self
-            .stage
-            .fittings
-            .get(actor)
-            .map_or(&source.asset, |f| &f.map);
-        self.maps.get(key).ok_or("missing asset map".into())
+        self.stage.source_map(&self.maps, actor)
+    }
+}
+
+impl super::Stage {
+    pub(crate) fn source_map<'a>(
+        &self,
+        maps: &'a BTreeMap<String, SourceMap>,
+        actor: &str,
+    ) -> Result<&'a SourceMap, String> {
+        let source = self.cast.actors.get(actor).ok_or("unknown actor")?;
+        let key = self.fittings.get(actor).map_or(&source.asset, |f| &f.map);
+        maps.get(key).ok_or("missing asset map".into())
     }
 }
 

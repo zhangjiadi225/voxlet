@@ -151,6 +151,16 @@ impl Replay {
         target_ms: u32,
         events: &[RecordedInputEvent],
     ) -> Result<ObservedFrame, String> {
+        let base = self.replay_world_inputs_to(target_ms, events)?;
+        Ok(self.screen_view(&base, base.frame.camera))
+    }
+
+    /// World markers must use the physical pose before view-relative corrections.
+    pub(crate) fn replay_world_inputs_to(
+        &mut self,
+        target_ms: u32,
+        events: &[RecordedInputEvent],
+    ) -> Result<ObservedFrame, String> {
         use voxlet_sim::packet::HostPacket;
         let mut next = Self::new(&self.sim.bundle);
         let mut sorted: Vec<_> = events.iter().filter(|e| e.time_ms <= target_ms).collect();
@@ -209,7 +219,7 @@ impl Replay {
                 }
             }
         }
-        let result = next.at_view(target_ms)?;
+        let result = next.at(target_ms)?;
         *self = next;
         Ok(result)
     }

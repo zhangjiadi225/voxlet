@@ -94,10 +94,16 @@ impl MeasureSource for Scene {
         self.source_map(actor)
     }
     fn check_attachment(&self, actor: &str, part: &str) -> Result<(), String> {
-        let Some(fit) = self.stage.fittings.get(actor) else {
+        self.stage.check_attachment(actor, part)
+    }
+}
+
+impl super::Stage {
+    pub(crate) fn check_attachment(&self, actor: &str, part: &str) -> Result<(), String> {
+        let Some(fit) = self.fittings.get(actor) else {
             return Ok(());
         };
-        let source = &self.stage.sources[&self.stage.cast.actors[actor].asset];
+        let source = &self.sources[&self.cast.actors[actor].asset];
         let mut id = part;
         // Pivots still exist on the shared skeleton after removing a subtree.
         for _ in 0..source.parts.len() {
@@ -214,6 +220,20 @@ impl<'a> Frame<'a> {
             p
         };
         Ok((location, world))
+    }
+    pub(super) fn world_point(&self, actor: &str, marker: Option<&Marker>) -> Result<Vec3, String> {
+        let point = match marker {
+            Some(marker) => self.anchor(actor, marker)?.1,
+            None => self
+                .observed
+                .actor(actor)?
+                .root
+                .transform_point3(Vec3::ZERO),
+        };
+        point
+            .is_finite()
+            .then_some(point)
+            .ok_or("non-finite site position".into())
     }
     pub(crate) fn observe(&self, actor: &str, marker: &Marker) -> Result<Value, String> {
         let (location, world) = self.anchor(actor, marker)?;

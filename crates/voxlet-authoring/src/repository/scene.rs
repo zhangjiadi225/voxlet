@@ -1,7 +1,7 @@
 //! A scene is an independent playback and observation directory. Revision
 //! references are resolved while composing, never while opening a saved take.
 use super::{files, load_product, Index, Snapshot};
-use crate::scene::{Archive, Cast, Provenance, Scene};
+use crate::scene::{Archive, Cast, Perform, Provenance, Scene};
 use std::{fs, path::Path};
 use voxlet_compiler::{
     entity::EntityBuildReport,
@@ -29,15 +29,27 @@ impl Index {
 
 impl Cast {
     pub fn resolve(self, library: &Path) -> Result<Scene, String> {
-        self.resolve_with_draft(library, None)
+        self.compose(library, None).map(|(scene, _)| scene)
+    }
+
+    /// Resolve the pinned cast, apply the optional opening action and return
+    /// the scene with the selected actor ID, if any.
+    pub fn compose(
+        self,
+        library: &Path,
+        perform: Option<Perform>,
+    ) -> Result<(Scene, Option<String>), String> {
+        self.resolve_with_draft(library, None, perform)
     }
 
     fn resolve_with_draft(
         self,
         library: &Path,
         mut draft: Option<(&str, Snapshot)>,
-    ) -> Result<Scene, String> {
+        perform: Option<Perform>,
+    ) -> Result<(Scene, Option<String>), String> {
         self.compile_fitted(
+            perform,
             |alias, reference| {
                 let root = files::path(library, &reference.directory)?;
                 let (build, approved_actions, calibration_revision) =

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Animation</title>
+<style>
+  html { color-scheme: light dark; font: 1rem system-ui, sans-serif; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-content: center; gap: 1.5rem; }
+  canvas { margin: auto; max-width: 96vw; max-height: 80dvh; object-fit: contain; }
+  footer { display: flex; justify-content: center; align-items: center; gap: .5rem; }
+  select, button { font: inherit; padding: .65rem; max-width: 38vw; border: 1px solid #8888; border-radius: .65rem; }
+  button { cursor: pointer; }
+</style>
+<canvas aria-label="Animation"></canvas>
+<footer>
+  <select aria-label="Clip"></select>
+  <button type="button" id="play">Play</button>
+  <button type="button" id="restart">Restart</button>
+</footer>
+<script type="application/json" id="manifest">{{manifest}}</script>
+<script>
+  const { clips, grid: [columns], cell_size: [w, h] } = JSON.parse(document.querySelector('#manifest').textContent)
+  const canvas = document.querySelector('canvas')
+  const ctx = canvas.getContext('2d')
+  const menu = document.querySelector('select')
+  const play = document.querySelector('#play')
+  const atlas = new Image()
+  canvas.width = w
+  canvas.height = h
+  if (Math.max(w, h) < 160) {
+    const zoom = Math.ceil(160 / Math.max(w, h))
+    canvas.style.width = w * zoom + 'px'
+    canvas.style.imageRendering = 'pixelated'
+  }
+  for (const clip of clips) menu.add(new Option(clip.action))
+  let start, elapsed = 0, pending, last
+  function draw(now) {
+    const clip = clips[menu.selectedIndex]
+    const end = clip.edges_ms.at(-1)
+    if (start !== undefined) elapsed = Math.max(0, now - start)
+    if (clip.looped) elapsed %= end
+    else if (elapsed >= end) start = undefined
+    const index = clip.edges_ms.findIndex(t => t > elapsed)
+    const cell = clip.cells[index < 0 ? clip.cells.length - 1 : index - 1]
+    if (cell !== last) {
+      ctx.clearRect(0, 0, w, h)
+      ctx.drawImage(atlas, cell % columns * w, Math.floor(cell / columns) * h, w, h, 0, 0, w, h)
+      last = cell
+    }
+    if (start !== undefined) pending = requestAnimationFrame(draw)
+    else play.textContent = 'Play'
+  }
+  function setPlaying(running, reset) {
+    cancelAnimationFrame(pending)
+    const now = performance.now()
+    if (reset || elapsed >= clips[menu.selectedIndex].edges_ms.at(-1)) elapsed = 0
+    start = running ? now - elapsed : undefined
+    play.textContent = running ? 'Pause' : 'Play'
+    draw(now)
+  }
+  atlas.onload = () => {
+    play.onclick = () => setPlaying(start === undefined, false)
+    document.querySelector('#restart').onclick = () => setPlaying(true, true)
+    menu.onchange = () => setPlaying(start !== undefined, true)
+    setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches, true)
+  }
+  atlas.src = 'data:image/png;base64,{{atlas}}'
+</script>
+</html>

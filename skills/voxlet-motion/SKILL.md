@@ -13,6 +13,8 @@ Try the existing drawings, joints and clocks first. A held expression can follow
 
 For drawn action, use [key poses, selective in-betweens and timing](references/drawn-actions.md) to block a move from a still, adapt a performance clip or repair a stride. Pass the ordered poses, holds, support intervals, contact cues and protected details to [drawing production](../voxlet-craft/references/drawing-sheets.md). For an existing rig or effect, continue with its tracks below.
 
+When a transition needs new art, use [a reference strip](../../docs/SPRITE_PLAN.md#guide-and-repair-a-drawing) with the surrounding key cells. For a repeated pose, list its cell again in the delivery clip and give each occurrence its own hold. Carry contact times into the [share manifest](../../docs/SPRITE_PLAN.md#share-selected-drawings).
+
 ## Block the event
 
 1. Place the key silhouettes and contact poses in the delivery camera first. Mark what holds still, what follows, what obscures the transition and what must be visible again. For an entrance, inspect the first visible edge. A tiny object already on screen can look like a pop when it scales up.

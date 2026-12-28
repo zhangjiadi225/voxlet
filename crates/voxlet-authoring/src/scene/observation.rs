@@ -27,6 +27,8 @@ pub struct Inspection {
     pub selection: Option<Selection>,
     pub times_ms: Vec<u32>,
     pub markers: Vec<Marker>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_filter: Option<super::SiteQuery>,
     pub views: Vec<String>,
     pub viewport: Option<[u32; 2]>,
     pub detail: Detail,
@@ -87,12 +89,7 @@ impl Scene {
 
     pub fn perform(&mut self, selection: &Selection, action: &str) -> Result<String, String> {
         let id = self.select(selection)?;
-        let entry = self
-            .stage
-            .cast
-            .actors
-            .get_mut(&id)
-            .ok_or("missing cast member")?;
+        let entry = &self.stage.cast.actors[&id];
         if self.stage.cast.assets[&entry.asset].require_approved
             && !self.stage.sources[&entry.asset]
                 .approved_actions
@@ -104,16 +101,29 @@ impl Scene {
         let target = self
             .world
             .actors
-            .iter_mut()
-            .find(|a| a.id == id)
+            .iter()
+            .position(|a| a.id == id)
             .ok_or("missing actor")?;
+        let previous = self.world.actors[target].behavior.clone();
         set_action(
             &self.world.rigs,
-            target,
+            &mut self.world.actors[target],
             action,
             0,
             entry.sync_group.as_deref(),
         )?;
+        // Probe the new behavior before committing it to the cast. A failed
+        // edit must leave both the replay clock and the authored action intact.
+        if let Err(error) = self.validate_sites() {
+            self.world.actors[target].behavior = previous;
+            return Err(error);
+        }
+        let entry = self
+            .stage
+            .cast
+            .actors
+            .get_mut(&id)
+            .ok_or("missing cast member")?;
         entry.action = action.into();
         entry.phase_ms = 0;
         Ok(id)
@@ -189,8 +199,17 @@ impl Scene {
                     .as_ref()
                     .map(|view| Frame::new(self, view, viewport, req.detail))
                     .transpose()?;
+                let sites = req
+                    .site_filter
+                    .as_ref()
+                    .map(|filter| filter.on_frame(&frame, self.stage.cast.sites.iter()))
+                    .transpose()?;
                 let probes = frame.measure(&self.stage, &req.probes, screen.as_ref());
-                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work}));
+                let mut sample = json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work});
+                if let Some(sites) = sites {
+                    sample["site_query"] = sites;
+                }
+                result.push(sample);
             }
         }
         Ok((focus, result))

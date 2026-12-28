@@ -64,6 +64,13 @@ pub fn dispatch(
                 serde_json::from_value(request).map_err(|e| e.to_string())?;
             return edit.apply(path);
         }
+        if request["mode"] == "drawing" {
+            let mut drawing = request;
+            drawing.as_object_mut().unwrap().remove("mode");
+            let work: voxlet_compiler::pipelines::sprite::drawing::Drawing =
+                serde_json::from_value(drawing).map_err(|e| e.to_string())?;
+            return work.run(path);
+        }
         if request["mode"] == "compose" {
             return super::scene::compose(path, request);
         }
@@ -185,6 +192,52 @@ pub fn dispatch(
             return Err("world_delta takes only the scene directory and base_scene_id".into());
         }
         return voxlet_authoring::scene::Scene::world_delta(path, base);
+    }
+    if matches!(op, "world_sites" | "world_changes") {
+        if draft.is_some() {
+            return Err("use the saved scene directory without an entity draft".into());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Recording {
+            scene_id: String,
+            events: Vec<voxlet_authoring::playback::RecordedInputEvent>,
+        }
+        #[derive(Deserialize)]
+        #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+        enum Read {
+            WorldSites {
+                #[serde(default)]
+                filter: voxlet_authoring::scene::SiteQuery,
+                #[serde(default)]
+                time_ms: u32,
+                camera: Option<String>,
+                recording: Option<Recording>,
+            },
+            WorldChanges {
+                index: Option<usize>,
+            },
+        }
+        use voxlet_authoring::scene::Scene;
+        return match serde_json::from_value(request).map_err(|e| e.to_string())? {
+            Read::WorldSites {
+                filter,
+                time_ms,
+                camera,
+                recording,
+            } => match recording {
+                Some(_) if camera.is_some() => Err("use camera_view events for a recording".into()),
+                Some(recording) => Scene::recorded_sites(
+                    path,
+                    &recording.scene_id,
+                    &filter,
+                    time_ms,
+                    &recording.events,
+                ),
+                None => Scene::world_sites(path, &filter, time_ms, camera.as_deref()),
+            },
+            Read::WorldChanges { index } => Scene::world_changes(path, index),
+        };
     }
     if op == "world_history" {
         if draft.is_some() || request != json!({"op":"world_history"}) {

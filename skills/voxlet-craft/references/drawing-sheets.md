@@ -15,6 +15,8 @@ Start with the [approved design](../../voxlet-reference/SKILL.md#carry-a-design-
 
 ## Prepare a request and read the result
 
+Use [the native drawing workflow](../../../docs/SPRITE_PLAN.md#guide-and-repair-a-drawing) for an executable strip, mask and patch example. A guide with `cells:[0,null,1]` places an empty slot between two approved poses. Add temporary color marks only on the copy shown to the painter. Apply the returned cell through the reviewed mask on a clean copy. Reuse the current sheet for [standalone playback](../../../docs/SPRITE_PLAN.md#share-selected-drawings) when the user just wants the animation.
+
 Keep each attempt with its inputs in the working area. Reuse the existing project history for accepted versions. For an external artist or model, provide only the relevant authorized references, in a stable order. A useful request fits in a few lines.
 
 > **Reference 1** establishes character, palette, proportions and grip. **Reference 2** shows the lift. **Reference 3** shows contact. Draw the missing swing in the supplied cell. Both boots stay planted. The near hand holds the handle end, the far hand stays below the hammer head. The head has a narrow gap above the block. Leave the other cells untouched.

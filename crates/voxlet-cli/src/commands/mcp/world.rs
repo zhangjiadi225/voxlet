@@ -113,5 +113,29 @@ pub(super) fn load(session: &mut McpSession, path: &str, args: &Value) -> Result
     Ok(result)
 }
 
+pub(super) fn observe_sites(session: &McpSession, args: &Value) -> Result<Value, String> {
+    let loaded = session
+        .world
+        .as_ref()
+        .ok_or("load a composed scene directory first")?;
+    if loaded.dirty() {
+        return Err("undo or publish and refresh the live preview before observing sites".into());
+    }
+    let sim = session.sim.as_ref().ok_or("missing simulation")?;
+    let root = session
+        .source_path
+        .as_deref()
+        .ok_or("missing mounted directory")?;
+    let filter = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+    let mount = loaded.live.mounted();
+    mount.with_current(Path::new(root), || {
+        let mut result = loaded.live.observe_sites(sim, &filter)?;
+        result["cursor"] = json!(sim.control_cursor(session.generation));
+        result["scene_id"] = json!(mount.id());
+        result["base_revision"] = json!(mount.revision());
+        Ok(result)
+    })
+}
+
 #[cfg(test)]
 mod tests;

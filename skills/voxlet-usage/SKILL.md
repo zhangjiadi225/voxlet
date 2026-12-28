@@ -15,6 +15,8 @@ For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](
 
 For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh. Source v5, Studio v3, VXC v6 and VXPACK v6 are required.
 
+For [named sites](../../docs/PARTICLE_WORLDS.md#find-and-reserve-a-site), use `world_sites` for a saved pose or `voxlet_observe_sites` for the current mounted simulation. Keep the publication token for world edits and the live cursor for control packets. For a [renderer-free handoff](../../docs/SPRITE_PLAN.md#share-selected-drawings), use a local sheet with `voxlet_entity_edit` and `mode:"drawing"`.
+
 For [live edits](../../docs/LIVE_WORLD_EDITS.md) use `voxlet_world_edit` in native MCP. Read the generation, group related actor changes and ordered paint strokes in one edit, then poll and apply the job. Undo restores that whole step. Stage reviewed changes and follow the returned `kind`. Address each required review before accepting a [mixed transaction](../../docs/LIVE_WORLD_EDITS.md#publish-and-restore-a-group). Reload the accepted publication and read its current asset paths.
 
 Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):

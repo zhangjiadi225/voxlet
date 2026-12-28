@@ -98,12 +98,7 @@ impl LiveWorld {
         }) {
             return Err("paint a fitted asset through an entity trial and scene preview".into());
         }
-        let maps = self
-            .0
-            .maps
-            .get_or_init(|| serde_json::from_slice(&archive.maps).map_err(|e| e.to_string()))
-            .as_ref()
-            .map_err(Clone::clone)?;
+        let maps = self.maps()?;
         let Some(SourceMap::Surface { parts }) = maps.get(&stroke.asset) else {
             return Err("paint requires a particle asset".into());
         };

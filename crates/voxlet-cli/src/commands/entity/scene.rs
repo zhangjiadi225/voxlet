@@ -20,11 +20,7 @@ struct Compose {
 pub(super) fn compose(library: &Path, request: Value) -> Result<Value, String> {
     let command: Compose = serde_json::from_value(request).map_err(|e| e.to_string())?;
     let dest = storage::local_path(library, &command.output).map_err(|e| e.to_string())?;
-    let mut scene = command.cast.resolve(library)?;
-    let selected = command
-        .perform
-        .map(|p| scene.perform(&p.selection, &p.action))
-        .transpose()?;
+    let (scene, selected) = command.cast.compose(library, command.perform)?;
     let cast = scene.stage.cast.clone();
     let id = scene.save(&dest)?;
     Ok(

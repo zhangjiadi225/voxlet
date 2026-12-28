@@ -26,6 +26,11 @@ pub(super) fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name":"voxlet_observe_sites",
+            "description":"Read resident uses and occupancy from the mounted publication at its current live pose. Returns a control cursor, scene_id and base_revision. Refresh stale mounts first.",
+            "inputSchema":crate::commands::schema::authoring::site_filter()
+        }),
+        json!({
             "name":"voxlet_world_edit",
             "description":"Preview actor changes and ordered strokes across resident assets together. Prepare with generation and edit, poll status, then apply or cancel by job_id. Undo one whole batch with generation. Stage with generation, library and scene only when ready for a guarded trial. Paint requires an operation_id at stage. No implicit acceptance.",
             "inputSchema":{"type":"object","required":["op"],"additionalProperties":false,

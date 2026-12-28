@@ -146,6 +146,9 @@ impl WorldRegion {
                 env.interactions.retain(|id| keep.contains(id));
             }
         }
+        // An off-window occupant still reserves its site in the full cast.
+        cast.sites
+            .retain(|_, site| cast.actors.contains_key(&site.actor));
         world.actors.retain(|a| cast.actors.contains_key(&a.id));
         if let Some(staging) = &mut world.environment.staging {
             staging

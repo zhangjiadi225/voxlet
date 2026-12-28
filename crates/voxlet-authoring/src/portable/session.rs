@@ -144,8 +144,9 @@ impl Version {
         &self,
         directory: &str,
         cast: Cast,
+        perform: Option<Perform>,
         calibration_revision: Option<&str>,
-    ) -> Result<Scene, String> {
+    ) -> Result<(Scene, Option<String>), String> {
         let check = |r: &Reference| {
             if r.directory != directory {
                 return Err("unknown session source");
@@ -153,6 +154,7 @@ impl Version {
             Ok(&self.source)
         };
         cast.compile_fitted(
+            perform,
             |_, r| {
                 let doc = check(r)?;
                 let product = self.build.product(&r.rep).ok_or("unknown representation")?;
@@ -369,10 +371,10 @@ impl Session {
                     .as_ref()
                     .filter(|(_, project)| project.entity_revision == revision)
                     .map(|(id, _)| id.as_str());
-                let scene = self
-                    .version(&revision)?
-                    .compose(&directory, *cast, calibration)?;
-                Output::scene(scene, perform, &inspection, export)
+                let scene =
+                    self.version(&revision)?
+                        .compose(&directory, *cast, perform, calibration)?;
+                Output::scene(scene, &inspection, export)
             }
             SaveCalibration { project } => {
                 let active = self.active.as_ref().ok_or("no active source opened")?;

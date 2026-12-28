@@ -1,5 +1,7 @@
 //! Reusable, revision-pinned casts. The document owns placement and the initial
 //! action. One compiled asset and one address map serve every actor of a type.
+mod sites;
+pub use sites::{Site, SiteEdit, SiteQuery};
 mod residency;
 pub use residency::WorldRegion;
 mod acceptance;
@@ -38,6 +40,8 @@ pub struct Cast {
     pub id: String,
     pub assets: BTreeMap<String, Reference>,
     pub actors: BTreeMap<String, Instance>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sites: BTreeMap<String, Site>,
     #[serde(default)]
     pub cameras: Vec<CameraPreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,7 +122,16 @@ impl Cast {
     /// Compose from editable sources without a filesystem. Reference keys
     /// address a host-owned library. The normal revision checks still apply.
     pub fn compile_sources(self, sources: &BTreeMap<String, Document>) -> Result<Scene, String> {
+        self.compose_sources(sources, None).map(|(scene, _)| scene)
+    }
+
+    pub(crate) fn compose_sources(
+        self,
+        sources: &BTreeMap<String, Document>,
+        perform: Option<Perform>,
+    ) -> Result<(Scene, Option<String>), String> {
         self.compile_fitted(
+            perform,
             |_, reference| {
                 let source = sources
                     .get(&reference.directory)
@@ -154,16 +167,19 @@ impl Cast {
         mut resolve: impl FnMut(&Reference) -> Result<(Provenance, Product), String>,
     ) -> Result<Scene, String> {
         self.compile_fitted(
+            None,
             |_, reference| resolve(reference),
             |_| Err("changing equipment requires the pinned editable source".into()),
         )
+        .map(|(scene, _)| scene)
     }
 
     pub(crate) fn compile_fitted(
         mut self,
+        perform: Option<Perform>,
         mut resolve: impl FnMut(&str, &Reference) -> Result<(Provenance, Product), String>,
         mut document: impl FnMut(&Reference) -> Result<Document, String>,
-    ) -> Result<Scene, String> {
+    ) -> Result<(Scene, Option<String>), String> {
         let limits = VoxletLimits::default();
         if self.id.trim().is_empty()
             || self.actors.is_empty()
@@ -350,7 +366,7 @@ impl Cast {
         if !report.is_valid() {
             return Err(report.errors.join(", "));
         }
-        Ok(Scene {
+        let mut scene = Scene {
             stage: Stage {
                 cast: self,
                 sources,
@@ -358,7 +374,16 @@ impl Cast {
             },
             world,
             maps: fittings.maps,
-        })
+        };
+        // Selection may need the fitted camera. Only the final opening pose
+        // determines whether all site markers resolve at time zero.
+        let selected = if let Some(p) = perform {
+            Some(scene.perform(&p.selection, &p.action)?)
+        } else {
+            scene.validate_sites()?;
+            None
+        };
+        Ok((scene, selected))
     }
 }
 

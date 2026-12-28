@@ -11,6 +11,7 @@ use std::{
 
 mod batch;
 mod compact;
+mod context;
 mod delta;
 mod live;
 pub use delta::MountedWorld;
@@ -34,6 +35,8 @@ pub enum WorldEdit {
         base_revision: String,
         #[serde(default)]
         actors: BTreeMap<String, Instance>,
+        #[serde(default)]
+        site_edits: BTreeMap<String, crate::scene::SiteEdit>,
         #[serde(default)]
         assets: BTreeMap<String, Reference>,
         #[serde(default)]
@@ -186,6 +189,7 @@ impl WorldEdit {
         match self {
             Self::Trial {
                 actors,
+                site_edits,
                 assets,
                 remove_actors,
                 scene,
@@ -215,6 +219,7 @@ impl WorldEdit {
                     }
                 }
                 cast.actors.extend(actors);
+                cast.edit_sites(site_edits)?;
                 if let Some(links) = interactions {
                     cast.environment
                         .get_or_insert_with(|| original.world.environment.clone())

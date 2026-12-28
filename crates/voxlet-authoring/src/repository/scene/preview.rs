@@ -155,7 +155,7 @@ impl ScenePreview {
         // Reuse even an automatically fitted camera. Otherwise the framing
         // could move with a geometry edit and invalidate a pixel comparison.
         cast.cameras = original.world.camera_presets;
-        let scene = cast.resolve_with_draft(library, Some((&preview_alias, draft)))?;
+        let (scene, _) = cast.resolve_with_draft(library, Some((&preview_alias, draft)), None)?;
         for (name, source) in &scene.stage.sources {
             if name != &preview_alias {
                 let pinned = original

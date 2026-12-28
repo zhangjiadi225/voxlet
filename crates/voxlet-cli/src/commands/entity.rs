@@ -33,9 +33,12 @@ pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--a
   voxlet entity query <directory | source.json | sheet.png | scene.vxc | scene.json> [--request <JSON | file>] [--draft <operation_id>]
     Use preview_cpu for an unlit PNG or budget for scene bytes and posed point counts.
     Use world_history on a composed scene directory to read base_revision, or world_delta with base_scene_id.
+    Use world_sites with filter.near, purpose and available_only. Submit site_edits in world_trial.
+    Use world_changes with an optional history index for published actor, asset and site changes.
     Preflight local changes with world_preview, base_scene_id and edit. Run voxlet mcp for asynchronous voxlet_world_edit sessions.
     Use sprite_plan for grid, clip and anchor proposals. Review region_options before a regions query.
   voxlet entity edit <directory> --request <JSON | file>
+    Use mode drawing with sheet, grid, source_id, output and task.kind guide, repair or share.
     Use mode split on a new directory with image, mask, layers or named segments.
     For an existing scene, use world_trial / world_accept / world_discard / world_restore / world_compact at the library root.
     Query probe_region for a posed selection. Trial draw, split or set_joint on editable particles.

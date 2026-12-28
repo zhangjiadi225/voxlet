@@ -1,3 +1,4 @@
+mod drawing;
 #[cfg(test)]
 mod driver_tests;
 mod drivers;
@@ -218,7 +219,7 @@ fn inspection_schema() -> Value {
             "if":{"required":["patch"],"properties":{"patch":{"type":"string"}}},"then":{"required":["part"],"properties":{"part":{"type":"string"}}}}
     },"if":{"properties":{"kind":{"const":"probe_region"}}},"then":{"required":["region"],"not":{"required":["map"]}}});
     json!({"type":"object","description":"Check every camera and time. Match expectations to probe IDs. A clip expectation only needs actor and action.",
-        "properties":{"selection":selection_schema(),"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
+        "properties":{"selection":selection_schema(),"site_filter":site_filter(),"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
         "times_ms":{"type":"array"},"detail":{"enum":["full","coarse"]},
         "probes":{"type":"object","additionalProperties":probe},
         "expect":{"type":"object","additionalProperties":{"type":"object","required":["kind"],"properties":{
@@ -260,9 +261,14 @@ pub(crate) fn live_edit_schema() -> Value {
     })
 }
 
+pub(crate) fn site_filter() -> Value {
+    json!({"type":"object","additionalProperties":false,"description":"Filter named sites by use and occupancy. Rank by distance from the near actor. Unresolved markers stay separate.",
+        "properties":{"near":{"type":"string"},"purpose":{"type":"string"},"available_only":{"type":"boolean"}}})
+}
+
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["preview_cpu","budget","world_history","world_delta","world_preview","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "op":{"enum":["preview_cpu","budget","world_history","world_sites","world_changes","world_delta","world_preview","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
         "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta or world_preview supply the published scene_id."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
@@ -282,6 +288,12 @@ pub(crate) fn query_schema() -> Value {
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
+    schema["properties"]["recording"] = json!({"type":"object","required":["scene_id","events"],"additionalProperties":false,
+        "description":"world_sites only. Replay host inputs at time_ms against a published scene_id. No current base_revision is issued.",
+        "properties":{"scene_id":{"type":"string"},"events":{"type":"array","items":{"type":"object",
+            "required":["time_ms","seq","kind"],"properties":{"time_ms":{"type":"integer","minimum":0},"seq":{"type":"integer","minimum":0},
+            "kind":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["play_clip","seek_clip","set_param","clear_param","camera_view"]}}}}}}}});
+    schema["properties"]["index"] = json!({"type":"integer","minimum":1,"description":"world_changes compares history[index-1] to history[index]. Omit for the latest transition."});
     schema["properties"]["edit"] = live_edit_schema();
     schema["properties"]["max_surface_bytes"] = json!({"type":"integer","minimum":0,"description":"Estimated packed point and skin buffer budget. Excludes morph tables, render targets and scratch buffers."});
     schema["properties"]["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional byte warning for budget and preview_cpu. No frame rate is inferred."});
@@ -325,6 +337,9 @@ pub(crate) fn query_schema() -> Value {
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
     schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render","preview_cpu","budget"]}}}},
+        {"if":{"properties":{"op":{"const":"world_sites"}}},"then":{"additionalProperties":false,
+            "properties":{"op":{},"filter":site_filter(),"time_ms":{},"camera":{},"recording":{}},"not":{"required":["recording","camera"]}}},
+        {"if":{"properties":{"op":{"const":"world_changes"}}},"then":{"additionalProperties":false,"properties":{"op":{},"index":{}}}},
         {"if":{"properties":{"op":{"const":"world_preview"}}},"then":{"required":["base_scene_id","edit"]}},
         {"if":{"properties":{"op":{"const":"world_delta"}}},"then":{"required":["base_scene_id"]}},
         {"if":{"properties":{"op":{"const":"source"}}},
@@ -537,7 +552,7 @@ fn review_schema() -> Value {
 
 pub(crate) fn edit_schema() -> Value {
     let mut schema = json!({"type":"object","required":["mode"],"properties":{
-        "mode":{"enum":["create","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
+        "mode":{"enum":["create","drawing","split","adopt","trial","repair","accept","approve","discard","restore","compose","world_trial","world_accept","world_discard","world_restore","world_compact","save_calibration","relink_calibration","propose_calibration"]},
         "entity_id":{"type":"string","description":"Required with input in mode split. Use a new directory."},
         "license":{"type":"string"},"input":split_input(),
         "directory":{"type":"string","description":"Source-only or plain export directory under the library to adopt at revision."},
@@ -557,6 +572,19 @@ pub(crate) fn edit_schema() -> Value {
             "time_ms":{"type":"integer","minimum":0},"fitting_mode":{"const":false},"point_budget":{"type":"integer","minimum":1},
             "views":{"type":"array","items":{"type":"object","required":["view_id","role","anchor_errors","occlusion_checks","unknown_items"]}}}});
     let props = &mut schema["properties"];
+    let site = json!({"type":"object","required":["actor","uses"],"additionalProperties":false,
+        "properties":{"actor":{"type":"string"},"uses":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"uniqueItems":true},
+            "marker":{"type":"object","required":["part"],"description":"Part pivot, named anchor or particle. Omit to use the actor root."},
+            "occupied_by":{"type":"string","description":"Initial occupant actor ID at compose only."}}});
+    props["cast"]["properties"]["sites"] = json!({"type":"object","additionalProperties":site});
+    props["site_edits"] = json!({"type":"object","description":"world_trial edits by stable site ID. Place or replace a free site. Only its occupant can release it.",
+    "additionalProperties":{"oneOf":[
+        {"type":"object","required":["op","site"],"additionalProperties":false,
+            "properties":{"op":{"const":"place"},"site":{"allOf":[site,{"not":{"required":["occupied_by"]}}]}}},
+        {"type":"object","required":["op","actor"],"additionalProperties":false,
+            "properties":{"op":{"enum":["claim","release"]},"actor":{"type":"string"}}},
+        {"type":"object","required":["op"],"additionalProperties":false,"properties":{"op":{"const":"remove"}}}
+    ]}});
     props["scene"] = json!({"type":"string","description":"For world_* operations use the library root as path. Supply the relative scene directory and base_revision from world_history."});
     props["actors"] = json!({"type":"object","description":"world_trial upserts complete instance records by ID. Omitted instances remain pinned."});
     props["assets"] = json!({"type":"object","description":"world_trial upserts complete asset references with explicit revision."});
@@ -574,8 +602,10 @@ pub(crate) fn edit_schema() -> Value {
     props["base_deviation"] = deviation.clone();
     props["candidate_deviation"] = deviation;
     schema["allOf"] = json!([
+        {"if":{"properties":{"mode":{"const":"drawing"}}},"then":drawing::request()},
         {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore","world_compact"]}}},
             "then":{"required":["scene","base_revision"]}},
+        {"if":{"required":["site_edits"]},"then":{"properties":{"mode":{"const":"world_trial"}}}},
         {"if":{"required":["asset_edits"]},"then":{"required":["operation_id"],"properties":{"mode":{"const":"world_trial"}}}},
         {"if":{"properties":{"mode":{"enum":["world_accept","world_discard"]}}},
             "then":{"required":["candidate_revision"]}},
