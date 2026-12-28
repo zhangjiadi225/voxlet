@@ -5,6 +5,10 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path, process::Command};
 use voxlet_compiler::{media::storage, pipelines::image::LayerInput};
 
+mod targets;
+#[cfg(test)]
+mod tests;
+
 const PROTOCOL: &str = "voxlet.planes/1";
 
 #[derive(Deserialize)]
@@ -12,6 +16,7 @@ const PROTOCOL: &str = "voxlet.planes/1";
 struct Masks {
     protocol: String,
     parts: Vec<Value>,
+    targets: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +91,7 @@ fn segment(args: &[String]) -> Result<Value, String> {
             name,
             "--id"
                 | "--provider"
+                | "--parts"
                 | "--inpaint"
                 | "--out"
                 | "--options"
@@ -113,7 +119,13 @@ fn segment(args: &[String]) -> Result<Value, String> {
             .ok_or_else(|| format!("missing {flag}"))
     };
     let id = required("--id")?;
-    let provider = required("--provider")?;
+    let manual = flags.get("--parts");
+    if manual.is_some() == flags.contains_key("--provider") {
+        return Err("specify exactly one of --provider or --parts".into());
+    }
+    if manual.is_some() {
+        required("--inpaint")?;
+    }
     let out = Path::new(required("--out")?);
     let limit = flags
         .get("--max-vxc-bytes")
@@ -126,50 +138,101 @@ fn segment(args: &[String]) -> Result<Value, String> {
     };
     let scratch = storage::ScratchDir::new(&std::env::temp_dir()).map_err(|e| e.to_string())?;
     let dir = scratch.path().canonicalize().map_err(|e| e.to_string())?;
-    // Both stages and the importer must see the same original pixels.
     let (w, h) = image::image_dimensions(source).map_err(|e| e.to_string())?;
     let size = LayerInput::Segments { parts: vec![] }.dimensions([w, h])?;
-    let image = dir.join("source.png");
-    storage::load_rgba8(Path::new(source))
-        .map_err(|e| e.to_string())?
-        .save(&image)
-        .map_err(|e| e.to_string())?;
+    let original = storage::load_rgba8(Path::new(source)).map_err(|e| e.to_string())?;
     let mut request = json!({"protocol":PROTOCOL,"stage":"segment","size":size,"source":"source.png","options":options});
     let Masks {
         protocol,
         mut parts,
-    } = invoke(provider, &dir, "segment", request.clone())?;
+        mut targets,
+    } = if let Some(path) = manual {
+        storage::read_json(Path::new(path)).map_err(|e| e.to_string())?
+    } else {
+        storage::save_rgba8(&dir.join("source.png"), &original).map_err(|e| e.to_string())?;
+        let reply = invoke(required("--provider")?, &dir, "segment", request.clone())?;
+        let staged_source = plane(&dir, "source.png", size)?;
+        if storage::load_rgba8(Path::new(&staged_source)).map_err(|e| e.to_string())? != original {
+            return Err("segment: provider modified source.png".into());
+        }
+        reply
+    };
     if protocol != PROTOCOL
         || parts.is_empty()
         || parts.len() > voxlet_format::VoxletLimits::default().max_surfels
     {
         return Err("invalid segment protocol or part count".into());
     }
+    if manual.is_some() && targets.is_none() {
+        return Err("--parts requires explicit inpainting targets".into());
+    }
     let mut ids = BTreeMap::new();
     for (i, part) in parts.iter().enumerate() {
         let name = part["id"].as_str().ok_or("missing part id")?;
+        if name.trim().is_empty() {
+            return Err("empty part id".into());
+        }
         if ids.insert(name.to_owned(), i).is_some()
-            || part.get("image").is_some()
+            || (manual.is_none() && part.get("image").is_some())
             || part.get("fill").is_some()
         {
             return Err(format!("duplicate or reserved fields for {name}"));
         }
-        let mut entry = part.clone();
-        entry["image"] = json!("source.png");
-        serde_json::from_value::<voxlet_compiler::pipelines::image::Segment>(entry)
-            .map_err(|e| format!("invalid segment {name}: {e}"))?;
-        plane(
-            &dir,
-            part["mask"]
-                .as_str()
-                .ok_or("expected a mask for each part")?,
-            size,
-        )?;
+        if manual.is_none() && !part["mask"].is_string() {
+            return Err(format!("{name}: expected a segmentation mask"));
+        }
     }
+
+    // A clean workspace prevents provider filenames from colliding with
+    // generated masks. Never hand the inpainting process the originals.
+    let prepared;
+    let inputs = if let Some(regions) = &mut targets {
+        let base = manual
+            .and_then(|file| Path::new(file).parent())
+            .unwrap_or(&dir);
+        prepared = storage::ScratchDir::new(&std::env::temp_dir()).map_err(|e| e.to_string())?;
+        let inputs = prepared.path();
+        storage::save_rgba8(&inputs.join("source.png"), &original).map_err(|e| e.to_string())?;
+        targets::prepare(base, inputs, &original, &mut parts, regions)?;
+        request["targets"] = json!(regions);
+        inputs
+    } else {
+        for part in &parts {
+            let mut entry = part.clone();
+            entry["image"] = json!("source.png");
+            serde_json::from_value::<voxlet_compiler::pipelines::image::Segment>(entry)
+                .map_err(|e| format!("invalid segment: {e}"))?;
+            plane(&dir, part["mask"].as_str().unwrap(), size)?;
+        }
+        // Older two-stage providers can reuse intermediate files in their
+        // original workspace. Snapshot the inputs before the second call.
+        if flags.contains_key("--inpaint") {
+            prepared =
+                storage::ScratchDir::new(&std::env::temp_dir()).map_err(|e| e.to_string())?;
+            copy_inputs(&dir, prepared.path(), &parts, None)?;
+            prepared.path()
+        } else {
+            dir.as_path()
+        }
+    };
+    let mut counts = BTreeMap::new();
+    let inpaint_work;
     if let Some(inpaint) = flags.get("--inpaint") {
+        let work = if targets.is_some() {
+            inpaint_work =
+                storage::ScratchDir::new(&std::env::temp_dir()).map_err(|e| e.to_string())?;
+            let work = inpaint_work
+                .path()
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            copy_inputs(inputs, &work, &parts, targets.as_ref())?;
+            work
+        } else {
+            dir.clone()
+        };
         request["stage"] = json!("inpaint");
         request["parts"] = json!(parts);
-        let Fills { protocol, fills } = invoke(inpaint, &dir, "inpaint", request)?;
+        let Fills { protocol, fills } = invoke(inpaint, &work, "inpaint", request)?;
         if protocol != PROTOCOL {
             return Err("invalid inpaint protocol".into());
         }
@@ -177,16 +240,33 @@ fn segment(args: &[String]) -> Result<Value, String> {
             let index = *ids
                 .get(&name)
                 .ok_or_else(|| format!("unknown fill part {name}"))?;
-            parts[index]["fill"] = json!(plane(&dir, &fill, size)?);
+            let path = plane(&work, &fill, size)?;
+            if let Some(regions) = &targets {
+                let mask = regions
+                    .get(&name)
+                    .ok_or_else(|| format!("{name}: unrequested fill"))?;
+                let output = inputs.join(format!("fill-{index}.png"));
+                let evidence = targets::restrict(&inputs.join(mask), Path::new(&path), &output)
+                    .map_err(|e| format!("{name}: {e}"))?;
+                counts.insert(name, evidence);
+                parts[index]["fill"] = json!(output);
+            } else {
+                parts[index]["fill"] = json!(path);
+            }
+        }
+        if let Some(regions) = &targets {
+            for name in regions.keys() {
+                if !counts.contains_key(name) {
+                    return Err(format!("{name}: missing requested fill"));
+                }
+            }
         }
     }
     for part in &mut parts {
-        part["image"] = json!(image);
-        part["mask"] = json!(plane(
-            &dir,
-            part["mask"].as_str().ok_or("missing mask")?,
-            size
-        )?);
+        let name = part["image"].as_str().unwrap_or("source.png");
+        part["image"] = json!(plane(inputs, name, size)?);
+        let mask = part["mask"].as_str().ok_or("missing prepared mask")?;
+        part["mask"] = json!(plane(inputs, mask, size)?);
     }
     let mut result = super::split::create(
         out,
@@ -195,72 +275,31 @@ fn segment(args: &[String]) -> Result<Value, String> {
         "input":{"kind":"segments","parts":parts},"max_vxc_bytes":limit}),
     )?;
     result["provider_protocol"] = json!(PROTOCOL);
+    if !counts.is_empty() {
+        result["inpaint_counts"] = json!(counts);
+    }
     Ok(result)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn model_planes_cannot_escape_or_resize_the_input() {
-        let root = storage::ScratchDir::new(&std::env::temp_dir()).unwrap();
-        let base = root.path();
-        image::RgbaImage::new(2, 3)
-            .save(base.join("mask.png"))
-            .unwrap();
-        assert!(plane(base, "../mask.png", [2, 3]).is_err());
-        assert!(plane(base, "mask.png", [3, 2]).is_err());
-        assert!(plane(base, "mask.png", [2, 3]).is_ok());
+fn copy_inputs(
+    source: &Path,
+    work: &Path,
+    parts: &[Value],
+    targets: Option<&BTreeMap<String, String>>,
+) -> Result<(), String> {
+    let images = parts
+        .iter()
+        .flat_map(|p| [p["mask"].as_str(), p["image"].as_str()])
+        .flatten();
+    let masks = targets
+        .into_iter()
+        .flat_map(|t| t.values().map(String::as_str));
+    for name in std::iter::once("source.png").chain(images).chain(masks) {
+        let dest = storage::local_path(work, name).map_err(|e| e.to_string())?;
+        if !dest.exists() {
+            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+            std::fs::copy(source.join(name), dest).map_err(|e| e.to_string())?;
+        }
     }
-
-    #[cfg(unix)]
-    #[test]
-    fn invoke_two_stages_preserves_evidence_and_does_not_publish_on_failure() {
-        use std::{fs, os::unix::fs::PermissionsExt};
-        let root = storage::ScratchDir::new(&std::env::temp_dir()).unwrap();
-        let path = |s: &str| root.path().join(s).to_str().unwrap().to_owned();
-        let exe = path("model with spaces");
-        let png = path("original.png");
-        image::RgbaImage::from_pixel(2, 1, image::Rgba([255; 4]))
-            .save(&png)
-            .unwrap();
-        let mut mask = image::RgbaImage::new(2, 1);
-        mask.put_pixel(1, 0, image::Rgba([255; 4]));
-        mask.save(path("mask.png")).unwrap();
-        fs::write(&exe,r#"#!/bin/sh
-set -eu
-case "$1" in
- *segment.request.json)
-   cp "$(dirname "$0")/mask.png" "$(dirname "$1")/"
-   echo '{"protocol":"voxlet.planes/1","parts":[{"id":"road","role":"base","mask":"mask.png","pivot":[0,1]}]}' >"$2";;
- *inpaint.request.json)
-   grep -q road "$1"
-   cp "$(dirname "$1")/source.png" "$(dirname "$1")/back.png"
-   echo '{"protocol":"voxlet.planes/1","fills":{"road":"back.png"}}' >"$2";;
- *) exit 1;;
-esac
-"#).unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut args = vec![
-            png,
-            "--provider".into(),
-            exe.clone(),
-            "--inpaint".into(),
-            exe.clone(),
-            "--id".into(),
-            "stage".into(),
-            "--out".into(),
-            path("project"),
-        ];
-        let report = segment(&args).unwrap();
-        assert_eq!(
-            report["source_point_counts"]["road"],
-            json!({"ink":1,"inferred":1})
-        );
-        assert_eq!(report["visual_review"], true);
-        args[8] = path("bad");
-        args[4] = path("missing");
-        assert!(segment(&args).is_err());
-        assert!(!Path::new(&args[8]).exists());
-    }
+    Ok(())
 }

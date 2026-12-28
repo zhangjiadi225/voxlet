@@ -1,4 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
+#[path = "repository/world.rs"]
+mod world;
 use serde_json::json;
 use std::fs;
 use voxlet_authoring::{

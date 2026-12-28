@@ -1,6 +1,6 @@
 //! Stable source addresses are translated using the mounted archive's map.
 //! Word offsets are never accepted from an agent or used as source identity.
-use super::{files, LiveWorld, PreparedEdit};
+use super::{files, LiveWorld, PreparedStroke};
 use crate::{
     guard::Mutation,
     repository::{Command, Index, Request},
@@ -24,6 +24,22 @@ pub struct WorldPaint {
     pub material: Material,
 }
 
+pub(super) fn strokes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<WorldPaint>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Input {
+        One(WorldPaint),
+        Many(Vec<WorldPaint>),
+    }
+    match Input::deserialize(d)? {
+        Input::One(stroke) => Ok(vec![stroke]),
+        Input::Many(strokes) if strokes.is_empty() => {
+            Err(serde::de::Error::custom("paint needs at least one stroke"))
+        }
+        Input::Many(strokes) => Ok(strokes),
+    }
+}
+
 impl WorldPaint {
     /// Match SurfelAsset::pack_point without re-quantizing position or normal.
     pub fn paint(&self, mut point: [u32; 4]) -> [u32; 4] {
@@ -34,7 +50,7 @@ impl WorldPaint {
         point
     }
 
-    fn edit(&self) -> Edit {
+    pub(super) fn edit(&self) -> Edit {
         Edit {
             part: self.part.clone(),
             change: Change::Draw {
@@ -54,7 +70,7 @@ impl WorldPaint {
 }
 
 impl LiveWorld {
-    pub(super) fn prepare_paint(&self, stroke: WorldPaint) -> Result<PreparedEdit, String> {
+    pub(super) fn prepare_paint(&self, stroke: WorldPaint) -> Result<PreparedStroke, String> {
         stroke.material.validate()?;
         if stroke.point_ids.is_empty()
             || stroke.id.trim().is_empty()
@@ -110,7 +126,7 @@ impl LiveWorld {
         if points.len() != stroke.point_ids.len() {
             return Err("unknown or hidden point in named patch".into());
         }
-        Ok(PreparedEdit::Paint {
+        Ok(PreparedStroke {
             stroke,
             surface,
             points,

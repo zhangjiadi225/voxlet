@@ -98,11 +98,54 @@ impl WorldRegion {
             .staging
             .as_ref()
             .and_then(|s| s.backdrop.as_ref());
-        cast.actors.retain(|id, a| {
+        let resident = |id: &String, a: &super::Instance| {
             self.contains(a.position)
                 || self.always_loaded.contains(id)
                 || backdrop.is_some_and(|b| b.actor == *id)
-        });
+        };
+        let links = &world.environment.interactions;
+        if links.is_empty() {
+            cast.actors.retain(|id, a| resident(id, a));
+        } else {
+            // A follower's authored root may be outside the region while its
+            // visible root is attached to an actor inside it. Page connected
+            // actors together, keeping all of each receiver's sensor inputs.
+            let mut adjacent = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+            for (a, b) in links
+                .follows
+                .iter()
+                .map(|f| (&f.source.actor, &f.target.actor))
+                .chain(links.contacts.iter().flat_map(|c| {
+                    [
+                        (&c.source.actor, &c.response.actor),
+                        (&c.target.actor, &c.response.actor),
+                    ]
+                }))
+            {
+                adjacent.entry(a).or_default().push(b);
+                adjacent.entry(b).or_default().push(a);
+            }
+            let mut queue: Vec<_> = cast
+                .actors
+                .iter()
+                .filter(|(id, a)| resident(id, a))
+                .map(|(id, _)| id.as_str())
+                .collect();
+            let mut keep = BTreeSet::new();
+            while let Some(id) = queue.pop() {
+                if keep.insert(id.to_owned()) {
+                    queue.extend(adjacent.remove(id).into_iter().flatten());
+                }
+            }
+            cast.actors.retain(|id, _| keep.contains(id));
+            world
+                .environment
+                .interactions
+                .retain(|id| keep.contains(id));
+            if let Some(env) = &mut cast.environment {
+                env.interactions.retain(|id| keep.contains(id));
+            }
+        }
         world.actors.retain(|a| cast.actors.contains_key(&a.id));
         if let Some(staging) = &mut world.environment.staging {
             staging

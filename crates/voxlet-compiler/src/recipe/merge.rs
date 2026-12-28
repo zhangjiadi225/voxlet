@@ -177,8 +177,10 @@ impl Assets {
         // Cast actors are assigned only after all asset merges. Validate
         // their staging references with the completed scene.
         let staging = target.environment.staging.take();
+        let interactions = std::mem::take(&mut target.environment.interactions);
         target.validate_limits(limits).map_err(|e| e.to_string())?;
         target.environment.staging = staging;
+        target.environment.interactions = interactions;
         Ok((target, report))
     }
 }

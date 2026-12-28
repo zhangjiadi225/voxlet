@@ -193,6 +193,15 @@ export type VoxletRuntimePacket = VoxletHostPacket | VoxletMediaPacket;
 export type VoxletEngineEvent =
   | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
   | { event: 'directorCueChanged'; cue_id: string; active: boolean }
+  | {
+      event: 'contactChanged';
+      contact_index: number;
+      source_id: string;
+      target_id: string;
+      actor_id: string;
+      active: boolean;
+      at_ms: number;
+    }
   | { event: 'presetReached'; id: string }
   | {
       event: 'clipMarker';
@@ -535,7 +544,7 @@ export interface VoxletResolvedParamValue {
   max?: number;
   allow_host?: boolean;
   kind?: 'scalar' | 'bool' | 'discrete';
-  source: 'default' | 'action_track' | 'host_override';
+  source: 'default' | 'action_track' | 'interaction' | 'host_override';
 }
 
 export interface VoxletViewPoseRequest extends VoxletCamera {

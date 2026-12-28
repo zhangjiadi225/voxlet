@@ -91,6 +91,7 @@ pub(crate) fn resolve_rig_params(
     clip_id: &str,
     time: f32,
     overrides: &HashMap<String, f32>,
+    interactions: Option<&HashMap<String, f32>>,
 ) -> (Vec<f32>, Vec<ResolvedParamValue>) {
     let cext = ext.clip_extensions.get(clip_id);
     let mut values = Vec::with_capacity(ext.params.len());
@@ -116,6 +117,10 @@ pub(crate) fn resolve_rig_params(
                     src = ParamValueSource::ActionTrack;
                 }
             }
+        }
+        if let Some(&input) = interactions.and_then(|inputs| inputs.get(&p.id)) {
+            val = input;
+            src = ParamValueSource::Interaction;
         }
         if p.allow_host {
             if let Some(&ov) = overrides.get(&p.id) {

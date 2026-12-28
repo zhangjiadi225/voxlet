@@ -46,6 +46,7 @@ pub struct ParamDiagnostic {
 pub enum ParamValueSource {
     Default,
     ActionTrack,
+    Interaction,
     HostOverride,
 }
 

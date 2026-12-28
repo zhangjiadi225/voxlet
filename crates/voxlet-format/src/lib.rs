@@ -11,6 +11,7 @@ pub mod card_codec;
 pub mod chunks;
 pub mod drivers;
 mod environment;
+pub mod interactions;
 pub mod inventory;
 mod live_layers;
 pub mod media;
@@ -59,8 +60,8 @@ pub use surfel::{
     SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,
 };
 pub use v6::{
-    CAP_DISCRETE_APPEARANCE, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH, CAP_STAGING,
-    CAP_SYNC_GROUPS, KNOWN_CAPABILITIES, VXC_SCHEMA_VERSION_V6,
+    CAP_DISCRETE_APPEARANCE, CAP_INTERACTIONS, CAP_LIVE_LAYERS, CAP_RIG_DRIVERS, CAP_SPARSE_MORPH,
+    CAP_STAGING, CAP_SYNC_GROUPS, KNOWN_CAPABILITIES, VXC_SCHEMA_VERSION_V6,
 };
 
 pub use chunks::{
@@ -656,6 +657,7 @@ impl VoxletWorldBundle {
                 limits.max_surfels
             )));
         }
+        self.environment.interactions.plan(self, limits)?;
         if let Some(staging) = &self.environment.staging {
             staging.validate(self, limits)?;
         }
@@ -688,6 +690,9 @@ impl VoxletWorldBundle {
         }
         if self.environment.staging.is_some() {
             caps |= CAP_STAGING;
+        }
+        if !self.environment.interactions.is_empty() {
+            caps |= CAP_INTERACTIONS;
         }
         caps
     }

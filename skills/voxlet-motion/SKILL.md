@@ -17,6 +17,8 @@ State the main visual event in a sentence. Use the brief, approved poses and [re
 
 When a tool drives another part in the same surface rig, choose a [motion link](../../docs/MOTION_LINKS.md) by intent. Use `follow` for coincident anchors, `contact` for a response that fades on separation, or `trace` for a mark that stays. Align the tip with the target in its own coordinates. Keep the radius smaller than the gap to nearby strokes. Retime the source alone and verify the response before, during and after contact.
 
+For independent actors, use [scene interactions](../../docs/MOTION_LINKS.md). Pick the source and receiving anchors in their own part coordinates. Use a follow constraint for attachment and a contact for an action or parameter that responds to separation. Move one actor during a paused preview and check both sides of the threshold. Keep timing-only coordination in the scene clock.
+
 ## Revise with evidence
 
 Review the whole motion before refining details. If a contact slips, isolate the parent transform, pivot, path, camera and progress in that order. For a loop compare the approach and departure velocities as well as the endpoint pose. For reversible action check both directions and a direct seek. Save the editable source and cast, then run [dynamic visual QA](../voxlet-visual-qa/SKILL.md).

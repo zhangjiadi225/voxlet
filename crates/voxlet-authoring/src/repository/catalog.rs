@@ -76,6 +76,9 @@ impl Search {
                 };
                 for entry in entries {
                     match entry {
+                        // World-owned branches are reached through the selected cast.
+                        // Never list private candidates as standalone library assets.
+                        Ok(e) if e.file_name() == files::WORLD_ASSETS => continue,
                         Ok(e) if e.file_type().is_ok_and(|f| f.is_dir()) => queue.push(e.path()),
                         Err(e) => out.issues.push(e.to_string()),
                         _ => {}

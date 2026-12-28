@@ -307,6 +307,16 @@ pub enum EngineEvent {
         cue_id: String,
         active: bool,
     },
+    /// Radius crossing observed on this playback sample. The index identifies
+    /// the rule in the currently loaded contact table.
+    ContactChanged {
+        contact_index: usize,
+        source_id: String,
+        target_id: String,
+        actor_id: String,
+        active: bool,
+        at_ms: u64,
+    },
     PresetReached {
         id: String,
     },
@@ -703,6 +713,17 @@ mod tests {
                     at_ms: 500.0,
                 },
                 "clipEnded",
+            ),
+            (
+                EngineEvent::ContactChanged {
+                    contact_index: 0,
+                    source_id: "tool".into(),
+                    target_id: "sensor".into(),
+                    actor_id: "door".into(),
+                    active: true,
+                    at_ms: 200,
+                },
+                "contactChanged",
             ),
             (EngineEvent::AnimationOverflow, "animationOverflow"),
         ];

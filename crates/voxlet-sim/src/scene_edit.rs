@@ -262,6 +262,7 @@ impl VoxletSimulation {
         self.bundle.actors.remove(idx);
         self.roster_revision = self.roster_revision.wrapping_add(1);
         self.actors.remove(idx);
+        self.rebind_interactions();
         self.bone_previews.remove(id);
         // Remove in order. The only slots to update are the ID lookups.
         for (i, spec) in self.bundle.actors.iter().enumerate().skip(idx) {
@@ -347,6 +348,13 @@ impl VoxletSimulation {
                 }
             }
         }
+        if self.bundle.environment.interactions.contacts
+            != next.bundle.environment.interactions.contacts
+        {
+            self.active_contacts = next.active_contacts;
+            self.pending_events
+                .retain(|e| !matches!(e, crate::packet::EngineEvent::ContactChanged { .. }));
+        }
         let previous = std::mem::replace(&mut self.bundle, next.bundle);
         self.brick_lookup = next.brick_lookup;
         self.brick_materials = next.brick_materials;
@@ -355,6 +363,7 @@ impl VoxletSimulation {
         self.weight_ramps = next.weight_ramps;
         self.rig_lookup = next.rig_lookup;
         self.compiled_rigs = next.compiled_rigs;
+        self.interaction_plan = next.interaction_plan;
         self.spline_lookup = next.spline_lookup;
         self.actor_lookup = next.actor_lookup;
         self.actors = next.actors;
@@ -439,7 +448,17 @@ impl VoxletSimulation {
         let previous = std::mem::replace(&mut self.bundle.actors, specs);
         self.actors = actors;
         self.actor_lookup = lookup;
+        self.rebind_interactions();
         self.finish_roster(previous, reset, new_indices);
+    }
+
+    fn rebind_interactions(&mut self) {
+        self.interaction_plan = self
+            .bundle
+            .environment
+            .interactions
+            .plan(&self.bundle, &Default::default())
+            .unwrap_or_default();
     }
 
     fn finish_roster(

@@ -21,34 +21,42 @@ pub struct PreviewEdit {
     pub actors: BTreeMap<String, Instance>,
     #[serde(default)]
     pub remove_actors: BTreeSet<String>,
-    pub paint: Option<WorldPaint>,
+    #[serde(default, deserialize_with = "paint::strokes")]
+    pub paint: Vec<WorldPaint>,
 }
 
-pub enum PreparedEdit {
-    Actors {
-        updates: BTreeMap<String, (Instance, SceneActorSpec)>,
-        remove_actors: BTreeSet<String>,
-    },
-    Paint {
-        stroke: WorldPaint,
-        surface: usize,
-        points: Vec<usize>,
-    },
+pub struct PreparedEdit {
+    pub updates: BTreeMap<String, (Instance, SceneActorSpec)>,
+    pub remove_actors: BTreeSet<String>,
+    pub paint: Vec<PreparedStroke>,
+}
+
+pub struct PreparedStroke {
+    pub stroke: WorldPaint,
+    pub surface: usize,
+    pub points: Vec<usize>,
 }
 
 impl PreparedEdit {
     pub fn summary(&self) -> Value {
-        match self {
-            Self::Actors {
-                updates,
-                remove_actors,
-            } => {
-                json!({"kind":"actors","upserts":updates.keys().collect::<Vec<_>>(),"remove_actors":remove_actors})
-            }
-            Self::Paint { stroke, points, .. } => {
-                json!({"kind":"paint","asset":stroke.asset,"part":stroke.part,"points":points.len()})
+        let describe = |p: &PreparedStroke| {
+            json!({"asset":p.stroke.asset,"part":p.stroke.part,"patch":p.stroke.patch,
+                "id":p.stroke.id,"points":p.points.len()})
+        };
+        if let [stroke] = self.paint.as_slice() {
+            if self.updates.is_empty() && self.remove_actors.is_empty() {
+                let mut one = describe(stroke);
+                one["kind"] = json!("paint");
+                return one;
             }
         }
+        let mut plan = json!({"kind":"actors","upserts":self.updates.keys().collect::<Vec<_>>(),
+            "remove_actors":self.remove_actors});
+        if !self.paint.is_empty() {
+            plan["kind"] = json!("batch");
+            plan["paint"] = Value::Array(self.paint.iter().map(describe).collect());
+        }
+        plan
     }
 }
 
@@ -118,12 +126,6 @@ impl LiveWorld {
             remove_actors,
             paint,
         } = edit;
-        if let Some(paint) = paint {
-            if !actors.is_empty() || !remove_actors.is_empty() {
-                return Err("prepare actor changes and paint separately".into());
-            }
-            return self.prepare_paint(paint);
-        }
         let base = &self.0;
         let stage = &base.mounted.archive.manifest.stage;
         let mut count = stage.cast.actors.len() - base.initial.len() + current.len();
@@ -132,9 +134,19 @@ impl LiveWorld {
             .environment
             .as_ref()
             .and_then(|e| e.staging.as_ref());
+        let linked = |id: &str| {
+            stage
+                .cast
+                .environment
+                .as_ref()
+                .is_some_and(|e| e.interactions.references(id))
+        };
         for id in &remove_actors {
             if !current.contains_key(id) || actors.contains_key(id) {
                 return Err(format!("conflicting or missing resident actor {id}"));
+            }
+            if linked(id) {
+                return Err(format!("use world_trial to remove interactions on {id}"));
             }
             if staging.is_some_and(|s| {
                 s.projection(id).is_some() || s.surfaces.iter().any(|t| t.actor == *id)
@@ -173,6 +185,9 @@ impl LiveWorld {
             if let Some(old) = current.get(&id) {
                 if crate::digest(old)? == crate::digest(&actor)? {
                     continue;
+                }
+                if (old.asset != actor.asset || old.equipment != actor.equipment) && linked(&id) {
+                    return Err(format!("use world_trial to change interactions on {id}"));
                 }
                 if old.asset != actor.asset
                     && staging.is_some_and(|s| {
@@ -219,12 +234,25 @@ impl LiveWorld {
         if count == 0 || count > VoxletLimits::default().max_actors {
             return Err("invalid world actor count".into());
         }
-        if updates.is_empty() && remove_actors.is_empty() {
+        if updates.is_empty() && remove_actors.is_empty() && paint.is_empty() {
             return Err("preview is unchanged".into());
         }
-        Ok(PreparedEdit::Actors {
+        let mut ids = BTreeSet::new();
+        for stroke in &paint {
+            if !ids.insert((&stroke.asset, &stroke.id)) {
+                return Err(format!(
+                    "duplicate preview stroke id {} on {}",
+                    stroke.id, stroke.asset
+                ));
+            }
+        }
+        Ok(PreparedEdit {
             updates,
             remove_actors,
+            paint: paint
+                .into_iter()
+                .map(|stroke| self.prepare_paint(stroke))
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -245,15 +273,6 @@ impl LiveWorld {
         {
             return Err("stage requires the mounted scene under the specified library".into());
         }
-        if !paint.is_empty() {
-            let id = operation_id.ok_or("paint staging requires operation_id")?;
-            return self
-                .mounted()
-                .with_current(root, || self.stage_paint(library, scene, paint, id));
-        }
-        if operation_id.is_some() {
-            return Err("operation_id only applies to entity paint trials".into());
-        }
         let mut actors = BTreeMap::new();
         for (id, item) in current {
             if self.0.initial.get(id).map(crate::digest).transpose()? != Some(crate::digest(item)?)
@@ -261,21 +280,61 @@ impl LiveWorld {
                 actors.insert(id.clone(), item.clone());
             }
         }
-        let remove_actors = self
+        let remove_actors: BTreeSet<_> = self
             .0
             .initial
             .keys()
             .filter(|id| !current.contains_key(*id))
             .cloned()
             .collect();
+        let mut asset_edits = BTreeMap::new();
+        if let Some(first) = paint.first() {
+            let id = operation_id.ok_or("paint staging requires operation_id")?;
+            if actors.is_empty()
+                && remove_actors.is_empty()
+                && paint.iter().all(|p| p.asset == first.asset)
+            {
+                return self
+                    .mounted()
+                    .with_current(root, || self.stage_paint(library, scene, paint, id));
+            }
+            for stroke in paint {
+                let reference = self
+                    .mounted()
+                    .archive
+                    .manifest
+                    .stage
+                    .cast
+                    .assets
+                    .get(&stroke.asset)
+                    .ok_or("missing paint alias")?;
+                let changes = asset_edits.entry(stroke.asset.clone()).or_insert_with(|| {
+                    vec![crate::guard::Mutation {
+                        rep: reference.rep.clone(),
+                        ops: vec![],
+                    }]
+                });
+                changes[0].ops.push(stroke.edit());
+            }
+        } else if operation_id.is_some() {
+            return Err("operation_id only applies to entity paint trials".into());
+        }
         let trial = WorldEdit::Trial {
             scene: scene.into(),
             base_revision: self.mounted().revision().into(),
             actors,
             remove_actors,
             assets: BTreeMap::new(),
+            operation_id: operation_id.map(str::to_owned),
+            asset_edits,
+            interactions: None,
         }
         .apply(library)?;
-        Ok(json!({"kind":"world_trial","trial":trial}))
+        let kind = if trial.get("review_required").is_some() {
+            "review_required"
+        } else {
+            "world_trial"
+        };
+        Ok(json!({"kind":kind,"trial":trial}))
     }
 }

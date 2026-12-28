@@ -4,6 +4,7 @@
 //! resources so unfamiliar AI agents never have to guess JSON recipe shapes or enum tags.
 
 pub(crate) mod authoring;
+mod planes;
 pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
 
@@ -47,6 +48,7 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
     authoring::LIVE_SOURCE,
     authoring::QUERY,
     authoring::EDIT,
+    planes::PLANES,
     SchemaDoc {
         kind: "storyboard",
         summary: "Deterministic timeline of camera, clip, VFX, agent-state, and morph events for video export",

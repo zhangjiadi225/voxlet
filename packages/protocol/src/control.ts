@@ -127,7 +127,7 @@ function validActor(actor: VoxletActorObservation) {
       typeof param?.id === 'string' && param.allow_host === true &&
       Number.isFinite(param.min) && Number.isFinite(param.max) && Number.isFinite(param.value) &&
       ['scalar', 'bool', 'discrete'].includes(param.kind) &&
-      ['default', 'action_track', 'host_override'].includes(param.source))));
+      ['default', 'action_track', 'interaction', 'host_override'].includes(param.source))));
 }
 
 // Check each target as well as the aggregate totals. A truncated response or a

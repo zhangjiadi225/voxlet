@@ -565,6 +565,29 @@ export type VoxletSurfaceReveal =
   | { kind: 'mask'; size: XY; values: number[] }
   | { kind: 'path'; points: XYZ[] };
 
+/** A point on the recipient or source actor. Omit part for the actor root. */
+export interface VoxletActorPoint {
+  actor: string;
+  part?: string | null;
+  anchor?: string | null;
+  offset?: XYZ;
+}
+
+/** Actor-space constraints sampled from one scene frame, in dependency order. */
+export interface VoxletInteractions {
+  follows?: Array<{ source: VoxletActorPoint; target: VoxletActorPoint }>;
+  contacts?: Array<{
+    source: VoxletActorPoint;
+    target: VoxletActorPoint;
+    radius: number;
+    falloff?: number;
+    response: { actor: string } & (
+      | { action: string; drive?: 'clock' | 'proximity'; param?: string | null }
+      | { action?: null; drive?: 'clock'; param: string }
+    );
+  }>;
+}
+
 /** Ordered keys on the scene clock. A positive duration loops, zero holds. */
 export interface VoxletStaging {
   duration_ms?: number;
@@ -600,7 +623,7 @@ export type VoxletAuthorRequest =
           phase_ms?: number; sync_group?: string; equipment?: Record<string, string | null>;
         }>;
         cameras?: Array<{ id: string; name: string; target: XYZ; yaw_rad: number; pitch_rad: number; ortho_height_voxels: number }>;
-        environment?: Fields & { staging?: VoxletStaging };
+        environment?: Fields & { staging?: VoxletStaging; interactions?: VoxletInteractions };
         acceptance?: VoxletSceneInspection;
       };
       perform?: { selection: Selection; action: string };

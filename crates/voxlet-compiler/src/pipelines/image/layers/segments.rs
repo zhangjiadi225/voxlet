@@ -136,7 +136,8 @@ impl Segment {
 }
 
 impl MaskChannel {
-    pub(super) fn selected(self, pixel: &image::Rgba<u8>) -> bool {
+    /// Shared by source import and provider mask preparation.
+    pub fn selected(self, pixel: &image::Rgba<u8>) -> bool {
         pixel[3] >= 128 && (matches!(self, Self::Alpha) || pixel.to_luma()[0] >= 128)
     }
 }

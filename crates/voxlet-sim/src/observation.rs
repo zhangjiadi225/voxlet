@@ -433,7 +433,9 @@ impl VoxletSimulation {
         }
         self.refresh_bubble_positions();
         let mut actors = Vec::new();
+        let contacts = self.active_contacts.clone();
         let frame = self.snapshot_with_poses(Some(&mut actors), true);
+        self.active_contacts = contacts;
         self.pending_events.truncate(pending);
         let observed = ObservedFrame { frame, actors };
         let result = self.capture_take(&observed, actor_id).and_then(|actual| {
@@ -555,7 +557,8 @@ impl VoxletSimulation {
             &mut Vec::new(),
         );
         let mut actors = Vec::with_capacity(self.actors.len());
-        let frame = self.compose_snapshot(Some(&mut actors), true, cues, Vec::new());
+        let frame =
+            self.compose_snapshot(Some(&mut actors), true, cues, Vec::new(), &mut |_, _| {});
         ObservedFrame { frame, actors }
     }
 

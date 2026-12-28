@@ -22,6 +22,7 @@ pub enum VxcChunkKind {
     DiscreteAppearance = 9,
     LiveLayers = 10,
     SceneStaging = 11,
+    SceneInteractions = 12,
 }
 
 #[repr(u8)]

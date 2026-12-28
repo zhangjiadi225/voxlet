@@ -11,11 +11,11 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 ## Quick Architecture Overview
 
-For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](../../docs/STAGING.md). Use [motion links](../../docs/MOTION_LINKS.md) to compile same-rig contact and follow constraints. For a local macOS Vision model or configured server see [semantic import](../../docs/MODEL_PLANES.md).
+For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](../../docs/STAGING.md). Use [motion links](../../docs/MOTION_LINKS.md) for parts in one rig and `cast.environment.interactions` for independent actors. For [semantic import and inpainting](../../docs/MODEL_PLANES.md), inspect `voxlet schema planes --example`. Use `--parts` with reviewed layers or `--provider` for automatic segmentation. Use a trusted `--inpaint` adapter and confirm the target masks before sending any artwork.
 
 For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh. Source v5, Studio v3, VXC v6 and VXPACK v6 are required.
 
-For [live edits](../../docs/LIVE_WORLD_EDITS.md) use `voxlet_world_edit` in native MCP. Read the current generation, prepare one change and poll its job before applying it. Undo a bad preview locally. Stage only reviewed changes, then follow the returned trial through its own acceptance checks. Reload the accepted publication.
+For [live edits](../../docs/LIVE_WORLD_EDITS.md) use `voxlet_world_edit` in native MCP. Read the generation, group related actor changes and ordered paint strokes in one edit, then poll and apply the job. Undo restores that whole step. Stage reviewed changes and follow the returned `kind`. Address each required review before accepting a [mixed transaction](../../docs/LIVE_WORLD_EDITS.md#publish-and-restore-a-group). Reload the accepted publication and read its current asset paths.
 
 Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.

@@ -20,6 +20,8 @@ export interface VoxletJsonSchema {
   maximum?: number;
   minItems?: number;
   maxItems?: number;
+  uniqueItems?: boolean;
+  oneOf?: VoxletJsonSchema[];
 }
 
 export interface VoxletAgentToolDefinition {
@@ -393,7 +395,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
             },
             budget: { type: 'integer', minimum: 0, maximum: 65535 },
             sources: { type: 'object', description: 'For scene, map cast directory keys to v5 documents.' },
-            cast: { type: 'object', description: 'Scene id, assets, actors with optional equipment, sync_group and phase_ms, camera presets, environment and acceptance checks. Optional environment.staging sets a screen or panorama backdrop, lighting and particle surface reveal tracks.' },
+            cast: { type: 'object', description: 'Scene id, assets, actors with optional equipment, sync_group and phase_ms, camera presets, environment and acceptance checks. Optional environment.staging sets a screen or panorama backdrop, lighting and particle surface reveal tracks. environment.interactions binds cross-actor follows and contact-driven actions or scalar parameters.' },
             perform: { type: 'object', description: 'Apply an action once to a selection by id or leftmost.' },
             inspection: { type: 'object', description: 'Scene views, times_ms, viewport, markers, named probes and expected results in expect. A probe with kind probe_region takes region, optional subject {actor,part?,patch?} and details. Inspect missed and ambiguous pixels before choosing a group.' },
           },
@@ -441,14 +443,17 @@ export interface VoxletWorldPreviewEdit {
     equipment?: Record<string, string | null>;
   }>;
   remove_actors?: string[];
-  paint?: {
-    asset: string;
-    part: string;
-    patch: string;
-    id: string;
-    point_ids: string[];
-    material: { rgb: [number, number, number]; metallic?: number; roughness?: number; emissive?: number };
-  };
+  /** A single stroke or a nonempty list applied in order across resident assets. */
+  paint?: VoxletWorldPaint | VoxletWorldPaint[];
+}
+
+export interface VoxletWorldPaint {
+  asset: string;
+  part: string;
+  patch: string;
+  id: string;
+  point_ids: string[];
+  material: { rgb: [number, number, number]; metallic?: number; roughness?: number; emissive?: number };
 }
 
 export type VoxletWorldEditRequest =
@@ -459,6 +464,20 @@ export type VoxletWorldEditRequest =
   | { op: 'stage'; generation: number; library: string; scene: string; operation_id?: string };
 
 const worldUnit: VoxletJsonSchema = { type: 'number', minimum: 0, maximum: 1 };
+const worldStroke: VoxletJsonSchema = {
+  type: 'object', required: ['asset', 'part', 'patch', 'id', 'point_ids', 'material'], additionalProperties: false,
+  properties: {
+    asset: { type: 'string' }, part: { type: 'string' }, patch: { type: 'string' }, id: { type: 'string' },
+    point_ids: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string' } },
+    material: {
+      type: 'object', required: ['rgb'], additionalProperties: false,
+      properties: {
+        rgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'integer', minimum: 0, maximum: 255 } },
+        metallic: worldUnit, roughness: worldUnit, emissive: worldUnit,
+      },
+    },
+  },
+};
 export const VOXLET_WORLD_EDIT_TOOL = {
   name: 'voxlet_world_edit',
   description: 'Native MCP only. Prepare a local change on a mounted scene, poll status, then apply or cancel its job. Undo removes the last preview step. Explicit stage creates a guarded trial, requiring operation_id for paint. Acceptance remains separate.',
@@ -472,7 +491,7 @@ export const VOXLET_WORLD_EDIT_TOOL = {
       job_id: { type: 'integer', minimum: 1, description: 'Required for apply or cancel.' },
       edit: {
         type: 'object',
-        description: 'Complete actor instances and removals, or one stroke on a shared resident alias.',
+        description: 'An atomic preview of complete actor upserts, removals and ordered paint strokes on resident assets.',
         additionalProperties: false,
         properties: {
           actors: { type: 'object', additionalProperties: {
@@ -483,20 +502,10 @@ export const VOXLET_WORLD_EDIT_TOOL = {
               phase_ms: { type: 'integer', minimum: 0 }, sync_group: { type: ['string', 'null'] }, equipment: { type: 'object' },
             },
           } },
-          remove_actors: { type: 'array', items: { type: 'string' } },
+          remove_actors: { type: 'array', uniqueItems: true, items: { type: 'string' } },
           paint: {
-            type: 'object', required: ['asset', 'part', 'patch', 'id', 'point_ids', 'material'], additionalProperties: false,
-            properties: {
-              asset: { type: 'string' }, part: { type: 'string' }, patch: { type: 'string' }, id: { type: 'string' },
-              point_ids: { type: 'array', minItems: 1, items: { type: 'string' } },
-              material: {
-                type: 'object', required: ['rgb'], additionalProperties: false,
-                properties: {
-                  rgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'integer', minimum: 0, maximum: 255 } },
-                  metallic: worldUnit, roughness: worldUnit, emissive: worldUnit,
-                },
-              },
-            },
+            description: 'One stroke or a nonempty array. Use distinct IDs per asset. Later strokes replace earlier materials.',
+            oneOf: [worldStroke, { type: 'array', minItems: 1, items: worldStroke }],
           },
         },
       },
