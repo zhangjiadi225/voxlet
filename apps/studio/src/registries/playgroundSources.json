@@ -1,17 +1,8 @@
 {
   "scenes": [
-    ["bianhe-particles", "Qingming · The Bian River", "清明上河图 · 汴河行旅", "40 s · 32 surfaces", 1450],
-    ["bianhe-gallery", "Qingming · Unfold the scenery", "清明上河图 · 拆件与合卷", "12 s · 32 parts", 6000],
-    ["bianhe", "Qingming · Original colors", "清明上河图 · 原色对照", "40 s · RGBA", 1450],
-    ["qingming-rainbow-bridge", "Rainbow Bridge · Voxel study", "虹桥 · 早期体素版", "22 s · Voxel", 2200]
+    ["bianhe-particles", "Qingming · The Bian River", "清明上河图 · 汴河行旅", "40 s · 32 surfaces", 1450]
   ],
   "studies": [
-    ["examples", "inspector", "巡检机器人"],
-    ["examples", "voxbot", "复古悬浮机器人"],
-    ["examples", "flex", "关节形变"],
-    ["examples", "bust", "信使 · 多视角习作"],
-    ["examples", "vessel", "刻纹陶壶"],
-    ["showcase", "cherry-companion", "樱桃伙伴"],
-    ["showcase", "deepseek-whale", "大肥鱼 · 分层原画"]
+    ["showcase", "cherry-companion", "樱桃伙伴"]
   ]
 }

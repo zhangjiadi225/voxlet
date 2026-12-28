@@ -5,7 +5,7 @@ use voxlet_format::MotionClip3D;
 // of loop boundaries. Bound the event buffer without truncating the clock.
 const MAX_PENDING: usize = 4096;
 
-fn can_emit(events: &mut Vec<EngineEvent>) -> bool {
+pub(crate) fn can_emit(events: &mut Vec<EngineEvent>) -> bool {
     if events.len() < MAX_PENDING {
         return true;
     }

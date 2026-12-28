@@ -1,4 +1,5 @@
-import { STYLE_INTERESTS, STYLE_STUDIES, type StyleStudy } from './styleStudies.ts';
+import { STYLE_ASSETS, STYLE_INTERESTS, type StyleStudy } from './styleStudies.ts';
+import sources from './playgroundSources.json' with { type: 'json' };
 import type { StudioAsset } from './assetRegistry';
 import { EFFECTS, SHOWCASE_ITEMS, STUDIO_EXAMPLES, type ShowcaseId, type StudioExample } from './showcaseRegistry.ts';
 
@@ -11,7 +12,6 @@ export const GROUPS = {
   studies: ['Rendering studies', '渲染习作'],
   drawings: ['Editable art', '可编辑源稿'],
   video: ['Video compare', '视频对比'],
-  parts: ['River objects', '汴河拆件'],
 } as const;
 export type Group = keyof typeof GROUPS;
 type Names = readonly [string, string];
@@ -48,7 +48,11 @@ interface PreparedAsset {
 type Url = (path: string) => string;
 
 export function preparedAssets(records: PreparedAsset[], url: Url): StudioAsset[] {
-  return records.map(row => {
+  // A locally prepared index can outlive the selection in the registry.
+  const selected = records.filter(row => row.group === 'scenes'
+    ? sources.scenes.some(([id]) => row.id === id)
+    : row.group === 'studies' && sources.studies.some(([, name]) => row.id.startsWith(`study-${name}-`)));
+  return selected.map(row => {
     const base = url('playground/' + row.id);
     return {
       id: row.id, label: row.en, labelZh: row.zh, group: row.group,
@@ -75,8 +79,7 @@ export function playgroundItems(assets: StudioAsset[], url: Url, chinese: (a: St
     items.push({
       group, key: asset.id, title, image: asset.dayImage, action: { type: 'asset', asset },
       caption: [asset.specBadge, asset.specBadge.replace('oriented particles', '定向粒子')
-        .replace('surfels', '粒子').replace('surfaces', '粒子资产')
-        .replace('parts', '拆件').replace('Voxel', '体素')],
+        .replace('surfels', '粒子').replace('surfaces', '粒子资产').replace('Voxel', '体素')],
     });
     if (asset.shanhaiDrawing) items.push({
       group: 'drawings', key: 'source-' + asset.id, title,
@@ -89,11 +92,10 @@ export function playgroundItems(assets: StudioAsset[], url: Url, chinese: (a: St
     group: 'drawings', key: 'airmail', image: airmail.image, title: [airmail.en, airmail.zh],
     caption: ['Two characters · Recolor', '双人源稿 · 局部改色'], action: { type: 'drawing' },
   });
-  for (const study of STYLE_STUDIES) {
+  for (const { id, study, dayImage } of STYLE_ASSETS) {
     items.push({
-      group: 'styles', key: 'style-' + study.id, title: study.title, caption: study.caption,
-      image: new URL(`../../../../examples/styles/${study.id}/preview.png`, import.meta.url).href,
-      action: { type: 'style', study },
+      group: 'styles', key: id, title: study.title, caption: study.caption,
+      image: dayImage, action: { type: 'style', study },
     });
   }
   for (const example of STUDIO_EXAMPLES) {
@@ -131,9 +133,8 @@ export function filterItems(items: PlaygroundItem[], query: string) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   return items.filter(item => {
     const context = item.action.type === 'style'
-      ? item.action.study.interests.flatMap(i => STYLE_INTERESTS[i]).join(' ')
-      : item.group === 'scenes' ? '清明上河图 汴河 虹桥 Qingming Bian River Rainbow Bridge'
-      : item.group === 'parts' ? '清明上河图 Qingming Bian River' : '';
+      ? [...item.action.study.interests.flatMap(i => STYLE_INTERESTS[i]), item.action.study.keywords].join(' ')
+      : item.key === 'bianhe-particles' ? '清明上河图 汴河 Qingming Bian River' : '';
     const text = [item.key, ...GROUPS[item.group], ...item.title, ...item.caption, context].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   });

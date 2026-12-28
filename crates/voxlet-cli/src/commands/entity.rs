@@ -27,6 +27,8 @@ use super::render_qa::{evaluate_sprite_qa, render_sprite_filmstrip};
 pub(super) const USAGE: &str = "entity init <entity_id> --out <entity.json> [--anchor <image.png>]
   voxlet entity build <entity.json> --out <out_dir> [--only <rep_key>] [--checks <checks.json>] [--max-vxc-bytes N] [--qa] [--render-video <out.mp4>]
   voxlet entity segment <image.png> --id <entity_id> --out <directory> --provider <executable> [--inpaint <executable>] [--options <json file>] [--license <license>] [--max-vxc-bytes N]
+  voxlet entity segment <image.png> --id <entity_id> --out <directory> --parts <planes.json> --inpaint <executable> [--options <json file>] [--license <license>] [--max-vxc-bytes N]
+    Use voxlet schema planes --example for reviewed masks or aligned layers with explicit inpainting targets.
   voxlet entity inspect <entity.json | entity-build.json> [--json]
   voxlet entity query <directory | source.json | sheet.png | scene.vxc | scene.json> [--request <JSON | file>] [--draft <operation_id>]
     Use preview_cpu for an unlit PNG or budget for scene bytes and posed point counts.

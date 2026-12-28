@@ -28,6 +28,8 @@ import {
 } from './features/viewport';
 import {
   BUILTIN_ASSETS,
+  DEMO_ASSETS,
+  STYLE_ASSETS,
   pickActionsSequence,
   type ShowcaseId,
   VOXEL_3D_PLACEHOLDER_SVG,
@@ -99,6 +101,7 @@ export const App: React.FC = () => {
 
   // Asset library state (driven by unified assetRegistry)
   const [assets, setAssets] = useState<StudioAsset[]>(BUILTIN_ASSETS);
+  const playbackAssets = useMemo(() => [...assets, ...DEMO_ASSETS], [assets]);
   const [collection, setCollection] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [selectedAssetId, setSelectedAssetId] = useState<string>(BUILTIN_ASSETS[0].id);
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
@@ -115,15 +118,14 @@ export const App: React.FC = () => {
   const [dockMode, setDockMode] = useState<DockMode>('frames');
 
   const selectedAsset = useMemo(
-    () => assets.find((a) => a.id === selectedAssetId) ?? assets[0],
-    [assets, selectedAssetId]
+    () => playbackAssets.find((a) => a.id === selectedAssetId) ?? playbackAssets[0],
+    [playbackAssets, selectedAssetId]
   );
 
   const assetCounts = useMemo(() => {
     const counts: Record<AssetFilter, number> = {
       all: assets.length,
       '2d-sprite': 0,
-      '2.5d-layer': 0,
       '3d-voxel': 0,
       'video-particle': 0,
     };
@@ -141,6 +143,8 @@ export const App: React.FC = () => {
       return (
         a.label.toLowerCase().includes(q) ||
         localizeAssetLabel(a, 'zh').toLowerCase().includes(q) ||
+        a.study?.title[1].toLowerCase().includes(q) ||
+        a.study?.keywords?.toLowerCase().includes(q) ||
         a.specBadge.toLowerCase().includes(q) ||
         a.notice.toLowerCase().includes(q)
       );
@@ -269,8 +273,8 @@ export const App: React.FC = () => {
   activeShowcaseRef.current = activeShowcase;
   const capturedThumbIdsRef = useRef<Set<string>>(new Set());
   const thumbCaptureTimersRef = useRef<number[]>([]);
-  const assetsRef = useRef<StudioAsset[]>(assets);
-  assetsRef.current = assets;
+  const playbackAssetsRef = useRef(playbackAssets);
+  playbackAssetsRef.current = playbackAssets;
   const selectedAssetRef = useRef<StudioAsset>(selectedAsset);
   selectedAssetRef.current = selectedAsset;
   const viewModeRef = useRef<ViewMode>(viewMode);
@@ -412,7 +416,7 @@ export const App: React.FC = () => {
   });
   // Re-selecting a saved project from the asset list must also clear demo effects.
   const calibrating = Boolean(calibration.project);
-  const projectAssets = useMemo(() => assets.filter(a => !calibration.owns(a.id)), [assets, calibration.owns]);
+  const projectAssets = useMemo(() => playbackAssets.filter(a => !calibration.owns(a.id)), [playbackAssets, calibration.owns]);
   const projects = useStudioProjects({
     stage: stageRef, asset: selectedAsset, assets: projectAssets, meta: inspectionMeta, board: storyboard,
     calibration: calibrating, stopDemo: stopShowcase, status: setStatusText,
@@ -547,11 +551,7 @@ export const App: React.FC = () => {
       if (factoryAssets.length === 0 || cancelled) return;
       const featuredOrder = [
         'deepseek-whale-stage',
-        'voxbot-3d-stage',
-        'factory-deepseek_whale_3d',
-        'factory-deepseek_chibi_3d',
-        'factory-nailong_3d',
-        'factory-car_concept_3d',
+        ...STYLE_ASSETS.map(a => a.id),
         'factory-claude_pet',
         'factory-gemini_pet',
         'factory-qwen_pet',
@@ -868,14 +868,14 @@ export const App: React.FC = () => {
     setTourPlaying(false);
     setClipPickerOpen(false);
     setDragMode(asset.defaultDragMode ?? (asset.category === '3d-voxel' ? 'orbit' : 'pan'));
-    setParallaxStrength(asset.category === '2.5d-layer' ? 0.35 : 0.0);
     setActivePresetId(
       asset.defaultPreset ?? (asset.category === '3d-voxel' ? 'surface_overview' : 'sprite_overview')
     );
     const scene = restoredScenes.current.get(asset.id);
     setScope('group');
     setTimeScale(speed => scene?.timeline?.scale ?? (scene || speed < 0 ? 1 : speed));
-    setFitFrame(scene?.fitFrame ?? (asset.category === '2.5d-layer' && !asset.hasLiveLayers));
+    setParallaxStrength(scene?.style.parallax_strength ?? (asset.hasParallax ? 0.35 : 0));
+    setFitFrame(scene?.fitFrame ?? (!!asset.hasParallax && !asset.hasLiveLayers));
     if (scene) {
       const { p1x, p1y, p2x, p2y, duration_ms, arc_strength, subframe_smooth, clip_morph } = scene.transition;
       setCurve({ p1x, p1y, p2x, p2y });
@@ -889,23 +889,31 @@ export const App: React.FC = () => {
       setStateMachineActive(false);
       setNightBlend(scene.night);
       setSpriteLighting(scene.style.sprite_lighting);
-      setParallaxStrength(scene.style.parallax_strength);
       setDofStrength(scene.style.dof_strength);
       setSurfelOutlineOverride(scene.surface.outline ?? null);
       setSurfelLodBias(scene.surface.lod_bias);
       setSurfelComputeSkin(scene.surface.use_compute_skin);
-      setPaused(true);
+      setPaused(!asset.study);
       setTourPlaying(scene.timeline?.tour ?? false);
     }
   }, [clearInspection, draft, refreshInspection, stopStoryboard]);
 
-  const handleUserSelectAsset = useCallback(
-    (asset: StudioAsset) => {
-      stopShowcase();
-      selectAsset(asset);
-    },
-    [selectAsset, stopShowcase]
-  );
+  const handleUserSelectAsset = (asset: StudioAsset) => {
+    stopShowcase();
+    if (!asset.study || asset.bundleBytes) return selectAsset(asset);
+
+    // Prepare on first use. Keep one card and one draft across visits.
+    const request = ++selectionRequestRef.current;
+    void projects.loadLibraryStudy(asset.study, ({ primary, scene, board }) => {
+      if (request !== selectionRequestRef.current) return;
+      const ready = { ...asset, bundleBytes: primary.bytes, drawing: primary.drawing,
+        notice: primary.notice, actorId: scene.actor, category: primary.category };
+      savedBoards.current.set(asset.id, board);
+      restoredScenes.current.set(asset.id, scene);
+      setAssets(prev => prev.map(a => a.id === asset.id ? ready : a));
+      selectAsset(ready);
+    });
+  };
 
   const handleImportVxc = async (file: File) => {
     stopShowcase();
@@ -918,14 +926,14 @@ export const App: React.FC = () => {
 
   const handleMorphNext = useCallback(() => {
     stopShowcase();
-    const list = assetsRef.current.filter((a) => Boolean(a.bundleUrl || a.bundleBytes));
+    const list = assets.filter((a) => Boolean(a.bundleUrl || a.bundleBytes));
     if (list.length < 2) return;
     const idx = list.findIndex((a) => a.id === selectedAssetRef.current.id);
     const next = list[(idx + 1) % list.length];
     if (!next) return;
     setMorphOnSwitch(true);
     selectAsset(next);
-  }, [selectAsset, stopShowcase]);
+  }, [assets, selectAsset, stopShowcase]);
 
   const runShowcase = (id: ShowcaseId) => {
     stopStoryboard();
@@ -944,7 +952,7 @@ export const App: React.FC = () => {
       setDurationMs(720);
       changeNight(0);
       playMorph(run, (key, style) => {
-        const target = assetsRef.current.find(a => a.id === key);
+        const target = playbackAssetsRef.current.find(a => a.id === key);
         setMorphStyle(style);
         if (!target) return;
         if (target.id !== selectedAssetRef.current.id) selectAsset(target);
@@ -956,7 +964,7 @@ export const App: React.FC = () => {
     const current = selectedAssetRef.current;
     const liveClips = id === 'actions' ? stageRef.current?.getInspectionMeta()?.clips : undefined;
     const clips = liveClips?.length ? liveClips : current.clips;
-    const target = demoTarget(id, current, assetsRef.current, clips.length);
+    const target = demoTarget(id, current, playbackAssetsRef.current, clips.length);
     const switched = target.id !== current.id;
     if (switched) selectAsset(target);
 

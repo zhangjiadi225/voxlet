@@ -1,8 +1,9 @@
 import { assetUrl } from '../shared';
 import type { Drawing } from '../shared/drawing';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
+import { STYLE_ASSETS, type StyleStudy } from './styleStudies';
 
-export type StudioAssetCategory = '2d-sprite' | '2.5d-layer' | '3d-voxel' | 'video-particle';
+export type StudioAssetCategory = '2d-sprite' | '3d-voxel' | 'video-particle';
 
 export interface StudioVideoCompareConfig {
   /** Direct MP4/WebM URL for synced local original video comparison */
@@ -35,13 +36,17 @@ export interface StudioAsset {
   id: string;
   label: string;
   labelZh?: string;
-  group?: 'scenes' | 'parts' | 'studies';
+  group?: 'scenes' | 'studies';
+  /** Load the original cast on first selection, then retain its editable scene on this card. */
+  study?: StyleStudy;
   /** Fit the stage to the authored composition without changing render resolution. */
   frame?: [number, number];
   startClip?: string;
   /** Opening a copy uses the work title in the library, retaining the source name in the archive. */
   sourceLabel?: string;
   category: StudioAssetCategory;
+  /** Enable parallax framing for this sprite. The scene owns the current strength. */
+  hasParallax?: boolean;
   specBadge: string;
   bundleUrl?: string;
   bundleBytes?: Uint8Array;
@@ -155,8 +160,9 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   return {
     id: `shanhai-${spec.id}`, shanhaiDrawing: spec.id,
     label: `${spec.dexNo} ${spec.enName}`,
-    category: '2.5d-layer',
-    specBadge: `20f · ${spec.element} 2.5D`,
+    category: '2d-sprite',
+    hasParallax: true,
+    specBadge: `20f · ${spec.element} 2D`,
     bundleUrl: assetUrl(`shanhai-${spec.id}.vxc`),
     upscale: 1,
     actorId: 'hero_sprite',
@@ -171,13 +177,13 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
       { id: 'error', label: 'error · Alert', frames: 4, previewGif: dayImg },
       { id: 'sleep', label: 'sleep · Sleep', frames: 4, previewGif: nightImg },
     ],
-    notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · Discrete 2.5D Sprites`,
+    notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · 2D Sprites`,
     vxcKb: spec.vxcKb,
     defaultPreset: 'sprite_overview',
   };
 }
 
-export const VOXBOT_3D_ASSET: StudioAsset = {
+const VOXBOT_3D_ASSET: StudioAsset = {
   id: 'voxbot-3d-stage',
   label: 'VoxBot 3D · Wardrobe',
   category: '3d-voxel',
@@ -242,6 +248,9 @@ const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
   },
 };
 
+// Storyboards and the cross-form demo resolve these sources without listing them as standalone works.
+export const DEMO_ASSETS = [VOXBOT_3D_ASSET];
+
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
     id: 'deepseek-whale-stage',
@@ -263,7 +272,7 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale · 480 Real Continuous Frames · Indexed-Delta 256c (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
-  VOXBOT_3D_ASSET,
+  ...STYLE_ASSETS,
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
   VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
@@ -301,6 +310,8 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
       'deepseek_chibi_3d',
       'fox_3d',
       'robot_expressive_3d',
+      'nailong_3d',
+      'car_concept_3d',
     ]);
     return report.jobs
       .filter((j) => j.check_ok && !excludedFactoryIds.has(j.id))
@@ -480,5 +491,5 @@ export function compactAssetSpec(asset: StudioAsset): string {
 
 export function categoryShort(cat: StudioAssetCategory): string {
   if (cat === 'video-particle') return 'Video';
-  return cat === '3d-voxel' ? '3D' : cat === '2.5d-layer' ? '2.5D' : '2D';
+  return cat === '3d-voxel' ? '3D' : '2D';
 }

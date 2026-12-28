@@ -30,7 +30,7 @@ pub(super) fn environment() -> Value {
         "keys":{"type":"array","items":{"type":"object","required":["ms"],"additionalProperties":false,
             "properties":{"ms":ms,"progress":ratio,"glow":gain,"emission":gain,"flow":{"type":"number","description":"Phase in cycles."}}}}
     }});
-    json!({"type":"object","properties":{"staging":{
+    json!({"type":"object","properties":{"interactions":interactions(&point),"staging":{
         "type":"object","additionalProperties":false,
         "description":"Sample increasing keys on the scene clock. Zero duration holds the last key. Positive duration loops.",
         "properties":{"duration_ms":ms,
@@ -41,4 +41,26 @@ pub(super) fn environment() -> Value {
             "surfaces":{"type":"array","items":surface}
         }
     }}})
+}
+fn interactions(xyz: &Value) -> Value {
+    let name = json!({"type":"string","minLength":1});
+    let optional = json!({"type":["string","null"]});
+    let point = json!({"type":"object","required":["actor"],"additionalProperties":false,
+        "description":"Part-local anchor plus offset. Without a part, use actor-root coordinates.",
+        "properties":{"actor":name,"part":optional,"anchor":optional,"offset":xyz},
+        "if":{"required":["anchor"],"properties":{"anchor":name}},"then":{"required":["part"],"properties":{"part":name}}});
+    let response = json!({"type":"object","required":["actor"],"additionalProperties":false,
+        "description":"While touching, play action at the recipient clock, or use proximity to sample its duration. Param writes proximity on each frame.",
+        "properties":{"actor":name,"action":optional,"drive":{"enum":["clock","proximity"]},"param":optional},
+        "anyOf":[{"required":["action"],"properties":{"action":name}},
+            {"required":["param"],"properties":{"param":name,"drive":{"const":"clock"}}}]});
+    json!({"type":"object","additionalProperties":false,
+    "description":"Acyclic scene-space follow and contact links solved from the current poses.",
+    "properties":{
+        "follows":{"type":"array","items":{"type":"object","required":["source","target"],"additionalProperties":false,
+            "properties":{"source":point,"target":point}}},
+        "contacts":{"type":"array","items":{"type":"object","required":["source","target","radius","response"],"additionalProperties":false,
+            "properties":{"source":point,"target":point,"radius":{"type":"number","exclusiveMinimum":0},
+                "falloff":{"type":"number","minimum":0},"response":response}}}
+    }})
 }

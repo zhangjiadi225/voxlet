@@ -88,6 +88,12 @@ pub struct EnvironmentSpec {
         skip_serializing_if = "Option::is_none"
     )]
     pub staging: Option<crate::staging::Staging>,
+    #[serde(
+        default,
+        with = "crate::interactions::wire",
+        skip_serializing_if = "crate::interactions::Interactions::is_empty"
+    )]
+    pub interactions: crate::interactions::Interactions,
 }
 
 impl Default for EnvironmentSpec {
@@ -107,6 +113,7 @@ impl Default for EnvironmentSpec {
             silk_bg_day_rgba: [232, 216, 184, 255],
             silk_bg_night_rgba: [18, 24, 42, 255],
             staging: None,
+            interactions: Default::default(),
         }
     }
 }

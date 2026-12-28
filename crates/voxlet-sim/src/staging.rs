@@ -59,7 +59,10 @@ fn scene_ms(stage: &Staging, time_ms: u64) -> u32 {
 }
 
 impl VoxletSimulation {
-    pub(crate) fn sample_staging(&self) -> Option<StagedFrame> {
+    pub(crate) fn sample_staging(
+        &self,
+        links: &crate::interactions::Frame<'_>,
+    ) -> Option<StagedFrame> {
         let stage = self.bundle.environment.staging.as_ref()?;
         let ms = scene_ms(stage, self.time_ms);
         let lighting = interval(&stage.lighting, ms, |k| k.ms).map(|(a, b, t)| LightKey {
@@ -81,9 +84,13 @@ impl VoxletSimulation {
             };
             let rig = &self.bundle.rigs[ri];
             let live = track.param.as_ref().and_then(|id| {
-                params
-                    .entry(actor)
-                    .or_insert_with(|| self.resolved_actor_params(&track.actor))
+                links
+                    .params(actor)
+                    .unwrap_or_else(|| {
+                        params
+                            .entry(actor)
+                            .or_insert_with(|| self.base_actor_params(&track.actor))
+                    })
                     .iter()
                     .find(|p| &p.id == id)
                     .map(|p| p.value)

@@ -29,10 +29,11 @@ function prepareScroll() {
     ...readdirSync(join(scroll, 'art')).map(f => join(scroll, 'art', f))];
   const lastBuild = statSync(index, { throwIfNoEntry: false })?.mtimeMs;
   if (lastBuild && inputs.every(f => statSync(f).mtimeMs <= lastBuild)) {
-    const cached = read(index).filter(entry => entry.id === 'bianhe' || entry.id.startsWith('bianhe-'));
+    const byId = new Map(read(index).map(entry => [entry.id, entry]));
+    const cached = sources.scenes.map(([id]) => byId.get(id));
     const size = file => statSync(join(dest, file), { throwIfNoEntry: false })?.size;
-    if (cached.length && cached.every(({ id, bytes }) =>
-      size(id + '.vxc') === bytes && size(id + '.png') && size(id + '.night.png'))) {
+    if (cached.every(entry => entry && size(entry.id + '.vxc') === entry.bytes
+      && size(entry.id + '.png') && size(entry.id + '.night.png'))) {
       catalog.push(...cached);
       return;
     }
@@ -44,16 +45,7 @@ function prepareScroll() {
     });
   }
   for (const [id, en, zh, spec, ms] of sources.scenes) {
-    if (id !== 'qingming-rainbow-bridge') {
-      stage(join(output, id + '.vxc'), { id, en, zh, spec, group: 'scenes', localOnly: true }, ms);
-    }
-  }
-  for (const part of read(join(output, 'assembled-parts.json'))) {
-    const en = part.id.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
-    stage(join(output, 'library', part.id, part.scene), {
-      id: 'bianhe-part-' + part.id, en, zh: part.title, group: 'parts', localOnly: true,
-      spec: part.points.toLocaleString('en-US') + ' surfels',
-    });
+    stage(join(output, id + '.vxc'), { id, en, zh, spec, group: 'scenes', localOnly: true }, ms);
   }
 }
 
@@ -74,8 +66,7 @@ function stage(file, entry, ms = 0) {
   const clip = actor.clips.find(c => c.id === 'idle') ?? actor.clips.find(c => c.id !== '__rest');
   const startClip = group === 'studies' ? clip?.id : undefined;
   const preview = render(file, id, frame ?? [640, 384],
-    '--seek-ms', String(ms), ...(frame ? ['--preset', 'scroll'] : []), ...(startClip ? ['--clip', startClip] : []),
-    ...(group === 'parts' ? ['--transparent'] : []));
+    '--seek-ms', String(ms), ...(frame ? ['--preset', 'scroll'] : []), ...(startClip ? ['--clip', startClip] : []));
   copyFileSync(file, join(dest, id + '.vxc'));
   copyFileSync(join(preview, 'scroll-night.png'), join(dest, id + '.night.png'));
   catalog.push({ ...entry, actor: actor.id, preset: info.camera_presets[0], startClip,
@@ -96,17 +87,9 @@ try {
     run('check', file);
     render(file, 'source-' + name, [420, 256], '--clip', 'idle', '--transparent');
   }
-  const [id, en, zh, spec, ms] = sources.scenes.find(([key]) => key === 'qingming-rainbow-bridge');
-  const legacy = join(work, id + '.vxc');
-  run('build', join(root, 'showcase/scenes', id, 'scene.json'), '--out', legacy);
-  stage(legacy, { id, en, zh, spec, group: 'scenes', localOnly: true, license: 'CC BY-NC-SA 4.0' }, ms);
   for (const [owner, name, title] of sources.studies) {
     const dir = join(root, owner, 'authoring', name);
-    let input = join(dir, 'entity.json');
-    if (name === 'vessel') {
-      input = join(work, 'vessel.json');
-      writeFileSync(input, execFileSync(process.execPath, [join(dir, 'points.mjs')], { maxBuffer: 8 * 1024 * 1024 }));
-    }
+    const input = join(dir, 'entity.json');
     const out = join(work, name);
     run('entity', 'build', input, '--out', out);
     const entity = read(join(out, 'entity-build.json'));

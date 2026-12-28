@@ -49,7 +49,7 @@ function restoreAssets(project: StudioProject, keepSubject = false) {
     ids.set(source.id, id);
     return {
       ...createImportedVxcAsset(source.label, source.bytes), id, label: i || keepSubject ? source.label : project.title,
-      sourceLabel: source.label, category: source.category, notice: source.notice,
+      sourceLabel: source.label, category: source.category, hasParallax: source.hasParallax, notice: source.notice,
       localOnly: source.localOnly, upscale: source.upscale, drawing: source.drawing,
     };
   });
@@ -238,6 +238,13 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     return studyProject(mod, cast, tr(...spec.title), sources.base.license, prepared);
   };
 
+  const loadLibraryStudy = (spec: StyleStudy, ready: (work: StudioProject) => void) =>
+    run(tr(`Loading ${spec.caption[0]}…`, `正在载入「${spec.caption[1]}」…`), async signal => {
+      const work = await study(spec, signal);
+      signal.throwIfAborted();
+      ready(work);
+    });
+
   const openCopy = (project: StudioProject) => {
     const restored = restoreAssets(project);
     stopDemo();
@@ -295,7 +302,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     const label = name.replace(/ · #[\da-f]{6}$/i, '') + ' · ' + color.toUpperCase();
     const next: StudioAsset = {
       ...createImportedVxcAsset(label, bytes), label, id, drawing, sourceLabel: primary.label,
-      previousColorId: asset.id, notice: primary.notice, category: primary.category,
+      previousColorId: asset.id, notice: primary.notice, category: primary.category, hasParallax: primary.hasParallax,
       localOnly: primary.localOnly, upscale: primary.upscale,
     };
     const cues = mapTargets(project.board, key => key === asset.id ? id : key);
@@ -402,7 +409,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   return {
     title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
-    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, openCopy,
+    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, loadLibraryStudy, openCopy,
     calibration, draft, fitFrame: settings.fitFrame, openDrawing, colorBase, applyColor,
   };
 }

@@ -30,14 +30,13 @@ export function exampleProject(
 
 function initialScene(primary: Source, meta: VoxletInspectionMeta, clip: string): SceneState {
   if (!meta.camera) throw Error('Camera unavailable');
-  const sprite = primary.category === '2.5d-layer';
   return {
     actor: meta.actorId, clip, time: 0, camera: meta.camera,
     equipment: {}, params: {}, layers: {},
-    fitFrame: sprite, night: 0, upscale: primary.upscale, secondary: false,
+    fitFrame: !!primary.hasParallax, night: 0, upscale: primary.upscale, secondary: false,
     transition: { p1x: 0.22, p1y: 1, p2x: 0.36, p2y: 1, duration_ms: 480, subframe_smooth: false,
       clip_morph: true, arc_strength: 0.42 },
-    style: { transparent_bg: false, sprite_lighting: 0.5, dof_strength: 0, parallax_strength: sprite ? 0.35 : 0 },
+    style: { transparent_bg: false, sprite_lighting: 0.5, dof_strength: 0, parallax_strength: primary.hasParallax ? 0.35 : 0 },
     surface: { outline: null, lod_bias: 1, use_compute_skin: false },
   };
 }

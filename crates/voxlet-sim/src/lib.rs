@@ -20,6 +20,7 @@ pub use control::{ActorQuery, NearbyActors};
 pub mod director;
 mod dispatch;
 pub mod ik;
+mod interactions;
 pub mod layers;
 pub mod math;
 pub mod media;
@@ -219,6 +220,7 @@ pub struct VoxletSimulation {
     weight_ramps: Vec<glam::Vec4>,
     rig_lookup: HashMap<String, usize>,
     compiled_rigs: Vec<CompiledRig>,
+    interaction_plan: Vec<voxlet_format::interactions::Binding>,
     spline_lookup: HashMap<String, CompiledSpline>,
     actor_lookup: HashMap<String, usize>,
     // Runtime slots follow bundle.actors in draw and broadcast order.
@@ -264,6 +266,7 @@ pub struct VoxletSimulation {
     pub state_machine: Option<AgentStateMachineSpec>,
     speech_bubbles: Vec<ActiveSpeechBubble>,
     active_cue_flags: Vec<bool>,
+    active_contacts: Vec<bool>,
     pending_events: Vec<EngineEvent>,
 }
 
@@ -354,6 +357,12 @@ impl VoxletSimulation {
 
         Self {
             brick_materials: vec![Default::default(); bundle.bricks.len()],
+            active_contacts: vec![false; bundle.environment.interactions.contacts.len()],
+            interaction_plan: bundle
+                .environment
+                .interactions
+                .plan(&bundle, &Default::default())
+                .unwrap_or_default(),
             bundle,
             brick_lookup,
             card_lookup,
@@ -589,14 +598,24 @@ impl VoxletSimulation {
         ]
     }
 
+    fn interaction_poses(&self) -> Option<observation::ObservedFrame> {
+        (!self.interaction_plan.is_empty()).then(|| self.peek_world())
+    }
+
     /// Picks the closest actor hit in normalized device coordinates (`ndc_x, ndc_y` in `[-1, 1]`).
     pub fn pick_actor_at_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
         let (target, right, up, forward, half_w, half_h) = self.camera.ortho_basis(aspect);
         let mut best: Option<(f32, f32, &str)> = None;
+        let frame = self.interaction_poses();
         for (idx, st) in self.actors.iter().enumerate() {
             let (actor_hw, actor_h) = self.actor_visual_bounds(idx);
             let spring = Vec3::from_array(st.agent.spring_pos);
-            let center = st.position + spring + Vec3::new(0.0, 0.0, actor_h * 0.5);
+            let root = frame
+                .as_ref()
+                .and_then(|f| f.actors.get(idx))
+                .filter(|p| p.actor_index == idx)
+                .map_or(st.position + spring, |p| p.root.w_axis.truncate());
+            let center = root + Vec3::new(0.0, 0.0, actor_h * 0.5);
             let rel = center - target;
             let px = rel.dot(right) / half_w;
             let py = rel.dot(up) / half_h;
@@ -704,6 +723,19 @@ impl VoxletSimulation {
     }
 
     pub fn resolved_actor_params(&self, actor_id: &str) -> Vec<ResolvedParamValue> {
+        if self.bundle.environment.interactions.references(actor_id) {
+            return self
+                .peek_world()
+                .actors
+                .into_iter()
+                .find(|p| p.actor_id == actor_id)
+                .map(|p| p.resolved_params)
+                .unwrap_or_default();
+        }
+        self.base_actor_params(actor_id)
+    }
+
+    fn base_actor_params(&self, actor_id: &str) -> Vec<ResolvedParamValue> {
         let Some(&idx) = self.actor_lookup.get(actor_id) else {
             return Vec::new();
         };
@@ -727,7 +759,7 @@ impl VoxletSimulation {
             .find(|c| c.id == clip_id)
             .map_or(0.0, |c| clip_time(c, st.clip_clock_ms).progress);
         let overrides = &st.agent.param_overrides;
-        skeleton::resolve_rig_params(ext, clip_id, clip_progress, overrides).1
+        skeleton::resolve_rig_params(ext, clip_id, clip_progress, overrides, None).1
     }
 
     pub fn actor_sockets(&self, actor_id: &str) -> Vec<ActorSocketSnapshot> {
@@ -818,6 +850,14 @@ impl VoxletSimulation {
         let spec = self.bundle.actors.get(idx)?;
         let &ri = self.rig_lookup.get(&spec.rig_id)?;
         let rig = self.bundle.rigs.get(ri)?;
+        let sampled;
+        let observed =
+            if observed.is_none() && self.bundle.environment.interactions.references(actor_id) {
+                sampled = self.peek_world();
+                Some(&sampled)
+            } else {
+                observed
+            };
         // Full-frame packet readbacks normally preserve instance order. Culled
         // frames may omit actors, so never trust the vector position alone.
         let pose = observed
@@ -1212,7 +1252,35 @@ impl VoxletSimulation {
         });
         self.frame_id = self.frame_id.wrapping_add(1);
         let bursts = std::mem::take(&mut self.particle_bursts);
-        self.compose_snapshot(poses, include_offscreen, dir_frame, bursts)
+        // Record edges from the same probes used to drive this frame. Read-only
+        // observations never consume an edge, even during a paused edit.
+        let mut changes = Vec::new();
+        let frame = self.compose_snapshot(
+            poses,
+            include_offscreen,
+            dir_frame,
+            bursts,
+            &mut |i, active| {
+                if self.active_contacts[i] != active {
+                    changes.push((i, active));
+                }
+            },
+        );
+        for (contact_index, active) in changes {
+            self.active_contacts[contact_index] = active;
+            if animation::can_emit(&mut self.pending_events) {
+                let contact = &self.bundle.environment.interactions.contacts[contact_index];
+                self.pending_events.push(EngineEvent::ContactChanged {
+                    contact_index,
+                    active,
+                    at_ms: self.time_ms,
+                    source_id: contact.source.actor.clone(),
+                    target_id: contact.target.actor.clone(),
+                    actor_id: contact.response.actor.clone(),
+                });
+            }
+        }
+        frame
     }
 
     fn compose_snapshot(
@@ -1221,6 +1289,7 @@ impl VoxletSimulation {
         include_offscreen: bool,
         dir_frame: director::EvaluatedDirectorFrame,
         particle_bursts: Vec<ParticleBurst>,
+        contact: &mut dyn FnMut(usize, bool),
     ) -> SimFrameSnapshot {
         let mut layer_instances = Vec::new();
         let mut brick_instances = Vec::with_capacity(self.actors.len() * 8);
@@ -1282,7 +1351,11 @@ impl VoxletSimulation {
         let wind = Vec2::from_array(self.bundle.environment.wind_direction);
         let wind_reach = (wind.length() + 0.12) * self.bundle.environment.wind_strength.abs();
 
-        for (actor_idx, st) in self.actors.iter().enumerate() {
+        let mut links = interactions::Frame::default();
+        for (actor_idx, pass) in interactions::passes(&self.interaction_plan, self.actors.len()) {
+            let st = &self.actors[actor_idx];
+            let effect = links.effect(actor_idx);
+            let shift = effect.map_or(Vec3::ZERO, |e| e.shift);
             let spec = &self.bundle.actors[actor_idx];
             let Some(&rig_idx) = self.rig_lookup.get(&spec.rig_id) else {
                 continue;
@@ -1302,16 +1375,20 @@ impl VoxletSimulation {
                     (st.requested_clip(), st.yaw)
                 };
 
-            let cross_fade =
-                st.transition_from_clip_id
-                    .as_deref()
-                    .map(|prev_clip_id| ClipCrossFade {
-                        prev_clip_id,
-                        prev_clock_ms: st.transition_from_clock_ms,
-                        weight: self.transition_weight(st),
-                        prev_frames: &st.transition_from_frames,
-                        arc_strength: self.morph_arc_strength,
-                    });
+            let response = effect.and_then(|e| e.action);
+            let (effective_clip_id, clip_clock_ms) =
+                response.unwrap_or((effective_clip_id, st.clip_clock_ms));
+            let cross_fade = st
+                .transition_from_clip_id
+                .as_deref()
+                .filter(|_| response.is_none())
+                .map(|prev_clip_id| ClipCrossFade {
+                    prev_clip_id,
+                    prev_clock_ms: st.transition_from_clock_ms,
+                    weight: self.transition_weight(st),
+                    prev_frames: &st.transition_from_frames,
+                    arc_strength: self.morph_arc_strength,
+                });
             let has_cross_fade = cross_fade.is_some();
 
             let apply_idle_motion = self.secondary_motion_enabled
@@ -1341,7 +1418,7 @@ impl VoxletSimulation {
 
             // Cull only visual emission. Movement, cues, springs, clocks and overlays
             // have independent lifetimes, including while an actor is off camera.
-            let world_pos = st.position + trans_delta;
+            let world_pos = st.position + trans_delta + shift;
             let backdrop = self
                 .bundle
                 .environment
@@ -1349,6 +1426,7 @@ impl VoxletSimulation {
                 .as_ref()
                 .and_then(|stage| stage.projection(&spec.id));
             if cull_visuals
+                && pass.is_none()
                 && backdrop.is_none()
                 && st
                     .pose_layer
@@ -1369,6 +1447,7 @@ impl VoxletSimulation {
                 }
             }
             let cards_before = card_instances.len();
+            let mut probe = pass.map(|_| interactions::Probe::default());
             evaluate_compiled_actor_skeleton(
                 actor_idx,
                 st.motion_seed,
@@ -1383,11 +1462,13 @@ impl VoxletSimulation {
                 st.scale,
                 scale_mul,
                 effective_clip_id,
-                st.clip_clock_ms,
+                clip_clock_ms,
                 st.pose_layer.as_ref(),
                 self.camera.yaw_rad,
                 deform,
                 &agent.param_overrides,
+                effect.map(|e| &e.params),
+                probe.as_mut(),
                 &self.bundle.bricks,
                 &self.bundle.cards,
                 &self.bundle.surfels,
@@ -1423,6 +1504,17 @@ impl VoxletSimulation {
                 &mut layer_instances,
                 poses.as_deref_mut(),
             );
+            if let (Some((node, after)), Some(sample)) = (pass, probe) {
+                links.measure(
+                    &self.bundle.environment.interactions,
+                    node,
+                    after,
+                    sample,
+                    st.clip_clock_ms,
+                    contact,
+                );
+                continue;
+            }
 
             if let Some(pose) = poses
                 .as_deref_mut()
@@ -1431,7 +1523,7 @@ impl VoxletSimulation {
             {
                 if spec.behavior.is_stationary() {
                     pose.placement = Some(observation::TakePlacement {
-                        position: st.position.to_array(),
+                        position: (st.position + shift).to_array(),
                         yaw: st.yaw,
                         scale: st.scale,
                     });
@@ -1468,7 +1560,7 @@ impl VoxletSimulation {
             }
         }
 
-        let staging = self.sample_staging();
+        let staging = self.sample_staging(&links);
         SimFrameSnapshot {
             frame_id: self.frame_id,
             roster_revision: self.roster_revision,

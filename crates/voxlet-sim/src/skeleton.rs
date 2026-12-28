@@ -429,6 +429,8 @@ pub fn evaluate_actor_skeleton(
         camera_yaw,
         deform,
         &empty_overrides,
+        None,
+        None,
         bricks,
         cards,
         surfels,
@@ -486,6 +488,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     camera_yaw: f32,
     deform: CardDeformContext,
     param_overrides: &HashMap<String, f32>,
+    interaction_params: Option<&HashMap<String, f32>>,
+    probe: Option<&mut crate::interactions::Probe>,
     bricks: &[VoxelBrickAsset],
     cards: &[PixelCardAsset],
     surfels: &[SurfelAsset],
@@ -573,7 +577,13 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     let mut bone_mat_override = HashMap::<usize, u16>::new();
 
     if let Some(ext) = &rig.extensions {
-        let (param_vals, rp) = resolve_rig_params(ext, active_clip_name, time, param_overrides);
+        let (param_vals, rp) = resolve_rig_params(
+            ext,
+            active_clip_name,
+            time,
+            param_overrides,
+            interaction_params,
+        );
         resolved_params = rp;
         // Apply ActorPose drivers before computing world matrices & IK so reference bone rotation is final.
         eval_scope_drivers(
@@ -758,6 +768,9 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         bone_world_mats.push(world_mat);
         bone_world_rots.push(world_rot);
         bone_world_scales.push(world_scale);
+        if probe.is_some() {
+            continue;
+        }
 
         let mut hidden_by_track = bone_vis_override.get(&bi).copied() == Some(false);
         if let Some(frames) = &mut layer_frames {
@@ -971,6 +984,12 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         }
     }
 
+    if let Some(sample) = probe {
+        sample.root = actor_root_mat;
+        sample.bones = bone_world_mats;
+        sample.params = resolved_params;
+        return;
+    }
     // Resolve the draw order only after the complete parent-first pose is known.
     let layer_start = out_layers.len();
     if let (Some(live), Some(frames)) = (live, layer_frames) {
@@ -1315,6 +1334,7 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                     .collect(),
                 reference_rotations: bone_world_rots,
                 overrides: param_overrides.clone(),
+                interaction_params: interaction_params.cloned(),
                 socket_parts: socket_parts.to_vec(),
                 palette_remap: palette_remap.to_vec(),
                 surfel_outline_override,

@@ -1,6 +1,7 @@
 //! Per-instance clip subscriptions and interruptible playlists. The logical action
 //! clock owns marker timing, even when the rendered drawing is held or culled.
 mod crossings;
+pub(super) use crossings::can_emit;
 mod layer;
 pub(crate) use layer::BoundPoseLayer;
 #[cfg(test)]

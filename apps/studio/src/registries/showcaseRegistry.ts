@@ -21,8 +21,8 @@ export const SHOWCASE_ITEMS: readonly {
     id: 'morph',
     label: 'Morph',
     labelZh: '跨形态变形',
-    title: 'Cross-asset Oklab particle morph between 2.5D and 3D (Flow / Vortex / Reform)',
-    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2.5D ↔ 3D）',
+    title: 'Cross-asset Oklab particle morph between 2D and 3D (Flow / Vortex / Reform)',
+    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2D ↔ 3D）',
     cover: 'shanhai-yinglong',
   },
   {

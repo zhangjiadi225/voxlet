@@ -42,6 +42,7 @@ for (const study of STYLE_STUDIES) {
     assert.ok(Math.abs(copy.scene.camera.ortho_height_voxels - cast.cameras[0].ortho_height_voxels) < 1e-4);
     assert.equal(copy.primary.notice, 'MIT');
     assert.equal(copy.primary.category, pixels ? '2d-sprite' : '3d-voxel');
+    assert.equal(study.category, copy.primary.category);
     assert.equal(!!copy.primary.drawing, pixels);
     assert.deepEqual(copy.primary.bytes, prepared.bytes);
     if (pixels) {

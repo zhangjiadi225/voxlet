@@ -8,7 +8,7 @@ import {
   equipmentPackets, readEquipment, readOverrides, replaceEquipment,
 } from '../src/playback/equipment.ts';
 import { assertApplied, captureScene, captureView, drawingSceneTime, scenePackets } from '../src/playback/scene.ts';
-import { collectProject, resolveAsset } from '../src/features/projects/sources.ts';
+import { collectProject, resolveAsset, sourceOf } from '../src/features/projects/sources.ts';
 import { eventPacket, parseStoryboard, sparkParams, standaloneEvents, EMPTY_STORYBOARD } from '../src/playback/storyboard.ts';
 import { problemText } from '../src/shared/problem.ts';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from '../src/features/projects/reuse.ts';
@@ -355,6 +355,25 @@ test('self-contained project keeps explicit empty slots and only unique binaries
   assert.equal(restored.primary.bytes, restored.targets[0].bytes);
   assert.equal(restored.board.events[0].event.target_bundle_path, restored.targets[0].id);
   assert.equal(input.board.events[0].event.target_bundle_path, target.id);
+});
+
+test('Studio v3 reopens both sprite types as 2D while preserving parallax and scene settings', async () => {
+  const input = structuredClone(project);
+  input.primary = sourceOf({ ...primary, category: '2d-sprite', hasParallax: true }, primary.bytes);
+  input.targets[0].category = '2d-sprite';
+  input.scene.style.parallax_strength = 0.18;
+  input.scene.fitFrame = false;
+  const archive = await packProject(input, 'local');
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const manifest = JSON.parse(strFromU8(files['project.json']));
+  assert.deepEqual(manifest.sources.map(source => source.category), ['2.5d-layer', '2d-sprite']);
+  const restored = await unpackProject(archive);
+  assert.equal(restored.primary.category, '2d-sprite');
+  assert.equal(restored.primary.hasParallax, true);
+  assert.equal(restored.targets[0].category, '2d-sprite');
+  assert.equal(restored.targets[0].hasParallax, false);
+  assert.equal(restored.scene.style.parallax_strength, 0.18);
+  assert.equal(restored.scene.fitFrame, false);
 });
 
 test('preserves local-only provenance through reopening and blocks sharing any restricted dependency', async () => {

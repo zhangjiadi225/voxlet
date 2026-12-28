@@ -21,10 +21,11 @@ export const AssetCard: React.FC<AssetCardProps> = ({
   viewMode,
   onSelect,
 }) => {
-  const { lang } = useI18n();
+  const { lang, tr } = useI18n();
   const displayLabel = localizeAssetLabel(asset, lang);
+  const cardLabel = asset.study ? displayLabel.split(' · ')[0] : displayLabel;
   const shortCat = categoryShort(asset.category);
-  const statText = compactAssetSpec(asset);
+  const statText = asset.study ? tr(...asset.study.title) : compactAssetSpec(asset);
 
   if (viewMode === 'list') {
     return (
@@ -82,7 +83,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
               textOverflow: 'ellipsis',
             }}
           >
-            {displayLabel}
+            {cardLabel}
           </div>
           <div
             className="vx-num"
@@ -202,7 +203,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             lineHeight: 1.3,
           }}
         >
-          {displayLabel}
+          {cardLabel}
         </div>
         {!dense && (
           <div

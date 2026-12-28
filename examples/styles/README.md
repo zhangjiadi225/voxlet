@@ -1,6 +1,8 @@
 # Voxlet style gallery · 风格画廊
 
-Open **Studio → Playground → Style gallery** (演示库 → 风格画廊). Choose a subject to narrow the list, or search in English or Chinese. Click a card to play one cycle. **Edit a copy** opens the study as a separate work. Browsing never applies a look to your scene.
+In **Studio → Library** (素材库), select a work to play and edit it directly. Find *Paint the midnight* and *Flight of light* under **3D**. The first selection loads the original cast and camera. Save a copy to keep edits across page reloads.
+
+For a preview, open **Studio → Playground → Style gallery** (演示库 → 风格画廊). Choose a subject to narrow the list, or search in English or Chinese. Click a card to play one cycle. **Edit a copy** opens the study as a separate work. Browsing never applies a look to your scene.
 
 These ten original studies are [MIT-licensed](../../LICENSE). Each image links to a full-size GPU render. Each title opens an optional skill. Use the [style guide](../../skills/voxlet-craft/references/styles.md) when a user wants ideas. If they provide a reference, an established design or a specific direction, work from that.
 

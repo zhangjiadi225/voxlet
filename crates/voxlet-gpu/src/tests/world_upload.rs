@@ -121,3 +121,54 @@ fn measure_single_point_upload() {
         eprintln!("editable={editable} 300000 points, 20 uploads + queue waits, point bytes/op={}, mean={:?}", if editable {16} else {300_000*16}, start.elapsed()/20);
     }
 }
+
+#[test]
+fn batch_rejects_a_retained_last_surface_before_touching_the_first() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut world = make_surfel_bundle(skinned_sphere(8192));
+    let mut other = world.surfels[0].clone();
+    other.id.push_str("-second");
+    world.surfels.push(other);
+    gpu.try_upload_editable(&world).unwrap();
+    let snap = VoxletSimulation::new(world.clone()).evaluate_snapshot();
+    let frame = gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0;
+    let mut next = world.clone();
+    let prior: Vec<_> = next
+        .surfels
+        .iter_mut()
+        .map(|asset| {
+            let words = asset.points.iter().copied().enumerate().collect::<Vec<_>>();
+            for point in &mut asset.points {
+                point[2] ^= 0x00ff_ffff;
+            }
+            words
+        })
+        .collect();
+    let batch = || {
+        next.surfels
+            .iter()
+            .enumerate()
+            .map(|(i, asset)| (i, asset, prior[i].as_slice()))
+    };
+    let retained = gpu.surfel_state.assets[1].clone();
+    assert!(gpu.try_patch_surface_batch(batch()).is_none());
+    assert_eq!(
+        gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0,
+        frame
+    );
+    drop(retained);
+    let stats = gpu.try_patch_surface_batch(batch()).unwrap();
+    assert_eq!(
+        (stats.patched, stats.point_writes, stats.point_bytes),
+        (2, 2, 2 * 8192 * 16)
+    );
+    let changed = gpu.render_rgba8_frame(&next, &snap, 128, 128).unwrap().0;
+    assert_ne!(changed, frame);
+    gpu.try_upload_bundle(&next).unwrap();
+    assert_eq!(
+        gpu.render_rgba8_frame(&next, &snap, 128, 128).unwrap().0,
+        changed
+    );
+}

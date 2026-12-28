@@ -302,7 +302,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         />
       </div>
 
-      {activeTab === 'create' && creationStatus}
+      {creationStatus}
 
       {/* Scrollable Blender-style Property Cards */}
       <div
@@ -654,7 +654,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     padding: '2px 6px',
                   }}
                 >
-                  {tr('Universal · 2D / 2.5D / 3D', '全素材通用 · 2D / 2.5D / 3D')}
+                  {tr('Universal · 2D / 3D', '全素材通用 · 2D / 3D')}
                 </span>
               </div>
 
@@ -1199,8 +1199,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               ) : (
                 <div style={{ fontSize: 11, color: COLORS.textTertiary, lineHeight: 1.5 }}>
                   {tr(
-                    'Orthographic 2D/2.5D framing active. Drag canvas to pan or scroll to zoom into pixel detail.',
-                    '当前为正交 2D/2.5D 取景，拖拽画布可平移，滚轮可放大查看像素细节。'
+                    'Orthographic 2D framing active. Drag canvas to pan or scroll to zoom into pixel detail.',
+                    '当前为正交 2D 取景，拖拽画布可平移，滚轮可放大查看像素细节。'
                   )}
                 </div>
               )}

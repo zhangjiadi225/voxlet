@@ -14,7 +14,11 @@ if (endpoint.protocol !== 'https:' &&
 }
 const encode = name => readFile(join(dir, name), 'base64');
 input.source = await encode(input.source);
-for (const part of input.parts ?? []) part.mask = await encode(part.mask);
+for (const part of input.parts ?? []) {
+  part.mask = await encode(part.mask);
+  if (part.image !== undefined) part.image = await encode(part.image);
+}
+for (const [id, name] of Object.entries(input.targets ?? {})) input.targets[id] = await encode(name);
 const headers = { 'content-type': 'application/json' };
 if (process.env.VOXLET_PLANES_TOKEN) headers.authorization = 'Bearer ' + process.env.VOXLET_PLANES_TOKEN;
 const response = await fetch(endpoint, {
@@ -32,6 +36,7 @@ async function save(png) {
 }
 if (input.stage === 'segment') {
   for (const part of data.parts) part.mask = await save(part.mask);
+  for (const [id, pixels] of Object.entries(data.targets ?? {})) data.targets[id] = await save(pixels);
 } else {
   for (const [id, pixels] of Object.entries(data.fills)) data.fills[id] = await save(pixels);
 }

@@ -27,14 +27,14 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name":"voxlet_world_edit",
-            "description":"Preview changes in a mounted scene directory. Prepare with generation and edit, poll status, then apply or cancel by job_id. Undo with generation. Stage with generation, library and scene only when ready for a guarded trial. Paint requires an operation_id at stage. No implicit acceptance.",
+            "description":"Preview actor changes and ordered strokes across resident assets together. Prepare with generation and edit, poll status, then apply or cancel by job_id. Undo one whole batch with generation. Stage with generation, library and scene only when ready for a guarded trial. Paint requires an operation_id at stage. No implicit acceptance.",
             "inputSchema":{"type":"object","required":["op"],"additionalProperties":false,
                 "properties":{"op":{"enum":["status","prepare","apply","cancel","undo","stage"]},
                     "generation":{"type":"integer","minimum":0,"description":"Use the latest generation from load, status, apply or undo."},
                     "job_id":{"type":"integer","minimum":1},
                     "edit":crate::commands::schema::authoring::live_edit_schema(),
                     "library":{"type":"string"},"scene":{"type":"string","description":"Mounted directory relative to library."},
-                    "operation_id":{"type":"string","description":"Unique entity trial name for paint staging only."}
+                    "operation_id":{"type":"string","description":"Unique operation ID for staging any preview that includes paint."}
                 },
                 "allOf":[
                     {"if":{"properties":{"op":{"const":"prepare"}}},"then":{"required":["generation","edit"]}},

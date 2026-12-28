@@ -6,6 +6,7 @@ pub(super) use apply::Undo;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeSet,
     path::Path,
     thread::{self, JoinHandle},
 };
@@ -131,25 +132,16 @@ pub(in crate::commands::mcp) fn call(
             if queue.job.is_some() || queue.cancelled.is_some() {
                 return Err("a world edit is already pending".into());
             }
-            match (loaded.history.last(), &edit.paint) {
-                (Some(Undo::Actors { .. }), Some(_)) | (Some(Undo::Paint { .. }), None) => {
-                    return Err(
-                        "stage or undo the current preview before switching edit kinds".into(),
-                    )
+            if !edit.paint.is_empty() {
+                let requested: BTreeSet<_> = edit.paint.iter().map(|s| (&s.asset, &s.id)).collect();
+                if loaded
+                    .history
+                    .iter()
+                    .flat_map(|step| &step.strokes)
+                    .any(|s| requested.contains(&(&s.asset, &s.id)))
+                {
+                    return Err("duplicate preview stroke id on this asset".into());
                 }
-                (Some(Undo::Paint { stroke, .. }), Some(next)) => {
-                    if stroke.asset != next.asset {
-                        return Err("stage or undo the current paint asset first".into());
-                    }
-                    if loaded
-                        .history
-                        .iter()
-                        .any(|entry| matches!(entry,Undo::Paint{stroke,..} if stroke.id==next.id))
-                    {
-                        return Err("duplicate preview stroke id".into());
-                    }
-                }
-                _ => {}
             }
             let live = loaded.live.clone();
             let current = loaded.cast.actors.clone();
@@ -175,9 +167,9 @@ pub(in crate::commands::mcp) fn call(
             let Some(State::Ready(result)) = queue.job.take() else {
                 return Err("unknown world job".into());
             };
-            let plan = result?;
+            let mut plan = result?;
             let root = Path::new(root).to_owned();
-            let result = mounted.with_current(&root, || apply::commit(session, Some(&plan)));
+            let result = mounted.with_current(&root, || apply::commit(session, Some(&mut plan)));
             if result.is_err() {
                 session.jobs.job = Some(State::Ready(Ok(plan)));
             }
@@ -205,10 +197,7 @@ pub(in crate::commands::mcp) fn call(
             let strokes: Vec<_> = loaded
                 .history
                 .iter()
-                .filter_map(|step| match step {
-                    Undo::Paint { stroke, .. } => Some(stroke),
-                    _ => None,
-                })
+                .flat_map(|step| &step.strokes)
                 .collect();
             loaded.live.stage(
                 Path::new(root),

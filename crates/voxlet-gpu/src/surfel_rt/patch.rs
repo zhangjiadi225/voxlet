@@ -48,41 +48,78 @@ impl crate::VoxletGpuRenderer {
         next: &SurfelAsset,
         prior: &[(usize, [u32; 4])],
     ) -> Option<SurfaceUpload> {
-        let asset = AssetRef::get_mut(self.surfel_state.assets.get_mut(surface)?)?;
-        let old = asset.source.as_mut()?;
-        if old.id != next.id || old.points.len() != next.points.len() || prior.is_empty() {
+        self.try_patch_surface_batch([(surface, next, prior)])
+    }
+
+    /// Patch multiple surfaces as one edit. Surface indices and the old words
+    /// within each surface must be strictly increasing. On any rejection every
+    /// CPU mirror and GPU buffer still contains its original data.
+    pub fn try_patch_surface_batch<'a>(
+        &mut self,
+        patches: impl IntoIterator<Item = (usize, &'a SurfelAsset, &'a [(usize, [u32; 4])])>,
+    ) -> Option<SurfaceUpload> {
+        let mut remaining = self.surfel_state.assets.as_mut_slice();
+        let mut base = 0;
+        let mut ready = Vec::new();
+        for (surface, next, prior) in patches {
+            // Keep exclusive references through the write pass. A retained
+            // endpoint on even the last surface rejects the entire batch.
+            let (slot, rest) = remaining
+                .get_mut(surface.checked_sub(base)?..)?
+                .split_first_mut()?;
+            remaining = rest;
+            base = surface + 1;
+            let asset = AssetRef::get_mut(slot)?;
+            let old = asset.source.as_mut()?;
+            let ranges = material_ranges(old, next, prior)?;
+            ready.push((old, &asset.points_buf, next, prior, ranges));
+        }
+        if ready.is_empty() {
             return None;
         }
-        let mut ranges: Vec<Range<usize>> = Vec::new();
-        for &(i, word) in prior {
-            let updated = next.points.get(i)?;
-            if old.points[i] != word
-                || updated[..2] != word[..2]
-                || (updated[3] ^ word[3]) & 0xffff != 0
-            {
-                return None;
-            }
-            // Bound fragmentation by extending the last write through any
-            // remaining gaps. The mirror preserves unchanged bytes in them.
-            let full = ranges.len() == MAX_WRITES;
-            match ranges.last_mut() {
-                Some(last) if i < last.end => return None,
-                Some(last) if i == last.end || full => last.end = i + 1,
-                _ => ranges.push(i..i + 1),
-            }
-        }
-        for &(i, _) in prior {
-            old.points[i] = next.points[i];
-        }
         let mut stats = SurfaceUpload {
-            patched: 1,
+            patched: ready.len(),
             ..Default::default()
         };
-        for range in ranges {
-            stats.write(&self.queue, &asset.points_buf, &old.points, range);
+        for (old, buffer, next, prior, ranges) in ready {
+            for &(i, _) in prior {
+                old.points[i] = next.points[i];
+            }
+            for range in ranges {
+                stats.write(&self.queue, buffer, &old.points, range);
+            }
         }
         Some(stats)
     }
+}
+
+fn material_ranges(
+    old: &SurfelAsset,
+    next: &SurfelAsset,
+    prior: &[(usize, [u32; 4])],
+) -> Option<Vec<Range<usize>>> {
+    if old.id != next.id || old.points.len() != next.points.len() || prior.is_empty() {
+        return None;
+    }
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for &(i, word) in prior {
+        let updated = next.points.get(i)?;
+        if old.points[i] != word
+            || updated[..2] != word[..2]
+            || (updated[3] ^ word[3]) & 0xffff != 0
+        {
+            return None;
+        }
+        // Bound fragmentation by extending the last write through any
+        // remaining gaps. The mirror preserves unchanged bytes in them.
+        let full = ranges.len() == MAX_WRITES;
+        match ranges.last_mut() {
+            Some(last) if i < last.end => return None,
+            Some(last) if i == last.end || full => last.end = i + 1,
+            _ => ranges.push(i..i + 1),
+        }
+    }
+    Some(ranges)
 }
 
 impl SurfaceUpload {

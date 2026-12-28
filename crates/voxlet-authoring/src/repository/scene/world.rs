@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod batch;
 mod compact;
 mod delta;
 mod live;
@@ -20,6 +21,8 @@ pub use live::{LiveWorld, PreparedEdit, PreviewEdit, WorldPaint};
 struct History {
     revisions: Vec<String>,
     drafts: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    batches: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +38,10 @@ pub enum WorldEdit {
         assets: BTreeMap<String, Reference>,
         #[serde(default)]
         remove_actors: BTreeSet<String>,
+        #[serde(default)]
+        asset_edits: BTreeMap<String, Vec<crate::guard::Mutation>>,
+        interactions: Option<voxlet_format::interactions::Interactions>,
+        operation_id: Option<String>,
     },
     #[serde(rename = "world_accept")]
     Accept {
@@ -76,6 +83,7 @@ impl History {
             Ok(Self {
                 revisions: vec![id],
                 drafts: BTreeSet::new(),
+                batches: BTreeMap::new(),
             })
         }
     }
@@ -172,18 +180,28 @@ impl WorldEdit {
             return Err("stale world base_revision, query world_history".into());
         }
         let mut candidate = None;
+        let mut asset_trials = None;
+        // Hold all participating project locks through the single world pointer write.
+        let mut locks = batch::Locks::default();
         match self {
             Self::Trial {
                 actors,
                 assets,
                 remove_actors,
-                ..
+                scene,
+                asset_edits,
+                interactions,
+                operation_id,
+                base_revision,
             } => {
                 let (original, cache) = h.archive(&root, h.active())?.reusable()?;
                 let mut cast = original.stage.cast.clone();
                 for id in remove_actors {
                     if actors.contains_key(&id) || cast.actors.remove(&id).is_none() {
                         return Err(format!("conflicting or missing actor {id}"));
+                    }
+                    if let Some(env) = &mut cast.environment {
+                        env.interactions.retain(|actor| actor != id);
                     }
                     if let Some(stage) = cast
                         .environment
@@ -197,19 +215,72 @@ impl WorldEdit {
                     }
                 }
                 cast.actors.extend(actors);
+                if let Some(links) = interactions {
+                    cast.environment
+                        .get_or_insert_with(|| original.world.environment.clone())
+                        .interactions = links;
+                }
                 let used: BTreeSet<_> = cast.actors.values().map(|a| a.asset.clone()).collect();
                 cast.assets.retain(|id, _| used.contains(id));
                 for (alias, reference) in &assets {
                     if reference.revision.is_none() {
                         return Err(format!("{alias}: pin the requested entity revision"));
                     }
-                    if cast.assets.get(alias).is_some_and(|r| r.require_approved)
-                        && !reference.require_approved
+                    let previous = cast.assets.get(alias);
+                    // A branch may already contain a complete project while another
+                    // member is awaiting review. Only its batch can introduce it.
+                    // Once published the same alias can advance its own revision.
+                    if previous.is_none_or(|r| r.directory != reference.directory)
+                        && reference
+                            .directory
+                            .split('/')
+                            .any(|part| part.eq_ignore_ascii_case(files::WORLD_ASSETS))
                     {
+                        return Err(format!("{alias}: private branch requires its world batch"));
+                    }
+                    if previous.is_some_and(|r| r.require_approved) && !reference.require_approved {
                         return Err(format!("{alias}: cannot drop required approval"));
                     }
                 }
+                if assets.keys().any(|alias| asset_edits.contains_key(alias)) {
+                    return Err("cannot replace and edit the same asset alias".into());
+                }
                 cast.assets.extend(assets);
+                let mut batch_id = None;
+                if !asset_edits.is_empty() {
+                    let op = operation_id
+                        .as_deref()
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or("asset_edits requires operation_id")?;
+                    if asset_edits
+                        .keys()
+                        .any(|alias| !cast.assets.contains_key(alias))
+                    {
+                        return Err("asset_edits requires a retained alias".into());
+                    }
+                    let key = crate::digest(&(&base_revision, op))?;
+                    let request = crate::digest(&(&cast, &asset_edits))?;
+                    let batch = batch::Batch::prepare(
+                        library,
+                        &scene,
+                        &original.stage,
+                        &asset_edits,
+                        &key,
+                        &request,
+                        &mut locks,
+                    )?;
+                    if !batch.ready() {
+                        return Ok(
+                            json!({"review_required":true, "base_revision":base_revision,
+                            "asset_trials": batch, "operation_id":op}),
+                        );
+                    }
+                    batch.pin(&mut cast)?;
+                    batch_id = Some(files::store(&root, &batch)?);
+                    asset_trials = Some(batch);
+                } else if operation_id.is_some() {
+                    return Err("operation_id requires asset_edits".into());
+                }
                 if crate::digest(&cast)? == crate::digest(&original.stage.cast)? {
                     return Err("world edit is unchanged".into());
                 }
@@ -243,6 +314,9 @@ impl WorldEdit {
                     Scene::save_archive(&dest, archive)?;
                 }
                 h.drafts.insert(id.clone());
+                if let Some(batch) = batch_id {
+                    h.batches.insert(id.clone(), batch);
+                }
                 candidate = Some((id, dest));
             }
             Self::Discard {
@@ -251,6 +325,7 @@ impl WorldEdit {
                 if !h.drafts.remove(&candidate_revision) {
                     return Err("unknown world draft".into());
                 }
+                h.batches.remove(&candidate_revision);
             }
             Self::Accept {
                 candidate_revision, ..
@@ -259,6 +334,11 @@ impl WorldEdit {
                     return Err("unknown world draft".into());
                 }
                 let (pending, cache) = h.archive(&root, &candidate_revision)?.reusable()?;
+                if let Some(record) = h.batches.get(&candidate_revision) {
+                    let batch: batch::Batch = files::record(&root, record)?;
+                    let original = h.archive(&root, h.active())?.decode()?;
+                    batch.verify(library, &original.stage, &pending.stage, &mut locks)?;
+                }
                 // Re-resolve source pins and acceptance checks before switching the pointer.
                 if pending
                     .stage
@@ -273,6 +353,7 @@ impl WorldEdit {
                 }
                 h.revisions.push(candidate_revision);
                 h.drafts.clear();
+                h.batches.clear();
             }
             Self::Compact { .. } => {
                 let mut reply = h.summary(&root)?;
@@ -286,12 +367,16 @@ impl WorldEdit {
                 h.materialize(&root, &revision)?;
                 h.revisions.push(revision);
                 h.drafts.clear();
+                h.batches.clear();
             }
         }
         let mut reply = h.summary(&root)?;
         if let Some((id, path)) = candidate {
             reply["candidate_revision"] = json!(id);
             reply["candidate_path"] = json!(path);
+        }
+        if let Some(trials) = asset_trials {
+            reply["asset_trials"] = json!(trials);
         }
         storage::write_json(&files::path(&root, "world.json")?, &h).map_err(|e| e.to_string())?;
         Ok(reply)

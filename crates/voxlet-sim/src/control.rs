@@ -1,5 +1,6 @@
 //! Small control observations are independent of the last rendered screen.
-//! Do not evaluate all bones or step a clock just to acknowledge a movement.
+//! Scenes with pose-dependent constraints share one fresh world sample per
+//! query. Other scenes read the motion controller directly. Neither steps time.
 use super::{HostPacket, VoxletSimulation};
 use serde_json::{json, Value};
 
@@ -40,7 +41,7 @@ pub struct NearbyActors {
 }
 
 impl VoxletSimulation {
-    /// Positions are sampled in world space before animation and camera offsets.
+    /// Constrained positions use the same world roots as this frame’s renderer.
     /// Exclude the anchor, include the radius boundary and keep source order on ties.
     pub fn observe_actors(&self, generation: u64, query: &ActorQuery) -> Result<Value, String> {
         let index_of = |id: &str| {
@@ -63,19 +64,29 @@ impl VoxletSimulation {
         } else {
             selected.extend(0..self.actors.len());
         }
-        let read = |index: usize| self.control_actor(&self.bundle.actors[index].id, query.catalog);
+        let frame = self.interaction_poses();
+        let pose = |index: usize| {
+            frame
+                .as_ref()
+                .and_then(|f| f.actors.get(index))
+                .filter(|p| p.actor_index == index)
+        };
+        let position = |index: usize| {
+            pose(index).map_or(self.actors[index].position, |p| p.root.w_axis.truncate())
+        };
+        let read = |index: usize| self.control_actor_at(index, query.catalog, pose(index));
         let actors = if let Some(near) = &query.near {
             if !near.radius.is_finite() || near.radius < 0. {
                 return Err("radius must be finite and non-negative".into());
             }
             let anchor = index_of(&near.actor_id)?;
-            let origin = self.actors[anchor].position.as_dvec3();
+            let origin = position(anchor).as_dvec3();
             let mut ranked = Vec::new();
             for i in selected {
                 if i == anchor {
                     continue;
                 }
-                let distance = origin.distance(self.actors[i].position.as_dvec3());
+                let distance = origin.distance(position(i).as_dvec3());
                 if distance <= near.radius {
                     ranked.push((i, distance));
                 }
@@ -119,15 +130,30 @@ impl VoxletSimulation {
             .actor_lookup
             .get(id)
             .ok_or_else(|| format!("unknown actor {id}"))?;
+        let frame = self.interaction_poses();
+        let pose = frame
+            .as_ref()
+            .and_then(|f| f.actors.get(i))
+            .filter(|p| p.actor_index == i);
+        self.control_actor_at(i, catalog, pose)
+    }
+
+    fn control_actor_at(
+        &self,
+        i: usize,
+        catalog: bool,
+        pose: Option<&super::ActorPose>,
+    ) -> Result<Value, String> {
         let spec = &self.bundle.actors[i];
+        let id = spec.id.as_str();
         let state = &self.actors[i];
         let mut observation = json!({
             "id": id,
-            "position": state.position.to_array(),
+            "position": pose.map_or(state.position,|p|p.root.w_axis.truncate()).to_array(),
             "yaw": state.yaw,
             "scale": state.scale,
-            "requestedClip": state.requested_clip(),
-            "clockMs": state.clip_clock_ms,
+            "requestedClip": pose.map_or_else(|| state.requested_clip(),|p|p.requested.as_str()),
+            "clockMs": pose.map_or(state.clip_clock_ms, |p|p.clock_ms),
             "controllable": spec.behavior.is_stationary(),
             "state": state.agent.state,
             "spawned": state.spawned
@@ -141,9 +167,15 @@ impl VoxletSimulation {
         }
         if catalog {
             let rig = &self.bundle.rigs[*self.rig_lookup.get(&spec.rig_id).ok_or("missing rig")?];
-            observation["parameters"] = json!(self
-                .resolved_actor_params(id)
-                .into_iter()
+            let base;
+            let parameters = if let Some(p) = pose {
+                &p.resolved_params
+            } else {
+                base = self.base_actor_params(id);
+                &base
+            };
+            observation["parameters"] = json!(parameters
+                .iter()
                 .filter(|p| p.allow_host)
                 .collect::<Vec<_>>());
             observation["clips"] = json!(rig.clips.iter().map(|c| &c.id).collect::<Vec<_>>());

@@ -8,7 +8,7 @@ export function demoTarget(
   id: Exclude<LiveShowcase, 'morph'>, current: StudioAsset, available: StudioAsset[], clipCount: number,
 ) {
   const usable = id === 'actions' ? clipCount >= 2
-    : id === 'agent' ? current.id.startsWith('shanhai-') : current.category === '2.5d-layer';
+    : id === 'agent' ? current.id.startsWith('shanhai-') : current.hasParallax;
   return usable ? current : available.find(a => a.id === 'shanhai-jiuwei') ?? current;
 }
 
@@ -46,7 +46,7 @@ export function playActions(
       }
       effect(event);
       run.caption(event.kind === 'trigger_shatter'
-        ? run.tr('Particle Shatter · Universal GPU VFX (2D / 2.5D / 3D)', '粒子炸开 · 全素材通用 GPU 特效（2D / 2.5D / 3D）')
+        ? run.tr('Particle Shatter · Universal GPU VFX (2D / 3D)', '粒子炸开 · 全素材通用 GPU 特效（2D / 3D）')
         : run.tr('Singularity Implode · Universal particle convergence VFX', '归于一点 · 全素材通用粒子聚拢特效'));
     });
   });
@@ -58,10 +58,10 @@ export function playMorph(run: Showcase, switchTo: (target: string, style: numbe
     run.caption(run.tr(en, zh));
     switchTo(id, style);
   };
-  step('shanhai-jiuwei', 0, '1/4 · Nine-Tailed Fox (2.5D) — Flow particle stream', '1/4 · 九尾小灵狐 (2.5D) — 流散粒子过渡');
-  run.after(1800, () => step('shanhai-yinglong', 1, '2/4 · Winged Yinglong (2.5D) — Vortex spiral morph', '2/4 · 云翼小应龙 (2.5D) — 旋涡螺旋变形'));
-  run.after(4400, () => step('voxbot-3d-stage', 2, '3/4 · VoxBot 3D · Reform 2.5D → 3D', '3/4 · 三维机器人 · 2.5D → 3D 粒子重构'));
-  run.after(7000, () => step('shanhai-baize', 0, '4/4 · Jade Baize (2.5D) — Flow 3D → 2.5D return', '4/4 · 白泽小玉兽 (2.5D) — 3D → 2.5D 流散回归'));
+  step('shanhai-jiuwei', 0, '1/4 · Nine-Tailed Fox (2D) · Flow particle stream', '1/4 · 九尾小灵狐 (2D) · 流散粒子过渡');
+  run.after(1800, () => step('shanhai-yinglong', 1, '2/4 · Winged Yinglong (2D) · Vortex spiral morph', '2/4 · 云翼小应龙 (2D) · 旋涡螺旋变形'));
+  run.after(4400, () => step('voxbot-3d-stage', 2, '3/4 · VoxBot 3D · Reform 2D → 3D', '3/4 · 三维机器人 · 2D → 3D 粒子重构'));
+  run.after(7000, () => step('shanhai-baize', 0, '4/4 · Jade Baize (2D) · Flow 3D → 2D return', '4/4 · 白泽小玉兽 (2D) · 3D → 2D 流散回归'));
   run.after(9300, () => run.finish('Cross-asset particle morph'));
 }
 
@@ -124,8 +124,8 @@ export function playNightTour(run: Showcase, start: number, begin: () => void, n
       const u = Math.min(1, (now - from) / 3200);
       night(u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
       if (u < 1) run.frame(step);
-      else run.caption(run.tr('HD-2D Night Tour · 2.5D depth parallax & night emissive glow',
-        'HD-2D 夜景巡航 · 2.5D 景深视差与夜间自发光'));
+      else run.caption(run.tr('HD-2D Night Tour · Depth parallax & night emissive glow',
+        'HD-2D 夜景巡航 · 景深视差与夜间自发光'));
     };
     run.frame(step);
   });

@@ -1,3 +1,5 @@
+mod batch;
+
 use super::{dispatch, growth::split, json, load, payload, McpSession, ScratchDir, Value};
 use crate::commands::mcp::{handle_mcp_request, world::edit};
 use std::{
@@ -157,11 +159,8 @@ fn prepare_isolated_apply_once_and_stage_only_by_request() {
         true
     );
     assert!(!lib.join("leak.vxc").exists());
-    assert!(edit(
-        &mut s,
-        &json!({"op":"prepare","generation":applied["generation"],"edit":paint(0)})
-    )
-    .is_err());
+    assert_eq!(apply(&mut s, paint(0))["depth"], 2);
+    assert_eq!(undo(&mut s)["depth"], 1);
     let moved = apply(
         &mut s,
         json!({"actors":{"b":{"asset":"tile0","position":[7,1,0]}},"remove_actors":["tile0"]}),

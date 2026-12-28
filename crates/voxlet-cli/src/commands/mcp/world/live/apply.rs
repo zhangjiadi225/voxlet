@@ -13,27 +13,34 @@ use voxlet_sim::VoxletSimulation;
 
 type Rows = BTreeMap<String, (Instance, SceneActorSpec)>;
 type Words = Vec<(usize, [u32; 4])>;
+type Surfaces = BTreeMap<usize, Words>;
 
-pub(in crate::commands::mcp::world) enum Undo {
-    Actors {
-        updates: Rows,
-        remove: BTreeSet<String>,
-    },
-    Paint {
-        stroke: WorldPaint,
-        surface: usize,
-        points: Words,
-    },
+struct ActorUndo {
+    updates: Rows,
+    remove: BTreeSet<String>,
+}
+
+pub(in crate::commands::mcp::world) struct Undo {
+    roster: Option<ActorUndo>,
+    prior: Surfaces,
+    // The source operation log is ordered even when multiple strokes collapse
+    // to a single GPU word. The full log must be replayed for a guarded trial.
+    pub(super) strokes: Vec<WorldPaint>,
 }
 
 pub(super) fn commit(
     session: &mut McpSession,
-    prepared: Option<&PreparedEdit>,
+    prepared: Option<&mut PreparedEdit>,
 ) -> Result<Value, String> {
     let loaded = session.world.as_mut().ok_or("missing mounted cast")?;
     let bundle = session.bundle.as_mut().ok_or("missing bundle")?;
     let sim = session.sim.as_mut().ok_or("missing simulation")?;
-    if bundle.actors.len() != loaded.cast.actors.len()
+    if bundle
+        .actors
+        .iter()
+        .map(|a| &a.id)
+        .ne(sim.bundle.actors.iter().map(|a| &a.id))
+        || bundle.actors.len() != loaded.cast.actors.len()
         || bundle
             .actors
             .iter()
@@ -44,50 +51,44 @@ pub(super) fn commit(
     let renderer = session.renderer.as_mut();
     let mut report = json!({});
     if let Some(step) = prepared {
-        let inverse = match step {
-            PreparedEdit::Actors {
-                updates,
-                remove_actors,
-            } => actors(loaded, bundle, sim, updates, remove_actors, &mut report),
-            PreparedEdit::Paint {
-                stroke,
-                surface,
-                points,
-            } => {
-                let asset = bundle.surfels.get(*surface).ok_or("missing surface")?;
-                let changes = points
-                    .iter()
-                    .map(|&i| {
-                        asset
-                            .points
-                            .get(i)
-                            .map(|p| (i, stroke.paint(*p)))
-                            .ok_or("stale paint target")
-                    })
-                    .collect::<Result<Words, _>>()?;
-                let points = paint(bundle, sim, renderer, *surface, &changes, &mut report)?;
-                Undo::Paint {
-                    stroke: stroke.clone(),
-                    surface: *surface,
-                    points,
-                }
-            }
-        };
-        loaded.history.push(inverse);
+        let mut prior = changes(bundle, step)?;
+        let roster_changed = !step.updates.is_empty() || !step.remove_actors.is_empty();
+        if prior.is_empty() && !roster_changed {
+            return Err("paint would leave every sample unchanged".into());
+        }
+        paint(bundle, sim, renderer, &mut prior, &mut report)?;
+        // The renderer can still reject a plan. Change the roster only after
+        // every surface passed and no further fallible operations remain.
+        let roster = roster_changed.then(|| {
+            actors(
+                loaded,
+                bundle,
+                sim,
+                &step.updates,
+                &step.remove_actors,
+                &mut report,
+            )
+        });
+        loaded.history.push(Undo {
+            roster,
+            prior,
+            strokes: step.paint.drain(..).map(|p| p.stroke).collect(),
+        });
     } else {
-        let undo = loaded.history.pop().ok_or("no applied edits to undo")?;
-        match &undo {
-            Undo::Actors { updates, remove } => {
-                actors(loaded, bundle, sim, updates, remove, &mut report);
-            }
-            Undo::Paint {
-                surface, points, ..
-            } => {
-                if let Err(err) = paint(bundle, sim, renderer, *surface, points, &mut report) {
-                    loaded.history.push(undo);
-                    return Err(err);
-                }
-            }
+        let last = loaded
+            .history
+            .last_mut()
+            .ok_or("no applied edits to undo")?;
+        paint(bundle, sim, renderer, &mut last.prior, &mut report)?;
+        if let Some(roster) = loaded.history.pop().unwrap().roster {
+            actors(
+                loaded,
+                bundle,
+                sim,
+                &roster.updates,
+                &roster.remove,
+                &mut report,
+            );
         }
     }
     session.generation = session.generation.wrapping_add(1);
@@ -104,7 +105,7 @@ fn actors(
     updates: &Rows,
     remove: &BTreeSet<String>,
     report: &mut Value,
-) -> Undo {
+) -> ActorUndo {
     let mut reset = BTreeSet::new();
     let mut old = Rows::new();
     let mut added = BTreeSet::new();
@@ -137,11 +138,56 @@ fn actors(
     bundle.actors.sort_by(|l, r| l.id.cmp(&r.id));
     // Geometry and compiled rigs remain in place across roster-only changes.
     sim.reconcile_actor_specs(bundle.actors.clone(), &reset);
-    *report =
-        json!({"actors":bundle.actors.len(),"reset_actors":reset,"removed":remove,"point_bytes":0});
-    Undo::Actors {
+    report["actors"] = json!(bundle.actors.len());
+    report["reset_actors"] = json!(reset);
+    report["removed"] = json!(remove);
+    report["point_bytes"] = json!(report["surface_upload"]["point_bytes"]
+        .as_u64()
+        .unwrap_or(0));
+    ActorUndo {
         updates: old,
         remove: added,
+    }
+}
+
+fn changes(bundle: &VoxletWorldBundle, step: &PreparedEdit) -> Result<Surfaces, String> {
+    let mut changes = Surfaces::new();
+    for stroke in &step.paint {
+        let points = &bundle
+            .surfels
+            .get(stroke.surface)
+            .ok_or("missing surface")?
+            .points;
+        let words = changes.entry(stroke.surface).or_default();
+        words.reserve(stroke.points.len());
+        for &i in &stroke.points {
+            let word = *points.get(i).ok_or("stale paint target")?;
+            words.push((i, stroke.stroke.paint(word)));
+        }
+    }
+    changes.retain(|&surface, words| {
+        // Paint replaces the complete material. Stable sorting keeps request
+        // order for overlaps, so the last stroke wins and undo saves one word.
+        words.sort_by_key(|&(i, _)| i);
+        words.dedup_by(|later, earlier| {
+            if later.0 != earlier.0 {
+                return false;
+            }
+            earlier.1 = later.1;
+            true
+        });
+        words.retain(|&(i, word)| bundle.surfels[surface].points[i] != word);
+        !words.is_empty()
+    });
+    Ok(changes)
+}
+
+fn swap_words(bundle: &mut VoxletWorldBundle, changes: &mut Surfaces) {
+    for (&surface, words) in changes {
+        let points = &mut bundle.surfels[surface].points;
+        for (i, word) in words {
+            std::mem::swap(&mut points[*i], word);
+        }
     }
 }
 
@@ -149,54 +195,55 @@ fn paint(
     bundle: &mut VoxletWorldBundle,
     sim: &mut VoxletSimulation,
     renderer: Option<&mut VoxletGpuRenderer>,
-    surface: usize,
-    changes: &Words,
+    changes: &mut Surfaces,
     report: &mut Value,
-) -> Result<Words, String> {
-    let target = bundle
-        .surfels
-        .get_mut(surface)
-        .ok_or("missing paint asset")?;
-    let playback = sim
-        .bundle
-        .surfels
-        .get_mut(surface)
-        .ok_or("missing playback asset")?;
-    if target.id != playback.id
-        || target.points.len() != playback.points.len()
-        || changes
-            .iter()
-            .any(|(i, _)| *i >= target.points.len() || target.points[*i] != playback.points[*i])
-    {
-        return Err("stale paint target".into());
+) -> Result<(), String> {
+    if changes.is_empty() {
+        return Ok(());
     }
-    let mut prior = Vec::new();
-    for &(i, word) in changes {
-        if word != target.points[i] {
-            prior.push((i, std::mem::replace(&mut target.points[i], word)));
+    for (&surface, words) in changes.iter() {
+        let target = bundle.surfels.get(surface).ok_or("missing paint asset")?;
+        let playback = sim
+            .bundle
+            .surfels
+            .get(surface)
+            .ok_or("missing playback asset")?;
+        if target.id != playback.id
+            || target.points.len() != playback.points.len()
+            || words
+                .iter()
+                .any(|(i, _)| *i >= target.points.len() || target.points[*i] != playback.points[*i])
+        {
+            return Err("stale paint target".into());
         }
     }
-    if prior.is_empty() {
-        return Err("paint would leave every sample unchanged".into());
-    }
-    let upload = match renderer
+    // Swap only the touched words. This same operation puts both the bundle
+    // and its undo record back if a fallback upload fails validation.
+    swap_words(bundle, changes);
+    let upload = renderer
         .map(|r| {
-            r.try_patch_surface_materials(surface, &bundle.surfels[surface], &prior)
+            let patches = changes
+                .iter()
+                .map(|(&surface, words)| (surface, &bundle.surfels[surface], words.as_slice()));
+            r.try_patch_surface_batch(patches)
                 .map_or_else(|| r.try_upload_editable_report(bundle), Ok)
         })
-        .transpose()
-    {
+        .transpose();
+    let upload = match upload {
         Ok(stats) => stats,
         Err(e) => {
-            for (i, word) in prior {
-                bundle.surfels[surface].points[i] = word;
-            }
+            swap_words(bundle, changes);
             return Err(format!("GPU upload rejected: {e}"));
         }
     };
-    for &(i, word) in changes {
-        playback.points[i] = word;
+    for (&surface, words) in changes.iter() {
+        let target = &bundle.surfels[surface].points;
+        let playback = &mut sim.bundle.surfels[surface].points;
+        for &(i, _) in words {
+            playback[i] = target[i];
+        }
     }
-    *report = json!({"painted":prior.len(),"surface_upload":upload});
-    Ok(prior)
+    report["painted"] = json!(changes.values().map(Vec::len).sum::<usize>());
+    report["surface_upload"] = json!(upload);
+    Ok(())
 }

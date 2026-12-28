@@ -240,7 +240,13 @@ fn policy_schema() -> Value {
 
 pub(crate) fn live_edit_schema() -> Value {
     let unit = json!({"type":"number","minimum":0,"maximum":1});
-    json!({"type":"object","additionalProperties":false,"description":"Batch complete actor upserts/removals, or one named paint stroke on a shared resident alias.",
+    let stroke = json!({"type":"object","required":["asset","part","patch","id","point_ids","material"],"additionalProperties":false,
+        "properties":{"asset":{"type":"string"},"part":{"type":"string"},"patch":{"type":"string"},"id":{"type":"string"},
+            "point_ids":{"type":"array","items":{"type":"string"},"minItems":1,"uniqueItems":true},
+            "material":{"type":"object","required":["rgb"],"additionalProperties":false,
+                "properties":{"rgb":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0,"maximum":255}},
+                "metallic":unit,"roughness":unit,"emissive":unit}}}});
+    json!({"type":"object","additionalProperties":false,"description":"An atomic preview of complete actor upserts, removals and ordered paint strokes on resident assets.",
         "properties":{
             "actors":{"type":"object","additionalProperties":{"type":"object","required":["asset"],
                 "description":"Complete cast instance. Use an asset and equipment combination from the loaded cast.",
@@ -248,12 +254,8 @@ pub(crate) fn live_edit_schema() -> Value {
                     "yaw_deg":{"type":"number"},"scale":{"type":"number","exclusiveMinimum":0},
                     "phase_ms":{"type":"integer","minimum":0},"sync_group":{"type":["string","null"]},"action":{"type":"string"},"equipment":{"type":"object"}}}},
             "remove_actors":{"type":"array","items":{"type":"string"},"uniqueItems":true},
-            "paint":{"type":"object","required":["asset","part","patch","id","point_ids","material"],"additionalProperties":false,
-                "properties":{"asset":{"type":"string"},"part":{"type":"string"},"patch":{"type":"string"},"id":{"type":"string"},
-                    "point_ids":{"type":"array","items":{"type":"string"},"minItems":1,"uniqueItems":true},
-                    "material":{"type":"object","required":["rgb"],"additionalProperties":false,
-                        "properties":{"rgb":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0,"maximum":255}},
-                        "metallic":unit,"roughness":unit,"emissive":unit}}}}
+            "paint":{"description":"One stroke or a nonempty array. Use distinct IDs per asset. Later strokes replace earlier materials.",
+                "oneOf":[stroke,{"type":"array","minItems":1,"items":stroke}]}
         }
     })
 }
@@ -558,6 +560,10 @@ pub(crate) fn edit_schema() -> Value {
     props["scene"] = json!({"type":"string","description":"For world_* operations use the library root as path. Supply the relative scene directory and base_revision from world_history."});
     props["actors"] = json!({"type":"object","description":"world_trial upserts complete instance records by ID. Omitted instances remain pinned."});
     props["assets"] = json!({"type":"object","description":"world_trial upserts complete asset references with explicit revision."});
+    props["asset_edits"] = json!({"type":"object","minProperties":1,"additionalProperties":props["changes"],
+        "description":"world_trial only. Supply operation_id and map retained aliases to guarded mutations. Complete any required reviews and repeat the same request. Accept or discard the resulting world candidate as one unit."});
+    props["interactions"] =
+        props["cast"]["properties"]["environment"]["properties"]["interactions"].clone();
     props["remove_actors"] = json!({"type":"array","items":{"type":"string"},"uniqueItems":true});
     props["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional output size warning for split."});
     props["view_id"] = json!({"type":"string"});
@@ -570,6 +576,7 @@ pub(crate) fn edit_schema() -> Value {
     schema["allOf"] = json!([
         {"if":{"properties":{"mode":{"enum":["world_trial","world_accept","world_discard","world_restore","world_compact"]}}},
             "then":{"required":["scene","base_revision"]}},
+        {"if":{"required":["asset_edits"]},"then":{"required":["operation_id"],"properties":{"mode":{"const":"world_trial"}}}},
         {"if":{"properties":{"mode":{"enum":["world_accept","world_discard"]}}},
             "then":{"required":["candidate_revision"]}},
         {"if":{"properties":{"mode":{"const":"world_restore"}}},

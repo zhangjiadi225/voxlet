@@ -148,7 +148,9 @@ export async function packProject(project: StudioProject, mode: 'local' | 'share
       paths.set(sha256, path);
       files[path] = source.bytes;
     }
-    const { label, category, notice, upscale, localOnly } = source;
+    const { label, notice, upscale, localOnly } = source;
+    // Studio v3 encodes the sprite's parallax capability in the source tag.
+    const category = source.category === '2d-sprite' && source.hasParallax ? '2.5d-layer' : source.category;
     let drawing;
     if (source.drawing) {
       const entry: string = `sources/${sources.length}.json`;
@@ -229,10 +231,12 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
       drawings++;
     }
     checkSource(bytes, drawing);
+    const category = choice(s.category, ['2d-sprite', '2.5d-layer', '3d-voxel'], 'category');
     assets.set(id, {
       ...(drawing ? { drawing } : {}),
       id, bytes, label: name(s.label, 'label'), notice: typeof s.notice === 'string' ? s.notice : '',
-      category: choice(s.category, ['2d-sprite', '2.5d-layer', '3d-voxel'], 'category'),
+      category: category === '2.5d-layer' ? '2d-sprite' : category,
+      hasParallax: category === '2.5d-layer',
       upscale: integer(s.upscale, 'upscale', 1, 8), localOnly: flag(s.localOnly, 'localOnly'),
     });
   }

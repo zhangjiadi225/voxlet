@@ -24,12 +24,14 @@ pub const CAP_LIVE_LAYERS: u32 = 1 << 3;
 pub const CAP_STAGING: u32 = 1 << 4;
 /// Group membership is stored directly on cast actors in the core manifest.
 pub const CAP_SYNC_GROUPS: u32 = 1 << 5;
+pub const CAP_INTERACTIONS: u32 = 1 << 6;
 pub const KNOWN_CAPABILITIES: u32 = CAP_RIG_DRIVERS
     | CAP_SPARSE_MORPH
     | CAP_DISCRETE_APPEARANCE
     | CAP_LIVE_LAYERS
     | CAP_STAGING
-    | CAP_SYNC_GROUPS;
+    | CAP_SYNC_GROUPS
+    | CAP_INTERACTIONS;
 
 pub(crate) fn required_capabilities(
     rigs: &[crate::RigTemplate],
@@ -165,6 +167,11 @@ pub fn encode_with_cache(
     if let Some(stage) = &bundle.environment.staging {
         let raw = bincode::serialize(stage).map_err(|e| FormatError::Codec(e.to_string()))?;
         ext_entries.push((VxcChunkKind::SceneStaging, 0, 0, raw));
+    }
+    if !bundle.environment.interactions.is_empty() {
+        let raw = bincode::serialize(&bundle.environment.interactions)
+            .map_err(|e| FormatError::Codec(e.to_string()))?;
+        ext_entries.push((VxcChunkKind::SceneInteractions, 0, 0, raw));
     }
     let total_count = core_count + ext_entries.len();
     if total_count > limits.max_chunks {
@@ -309,7 +316,7 @@ fn split_v6(
             .ok_or_else(|| FormatError::LimitExceeded("v6 uncompressed byte budget".into()))?;
         if kind <= 6 {
             base_entries_raw.push(e.to_vec());
-        } else if matches!(kind, 7..=11) {
+        } else if matches!(kind, 7..=12) {
             ext_entries.push((
                 kind, codec, asset_idx, sub_idx, offset, comp_len, uncomp_len, checksum,
             ));
@@ -318,6 +325,13 @@ fn split_v6(
         }
     }
 
+    if entries.contains(&(VxcChunkKind::SceneInteractions as u16, 0, 0))
+        != (caps & CAP_INTERACTIONS != 0)
+    {
+        return Err(FormatError::Codec(
+            "missing or unexpected SceneInteractions chunk".into(),
+        ));
+    }
     if entries.contains(&(VxcChunkKind::SceneStaging as u16, 0, 0)) != (caps & CAP_STAGING != 0) {
         return Err(FormatError::Codec(
             "missing or unexpected SceneStaging chunk".into(),
@@ -492,6 +506,7 @@ fn apply_v6_extensions(
             }
             10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw)?,
             11 => bundle.environment.staging = Some(decode_extension(&raw)?),
+            12 => bundle.environment.interactions = decode_extension(&raw)?,
             _ => unreachable!(),
         }
     }

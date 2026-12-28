@@ -6,6 +6,7 @@ mod acceptance;
 pub use acceptance::Expect;
 mod archive;
 mod fittings;
+mod interactions;
 pub use fittings::Fitting;
 pub mod measure;
 pub(crate) use measure::{posed_hit, Frame};
@@ -341,6 +342,7 @@ impl Cast {
             });
         }
         bind_equipment(&mut world, &choices)?;
+        self.bind_interactions(&mut world.environment.interactions, &fittings, &sources)?;
         let mut report = validate_world_bundle(&world, &limits);
         report
             .errors
