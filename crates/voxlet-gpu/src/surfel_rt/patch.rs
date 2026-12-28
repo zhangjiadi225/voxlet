@@ -35,7 +35,70 @@ fn changed<'a, T: PartialEq>(
     })
 }
 
+// Bound the number of temporary queue allocations for fragmented strokes.
+const MAX_WRITES: usize = 64;
+
+impl crate::VoxletGpuRenderer {
+    /// Update material words on a resident editable surface. Supply all changed
+    /// indices in ascending order with their old values. A missing, shared or
+    /// stale buffer requires a regular editable upload. Rejection writes nothing.
+    pub fn try_patch_surface_materials(
+        &mut self,
+        surface: usize,
+        next: &SurfelAsset,
+        prior: &[(usize, [u32; 4])],
+    ) -> Option<SurfaceUpload> {
+        let asset = AssetRef::get_mut(self.surfel_state.assets.get_mut(surface)?)?;
+        let old = asset.source.as_mut()?;
+        if old.id != next.id || old.points.len() != next.points.len() || prior.is_empty() {
+            return None;
+        }
+        let mut ranges: Vec<Range<usize>> = Vec::new();
+        for &(i, word) in prior {
+            let updated = next.points.get(i)?;
+            if old.points[i] != word
+                || updated[..2] != word[..2]
+                || (updated[3] ^ word[3]) & 0xffff != 0
+            {
+                return None;
+            }
+            // Bound fragmentation by extending the last write through any
+            // remaining gaps. The mirror preserves unchanged bytes in them.
+            let full = ranges.len() == MAX_WRITES;
+            match ranges.last_mut() {
+                Some(last) if i < last.end => return None,
+                Some(last) if i == last.end || full => last.end = i + 1,
+                _ => ranges.push(i..i + 1),
+            }
+        }
+        for &(i, _) in prior {
+            old.points[i] = next.points[i];
+        }
+        let mut stats = SurfaceUpload {
+            patched: 1,
+            ..Default::default()
+        };
+        for range in ranges {
+            stats.write(&self.queue, &asset.points_buf, &old.points, range);
+        }
+        Some(stats)
+    }
+}
+
 impl SurfaceUpload {
+    fn write(
+        &mut self,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        points: &[[u32; 4]],
+        range: Range<usize>,
+    ) {
+        let start = range.start;
+        let bytes = bytemuck::cast_slice(&points[range]);
+        queue.write_buffer(buffer, (start * 16) as u64, bytes);
+        self.point_writes += 1;
+        self.point_bytes += bytes.len();
+    }
     pub(super) fn retain(
         &mut self,
         handle: &mut AssetRef,
@@ -60,7 +123,6 @@ impl SurfaceUpload {
         }
         // One queue write per contiguous edit. Dense alternating edits should not
         // turn into hundreds of thousands of staging allocations.
-        const MAX_WRITES: usize = 64;
         let ranges: Vec<_> = changed(&old.points, &next.points)
             .take(MAX_WRITES + 1)
             .collect();
@@ -68,11 +130,8 @@ impl SurfaceUpload {
             return false;
         }
         for range in ranges {
-            let bytes = bytemuck::cast_slice(&next.points[range.clone()]);
-            queue.write_buffer(&asset.points_buf, (range.start * 16) as u64, bytes);
+            self.write(queue, &asset.points_buf, &next.points, range.clone());
             old.points[range.clone()].copy_from_slice(&next.points[range]);
-            self.point_writes += 1;
-            self.point_bytes += bytes.len();
         }
         asset.bounds_min = next.bounds_min;
         asset.bounds_max = next.bounds_max;

@@ -2,6 +2,8 @@
 
 Start with a [composed scene directory](PARTICLE_WORLDS.md#grow-a-saved-scene). The repository publishes a complete cast and asset pins. A playback session owns its camera, actor clocks and a verified copy of the compressed scene and address maps. Publication never switches that session automatically.
 
+For rapid actor and point changes, [prepare a live edit](LIVE_WORLD_EDITS.md) and stage the accumulated result once. This page covers switching to a published revision.
+
 ## Refresh a mounted revision
 
 1. Call `voxlet_load_scene` in MCP with `{"path":"/work/scenes/stage"}`. Save the returned `scene_id`.

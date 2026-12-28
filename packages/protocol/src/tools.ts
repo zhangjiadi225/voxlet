@@ -427,3 +427,82 @@ export const VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT = [
   '4. Always read `summary.actors[0].id` and `summary.actors[0].clips` from the tool response (or call `voxlet_inspect_bundle`) before calling `voxlet_send_packet` — never guess `actor_id` or `clip_id`.',
   '5. For a reusable entity, call voxlet_author_entity with a schema_version 5 source and query its real parts and actions. Build exports contain scenes, packs and editable maps. A trial leaves the original intact.',
 ].join('\n');
+/** Native MCP authoring session. Offer this tool only on hosts with a mounted
+ * composed scene directory and a native project repository. */
+export interface VoxletWorldPreviewEdit {
+  actors?: Record<string, {
+    asset: string;
+    position?: [number, number, number];
+    yaw_deg?: number;
+    scale?: number;
+    action?: string;
+    phase_ms?: number;
+    sync_group?: string | null;
+    equipment?: Record<string, string | null>;
+  }>;
+  remove_actors?: string[];
+  paint?: {
+    asset: string;
+    part: string;
+    patch: string;
+    id: string;
+    point_ids: string[];
+    material: { rgb: [number, number, number]; metallic?: number; roughness?: number; emissive?: number };
+  };
+}
+
+export type VoxletWorldEditRequest =
+  | { op: 'status' }
+  | { op: 'prepare'; generation: number; edit: VoxletWorldPreviewEdit }
+  | { op: 'apply' | 'cancel'; job_id: number }
+  | { op: 'undo'; generation: number }
+  | { op: 'stage'; generation: number; library: string; scene: string; operation_id?: string };
+
+const worldUnit: VoxletJsonSchema = { type: 'number', minimum: 0, maximum: 1 };
+export const VOXLET_WORLD_EDIT_TOOL = {
+  name: 'voxlet_world_edit',
+  description: 'Native MCP only. Prepare a local change on a mounted scene, poll status, then apply or cancel its job. Undo removes the last preview step. Explicit stage creates a guarded trial, requiring operation_id for paint. Acceptance remains separate.',
+  parameters: {
+    type: 'object',
+    required: ['op'],
+    additionalProperties: false,
+    properties: {
+      op: { type: 'string', enum: ['status', 'prepare', 'apply', 'cancel', 'undo', 'stage'] },
+      generation: { type: 'integer', minimum: 0, description: 'Required for prepare, undo and stage. Read from load or status.' },
+      job_id: { type: 'integer', minimum: 1, description: 'Required for apply or cancel.' },
+      edit: {
+        type: 'object',
+        description: 'Complete actor instances and removals, or one stroke on a shared resident alias.',
+        additionalProperties: false,
+        properties: {
+          actors: { type: 'object', additionalProperties: {
+            type: 'object', required: ['asset'],
+            properties: {
+              asset: { type: 'string' }, position: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+              yaw_deg: { type: 'number' }, scale: { type: 'number' }, action: { type: 'string' },
+              phase_ms: { type: 'integer', minimum: 0 }, sync_group: { type: ['string', 'null'] }, equipment: { type: 'object' },
+            },
+          } },
+          remove_actors: { type: 'array', items: { type: 'string' } },
+          paint: {
+            type: 'object', required: ['asset', 'part', 'patch', 'id', 'point_ids', 'material'], additionalProperties: false,
+            properties: {
+              asset: { type: 'string' }, part: { type: 'string' }, patch: { type: 'string' }, id: { type: 'string' },
+              point_ids: { type: 'array', minItems: 1, items: { type: 'string' } },
+              material: {
+                type: 'object', required: ['rgb'], additionalProperties: false,
+                properties: {
+                  rgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'integer', minimum: 0, maximum: 255 } },
+                  metallic: worldUnit, roughness: worldUnit, emissive: worldUnit,
+                },
+              },
+            },
+          },
+        },
+      },
+      library: { type: 'string' },
+      scene: { type: 'string', description: 'Mounted scene directory relative to library.' },
+      operation_id: { type: 'string' },
+    },
+  },
+} satisfies { name: 'voxlet_world_edit'; description: string; parameters: VoxletJsonSchema };

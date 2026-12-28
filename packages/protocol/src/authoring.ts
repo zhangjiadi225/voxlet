@@ -160,9 +160,19 @@ export interface VoxletAction {
   angles_deg?: Record<string, number[]>;
   looped?: boolean;
 }
+/** Offset is added in source-part coordinates after selecting its anchor or pivot. */
+export type VoxletLinkPoint = { part: string; anchor?: string; offset?: XYZ };
+export type VoxletMotionLink = { source: VoxletLinkPoint; target: string } & (
+  | { kind: 'follow'; target_anchor?: string }
+  | { kind: 'contact'; target_anchor?: string; radius: number; falloff?: number; param: string }
+  | { kind: 'trace'; path: XYZ[]; radius: number; param: string }
+);
+
 export interface VoxletTimedAction extends VoxletAction {
   tracks?: Record<string, VoxletAngleTrack>;
   representation_tracks?: Record<string, Record<string, VoxletJointTrack>>;
+  /** Surface representation to constraints baked into this clip at compile time. */
+  motion_links?: Record<string, VoxletMotionLink[]>;
 }
 
 export interface VoxletParamSpec {

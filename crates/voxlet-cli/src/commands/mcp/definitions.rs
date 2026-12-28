@@ -26,6 +26,25 @@ pub(super) fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name":"voxlet_world_edit",
+            "description":"Preview changes in a mounted scene directory. Prepare with generation and edit, poll status, then apply or cancel by job_id. Undo with generation. Stage with generation, library and scene only when ready for a guarded trial. Paint requires an operation_id at stage. No implicit acceptance.",
+            "inputSchema":{"type":"object","required":["op"],"additionalProperties":false,
+                "properties":{"op":{"enum":["status","prepare","apply","cancel","undo","stage"]},
+                    "generation":{"type":"integer","minimum":0,"description":"Use the latest generation from load, status, apply or undo."},
+                    "job_id":{"type":"integer","minimum":1},
+                    "edit":crate::commands::schema::authoring::live_edit_schema(),
+                    "library":{"type":"string"},"scene":{"type":"string","description":"Mounted directory relative to library."},
+                    "operation_id":{"type":"string","description":"Unique entity trial name for paint staging only."}
+                },
+                "allOf":[
+                    {"if":{"properties":{"op":{"const":"prepare"}}},"then":{"required":["generation","edit"]}},
+                    {"if":{"properties":{"op":{"enum":["apply","cancel"]}}},"then":{"required":["job_id"]}},
+                    {"if":{"properties":{"op":{"const":"undo"}}},"then":{"required":["generation"]}},
+                    {"if":{"properties":{"op":{"const":"stage"}}},"then":{"required":["generation","library","scene"]}}
+                ]
+            }
+        }),
+        json!({
             "name": "voxlet_scene_graph",
             "description": "Inspect the active bundle's authored placements, spatial relations, issues and preset framing. Read current placement via voxlet_send_packet with observe.",
             "inputSchema": {

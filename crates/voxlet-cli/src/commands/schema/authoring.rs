@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod driver_tests;
 mod drivers;
+mod motion_links;
 mod staging;
 
 use super::SchemaDoc;
@@ -102,6 +103,7 @@ fn timed_source_schema() -> Value {
     let action = &mut schema["properties"]["actions"]["additionalProperties"];
     action["properties"]["tracks"] = json!({"type":"object","additionalProperties":joint("angle"),
         "description":"Shared hinge tracks. Ordered integer milliseconds from zero to the last beat. No overlapping sources."});
+    action["properties"]["motion_links"] = motion_links::schema();
     action["properties"]["representation_tracks"] = json!({"type":"object","additionalProperties":{
         "type":"object","minProperties":1,"additionalProperties":{"oneOf":[joint("angle"),joint("trs")]}},
         "description":"Representation then part. TRS keys require a surface, local rest transforms and a unit XYZW quaternion."});
@@ -236,10 +238,30 @@ fn policy_schema() -> Value {
     }})
 }
 
+pub(crate) fn live_edit_schema() -> Value {
+    let unit = json!({"type":"number","minimum":0,"maximum":1});
+    json!({"type":"object","additionalProperties":false,"description":"Batch complete actor upserts/removals, or one named paint stroke on a shared resident alias.",
+        "properties":{
+            "actors":{"type":"object","additionalProperties":{"type":"object","required":["asset"],
+                "description":"Complete cast instance. Use an asset and equipment combination from the loaded cast.",
+                "properties":{"asset":{"type":"string"},"position":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},
+                    "yaw_deg":{"type":"number"},"scale":{"type":"number","exclusiveMinimum":0},
+                    "phase_ms":{"type":"integer","minimum":0},"sync_group":{"type":["string","null"]},"action":{"type":"string"},"equipment":{"type":"object"}}}},
+            "remove_actors":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+            "paint":{"type":"object","required":["asset","part","patch","id","point_ids","material"],"additionalProperties":false,
+                "properties":{"asset":{"type":"string"},"part":{"type":"string"},"patch":{"type":"string"},"id":{"type":"string"},
+                    "point_ids":{"type":"array","items":{"type":"string"},"minItems":1,"uniqueItems":true},
+                    "material":{"type":"object","required":["rgb"],"additionalProperties":false,
+                        "properties":{"rgb":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0,"maximum":255}},
+                        "metallic":unit,"roughness":unit,"emissive":unit}}}}
+        }
+    })
+}
+
 pub(crate) fn query_schema() -> Value {
     let mut schema = json!({"type":"object","required":["op"],"properties":{
-        "op":{"enum":["preview_cpu","budget","world_history","world_delta","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
-        "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta supply the published scene_id currently mounted."},
+        "op":{"enum":["preview_cpu","budget","world_history","world_delta","world_preview","describe","artifacts","source","neighborhood","sprite_plan","regions","find","checks","action","history","trial","pixel","pixel_colors","pick","probe_region","section","coverage","fit","motion","trace","render","scene","scene_render","calibration_deviation"]},
+        "base_scene_id":{"type":"string","pattern":"^[0-9a-f]{16}$","description":"For world_delta or world_preview supply the published scene_id."},
         "options":region_options(),
         "map":{"type":["object","boolean"],"description":"For regions, supply an object with a zero-based frame and optional ids for an indexed preview. For native probe_region, true saves a cropped ID map and returns image metadata."},
         "actor":{"type":"string"},"camera":{"type":"string"},"time_ms":{"type":"integer","minimum":0},
@@ -258,6 +280,7 @@ pub(crate) fn query_schema() -> Value {
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
+    schema["properties"]["edit"] = live_edit_schema();
     schema["properties"]["max_surface_bytes"] = json!({"type":"integer","minimum":0,"description":"Estimated packed point and skin buffer budget. Excludes morph tables, render targets and scratch buffers."});
     schema["properties"]["max_vxc_bytes"] = json!({"type":"integer","minimum":0,"description":"Optional byte warning for budget and preview_cpu. No frame rate is inferred."});
     schema["properties"]["particle_budget"] = json!({"type":"integer","minimum":0,"maximum":u32::MAX,"description":"For render and scene_render inspect image.capture.allocations for actual counts. For budget and preview_cpu this warns on full-detail demand."});
@@ -300,6 +323,7 @@ pub(crate) fn query_schema() -> Value {
         "if":{"required":["patch"]},"then":{"required":["part"]}});
     schema["else"] = json!({"properties":{"map":{"type":"object"}}});
     schema["allOf"] = json!([{"if":{"required":["preview"]},"then":{"properties":{"op":{"enum":["scene","scene_render","preview_cpu","budget"]}}}},
+        {"if":{"properties":{"op":{"const":"world_preview"}}},"then":{"required":["base_scene_id","edit"]}},
         {"if":{"properties":{"op":{"const":"world_delta"}}},"then":{"required":["base_scene_id"]}},
         {"if":{"properties":{"op":{"const":"source"}}},
          "then":{"required":["rep","part"],"description":"Inspect one part. For surfaces also pass a patch from describe. Use describe for part limits, locks, drivers and action tracks."}},

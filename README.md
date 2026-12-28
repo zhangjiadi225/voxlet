@@ -2,7 +2,7 @@
 
 # VOXLET
 
-**Cross-platform Rust + `wgpu` hybrid pixel & micro-voxel engine and asset compiler.**
+**A Rust and `wgpu` engine for editable pixel art, particle animation and 3D voxel worlds.**
 
 [![Rust](https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white)](./Cargo.toml)
 [![wgpu](https://img.shields.io/badge/wgpu-24_(Metal_%C2%B7_Vulkan_%C2%B7_DX12_%C2%B7_WebGPU)-5C7CFA)](./crates/voxlet-gpu)
@@ -18,7 +18,7 @@
 
 ## Overview
 
-Voxlet compiles pixel grids, images, layered drawings, video and meshes into reusable characters and scenes. Web, mobile and offline rendering share the Rust engine for animation, command processing and drawing.
+Create in [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/) or work with an AI agent. Turn a [picture into editable parts](docs/MODEL_PLANES.md), [link a brushstroke to a moving tip](docs/MOTION_LINKS.md) or [try changes in a running world](docs/LIVE_WORLD_EDITS.md) before publishing. Web, iOS, Android and offline exports share the same Rust playback engine.
 
 - **Try the engine.** Open the [Studio playground](docs/studio/README.md), [try a scene](docs/studio/showcases.md) and transfer the fox's star crown to the robot. [Save a project or extract a particle effect](docs/studio/export.md).
 - **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows two actors sharing a drawing with independent color changes. Keep `entity.json` and its checks for part-level edits. Use [particle world authoring](docs/PARTICLE_WORLDS.md) to import named planes, preview without a GPU and publish scene revisions. Only v5 sources, Studio v3 projects, v6 scenes and v6 packs are supported.

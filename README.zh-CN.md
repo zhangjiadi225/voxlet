@@ -2,7 +2,7 @@
 
 # VOXLET
 
-**跨端 Rust + `wgpu` 混合像素与微体素渲染引擎及资产编译器。**
+**用 Rust 和 `wgpu` 构建的跨平台引擎，支持可编辑像素画、粒子动画和三维体素世界。**
 
 [![Rust](https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white)](./Cargo.toml)
 [![wgpu](https://img.shields.io/badge/wgpu-24_(Metal_%C2%B7_Vulkan_%C2%B7_DX12_%C2%B7_WebGPU)-5C7CFA)](./crates/voxlet-gpu)
@@ -18,7 +18,7 @@
 
 ## 项目简介
 
-Voxlet 把点阵、图片、分层原画、视频和三维模型编译成可复用的角色和场景。网页、移动应用和离线导出共用 Rust 引擎来求值动作、处理指令和绘制画面。
+你可以在 [Voxlet Studio 创作台](https://zhangjiadi225.github.io/voxlet/) 里动手，也可以让智能体协助创作。把[图片拆成可编辑部件](docs/MODEL_PLANES.md)，让[笔触跟着笔尖显现](docs/MOTION_LINKS.md)，或在[运行中的世界里试改](docs/LIVE_WORLD_EDITS.md)，看过效果再发布。网页、iOS、Android 和离线导出共用同一套播放引擎。
 
 - **看效果。** 在 [Studio](docs/studio/README.md) 试播[官方案例](docs/studio/showcases.md)，把九尾的星冠套到机器人上。可以[保存工程或提取粒子](docs/studio/export.md)。
 - **改素材。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份源稿并独立改色。保留 `entity.json` 和检查规则才能继续做部件级编辑。[粒子世界工作流](docs/PARTICLE_WORLDS.md)支持命名分层、无显卡预览和场景版本管理。仅支持 v5 源稿、v3 工作台工程、v6 播放场景和 v6 资产包。

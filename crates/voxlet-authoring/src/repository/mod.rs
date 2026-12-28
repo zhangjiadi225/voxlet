@@ -11,7 +11,10 @@ pub use calibration::{
 };
 pub use evidence::{Allocation, Capture, ImageProof, Review};
 mod scene;
-pub use scene::{MountedWorld, ScenePreview, SceneView, WorldEdit};
+pub use scene::{
+    LiveWorld, MountedWorld, PreparedEdit, PreviewEdit, ScenePreview, SceneView, WorldEdit,
+    WorldPaint,
+};
 mod transaction;
 
 use crate::guard::{Mutation, Policy, Report};

@@ -154,6 +154,29 @@ pub fn dispatch(
     if matches!(op, "preview_cpu" | "budget") {
         return super::preview::inspect(path, request, draft);
     }
+    if op == "world_preview" {
+        if draft.is_some() {
+            return Err("world_preview uses the saved scene directory".into());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Check {
+            #[serde(rename = "op")]
+            _op: String,
+            base_scene_id: String,
+            edit: voxlet_authoring::repository::PreviewEdit,
+        }
+        let check: Check = serde_json::from_value(request).map_err(|e| e.to_string())?;
+        let (live, cast, _) =
+            voxlet_authoring::repository::LiveWorld::open(path, None, None, None)?;
+        if check.base_scene_id != live.mounted().id() {
+            return Err("stale base_scene_id".into());
+        }
+        let plan = live.prepare(&cast.actors, check.edit)?;
+        return Ok(
+            json!({"base_scene_id":live.mounted().id(),"plan":plan.summary(),"approval_evidence":false}),
+        );
+    }
     if op == "world_delta" {
         let base = request["base_scene_id"]
             .as_str()

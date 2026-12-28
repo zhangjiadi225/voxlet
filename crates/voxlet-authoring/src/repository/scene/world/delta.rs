@@ -152,11 +152,37 @@ impl Delta {
 
 /// The mounted, verified compressed payload. A refresh needs only the new
 /// published manifest and a delta against these bytes.
-pub struct MountedWorld(Arc<Archive>);
+#[derive(Clone)]
+pub struct MountedWorld {
+    pub(super) archive: Arc<Archive>,
+    revision: String,
+}
 
 impl MountedWorld {
     pub fn id(&self) -> &str {
-        &self.0.manifest.id
+        &self.archive.manifest.id
+    }
+
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    /// Hold the same non-blocking writer lock as publication through the
+    /// request boundary. A restore back to the same scene still changes the log.
+    pub fn with_current<T>(
+        &self,
+        root: &Path,
+        action: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        if !root.is_dir() {
+            return Err("missing mounted directory".into());
+        }
+        let _guard = files::lock(root)?;
+        let head = History::read(root)?;
+        if head.active() != self.id() || crate::digest(&head.revisions)? != self.revision {
+            return Err("stale mounted history, refresh before applying edits".into());
+        }
+        action()
     }
 
     pub fn open(
@@ -167,15 +193,23 @@ impl MountedWorld {
     ) -> Result<(Self, Cast, VoxletWorldBundle), String> {
         let history = History::read(root)?;
         let id = history.active();
+        let revision = crate::digest(&history.revisions)?;
         let archive = if let Some(value) = update {
             let mounted = previous.ok_or("world delta requires a mounted base_scene_id")?;
             let delta = Delta::deserialize(value).map_err(|e| e.to_string())?;
-            Arc::new(delta.reconstruct(&mounted.0, &history.path(root, id)?, id)?)
+            Arc::new(delta.reconstruct(&mounted.archive, &history.path(root, id)?, id)?)
         } else if let (Some(previous), Some(region)) =
             (previous.filter(|old| old.id() == id), region)
         {
-            let (cast, world) = region.refocus(&previous.0)?;
-            return Ok((Self(Arc::clone(&previous.0)), cast, world));
+            let (cast, world) = region.refocus(&previous.archive)?;
+            return Ok((
+                Self {
+                    archive: Arc::clone(&previous.archive),
+                    revision,
+                },
+                cast,
+                world,
+            ));
         } else {
             Arc::new(history.archive(root, id)?)
         };
@@ -184,7 +218,7 @@ impl MountedWorld {
             Some(region) => region.select(scene)?,
             None => (scene.stage.cast, scene.world),
         };
-        Ok((Self(archive), cast, world))
+        Ok((Self { archive, revision }, cast, world))
     }
 }
 

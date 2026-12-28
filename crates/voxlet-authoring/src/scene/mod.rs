@@ -372,7 +372,17 @@ fn set_action(
         .find(|r| r.id == actor.rig_id)
         .and_then(|r| r.clips.iter().find(|c| c.id == action))
         .ok_or_else(|| format!("{}: missing clip {action}", actor.id))?;
-    if phase_ms > clip.duration_ms {
+    bind_clock(actor, action, phase_ms, group, clip.duration_ms)
+}
+
+pub(crate) fn bind_clock(
+    actor: &mut SceneActorSpec,
+    action: &str,
+    phase_ms: u32,
+    group: Option<&str>,
+    duration_ms: u32,
+) -> Result<(), String> {
+    if phase_ms > duration_ms {
         return Err(format!("{}: phase exceeds {action}", actor.id));
     }
     actor.behavior = match group {

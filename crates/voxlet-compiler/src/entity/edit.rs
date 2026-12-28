@@ -423,6 +423,7 @@ impl Document {
                 replaced.insert((key, op.part.as_str(), patch.as_str(), point));
             }
             next.validate()?;
+            next.check_link_locks(key, ops)?;
         }
         Ok(next)
     }
@@ -445,8 +446,11 @@ impl Document {
     }
 
     // Parameters and their action tracks are shared by every consuming driver.
-    fn check_param_motion(&self, name: &str) -> Result<(), String> {
+    pub(super) fn check_param_motion(&self, name: &str, rep: Option<&str>) -> Result<(), String> {
         for driver in self.drivers.values() {
+            if matches!((rep, driver.rep.as_deref()), (Some(a), Some(b)) if a != b) {
+                continue;
+            }
             if matches!(&driver.input, DriverInputSpec::Param { param } if param == name) {
                 let part = driver.target.part();
                 if self
@@ -544,7 +548,7 @@ impl Document {
             }
             Change::UpsertParam { name, spec } => {
                 if self.params.get(name) != Some(spec) {
-                    self.check_param_motion(name)?;
+                    self.check_param_motion(name, None)?;
                 }
                 self.params.insert(name.clone(), spec.clone());
             }
@@ -634,7 +638,7 @@ impl Document {
                     return Err(format!("{part}: local requires an independent track"));
                 }
                 for name in param_tracks.keys() {
-                    self.check_param_motion(name)?;
+                    self.check_param_motion(name, None)?;
                 }
                 let clip = self
                     .actions

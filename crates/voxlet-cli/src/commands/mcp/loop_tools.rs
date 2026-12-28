@@ -569,7 +569,8 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         }
     }
 
-    let batch = match receipts::dispatch(sim, args) {
+    let dirty = session.world.as_ref().is_some_and(|world| world.dirty());
+    let batch = match receipts::dispatch(sim, args, dirty) {
         Ok(batch) => batch,
         Err(error) => return error,
     };
@@ -578,6 +579,10 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         // Keep scene queries and explicit saves on the same roster as the live player.
         // Movement still changes playback state only.
         bundle.actors.clone_from(&sim.bundle.actors);
+        if session.world.take().is_some() {
+            session.jobs.invalidate();
+            session.generation = session.generation.wrapping_add(1);
+        }
     }
     let mut particle_step_error = None;
     if step_ms > 0.0 {
@@ -585,7 +590,11 @@ fn call_send_packet(session: &mut McpSession, args: &Value) -> Value {
         let step_gpu_particles = needs_particle_step(sim, session.renderer.as_ref());
         if step_gpu_particles && session.renderer.is_none() {
             match VoxletGpuRenderer::new_headless(1).and_then(|mut renderer| {
-                renderer.try_upload_bundle(bundle)?;
+                if session.world.is_some() {
+                    renderer.try_upload_editable(bundle)?;
+                } else {
+                    renderer.try_upload_bundle(bundle)?;
+                }
                 Ok(renderer)
             }) {
                 Ok(renderer) => session.renderer = Some(renderer),

@@ -1,8 +1,14 @@
 //! Preserve runtime state across edits which add assets or change actor membership.
 //! Existing rig definitions, cues, splines and actor identities stay stable.
-use super::{math, sample_environment_z, ActorRuntime, PacketEffect, RigReach, VoxletSimulation};
+use super::{
+    math, sample_environment_z, ActorRuntime, CompiledRig, PacketEffect, RigReach, VoxletSimulation,
+};
 use glam::Vec3;
-use voxlet_format::{SurfaceMode, VoxletLimits, VoxletWorldBundle};
+use std::collections::{BTreeSet, HashMap};
+use voxlet_format::{SceneActorSpec, SurfaceMode, VoxletLimits, VoxletWorldBundle};
+
+#[cfg(test)]
+mod tests;
 
 type Placement = ([f32; 3], f32, Option<f32>);
 
@@ -15,6 +21,25 @@ pub(super) struct Movement {
 }
 
 impl ActorRuntime {
+    fn reconcile_placement(&mut self, old: &SceneActorSpec, spec: &SceneActorSpec, state: &Self) {
+        if old.initial_position != spec.initial_position
+            || old.initial_yaw != spec.initial_yaw
+            || old.scale != spec.scale
+            || !spec.behavior.is_stationary()
+        {
+            self.movement = None;
+        }
+        if old.initial_position != spec.initial_position {
+            self.position = state.position;
+        }
+        if old.initial_yaw != spec.initial_yaw {
+            self.yaw = state.yaw;
+        }
+        if old.scale != spec.scale {
+            self.scale = state.scale;
+        }
+    }
+
     pub(super) fn advance_placement(&mut self, dt_ms: f32) {
         let Some(movement) = &mut self.movement else {
             return;
@@ -253,11 +278,7 @@ impl VoxletSimulation {
 
     /// An edited source, clock or fitting invalidates that actor's live state.
     /// Preserve the clock and overrides of other instances, including after reorder.
-    pub fn reconcile_cast(
-        &mut self,
-        bundle: VoxletWorldBundle,
-        reset: &std::collections::BTreeSet<String>,
-    ) {
+    pub fn reconcile_cast(&mut self, bundle: VoxletWorldBundle, reset: &BTreeSet<String>) {
         let mut next = Self::new(bundle);
         let mut new_indices = Vec::new();
         let mut next_seed = self.next_motion_seed();
@@ -292,22 +313,7 @@ impl VoxletSimulation {
             preserved.socket_explicit = std::mem::take(&mut state.socket_explicit);
             preserved.visual_radius = state.visual_radius;
             preserved.visual_overrides = std::mem::take(&mut state.visual_overrides);
-            if old.initial_position != spec.initial_position
-                || old.initial_yaw != spec.initial_yaw
-                || old.scale != spec.scale
-                || !spec.behavior.is_stationary()
-            {
-                preserved.movement = None;
-            }
-            if old.initial_position != spec.initial_position {
-                preserved.position = state.position;
-            }
-            if old.initial_yaw != spec.initial_yaw {
-                preserved.yaw = state.yaw;
-            }
-            if old.scale != spec.scale {
-                preserved.scale = state.scale;
-            }
+            preserved.reconcile_placement(old, spec, state);
             let palette = std::mem::take(&mut preserved.palette_override);
             let pose_layer = preserved.pose_layer.take();
             *state = preserved;
@@ -341,39 +347,7 @@ impl VoxletSimulation {
                 }
             }
         }
-        let discarded: Vec<_> = self
-            .bundle
-            .actors
-            .iter()
-            .filter(|actor| {
-                reset.contains(&actor.id)
-                    || !next
-                        .actor_lookup
-                        .get(&actor.id)
-                        .is_some_and(|&idx| next.bundle.actors[idx].rig_id == actor.rig_id)
-            })
-            .map(|actor| actor.id.clone())
-            .collect();
-        // Even an unchanged list of actor and rig IDs can have new bone slots,
-        // frame ranges and surface bindings after the rig tables are rebuilt.
-        self.roster_revision = self.roster_revision.wrapping_add(1);
-        for id in discarded {
-            self.forget_animation(&id);
-        }
-        self.speech_bubbles.retain(|b| {
-            !reset.contains(&b.actor_id) && next.actor_lookup.contains_key(&b.actor_id)
-        });
-        self.control_revision = self.control_revision.wrapping_add(1);
-        self.bundle = next.bundle;
-        if self.time_scale < 0.
-            && self
-                .bundle
-                .actors
-                .iter()
-                .any(|actor| !actor.behavior.is_stationary())
-        {
-            self.time_scale = -self.time_scale;
-        }
+        let previous = std::mem::replace(&mut self.bundle, next.bundle);
         self.brick_lookup = next.brick_lookup;
         self.brick_materials = next.brick_materials;
         self.card_lookup = next.card_lookup;
@@ -384,6 +358,120 @@ impl VoxletSimulation {
         self.spline_lookup = next.spline_lookup;
         self.actor_lookup = next.actor_lookup;
         self.actors = next.actors;
+        self.finish_roster(previous.actors, reset, new_indices);
+    }
+
+    /// Update an already validated roster against the *same* resident assets.
+    /// Only actor slots move. Compiled rigs, particle arrays, ramps and lookup
+    /// tables stay in place. Include changed clock or fitting IDs in reset.
+    pub fn reconcile_actor_specs(&mut self, specs: Vec<SceneActorSpec>, reset: &BTreeSet<String>) {
+        let mut actors = Vec::with_capacity(specs.len());
+        let mut lookup = HashMap::with_capacity(specs.len());
+        let mut new_indices = Vec::new();
+        let mut next_seed = self.next_motion_seed();
+        let mut reaches = HashMap::new();
+        for (i, spec) in specs.iter().enumerate() {
+            lookup.insert(spec.id.clone(), i);
+            let retained = self.actor_lookup.get(&spec.id).copied().filter(|&j| {
+                !reset.contains(&spec.id) && self.bundle.actors[j].rig_id == spec.rig_id
+            });
+            let mut actor = if let Some(j) = retained {
+                let old = &self.bundle.actors[j];
+                let mut actor = std::mem::take(&mut self.actors[j]);
+                if old.initial_position != spec.initial_position
+                    || old.initial_yaw != spec.initial_yaw
+                    || old.scale != spec.scale
+                    || !spec.behavior.is_stationary()
+                {
+                    let defaults =
+                        ActorRuntime::new(i, spec, &self.bundle.environment, &self.spline_lookup);
+                    actor.reconcile_placement(old, spec, &defaults);
+                }
+                actor
+            } else {
+                let mut actor =
+                    ActorRuntime::new(i, spec, &self.bundle.environment, &self.spline_lookup);
+                if spec.behavior.sync_group().is_some() {
+                    actor.clip_clock_ms += self.time_ms as f64 + self.clock_remainder_ms;
+                }
+                actor.motion_seed = next_seed;
+                next_seed = next_seed.wrapping_add(1);
+                new_indices.push(i);
+                actor
+            };
+            if let Some(&ri) = self.rig_lookup.get(&spec.rig_id) {
+                let rig = &self.bundle.rigs[ri];
+                if retained.is_none() {
+                    actor.init_sockets(rig);
+                }
+                let visuals = retained.is_none_or(|j| {
+                    !spec.visual_overrides.is_empty()
+                        || !self.bundle.actors[j].visual_overrides.is_empty()
+                });
+                if visuals {
+                    actor.visual_overrides = CompiledRig::overrides(rig, spec);
+                }
+                // Reach is first needed when the third actor enters. A new
+                // costume can change it even when its underlying rig is shared.
+                if specs.len() <= 2 {
+                    actor.visual_radius = 0.;
+                } else if visuals || self.bundle.actors.len() <= 2 {
+                    let reach = reaches.entry(ri).or_insert_with(|| {
+                        RigReach::new(
+                            &self.bundle,
+                            rig,
+                            &self.compiled_rigs[ri],
+                            &self.brick_lookup,
+                            &self.card_lookup,
+                            &self.surfel_lookup,
+                        )
+                    });
+                    actor.visual_radius = reach.actor_radius(
+                        spec,
+                        &actor.visual_overrides,
+                        &self.bundle,
+                        &self.brick_lookup,
+                    );
+                }
+            }
+            actors.push(actor);
+        }
+        let previous = std::mem::replace(&mut self.bundle.actors, specs);
+        self.actors = actors;
+        self.actor_lookup = lookup;
+        self.finish_roster(previous, reset, new_indices);
+    }
+
+    fn finish_roster(
+        &mut self,
+        previous: Vec<SceneActorSpec>,
+        reset: &BTreeSet<String>,
+        new_indices: Vec<usize>,
+    ) {
+        self.roster_revision = self.roster_revision.wrapping_add(1);
+        for actor in previous {
+            if reset.contains(&actor.id)
+                || !self
+                    .actor_lookup
+                    .get(&actor.id)
+                    .is_some_and(|&idx| self.bundle.actors[idx].rig_id == actor.rig_id)
+            {
+                self.forget_animation(&actor.id);
+            }
+        }
+        self.speech_bubbles.retain(|b| {
+            !reset.contains(&b.actor_id) && self.actor_lookup.contains_key(&b.actor_id)
+        });
+        self.control_revision = self.control_revision.wrapping_add(1);
+        if self.time_scale < 0.
+            && self
+                .bundle
+                .actors
+                .iter()
+                .any(|actor| !actor.behavior.is_stationary())
+        {
+            self.time_scale = -self.time_scale;
+        }
         self.bone_previews.clear();
         if let Some(default) = self
             .state_machine

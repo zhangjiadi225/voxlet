@@ -76,6 +76,8 @@ For the next edit pass the **library root** again. Copy `base_revision` from the
 - The initial files stay in place. Subsequent snapshots live in `revisions/<scene_id>/`. A locked atomic update to `world.json` selects the published version. A publish or restore clears open draft pointers. Discard leaves snapshot data on disk. **Read the current `vxc_path` from `world_history`** for playback, checks and export. Root `scene.vxc` always represents the original composition.
 - The entity compiler can reuse unchanged part geometry. The scene encoder reuses unchanged compressed particle tiers from a verified archive. Each revision verifies sources, assembles a scene and writes a self-contained snapshot with its address maps. Use [`world_compact`](WORLD_STREAMING.md#compact-inactive-history) to reduce storage for inactive publications while retaining restore points.
 
+For repeated changes in a running session, [preview actor and point edits](LIVE_WORLD_EDITS.md) through `voxlet_world_edit` before creating a guarded trial.
+
 ## Inspect and refresh
 
 ```sh

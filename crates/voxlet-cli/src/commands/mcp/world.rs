@@ -1,23 +1,31 @@
 //! Loading a saved cast is explicit. Authoring and approval never implicitly
 //! replace a running scene, and a rejected update leaves its cursor intact.
+mod live;
 use super::{tool_text_ok, McpSession, VoxletSimulation};
+pub(super) use live::{call as edit, Queue};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, path::Path};
 use voxlet_authoring::{
-    repository::MountedWorld,
+    repository::LiveWorld,
     scene::{Cast, WorldRegion},
 };
 
 pub(super) struct Loaded {
-    mounted: MountedWorld,
+    live: LiveWorld,
+    history: Vec<live::Undo>,
     cast: Cast,
     region: Option<WorldRegion>,
 }
 
+impl Loaded {
+    pub(super) fn dirty(&self) -> bool {
+        !self.history.is_empty()
+    }
+}
 pub(super) fn load(session: &mut McpSession, path: &str, args: &Value) -> Result<Value, String> {
     let previous = if let Some(base) = args.get("base_scene_id") {
         let old = session.world.as_ref().ok_or("no mounted world")?;
-        if base.as_str() != Some(old.mounted.id())
+        if base.as_str() != Some(old.live.mounted().id())
             || session.source_path.as_deref() != Some(path)
             || session.sim.is_none()
         {
@@ -33,14 +41,15 @@ pub(super) fn load(session: &mut McpSession, path: &str, args: &Value) -> Result
         None => previous.and_then(|old| old.region.clone()),
     };
     let delta = args.get("delta");
-    let (mounted, cast, bundle) = MountedWorld::open(
+    let (live, cast, bundle) = LiveWorld::open(
         Path::new(path),
-        previous.map(|p| &p.mounted),
+        previous.map(|p| p.live.mounted()),
         delta,
         region.as_ref(),
     )?;
     let next = Loaded {
-        mounted,
+        live,
+        history: Vec::new(),
         cast,
         region,
     };
@@ -90,13 +99,15 @@ pub(super) fn load(session: &mut McpSession, path: &str, args: &Value) -> Result
         session.sim = Some(VoxletSimulation::new(bundle.clone()));
     }
     let result = tool_text_ok(json!({
-        "id":bundle.meta.id, "scene_id":next.mounted.id(), "actors":bundle.actors.len(),
+        "id":bundle.meta.id, "scene_id":next.live.mounted().id(), "base_revision":next.live.mounted().revision(),
+        "generation":session.generation.wrapping_add(1), "actors":bundle.actors.len(),
         "resident_surfaces":bundle.surfels.len(), "region":next.region, "unloaded_actors":unloaded,
         "reused_gpu_surfaces":upload.map(|s|s.unchanged), "surface_upload":upload,
         "refresh":refresh,"delta_applied":delta.is_some(),"reset_actors":reset,
     }));
     session.generation = session.generation.wrapping_add(1);
     session.source_path = Some(path.to_owned());
+    session.jobs.invalidate();
     session.world = Some(next);
     session.bundle = Some(bundle);
     Ok(result)

@@ -7,7 +7,7 @@ use std::{
 };
 use voxlet_gpu::{GpuError, VoxletGpuRenderer};
 
-fn split(lib: &Path, size: u32) -> Value {
+pub(super) fn split(lib: &Path, size: u32) -> Value {
     let image = lib.join("grid.png");
     RgbaImage::from_fn(size, size, |x, y| {
         Rgba([(x * 3) as u8, (y * 5) as u8, (x ^ y) as u8, 255])
