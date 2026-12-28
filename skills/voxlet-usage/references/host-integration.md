@@ -247,8 +247,10 @@ cargo xtask package-android             # -> packages/native/android/prebuilt/{j
 cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
 cargo xtask sync-licenses               # -> copies LICENSE into all 11 publishable packages
 pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build
-pnpm run pack:npm                       # -> dry-run packs and verifies every .tgz tarball
-pnpm run publish:npm                    # -> publishes ready packages with --access public
+pnpm run pack:npm                       # -> verifies archive contents and executable modes
+pnpm run publish:npm                    # -> packs, verifies the batch, then publishes those same tarballs
 ```
+
+The release workflow passes `--require-all` to reject missing platform builds. Local runs can skip unavailable platforms. For new Unix executables, list the package-relative path in `publishConfig.executableFiles` and in the verifier's `requiredExecutables`. pnpm sets archive modes from the manifest even if the source file is already executable.
 
 `@voxlet/react-native` resolves `@voxlet/native-ios` (`VoxletReactNative.podspec` + `app.plugin.js`) and `@voxlet/native-android` (`android/build.gradle` + `app.plugin.js`) offline first, falling back to `upstream.json` GitHub Release archives only if neither npm binary package nor local `.cache` exists.

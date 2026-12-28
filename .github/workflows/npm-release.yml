@@ -158,14 +158,13 @@ jobs:
         with:
           name: cli-win32-x64
           path: packages/cli-platforms/win32-x64/bin/
-      - name: Restore Unix executable permissions on CLI binaries
-        run: chmod +x packages/cli-platforms/darwin-*/bin/voxlet packages/cli-platforms/linux-*/bin/voxlet
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
-      - name: Verify npm tarballs (dry-run)
-        run: pnpm run pack:npm
-      - name: Publish packages to npm
+      - name: Pack and verify npm tarballs (dry-run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: pnpm run pack:npm --require-all
+      - name: Pack, verify and publish npm tarballs
         if: ${{ github.event_name == 'push' || !inputs.dry_run }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: node scripts/npm-publish.mjs --provenance
+        run: node scripts/npm-publish.mjs --provenance --require-all

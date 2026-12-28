@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,37 +10,46 @@ const PACK_OUT_DIR = join(REPO_ROOT, 'target', 'npm-pack');
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
+const requireAll = args.includes('--require-all');
 const provenance = args.includes('--provenance');
 const tagIdx = args.indexOf('--tag');
 const distTag = tagIdx >= 0 ? args[tagIdx + 1] : null;
 const onlyIdx = args.indexOf('--only');
 const onlySet = onlyIdx >= 0 && args[onlyIdx + 1] ? new Set(args[onlyIdx + 1].split(',').map((s) => s.trim())) : null;
 
-const REQUIRED_LICENSES = ['LICENSE'];
+const UNIX_CLI = {
+  requiredExecutables: ['bin/voxlet'],
+  readyCheck: ['bin/voxlet'],
+  optionalPlatform: true,
+};
 
 /** Ordered publishable package registry (leaf dependencies first). */
 const PACKAGES = [
   {
     name: '@voxlet/protocol',
     dir: 'packages/protocol',
-    requiredEntries: ['package/dist/index.js', 'package/dist/index.d.ts'],
+    requiredEntries: ['dist/index.js', 'dist/index.d.ts'],
     readyCheck: ['dist/index.js'],
   },
   {
     name: '@voxlet/web',
     dir: 'packages/web',
     requiredEntries: [
-      'package/dist/index.js',
-      'package/dist/index.d.ts',
-      'package/wasm/voxlet_ffi.js',
-      'package/wasm/voxlet_ffi_bg.wasm',
+      'dist/index.js',
+      'dist/index.d.ts',
+      'wasm/voxlet_ffi.js',
+      'wasm/voxlet_ffi_bg.wasm',
     ],
     readyCheck: ['dist/index.js', 'wasm/voxlet_ffi.js', 'wasm/voxlet_ffi_bg.wasm'],
   },
   {
     name: '@voxlet/native-ios',
     dir: 'packages/native/ios',
-    requiredEntries: ['package/index.cjs', 'package/prebuilt/VoxletKit.xcframework/Info.plist'],
+    requiredEntries: ['index.cjs', 'prebuilt/VoxletKit.xcframework/Info.plist'],
+    requiredExecutables: [
+      'prebuilt/VoxletKit.xcframework/ios-arm64/VoxletKit.framework/VoxletKit',
+      'prebuilt/VoxletKit.xcframework/ios-arm64-simulator/VoxletKit.framework/VoxletKit',
+    ],
     readyCheck: ['prebuilt/VoxletKit.xcframework/Info.plist'],
     optionalPlatform: true,
   },
@@ -48,10 +57,10 @@ const PACKAGES = [
     name: '@voxlet/native-android',
     dir: 'packages/native/android',
     requiredEntries: [
-      'package/index.cjs',
-      'package/prebuilt/jniLibs/arm64-v8a/libvoxlet_ffi.so',
-      'package/prebuilt/jniLibs/x86_64/libvoxlet_ffi.so',
-      'package/prebuilt/java/com/voxlet/VoxletView.kt',
+      'index.cjs',
+      'prebuilt/jniLibs/arm64-v8a/libvoxlet_ffi.so',
+      'prebuilt/jniLibs/x86_64/libvoxlet_ffi.so',
+      'prebuilt/java/com/voxlet/VoxletView.kt',
     ],
     readyCheck: [
       'prebuilt/jniLibs/arm64-v8a/libvoxlet_ffi.so',
@@ -63,52 +72,45 @@ const PACKAGES = [
     name: '@voxlet/react-native',
     dir: 'packages/react-native',
     requiredEntries: [
-      'package/dist/index.js',
-      'package/VoxletReactNative.podspec',
-      'package/android/build.gradle',
-      'package/app.plugin.js',
+      'dist/index.js',
+      'VoxletReactNative.podspec',
+      'android/build.gradle',
+      'app.plugin.js',
     ],
     readyCheck: ['dist/index.js'],
   },
   {
     name: '@voxlet/cli-darwin-arm64',
     dir: 'packages/cli-platforms/darwin-arm64',
-    requiredEntries: ['package/bin/voxlet'],
-    readyCheck: ['bin/voxlet'],
-    optionalPlatform: true,
+    ...UNIX_CLI,
   },
   {
     name: '@voxlet/cli-darwin-x64',
     dir: 'packages/cli-platforms/darwin-x64',
-    requiredEntries: ['package/bin/voxlet'],
-    readyCheck: ['bin/voxlet'],
-    optionalPlatform: true,
+    ...UNIX_CLI,
   },
   {
     name: '@voxlet/cli-linux-arm64',
     dir: 'packages/cli-platforms/linux-arm64',
-    requiredEntries: ['package/bin/voxlet'],
-    readyCheck: ['bin/voxlet'],
-    optionalPlatform: true,
+    ...UNIX_CLI,
   },
   {
     name: '@voxlet/cli-linux-x64',
     dir: 'packages/cli-platforms/linux-x64',
-    requiredEntries: ['package/bin/voxlet'],
-    readyCheck: ['bin/voxlet'],
-    optionalPlatform: true,
+    ...UNIX_CLI,
   },
   {
     name: '@voxlet/cli-win32-x64',
     dir: 'packages/cli-platforms/win32-x64',
-    requiredEntries: ['package/bin/voxlet.exe'],
+    requiredEntries: ['bin/voxlet.exe'],
     readyCheck: ['bin/voxlet.exe'],
     optionalPlatform: true,
   },
   {
     name: '@voxlet/cli',
     dir: 'packages/cli',
-    requiredEntries: ['package/bin/voxlet.mjs', 'package/scripts/resolve-binary.mjs'],
+    requiredEntries: ['scripts/resolve-binary.mjs'],
+    requiredExecutables: ['bin/voxlet.mjs'],
     readyCheck: ['bin/voxlet.mjs'],
   },
 ];
@@ -124,31 +126,35 @@ function isReady(pkgDir, checks) {
 }
 
 function inspectTarball(tgzPath, pkg) {
-  const output = execFileSync('tar', ['-tzf', tgzPath], { encoding: 'utf8' });
-  const entries = new Set(output.split(/\r?\n/).filter(Boolean));
-  const missing = [];
-  for (const lic of REQUIRED_LICENSES) {
-    if (!entries.has(`package/${lic}`)) missing.push(`package/${lic}`);
+  // npm reads the archived modes from the .tgz. The files on disk can differ.
+  const [archive] = JSON.parse(execFileSync('npm', [
+    'pack', '--dry-run', '--json', '--offline', '--ignore-scripts', tgzPath,
+  ], { encoding: 'utf8' }));
+  const modes = new Map(archive.files.map(({ path, mode }) => [path, mode]));
+  const problems = [];
+  if (archive.name !== pkg.name) problems.push(`unexpected package ${archive.name}`);
+  const executables = pkg.requiredExecutables ?? [];
+  for (const path of ['LICENSE', ...(pkg.requiredEntries ?? []), ...executables]) {
+    if (!modes.has(path)) problems.push(`missing ${path}`);
+    else if (executables.includes(path) && (modes.get(path) & 0o111) !== 0o111) {
+      problems.push(`missing execute permission on ${path}`);
+    }
   }
-  for (const req of pkg.requiredEntries) {
-    if (!entries.has(req)) missing.push(req);
-  }
-  return { count: entries.size, missing };
+  return { count: modes.size, size: formatBytes(archive.size), problems };
 }
 
-// 1. Always sync root LICENSE into every package.
+// Sync the root LICENSE before packing.
 execFileSync('cargo', ['xtask', 'sync-licenses'], {
   cwd: REPO_ROOT,
   stdio: 'inherit',
   env: { ...process.env, PATH: `${process.env.HOME || ''}/.cargo/bin:${process.env.PATH || ''}` },
 });
 
-if (dryRun) {
-  rmSync(PACK_OUT_DIR, { recursive: true, force: true });
-  mkdirSync(PACK_OUT_DIR, { recursive: true });
-}
+if (dryRun) rmSync(PACK_OUT_DIR, { recursive: true, force: true });
+mkdirSync(PACK_OUT_DIR, { recursive: true });
 
 const results = [];
+const verified = [];
 let hasFailure = false;
 
 for (const pkg of PACKAGES) {
@@ -157,7 +163,7 @@ for (const pkg of PACKAGES) {
   const pkgDir = join(REPO_ROOT, pkg.dir);
   const ready = isReady(pkgDir, pkg.readyCheck);
   if (!ready) {
-    if (pkg.optionalPlatform) {
+    if (pkg.optionalPlatform && !requireAll) {
       results.push({ name: pkg.name, status: 'SKIPPED', detail: `missing ${pkg.readyCheck.join(', ')}` });
       continue;
     }
@@ -166,45 +172,47 @@ for (const pkg of PACKAGES) {
     continue;
   }
 
-  if (dryRun) {
-    const out = execFileSync('pnpm', ['pack', '--pack-destination', PACK_OUT_DIR], {
-      cwd: pkgDir,
-      encoding: 'utf8',
-    });
-    const tgzPath = out
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter((s) => s.endsWith('.tgz'))
-      .pop();
+  const out = execFileSync('pnpm', ['pack', '--pack-destination', PACK_OUT_DIR], {
+    cwd: pkgDir,
+    encoding: 'utf8',
+  });
+  const filename = out
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s.endsWith('.tgz'))
+    .pop();
 
-    if (!tgzPath || !existsSync(tgzPath)) {
-      hasFailure = true;
-      results.push({ name: pkg.name, status: 'FAIL', detail: 'pnpm pack produced no .tgz' });
-      continue;
-    }
+  const tgzPath = filename && resolve(pkgDir, filename);
 
-    const size = formatBytes(statSync(tgzPath).size);
-    const { count, missing } = inspectTarball(tgzPath, pkg);
-    if (missing.length > 0) {
-      hasFailure = true;
-      results.push({ name: pkg.name, status: 'MISSING_IN_TGZ', detail: `${size} · missing: ${missing.join(', ')}` });
-    } else {
-      results.push({ name: pkg.name, status: 'OK', detail: `${size} · ${count} files` });
-    }
-  } else {
-    const pubArgs = ['publish', '--access', 'public', '--no-git-checks'];
-    if (distTag) pubArgs.push('--tag', distTag);
-    if (provenance) pubArgs.push('--provenance');
-    execFileSync('pnpm', pubArgs, { cwd: pkgDir, stdio: 'inherit' });
-    results.push({ name: pkg.name, status: 'PUBLISHED', detail: distTag ? `tag=${distTag}` : 'latest' });
+  if (!tgzPath || !existsSync(tgzPath)) {
+    hasFailure = true;
+    results.push({ name: pkg.name, status: 'FAIL', detail: 'pnpm pack produced no .tgz' });
+    continue;
   }
+
+  const { size, count, problems } = inspectTarball(tgzPath, pkg);
+  if (problems.length) {
+    hasFailure = true;
+    results.push({ name: pkg.name, status: 'INVALID_TGZ', detail: problems.join(', ') });
+    continue;
+  }
+  results.push({ name: pkg.name, status: 'OK', detail: `${size} · ${count} files` });
+  verified.push({ pkgDir, tgzPath });
 }
 
-console.log(`\n=== Voxlet npm ${dryRun ? 'pack verification' : 'publish'} summary ===`);
+console.log('\n=== Voxlet npm pack verification summary ===');
 for (const row of results) {
   console.log(`  [${row.status.padEnd(14)}] ${row.name.padEnd(26)} ${row.detail}`);
 }
+if (hasFailure) process.exit(1);
 
-if (hasFailure) {
-  process.exit(1);
+// Verify every selected package before the first upload. Publishing a directory
+// would pack it again and discard the guarantee about the checked bytes.
+if (!dryRun) {
+  for (const { pkgDir, tgzPath } of verified) {
+    const pubArgs = ['publish', tgzPath, '--access', 'public', '--no-git-checks'];
+    if (distTag) pubArgs.push('--tag', distTag);
+    if (provenance) pubArgs.push('--provenance');
+    execFileSync('pnpm', pubArgs, { cwd: pkgDir, stdio: 'inherit' });
+  }
 }
