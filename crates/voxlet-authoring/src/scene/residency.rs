@@ -20,7 +20,7 @@ pub struct WorldRegion {
 
 impl WorldRegion {
     /// Adjacent windows do not double-claim an actor on the boundary.
-    fn contains(&self, point: [f32; 3]) -> bool {
+    pub(crate) fn contains(&self, point: [f32; 3]) -> bool {
         (0..3).all(|i| point[i] >= self.min[i] && point[i] < self.max[i])
     }
 

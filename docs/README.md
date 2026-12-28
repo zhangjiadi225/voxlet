@@ -11,8 +11,8 @@ Voxlet 把素材编译成能在多端运行的角色和场景。Studio 是用来
 | 选择保存方式 | [工程与输出](studio/export.md) | 需要交给别人继续改，还是只交付画面 |
 | 直接在代码里使用 | [组件示例](../README.zh-CN.md#快速开始) · [平台接入](../skills/voxlet-usage/references/host-integration.md) | 播放组件与可选编译能力的区别 |
 | 制作或修改角色 | [素材制作](../skills/voxlet-craft/SKILL.md) · [实体创作](AUTHORING.md) · [精灵图切分](SPRITE_PLAN.md) | 源稿、修订、修改权限和检查结果 |
-| 编排动画和粒子 | [动作曲线与时间轴](MOTION.md) · [环境与材质](STAGING.md) | 关键帧、场景时钟、显现和消散 |
-| 从图片搭建世界 | [分割与补绘](MODEL_PLANES.md) · [粒子世界](PARTICLE_WORLDS.md) | 部件归属、版本和分区更新 |
+| 编排动画和粒子 | [动作曲线与时间轴](MOTION.md) · [跟随、接触和描线](MOTION_LINKS.md) · [环境与材质](STAGING.md) | 关键帧、场景时钟、显现和消散 |
+| 从图片搭建世界 | [分割与补绘](MODEL_PLANES.md) · [粒子世界](PARTICLE_WORLDS.md) · [实时试改](LIVE_WORLD_EDITS.md) | 部件归属、版本和分区更新 |
 | 让智能体控制角色 | [实时控制](AGENT_RUNTIME.md) · [动作](ANIMATION.md) · [特效](EFFECTS.md) | 观察的是哪个会话，指令是否生效，谁负责推进时间 |
 | 运行工具 | [命令参考](../skills/voxlet-usage/references/cli-reference.md) · [官方示例](../examples/) | 以本地 `voxlet <command> --help` 和 `voxlet schema --list` 为准 |
 | 看性能数据 | [渲染基准](BENCHMARK_REPORT.zh-CN.md) · [创作容量](AUTHORING_CAPACITY.md) | 测试硬件、输入、分辨率、失败和重试 |

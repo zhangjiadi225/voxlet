@@ -33,7 +33,11 @@ impl Batch {
     }
 }
 
-pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch, Value> {
+pub(super) fn dispatch(
+    sim: &mut VoxletSimulation,
+    args: &Value,
+    preview_active: bool,
+) -> Result<Batch, Value> {
     let mut observe = BTreeSet::new();
     if let Some(ids) = args.get("observe") {
         for id in ids
@@ -123,6 +127,12 @@ pub(super) fn dispatch(sim: &mut VoxletSimulation, args: &Value) -> Result<Batch
             packet,
             HostPacket::SpawnActor { .. } | HostPacket::DespawnActor { .. }
         ) {
+            if preview_active {
+                return Err(batch.rejected(
+                    index,
+                    "undo or reload the world preview before changing membership".into(),
+                ));
+            }
             // A structural operation changes which targets the remaining preflight would see.
             // Require a fresh observation of the new roster before addressing it.
             if batch.receipts.len() != 1 {

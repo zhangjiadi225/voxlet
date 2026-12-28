@@ -120,7 +120,13 @@ impl Action {
     }
 
     pub fn has_motion(&self, rep: &str, part: &str) -> bool {
-        self.angles_deg.contains_key(part) || self.track(rep, part).is_some()
+        self.angles_deg.contains_key(part)
+            || self.track(rep, part).is_some()
+            || self.motion_links.get(rep).is_some_and(|links| {
+                links.iter().any(
+                    |link| matches!(link, super::MotionLink::Follow {target, ..} if target == part),
+                )
+            })
     }
 
     pub(super) fn has_independent_track(&self, part: &str) -> bool {
@@ -163,6 +169,9 @@ impl Action {
             } else {
                 projected.tracks.insert(part.clone(), track.clone());
             }
+        }
+        if let Some(links) = self.motion_links.get(rep) {
+            projected.motion_links.insert(rep.to_owned(), links.clone());
         }
         projected
     }

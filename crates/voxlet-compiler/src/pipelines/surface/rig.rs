@@ -14,6 +14,7 @@ impl SurfaceModel {
         &self,
         doc: &Document,
         rep: &str,
+        extensions: &mut Option<voxlet_format::RigExtensions>,
         mut retained: impl FnMut(&str) -> Option<MotionClip3D>,
     ) -> Result<Vec<MotionClip3D>, String> {
         let mut clips = vec![MotionClip3D {
@@ -101,6 +102,21 @@ impl SurfaceModel {
                     bone_id: bone.clone(),
                     keyframes,
                 });
+            }
+            if let Some(links) = action.motion_links.get(rep) {
+                let params = action
+                    .bake_links(doc, rep, links, &mut tracks)
+                    .map_err(|e| format!("{id}/{rep}: {e}"))?;
+                if !params.is_empty() {
+                    extensions
+                        .as_mut()
+                        .ok_or("motion links need rig parameters")?
+                        .clip_extensions
+                        .entry(id.clone())
+                        .or_default()
+                        .param_tracks
+                        .extend(params);
+                }
             }
             tracks.sort_by(|a, b| a.bone_id.cmp(&b.bone_id));
             clips.push(MotionClip3D {
@@ -262,13 +278,13 @@ impl SurfaceModel {
         }
         let extent = positive((max - min).length())?;
         let target = finite(((min + max) * 0.5).to_array())?;
-        let extensions =
+        let mut extensions =
             doc.compile_rig_extensions(rep, &indices, &surfel_indices, &morph_target_indices)?;
         let rig = RigTemplate {
             id: rig_id.clone(),
             walk_reference_speed: 1.,
             bones,
-            clips: self.clips(doc, rep, |_| None)?,
+            clips: self.clips(doc, rep, &mut extensions, |_| None)?,
             sockets: vec![],
             extensions,
         };

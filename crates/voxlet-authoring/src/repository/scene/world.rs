@@ -11,7 +11,9 @@ use std::{
 
 mod compact;
 mod delta;
+mod live;
 pub use delta::MountedWorld;
+pub use live::{LiveWorld, PreparedEdit, PreviewEdit, WorldPaint};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -154,6 +154,12 @@ pub struct Action {
     pub representation_tracks: BTreeMap<String, BTreeMap<String, JointTrack>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub param_tracks: BTreeMap<String, Vec<super::ParamKey>>,
+    #[serde(
+        default,
+        deserialize_with = "unique_names",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub motion_links: BTreeMap<String, Vec<super::MotionLink>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub morph_tracks: BTreeMap<String, BTreeMap<String, Vec<super::ParamKey>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -318,6 +324,7 @@ impl Document {
             }
             beats = beats.saturating_add(times.len());
             extra_keys = extra_keys.saturating_add(self.validate_tracks(id, action)?);
+            extra_keys = extra_keys.saturating_add(action.validate_links(self, id)?);
             for (part, angles) in &action.angles_deg {
                 let joint = self
                     .parts

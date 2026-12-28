@@ -35,6 +35,8 @@ pub use drivers::{
     MaterialKey, ParamKey, ParamSpec, VisibilityKey,
 };
 pub use edit::{Change, Edit};
+mod motion_links;
+pub use motion_links::{LinkPoint, MotionLink};
 mod joint;
 pub use joint::{JointEdit, PivotPoint};
 mod product;

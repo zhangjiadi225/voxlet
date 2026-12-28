@@ -32,7 +32,9 @@ In `actions.<action>.representation_tracks.<rep>.<part>` a transform track uses 
 
 ## Sample an ensemble
 
-In the [study cast](../examples/styles/hibit-3d/cast.json), `subject` and `vista` belong to the `inspection` synchronization group. The [source](../examples/styles/hibit-3d/entity.json) owns the brush and easel motion. The cast controls the reveal for each stroke in local paint coordinates. Seeking changes both the scenery frame and the ink coverage without simulating the intervening frames.
+In the [study cast](../examples/styles/hibit-3d/cast.json), `subject` and `vista` belong to the `inspection` synchronization group. The [source](../examples/styles/hibit-3d/entity.json) owns the brush and easel motion. Each of the 26 [trace links](MOTION_LINKS.md) measures the tip along its own path in local paint coordinates. The cast binds the resulting parameter to that stroke's reveal. The gold highlight keeps its own timing. Seeking changes both the scenery frame and the ink coverage without simulating the intervening frames.
+
+In **Create → Motion curves**, open **Try the easel path**, choose `solid · idle · paintbrush` and set the end to 10,500 ms. After **Retime**, the first outline finishes at 1,935 ms instead of 3,870 ms. The easel and sky retain their timing. Reset the edit after inspecting the stroke so that the tool and the easel enter together again.
 
 ```ts
 stage.sendPackets([

@@ -18,6 +18,8 @@ Use this skill for editable pixel and particle entities and whenever **creating,
 
 Use [reference analysis](../voxlet-reference/SKILL.md) when the user supplies a target, [motion design](../voxlet-motion/SKILL.md) for timed action and [dynamic visual QA](../voxlet-visual-qa/SKILL.md) before accepting an animated result. These workflows apply across styles. A reference or an established direction takes precedence over presets.
 
+For a single image without masks, see [local Vision and external models](../../docs/MODEL_PLANES.md). Review what each mask actually includes. Move a foreground part in a trial and inspect the exposed area. Keep inferred backing separate from source pixels. Use reviewed masks for finer joints.
+
 For file formats, coordinate conventions, editing commands and preview limits, see [particle world authoring](../../docs/PARTICLE_WORLDS.md).
 
 ## 1-Page Quick Router (For First-Time Agents)

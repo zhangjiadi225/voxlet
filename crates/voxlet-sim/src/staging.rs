@@ -67,6 +67,9 @@ impl VoxletSimulation {
             night: mix(a.night, b.night, t),
             intensity: mix(a.intensity, b.intensity, t),
         });
+        // A single pose can drive many strokes. Resolve it once for this snapshot
+        // so a seek, override or roster change always gets fresh values.
+        let mut params = HashMap::new();
         let mut surfaces = HashMap::with_capacity(stage.surfaces.len());
         for (i, track) in stage.surfaces.iter().enumerate() {
             // A runtime despawn detaches a track until the same ID returns.
@@ -78,7 +81,9 @@ impl VoxletSimulation {
             };
             let rig = &self.bundle.rigs[ri];
             let live = track.param.as_ref().and_then(|id| {
-                self.resolved_actor_params(&track.actor)
+                params
+                    .entry(actor)
+                    .or_insert_with(|| self.resolved_actor_params(&track.actor))
                     .iter()
                     .find(|p| &p.id == id)
                     .map(|p| p.value)

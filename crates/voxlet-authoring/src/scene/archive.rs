@@ -5,7 +5,7 @@ use voxlet_format::{chunks::SurfelCache, fnv1a_64, VoxletLimits, VoxletWorldBund
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Manifest {
-    stage: Stage,
+    pub(crate) stage: Stage,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) acceptance: Option<super::acceptance::Receipt>,

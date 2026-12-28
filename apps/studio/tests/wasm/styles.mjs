@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as mod from '../../wasm/voxlet_ffi.js';
 import { STYLE_STUDIES } from '../../src/registries/styleStudies.ts';
+import { changeTrack, channels, retime } from '../../src/features/motion/tracks.ts';
 import { timelineSeek } from '../../src/playback/scene.ts';
 import { prepareStudy, checkDrawing } from '../../src/features/recolor/drawing.ts';
 import { studyProject } from '../../src/features/projects/examples.ts';
@@ -29,6 +30,7 @@ for (const study of STYLE_STUDIES) {
     const { binding } = validateProject(mod, copy);
     if (study.id === 'hibit-3d') {
       checkInspectionSeek(copy, binding.meta);
+      await checkBrushTiming(copy.primary.bytes, sources, cast);
     } else {
       assert.equal(timelineSeek(binding.meta, copy.scene.clip, 15570).cmd, 'seekActorTimeMs');
     }
@@ -70,6 +72,48 @@ function checkInspectionSeek(copy, meta) {
     assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
     engine.setInspectActor('vista');
     assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
+  } finally {
+    engine.free();
+  }
+}
+
+// Render the same strokes with the brush alone retimed in the curve editor.
+// The scenery, staging and the other tracks must keep their authored timing.
+async function checkBrushTiming(bytes, sources, cast) {
+  const { base } = sources;
+  const brush = channels(base, 'solid').find(channel => channel.part === 'paintbrush');
+  const strokes = base.actions.idle.motion_links.solid.filter(link => link.kind === 'trace');
+  assert.equal(strokes.length, 26);
+  const faster = changeTrack(base, brush, track => assert.ok(retime(track, 0, 10500)));
+  const accelerated = await prepareStudy(mod, { ...sources, base: faster }, cast);
+  const engine = mod.WasmVoxletEngine.createHeadless();
+  const seek = time_ms => {
+    engine.sendPacket(JSON.stringify({ cmd: 'seekTimeline', group: 'inspection', time_ms }));
+    engine.stepDeterministic(0);
+    const { resolvedParams } = JSON.parse(engine.getInspectionMetaJson());
+    return Object.fromEntries(resolvedParams.map(p => [p.id, p.value]));
+  };
+  try {
+    for (const [scene, speed] of [[bytes, 1], [accelerated.bytes, 2]]) {
+      engine.loadVxc(scene);
+      engine.setInspectActor('subject');
+      engine.sendPacket(JSON.stringify({ cmd: 'setPaused', paused: true }));
+      for (const { target, param, path } of strokes) {
+        const surface = cast.environment.staging.surfaces.find(s => s.part === target);
+        assert.equal(surface.param, param);
+        assert.deepEqual(surface.reveal.points, path);
+        const start = base.representations.solid.nodes[target].offset;
+        const i = brush.track.keys.findIndex(k => start.every((x, j) => x === k.translation[j]));
+        assert.ok(i >= 0, target);
+        const [down, turn, lift] = brush.track.keys.slice(i, i + 3).map(k => Math.round(k.ms / speed));
+        assert.ok(seek(down)[param] < 0.001, target + ' started early');
+        const value = seek(turn)[param];
+        assert.ok(value > 0.45 && value < 0.50, target + ' lost contact');
+        assert.ok(seek(lift)[param] > 0.999, target + ' unfinished');
+      }
+      const rewind = seek(0);
+      assert.ok(strokes.every(({ param }) => rewind[param] === 0));
+    }
   } finally {
     engine.free();
   }

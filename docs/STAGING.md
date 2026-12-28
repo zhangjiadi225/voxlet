@@ -40,7 +40,7 @@ The simulation samples keys in strictly increasing milliseconds, interpolates li
 
 Send `{"cmd":"seekTimeline","time_ms":900,"group":"*"}` for staging and stationary actor clips together. Seeking only an actor leaves the scene clock alone. Alternate views share the logical frame and the same light and reveal samples.
 
-Set `"param":"paint"` on a surface track to give the actor's resolved `paint` parameter control of progress. Declare the parameter on the source rig with range 0–1 and enable host overrides for live input. For example, send `{"cmd":"setAgentParam","actor_id":"subject","name":"paint","value":0.4}`. Clearing that override restores the parameter's clip or default value. Material keys continue to run on scene time.
+Set `"param":"paint"` on a surface track to give the actor's resolved `paint` parameter control of progress. Declare a 0–1 parameter on the source rig. A [contact or trace link](MOTION_LINKS.md) can supply it from the authored motion. For direct live input, enable host overrides. For example, send `{"cmd":"setAgentParam","actor_id":"subject","name":"paint","value":0.4}`. Clearing that override restores the parameter's clip or default value. Material keys continue to run on scene time.
 
 ## Choosing a reveal
 

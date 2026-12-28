@@ -122,7 +122,7 @@ impl<'a> PartReuse<'a> {
         let [rig] = product.bundle.rigs.as_mut_slice() else {
             return Err("expected one surface rig".into());
         };
-        rig.clips = model.clips(doc, key, |id| {
+        rig.clips = model.clips(doc, key, &mut rig.extensions, |id| {
             if changed.contains(id) {
                 return None;
             }

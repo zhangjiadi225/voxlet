@@ -44,6 +44,7 @@ pub struct McpSession {
     pub source_path: Option<String>,
     media_jobs: video::Jobs,
     generation: u64,
+    jobs: world::Queue,
     world: Option<world::Loaded>,
 }
 
@@ -66,6 +67,7 @@ impl McpSession {
     ) -> Result<(), String> {
         self.upload_if_active(&bundle)?;
         self.generation = self.generation.wrapping_add(1);
+        self.jobs.invalidate();
         self.world = None;
         self.sim = Some(VoxletSimulation::new(bundle.clone()));
         self.bundle = Some(bundle);
@@ -322,7 +324,21 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
     let empty = json!({});
     let args = params.get("arguments").unwrap_or(&empty);
 
+    let detached = matches!(
+        name,
+        "voxlet_actor_place"
+            | "voxlet_actor_update"
+            | "voxlet_actor_remove"
+            | "voxlet_import_pack"
+            | "voxlet_save_scene"
+    );
+    if detached && session.world.as_ref().is_some_and(world::Loaded::dirty) {
+        return jsonrpc_ok(req_id,tool_error("undo the live preview or reload the published world before detached edits or saves"));
+    }
     let result = match name {
+        "voxlet_world_edit" => world::edit(session, args)
+            .map(tool_text_ok)
+            .unwrap_or_else(tool_error),
         "voxlet_load_scene" => call_load_scene(session, args),
         "voxlet_scene_graph" => call_scene_graph(session),
         "voxlet_validate" => call_validate(session, args),
@@ -341,6 +357,10 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
             return jsonrpc_error(req_id, -32602, format!("unknown tool: '{other}'"));
         }
     };
+    if detached && result["isError"] == false && session.world.take().is_some() {
+        session.jobs.invalidate();
+        session.generation = session.generation.wrapping_add(1);
+    }
     jsonrpc_ok(req_id, result)
 }
 
