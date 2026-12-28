@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 5,
   "entity_id": "voxbot",
   "display_name": "VoxBot \u00b7 Retro CRT Hover Companion",
   "license": "MIT",
