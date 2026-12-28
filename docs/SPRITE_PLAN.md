@@ -70,3 +70,55 @@ console.log(result.grid, result.track, result.region_options)
 ```
 
 After reviewing the proposal, use the same pixels with `op:"regions"` and the reviewed `options`. Only the subsequent confirmation produces a candidate document.
+
+## Guide and repair a drawing
+
+The native CLI and `voxlet_entity_edit` share `mode:"drawing"`. Use a working directory as `path`. Paths in the request stay under that directory. Use a new output directory for each candidate. Inputs are static RGBA8 PNGs, untagged or sRGB, with fixed cell dimensions. Masks use opaque white to select and opaque black to protect. The original stays in place.
+
+In this example, `keys.png` contains two approved poses. Review the grid and cells, then reuse the `source_id` from `sprite_plan` for this exact image, grid and grouping. Use `group:"rgba"` on both requests if the plan used that grouping.
+
+```sh
+voxlet entity query keys.png --request '{"op":"sprite_plan","options":{"grid":[2,1]}}' > plan.json
+jq '{source_id,grid,cells}' plan.json
+jq '{mode:"drawing",sheet:"keys.png",grid,group,source_id,output:"strip",
+     task:{kind:"guide",cells:[0,null,1]}}' plan.json > guide.json
+voxlet entity edit . --request guide.json
+```
+
+`strip/guide.png` has a blank between the neighbors. Source cells and destination slots are zero-based. To disambiguate a limb on the first reference, optionally add `"marks":[{"slot":0,"mask":"sleeve.png","rgb":[255,0,220]}]` inside `task`. Use a color absent from the design. Marks retain alpha. Overlaps and marks on transparent pixels fail. Keep a clean strip for the actual repair.
+
+Ask the artist or image tool for a single cell at the same scale. Save that drawing as `between.png` and its reviewed cell-sized mask as `allowed.png`. Use the clean strip as the new source. A full white mask is appropriate when the entire blank can change.
+
+```sh
+voxlet entity query strip/guide.png --request '{"op":"sprite_plan","options":{"grid":[3,1]}}' > strip.json
+jq '{mode:"drawing",sheet:"strip/guide.png",grid,group,source_id,output:"fixed",
+     task:{kind:"repair",cell:1,patch:"between.png",mask:"allowed.png"}}' strip.json > patch.json
+voxlet entity edit . --request patch.json
+```
+
+`fixed/sheet.png` takes exact RGBA values only from selected pixels. Inspect `changed_pixels`, `ignored_outside_mask` and the result. A stale source ID, a wrong patch size or no change inside the mask fails before publication. For a single occurrence of a repeated drawing, first lay out separate cells for the occurrences. Rerun `sprite_plan` before confirming the candidate as an editable project. Never carry the previous region numbers into a changed sheet.
+
+## Share selected drawings
+
+This path takes final drawings directly. It requires no scene compilation or GPU. For a rendered world, use [video or frame export](ANIMATION.md) from its pinned scene instead. Review which visible cells, clip names, anchors and events can leave the project.
+
+```sh
+voxlet entity query fixed/sheet.png --request '{"op":"sprite_plan","options":{"grid":[3,1]}}' > final.json
+jq '{mode:"drawing",sheet:"fixed/sheet.png",source_id,grid,group,output:"delivery",
+     task:{kind:"share",clips:[
+       {action:"gesture",cells:[0,1,2,0],edges_ms:[0,120,160,280,400],looped:true,
+        events:[{name:"touch",time_ms:160}]},
+       {action:"rest",cells:[0],edges_ms:[0,300]}
+     ]}}' final.json > share.json
+voxlet entity edit . --request share.json
+```
+
+- Give someone **`delivery/index.html` alone** for offline playback in a browser. The player embeds the PNG and timeline, supports clip selection, pause and restart, and respects reduced motion on initial load. Events are metadata for a consumer. The player does not send messages or run event handlers from the manifest.
+- For another renderer, give **`atlas.png` and `animation.json`** together. Version 1 uses top-left row-major cells with `grid:[columns,rows]` and `cell_size:[width,height]`. The atlas includes each requested source index once. Clip indices are remapped into the new atlas. Padding and fully transparent pixels contain zero RGBA. Semitransparent pixels retain their values.
+- `edges_ms` gives one start per occurrence beginning at zero, followed by the exclusive end. Times increase strictly. A one-shot holds the final pose. A loop wraps at its end. Event times are relative to the clip and must precede the end. Optional `anchors` map a public name to one cell-local `[x,y]` per occurrence, in pixels from the top left.
+- For contact review, add the fields below to a three-pose clip, using **actual** measurements. `first` and `last` are inclusive occurrence indices. `travel_px` describes cumulative cell-origin travel relative to the ground for each pose in the contact interval. Omit it for a fixed origin. The reply includes Euclidean `drift_px` from the first planted point, here `[0,3]`. Contact intervals and travel stay out of the files. The measurement depends on the supplied labels. Inspect the [actual motion](../skills/voxlet-visual-qa/SKILL.md#review-drawn-action).
+
+```json
+{"anchors":{"sole":[[12,30],[7,30],[9,24]]},
+ "contacts":[{"anchor":"sole","first":0,"last":1,"travel_px":[[0,0],[8,0]]}]}
+```

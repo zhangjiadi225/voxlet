@@ -336,6 +336,9 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         return jsonrpc_ok(req_id,tool_error("undo the live preview or reload the published world before detached edits or saves"));
     }
     let result = match name {
+        "voxlet_observe_sites" => world::observe_sites(session, args)
+            .map(tool_text_ok)
+            .unwrap_or_else(tool_error),
         "voxlet_world_edit" => world::edit(session, args)
             .map(tool_text_ok)
             .unwrap_or_else(tool_error),

@@ -1,5 +1,7 @@
 //! Reusable, revision-pinned casts. The document owns placement and the initial
 //! action. One compiled asset and one address map serve every actor of a type.
+mod sites;
+pub use sites::{Site, SiteEdit, SiteQuery};
 mod residency;
 pub use residency::WorldRegion;
 mod acceptance;
@@ -38,6 +40,8 @@ pub struct Cast {
     pub id: String,
     pub assets: BTreeMap<String, Reference>,
     pub actors: BTreeMap<String, Instance>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sites: BTreeMap<String, Site>,
     #[serde(default)]
     pub cameras: Vec<CameraPreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -350,7 +354,7 @@ impl Cast {
         if !report.is_valid() {
             return Err(report.errors.join(", "));
         }
-        Ok(Scene {
+        let scene = Scene {
             stage: Stage {
                 cast: self,
                 sources,
@@ -358,7 +362,9 @@ impl Cast {
             },
             world,
             maps: fittings.maps,
-        })
+        };
+        scene.validate_sites()?;
+        Ok(scene)
     }
 }
 

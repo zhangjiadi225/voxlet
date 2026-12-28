@@ -97,9 +97,8 @@ impl Options {
         self.analyze(&crate::pipelines::image::decode_hex(size, rgba)?)
     }
 
-    pub fn analyze(&self, sheet: &RgbaImage) -> Result<Analysis, String> {
+    pub(super) fn identity(&self, sheet: &RgbaImage) -> Result<(String, [u16; 2]), String> {
         let [w, h] = self.dimensions([sheet.width(), sheet.height()])?;
-        let [cols, rows] = self.grid;
         let source_id = format!(
             "{:016x}",
             content_hash(
@@ -107,6 +106,12 @@ impl Options {
                     .map_err(|e| e.to_string())?
             )
         );
+        Ok((source_id, [w, h]))
+    }
+
+    pub fn analyze(&self, sheet: &RgbaImage) -> Result<Analysis, String> {
+        let (source_id, canvas) = self.identity(sheet)?;
+        let [cols, rows] = self.grid;
         if self
             .confirm
             .as_ref()
@@ -120,7 +125,7 @@ impl Options {
             source_id,
             grid: self.grid,
             group: self.group,
-            canvas: [w, h],
+            canvas,
             frames,
             candidate: None,
         };

@@ -27,6 +27,8 @@ pub struct Inspection {
     pub selection: Option<Selection>,
     pub times_ms: Vec<u32>,
     pub markers: Vec<Marker>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_filter: Option<super::SiteQuery>,
     pub views: Vec<String>,
     pub viewport: Option<[u32; 2]>,
     pub detail: Detail,
@@ -189,8 +191,17 @@ impl Scene {
                     .as_ref()
                     .map(|view| Frame::new(self, view, viewport, req.detail))
                     .transpose()?;
+                let sites = req
+                    .site_filter
+                    .as_ref()
+                    .map(|filter| filter.on_frame(&frame, self.stage.cast.sites.iter()))
+                    .transpose()?;
                 let probes = frame.measure(&self.stage, &req.probes, screen.as_ref());
-                result.push(json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work}));
+                let mut sample = json!({"camera":id,"time_ms":observed.frame.time_ms,"actors":actors,"viewport":viewport,"probes":probes,"work":frame.work});
+                if let Some(sites) = sites {
+                    sample["site_query"] = sites;
+                }
+                result.push(sample);
             }
         }
         Ok((focus, result))

@@ -1,6 +1,6 @@
 ---
 name: voxlet-craft
-description: Create or revise Voxlet assets and worlds. Use for sprite sheets, drawn animation, local frame repairs, editable layers, particle surfaces, 3D mesh baking, batch production, choreography and GPU review of packs (pack.json or .vxpack) and scenes (scene.json or .vxc).
+description: Take a short brief to an editable resident, extend a persistent world or share an animation without a Voxlet player. Use for sprite sheets, drawn animation, local frame repairs, editable layers, particle surfaces, 3D mesh baking, batch production, choreography and GPU review of packs (pack.json or .vxpack) and scenes (scene.json or .vxc).
 ---
 
 # Voxlet Craft — Asset & World Production Guide (生产指南)
@@ -8,6 +8,8 @@ description: Create or revise Voxlet assets and worlds. Use for sprite sheets, d
 Use this skill for editable pixel and particle entities and whenever **creating, importing, dissecting, baking, batch-manufacturing, or choreographing** 2D sprites, 2.5D layered cutouts, 3D sparse PBR / Surfel shells, Asset Packs, or living voxel scrolls.
 
 > To **use** the CLI, embed Voxlet in apps, configure MCP, or launch/deploy **VOXLET STUDIO**, see [`skills/voxlet-usage/SKILL.md`](../voxlet-usage/SKILL.md).
+
+For a personal agent, a returning resident or an expanding setting, follow [the brief through the next visit](references/agent-worlds.md). Start with one finished moment. Keep entity identities, uses and the current publication available for the next request. For a share-only request, use [selected drawings and offline playback](../../docs/SPRITE_PLAN.md#share-selected-drawings) when the source already contains the intended frames.
 
 ## Creative decisions
 
@@ -34,6 +36,8 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 | **No image** (8–48px retro pet, icon, Socket prop) | `voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc --json` *(MCP: `voxlet_craft_pixel`)* | `voxlet render-qa pet.vxc --out qa --sprite-qa` *(MCP: `voxlet_sprite_qa`)* |
 | **Unlabelled PNG or sheet → editable parts** | `voxlet entity query sheet.png --request '{"op":"regions","options":{"grid":[4,2],"group":"rgba"},"map":{"frame":0}}'` | Inspect the numbered runs, [confirm ownership](../../docs/AUTHORING.md#turning-a-drawing-into-editable-parts) with the returned `source_id`, and leave hidden colors and ambiguous sides unknown |
 | **Convert layers to editable particles** | `voxlet entity edit project --request '{"mode":"split","entity_id":"sample","input":{"kind":"layers","layers":["rear.png","front.png"]}}'` | Use a fresh project. Supply aligned back-to-front planes from external tools. For one still, a [mask or seed](../../docs/AUTHORING.md#split-one-editable-target) selects particles during import. Check `source_point_counts` and `partial_alpha`. |
+| **Extend a saved world** | [Find and reserve a site](../../docs/PARTICLE_WORLDS.md#find-and-reserve-a-site) with `world_sites` or `voxlet_observe_sites`, then `world_trial` | Review the candidate and compare `world_changes` after acceptance |
+| **Reference strip, masked drawing fix or standalone clip** | [Drawing requests](../../docs/SPRITE_PLAN.md#guide-and-repair-a-drawing) with `voxlet entity edit` or `voxlet_entity_edit` | Check the sheet ID, protected pixels, selected content and exact holds |
 | **Editable sheet with uneven holds** | [Plan and confirm the sheet](references/drawing-sheets.md#keep-uneven-holds) with `sprite_plan` and `regions` | Compare source cells, `beats_ms` and the drawing on each side of contact |
 | **Fixed-canvas hand drawing** | `voxlet dissect-sprite art.png --hand-drawn --out-vxc art.vxc` | [Proof a single unquantized frame](../../docs/AUTHORING.md#proofing-a-hand-drawn-sprite) over different backgrounds |
 | **Uniform-rate 2D spritesheet / PNG folder** | `voxlet dissect-sprite sheet.png --grid 4x2 --out-vxc hero.vxc --json` *(or `--action idle:a.webp:a.json`)* | `voxlet check hero.vxc --json` + `--sprite-qa` |

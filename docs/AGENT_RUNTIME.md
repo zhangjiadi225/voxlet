@@ -97,6 +97,8 @@ if (around.ok) {
 
 The simulation filters the candidate list first, excludes the anchor, includes the radius boundary and orders roots by straight-line 3D distance in world units. Equal distances keep candidate order or scene order when the list is omitted. A zero limit returns just the snapshot header and an empty list. This query includes offscreen actors and ignores occlusion. It does not implement collision detection or game visibility. Supply only authorized candidates. Pass selected IDs as the third argument to `beginVoxletTurn` if both seats may see them.
 
+For a mounted editable directory, [`voxlet_observe_sites`](PARTICLE_WORLDS.md#find-and-reserve-a-site) resolves authored uses and occupancy against current poses. It shares the actor control cursor. Keep this full authoring tool with the trusted host when an agent can see only a subset of the cast.
+
 The native MCP tool `voxlet_observe_actors` accepts `{"actor_ids":["partner","beacon"],"near":{"actor_id":"runner","radius":32,"limit":2}}`. It returns the same compact actor records and version as the embedded controller. It can also list every actor with `{}`. Use `voxlet_send_packet` for detailed pose receipts or to change the scene.
 
 ### Runtime instances and placement

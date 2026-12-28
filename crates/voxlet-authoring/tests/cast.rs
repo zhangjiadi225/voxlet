@@ -301,3 +301,24 @@ fn portable_edits_require_policy_and_return_a_separate_inspectable_candidate() {
     missing.as_object_mut().unwrap().remove("policy");
     assert!(serde_json::from_value::<voxlet_authoring::portable::Request>(missing).is_err());
 }
+
+#[test]
+fn portable_site_inspection_uses_the_same_sample_as_markers() {
+    for rep in ["ink", "solid"] {
+        let mut cast = json!(recipe(rep));
+        let marker = json!({"part":"lever","anchor":"end"});
+        cast["actors"]["a"]["action"] = json!("swing");
+        cast["sites"] = json!({"handle":{"actor":"a","uses":["lift"],"marker":marker}});
+        let output = portable(json!({"op":"scene","cast":cast,"sources":{"unit":source()},
+            "inspection":{"markers":[marker],"times_ms":[0,150],"views":["a"],
+                "site_filter":{"near":"b","purpose":"lift","available_only":true}}}))
+        .unwrap();
+        let samples = output.result["inspection"]["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 2);
+        for sample in samples {
+            let site = &sample["site_query"]["sites"][0];
+            assert_eq!(site["id"], "handle");
+            assert_eq!(site["world"], sample["actors"][0]["markers"][0]["world"]);
+        }
+    }
+}

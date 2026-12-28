@@ -9,7 +9,7 @@ pub(super) const NAMES: [&str; 2] = ["voxlet_entity_query", "voxlet_entity_edit"
 
 pub(super) fn definitions() -> [Value; 2] {
     [
-        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use preview_cpu for an unlit PNG, budget for size and particle warnings, world_history on a saved directory for the active scene and revision, world_delta for a patch against a mounted base_scene_id. Use sprite_plan on a sheet to propose a grid, clips and anchors before confirming regions. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
+        json!({"name":NAMES[0],"description":"Read source, checks, motion, regions or rendered evidence. Use preview_cpu for an unlit PNG, budget for size and particle warnings, world_history on a saved directory for the active scene and revision, world_sites to find named uses and occupants, world_changes for a published transition, world_delta for a patch against a mounted base_scene_id. Use sprite_plan on a sheet to propose a grid, clips and anchors before confirming regions. Multi-frame render includes a labeled sheet of up to 8 evenly spaced frames. Inspect omitted frames with image_index. Compare the active revision and a draft with the same action, times and views. Use history for active and calibration revisions, calibration_deviation with fitting_mode=true to exclude holdouts while fitting, probe_region to resolve part and point IDs, and trial with operation_id to read a stored audit. See voxlet://schemas/entity-query.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
             "properties":{"path":{"type":"string","description":"Entity directory, library for find, source JSON, a local image for sprite_plan or regions, saved scene directory for scene/scene_render, or library root for request.preview."},
                 "draft":{"type":"string","description":"Optional pending entity operation ID. Omit draft when using request.preview."},
@@ -18,9 +18,9 @@ pub(super) fn definitions() -> [Value; 2] {
                 "expected_artifact":{"type":"string","description":"Check the selected original against its image.artifact."},
                 "expected_image_id":{"type":"string","description":"Check the selected original against its image.image_id."},
                 "request":crate::commands::schema::query_schema()}}}),
-        json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Use split with segments for labelled layers. For world_trial, world_discard, world_accept, world_restore and world_compact use the library root with the base_revision from world_history. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
+        json!({"name":NAMES[1],"description":"Create, adopt or compose projects. Use split with segments for labelled layers. Use drawing in a working directory with sprite_plan source_id to guide, repair or share a local sheet. For world_trial, world_discard, world_accept, world_restore and world_compact use the library root with the base_revision from world_history. Use site_edits in world_trial to place, claim, release or remove named sites. Try particle, joint or timed edits, repair, discard or restore. Use propose_calibration with the current revisions, scoped edits, rationale and budget to stage a draft. Missing evidence keeps it ineligible. Calibration proposals require separate human acceptance through the CLI. See voxlet://schemas/entity-edit.",
             "inputSchema":{"type":"object","required":["path","request"],"additionalProperties":false,
-            "properties":{"path":{"type":"string","description":"Versioned entity directory or library for compose or adopt."},
+            "properties":{"path":{"type":"string","description":"Versioned entity directory, library for compose or adopt, or working directory for drawing."},
                 "request":crate::commands::schema::edit_schema()}}}),
     ]
 }
@@ -569,4 +569,76 @@ fn timed_trial_has_the_same_revision_through_cli_mcp_and_portable_session() {
     let bad = json!({"mode":"trial","operation_id":"unknown","base_revision":candidate,
         "changes":[{"rep":"solid","ops":[{"op":"overwrite_keys","part":"forearm.r"}]}]});
     assert!(dispatch(true, &project, bad, None).is_err());
+}
+
+#[test]
+fn drawing_share_and_editable_cast_use_the_same_reviewed_pixels() {
+    use voxlet_compiler::media::storage::{self, ScratchDir};
+    let tmp = ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let sheet = root.join("keys.png");
+    storage::save_rgba8(
+        &sheet,
+        &image::RgbaImage::from_pixel(8, 4, image::Rgba([230, 50, 25, 255])),
+    )
+    .unwrap();
+    let plan = dispatch(
+        false,
+        &sheet,
+        json!({"op":"sprite_plan","options":{"grid":[2,1],"frame_ms":120}}),
+        None,
+    )
+    .unwrap();
+    let share = json!({"mode":"drawing","sheet":"keys.png","output":"postcard",
+        "grid":plan["grid"],"source_id":plan["source_id"],
+        "task":{"kind":"share","clips":[{"action":"wave","cells":[0,1],"edges_ms":[0,80,180]}]}});
+    let response = call(NAMES[1], &json!({"path":root,"request":share}));
+    assert_eq!(response["isError"], false, "{response}");
+    assert!(root.join("postcard/index.html").is_file());
+    let mut options = plan["region_options"].clone();
+    options["confirm"]["clip"] = json!({"action":"wave","edges_ms":[0,80,180]});
+    let reviewed = dispatch(
+        false,
+        &sheet,
+        json!({"op":"regions","options":options}),
+        None,
+    )
+    .unwrap();
+    dispatch(
+        true,
+        &root.join("resident"),
+        json!({"mode":"create","source":reviewed["candidate"]}),
+        None,
+    )
+    .unwrap();
+    dispatch(
+        true,
+        root,
+        json!({"mode":"compose","output":"scene","cast":{"id":"home",
+        "assets":{"resident":{"directory":"resident","rep":"pixels"}},
+        "actors":{"a":{"asset":"resident","action":"wave"}},
+        "sites":{"greeting":{"actor":"a","uses":["greet"],"marker":{"part":"drawing"}}}}}),
+        None,
+    )
+    .unwrap();
+    let now = call(
+        NAMES[0],
+        &json!({"path":root.join("scene"),"request":{"op":"world_sites","time_ms":80}}),
+    );
+    assert_eq!(now["isError"], false, "{now}");
+    let result: Value = serde_json::from_str(now["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(result["time_ms"], 80);
+    assert_eq!(result["sites"][0]["id"], "greeting");
+    let event = json!({"time_ms":10,"seq":1,"kind":{"kind":"seek_clip","actor_id":"a","clip_id":"wave","time_ms":80}});
+    let replay = |events| {
+        dispatch(
+            false,
+            &root.join("scene"),
+            json!({"op":"world_sites",
+        "time_ms":10,"recording":{"scene_id":result["scene_id"],"events":events}}),
+            None,
+        )
+    };
+    assert_eq!(replay(json!([event])).unwrap()["replayed_inputs"], 1);
+    assert!(replay(json!([event, event])).is_err());
 }

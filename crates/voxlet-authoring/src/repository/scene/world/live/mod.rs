@@ -1,6 +1,7 @@
 //! Disposable preview plans over an already verified playback archive.
 //! Only explicit staging crosses the repository's ordinary publication gates.
 mod paint;
+mod sites;
 use super::{files, Instance, MountedWorld, WorldEdit};
 use crate::scene::{Cast, WorldRegion};
 pub use paint::WorldPaint;
@@ -114,6 +115,16 @@ impl LiveWorld {
 
     pub fn mounted(&self) -> &MountedWorld {
         &self.0.mounted
+    }
+
+    fn maps(&self) -> Result<&BTreeMap<String, SourceMap>, String> {
+        self.0
+            .maps
+            .get_or_init(|| {
+                serde_json::from_slice(&self.mounted().archive.maps).map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     pub fn prepare(
@@ -325,6 +336,7 @@ impl LiveWorld {
             actors,
             remove_actors,
             assets: BTreeMap::new(),
+            site_edits: BTreeMap::new(),
             operation_id: operation_id.map(str::to_owned),
             asset_edits,
             interactions: None,

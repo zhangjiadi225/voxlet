@@ -355,7 +355,16 @@ type Probe =
   | { kind: 'passage'; body: Subject; first: Subject; second: Subject; axis: XYZ; margin: number }
   | { kind: 'support'; actor: string; feet: VoxletMarker[]; platform?: Subject; floor_z?: number; tolerance: number };
 
+export interface VoxletSite {
+  actor: string;
+  uses: string[];
+  marker?: VoxletMarker;
+  occupied_by?: string;
+}
+
 export interface VoxletSceneInspection {
+  /** Resolve named sites against each sampled pose in samples[].site_query. */
+  site_filter?: { near?: string; purpose?: string; available_only?: boolean };
   selection?: Selection;
   times_ms?: number[];
   views?: string[];
@@ -622,6 +631,7 @@ export type VoxletAuthorRequest =
           asset: string; position?: XYZ; yaw_deg?: number; scale?: number; action?: string;
           phase_ms?: number; sync_group?: string; equipment?: Record<string, string | null>;
         }>;
+        sites?: Record<string, VoxletSite>;
         cameras?: Array<{ id: string; name: string; target: XYZ; yaw_rad: number; pitch_rad: number; ortho_height_voxels: number }>;
         environment?: Fields & { staging?: VoxletStaging; interactions?: VoxletInteractions };
         acceptance?: VoxletSceneInspection;

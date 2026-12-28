@@ -409,3 +409,27 @@ fn interaction_chunk_is_gated_and_limits_checked() {
     assert_eq!(explicit, implicit);
     assert_eq!(implicit[6] & CAP_INTERACTIONS as u8, 0);
 }
+
+#[test]
+fn site_coordinates_follow_the_sampled_anchor_without_changing_the_player_bundle() {
+    use voxlet_authoring::scene::SiteQuery;
+    let mut recipe = cast();
+    let original = compile(recipe.clone()).unwrap();
+    assert!(serde_json::to_value(&original.stage.cast)
+        .unwrap()
+        .get("sites")
+        .is_none());
+    recipe["sites"] = json!({"grip":{"actor":"z_tool","uses":["hold"],
+        "marker":{"part":"slider","anchor":"tip"}}});
+    let scene = compile(recipe).unwrap();
+    assert_eq!(
+        scene.world.encode_vxc().unwrap(),
+        original.world.encode_vxc().unwrap()
+    );
+    for (ms, y) in [(0, 3.), (500, 5.)] {
+        let sites = scene.sites(&SiteQuery::default(), ms, None).unwrap();
+        let p = &sites["sites"][0]["world"];
+        close(p[0].as_f64().unwrap() as f32, 2.);
+        close(p[1].as_f64().unwrap() as f32, y);
+    }
+}

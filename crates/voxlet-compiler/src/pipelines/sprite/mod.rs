@@ -14,6 +14,7 @@
 
 mod chroma;
 mod dissect;
+pub mod drawing;
 mod hand_drawn;
 mod layers;
 mod manifest;

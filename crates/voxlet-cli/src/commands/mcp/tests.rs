@@ -41,7 +41,7 @@ fn mcp_initialize_and_tools_list() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools must be array");
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 31);
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     for name in entity::NAMES {
         assert!(names.contains(&name));
@@ -55,6 +55,7 @@ fn mcp_initialize_and_tools_list() {
     for expected in [
         "voxlet_load_scene",
         "voxlet_world_edit",
+        "voxlet_observe_sites",
         "voxlet_performance",
         "voxlet_scene_graph",
         "voxlet_validate",
