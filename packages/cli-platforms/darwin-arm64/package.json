@@ -16,7 +16,10 @@
   },
   "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "executableFiles": [
+      "bin/voxlet"
+    ]
   },
   "exports": {
     "./bin/voxlet": "./bin/voxlet",

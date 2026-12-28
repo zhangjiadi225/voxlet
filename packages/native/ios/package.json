@@ -13,7 +13,11 @@
   },
   "homepage": "https://github.com/zhangjiadi225/voxlet#readme",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "executableFiles": [
+      "prebuilt/VoxletKit.xcframework/ios-arm64/VoxletKit.framework/VoxletKit",
+      "prebuilt/VoxletKit.xcframework/ios-arm64-simulator/VoxletKit.framework/VoxletKit"
+    ]
   },
   "main": "./index.cjs",
   "exports": {
