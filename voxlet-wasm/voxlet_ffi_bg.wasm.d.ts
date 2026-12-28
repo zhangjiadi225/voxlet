@@ -24,6 +24,7 @@ export const wasmvoxletengine_getFrameParticlesJson: (a: number, b: number) => [
 export const wasmvoxletengine_getFrameRgba: (a: number, b: number) => [number, number];
 export const wasmvoxletengine_getInspectionMetaJson: (a: number) => [number, number];
 export const wasmvoxletengine_getLiveLayersJson: (a: number, b: number, c: number) => [number, number];
+export const wasmvoxletengine_getPerformanceJson: (a: number) => [number, number];
 export const wasmvoxletengine_getPlaybackTelemetryJson: (a: number) => [number, number];
 export const wasmvoxletengine_getRuntimeCapabilitiesJson: (a: number) => [number, number];
 export const wasmvoxletengine_getSpeechBubblesJson: (a: number) => [number, number];

@@ -40,6 +40,7 @@ export class WasmVoxletEngine {
     getFrameRgba(frame_index: number): Uint8Array;
     getInspectionMetaJson(): string;
     getLiveLayersJson(actor_id: string): string;
+    getPerformanceJson(): string;
     getPlaybackTelemetryJson(): string;
     getRuntimeCapabilitiesJson(): string;
     getSpeechBubblesJson(): string;
@@ -117,6 +118,7 @@ export interface InitOutput {
     readonly wasmvoxletengine_getFrameRgba: (a: number, b: number) => [number, number];
     readonly wasmvoxletengine_getInspectionMetaJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getLiveLayersJson: (a: number, b: number, c: number) => [number, number];
+    readonly wasmvoxletengine_getPerformanceJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getPlaybackTelemetryJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getRuntimeCapabilitiesJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getSpeechBubblesJson: (a: number) => [number, number];
