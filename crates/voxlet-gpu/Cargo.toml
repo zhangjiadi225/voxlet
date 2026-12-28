@@ -10,6 +10,9 @@ default = ["native-media"]
 # File-backed media rendering is independent of the embedded scene renderer.
 native-media = ["dep:image"]
 
+[build-dependencies]
+lz4_flex.workspace = true
+
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
@@ -23,6 +26,7 @@ wgpu.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 image = { workspace = true, optional = true }
+lz4_flex.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

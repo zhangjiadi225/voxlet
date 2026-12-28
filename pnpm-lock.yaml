@@ -109,6 +109,9 @@ importers:
 
   .:
     devDependencies:
+      binaryen:
+        specifier: 134.0.0
+        version: 134.0.0
       terser:
         specifier: 5.51.4
         version: 5.51.4
@@ -1565,6 +1568,10 @@ packages:
   big-integer@1.6.52:
     resolution: {integrity: sha512-QxD8cf2eVqJOOz63z6JIN9BzvVs/dlySa5HGSBH5xtR8dPteIRQnBxxKqkNTiT6jbDTF6jAfrd4oMcND9RGbQg==}
     engines: {node: '>=0.6'}
+
+  binaryen@134.0.0:
+    resolution: {integrity: sha512-iKmXcktGAG8SaA5fO89u/d+c4CI5cFttwa1jy092kLMaRsleMssPWa5cTDlc39iNVd5gzA+nv+ssqzR1eVUeJQ==}
+    hasBin: true
 
   bplist-creator@0.1.0:
     resolution: {integrity: sha512-sXaHZicyEEmY86WyueLTQesbeoH/mquvarJaQNbjuOQO+7gbFcDEWqKmcWA4cOTLzFlfgvkiVxolk1k5bBIpmg==}
@@ -4266,6 +4273,8 @@ snapshots:
   baseline-browser-mapping@2.11.42: {}
 
   big-integer@1.6.52: {}
+
+  binaryen@134.0.0: {}
 
   bplist-creator@0.1.0:
     dependencies:

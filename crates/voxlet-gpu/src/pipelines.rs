@@ -4,17 +4,33 @@ use crate::mesher::ChunkVertex;
 use crate::morph::{MorphParticle3DGpu, MorphPixelGpu};
 use crate::types::{BrickInstanceGpu, CardInstanceGpu};
 
-pub(super) const UNIFIED_WGSL_SOURCE: &str = concat!(
-    include_str!("shaders/common.wgsl"),
-    "\n",
-    include_str!("shaders/chunk.wgsl"),
-    "\n",
-    include_str!("shaders/brick_dda.wgsl"),
-    "\n",
-    include_str!("shaders/card.wgsl"),
-    "\n",
-    include_str!("shaders/composite.wgsl"),
-);
+// wgpu consumes each buffer during pipeline creation. Nothing is decoded per frame.
+macro_rules! shader_source {
+    ($name:literal) => {{
+        #[cfg(target_arch = "wasm32")]
+        {
+            std::borrow::Cow::Borrowed(include_str!(concat!(env!("OUT_DIR"), "/", $name)))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let data = include_bytes!(concat!(env!("OUT_DIR"), "/", $name));
+            let bytes = lz4_flex::decompress_size_prepended(data).expect("embedded WGSL");
+            std::borrow::Cow::Owned(String::from_utf8(bytes).expect("UTF-8 shader"))
+        }
+    }};
+}
+
+pub(super) fn unified_wgsl() -> std::borrow::Cow<'static, str> {
+    shader_source!("unified")
+}
+
+pub(super) fn surfel_wgsl() -> std::borrow::Cow<'static, str> {
+    shader_source!("surfel")
+}
+
+pub(super) fn surfel_morph_wgsl() -> std::borrow::Cow<'static, str> {
+    shader_source!("surfel_morph")
+}
 
 pub(super) const HAND_DRAWN_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/srgb.wgsl"),
@@ -34,26 +50,12 @@ pub(super) const PARTICLE_EMITTER_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/particle_emitter.wgsl"),
 );
 
-pub(super) const SURFEL_WGSL_SOURCE: &str = concat!(
-    include_str!("shaders/common.wgsl"),
-    "\n",
-    include_str!("shaders/surfel_projection.wgsl"),
-    "\n",
-    include_str!("shaders/surfel.wgsl"),
-);
-
 pub(super) const SURFEL_PRETRANSFORMED_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",
     include_str!("shaders/surfel_projection.wgsl"),
     "\n",
     include_str!("shaders/surfel_pretransformed.wgsl"),
-);
-
-pub(super) const SURFEL_MORPH_WGSL_SOURCE: &str = concat!(
-    include_str!("shaders/common.wgsl"),
-    "\n",
-    include_str!("shaders/surfel_morph.wgsl"),
 );
 
 pub(super) const SURFEL_EWA_RESOLVE_WGSL_SOURCE: &str =
@@ -237,11 +239,11 @@ pub(crate) fn create_voxlet_pipelines(
 ) -> VoxletPipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-modular-wgsl"),
-        source: wgpu::ShaderSource::Wgsl(UNIFIED_WGSL_SOURCE.into()),
+        source: wgpu::ShaderSource::Wgsl(unified_wgsl()),
     });
     let surfel_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-surfel-wgsl"),
-        source: wgpu::ShaderSource::Wgsl(SURFEL_WGSL_SOURCE.into()),
+        source: wgpu::ShaderSource::Wgsl(surfel_wgsl()),
     });
     let surfel_pre_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-surfel-pretransformed-wgsl"),
@@ -249,7 +251,7 @@ pub(crate) fn create_voxlet_pipelines(
     });
     let surfel_morph_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-surfel-morph-wgsl"),
-        source: wgpu::ShaderSource::Wgsl(SURFEL_MORPH_WGSL_SOURCE.into()),
+        source: wgpu::ShaderSource::Wgsl(surfel_morph_wgsl()),
     });
     let surfel_ewa_resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("voxlet-surfel-ewa-resolve-wgsl"),

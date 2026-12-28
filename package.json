@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "binaryen": "134.0.0",
     "terser": "5.51.4"
   },
   "scripts": {

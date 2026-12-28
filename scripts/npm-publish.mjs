@@ -39,6 +39,20 @@ function isReady(pkgDir, checks) {
 // Compact only the staging copies. Preserve module boundaries, public names,
 // bundler annotations and the original declarations used by editors.
 function compactModules(stage) {
+  const wasm = join(stage, 'wasm/voxlet_ffi_bg.wasm');
+  if (existsSync(wasm)) {
+    const exportsOf = file => WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(file)))
+      .map(({ name, kind }) => kind + ':' + name).sort();
+    const before = exportsOf(wasm);
+    const optimizer = fileURLToPath(import.meta.resolve('binaryen/bin/wasm-opt'));
+    execFileSync(process.execPath, [
+      optimizer, wasm, '-Oz', '--enable-bulk-memory',
+      '--enable-mutable-globals', '--enable-sign-ext', '--enable-multivalue',
+      '--enable-nontrapping-float-to-int', '--enable-reference-types', '-o', wasm,
+    ], { stdio: 'inherit' });
+    if (!isDeepStrictEqual(before, exportsOf(wasm))) throw new Error('Changed WebAssembly exports in ' + wasm);
+    console.log('  ' + wasm + '  ' + statSync(wasm).size + ' bytes');
+  }
   for (const dir of ['dist', 'wasm']) {
     const folder = join(stage, dir);
     if (!existsSync(folder)) continue;
