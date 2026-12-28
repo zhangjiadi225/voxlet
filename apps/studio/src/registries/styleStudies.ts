@@ -1,3 +1,6 @@
+import type { VoxletHostPacket, VoxletInspectionMeta } from '@voxlet/web';
+import inspection from '../../../../examples/styles/hibit-3d/cast.json' with { type: 'json' };
+
 // Browsing never selects a style for the current project. A study is an
 // independent source with its own actor, action, camera and editable copy.
 export const STYLE_INTERESTS = {
@@ -21,19 +24,30 @@ export const STYLE_STUDIES: StyleStudy[] = [
   { id: 'anime', title: ['Anime pixel', '日系精细像素'], interests: ['character', 'motion'],
     caption: ['Wind courier · Steel and silk', '驭风信使 · 剑锋与绸带'] },
   { id: 'hibit-3d', title: ['Hi-bit 3D', '高精度立体像素'], interests: ['object', 'motion'],
-    caption: ['Tide engine · Articulated brass', '潮汐仪 · 双环与伸缩轴'] },
+    caption: ['Paint the midnight · Rifle inspection', '画出星夜 · 画板与枪械检视'] },
   { id: 'isometric', title: ['Isometric diorama', '等距微缩世界'], interests: ['place', 'object'],
-    caption: ['Reed crossing · Growing village', '芦苇渡 · 生长的村庄'] },
+    caption: ['Maple crossing · Across the red bridge', '枫桥渡 · 从灯笼小店到塔楼'] },
   { id: 'particle', title: ['Particle art', '粒子艺术'], interests: ['motion'],
-    caption: ['Tidal pulse · Ring, wave and wings', '潮汐脉冲 · 光环、波形与蝶翼'] },
+    caption: ['Flight of light · Spiral, wave and wings', '流光蝶 · 星旋、波浪与振翅'] },
   { id: 'retro', title: ['Retro pixel', '复古限色像素'], interests: ['character', 'object'],
-    caption: ['Pocket surveyor · Four colors', '口袋探测器 · 四色明暗'] },
+    caption: ['Beyond the pass · Four colors', '关山之外 · 四色古堡'] },
   { id: 'classic', title: ['Classic 16-bit', '经典 16 位像素'], interests: ['object', 'motion'],
-    caption: ['Gale express · Readable action', '疾风号 · 飞行与停顿'] },
+    caption: ['Gale Express · Over the bay', '疾风号 · 飞越海湾'] },
   { id: 'cozy', title: ['Cozy pixel', '治愈系像素'], interests: ['place', 'character'],
-    caption: ['Warm sill · Quiet rhythms', '午后窗台 · 细微的呼吸'] },
+    caption: ['Rain at the bookshop · A cat asleep', '书店听雨 · 猫的呼吸'] },
   { id: 'illustration', title: ['Pixel illustration', '像素插画'], interests: ['place'],
-    caption: ['Headland · Layered color', '守望海岬 · 远近色层'] },
+    caption: ['Headland at sunset · Sail and terns', '日落海岬 · 帆影与飞鸟'] },
   { id: 'voxel', title: ['Voxel art', '体素艺术'], interests: ['character', 'object'],
-    caption: ['Juniper · Articulated blocks', '杜松狐 · 方块与关节'] },
+    caption: ['Juniper and the fireflies', '杜松狐与萤火虫'] },
 ];
+
+// A seek normally belongs to one actor. In this study the painted sky and the
+// prop use the same clock. Scrubbing the sky itself still edits just that actor.
+export function studyScenerySeek(meta: VoxletInspectionMeta, clip: string, time: number): VoxletHostPacket | undefined {
+  if (meta.bundleId !== inspection.id || meta.actorId !== 'subject' || clip !== inspection.actors.subject.action) return;
+  const action = inspection.actors.vista.action;
+  const sky = meta.actors?.find(actor => actor.id === 'vista');
+  if (sky?.clips.some(c => c.id === action)) {
+    return { cmd: 'seekActorTimeMs', actor_id: sky.id, clip_id: action, time_ms: time };
+  }
+}

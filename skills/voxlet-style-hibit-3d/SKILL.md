@@ -23,6 +23,6 @@ Use a mesh or oriented surface patches for free rotation. Keep moving pieces on 
 
 For a detailed rotating prop, build the load-bearing shapes in depth. Use insets, bevels and changes in roughness to separate adjacent materials. Inspect a side view with the brightest accents hidden. Test an opening or extension at its extremes and hold a frame halfway through travel. Look for unsupported parts, passing through a neighbor or highlights pinned to the screen.
 
-In [The tide engine](../../examples/styles/hibit-3d/preview.png), the nested bands turn on different axes. Check both ends of the brass axle as its pins slide out and return. The [named parts](../../examples/styles/hibit-3d/entity.json) keep those translations separate from the spin of the crystal. Include orbiting details in the camera bounds.
+In [Paint the midnight](../../examples/styles/hibit-3d/preview.png), the easel turns into view as the model drops away. Follow the floating brush tip through first contact, the change of color and the final spiral. Scrub across the instant the spiral covers the frame. The [prop](../../examples/styles/hibit-3d/entity.json) and [scenery](../../examples/styles/hibit-3d/setting/entity.json) share a clock so the sky can change under cover. Reset the camera after inspecting the model to restore the framing of the painted backdrop.
 
 [Original study](../../examples/styles/hibit-3d/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

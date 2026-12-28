@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as mod from '../../wasm/voxlet_ffi.js';
-import { STYLE_STUDIES } from '../../src/registries/styleStudies.ts';
+import { STYLE_STUDIES, studyScenerySeek } from '../../src/registries/styleStudies.ts';
 import { prepareStudy, checkDrawing } from '../../src/features/recolor/drawing.ts';
 import { studyProject } from '../../src/features/projects/examples.ts';
 import { packProject, unpackProject } from '../../src/features/projects/archive.ts';
@@ -17,10 +17,20 @@ for (const study of STYLE_STUDIES) {
     const source = JSON.parse(read(folder + 'entity.json'));
     const cast = JSON.parse(read(folder + 'cast.json'));
     const pixels = source.representations[cast.assets.base.rep].kind === 'pixels';
-    const prepared = await prepareStudy(mod, source, cast);
+    const sources = { base: source };
+    for (const { directory } of Object.values(cast.assets)) {
+      sources[directory] ??= JSON.parse(read(folder + directory + '/entity.json'));
+      assert.equal(sources[directory].license, 'MIT');
+    }
+    const prepared = await prepareStudy(mod, sources, cast);
     const project = studyProject(mod, cast, study.title[0], source.license, prepared);
     const copy = await unpackProject(await packProject(project, 'share'));
-    validateProject(mod, copy);
+    const { binding } = validateProject(mod, copy);
+    if (study.id === 'hibit-3d') {
+      checkInspectionSeek(copy, binding.meta);
+    } else {
+      assert.equal(studyScenerySeek(binding.meta, copy.scene.clip, 15570), undefined);
+    }
     const action = source.actions[copy.scene.clip];
     assert.equal(action.looped, true);
     assert.equal(copy.board.duration_ms, action.beats_ms.at(-1));
@@ -37,4 +47,27 @@ for (const study of STYLE_STUDIES) {
       await checkDrawing(mod, saved, prepared.bytes);
     }
   });
+}
+
+function checkInspectionSeek(copy, meta) {
+  const { clip } = copy.scene;
+  const time = 15570;
+  const packet = studyScenerySeek(meta, clip, time);
+  assert.deepEqual(packet, { cmd: 'seekActorTimeMs', actor_id: 'vista', clip_id: 'idle', time_ms: time });
+  assert.equal(studyScenerySeek({ ...meta, bundleId: 'other' }, clip, time), undefined);
+  assert.equal(studyScenerySeek({ ...meta, actorId: 'vista' }, clip, time), undefined);
+  assert.equal(studyScenerySeek(meta, '__rest', time), undefined);
+  assert.equal(studyScenerySeek({ ...meta, actors: [] }, clip, time), undefined);
+
+  const engine = mod.WasmVoxletEngine.createHeadless();
+  try {
+    engine.loadVxc(copy.primary.bytes);
+    engine.sendPacket(JSON.stringify({ cmd: 'setPaused', paused: true }));
+    engine.sendPacket(JSON.stringify(packet));
+    engine.stepDeterministic(0);
+    engine.setInspectActor('vista');
+    assert.equal(JSON.parse(engine.getPlaybackTelemetryJson()).requestedTimeMs, time);
+  } finally {
+    engine.free();
+  }
 }

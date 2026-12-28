@@ -231,11 +231,11 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   };
 
   const study = async (spec: StyleStudy, signal: AbortSignal) => {
-    const [mod, { source, cast }] = await Promise.all([loadStudioWasm(), loadStudy(spec.id)]);
-    const prepared = await runSourceJob({ op: 'study', source, cast }, signal);
+    const [mod, { sources, cast }] = await Promise.all([loadStudioWasm(), loadStudy(spec.id)]);
+    const prepared = await runSourceJob({ op: 'study', sources, cast }, signal);
     if (prepared.kind !== 'study') throw Error('Missing study');
     signal.throwIfAborted();
-    return studyProject(mod, cast, tr(...spec.title), source.license, prepared);
+    return studyProject(mod, cast, tr(...spec.title), sources.base.license, prepared);
   };
 
   const openCopy = (project: StudioProject) => {

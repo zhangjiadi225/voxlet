@@ -15,13 +15,13 @@
   "cameras": [
     {
       "id": "study",
-      "name": "Warm sill",
+      "name": "Rain at the bookshop",
       "target": [
         0,
         0,
-        27
+        90
       ],
-      "ortho_height_voxels": 54,
+      "ortho_height_voxels": 180,
       "yaw_rad": 0,
       "pitch_rad": 0
     }

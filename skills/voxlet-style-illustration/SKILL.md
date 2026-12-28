@@ -19,4 +19,6 @@ Keep the composition legible as a still. If movement adds meaning, assign it to 
 
 Keep authored color and texture in aligned artwork. Separate only regions that need new control. Compare the thumbnail, the intended view and a crop around the focal edge. Remove uniform texture that makes all depths appear equally close.
 
+In [Headland at sunset](../../examples/styles/illustration/preview.png), compare the broken edges of the poppies with the distant water. Check that the sail remains legible as it crosses the reflections.
+
 [Original study](../../examples/styles/illustration/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

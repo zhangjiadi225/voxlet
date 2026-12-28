@@ -56,15 +56,16 @@ export async function prepareDrawing(
   });
 }
 
-// Gallery studies use a single source. Preserve palette ownership for local
-// recoloring, but never present a particle surface as an editable color grid.
+// Only a single pixel source can be opened as one local recoloring document.
+// Compose surface studies with their own cast, including any scenery.
 export async function prepareStudy(
-  mod: WasmVoxletModule, source: VoxletEntitySource, cast: Drawing['cast'],
+  mod: WasmVoxletModule, sources: Record<string, VoxletEntitySource>, cast: Drawing['cast'],
 ): Promise<{ bytes: Uint8Array; drawing?: Drawing }> {
-  if (source.representations[cast.assets.base.rep].kind === 'pixels') {
+  const source = sources.base;
+  if (Object.keys(cast.assets).length === 1 && source.representations[cast.assets.base.rep].kind === 'pixels') {
     return prepareDrawing(mod, { source, policy: {} }, cast);
   }
-  const { files } = authorEntity(mod, { op: 'scene', cast, sources: { base: source } });
+  const { files } = authorEntity(mod, { op: 'scene', cast, sources });
   const bytes = files.get('scene.vxc');
   if (!bytes) throw invalid();
   return { bytes };

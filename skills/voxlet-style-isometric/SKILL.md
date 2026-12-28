@@ -23,6 +23,6 @@ Use an orthographic camera with named solids or placed instances. Inspect shared
 
 Walk an existing path through the change. Check the joining edge during the reveal, including the smallest visible scale. Anchor growth at the connection and grow the support before its load. Give the viewer at least one stable landmark. Check roof and foliage overlap from the intended camera and a second angle when geometry permits it.
 
-In [Reed crossing](../../examples/styles/isometric/preview.png), follow the traveler over the bridge. Watch the new slope meet the path before the bell tower appears. The [tracks](../../examples/styles/isometric/entity.json) stage one growth cycle. A persistent expansion needs a saved edit and a successful reopen.
+In [Maple crossing](../../examples/styles/isometric/preview.png), follow the traveler from the inn across the red bridge. Check that the far terrace meets the bridge before the traveler steps onto it. The [tracks](../../examples/styles/isometric/entity.json) stage one growth cycle. A persistent expansion needs a saved edit and a successful reopen.
 
 [Original study](../../examples/styles/isometric/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

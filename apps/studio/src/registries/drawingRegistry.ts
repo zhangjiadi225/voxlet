@@ -5,11 +5,16 @@ import checks from '../../../../examples/authoring/airmail/checks.json' with { t
 import duet from '../../../../examples/authoring/airmail/duet.json' with { type: 'json' };
 
 export async function loadStudy(id: string) {
-  const sources = import.meta.glob<VoxletEntitySource>('../../../../examples/styles/*/entity.json', { import: 'default' });
-  const casts = import.meta.glob<Drawing['cast']>('../../../../examples/styles/*/cast.json', { import: 'default' });
+  const entities = import.meta.glob<VoxletEntitySource>('../../../../examples/styles/**/entity.json', { import: 'default' });
+  const casts = import.meta.glob<Drawing['cast']>('../../../../examples/styles/*/cast.json', { eager: true, import: 'default' });
   const path = `../../../../examples/styles/${id}/`;
-  const [source, cast] = await Promise.all([sources[path + 'entity.json'](), casts[path + 'cast.json']()]);
-  return { source, cast };
+  const cast = casts[path + 'cast.json'];
+  const directories = new Set(Object.values(cast.assets).map(asset => asset.directory));
+  const entries = await Promise.all([...directories].map(async directory => {
+    const folder = directory === 'base' ? path : path + directory + '/';
+    return [directory, await entities[folder + 'entity.json']()] as const;
+  }));
+  return { sources: Object.fromEntries(entries), cast };
 }
 
 export const AIRMAIL = {

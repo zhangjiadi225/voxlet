@@ -19,4 +19,6 @@ Plan which assemblies stay rigid and where a pivot needs clearance. Move each co
 
 Use solid voxel construction for occupancy and removal. Inspect the underside and rear as well as the hero angle. Check corners for accidental diagonal-only contacts and verify that moving parts clear their surroundings through the full arc.
 
+In [Juniper and the fireflies](../../examples/styles/voxel/preview.png), follow the tip of the fox’s tail as the base turns. The two sections pivot separately. These are jointed box surfaces, so edits to individual cells would need a voxel world.
+
 [Original study](../../examples/styles/voxel/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

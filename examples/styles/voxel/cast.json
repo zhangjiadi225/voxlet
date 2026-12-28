@@ -15,15 +15,15 @@
   "cameras": [
     {
       "id": "study",
-      "name": "Juniper",
+      "name": "Juniper and the fireflies",
       "target": [
         0,
         0,
-        10
+        10.56
       ],
-      "ortho_height_voxels": 30,
-      "yaw_rad": 0.65,
-      "pitch_rad": 0.32
+      "ortho_height_voxels": 36.95,
+      "yaw_rad": 0.487,
+      "pitch_rad": 0.26
     }
   ]
 }

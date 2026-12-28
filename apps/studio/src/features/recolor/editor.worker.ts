@@ -8,7 +8,7 @@ import {
 } from './drawing';
 
 export type SourceJob =
-  | { op: 'study'; source: Artwork['source']; cast: Drawing['cast'] }
+  | { op: 'study'; sources: Record<string, Artwork['source']>; cast: Drawing['cast'] }
   | { op: 'prepare'; artwork: Artwork; cast?: Drawing['cast'] }
   | { op: 'verify'; entries: Array<{ drawing: Drawing; bytes: Uint8Array }> };
 
@@ -37,7 +37,7 @@ self.onmessage = async ({ data: { id, step } }: MessageEvent<{ id: number; step:
   const reply = (result: Feedback) => self.postMessage({ id, ...result });
   try {
     if (step.op === 'study') {
-      const prepared = await prepareStudy(await loadStudioWasm(), step.source, step.cast);
+      const prepared = await prepareStudy(await loadStudioWasm(), step.sources, step.cast);
       reply({ kind: 'study', ...prepared });
       return;
     }

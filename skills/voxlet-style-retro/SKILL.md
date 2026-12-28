@@ -19,4 +19,6 @@ Test the key poses as solid shapes. Express a change of weight by moving a clust
 
 Use a small palette grid or a short sprite loop with nearest sampling. Check equal row widths across each frame. At native scale, identify the object by its silhouette and the interior mark that distinguishes its front. At integer enlargement, follow that mark across poses. Remove isolated pixels that look like noise and check that motion does not create an accidental extra limb.
 
+In [Beyond the pass](../../examples/styles/retro/preview.png), compare the scarf against the sky and the distant castle. View the traveler at native size to see how four colors keep the planes separate.
+
 [Original study](../../examples/styles/retro/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

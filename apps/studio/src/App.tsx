@@ -26,6 +26,7 @@ import {
 import {
   BUILTIN_ASSETS,
   pickActionsSequence,
+  studyScenerySeek,
   type ShowcaseId,
   VOXEL_3D_PLACEHOLDER_SVG,
   createConvertedAsset,
@@ -702,10 +703,12 @@ export const App: React.FC = () => {
       clip_id: activeClipId,
       time_ms: ms,
     });
+    const scenery = studyScenerySeek(inspectionMeta, activeClipId, ms);
+    if (scenery) stage.sendPacket(scenery);
     // Evaluate the new pose while paused, without advancing any actor or the scene.
     stage.stepDeterministic(0);
     syncTelemetry();
-  }, [activeClipId, activeInspectionClip, inspectionMeta?.actorId, syncTelemetry, calibration.resetPreview]);
+  }, [activeClipId, activeInspectionClip, inspectionMeta, syncTelemetry, calibration.resetPreview]);
 
   const stepTrack = useCallback((delta: number) => {
     if (surfaceView) {
