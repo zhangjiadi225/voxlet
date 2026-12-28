@@ -158,13 +158,13 @@ fn surfel_shaders_validate_without_adapter() {
     // Validate the exact modules used by the pipeline layouts, including the
     // combined brick, card, chunk and composite shader.
     for source in [
-        pipelines::UNIFIED_WGSL_SOURCE,
+        pipelines::unified_wgsl().as_ref(),
         pipelines::HAND_DRAWN_WGSL_SOURCE,
-        pipelines::SURFEL_WGSL_SOURCE,
+        pipelines::surfel_wgsl().as_ref(),
         pipelines::PARTICLE_EMITTER_WGSL_SOURCE,
         pipelines::VIEW_EFFECTS_WGSL_SOURCE,
         pipelines::SURFEL_PRETRANSFORMED_WGSL_SOURCE,
-        pipelines::SURFEL_MORPH_WGSL_SOURCE,
+        pipelines::surfel_morph_wgsl().as_ref(),
         pipelines::SURFEL_EWA_RESOLVE_WGSL_SOURCE,
     ] {
         let module =

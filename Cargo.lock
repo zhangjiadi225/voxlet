@@ -1090,7 +1090,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voxlet-authoring"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64",
  "glam",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "voxlet-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "image",
  "serde",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "voxlet-compiler"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64",
  "glam",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "voxlet-ffi"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glam",
  "image",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "voxlet-format"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bincode",
  "lz4_flex",
@@ -1165,12 +1165,13 @@ dependencies = [
 
 [[package]]
 name = "voxlet-gpu"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bytemuck",
  "glam",
  "image",
  "log",
+ "lz4_flex",
  "pollster",
  "serde",
  "serde_json",
@@ -1182,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "voxlet-sim"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1608,7 +1609,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "zlib-rs"

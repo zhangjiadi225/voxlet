@@ -107,7 +107,17 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@gfx/zopfli':
+        specifier: 1.0.15
+        version: 1.0.15
+      binaryen:
+        specifier: 134.0.0
+        version: 134.0.0
+      terser:
+        specifier: 5.51.4
+        version: 5.51.4
 
   apps/desktop-pet:
     dependencies:
@@ -183,37 +193,7 @@ importers:
         specifier: ^6.1.0
         version: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
 
-  packages/cli:
-    optionalDependencies:
-      '@voxlet/cli-darwin-arm64':
-        specifier: workspace:*
-        version: link:../cli-platforms/darwin-arm64
-      '@voxlet/cli-darwin-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/darwin-x64
-      '@voxlet/cli-linux-arm64':
-        specifier: workspace:*
-        version: link:../cli-platforms/linux-arm64
-      '@voxlet/cli-linux-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/linux-x64
-      '@voxlet/cli-win32-x64':
-        specifier: workspace:*
-        version: link:../cli-platforms/win32-x64
-
-  packages/cli-platforms/darwin-arm64: {}
-
-  packages/cli-platforms/darwin-x64: {}
-
-  packages/cli-platforms/linux-arm64: {}
-
-  packages/cli-platforms/linux-x64: {}
-
-  packages/cli-platforms/win32-x64: {}
-
-  packages/native/android: {}
-
-  packages/native/ios: {}
+  packages/cli: {}
 
   packages/protocol:
     devDependencies:
@@ -242,13 +222,6 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
-    optionalDependencies:
-      '@voxlet/native-android':
-        specifier: workspace:*
-        version: link:../native/android
-      '@voxlet/native-ios':
-        specifier: workspace:*
-        version: link:../native/ios
 
   packages/web:
     dependencies:
@@ -1014,6 +987,10 @@ packages:
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
 
+  '@gfx/zopfli@1.0.15':
+    resolution: {integrity: sha512-7mBgpi7UD82fsff5ThQKet0uBTl4BYerQuc+/qA1ELTwWEiIedRTcD3JgiUu9wwZ2kytW8JOb165rSdAt8PfcQ==}
+    engines: {node: '>= 8'}
+
   '@isaacs/ttlcache@1.4.1':
     resolution: {integrity: sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA==}
     engines: {node: '>=12'}
@@ -1598,6 +1575,10 @@ packages:
   big-integer@1.6.52:
     resolution: {integrity: sha512-QxD8cf2eVqJOOz63z6JIN9BzvVs/dlySa5HGSBH5xtR8dPteIRQnBxxKqkNTiT6jbDTF6jAfrd4oMcND9RGbQg==}
     engines: {node: '>=0.6'}
+
+  binaryen@134.0.0:
+    resolution: {integrity: sha512-iKmXcktGAG8SaA5fO89u/d+c4CI5cFttwa1jy092kLMaRsleMssPWa5cTDlc39iNVd5gzA+nv+ssqzR1eVUeJQ==}
+    hasBin: true
 
   bplist-creator@0.1.0:
     resolution: {integrity: sha512-sXaHZicyEEmY86WyueLTQesbeoH/mquvarJaQNbjuOQO+7gbFcDEWqKmcWA4cOTLzFlfgvkiVxolk1k5bBIpmg==}
@@ -3771,6 +3752,10 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.3
 
+  '@gfx/zopfli@1.0.15':
+    dependencies:
+      base64-js: 1.5.1
+
   '@isaacs/ttlcache@1.4.1': {}
 
   '@jest/schemas@29.6.3':
@@ -4299,6 +4284,8 @@ snapshots:
   baseline-browser-mapping@2.11.42: {}
 
   big-integer@1.6.52: {}
+
+  binaryen@134.0.0: {}
 
   bplist-creator@0.1.0:
     dependencies:

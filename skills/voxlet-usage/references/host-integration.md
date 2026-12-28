@@ -237,7 +237,7 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 - `max_surfels`: `1024` / `max_surfel_points_per_asset`: `1,000,000` / `max_surfel_points_per_frame`: `1,500,000` (enforced before decoding Surfel LOD tiers)
 - `max_morph_targets`: `64` / `max_morph_deltas_per_surfel`: `8` / `max_morph_total_deltas`: `2,000,000` / `max_drivers_per_rig`: `256` (`.vxc` v6 extension guardrails)
 
-## 6. Cross-Platform & Pure-npm Packaging (`xtask` + `scripts/npm-publish.mjs`)
+## 6. Cross-Platform Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
 Choose one SDK for each host. The Web player is `@voxlet/web`. For local generation and playback, import the stage from `@voxlet/web-full` and the compiler bindings from `@voxlet/web-full/wasm`. Both imports resolve to the same module. Generation alone uses `@voxlet/compiler` with the raw wasm-bindgen API. React Native uses `@voxlet/react-native-player` for playback or `@voxlet/react-native` for local generation and playback. Both register the same Expo module, so install only one. Check the target release for availability.
 
@@ -248,21 +248,35 @@ cargo xtask package-web --with-compiler                      # -> target/wasm-co
 cargo xtask package-web --with-compiler --out-dir apps/studio/wasm  # -> Studio WASM with Pixel Lab compiler exports
 cargo xtask package-ios --render-only   # -> target/native-ios-player/VoxletKit.xcframework
 cargo xtask package-android --render-only --skip-aar  # -> target/native-android-player
-cargo xtask package-ios                 # -> packages/native/ios/prebuilt/VoxletKit.xcframework (includes native-compiler)
-cargo xtask package-android             # -> packages/native/android/prebuilt/{jniLibs,java,consumer-rules.pro} (includes native-compiler)
+cargo xtask package-ios                 # -> target/native-ios/VoxletKit.xcframework (includes native-compiler)
+cargo xtask package-android             # -> target/native-android/{jniLibs,java,consumer-rules.pro} (includes native-compiler)
 pnpm run package:engine                 # -> prepare SDKs only, no CLI or MCP server
 pnpm run pack:engine                    # -> inspect SDK tarballs under target/engine-pack
-cargo xtask package-cli                 # -> packages/cli-platforms/<os>-<cpu>/bin/voxlet[.exe]
+cargo xtask package-cli                 # -> target/cli-<os>-<cpu>/voxlet[.exe]
 cargo xtask sync-licenses               # -> copies LICENSE into the source packages
 pnpm run package:npm                    # -> runs host-buildable artifacts + license sync + TypeScript build
 pnpm run pack:npm                       # -> verifies archive contents and executable modes
 pnpm run publish:npm                    # -> packs, verifies the batch, then publishes those same tarballs
 ```
 
-Both native packaging commands use the release-derived Cargo `mobile` profile. The combined SDK links the renderer and the on-device compiler into one library per architecture. Use it alone when the host needs both. The npm download also includes the iOS simulator or Android x86_64 library. For app size, compare one device architecture against the same empty host.
+Both native packaging commands use the release-derived Cargo `mobile` profile. The combined SDK links the renderer and the on-device compiler into one library per architecture. Use it alone when the host needs both. The iOS archive includes a simulator slice. Android ships separate ABI archives. For app size, compare one device architecture against the same empty host.
 
 The mobile profile optimizes for size and aborts on a Rust panic. Ordinary request errors still use the existing return values. Android keeps frame pointers but omits optional unwind tables, which can shorten native crash traces. When available, the NDK or Rust linker groups similar code and data for better download compression. The size report printed by `xtask` measures the uncompressed library, before app packaging.
 
-The release workflow passes `--require-all` to reject missing platform builds. Local runs can skip unavailable platforms. For new Unix executables, list the package-relative path in `publishConfig.executableFiles` and in the verifier's `requiredExecutables`. pnpm sets archive modes from the manifest even if the source file is already executable.
+The tagged release workflow requires every platform build. Local dry runs may omit unavailable targets. `target/npm-pack/release/` contains the non-npm downloads and `SHA256SUMS`. The packer checks compressed install totals and native slice sizes against the measured 1.1.0 budgets. The release job verifies uploaded checksums before publishing the same seven inspected npm tarballs. Use `pnpm run pack:engine` for only the six SDK packages and native libraries.
 
-`@voxlet/react-native` resolves `@voxlet/native-ios` (`VoxletReactNative.podspec` + `app.plugin.js`) and `@voxlet/native-android` (`android/build.gradle` + `app.plugin.js`) offline first, falling back to `upstream.json` GitHub Release archives only if neither npm binary package nor local `.cache` exists.
+### Native distribution
+
+Choose a single version and mode across the app. On [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases) check `SHA256SUMS` before extracting each archive with `tar -xf`.
+
+| Target | Playback | Generation and playback |
+| --- | --- | --- |
+| iOS | `voxlet-ios-player.tar.xz` | `voxlet-ios.tar.xz` |
+| Android | `voxlet-android-player-<abi>.tar.xz` | `voxlet-android-<abi>.tar.xz` |
+
+- Swift hosts embed and sign `VoxletKit.xcframework`. The package contains arm64 device and arm64 simulator slices.
+- Kotlin hosts choose `arm64-v8a` and/or `x86_64`. Add the extracted `jniLibs` directories to Gradle's JNI source set. Include the shared `java` source directory and `consumer-rules.pro` once.
+- Expo and bare React Native projects with Expo modules use the same CocoaPods and Gradle hooks. The npm package pins the file and content hashes. Install Node.js, curl and tar with XZ support on the build machine. Gradle follows `android.injected.build.abi` or `reactNativeArchitectures`, defaulting to both supported ABIs. For a device-only build use `-PreactNativeArchitectures=arm64-v8a`.
+- The first native build needs network access to the matching release. To prepare an offline builder, cache the contents of `$XDG_CACHE_HOME/voxlet` (default `~/.cache/voxlet`) after preparing the same platform and version. A cache hit verifies the extracted files. A missing download or wrong digest stops the build. No networking or extraction code runs inside the app.
+
+The 1.1.0 release uses its original platform npm dependencies. Existing pinned apps keep that distribution. Remove explicit legacy native package dependencies when upgrading to the new React Native bridge.

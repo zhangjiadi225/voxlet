@@ -37,7 +37,11 @@ cargo build --release -p voxlet-cli
 ./target/release/voxlet inspect scene.vxc --summary --json  # exact actor_id / clip_id / socket_id
 ```
 
-### Plug-and-Play MCP Server Configuration (`.mcp.json`)
+### Install the CLI, skills and MCP server
+
+Run `npx -y @voxlet/cli setup` for detected Codex, Claude Code and Cursor clients. For one client append `--agent codex`, `--agent claude-code` or `--agent cursor`. The installer registers a persistent global launcher. Do not add a second MCP entry. For releases before setup was introduced, use manual configuration.
+
+### Manual MCP Server Configuration (`.mcp.json`)
 
 Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigravity) with zero Rust install:
 
@@ -72,7 +76,7 @@ Use [official examples](../../examples/) for a portable first run. The following
 ./target/release/voxlet batch showcase/factory/.cache/manifest.json --out showcase/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
 ```
 
-See [`references/cli-reference.md`](./references/cli-reference.md) for all 18 subcommands and flags.
+See [`references/cli-reference.md`](./references/cli-reference.md) for all subcommands and flags.
 
 ## 2. Run the Studio engine playground
 
@@ -94,11 +98,11 @@ pnpm --filter @voxlet/studio run deploy:pages
 
 > **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/`. `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
 
-## 3. Embed in React Native / Web / Native Apps (Pure-npm, Zero Secondary Download)
+## 3. Embed in React Native / Web / Native Apps
 
-- **React Native / Expo**: `pnpm add @voxlet/react-native` (bundles offline `@voxlet/native-ios` and `@voxlet/native-android` via `optionalDependencies`, Expo SDK 51–58+ pnpm strict-mode compatible) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS environment-independent pure-Rust on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for zero-VRAM list avatars.
+- **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS environment-independent pure-Rust on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for zero-VRAM list avatars.
 - **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'voxbot_hero', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
-- **CLI (no Rust needed)**: `npx @voxlet/cli --help` (dispatches to `@voxlet/cli-{darwin-arm64,darwin-x64,linux-arm64,linux-x64,win32-x64}`).
+- **CLI (no Rust needed)**: `npx @voxlet/cli --help` (caches one matching platform binary on first use).
 
 See [`references/host-integration.md`](./references/host-integration.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 

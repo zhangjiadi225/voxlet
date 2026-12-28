@@ -2,39 +2,16 @@ require 'fileutils'
 require 'json'
 require 'open3'
 
-def sync_prebuilt_ios_framework(pod_root)
-  stdout, status = Open3.capture2(
-    'node',
-    '-e',
-    "const p=require.resolve('@voxlet/native-ios/package.json',{paths:[process.cwd()]});console.log(p);",
-    chdir: pod_root
-  )
-  return unless status.success?
-
-  pkg_json_path = stdout.strip
-  return if pkg_json_path.empty? || !File.exist?(pkg_json_path)
-
-  pkg_dir = File.dirname(pkg_json_path)
-  src_xcf = File.join(pkg_dir, 'prebuilt', 'VoxletKit.xcframework')
-  return unless File.directory?(src_xcf)
-
-  pkg_version = JSON.parse(File.read(pkg_json_path))['version'].to_s
-  cache_dir = File.join(pod_root, '.cache', 'ios')
-  dst_xcf = File.join(cache_dir, 'VoxletKit.xcframework')
-  stamp_file = File.join(cache_dir, '.source')
-  expected_stamp = "#{pkg_version}:#{src_xcf}"
-
-  return if File.directory?(dst_xcf) && File.exist?(stamp_file) && File.read(stamp_file).strip == expected_stamp
-
-  FileUtils.mkdir_p(cache_dir)
-  FileUtils.rm_rf(dst_xcf)
-  FileUtils.cp_r(src_xcf, dst_xcf)
-  File.write(stamp_file, expected_stamp)
-rescue StandardError
-  # Fall back to pre-staged .cache/ios or expo config-plugin artifact when @voxlet/native-ios is unavailable.
+# Keep the vendored framework inside the pod's file set without copying both
+# slices for every installation. A failed fetch must stop pod installation.
+root, status = Open3.capture2('node', 'prepare-native.cjs', 'ios', chdir: __dir__)
+raise 'Could not prepare the Voxlet iOS framework' unless status.success?
+link = File.join(__dir__, '.cache', 'native-ios')
+FileUtils.mkdir_p(File.dirname(link))
+if File.symlink?(link) && File.readlink(link) != root.strip
+  File.unlink(link)
 end
-
-sync_prebuilt_ios_framework(__dir__)
+File.symlink(root.strip, link) unless File.symlink?(link)
 
 Pod::Spec.new do |s|
   s.name           = 'VoxletReactNative'
@@ -50,8 +27,8 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.source_files = 'ios/**/*.swift'
-  s.preserve_paths = '.cache/ios/**/*'
-  s.vendored_frameworks = '.cache/ios/VoxletKit.{framework,xcframework}'
+  s.preserve_paths = '.cache/native-ios/**/*'
+  s.vendored_frameworks = '.cache/native-ios/VoxletKit.xcframework'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES'
   }

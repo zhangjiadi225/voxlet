@@ -1,13 +1,13 @@
-//! Cross-platform packaging automation for pure-npm zero-download distribution:
+//! Cross-platform packaging automation for npm and GitHub release distribution:
 //! - `cargo xtask package-web [--with-compiler | --compiler-only] [--out-dir <dir>]` -> One wasm-bindgen module per mode.
 //! - `cargo xtask package-ios [--render-only]` -> Device and simulator VoxletKit.xcframework.
 //! - `cargo xtask package-android [--render-only] [--skip-aar]` -> arm64-v8a and x86_64 JNI + Kotlin bridge.
-//! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `packages/cli-platforms/<os>-<cpu>/bin`
+//! - `cargo xtask package-cli [--target T]`   -> Builds release `voxlet` CLI into `target/cli-<os>-<cpu>`
 //! - `cargo xtask sync-licenses`              -> Copies root `LICENSE` into all publishable npm packages
 //! - `cargo xtask package-engine`             -> Stages the embeddable SDKs without CLI/MCP binaries
 //! - `cargo xtask package-npm`                -> Orchestrates all host-buildable npm artifacts + license sync
 //!
-//! Combined native SDKs go to `packages/native/<platform>/prebuilt`.
+//! Combined native SDKs go to `target/native-<platform>`.
 //! Playback-only builds go to `target/native-<platform>-player`.
 
 use std::env;
@@ -21,14 +21,7 @@ const PUBLISHABLE_PACKAGE_DIRS: &[&str] = &[
     "packages/protocol",
     "packages/web",
     "packages/react-native",
-    "packages/native/ios",
-    "packages/native/android",
     "packages/cli",
-    "packages/cli-platforms/darwin-arm64",
-    "packages/cli-platforms/darwin-x64",
-    "packages/cli-platforms/linux-arm64",
-    "packages/cli-platforms/linux-x64",
-    "packages/cli-platforms/win32-x64",
 ];
 
 fn repo_root() -> PathBuf {
@@ -91,25 +84,6 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    if !src.exists() {
-        return Err(format!("source directory does not exist: {}", src.display()));
-    }
-    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let ty = entry.file_type().map_err(|e| e.to_string())?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else {
-            fs::copy(&from, &to).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
-}
-
 fn target_installed(target: &str) -> bool {
     Command::new("rustup")
         .args(["target", "list", "--installed"])
@@ -143,9 +117,8 @@ fn sync_licenses() -> Result<(), String> {
         for pkg in PUBLISHABLE_PACKAGE_DIRS {
             let pkg_dir = root.join(pkg);
             if pkg_dir.is_dir() {
-                fs::copy(&src, pkg_dir.join(file)).map_err(|e| {
-                    format!("failed to copy {file} to {}: {e}", pkg_dir.display())
-                })?;
+                fs::copy(&src, pkg_dir.join(file))
+                    .map_err(|e| format!("failed to copy {file} to {}: {e}", pkg_dir.display()))?;
             }
         }
     }
@@ -157,7 +130,7 @@ fn sync_licenses() -> Result<(), String> {
 }
 
 /// Packages `VoxletKit.xcframework` (`ios-arm64` + `ios-arm64-simulator`) as a dynamic framework
-/// into `@voxlet/native-ios/prebuilt` and mirrors it into `@voxlet/react-native/.cache/ios`.
+/// in the build directory for the selected variant.
 fn package_ios(with_compiler: bool) -> Result<(), String> {
     if env::consts::OS != "macos" {
         return Err("package-ios requires macOS with Xcode SDKs".into());
@@ -290,11 +263,11 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
         framework_paths.push(fw_dir);
     }
 
-    let npm_xcf = native_prebuilt(&root, "ios", with_compiler).join("VoxletKit.xcframework");
-    if npm_xcf.exists() {
-        fs::remove_dir_all(&npm_xcf).map_err(|e| e.to_string())?;
+    let xcframework = native_prebuilt(&root, "ios", with_compiler).join("VoxletKit.xcframework");
+    if xcframework.exists() {
+        fs::remove_dir_all(&xcframework).map_err(|e| e.to_string())?;
     }
-    if let Some(p) = npm_xcf.parent() {
+    if let Some(p) = xcframework.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
 
@@ -303,18 +276,10 @@ fn package_ios(with_compiler: bool) -> Result<(), String> {
     for fw in &framework_paths {
         xcf_cmd.arg("-framework").arg(fw);
     }
-    xcf_cmd.arg("-output").arg(&npm_xcf);
+    xcf_cmd.arg("-output").arg(&xcframework);
     run(&mut xcf_cmd)?;
 
-    // Mirror into @voxlet/react-native/.cache/ios for immediate local monorepo usage.
-    let rn_xcf = root.join("packages/react-native/.cache/ios/VoxletKit.xcframework");
-    if rn_xcf.exists() {
-        fs::remove_dir_all(&rn_xcf).map_err(|e| e.to_string())?;
-    }
-    copy_dir_recursive(&npm_xcf, &rn_xcf)?;
-
-    println!("Packaged iOS xcframework -> {}", npm_xcf.display());
-    println!("Mirrored iOS xcframework -> {}", rn_xcf.display());
+    println!("Packaged iOS xcframework -> {}", xcframework.display());
     Ok(())
 }
 
@@ -382,7 +347,7 @@ fn package_web(package: WebPackage, out_dir_arg: Option<String>) -> Result<(), S
 // replace the compiler-enabled binary in a subsequent npm release.
 fn native_prebuilt(root: &Path, platform: &str, with_compiler: bool) -> PathBuf {
     if with_compiler {
-        root.join("packages/native").join(platform).join("prebuilt")
+        root.join(format!("target/native-{platform}"))
     } else {
         root.join(format!("target/native-{platform}-player"))
     }
@@ -431,7 +396,12 @@ fn discover_android_ndk_bin() -> Option<PathBuf> {
         }
     }
 
-    let prebuilt_hosts = ["darwin-arm64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"];
+    let prebuilt_hosts = [
+        "darwin-arm64",
+        "darwin-x86_64",
+        "linux-x86_64",
+        "windows-x86_64",
+    ];
     for ndk in ndk_roots {
         let prebuilt = ndk.join("toolchains/llvm/prebuilt");
         for host in prebuilt_hosts {
@@ -472,8 +442,9 @@ fn android_size_linker(ndk_bin: &Path) -> Option<PathBuf> {
 
 fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
     let root = repo_root();
-    let ndk_bin = discover_android_ndk_bin()
-        .ok_or("Android NDK not found (set ANDROID_NDK_HOME or install NDK under ANDROID_HOME/ndk)")?;
+    let ndk_bin = discover_android_ndk_bin().ok_or(
+        "Android NDK not found (set ANDROID_NDK_HOME or install NDK under ANDROID_HOME/ndk)",
+    )?;
     println!("Using Android NDK toolchain: {}", ndk_bin.display());
 
     let api_level = env::var("VOXLET_ANDROID_API").unwrap_or_else(|_| "26".into());
@@ -498,11 +469,11 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
         ),
     ];
 
-    let npm_prebuilt = native_prebuilt(&root, "android", with_compiler);
-    if npm_prebuilt.exists() {
-        fs::remove_dir_all(&npm_prebuilt).map_err(|e| e.to_string())?;
+    let output = native_prebuilt(&root, "android", with_compiler);
+    if output.exists() {
+        fs::remove_dir_all(&output).map_err(|e| e.to_string())?;
     }
-    fs::create_dir_all(&npm_prebuilt).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&output).map_err(|e| e.to_string())?;
 
     for (rust_target, abi_dir, clang_prefix, env_upper) in targets {
         let clang = ndk_bin.join(format!("{clang_prefix}{api_level}-clang{cmd_suffix}"));
@@ -553,15 +524,15 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
             .arg(&so_src))?;
         report_binary(&stripped, abi_dir, native_mode(with_compiler))?;
 
-        // Stage directly into @voxlet/native-android/prebuilt/jniLibs.
-        let npm_dst_dir = npm_prebuilt.join("jniLibs").join(abi_dir);
-        fs::create_dir_all(&npm_dst_dir).map_err(|e| e.to_string())?;
-        fs::copy(&stripped, npm_dst_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
+        // Stage only the selected mode for distribution.
+        let jni_dir = output.join("jniLibs").join(abi_dir);
+        fs::create_dir_all(&jni_dir).map_err(|e| e.to_string())?;
+        fs::copy(&stripped, jni_dir.join("libvoxlet_ffi.so")).map_err(|e| e.to_string())?;
     }
 
-    // Copy Kotlin wrapper + ProGuard consumer rules so @voxlet/native-android works standalone even without prebuilt AAR.
+    // Include the Kotlin wrapper and consumer rules for direct Gradle integration.
     let java_src = root.join("native/android/src/main/java/com/voxlet/VoxletView.kt");
-    let java_dst = npm_prebuilt.join("java/com/voxlet/VoxletView.kt");
+    let java_dst = output.join("java/com/voxlet/VoxletView.kt");
     if let Some(p) = java_dst.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
@@ -569,8 +540,7 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
 
     let rules_src = root.join("native/android/consumer-rules.pro");
     if rules_src.exists() {
-        fs::copy(&rules_src, npm_prebuilt.join("consumer-rules.pro"))
-            .map_err(|e| e.to_string())?;
+        fs::copy(&rules_src, output.join("consumer-rules.pro")).map_err(|e| e.to_string())?;
     }
 
     let android_dir = root.join("native/android");
@@ -591,23 +561,15 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
             .arg("assembleRelease"))?;
         let aar_src = android_dir.join("build/outputs/aar/voxlet-android-release.aar");
         if aar_src.exists() {
-            fs::copy(&aar_src, npm_prebuilt.join("voxlet.aar")).map_err(|e| e.to_string())?;
-            let aar_cache = root.join("packages/react-native/.cache/android/voxlet.aar");
-            if let Some(p) = aar_cache.parent() {
-                fs::create_dir_all(p).map_err(|e| e.to_string())?;
-            }
-            fs::copy(&aar_src, &aar_cache).map_err(|e| e.to_string())?;
-            println!(
-                "Packaged Android AAR + JNI libs -> {}",
-                npm_prebuilt.display()
-            );
+            fs::copy(&aar_src, output.join("voxlet.aar")).map_err(|e| e.to_string())?;
+            println!("Packaged Android AAR + JNI libs -> {}", output.display());
             return Ok(());
         }
     }
 
     println!(
         "Staged Android JNI libs (arm64-v8a + x86_64) + Kotlin bridge -> {}",
-        npm_prebuilt.display()
+        output.display()
     );
     Ok(())
 }
@@ -615,7 +577,7 @@ fn package_android(with_compiler: bool, skip_aar: bool) -> Result<(), String> {
 fn package_cli(target_arg: Option<String>) -> Result<(), String> {
     let root = repo_root();
     let target = target_arg.unwrap_or_else(host_rust_target);
-    let (pkg_dir_name, bin_name) = match target.as_str() {
+    let (platform, bin_name) = match target.as_str() {
         "aarch64-apple-darwin" => ("darwin-arm64", "voxlet"),
         "x86_64-apple-darwin" => ("darwin-x64", "voxlet"),
         "aarch64-unknown-linux-gnu" => ("linux-arm64", "voxlet"),
@@ -640,16 +602,19 @@ fn package_cli(target_arg: Option<String>) -> Result<(), String> {
     let built_bin = if is_host {
         root.join("target/release").join(bin_name)
     } else {
-        root.join("target").join(&target).join("release").join(bin_name)
+        root.join("target")
+            .join(&target)
+            .join("release")
+            .join(bin_name)
     };
     if !built_bin.exists() {
-        return Err(format!("expected built CLI binary missing: {}", built_bin.display()));
+        return Err(format!(
+            "expected built CLI binary missing: {}",
+            built_bin.display()
+        ));
     }
 
-    let out_dir = root
-        .join("packages/cli-platforms")
-        .join(pkg_dir_name)
-        .join("bin");
+    let out_dir = root.join(format!("target/cli-{platform}"));
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let dst = out_dir.join(bin_name);
     fs::copy(&built_bin, &dst).map_err(|e| e.to_string())?;
