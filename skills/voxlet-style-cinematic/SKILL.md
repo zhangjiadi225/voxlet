@@ -1,11 +1,13 @@
 ---
 name: voxlet-style-cinematic
-description: "Optional Voxlet preset for cinematic pixel (电影感像素). Guide the eye across a shot using light and depth. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
+description: "Optional Voxlet preset for cinematic pixel (电影感像素) and its heavy dieselpunk (重工朋克) and cold white gouache (冷白水粉电影) variants. Guide the eye across a shot using light and depth. Use only on explicit selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
 ---
 
 # Cinematic pixel · 电影感像素
 
 Guide the eye across a shot using light and depth. Keep any user constraints. If the work already has a direction, follow it unless the user asks for a change.
+
+For a selected variant, read only its note. [Heavy dieselpunk · 重工朋克](references/heavy-dieselpunk.md) ties light and wear to working machinery. [Cold white gouache · 冷白水粉电影](references/cold-white-gouache.md) frames a gesture with broad, opaque masses.
 
 ## Shape and light
 

@@ -1,11 +1,13 @@
 ---
 name: voxlet-style-hibit-3d
-description: "Optional Voxlet preset for hi-bit 3d (高精度立体像素). Preserve material detail and a graphic silhouette through rotation. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
+description: "Optional Voxlet preset for hi-bit 3D (高精度立体像素) and its semi-realistic fantasy CG variant (半写实幻想 CG). Preserve material detail and a graphic silhouette through rotation. Use only on explicit selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
 ---
 
 # Hi-bit 3D · 高精度立体像素
 
 Preserve material detail and a graphic silhouette through rotation. Keep any user constraints. If the work already has a direction, follow it unless the user asks for a change.
+
+If [Semi-realistic fantasy CG · 半写实幻想 CG](references/fantasy-cg.md) is selected, use its guidance on contrasting soft surfaces, metals and luminous accents through the viewing arc.
 
 ## Shape and light
 

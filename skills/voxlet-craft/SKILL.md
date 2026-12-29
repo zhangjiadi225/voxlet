@@ -50,8 +50,8 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 - Follow the user's brief, supplied references and the established work. Preserve intentional departures and any constraints on a particular layer or object. An incomplete brief can still have a clear direction. Fill gaps in that direction without importing a preset.
 - For an edit, inspect the accepted work first. Keep the visual identity of unaffected parts. Once a look has been accepted, continue from that result on later turns.
-- Only when the look is undecided, consult the [optional directions](references/styles.md). If the user wants choices, offer a short comparison for their subject and wait. If they delegate the choice, choose and briefly explain it. If their intent is unclear and the choice matters, ask a visual question. A subject alone does not authorize a preset.
-- An explicit preset choice takes effect within the requested scope. Open only the chosen guide or the requested combination. A user can change, combine or decline directions at any time. Keep the editable artwork authoritative.
+- Use the [optional directions](references/styles.md) to look up an explicit choice or help decide an open look. If the user wants choices, offer a short comparison for their subject and wait. If they delegate the choice, choose and briefly explain it. If their intent is unclear and the choice matters, ask a visual question. A subject alone does not authorize a preset.
+- Apply a selected direction only within the requested scope. For a variant, open its parent guide and the chosen note. A parent selection alone leaves its variants unused. Respect explicit combinations and later changes of direction. Keep the editable artwork authoritative.
 
 ## Editable entities
 

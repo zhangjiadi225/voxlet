@@ -1,11 +1,13 @@
 ---
 name: voxlet-style-illustration
-description: "Optional Voxlet preset for pixel illustration (像素插画). Organize a detailed composition around a focal shape and visual rhythm. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
+description: "Optional Voxlet preset for pixel illustration (像素插画) and its turquoise and coral impasto (翠湖珊瑚厚涂) and diagonal light portrait (斜光块面插画) variants. Organize a detailed composition around a focal shape and visual rhythm. Use only on explicit selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
 ---
 
 # Pixel illustration · 像素插画
 
 Organize a detailed composition around a focal shape and visual rhythm. Keep any user constraints. If the work already has a direction, follow it unless the user asks for a change.
+
+For a selected variant, read only its note. [Turquoise and coral impasto · 翠湖珊瑚厚涂](references/turquoise-coral-impasto.md) uses the direction of the paint to suggest depth. [Diagonal light portrait · 斜光块面插画](references/diagonal-light.md) uses the angle of a cast shadow to explain form.
 
 ## Shape and light
 
