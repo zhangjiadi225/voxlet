@@ -3,8 +3,34 @@
 //! drivers and host previews. Only event delivery remembers previous contacts.
 use super::ResolvedParamValue;
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use voxlet_format::interactions::{Binding, BoundPoint, Drive, Interactions};
+
+impl super::VoxletSimulation {
+    /// Extend a set of changed poses to the actors that read those poses.
+    /// Bindings are already in evaluation order, including contact responses
+    /// that become the source of another constraint in the same frame.
+    pub fn include_interaction_dependents(&self, actor: String, changed: &mut HashSet<String>) {
+        if !self.actor_lookup.contains_key(&actor) || !changed.insert(actor) {
+            return;
+        }
+        for binding in &self.interaction_plan {
+            let actor = &self.bundle.actors[binding.actor].id;
+            if changed.contains(actor) {
+                continue;
+            }
+            let reads = |point: BoundPoint| changed.contains(&self.bundle.actors[point.actor].id);
+            if binding.follow.is_some_and(|(source, _)| reads(source))
+                || binding
+                    .contacts
+                    .iter()
+                    .any(|c| reads(c.source) || reads(c.target))
+            {
+                changed.insert(actor.clone());
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Probe {

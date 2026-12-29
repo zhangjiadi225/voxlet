@@ -316,13 +316,23 @@ impl VoxletSimulation {
             preserved.visual_overrides = std::mem::take(&mut state.visual_overrides);
             preserved.reconcile_placement(old, spec, state);
             let palette = std::mem::take(&mut preserved.palette_override);
-            let pose_layer = preserved.pose_layer.take();
+            let pose_layers = preserved.pose_layers.take();
+            let joint_springs = preserved.joint_springs.take();
             *state = preserved;
             let id = spec.id.clone();
-            // Clip indices and subtree masks belong to the old compiled rig.
-            if let Some(layer) = pose_layer {
-                if let Ok((_, bound)) = next.pose_layer_target(&id, Some(&layer.spec)) {
-                    next.actors[i].pose_layer = bound;
+            // Rebind the complete selection by name. A new rig can make
+            // previously disjoint roots overlap or remove a required track.
+            if let Some(layers) = pose_layers {
+                let (legacy, timed) = layers.specs();
+                if let Ok((_, bound)) =
+                    next.pose_layers_target(&id, legacy.as_ref(), timed.as_deref())
+                {
+                    next.actors[i].pose_layers = bound;
+                }
+            }
+            if let Some(joints) = joint_springs {
+                if let Ok((_, bound)) = next.joint_springs_target(&id, &joints.specs()) {
+                    next.actors[i].joint_springs = bound;
                 }
             }
             if !palette.is_empty() {

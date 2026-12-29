@@ -134,12 +134,14 @@ pub enum EffectKind {
     },
 }
 
+#[derive(Clone)]
 enum Joint {
     Root,
     Bone(usize),
     Socket(usize),
 }
 
+#[derive(Clone)]
 enum Binding {
     World(Vec3),
     Attachment {
@@ -238,6 +240,7 @@ impl Binding {
     }
 }
 
+#[derive(Clone)]
 struct Track {
     recipe: EffectTrack,
     origin: Binding,
@@ -321,7 +324,7 @@ impl Track {
         ))
     }
 
-    fn sample(&mut self, elapsed: u64, poses: &Poses<'_>, canvas: &mut Canvas<'_>) {
+    fn sample(&mut self, elapsed: u64, poses: &Poses<'_>, canvas: Option<&mut Canvas<'_>>) {
         let recipe = &self.recipe;
         let duration = u64::from(recipe.duration_ms);
         let Some(age) = elapsed
@@ -335,6 +338,15 @@ impl Track {
             self.trail.clear();
             return;
         };
+        if let EffectKind::Trail {
+            history_ms,
+            break_distance,
+            ..
+        } = &recipe.effect
+        {
+            self.trail.record(age, world, *history_ms, *break_distance);
+        }
+        let Some(canvas) = canvas else { return };
         let fade = |t: u64, ms: u32| {
             if ms == 0 {
                 1.0
@@ -346,12 +358,9 @@ impl Track {
             recipe.alpha * fade(age, recipe.fade_in_ms) * fade(duration - age, recipe.fade_out_ms);
         let paint = Paint::new(recipe.color, alpha, recipe.depth);
         if let EffectKind::Trail {
-            width,
-            history_ms,
-            break_distance,
+            width, history_ms, ..
         } = &recipe.effect
         {
-            self.trail.record(age, world, *history_ms, *break_distance);
             self.trail.draw(canvas, *history_ms, *width, paint);
             return;
         }
@@ -416,6 +425,7 @@ impl Track {
     }
 }
 
+#[derive(Clone)]
 struct Clip {
     id: String,
     start_ms: u64,
@@ -424,7 +434,7 @@ struct Clip {
     cost: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct EffectTimeline {
     clips: Vec<Clip>,
     clock_ms: Option<u64>,
@@ -518,6 +528,16 @@ impl EffectTimeline {
         actors: &[ActorPose],
         camera: &CameraUniformGpu,
     ) -> &[[f32; STRIDE]] {
+        self.advance(scene_ms, actors, Some(camera));
+        &self.quads
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        scene_ms: u64,
+        actors: &[ActorPose],
+        camera: Option<&CameraUniformGpu>,
+    ) {
         let time = self.clock_ms.unwrap_or(scene_ms);
         self.quads.clear();
         self.clips.retain(|c| time < c.end_ms);
@@ -526,17 +546,16 @@ impl EffectTimeline {
                 .iter()
                 .map(|pose| (pose.actor_id.as_str(), pose))
                 .collect();
-            let mut canvas = Canvas::new(camera, &mut self.quads);
+            let mut canvas = camera.map(|c| Canvas::new(c, &mut self.quads));
             for clip in &mut self.clips {
                 for track in &mut clip.tracks {
                     if time < clip.start_ms {
                         track.trail.clear();
                     } else {
-                        track.sample(time - clip.start_ms, &poses, &mut canvas);
+                        track.sample(time - clip.start_ms, &poses, canvas.as_mut());
                     }
                 }
             }
         }
-        &self.quads
     }
 }

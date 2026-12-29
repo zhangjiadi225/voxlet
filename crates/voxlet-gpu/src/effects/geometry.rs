@@ -193,7 +193,7 @@ impl<'a> Canvas<'a> {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Trail(VecDeque<(u64, Vec3)>);
 
 impl Trail {

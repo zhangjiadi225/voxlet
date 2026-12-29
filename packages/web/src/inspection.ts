@@ -1,7 +1,12 @@
 import {
   supportsVoxletExport,
+  decodeVoxletLiveLayerPick,
+  validVoxletPickPoint,
+  type VoxletInspectionMeta,
   type VoxletLayerInfo,
   type VoxletLayerOverride,
+  type VoxletLiveLayerPick,
+  type VoxletLiveLayerRegions,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
   type VoxletTake,
@@ -12,6 +17,69 @@ import {
 } from '@voxlet/protocol';
 
 type Engine = WasmVoxletEngineInstance | null;
+
+export function inspectionMeta(engine: Engine): VoxletInspectionMeta | null {
+  const raw = engine?.getInspectionMetaJson?.();
+  if (!raw || raw === '{}') return null;
+  try {
+    return JSON.parse(raw) as VoxletInspectionMeta;
+  } catch {
+    return null;
+  }
+}
+
+export function pickActorAt(
+  engine: Engine, ndcX: number, ndcY: number, aspect: number, options?: { excludeLiveLayers?: boolean },
+): string | null {
+  try {
+    if (options?.excludeLiveLayers && engine?.pickNonLayeredActorAt) {
+      return engine.pickNonLayeredActorAt(ndcX, ndcY, aspect) ?? null;
+    }
+    const id = engine?.pickActorAt?.(ndcX, ndcY, aspect) ?? null;
+    if (!options?.excludeLiveLayers || !id) return id;
+    // Older modules expose only the first candidate. Never promote a live
+    // drawing's bounding box into a hit through a transparent pixel.
+    return inspectionMeta(engine)?.actors?.some(a => a.id === id && a.layerCanvas == null) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Use the submitted drawing, including its camera and output size. Never advance the stage. */
+export function pickLiveLayerAt(engine: Engine, ndcX: number, ndcY: number): VoxletLiveLayerPick {
+  if (!engine) return { ok: false, reason: 'noScene' };
+  if (!engine.pickLiveLayerAtJson) return { ok: false, reason: 'unavailable' };
+  if (!validVoxletPickPoint(ndcX, ndcY)) return { ok: false, reason: 'invalidPoint' };
+  try {
+    return decodeVoxletLiveLayerPick(engine.pickLiveLayerAtJson(ndcX, ndcY));
+  } catch {
+    return { ok: false, reason: 'invalidResponse' };
+  }
+}
+
+/** The runtime caps each request at 32 × 32 physical pixels, even on a large canvas. */
+export function liveLayerHitRegions(engine: Engine, ndcX: number, ndcY: number): VoxletLiveLayerRegions {
+  if (!engine) return { ok: false, reason: 'noScene' };
+  if (!engine.inspectJson) return { ok: false, reason: 'unavailable' };
+  if (!validVoxletPickPoint(ndcX, ndcY)) return { ok: false, reason: 'invalidPoint' };
+  try {
+    const reply = JSON.parse(engine.inspectJson(JSON.stringify({ op: 'liveLayerHitRegions', ndcX, ndcY })));
+    if (reply?.ok === false && ['noScene', 'noFrame', 'invalidPoint', 'staleSample'].includes(reply.reason)) {
+      return reply;
+    }
+    if (reply?.ok === true && Number.isSafeInteger(reply.frameId) && reply.frameId >= 0 &&
+        Number.isSafeInteger(reply.loadGeneration) && reply.loadGeneration >= 0 &&
+        typeof reply.hasLiveLayers === 'boolean' && Array.isArray(reply.regions) &&
+        (reply.hasLiveLayers || !reply.regions.length) &&
+        reply.regions.every((r: unknown) => Array.isArray(r) && r.length === 4 &&
+          r.every(n => Number.isFinite(n) && n >= 0 && n <= 1) && r[0] < r[2] && r[1] < r[3])) {
+      return reply;
+    }
+  } catch {
+    // Never expand a failed query into the entire canvas.
+  }
+  return { ok: false, reason: 'invalidResponse' };
+}
 
 export function getLiveLayers(engine: Engine, actorId: string): VoxletLayerInfo[] {
   if (!engine?.getLiveLayersJson) return [];
@@ -47,6 +115,13 @@ export function runtimeCapabilities(engine: Engine, module: WasmVoxletModule | n
       const available = {
         runtimeActors: caps.runtimeActors === true,
         actorControl: inspect && caps.actorControl === true,
+        actorPoseLayers: caps.actorPoseLayers === true,
+        actorJointSprings: caps.actorJointSprings === true,
+        sessionEdits: caps.sessionEdits === true,
+        layerMasks: caps.layerMasks === true,
+        layerBend: caps.layerBend === true,
+        liveLayerPicking: typeof engine.pickLiveLayerAtJson === 'function',
+        liveLayerHitRegions: inspect && caps.liveLayerHitRegions === true,
         animationEvents: caps.animationEvents === true,
         observedFrames: typeof engine.stepObserved === 'function',
         effectTimeline: typeof engine.sendEffectCommand === 'function',

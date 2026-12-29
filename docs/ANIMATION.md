@@ -99,6 +99,64 @@ The engine blends local translation, shortest-arc rotation and scale after the o
 
 Camera resampling uses the layer frozen with that observation. Captures retain the setting in `poseLayer`. Replaying an older take with no such field clears the layer. A failed replay restores the previous state. The host can change the setting even while paused. It stays with the instance across scene seeks and is never inherited by a newly spawned actor.
 
+### Independent gestures on separate branches
+
+When `actorPoseLayers` is available, a trusted host can replace the entire set of gestures in one packet. The [writing example](../crates/voxlet-authoring/tests/live_interactions.rs) has separate branches for the head and left arm. The `write` action animates `hand.l`, a child of `arm.l`.
+
+```json
+{
+  "cmd": "setActorPoseLayers",
+  "actor_id": "writer",
+  "layers": [
+    { "root_bone_id": "head", "clip_id": "turn", "weight": 0.6, "start_ms": 2000 },
+    { "root_bone_id": "arm.l", "clip_id": "write", "weight": 1, "start_ms": 2350 }
+  ]
+}
+```
+
+At scene time 2500 ms the two clips sample 500 and 150 ms respectively, each with its own loop and drawing cadence. Before its start a branch keeps the base pose. An omitted `start_ms` keeps the existing origin for the same root and clip, even if weight or list order changes. A new pair starts now. Seeking the base clip alone leaves these origins intact. Use an explicit nonnegative integer scene time to restart or schedule a gesture.
+
+The single-layer transform and track rules still apply. Repeated or nested roots, even at weight zero, reject the full replacement. Send `"layers": []` to clear the set. The legacy packet switches the entire actor back to the single-layer mode. Neither command grants a seat permission to edit the rig.
+
+Place `start_ms` inside each entry. The packet rejects a start beside `layers`.
+
+To check whether a head turn moves the writing hand, play the one-second `write` stroke as the base action. Use only the `head` entry with `start_ms: 0` and `weight: 1`. Clear the layers and repeat the stroke. Compare the [hand and page anchors](AUTHORING.md#binding-live-anchors-in-a-cast) at the same scene times in both runs.
+
+## Release a joint on the scene clock
+
+When `actorJointSprings` is available, a trusted host can trigger a damped rotation after a sudden stop. The host chooses the trigger and initial motion. On a mounted web stage, pass this packet to `stage.sendPacket` to release the writer's head from a 12° offset at 2500 ms with an initial velocity toward rest.
+
+```json
+{
+  "cmd": "setActorJointSprings",
+  "actor_id": "writer",
+  "joints": [
+    {
+      "bone_id": "head", "axis": [0, 0, 1],
+      "rest_deg": 0, "initial_deg": 12, "max_deg": 20,
+      "frequency_hz": 3, "damping_ratio": 0.5,
+      "velocity_deg_s": -30, "start_ms": 2500
+    }
+  ]
+}
+```
+
+The rotation adds to the joint's local pose after gesture blending and before drivers, previews and inverse kinematics. Before the start it contributes nothing. On a live drawing, positive rotation around local Z turns clockwise on the source canvas. A nonzero `rest_deg` leaves an offset as the swing settles.
+
+- Supply a finite, nonzero local axis. The engine normalizes it. Use finite values, `rest_deg` from −180 to 180, `0 < max_deg ≤ 180` and an initial angle within `max_deg` of rest. The travel limit clamps the displayed angle relative to rest. Use `0 < frequency_hz < 100` and a positive `damping_ratio`. Velocity defaults to zero.
+- Each packet replaces the actor's entire set. Unknown or duplicate joints and invalid values reject the whole change. Send `"joints": []` to clear it. Omitting a joint's `start_ms` retriggers it at the current scene time, even for the same bone. To keep another joint running, resend its original start and initial conditions. Both gesture and joint starts use nonnegative integer milliseconds through 9,007,199,254,740,991.
+- The simulation solves the damped motion from its original inputs at adjacent 5 ms ticks and interpolates between them. Pausing holds the release. A second camera samples the same frozen time. A local clip seek leaves it alone. Seeking or reversing the scene resamples it, including the inactive interval before its start.
+
+### Restore gestures and joint releases
+
+On a mounted web stage, draw after sending edits, then call `stage.captureTake(actorId)`. On success, pass the returned `take` to `stage.replayTake(actorId, take)` with the same actor and compatible rig loaded. Replay pauses the scene. Clear [temporary drawing overrides](AUTHORING.md#bending-one-drawing) and bone previews before capturing. A take covers one actor's pose inputs. Keep the session history to reproduce other actors, queued commands and effects.
+
+Captures use either `poseLayer` or `poseLayers`. Joint releases travel separately in `jointSprings`. Timed gestures and releases save `frameTimeMs` and each resolved `start_ms`. Keep the initial velocity and any `frameRemainderMs` so subsequent steps resume on the same ticks. The local clip clock is `timeMs`. A missing origin in a nonempty timed set fails replay and preserves the previous state.
+
+Older captures remain readable. Missing selections clear the corresponding controls. Check `actorPoseLayers` and `actorJointSprings` on the destination before replaying a take that uses them. For a Rust `PlaybackTake` literal without these features, set `pose_layers`, `joint_springs` and `frame_remainder_ms` to `None`.
+
+When replacing a rig while preserving an instance, the simulation rebinds gestures and joint releases by name. It drops the affected set as a whole if a bone disappears or the new hierarchy makes two gesture branches overlap. A fresh instance starts with both sets empty.
+
 ## Event boundaries
 
 Positive playback emits crossings in `(previous, current]`. Explicit playback also includes the origin on its first advance. At a transition the engine reports outgoing markers, completion and incoming origin markers in that order. The same clip can appear repeatedly. A loop can have distinct markers at the endpoint and at zero. A ping-pong turn belongs to the arriving leg exactly once. `direction` is 1 on the outward leg and −1 on the return leg. Equal-time markers retain author order in both directions.

@@ -397,6 +397,9 @@ fn validate_surfels_and_bindings(
 
 pub fn validate_asset_pack(pack: &VoxletAssetPack, limits: &VoxletLimits) -> ValidationReport {
     let mut rep = ValidationReport::default();
+    if let Err(e) = pack.validate_extensions(limits) {
+        rep.errors.push(e.to_string());
+    }
     if let Some(pal) = &pack.palette {
         if pal.slots.len() < 2 {
             rep.errors

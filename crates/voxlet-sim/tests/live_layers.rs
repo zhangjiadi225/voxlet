@@ -27,6 +27,8 @@ fn simulation() -> VoxletSimulation {
         frames,
         anchors: Default::default(),
         sampling: LayerSampling::Linear,
+        mask_bone: None,
+        mask_only: false,
     };
     let layers = vec![
         layer(
@@ -123,6 +125,178 @@ fn simulation() -> VoxletSimulation {
     };
     let bytes = bundle.encode_vxc().unwrap();
     VoxletSimulation::new(VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap())
+}
+
+#[test]
+fn a_hidden_live_actor_does_not_block_a_regular_card_behind_it() {
+    let mut bundle = simulation().bundle;
+    bundle.actors[0].initial_position = [0., -2., 0.];
+    bundle.actors[1].initial_position = [0.; 3];
+    bundle.actors[1].rig_id = "plain".into();
+    let mut plain = bundle.rigs[0].clone();
+    plain.id = "plain".into();
+    plain.extensions = None;
+    plain.clips[0].tracks.clear();
+    plain.bones.truncate(1);
+    plain.bones[0].rest_offset = [0., 0., 4.];
+    plain.bones[0].visual = BoneVisual::PixelCard {
+        card_id: "card".into(),
+        size_voxels: [8., 8.],
+    };
+    bundle.rigs.push(plain);
+    bundle.cards.push(PixelCardAsset {
+        id: "card".into(),
+        pivot_uv: [0.5, 0.5],
+        ..bundle.cards[0].clone()
+    });
+    let mut sim = VoxletSimulation::new(bundle);
+    sim.camera.target = Vec3::new(0., 0., 4.);
+    sim.camera.yaw_rad = 0.;
+    sim.camera.pitch_rad = 0.;
+    sim.camera.ortho_height_voxels = 24.;
+    for part in ["upper", "fore", "hand"] {
+        sim.set_layer_override(
+            "a",
+            part,
+            Some(LayerOverride {
+                hidden: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    }
+    let frame = sim.evaluate_snapshot();
+    assert!(frame.layer_instances.is_empty());
+    assert_eq!(frame.card_instances.len(), 1);
+    // The front actor's fallback box covers the entire 8 × 8 card.
+    assert_eq!(sim.pick_actor_at_ndc(0., 0., 1.).as_deref(), Some("a"));
+    assert_eq!(
+        sim.pick_non_layered_actor_at_ndc(0., 0., 1.).as_deref(),
+        Some("b")
+    );
+    // Left of the card only the front actor's box remains.
+    assert_eq!(sim.pick_actor_at_ndc(-0.5, 0., 1.).as_deref(), Some("a"));
+    assert_eq!(sim.pick_non_layered_actor_at_ndc(-0.5, 0., 1.), None);
+}
+
+fn touching_hands() -> VoxletSimulation {
+    use voxlet_format::{
+        interactions::{ActorPoint, Contact, Response},
+        RigDriverCombine, RigDriverInput, RigDriverSample, RigDriverSampleValue, RigDriverScope,
+        RigDriverSpec, RigDriverTarget, RigParamKind, RigParamSpec,
+    };
+
+    let mut bundle = simulation().bundle;
+    bundle.actors[1].initial_position = bundle.actors[0].initial_position;
+    let rig = &mut bundle.rigs[0];
+    let mut touch = rig.clips[0].clone();
+    touch.id = "touch".into();
+    touch.tracks[0].keyframes[0].frame_index = 1;
+    rig.clips.push(touch);
+    let ext = rig.extensions.as_mut().unwrap();
+    ext.params.push(RigParamSpec {
+        id: "pressure".into(),
+        kind: RigParamKind::Scalar,
+        unit: String::new(),
+        default_value: 0.,
+        min: 0.,
+        max: 1.,
+        allow_action: true,
+        allow_host: false,
+    });
+    ext.drivers.push(RigDriverSpec {
+        id: "hide_forearm".into(),
+        scope: RigDriverScope::ActorShared,
+        input: RigDriverInput::Param { param_index: 0 },
+        target: RigDriverTarget::PartVisibility { bone_index: 1 },
+        combine: RigDriverCombine::Exclusive,
+        samples: [0., 1.]
+            .map(|input| RigDriverSample {
+                input,
+                value: RigDriverSampleValue::Bool { value: input == 0. },
+            })
+            .into(),
+    });
+    let hand = |actor: &str| ActorPoint {
+        actor: actor.into(),
+        part: Some("hand".into()),
+        anchor: None,
+        offset: [0.; 3],
+    };
+    bundle.environment.interactions.contacts.push(Contact {
+        source: hand("a"),
+        target: hand("b"),
+        radius: 0.5,
+        falloff: 0.,
+        response: Response {
+            actor: "b".into(),
+            action: Some("touch".into()),
+            drive: Default::default(),
+            param: Some("pressure".into()),
+        },
+    });
+    let bytes = bundle.encode_vxc().unwrap();
+    VoxletSimulation::new(VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap())
+}
+
+#[test]
+fn contact_changes_drawing_and_visibility_without_consuming_an_event() {
+    use voxlet_sim::{layers::LayerInfo, packet::EngineEvent};
+
+    let mut sim = touching_hands();
+    let read = |layers: Vec<LayerInfo>| (layers[0].frame, layers[2].hidden);
+    let edges = |sim: &mut VoxletSimulation| {
+        sim.drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                EngineEvent::ContactChanged { active, .. } => Some(active),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let cursor = sim.control_cursor(1);
+    let current = sim.peek_world();
+    let b = current.actor("b").unwrap();
+    assert_eq!(b.requested, "touch");
+    assert_eq!(current.frame.layer_instances[b.layers.start].frame, 1);
+    assert_eq!(b.hidden_bones, [1]);
+    assert_eq!(read(sim.live_layers("b")), (1, true));
+    assert_eq!(read(sim.live_layers_at("b", None)), (1, true));
+    assert_eq!(read(sim.live_layers("a")), (0, false));
+    assert_eq!(sim.control_cursor(1), cursor);
+    assert_eq!(sim.time_ms, current.frame.time_ms);
+    assert_eq!(sim.peek_world().frame.frame_id, current.frame.frame_id);
+    assert!(edges(&mut sim).is_empty());
+
+    let presented = sim.step_observed(0.);
+    assert_eq!(read(sim.live_layers("b")), (1, true));
+    assert_eq!(edges(&mut sim), [true]);
+    sim.set_layer_override(
+        "a",
+        "hand",
+        Some(LayerOverride {
+            dx: 4.,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    assert_eq!(read(sim.live_layers("b")), (0, false));
+    assert_eq!(read(sim.live_layers_at("b", Some(&presented))), (1, true));
+    assert!(edges(&mut sim).is_empty());
+    let mut separated = sim.step_observed(0.);
+    assert_eq!(edges(&mut sim), [false]);
+
+    // With no visible sample of this actor, query the new contact even if
+    // another actor is visible or the roster was replaced.
+    sim.set_layer_override("a", "hand", None).unwrap();
+    assert_eq!(read(sim.live_layers_at("b", Some(&separated))), (0, false));
+    let b = separated.actors.pop().unwrap();
+    assert_eq!(read(sim.live_layers_at("b", Some(&separated))), (1, true));
+    separated.actors.push(b);
+    let mut reordered = sim.bundle.clone();
+    reordered.actors.swap(0, 1);
+    sim.reconcile_members(reordered);
+    assert_eq!(read(sim.live_layers_at("b", Some(&separated))), (1, true));
 }
 
 #[test]
@@ -235,7 +409,21 @@ fn invalid_overrides_preserve_existing_edits_and_reset_resamples_the_current_clo
         hidden: Some(false),
         ..Default::default()
     };
+    sim.set_layer_override(
+        "a",
+        "hand",
+        Some(LayerOverride {
+            bend: Some([0., 0.]),
+            ..value
+        }),
+    )
+    .unwrap();
+    let cursor = sim.control_cursor(1);
     sim.set_layer_override("a", "hand", Some(value)).unwrap();
+    assert_eq!(sim.actor_edits()[0].layers["hand"], value);
+    assert!(sim
+        .set_layer_override("a", "*", Some(Default::default()))
+        .is_err());
     for bad in [
         LayerOverride {
             frame: Some(2),
@@ -252,6 +440,7 @@ fn invalid_overrides_preserve_existing_edits_and_reset_resamples_the_current_clo
     for (actor, part) in [("missing", "hand"), ("a", "missing"), ("a", "*")] {
         assert!(sim.set_layer_override(actor, part, Some(value)).is_err());
     }
+    assert_eq!(cursor, sim.control_cursor(1));
     sim.seek_actor_time_ms("a", "wave", 750).unwrap();
     assert_eq!(sim.evaluate_snapshot().layer_instances[0].bone_index, 2);
     sim.set_layer_override("a", "*", None).unwrap();
@@ -383,4 +572,129 @@ fn replay_cannot_silently_record_an_unsaved_layer_preview() {
     assert!(sim.live_layers("a")[2].hidden);
     sim.replay_take("a", &take, |_, _| Ok(())).unwrap();
     assert!(!sim.live_layers("a")[2].hidden);
+}
+
+#[test]
+fn bends_are_actor_local_and_releasing_a_drawing_preserves_the_existing_transform() {
+    let mut sim = simulation();
+    let cursor = sim.control_cursor(1);
+    let value = LayerOverride {
+        bend: Some([0.25, -0.2]),
+        dx: 1.,
+        ..Default::default()
+    };
+    sim.set_layer_override("a", "hand", Some(value)).unwrap();
+    assert_ne!(cursor, sim.control_cursor(1));
+    let cursor = sim.control_cursor(1);
+    let edit = sim.layer_frame_edit("a", "hand", Some(1)).unwrap().unwrap();
+    assert_eq!(
+        edit,
+        LayerOverride {
+            frame: Some(1),
+            ..value
+        }
+    );
+    assert_eq!(cursor, sim.control_cursor(1));
+    sim.set_layer_override("a", "hand", Some(edit)).unwrap();
+    assert_eq!(
+        sim.layer_frame_edit("a", "hand", None).unwrap(),
+        Some(value)
+    );
+    assert!(sim.layer_frame_edit("a", "*", Some(1)).is_err());
+    assert!(sim.layer_frame_edit("a", "hand", Some(2)).is_err());
+    let cursor = sim.control_cursor(1);
+    let rounds_to_edge = f32::from_bits(0.5f32.to_bits() - 1);
+    for bend in [[0.5, 0.], [0., -0.5], [0., f32::NAN], [rounds_to_edge, 0.]] {
+        assert!(sim
+            .set_layer_override(
+                "a",
+                "hand",
+                Some(LayerOverride {
+                    bend: Some(bend),
+                    ..value
+                })
+            )
+            .is_err());
+    }
+    assert_eq!(cursor, sim.control_cursor(1));
+    let sample = sim.evaluate_rendered();
+    let hand = |actor| {
+        sample
+            .frame
+            .layer_instances
+            .iter()
+            .find(|l| l.actor_index == actor && l.bone_index == 2)
+            .unwrap()
+    };
+    assert_eq!(hand(0).bend, value.bend);
+    assert_eq!(hand(1).bend, None);
+}
+
+#[test]
+fn neutral_edits_release_the_preview_and_change_the_cursor_only_once() {
+    let mut sim = simulation();
+    let bent = LayerOverride {
+        bend: Some([0., 0.25]),
+        ..Default::default()
+    };
+    let zero = LayerOverride {
+        bend: Some([-0., 0.]),
+        ..Default::default()
+    };
+    for release in [zero, LayerOverride::default()] {
+        sim.set_layer_override("a", "hand", Some(bent)).unwrap();
+        let cursor = sim.control_cursor(1);
+        assert_eq!(sim.actor_edits()[0].layers["hand"], bent);
+        let sample = sim.evaluate_rendered();
+        assert_eq!(sim.capture_take(&sample, "a").unwrap_err(), "previewActive");
+
+        sim.set_layer_override("a", "hand", Some(release)).unwrap();
+        assert_ne!(cursor, sim.control_cursor(1));
+        let cursor = sim.control_cursor(1);
+        assert!(sim.actor_edits().is_empty());
+        assert_eq!(sim.live_layers("a")[0].bend, None);
+        let sample = sim.evaluate_rendered();
+        assert_eq!(sample.frame.layer_instances[0].bend, None);
+        assert!(sim.capture_take(&sample, "a").is_ok());
+        for neutral in [Some(release), None] {
+            sim.set_layer_override("a", "hand", neutral).unwrap();
+            assert_eq!(cursor, sim.control_cursor(1));
+        }
+    }
+}
+
+#[test]
+fn mask_sources_are_resolved_by_bone_and_must_remain_rigid() {
+    let mut bundle = simulation().bundle;
+    let live = bundle.rigs[0]
+        .extensions
+        .as_mut()
+        .unwrap()
+        .live_layers
+        .as_mut()
+        .unwrap();
+    live.layers[0].mask_bone = Some(0);
+    live.layers[1].mask_only = true;
+    let mut sim = VoxletSimulation::new(bundle);
+    let edit = LayerOverride {
+        bend: Some([0.2, 0.]),
+        ..Default::default()
+    };
+    let cursor = sim.control_cursor(1);
+    assert!(sim.set_layer_override("a", "upper", Some(edit)).is_err());
+    sim.set_layer_override(
+        "a",
+        "upper",
+        Some(LayerOverride {
+            bend: Some([0., 0.]),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    assert_eq!(cursor, sim.control_cursor(1));
+    sim.set_layer_override("a", "hand", Some(edit)).unwrap();
+    let frame = sim.evaluate_snapshot();
+    assert_eq!(frame.layer_instances[0].mask_bone, Some(0));
+    assert!(frame.layer_instances[1].mask_only);
+    assert_eq!(sim.live_layers("a")[0].mask.as_deref(), Some("upper"));
 }

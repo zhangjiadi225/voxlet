@@ -96,6 +96,13 @@ impl VoxletEngineRuntime {
         json!({
             "runtimeActors": true,
             "actorControl": true,
+            "actorPoseLayers": true,
+            "actorJointSprings": true,
+            "sessionEdits": true,
+            "layerMasks": true,
+            "layerBend": true,
+            "liveLayerPicking": true,
+            "liveLayerHitRegions": true,
             "animationEvents": true,
             "effectTimeline": true,
             "rigDrivers": true,

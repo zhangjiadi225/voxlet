@@ -16,6 +16,7 @@ Voxlet 把素材编译成能在多端运行的角色和场景。Studio 是用来
 | 让智能体在世界中持续生活 | [从一句话到可扩展的世界](../skills/voxlet-craft/references/agent-worlds.md) · [查找和占用位置](PARTICLE_WORLDS.md#find-and-reserve-a-site) | 区分已发布状态、当前姿态和可回放的输入 |
 | 只分享一段动画 | [局部修复和独立导出](SPRITE_PLAN.md#share-selected-drawings) | 核对选中的画面、停留时间和可公开的标记 |
 | 让智能体控制角色 | [实时控制](AGENT_RUNTIME.md) · [动作](ANIMATION.md) · [特效](EFFECTS.md) | 观察的是哪个会话，指令是否生效，谁负责推进时间 |
+| 扩展角色表演、部件点选和互动重播 | [三阶段方案](plans/live-performance/plan.md) · [实施清单](plans/live-performance/todo.md) · [实测结果](plans/live-performance/results.md) | 哪些已能调用、还要验证什么、什么时候值得改资产格式 |
 | 运行工具 | [命令参考](../skills/voxlet-usage/references/cli-reference.md) · [官方示例](../examples/) | 以本地 `voxlet <command> --help` 和 `voxlet schema --list` 为准 |
 | 看性能数据 | [渲染基准](BENCHMARK_REPORT.zh-CN.md) · [创作容量](AUTHORING_CAPACITY.md) | 测试硬件、输入、分辨率、失败和重试 |
 

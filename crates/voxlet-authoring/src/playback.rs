@@ -418,6 +418,51 @@ pub(crate) fn pixel_frame<'a>(
     })
 }
 
+/// A live drawing's joint is already in source pixels. Its evaluated bone
+/// supplies the canvas scale and orientation exactly once, for both
+/// inspection and physical interactions.
+pub(crate) fn live_marker(
+    rigs: &[voxlet_format::RigTemplate],
+    rig_id: &str,
+    canvas: [u16; 2],
+    part: &str,
+    anchor: Option<&str>,
+) -> Result<(usize, Vec3), String> {
+    let rig = rigs
+        .iter()
+        .find(|r| r.id == rig_id)
+        .ok_or("missing actor rig")?;
+    let index = rig
+        .bones
+        .iter()
+        .position(|b| b.id == part)
+        .ok_or_else(|| format!("missing layer {part}"))?;
+    let drawing = rig
+        .extensions
+        .as_ref()
+        .and_then(|e| e.live_layers.as_ref())
+        .ok_or("missing live drawing")?;
+    if drawing.canvas != canvas {
+        return Err("live drawing and source map have different canvases".into());
+    }
+    let layer = drawing
+        .layers
+        .iter()
+        .find(|l| usize::from(l.bone_index) == index)
+        .ok_or("missing live drawing")?;
+    let point = match anchor {
+        Some(id) => *layer
+            .anchors
+            .get(id)
+            .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
+        None => layer.pivot,
+    };
+    Ok((
+        index,
+        (Vec2::from(point) - Vec2::from(layer.pivot)).extend(0.),
+    ))
+}
+
 pub fn locate(
     world: &VoxletWorldBundle,
     source: &SourceMap,
@@ -431,37 +476,20 @@ pub fn locate(
     }
     match source {
         SourceMap::Pixels { frames } => pixel_frame(world, frames, frame, pose)?.locate(marker),
-        SourceMap::LiveLayers { .. } => {
+        SourceMap::LiveLayers { canvas, .. } => {
             if marker.particle.is_some() {
                 return Err("a particle marker requires a surface".into());
             }
-            let rig = world
-                .rigs
-                .iter()
-                .find(|r| r.id == pose.rig_id)
-                .ok_or("missing actor rig")?;
-            let index = rig
-                .bones
-                .iter()
-                .position(|b| b.id == *part)
-                .ok_or_else(|| format!("missing layer {part}"))?;
+            let (index, offset) = live_marker(
+                &world.rigs,
+                &pose.rig_id,
+                *canvas,
+                part,
+                marker.anchor.as_deref(),
+            )?;
             let basis = *pose.bones.get(index).ok_or("missing evaluated pose")?;
-            let layer = rig
-                .extensions
-                .as_ref()
-                .and_then(|e| e.live_layers.as_ref())
-                .and_then(|l| l.layers.iter().find(|l| l.bone_index as usize == index))
-                .ok_or("missing live drawing")?;
-            let point = match &marker.anchor {
-                Some(id) => *layer
-                    .anchors
-                    .get(id)
-                    .ok_or_else(|| format!("missing anchor {part}/{id}"))?,
-                None => layer.pivot,
-            };
-            let offset = Vec2::from(point) - Vec2::from(layer.pivot);
             Ok(Location {
-                position: basis.transform_point3(offset.extend(0.)).to_array(),
+                position: basis.transform_point3(offset).to_array(),
                 visible_pixels: None,
                 frame: None,
                 image_id: None,

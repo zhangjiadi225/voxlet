@@ -5,7 +5,7 @@ use crate::{camera::advance_camera_track, PacketEffect, Reporter, VoxletSimulati
 #[cfg(test)]
 mod tests;
 
-const MAX_EXACT_MS: u64 = (1 << 53) - 1;
+pub(crate) const MAX_EXACT_MS: u64 = (1 << 53) - 1;
 
 impl VoxletSimulation {
     pub(super) fn timeline_speed(&self, scale: f32) -> Result<f32, String> {

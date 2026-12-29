@@ -4,45 +4,22 @@ mod agents;
 #[cfg(target_os = "macos")]
 mod clients;
 mod courier;
+mod hit_regions;
 mod mcp;
 mod roaming;
 mod services;
 mod storage;
 
-use std::{
-    sync::{Arc, Mutex},
-    thread,
-    time::Duration,
-};
+use std::{sync::Mutex, thread, time::Duration};
 
+use hit_regions::{DragToken, PetHitSample, PetHitState, WindowMetrics};
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, State, Window,
+    AppHandle, Manager, State, Window, WindowEvent,
 };
 
-struct PetHitState {
-    /// Normalized `[x_min, y_min, x_max, y_max]` interactive regions in `[0.0..=1.0]` window coordinates.
-    regions: Vec<[f64; 4]>,
-    drag_active: bool,
-    click_through_enabled: bool,
-    last_ignored: bool,
-    local_cursor_x: Option<f64>,
-}
-
-impl Default for PetHitState {
-    fn default() -> Self {
-        Self {
-            regions: vec![[0.18, 0.14, 0.82, 0.90]],
-            drag_active: false,
-            click_through_enabled: true,
-            last_ignored: false,
-            local_cursor_x: None,
-        }
-    }
-}
-
-type SharedPetHitState = Arc<Mutex<PetHitState>>;
+type SharedPetHitState = Mutex<PetHitState>;
 
 /// Click-through temporarily suppresses DOM mouse moves. Expose only the
 /// horizontal fraction inside our own overlay while the visitor follows.
@@ -51,42 +28,146 @@ fn visitor_cursor(state: State<'_, SharedPetHitState>) -> Option<f64> {
     state
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .local_cursor_x
+        .cursor()
+        .map(|point| point[0])
+}
+
+#[tauri::command]
+fn begin_pet_hit_session(state: State<'_, SharedPetHitState>) -> u64 {
+    state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .begin_player()
+}
+
+#[tauri::command]
+fn end_pet_hit_session(state: State<'_, SharedPetHitState>, epoch: u64) {
+    state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .end_player(epoch);
+}
+
+/// Expose normalized coordinates only while inside this window.
+#[tauri::command]
+fn pet_hit_cursor(state: State<'_, SharedPetHitState>) -> Option<([u64; 2], Option<[f64; 2]>)> {
+    let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    Some((guard.player_revision()?, guard.cursor()))
 }
 
 /// Only the visible pet, controls and open panels should intercept desktop input.
 #[tauri::command]
-fn set_pet_hit_regions(state: State<'_, SharedPetHitState>, mut regions: Vec<[f64; 4]>) {
-    regions.retain(|r| r.iter().all(|v| v.is_finite()) && r[2] > r[0] && r[3] > r[1]);
-    if regions.is_empty() {
-        return;
-    }
-    for coordinate in regions.iter_mut().flatten() {
-        *coordinate = coordinate.clamp(0.0, 1.0);
-    }
-    state.lock().unwrap_or_else(|e| e.into_inner()).regions = regions;
+fn set_pet_hit_regions(state: State<'_, SharedPetHitState>, regions: Vec<[f64; 4]>) {
+    state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_legacy_hit_regions(regions);
+}
+
+/// Applies a versioned hit-region sample normalized to `[0.0..=1.0]` inner window coordinates.
+/// Echo the current revision, or null when the session/frame is stale.
+#[tauri::command]
+fn set_pet_hit_sample(state: State<'_, SharedPetHitState>, sample: PetHitSample) -> Option<u64> {
+    state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .apply_hit_sample(sample)
 }
 
 /// Marks whether an in-window pointer drag is active so cursor events stay captured.
 #[tauri::command]
-fn set_pet_drag_active(state: State<'_, SharedPetHitState>, active: bool) {
-    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-    guard.drag_active = active;
+fn set_pet_drag_active(
+    state: State<'_, SharedPetHitState>,
+    active: bool,
+    token: Option<DragToken>,
+) -> bool {
+    state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_drag_active(active, token)
 }
 
-/// Updates the native click-through state for the imported player.
+/// Tauri queues changes from other threads. Make the native write and its
+/// acknowledgement one main-thread operation, even for legacy callers.
+fn on_window_thread<T: Send + 'static>(
+    app: &AppHandle,
+    update: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let (done, wait) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = done.send(update());
+    })
+    .map_err(|e| e.to_string())?;
+    wait.recv().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn set_ignore_cursor_events(
-    window: Window,
-    state: State<'_, SharedPetHitState>,
-    ignore: bool,
-) -> Result<(), String> {
-    window
-        .set_ignore_cursor_events(ignore)
-        .map_err(|e| e.to_string())?;
+fn set_ignore_cursor_events(app: AppHandle, window: Window, ignore: bool) -> Result<(), String> {
+    on_window_thread(&app, move || {
+        window
+            .state::<SharedPetHitState>()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .apply_ignore(ignore, |value| window.set_ignore_cursor_events(value))
+            .map_err(|e| e.to_string())
+    })?
+}
+
+/// Inform the player about invalidation even if the window's logical size did
+/// not change. Cursor reads also echo the revision in case an event is missed.
+fn update_input(app: &AppHandle, update: impl FnOnce(&mut PetHitState)) {
+    let state = app.state::<SharedPetHitState>();
     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-    guard.last_ignored = ignore;
-    Ok(())
+    let previous = guard.player_revision();
+    update(&mut guard);
+    let current = guard.player_revision();
+    drop(guard);
+    if current == previous {
+        return;
+    }
+    if let (Some([epoch, revision]), Some(window)) = (current, app.get_webview_window("main")) {
+        let _ = window.eval(format!(
+            "window.dispatchEvent(new CustomEvent('voxlet-hit-reset',{{detail:[{epoch},{revision}]}}))"
+        ));
+    }
+}
+
+fn poll_window(window: &tauri::WebviewWindow) {
+    if !window.is_visible().unwrap_or(false) {
+        return update_input(window.app_handle(), PetHitState::on_window_hidden);
+    }
+    let (Ok(cursor), Ok(pos), Ok(size), Ok(scale_factor)) = (
+        window.cursor_position(),
+        window.inner_position(),
+        window.inner_size(),
+        window.scale_factor(),
+    ) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    let Some(cursor_scale) = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+    else {
+        return;
+    };
+    #[cfg(not(target_os = "macos"))]
+    let cursor_scale = scale_factor;
+    let metrics = WindowMetrics {
+        inner_x: pos.x,
+        inner_y: pos.y,
+        inner_width: size.width,
+        inner_height: size.height,
+        scale_factor,
+        cursor_scale,
+    };
+    update_input(window.app_handle(), |state| {
+        if let Some(ignore) = state.poll_cursor(metrics, [cursor.x, cursor.y]) {
+            let _ = state.apply_ignore(ignore, |value| window.set_ignore_cursor_events(value));
+        }
+    });
 }
 
 /// Starts a native OS drag for the frameless transparent companion window.
@@ -150,11 +231,28 @@ fn main() {
         }
         _ => (),
     }
-    let hit_state: SharedPetHitState = Arc::new(Mutex::new(PetHitState::default()));
-
     tauri::Builder::default()
-        .manage(hit_state)
+        .manage(SharedPetHitState::default())
         .manage(agents::SharedLinks::default())
+        .on_window_event(move |window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                WindowEvent::Focused(false) | WindowEvent::CloseRequested { .. } => {
+                    update_input(window.app_handle(), PetHitState::invalidate_input);
+                }
+                WindowEvent::Destroyed => {
+                    update_input(window.app_handle(), PetHitState::on_window_destroyed);
+                }
+                WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    update_input(window.app_handle(), |state| {
+                        state.on_scale_factor_changed(*scale_factor)
+                    });
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.manage(clients::Invitations::default());
@@ -205,15 +303,15 @@ fn main() {
                         }
                     }
                     "reset_clickthrough" => {
-                        {
-                            let state = app.state::<SharedPetHitState>();
-                            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                            guard.drag_active = false;
-                            guard.click_through_enabled = true;
-                            guard.last_ignored = false;
-                        }
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.set_ignore_cursor_events(false);
+                            let _ = on_window_thread(app, move || {
+                                update_input(window.app_handle(), |state| {
+                                    state.reset_click_through();
+                                    let _ = state.apply_ignore(false, |value| {
+                                        window.set_ignore_cursor_events(value)
+                                    });
+                                });
+                            });
                         }
                     }
                     "quit" => {
@@ -250,49 +348,15 @@ fn main() {
             // Poll global OS cursor coordinates at 40 Hz so transparent regions stay click-through
             // without locking out pointer re-entry once the WebView stops receiving DOM mouse events.
             let poll_handle = app.handle().clone();
-            let poll_state = app.state::<SharedPetHitState>().inner().clone();
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_millis(25));
                 let Some(window) = poll_handle.get_webview_window("main") else {
                     break;
                 };
-                let (Ok(cursor), Ok(pos), Ok(size)) = (
-                    window.cursor_position(),
-                    window.outer_position(),
-                    window.outer_size(),
-                ) else {
-                    continue;
-                };
-                let ww = size.width as f64;
-                let wh = size.height as f64;
-                if ww <= 0.0 || wh <= 0.0 {
-                    continue;
-                }
-                let nx = (cursor.x - pos.x as f64) / ww;
-                let ny = (cursor.y - pos.y as f64) / wh;
-
-                let next_ignore = {
-                    let mut guard = poll_state.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.local_cursor_x =
-                        ((0.0..=1.0).contains(&nx) && (0.0..=1.0).contains(&ny)).then_some(nx);
-                    let inside_interactive = guard.drag_active
-                        || guard.regions.iter().any(|&[left, top, right, bottom]| {
-                            (left..=right).contains(&nx) && (top..=bottom).contains(&ny)
-                        });
-                    let should_ignore = guard.click_through_enabled && !inside_interactive;
-                    if should_ignore != guard.last_ignored {
-                        guard.last_ignored = should_ignore;
-                        Some(should_ignore)
-                    } else {
-                        None
-                    }
-                };
-
-                if let Some(ignore) = next_ignore {
-                    if window.set_ignore_cursor_events(ignore).is_err() {
-                        let mut guard = poll_state.lock().unwrap_or_else(|e| e.into_inner());
-                        guard.last_ignored = !ignore;
-                    }
+                // Keep polling and tray changes in the same event loop. Wait for
+                // completion so a blocked desktop cannot accumulate stale polls.
+                if on_window_thread(&poll_handle, move || poll_window(&window)).is_err() {
+                    break;
                 }
             });
 
@@ -300,10 +364,14 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             visitor_cursor,
+            begin_pet_hit_session,
+            end_pet_hit_session,
+            pet_hit_cursor,
             roaming::visitor_space,
             roaming::move_visitor,
             resize_companion,
             set_pet_hit_regions,
+            set_pet_hit_sample,
             set_pet_drag_active,
             set_ignore_cursor_events,
             start_window_drag,

@@ -25,6 +25,24 @@ enum Request {
         cursor: String,
         packets: Vec<super::HostPacket>,
     },
+    CheckSessionEdit {
+        cursor: String,
+        actor_id: String,
+        edit: super::session::Edit,
+    },
+    ApplySessionEdit {
+        cursor: String,
+        actor_id: String,
+        edit: super::session::Edit,
+    },
+    PickLiveLayerAt {
+        ndc_x: f32,
+        ndc_y: f32,
+    },
+    LiveLayerHitRegions {
+        ndc_x: f32,
+        ndc_y: f32,
+    },
     ActorPose {
         actor_id: String,
         #[serde(default)]
@@ -73,6 +91,22 @@ impl VoxletEngineRuntime {
                     .map(|snapshot| snapshot.to_string()),
                 Request::CheckActions { cursor, packets } => rt.act(&cursor, packets, true),
                 Request::Act { cursor, packets } => rt.act(&cursor, packets, false),
+                Request::CheckSessionEdit {
+                    cursor,
+                    actor_id,
+                    edit,
+                } => rt.session_edit(&cursor, actor_id, edit, true),
+                Request::ApplySessionEdit {
+                    cursor,
+                    actor_id,
+                    edit,
+                } => rt.session_edit(&cursor, actor_id, edit, false),
+                Request::PickLiveLayerAt { ndc_x, ndc_y } => {
+                    Ok(rt.pick_live_layer_at_json(ndc_x, ndc_y))
+                }
+                Request::LiveLayerHitRegions { ndc_x, ndc_y } => {
+                    rt.live_layer_hit_regions([ndc_x, ndc_y])
+                }
                 Request::ActorPose {
                     actor_id,
                     surface_id,
@@ -126,8 +160,7 @@ impl VoxletEngineRuntime {
                         }
                         Ok(())
                     })?;
-                    rt.invalidated_actors.clear();
-                    rt.observed = Some(frame);
+                    rt.record_submission(frame);
                     rt.reset_pose_comparison();
                     rt.capture_json(&actor_id, &surface_id)
                 }

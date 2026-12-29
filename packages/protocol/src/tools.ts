@@ -17,6 +17,8 @@ export interface VoxletJsonSchema {
   required?: string[];
   default?: unknown;
   minimum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   maximum?: number;
   minItems?: number;
   maxItems?: number;
@@ -139,6 +141,8 @@ export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
         'setAgentParam',
         'clearAgentParam',
         'setActorPoseLayer',
+        'setActorPoseLayers',
+        'setActorJointSprings',
         'setClipMarkers',
         'playActorSequence',
         'spawnActor',
@@ -167,6 +171,43 @@ export const VOXLET_HOST_PACKET_SCHEMA: VoxletJsonSchema = {
     },
     actor_id: { type: 'string', description: 'Exact actor_id from bundle summary (e.g. "hero_sprite").' },
     clip_id: { type: 'string', description: 'Exact clip_id from bundle summary (e.g. "idle").' },
+    joints: {
+      type: 'array',
+      description: 'Replace damped joint rotations on one actor. Empty clears. Omit start_ms to trigger now.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['bone_id', 'axis', 'rest_deg', 'initial_deg', 'max_deg', 'frequency_hz', 'damping_ratio'],
+        properties: {
+          bone_id: { type: 'string' },
+          axis: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+          rest_deg: { type: 'number', minimum: -180, maximum: 180 },
+          initial_deg: { type: 'number' },
+          max_deg: { type: 'number', exclusiveMinimum: 0, maximum: 180 },
+          frequency_hz: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 100 },
+          damping_ratio: { type: 'number', exclusiveMinimum: 0 },
+          velocity_deg_s: { type: 'number' },
+          start_ms: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+        },
+      },
+    },
+    layers: {
+      type: 'array',
+      description: 'Replace all overlays on one actor with disjoint bone subtrees. An empty array clears them.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['root_bone_id', 'clip_id', 'weight'],
+        properties: {
+          root_bone_id: { type: 'string' }, clip_id: { type: 'string' },
+          weight: { type: 'number', minimum: 0, maximum: 1 },
+          start_ms: {
+            type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER,
+            description: 'Scene time in ms. Omit to keep an existing root and clip running, or start now.',
+          },
+        },
+      },
+    },
     layer: {
       type: ['object', 'null'],
       description: 'Host-configured local pose overlay on the specified bone and its descendants. Pass null to clear.',

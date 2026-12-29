@@ -19,6 +19,8 @@ import {
   EMPTY_STORYBOARD, captureScene, captureView, sameTarget,
   type Equipment, type SceneSettings, type SceneState,
 } from '../../playback';
+import type { SessionDocument } from './session/document';
+import { verifySessionSource } from './sessionPerformance';
 import { usePreview } from './usePreview';
 import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
 import { problemText } from '../../shared/problem';
@@ -57,6 +59,9 @@ function restoreAssets(project: StudioProject, keepSubject = false) {
   return { assets, board: mapTargets(project.board, key => ids.get(key)!) };
 }
 
+/** Only the studio's loaded asset can supply download permissions. */
+export type SessionSource = Pick<Source, 'bytes' | 'label' | 'notice' | 'localOnly'>;
+
 export function useStudioProjects({ stage, asset, assets, meta, board, settings, calibration, stopDemo, status, open, addTargets }: Options) {
   const { tr, lang } = useI18n();
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -65,6 +70,8 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState('');
   const [works, setWorks] = useState<SavedWork[]>([]);
+  const [session, setSession] = useState<SessionDocument & { source?: SessionSource }>();
+  const [pendingSession, setPendingSession] = useState<SessionDocument>();
   const job = useRef<AbortController | null>(null);
   const loaded = useRef<LoadedSource | null>(null);
   // Local imports already own their bytes. Cache only registered downloads so a
@@ -131,6 +138,24 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     const current = stage.current?.getInspectionMeta();
     if (src !== loaded.current || !current || !sameTarget(current, meta)) throw Error(tr('Scene changed', '场景已切换'));
     return project;
+  };
+
+  const sessionSource = (): SessionSource | undefined => {
+    const current = loaded.current;
+    if (meta && current?.id === asset.id && meta.loadGeneration === current.generation) {
+      const { bytes, label, notice, localOnly } = sourceOf(asset, current.bytes);
+      return { bytes, label, notice, localOnly };
+    }
+  };
+  const validateSessionBoard = async (document: SessionDocument, sequence: Board, signal: AbortSignal) => {
+    const mod = await loadStudioWasm();
+    const source = sessionSource()?.bytes;
+    if (!source) throw Error(tr('Load the original scene first', '请先加载原场景'));
+    await verifySessionSource(mod, source, document.cut, signal);
+    const project = await collect(sequence, signal);
+    signal.throwIfAborted();
+    if (source !== sessionSource()?.bytes) throw Error(tr('Scene changed', '场景已切换'));
+    validateProject(mod, project);
   };
 
   const create = async (sequence: Board, size: FrameSize, signal: AbortSignal) => {
@@ -422,6 +447,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   return {
     cache, downloadCount, title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
     preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, loadLibraryStudy, openCopy,
+    session, setSession, pendingSession, setPendingSession, sessionSource, validateSessionBoard, stage,
     calibration, draft, fitFrame: settings.fitFrame, openDrawing, colorBase, applyColor,
   };
 }

@@ -2,7 +2,7 @@ import type { VoxletLayerOverride } from '@voxlet/web';
 import { ProjectProblem } from '../../shared/problem.ts';
 import { mapTargets, type Source, type StudioProject } from './sources.ts';
 import {
-  choice, flag, integer, name, parseCamera, parseStoryboard, record, scalar,
+  choice, flag, hasBend, integer, name, parseCamera, parseStoryboard, record, scalar,
   type ActorState, type SceneState,
 } from '../../playback/index.ts';
 
@@ -25,13 +25,22 @@ function dictionary<T>(raw: unknown, key: string, read: (v: unknown, id: string)
   return Object.fromEntries(Object.entries(record(raw, key)).map(([id, v]) => [name(id, key), read(v, id)]));
 }
 
+function bend(raw: unknown): [number, number] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length !== 2) throw Error('bend');
+  const offset: [number, number] = [scalar(raw[0], 'bend'), scalar(raw[1], 'bend')];
+  return hasBend(offset) ? offset : undefined;
+}
+
 function layer(raw: unknown, key: string): VoxletLayerOverride {
   const l = record(raw, key);
+  const offset = bend(l.bend);
   return {
     dx: scalar(l.dx, 'dx'), dy: scalar(l.dy, 'dy'), scale: scalar(l.scale, 'scale', 0),
     angle: scalar(l.angle, 'angle'),
     frame: l.frame === undefined ? undefined : integer(l.frame, 'frame'),
     hidden: l.hidden === undefined ? undefined : flag(l.hidden, 'hidden'),
+    ...(offset ? { bend: offset } : {}),
   };
 }
 

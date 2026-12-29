@@ -49,6 +49,26 @@ export interface VoxletActorPoseLayer {
   weight: number;
 }
 
+/** A subtree with its own origin on the scene clock, independent of base clip changes. */
+export interface VoxletTimedPoseLayer extends VoxletActorPoseLayer {
+  /** Omit to continue the same root and clip, or start a new layer now. */
+  start_ms?: number;
+}
+
+/** An additive, damped rotation around a joint-local axis. */
+export interface VoxletJointSpring {
+  bone_id: string;
+  axis: [number, number, number];
+  rest_deg: number;
+  initial_deg: number;
+  max_deg: number;
+  frequency_hz: number;
+  damping_ratio: number;
+  velocity_deg_s?: number;
+  /** Omit to trigger at the current scene time. */
+  start_ms?: number;
+}
+
 /** Exact time in a logical action, independent of camera and frame cadence. */
 export interface VoxletClipMarker {
   name: string;
@@ -76,6 +96,9 @@ export type VoxletHostPacket =
   | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
   /** One layer per actor. Explicit null clears it without restarting playback. */
   | { cmd: 'setActorPoseLayer'; actor_id: string; layer: VoxletActorPoseLayer | null }
+  /** Replace all overlays on one actor. Roots must be disjoint. An empty list clears them. */
+  | { cmd: 'setActorPoseLayers'; actor_id: string; layers: VoxletTimedPoseLayer[] }
+  | { cmd: 'setActorJointSprings'; actor_id: string; joints: VoxletJointSpring[] }
   /** Null removes this instance's track. An empty track subscribes to completion only. */
   | { cmd: 'setClipMarkers'; actor_id: string; clip_id: string; markers: VoxletClipMarker[] | null }
   /** Intermediate clips play one period, then the final clip retains its native loop mode. */
@@ -269,10 +292,15 @@ export interface VoxletLayerOverride {
   /** Zero-based drawing index. */
   frame?: number;
   hidden?: boolean;
+  /** Offset the center of the drawing in pixels. The outer edges remain fixed. */
+  bend?: [number, number];
 }
 
 /** Transform offsets are relative to the animated pose. Frame and hidden are effective values. */
-export interface VoxletLayerInfo extends Required<VoxletLayerOverride> {
+export interface VoxletLayerInfo extends Required<Omit<VoxletLayerOverride, 'bend'>> {
+  bend?: [number, number];
+  mask?: string | null;
+  maskOnly?: boolean;
   part: string;
   parent: string | null;
   pivot: [number, number];
@@ -280,6 +308,29 @@ export interface VoxletLayerInfo extends Required<VoxletLayerOverride> {
   frameOverride: number | null;
   hiddenOverride: boolean | null;
 }
+
+/** A null hit is a valid miss in the last submitted live 2D drawing. */
+export type VoxletLiveLayerPick =
+  | {
+      ok: true;
+      loadGeneration: number;
+      frameId: number;
+      hasLiveLayers: boolean;
+      hit: {
+        actorId: string;
+        part: string;
+        frame: number;
+        /** Original drawing canvas coordinates, top-left origin, positive Y down. */
+        local: [number, number];
+      } | null;
+    }
+  | { ok: false; reason: 'unavailable' | 'invalidResponse' | 'noScene' | 'noFrame' | 'staleSample' | 'invalidPoint' };
+
+/** Local cursor neighbourhood, in normalized canvas coordinates with top-left origin. */
+export type VoxletLiveLayerRegions =
+  | { ok: true; loadGeneration: number; frameId: number; hasLiveLayers: boolean;
+      regions: [number, number, number, number][] }
+  | Extract<VoxletLiveLayerPick, { ok: false }>;
 
 /** Stored geometry, independent of the current animation sample. */
 export interface VoxletSurfaceSummary {
@@ -572,6 +623,13 @@ export interface VoxletViewDriverDiag {
 export interface VoxletRuntimeCapabilities {
   runtimeActors?: boolean;
   actorControl?: boolean;
+  actorPoseLayers?: boolean;
+  actorJointSprings?: boolean;
+  sessionEdits?: boolean;
+  layerMasks?: boolean;
+  layerBend?: boolean;
+  liveLayerPicking?: boolean;
+  liveLayerHitRegions?: boolean;
   animationEvents?: boolean;
   observedFrames?: boolean;
   effectTimeline?: boolean;
@@ -615,11 +673,33 @@ export interface VoxletTake {
   /** Absolute stationary placement at capture. Absent restores the authored root. */
   placement?: { position: [number, number, number]; yaw: number; scale: number };
   poseLayer?: VoxletActorPoseLayer;
+  /** Mutually exclusive with poseLayer. Captures always resolve the scene origin. */
+  poseLayers?: Required<VoxletTimedPoseLayer>[];
+  jointSprings?: Required<VoxletJointSpring>[];
+  /** Sub-millisecond remainder for continuing a captured scene clock. */
+  frameRemainderMs?: number;
 }
 
 export type VoxletTakeResult =
   | { ok: true; take: VoxletTake; pose: VoxletActorPose }
   | { ok: false; reason: string };
+
+/** Trusted host edits. Each request is scoped to one separately supplied actor. */
+export type VoxletSessionEdit =
+  | { cmd: 'setActorPoseLayers'; layers: VoxletTimedPoseLayer[] }
+  | { cmd: 'setActorJointSprings'; joints: VoxletJointSpring[] }
+  | { cmd: 'setLayerFrame'; part: string; frame: number | null };
+
+export type VoxletSessionEditResult =
+  | { ok: true; cursor: string; actorId: string; timeMs: number; edit: VoxletSessionEdit }
+  | { ok: false; reason: string };
+
+export type VoxletSessionEditRequest = {
+  op: 'checkSessionEdit' | 'applySessionEdit';
+  cursor: string;
+  actorId: string;
+  edit: VoxletSessionEdit;
+};
 
 export type VoxletInspectionRequest =
   | { op: 'capabilities' }
@@ -678,8 +758,12 @@ export type VoxletPoseResult =
 
 export type VoxletPoint3 = [number, number, number];
 
-/** Camera matrices and resolved poses of the same submitted frame. */
+/** Camera and poses evaluated together. A preview ID cannot identify a committed draw. */
 export interface VoxletObservedFrame {
+  /** CPU-only observation. Use resize() to supply a virtual viewport. */
+  headless?: boolean;
+  /** Speculative output used by isolated export stages. */
+  preview?: boolean;
   loadGeneration: number;
   frameId: number;
   timeMs: number;
@@ -718,6 +802,15 @@ export interface WasmVoxletEngineInstance {
   stepAndRender(dtMs: number): string | undefined | null;
   stepDeterministic?(dtMs: number): string | undefined | null;
   stepObserved?(dtMs: number, compose?: (frameJson: string) => Float32Array): string;
+  /** Consume one recorded interval on a dedicated stage. Return the events as
+   * a JSON array. The renderer can omit this intermediate presentation. */
+  advanceSession?(dtMs: number): string;
+  /** Sample on an isolated export stage. JSON null requests full replay fallback. */
+  previewObserved?(dtMs: number): string;
+  /** Tracks consumed presentations and effect changes independent of the actor cursor. */
+  sessionRevision?(): number;
+  /** Validate one effect's bindings without a renderer or changing the timeline. */
+  checkEffectCommand?(json: string): void;
   setViewEffects?(instances: Float32Array): void;
   sendEffectCommand?(json: string): void;
   /** Map a fixed plane's top-left UVs to source UVs. Pass the first eight
@@ -739,6 +832,8 @@ export interface WasmVoxletEngineInstance {
   getFrameParticlesJson?(frameIndex: number): string;
   setInspectActor?(actorId: string): void;
   pickActorAt?(ndcX: number, ndcY: number, aspect: number): string | undefined | null;
+  pickNonLayeredActorAt?(ndcX: number, ndcY: number, aspect: number): string | undefined | null;
+  pickLiveLayerAtJson?(ndcX: number, ndcY: number): string;
   getSpeechBubblesJson?(): string;
   free?(): void;
 }
@@ -851,6 +946,7 @@ export interface VoxletValidateResult {
 export * from './tools.js';
 export * from './control.js';
 export * from './effects.js';
+export * from './livePicking.js';
 export * from './authoring.js';
 export * from './authoringSession.js';
 

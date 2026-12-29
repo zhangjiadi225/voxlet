@@ -44,6 +44,8 @@ fn scene(back: &RgbaImage, front: &RgbaImage) -> VoxletSimulation {
                 origin: [0, 0],
             }],
             anchors: Default::default(),
+            mask_bone: None,
+            mask_only: false,
             sampling,
         });
         bones.push(RigBoneSpec {

@@ -323,7 +323,9 @@ impl VoxletSimulation {
                 inputs.actor_scale_mul,
                 &pose.requested,
                 pose.clock_ms,
-                pose.pose_layer.as_ref(),
+                pose.pose_layers.as_ref(),
+                pose.joint_springs.as_ref(),
+                base.frame.time_ms,
                 view.camera.yaw_rad,
                 inputs.deform,
                 &inputs.overrides,
@@ -375,6 +377,7 @@ impl VoxletSimulation {
             // stays view-specific to match the actual on-screen attachment.
             if let Some(derived) = actors.last_mut() {
                 derived.placement = pose.placement;
+                derived.frame_remainder_ms = pose.frame_remainder_ms;
                 derived.sockets.clone_from(&pose.sockets);
                 derived.ik.clone_from(&pose.ik);
             }
@@ -611,6 +614,67 @@ mod tests {
             assert_eq!(old.frame_id, frozen.frame.frame_id);
         }
         assert_eq!(sim.time_ms, 50);
+
+        sim.try_apply_packet(HostPacket::SetActorPoseLayers {
+            actor_id: "a0".into(),
+            layers: vec![crate::packet::TimedActorPoseLayer {
+                root_bone_id: "helper".into(),
+                clip_id: "lift".into(),
+                weight: 1.,
+                start_ms: Some(75),
+            }],
+        })
+        .unwrap();
+        let waiting = sim.peek_world();
+        let active = sim.step_observed(50.);
+        // The current clock is before activation. Each saved observation
+        // still owns its original clock and its immutable layer selection.
+        sim.reset_and_seek(25);
+        for (sample, height) in [(&waiting, 0.), (&active, 6.)] {
+            let alternate = sim.evaluate_view(sample, &view(45.));
+            assert_eq!(alternate.actors[0].bones[1].w_axis.z, height);
+        }
+    }
+
+    #[test]
+    fn joint_release_is_sampled_from_the_frozen_frame_in_every_camera() {
+        let mut sim = test_sim_with_view_driver(Quat::IDENTITY);
+        sim.secondary_motion_enabled = false;
+        let set = |joints| HostPacket::SetActorJointSprings {
+            actor_id: "a0".into(),
+            joints,
+        };
+        sim.try_apply_packet(set(vec![crate::packet::JointSpring {
+            bone_id: "ref_bone".into(),
+            axis: [0., 0., 1.],
+            rest_deg: 0.,
+            initial_deg: 20.,
+            max_deg: 45.,
+            frequency_hz: 3.,
+            damping_ratio: 0.5,
+            velocity_deg_s: 0.,
+            start_ms: None,
+        }]))
+        .unwrap();
+        let frozen = sim.step_observed(30.25);
+        let reference = sim.evaluate_view(&frozen, &view(45.));
+        let root = frozen.actors[0].bones[0];
+        assert_ne!(root, glam::Mat4::IDENTITY);
+        sim.try_apply_packet(set(vec![])).unwrap();
+        sim.step(125.);
+        let cursor = sim.control_cursor(1);
+        for yaw in [45., 60., 30., 45.] {
+            let actual = sim.evaluate_view(&frozen, &view(yaw));
+            assert_eq!(actual.frame_id, frozen.frame.frame_id);
+            assert_eq!(actual.actors[0].bones[0], root);
+            assert_eq!(actual.actors[0].frame_remainder_ms, 0.25);
+            if yaw == 45. {
+                assert_eq!(actual.actors[0].bones, reference.actors[0].bones);
+            }
+        }
+        assert_eq!(sim.control_cursor(1), cursor);
+        assert_eq!(sim.time_ms, 155);
+        assert_eq!(sim.actor_joint_springs("a0"), Some(vec![]));
     }
 
     #[test]

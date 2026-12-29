@@ -1,15 +1,7 @@
 import type { VoxletStoryboardEvent } from '@voxlet/web';
 
-/** Integer boundaries keep sub-frame cues exact despite the simulation's integer-ms clock. */
-export function sampleTimes(durationMs: number, fps: number) {
-  if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 60_000 ||
-    !Number.isInteger(fps) || fps < 1 || fps > 60) throw Error('Use 1–60 fps and up to 60 s');
-  return Array.from({ length: Math.ceil(durationMs * fps / 1000) }, (_, i) => {
-    const time = Math.floor(i * 1000 / fps);
-    const end = Math.min(durationMs, Math.floor((i + 1) * 1000 / fps));
-    return { time, duration: end - time };
-  });
-}
+// Storyboards and recordings share the same integer frame boundaries.
+export { voxletFrameTimes as sampleTimes } from '@voxlet/web/runtime';
 
 export function playbackClock(
   events: VoxletStoryboardEvent[],

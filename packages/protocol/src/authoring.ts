@@ -131,6 +131,10 @@ export interface VoxletLiveLayers {
       pivot: XY;
       anchors?: Record<string, XY>;
       sampling?: 'linear' | 'nearest';
+      /** Part ID of an unmasked source. Its own transform and drawing supply alpha. */
+      mask?: string;
+      /** Exclude a mask source from direct painting and picking. */
+      mask_only?: boolean;
       /** Tile names. The first drawing is the rest pose. */
       frames: string[];
       /** One held drawing per action beat. Independent rotation and planar

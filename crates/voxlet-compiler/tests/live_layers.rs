@@ -353,3 +353,95 @@ fn reject_ambiguous_or_unsafe_layer_sources() {
             .contains("duplicate identifier"));
     }
 }
+
+#[test]
+fn masks_bind_by_part_even_when_the_consumer_is_painted_first() {
+    let mut raw = source();
+    let layers = raw["representations"]["front"]["live"]["layers"]
+        .as_array_mut()
+        .unwrap();
+    layers[0]["mask_only"] = json!(true);
+    layers[1]["mask"] = json!("head");
+    layers.reverse();
+    let doc = document(raw);
+    let encoded = doc.encode("front").unwrap();
+    let world = VoxletWorldBundle::decode_vxc(&encoded.preview, &VoxletLimits::default()).unwrap();
+    let rig = &world.rigs[0];
+    let layers = &rig
+        .extensions
+        .as_ref()
+        .unwrap()
+        .live_layers
+        .as_ref()
+        .unwrap()
+        .layers;
+    assert_eq!(layers[0].mask_bone, Some(layers[1].bone_index));
+    assert!(layers[1].mask_only);
+    assert_eq!(
+        world.required_v6_capabilities(),
+        CAP_LIVE_LAYERS | voxlet_format::CAP_LAYER_MASKS
+    );
+    assert_ne!(
+        doc.dependency("front").unwrap(),
+        document(source()).dependency("front").unwrap()
+    );
+
+    for (target, source, only) in [
+        ("eye", "", false),
+        ("head", "eye", false),
+        ("missing", "", false),
+        ("", "", true),
+    ] {
+        let mut raw = self::source();
+        let layers = &mut raw["representations"]["front"]["live"]["layers"];
+        if !target.is_empty() {
+            layers[1]["mask"] = json!(target);
+        }
+        if !source.is_empty() {
+            layers[0]["mask"] = json!(source);
+        }
+        layers[0]["mask_only"] = json!(only);
+        let error = document(raw).validate().unwrap_err();
+        assert!(error.contains("mask"), "{error}");
+    }
+}
+
+#[test]
+fn asset_pack_validation_checks_mask_sources_and_their_drawings_before_encoding() {
+    use voxlet_compiler::validate_asset_pack;
+    let limits = VoxletLimits::default();
+    let mut raw = source();
+    let layers = &mut raw["representations"]["front"]["live"]["layers"];
+    layers[0]["mask_only"] = json!(true);
+    layers[1]["mask"] = json!("head");
+    let encoded = document(raw).encode("front").unwrap();
+    let pack = VoxletAssetPack::decode_vxpack(&encoded.pack, &limits).unwrap();
+    assert!(validate_asset_pack(&pack, &limits).is_valid());
+    let tight = VoxletLimits {
+        max_instances_per_frame: 1,
+        ..Default::default()
+    };
+    assert!(!validate_asset_pack(&pack, &tight).is_valid());
+
+    let reject = |edit: fn(&mut [voxlet_format::LiveLayer]), reason: &str| {
+        let mut invalid = pack.clone();
+        let ext = invalid.rigs[0].extensions.as_mut().unwrap();
+        edit(&mut ext.live_layers.as_mut().unwrap().layers);
+        assert!(invalid.encode_vxpack().is_err());
+        let report = validate_asset_pack(&invalid, &limits);
+        assert!(
+            report.errors.iter().any(|e| e.contains(reason)),
+            "{report:?}"
+        );
+    };
+    reject(
+        |layers| layers[1].mask_bone = Some(layers[1].bone_index),
+        "mask",
+    );
+    reject(|layers| layers[1].mask_bone = Some(42), "mask");
+    reject(|layers| layers[1].mask_bone = None, "mask");
+    reject(
+        |layers| layers[0].frames[0].card_id = "missing".into(),
+        "missing layer card",
+    );
+}

@@ -1,0 +1,168 @@
+{
+  "schema_version": 5,
+  "entity_id": "pebble_owl",
+  "display_name": "Pebble · Compact Gaze Donor",
+  "license": "MIT",
+  "tags": ["original", "pixel", "gaze", "a5"],
+  "parts": {
+    "shell": { "role": "head" },
+    "window": { "role": "eye_socket", "parent": "shell" },
+    "dot": { "role": "pupil", "parent": "window" },
+    "shutter": { "role": "eyelid", "parent": "window" }
+  },
+  "actions": {
+    "gaze_sweep": {
+      "beats_ms": [0, 120, 240, 360, 480, 600, 720, 840, 960, 1080, 1200, 1320],
+      "looped": true
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [24, 24],
+      "world_height": 48,
+      "palette": {
+        "k": "#1a2234",
+        "s": "#5b7c99",
+        "l": "#8fb4cc",
+        "w": "#f4f7fb",
+        "p": "#1f4d7a",
+        "g": "#d8f6ff",
+        "b": "#e89b48"
+      },
+      "layers": [
+        {
+          "part": "shell",
+          "offset": [12, 12],
+          "pivot": [8, 8],
+          "anchors": { "center": [8, 8] },
+          "frames": [
+            [
+              "....kkkkkkkk....",
+              "..kkllllllllkk..",
+              ".kllssssssssllk.",
+              ".klsssssssssslk.",
+              "klsssssssssssslk",
+              "kssssssssssssssk",
+              "kssssssssssssssk",
+              "kssssssssssssssk",
+              "kssssssssssssssk",
+              "kssssssssssssssk",
+              "kssssssbbssssssk",
+              "kssssssbbssssssk",
+              ".kssssssssssssk.",
+              ".kssssssssssssk.",
+              "..kksssssssskk..",
+              "....kkkkkkkk...."
+            ]
+          ]
+        },
+        {
+          "part": "window",
+          "offset": [0, -1],
+          "pivot": [6, 2],
+          "anchors": { "center": [6, 2] },
+          "frames": [
+            [
+              "wwww....wwww",
+              "wwww....wwww",
+              "wwww....wwww",
+              "wwww....wwww"
+            ]
+          ]
+        },
+        {
+          "part": "dot",
+          "offset": [0, 0],
+          "pivot": [5, 1],
+          "anchors": { "center": [5, 1] },
+          "frames": [
+            [
+              "gp......gp",
+              "pp......pp"
+            ]
+          ],
+          "poses": {
+            "gaze_center": {},
+            "gaze_left": { "shift": [-1, 0] },
+            "gaze_right": { "shift": [1, 0] },
+            "gaze_up": { "shift": [0, -1] },
+            "gaze_down": { "shift": [0, 1] },
+            "gaze_up_left": { "shift": [-1, -1] },
+            "gaze_up_right": { "shift": [1, -1] },
+            "gaze_down_left": { "shift": [-1, 1] },
+            "gaze_down_right": { "shift": [1, 1] }
+          },
+          "keys": {
+            "gaze_sweep": [
+              {},
+              { "shift": [-1, 0] },
+              { "shift": [-1, -1] },
+              { "shift": [0, -1] },
+              { "shift": [1, -1] },
+              { "shift": [1, 0] },
+              { "shift": [1, 1] },
+              { "shift": [0, 1] },
+              { "shift": [-1, 1] },
+              {},
+              {},
+              {}
+            ]
+          }
+        },
+        {
+          "part": "shutter",
+          "offset": [0, 0],
+          "pivot": [6, 3],
+          "frames": [
+            [
+              "kkkk....kkkk",
+              "............",
+              "............",
+              "............",
+              "............",
+              "............"
+            ],
+            [
+              "ssss....ssss",
+              "kkkk....kkkk",
+              "............",
+              "............",
+              "............",
+              "............"
+            ],
+            [
+              "ssss....ssss",
+              "ssss....ssss",
+              "ssss....ssss",
+              "kkkk....kkkk",
+              "ssss....ssss",
+              "............"
+            ]
+          ],
+          "poses": {
+            "lid_open": { "frame": 0 },
+            "lid_half": { "frame": 1 },
+            "lid_closed": { "frame": 2 }
+          },
+          "keys": {
+            "gaze_sweep": [
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 0 },
+              { "frame": 1 },
+              { "frame": 2 },
+              { "frame": 0 }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

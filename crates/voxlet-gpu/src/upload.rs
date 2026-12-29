@@ -310,6 +310,7 @@ impl VoxletGpuRenderer {
         self.brick_frame_offsets = brick_frame_offsets;
         self.card_frame_offsets = card_frame_offsets;
         self.layers = None;
+        self.submitted_layers = None;
         self.view_effects = None;
         self.timeline = effects::EffectTimeline::default();
         self.morph_cache.clear();

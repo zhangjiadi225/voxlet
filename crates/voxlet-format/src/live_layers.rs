@@ -30,6 +30,12 @@ pub struct LiveLayer {
     pub frames: Vec<LayerTile>,
     pub anchors: BTreeMap<String, [f32; 2]>,
     pub sampling: LayerSampling,
+    /// Stored in a separate, capability-gated column to preserve the v6 drawing bytes.
+    #[serde(skip)]
+    pub mask_bone: Option<u16>,
+    /// A stencil can supply alpha without being drawn or picked on its own.
+    #[serde(skip)]
+    pub mask_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,10 +53,24 @@ pub(crate) fn encode_table(rigs: &[RigTemplate]) -> Result<Vec<u8>, FormatError>
         .iter()
         .map(|r| r.extensions.as_ref()?.live_layers.as_ref())
         .collect();
-    bincode::serialize(&table).map_err(|e| FormatError::Codec(e.to_string()))
+    if table.iter().flatten().any(|live| live.has_masks()) {
+        let masks: Vec<_> = table
+            .iter()
+            .flatten()
+            .flat_map(|live| live.layers.iter().map(|l| (l.mask_bone, l.mask_only)))
+            .collect();
+        bincode::serialize(&(table, masks))
+    } else {
+        bincode::serialize(&table)
+    }
+    .map_err(|e| FormatError::Codec(e.to_string()))
 }
 
-pub(crate) fn apply_table(rigs: &mut [RigTemplate], raw: &[u8]) -> Result<(), FormatError> {
+pub(crate) fn apply_table(
+    rigs: &mut [RigTemplate],
+    raw: &[u8],
+    caps: u32,
+) -> Result<(), FormatError> {
     // Check the fixed-width bincode sequence length *before* allocating slots.
     // Otherwise one byte per absent rig could expand into a full LiveLayers.
     if !raw.starts_with(&(rigs.len() as u64).to_le_bytes()) {
@@ -58,7 +78,21 @@ pub(crate) fn apply_table(rigs: &mut [RigTemplate], raw: &[u8]) -> Result<(), Fo
             "LiveLayers table length mismatch".into(),
         ));
     }
-    let layers: Vec<Option<LiveLayers>> = crate::v6::decode_extension(raw)?;
+    let layers: Vec<Option<LiveLayers>> = if caps & crate::CAP_LAYER_MASKS != 0 {
+        type MaskedTable = (Vec<Option<LiveLayers>>, Vec<(Option<u16>, bool)>);
+        let (mut table, masks): MaskedTable = crate::v6::decode_extension(raw)?;
+        let mut rows = masks.into_iter();
+        let mismatch = || FormatError::Codec("live mask table length mismatch".into());
+        for layer in table.iter_mut().flatten().flat_map(|live| &mut live.layers) {
+            (layer.mask_bone, layer.mask_only) = rows.next().ok_or_else(mismatch)?;
+        }
+        if rows.next().is_some() {
+            return Err(mismatch());
+        }
+        table
+    } else {
+        crate::v6::decode_extension(raw)?
+    };
     for (rig, layer) in rigs.iter_mut().zip(layers) {
         if let Some(live) = layer {
             rig.extensions.get_or_insert_default().live_layers = Some(live);
@@ -103,6 +137,45 @@ fn valid_pose(translation: [f32; 3], rotation: [f32; 4], scale: [f32; 3]) -> boo
 }
 
 impl LiveLayers {
+    pub(crate) fn has_masks(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.mask_bone.is_some() || l.mask_only)
+    }
+
+    fn validate_masks(&self) -> Result<(), FormatError> {
+        if !self.has_masks() {
+            return Ok(());
+        }
+        let mut sources = BTreeSet::new();
+        let mut used = BTreeSet::new();
+        for layer in &self.layers {
+            if let Some(mask) = layer.mask_bone {
+                if layer.mask_only {
+                    return Err(FormatError::Codec(
+                        "a mask-only layer cannot itself be masked".into(),
+                    ));
+                }
+                used.insert(mask);
+            } else {
+                sources.insert(layer.bone_index);
+            }
+        }
+        // Only an unmasked layer can supply alpha. This also rules out self
+        // references, indirect cycles and dangling references to hidden bones.
+        if !used.is_subset(&sources)
+            || self
+                .layers
+                .iter()
+                .any(|l| l.mask_only && !used.contains(&l.bone_index))
+        {
+            return Err(FormatError::Codec(
+                "missing, nested or unused live layer mask".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_rig(
         &self,
         rig: &RigTemplate,
@@ -127,6 +200,7 @@ impl LiveLayers {
                 "invalid LiveLayers canvas or layer count".into(),
             ));
         }
+        self.validate_masks()?;
         let mut bones = BTreeSet::new();
         for (index, bone) in rig.bones.iter().enumerate() {
             if bone.id.trim().is_empty()

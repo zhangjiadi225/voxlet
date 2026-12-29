@@ -90,7 +90,10 @@ impl Fittings {
         {
             return Err(format!("{key}: mismatched equipment source"));
         }
-        if matches!(product.locations, SourceMap::Pixels { .. }) {
+        if matches!(
+            product.locations,
+            SourceMap::Pixels { .. } | SourceMap::LiveLayers { .. }
+        ) {
             let mut original = Some(product);
             let mut combined: Option<Product> = None;
             for (i, (selected, ids)) in groups.into_iter().enumerate() {

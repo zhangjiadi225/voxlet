@@ -1,9 +1,10 @@
 use super::Replaced;
 use crate::{
+    layers::{Control, Projection},
     morph::{self, WorldMorphPoint},
     types::{BrickFramePoolMeta, CardPoolMeta, IDENTITY_UV},
 };
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use voxlet_format::VoxletWorldBundle;
 use voxlet_sim::{ActorParticleFrame, SimFrameSnapshot};
 
@@ -47,7 +48,12 @@ impl Sources<'_> {
     ) {
         let frame = self.snapshot;
         let bundle = self.bundle;
-        let parts = cue.cards.len() + cue.layers.len() + cue.surfels.len() + cue.bricks.len();
+        let layers = frame
+            .layer_instances
+            .get(cue.layers.clone())
+            .unwrap_or_default();
+        let painted = layers.iter().filter(|layer| !layer.mask_only).count();
+        let parts = cue.cards.len() + painted + cue.surfels.len() + cue.bricks.len();
         // Reassign unused slots from small parts. Source geometry is suppressed
         // only if its own samples made it into this view's buffer.
         let mut remaining = parts;
@@ -87,6 +93,7 @@ impl Sources<'_> {
                 id,
                 index as usize,
                 cap,
+                None,
                 |x, y| {
                     ci.anchor_world
                         + r * ((x / card.width as f32 - card.pivot_uv[0]) * ci.size_voxels.x)
@@ -96,10 +103,29 @@ impl Sources<'_> {
             );
             replaced.cards[i] = out.len() > before;
         }
-        for i in cue.layers.clone() {
-            let cap = share(out.len());
-            let Some(layer) = frame.layer_instances.get(i) else {
+        let mut projection = None;
+        for (index, layer) in layers.iter().enumerate() {
+            if layer.mask_only {
                 continue;
+            }
+            let i = cue.layers.start + index;
+            let cap = share(out.len());
+            // Sample the complete source pose before any particle replacements.
+            let control = if layer.mask_bone.is_some() || layer.bend.is_some() {
+                let projection = projection.get_or_insert_with(|| {
+                    Projection::new(
+                        frame.camera,
+                        self.frustum.half_w / self.frustum.half_h,
+                        layers,
+                        &[],
+                    )
+                });
+                let Some((_, control)) = projection.project(layer, self.cards) else {
+                    continue;
+                };
+                control
+            } else {
+                None
             };
             // Layer projections use the authored unsnapped camera, even below
             // the world navigation minimum. Keep the same screen footprint.
@@ -110,6 +136,7 @@ impl Sources<'_> {
                 layer.card_index,
                 0,
                 cap,
+                control.as_ref(),
                 |x, y| {
                     let offset = layer.tile_to_world.transform_point3(Vec3::new(x, y, 0.))
                         - frame.camera.target;
@@ -168,6 +195,7 @@ impl Sources<'_> {
         id: usize,
         frame: usize,
         cap: usize,
+        control: Option<&Control>,
         world: impl Fn(f32, f32) -> Vec3,
         out: &mut Vec<Sample>,
     ) {
@@ -178,6 +206,14 @@ impl Sources<'_> {
         if cap == 0 || w == 0 || h == 0 || card.frame_count() == 0 {
             return;
         }
+        let mask = if let Some(control) = control {
+            let Some(rgba) = control.mask_pixels(self.bundle) else {
+                return;
+            };
+            rgba
+        } else {
+            &[]
+        };
         let frame = frame.min(card.frame_count() - 1);
         let mut decoder = self
             .cards
@@ -210,8 +246,15 @@ impl Sources<'_> {
             let y = (row as f32 + 0.5) * dy;
             for col in 0..cols {
                 let x = (col as f32 + 0.5) * dx;
-                let Some(rgba) = color(y as usize * w + x as usize) else {
+                let Some(mut rgba) = color(y as usize * w + x as usize) else {
                     continue;
+                };
+                let (x, y) = if let Some(control) = control {
+                    let p = control.deform(Vec2::new(x, y), Vec2::new(w as f32, h as f32));
+                    rgba[3] = (rgba[3] as f32 * control.opacity(mask, p)).round() as u8;
+                    (p.x, p.y)
+                } else {
+                    (x, y)
                 };
                 if rgba[3] == 0 {
                     continue;
@@ -225,4 +268,103 @@ impl Sources<'_> {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn particle_sources_follow_bent_layer_opacity_without_emitting_mask_only_art() {
+    use crate::{
+        camera_uniform::compute_camera_frustum, tests::make_card_test_bundle, VoxletGpuRenderer,
+    };
+    use glam::Mat4;
+    use voxlet_format::{LayerSampling, ParticleMotion};
+    use voxlet_sim::{layers::EvaluatedLayer, VoxletSimulation};
+
+    let mut bundle = make_card_test_bundle();
+    let mut mask = bundle.cards[0].clone();
+    mask.id = "mask".into();
+    for (i, pixel) in mask.rgba_frames[0]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        pixel.copy_from_slice(&[0, 0, 255, if i % 16 < 8 { 128 } else { 0 }]);
+    }
+    bundle.cards.push(mask);
+    for pixel in bundle.cards[0].rgba_frames[0]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+    {
+        pixel.copy_from_slice(&[255, 0, 0, 128]);
+    }
+    let mut frame = VoxletSimulation::new(bundle.clone()).step(0.);
+    frame.camera.target = Vec3::ZERO;
+    frame.camera.pitch_rad = 0.;
+    frame.camera.yaw_rad = 0.;
+    frame.camera.ortho_height_voxels = 16.;
+    let paint = EvaluatedLayer {
+        actor_index: 0,
+        bone_index: 0,
+        card_index: 0,
+        pixels_per_voxel: 1.,
+        frame: 0,
+        sampling: LayerSampling::Nearest,
+        mask_bone: Some(1),
+        mask_only: false,
+        bend: Some([2., 0.]),
+        tile_to_world: Mat4::from_cols(
+            Vec3::X.extend(0.),
+            (-Vec3::Z).extend(0.),
+            Vec3::Y.extend(0.),
+            Vec3::new(-8., 0., 8.).extend(1.),
+        ),
+    };
+    frame.layer_instances = vec![
+        paint,
+        EvaluatedLayer {
+            bone_index: 1,
+            card_index: 1,
+            mask_bone: None,
+            mask_only: true,
+            bend: None,
+            ..paint
+        },
+    ];
+    let cue = ActorParticleFrame {
+        actor_index: 0,
+        motion: ParticleMotion::Ripple,
+        progress: 0.5,
+        cards: 0..0,
+        bricks: 0..0,
+        surfels: 0..0,
+        layers: 0..2,
+    };
+    let mut pool =
+        VoxletGpuRenderer::prepare_voxel_pool(&bundle, &wgpu::Limits::default(), 0).unwrap();
+    let frustum = compute_camera_frustum(&bundle, &frame, 16, 16, 0);
+    let mut replaced = Replaced::new(&frame);
+    let mut samples = vec![];
+    Sources {
+        bundle: &bundle,
+        snapshot: &frame,
+        bricks: &[],
+        cards: &mut pool.card_frame_offsets,
+        live: true,
+        frustum: &frustum,
+    }
+    .collect(
+        &cue,
+        morph::camera_basis_from_state(frame.camera),
+        256,
+        &mut replaced,
+        &mut samples,
+    );
+    assert_eq!(replaced.layers, [true, false]);
+    assert!(samples.iter().all(|s| s.rgba == [255, 0, 0, 64]));
+    let moved = samples.iter().find(|s| s.address == 7 * 16 + 5).unwrap();
+    assert_eq!(moved.pos, Vec3::new(-1.125, 0., 0.5));
+    // A point originally in the window moved beyond its right edge.
+    assert!(!samples.iter().any(|s| s.address == 7 * 16 + 7));
 }

@@ -20,6 +20,16 @@ const fields: Record<Command, Fields> = {
   clearAgentParam: { required: ['name'] },
 };
 
+/** The runtime checks values. Reject extra host fields before persisting a turn. */
+export function hasAgentPacketFields(packet: VoxletAgentPacket): boolean {
+  if (!VOXLET_AGENT_COMMANDS.includes(packet?.cmd) || typeof packet.actor_id !== 'string' ||
+      !packet.actor_id.trim() || packet.actor_id === '*') return false;
+  const { required, optional = [] } = fields[packet.cmd];
+  return required.every(key => Object.hasOwn(packet, key)) &&
+    Object.keys(packet).every(key => key === 'actor_id' || key === 'cmd' ||
+      required.includes(key) || optional.includes(key));
+}
+
 function describeActions(actor: VoxletActorObservation) {
   const clips = actor.clips ?? [];
   const params = (actor.parameters ?? []).map(param => param.id);

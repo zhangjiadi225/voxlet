@@ -1,12 +1,10 @@
 import {
   authorEntity, beginVoxletTurn, createVoxletController, createVoxletTurnTools,
-  loadBundledVoxletWasm, sendEffectCommand, stepObserved,
+  loadBundledVoxletWasm, recordVoxletSession, replayVoxletSession, sendEffectCommand, stepObserved, voxletSessionSourceId,
 } from '@voxlet/web/runtime';
+import { ARRIVE, RELAY_ACTORS, RELAY_PREFIX, RELEASE, TURN, relaySetup } from './setup.mjs';
 
 export const PERIOD = 1600;
-const TURN = 'turn';
-const RELEASE = 400;
-const ARRIVE = 640;
 const COLORS = [0x52deff, 0xffba61];
 
 // The MIT pack names four views. Read the original pixels exactly once.
@@ -32,7 +30,10 @@ async function buildSource(module) {
   }
   const bytes = ctx.getImageData(0, 0, sheet.width, sheet.height).data;
   const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
-  const pixels = { size: [sheet.width, sheet.height], rgba_hex: Array.from(bytes, b => hex[b]).join('') };
+  return compileRelay(module, { size: [sheet.width, sheet.height], rgba_hex: Array.from(bytes, b => hex[b]).join('') });
+}
+
+export function compileRelay(module, pixels) {
   const plan = authorEntity(module, {
     op: 'sprite_plan', ...pixels, options: { grid: [4, 1], frame_ms: 200 },
   }).result;
@@ -103,35 +104,50 @@ export function decide(tools, sender, id, rest) {
 export async function openRelay(canvas) {
   const module = await loadBundledVoxletWasm();
   await module.default();
-  const { bundle, source, plan } = await buildSource(module);
+  return mountRelay(canvas, { module, ...await buildSource(module) });
+}
+
+// Keep the compiled bytes for a new engine. Snapshotting the two poses alone
+// would miss the in-flight moves, clip queues, marker subscriptions and trails.
+export async function mountRelay(canvas, asset, { record = false, replay } = {}) {
+  const { module, bundle, source, plan } = asset;
   const engine = await module.WasmVoxletEngine.createOnCanvas(canvas, 2);
-  const controller = createVoxletController(engine);
-  const send = packet => engine.sendPacket(JSON.stringify(packet));
+  const host = createVoxletController(engine);
   try {
     engine.loadVxc(bundle);
-    const state = controller.observeActors({ catalog: true });
+    const state = host.observeActors({ catalog: true });
     if (!state.ok) throw new Error(state.reason);
-    const template = state.actors[0];
-    if (!template?.clips.includes(TURN)) throw new Error('Missing turn action');
-    const ids = [template.id, 'relay-right'];
-    const rest = template.requestedClip;
-    send({ cmd: 'setPaused', paused: true });
-    // These four views are authored as discrete drawings. Hold each drawing
-    // through the cut between idle and turn. Placement still eases over 480 ms.
-    send({ cmd: 'setTransitionConfig', clip_morph: false, subframe_smooth: false,
-      duration_ms: 480, p1x: 0.22, p1y: 1, p2x: 0.36, p2y: 1, arc_strength: 0 });
-    send({ cmd: 'setCamera', target: [0, 0, 13], yaw_rad: 0, pitch_rad: 0.28, ortho_height_voxels: 40 });
-    send({ cmd: 'setRenderStyle', transparent_bg: true, sprite_lighting: 0, parallax_strength: 0, dof_strength: 0 });
-    send({ cmd: 'setActorTransform', actor_id: ids[0], position: [-20, 0, 0], yaw: 0 });
-    send({ cmd: 'spawnActor', template_id: ids[0], actor_id: ids[1], position: [16, 0, 0], yaw: 0 });
-    for (const actor_id of ids) {
-      send({ cmd: 'setClipMarkers', actor_id, clip_id: TURN, markers: [
-        { name: 'release', time_ms: RELEASE }, { name: 'arrival', time_ms: ARRIVE },
-      ] });
+    const setup = relaySetup(state.actors);
+    const ids = RELAY_ACTORS;
+    const rest = state.actors[0].requestedClip;
+    for (const packet of setup) engine.sendPacket(packet);
+    let session, frames;
+    if (record || replay) {
+      const sourceId = RELAY_PREFIX + await voxletSessionSourceId(bundle, setup);
+      if (replay) frames = replayVoxletSession(engine, sourceId, replay);
+      else session = recordVoxletSession(engine, sourceId);
     }
     return {
-      source, plan, ids, rest,
+      source, bundle, plan, ids, rest, frames,
+      restart: (nextCanvas, options) => mountRelay(nextCanvas, asset, options),
+      get recording() { return !!session; },
+      finishRecording() {
+        const recording = session.finish();
+        session = undefined;
+        return recording;
+      },
+      releaseSpring() {
+        // Host-only. No seat can submit this edit, even for its own actor.
+        if (!session) throw Error('Start recording before adding a spring');
+        const result = session.edit(ids[0], { cmd: 'setActorJointSprings', joints: [
+          { bone_id: 'sprite_body', axis: [0, 1, 0], rest_deg: 0, initial_deg: 12,
+            max_deg: 12, frequency_hz: 2.5, damping_ratio: 0.35 },
+        ] });
+        if (!result.ok) throw Error(result.reason);
+        return session.stepObserved(0);
+      },
       begin(sender) {
+        const controller = session?.controller ?? host;
         const turn = beginVoxletTurn(controller, ids);
         const start = turn.seats[0].observe().timeMs;
         return {
@@ -144,13 +160,21 @@ export async function openRelay(canvas) {
             const actor = controller.observeActors({ actorIds: [ids[sender]] });
             if (reply.complete && actor.ok && actor.actors[0].requestedClip === TURN &&
                 actor.actors[0].sequence?.index === 0 && actor.actors[0].clockMs === 0) {
-              sendEffectCommand(engine, effects(ids, sender, start));
+              const command = effects(ids, sender, start);
+              if (session) session.sendEffectCommand(command);
+              else sendEffectCommand(engine, command);
             }
             return reply;
           },
         };
       },
-      advance: milliseconds => stepObserved(engine, milliseconds),
+      redraw() {
+        if (!this.frames) return this.advance(0);
+        // An unrecorded step, even at zero, could drain replay events.
+        const preview = JSON.parse(engine.previewObserved(0));
+        return { frame: preview?.frame ?? null, events: [] };
+      },
+      advance: ms => session ? session.stepObserved(ms) : stepObserved(engine, ms),
       dispose: () => engine.free(),
     };
   } catch (error) {

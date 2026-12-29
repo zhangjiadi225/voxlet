@@ -41,6 +41,8 @@ fn layered() -> VoxletWorldBundle {
         }],
         anchors: BTreeMap::from([("joint".into(), [2.5, 1.])]),
         sampling: LayerSampling::Linear,
+        mask_bone: None,
+        mask_only: false,
     };
     let eye = LiveLayer {
         bone_index: 1,
@@ -189,4 +191,80 @@ fn packs_reject_forged_layer_counts_missing_and_unknown_flags() {
     let mut bad = raw;
     bad[start..start + 8].copy_from_slice(&u64::MAX.to_le_bytes());
     reject(&bad);
+}
+
+#[test]
+fn mask_capability_requires_live_layers_even_for_clip_inventory() {
+    let limits = VoxletLimits::default();
+    let mut scene = base_bundle().encode_vxc().unwrap();
+    assert!(clip_ids(&scene, &limits).is_ok());
+    scene[6] |= CAP_LAYER_MASKS as u8;
+    assert!(decode(&scene, &limits).is_err());
+    assert!(decode_reusable(&scene, &limits).is_err());
+    assert!(clip_ids(&scene, &limits).is_err());
+}
+
+#[test]
+fn only_masked_tables_require_the_extra_capability_and_matching_mask_column() {
+    let limits = VoxletLimits::default();
+    let mut bundle = layered();
+    let old = crate::live_layers::encode_table(&bundle.rigs).unwrap();
+    let mut plain = bundle.encode_vxc().unwrap();
+    let ids = clip_ids(&plain, &limits).unwrap();
+    plain[6] |= CAP_LAYER_MASKS as u8;
+    assert!(decode(&plain, &limits).is_err());
+
+    let layers = &mut bundle.rigs[1]
+        .extensions
+        .as_mut()
+        .unwrap()
+        .live_layers
+        .as_mut()
+        .unwrap()
+        .layers;
+    layers[0].mask_bone = Some(0);
+    layers[1].mask_only = true;
+    let caps = CAP_LIVE_LAYERS | CAP_LAYER_MASKS;
+    assert_eq!(bundle.required_v6_capabilities(), caps);
+    let table = crate::live_layers::encode_table(&bundle.rigs).unwrap();
+    assert!(table.starts_with(&old));
+    assert!(
+        crate::live_layers::apply_table(&mut bundle.rigs, &table[..table.len() - 1], caps).is_err()
+    );
+    let mut scene = bundle.encode_vxc().unwrap();
+    assert_eq!(clip_ids(&scene, &limits).unwrap(), ids);
+    let decoded = decode(&scene, &limits).unwrap();
+    assert_eq!(decoded.rigs[1].extensions, bundle.rigs[1].extensions);
+    scene[6] &= !(CAP_LAYER_MASKS as u8);
+    assert!(decode(&scene, &limits).is_err());
+
+    let pack = pack_from(&bundle).encode_vxpack().unwrap();
+    let decoded = VoxletAssetPack::decode_vxpack(&pack, &limits).unwrap();
+    assert_eq!(decoded.required_capabilities(), caps);
+    assert_eq!(decoded.rigs[1].extensions, bundle.rigs[1].extensions);
+}
+
+#[test]
+fn invalid_mask_graphs_fail_before_either_container_is_written() {
+    for (eye, base, only) in [
+        (Some(1), None, false),
+        (Some(42), None, false),
+        (Some(0), Some(1), false),
+        (None, None, true),
+    ] {
+        let mut bundle = layered();
+        let layers = &mut bundle.rigs[1]
+            .extensions
+            .as_mut()
+            .unwrap()
+            .live_layers
+            .as_mut()
+            .unwrap()
+            .layers;
+        layers[0].mask_bone = eye;
+        layers[1].mask_bone = base;
+        layers[1].mask_only = only;
+        assert!(bundle.encode_vxc().is_err());
+        assert!(pack_from(&bundle).encode_vxpack().is_err());
+    }
 }

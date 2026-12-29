@@ -321,6 +321,47 @@ fn trail_reprojects_history_and_breaks_on_seek_teleport_disappearance_or_expiry(
 }
 
 #[test]
+fn skipped_presentations_keep_trail_history_and_expire_the_same_effect_ids() {
+    let mut sim = VoxletSimulation::new(make_card_test_bundle());
+    let mut actors = sim.evaluate_rendered().actors;
+    let view = camera(120., 120.);
+    let mut full = EffectTimeline::default();
+    let mut skipped = EffectTimeline::default();
+    let trail = play(
+        "ribbon",
+        json!([{
+            "at":{"actor":"pet_0"}, "durationMs":100, "color":0xffffff,
+            "effect":{"kind":"trail","width":4,"historyMs":40}
+        }]),
+    );
+    let cancel = command(json!({"op":"cancel","id":"ribbon"}));
+    for fx in [&mut full, &mut skipped] {
+        fx.apply(&sim.bundle, trail.clone(), 40).unwrap();
+    }
+    for (time, x) in [(0, -0.25), (10, 0.), (20, 0.25)] {
+        actors[0].root = Mat4::from_translation(Vec3::new(x, 0., 0.5));
+        let expected = full.sample(time, &actors, &view);
+        if time == 10 {
+            skipped.advance(time, &actors, None);
+            assert!(skipped.quads.is_empty());
+        } else {
+            assert_eq!(skipped.sample(time, &actors, &view), expected);
+        }
+    }
+    assert_eq!(full.quads.len(), 2);
+    full.sample(100, &actors, &view);
+    skipped.advance(100, &actors, None);
+    for fx in [&mut full, &mut skipped] {
+        assert!(fx.apply(&sim.bundle, cancel.clone(), 40).is_err());
+        fx.apply(&sim.bundle, trail.clone(), 40).unwrap();
+        fx.apply(&sim.bundle, command(json!({"op":"clock","timeMs":15})), 40)
+            .unwrap();
+        fx.advance(110, &actors, None);
+        fx.apply(&sim.bundle, cancel.clone(), 40).unwrap();
+    }
+}
+
+#[test]
 fn shadows_follow_the_caster_and_keep_world_units_across_viewports() {
     let mut sim = VoxletSimulation::new(make_card_test_bundle());
     let mut actors = sim.evaluate_rendered().actors;

@@ -14,6 +14,14 @@ const take = {
   overrides: { blink: 0, smile: 0.75 },
 };
 
+test('independent pose clocks require explicit support from the installed engine', () => {
+  assert.equal(readCapabilities('{"poseReadback":true,"actorPoseLayers":true}').actorPoseLayers, true);
+  for (const raw of ['{}', '{"actorPoseLayers":true}', '{"poseReadback":true,"actorPoseLayers":"true"}',
+    '{"ok":false,"poseReadback":true,"actorPoseLayers":true}']) {
+    assert.equal(readCapabilities(raw).actorPoseLayers, false);
+  }
+});
+
 test('old, malformed and incomplete bridges cannot grant export', async () => {
   const partial = {
     rigDrivers: true, sparseMorph: false, poseReadback: true, viewPoseReadback: true,
@@ -127,4 +135,61 @@ test('an accepted pass must consume the observed version on mobile', async () =>
   }) };
   const view = createViewHandle({ current }, 'sample.vxc', 'g2');
   assert.equal((await view.act('old', [])).reason, 'invalidResponse');
+});
+
+test('mounted live picks use one normalized point and distinguish transparent pixels from bad samples', async () => {
+  const hit = { actorId: 'hero', part: 'ear', frame: 2, local: [1.5, 9] };
+  const pick = { ok: true, loadGeneration: 3, frameId: 42, hasLiveLayers: true, hit };
+  let reply = JSON.stringify(pick);
+  const calls = [];
+  const selection = { current: { async inspectJson(uri, key, request) {
+    calls.push([uri, key, JSON.parse(request)]);
+    return reply;
+  } } };
+  const caps = readCapabilities('{"poseReadback":true,"liveLayerPicking":true}');
+  const handle = createViewHandle(selection, 'hero.vxc', 'r1', caps);
+  for (const [x, y] of [[NaN, 0], [0, -1.01], [Infinity, 0], [null, 0]]) {
+    assert.equal((await handle.pickLiveLayerAt(x, y)).reason, 'invalidPoint');
+  }
+  assert.deepEqual(await handle.pickLiveLayerAt(-1, 0.25), pick);
+  assert.deepEqual(calls, [['hero.vxc', 'r1', { op: 'pickLiveLayerAt', ndcX: -1, ndcY: 0.25 }]]);
+  for (const value of [{ ...pick, hit: null }, { ...pick, hit: null, hasLiveLayers: false },
+    { ok: false, reason: 'noFrame' }, { ok: false, reason: 'staleSample' }]) {
+    reply = JSON.stringify(value);
+    assert.deepEqual(await handle.pickLiveLayerAt(0, 0), value);
+  }
+  for (const value of [{ ...pick, frameId: -1 }, { ...pick, hit: { ...hit, actorId: '*' } },
+    { ...pick, hit: { ...hit, actorId: ' * ' } }, { ...pick, hit: { ...hit, part: '\t*' } },
+    { ...pick, hit: { ...hit, local: [NaN, 0] } }, null]) {
+    reply = JSON.stringify(value);
+    assert.equal((await handle.pickLiveLayerAt(0, 0)).reason, 'invalidResponse');
+  }
+});
+
+test('unsupported installations and a missing native picker stay distinct from empty scenes', async () => {
+  const fallback = createViewHandle({ current: null }, 'same.vxc', '', readCapabilities());
+  assert.equal((await fallback.pickLiveLayerAt(0, 0)).reason, 'unavailable');
+  for (const reason of ['unsupported', 'unavailable']) {
+    const view = { inspectJson: async () => JSON.stringify({ ok: false, reason }) };
+    const mounted = createViewHandle({ current: view }, 'same.vxc', '', { liveLayerPicking: true });
+    assert.deepEqual(await mounted.pickLiveLayerAt(0, 0), { ok: false, reason: 'unavailable' });
+  }
+});
+
+test('mobile picks cannot use an older binary or return after a reload or detach', async () => {
+  const selection = { current: { inspectJson: () => assert.fail('old binaries cannot inspect a live point') } };
+  for (const raw of ['{}', '{"poseReadback":true}', '{"poseReadback":true,"liveLayerPicking":"true"}']) {
+    const old = createViewHandle(selection, 'same.vxc', 'a', readCapabilities(raw));
+    assert.equal((await old.pickLiveLayerAt(0, 0)).reason, 'unavailable');
+  }
+  let resolve;
+  selection.current = { inspectJson: () => new Promise(done => { resolve = done; }) };
+  const mounted = createViewHandle(selection, 'same.vxc', 'a', { liveLayerPicking: true });
+  const pending = mounted.pickLiveLayerAt(0, 0);
+  selection.current = {};
+  resolve('{"ok":true,"loadGeneration":1,"frameId":7,"hasLiveLayers":true,"hit":null}');
+  assert.equal((await pending).reason, 'staleSample');
+  assert.equal((await mounted.pickLiveLayerAt(0, 0)).reason, 'unavailable');
+  selection.current = null;
+  assert.equal((await mounted.pickLiveLayerAt(0, 0)).reason, 'noScene');
 });

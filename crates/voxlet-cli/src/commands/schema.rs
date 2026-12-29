@@ -486,6 +486,14 @@ fn host_packet_schema() -> Value {
             json!({ "actor_id": "one actor ID", "layer": "{root_bone_id, clip_id, weight (0..1)} for local transforms on one bone subtree, or null to remove" }),
         ),
         (
+            "setActorJointSprings",
+            json!({ "actor_id": "one actor ID", "joints": "replace all damped rotations with [{bone_id, axis:[x,y,z], rest_deg, initial_deg, max_deg, frequency_hz, damping_ratio, velocity_deg_s?, start_ms?}]. Axis is local and nonzero. Use 0 < Hz < 100 and positive damping. Omit start_ms to trigger now. [] clears." }),
+        ),
+        (
+            "setActorPoseLayers",
+            json!({ "actor_id": "one actor ID", "layers": "replace all disjoint subtrees with [{root_bone_id, clip_id, weight (0..1), start_ms?}]. Omit start_ms to continue the same root and clip or start at the current scene time. [] clears all." }),
+        ),
+        (
             "setClipMarkers",
             json!({ "actor_id": "one actor ID", "clip_id": "logical clip ID", "markers": "array of {name, time_ms} in clip range, [] for completion only or null to remove" }),
         ),
@@ -656,6 +664,8 @@ fn host_packet_example() -> Value {
         { "cmd": "setCamera", "target": [0,0,13], "yaw_rad": 0, "pitch_rad": 0, "ortho_height_voxels": 36 },
         { "cmd": "playActorClip", "actor_id": "*", "clip_id": "idle" },
         { "cmd": "setActorPoseLayer", "actor_id": "actor", "layer": { "root_bone_id": "arm", "clip_id": "wave", "weight": 0.75 } },
+        { "cmd": "setActorJointSprings", "actor_id": "actor", "joints": [{ "bone_id": "head", "axis": [0,0,1], "rest_deg": 0, "initial_deg": 12, "max_deg": 20, "frequency_hz": 3, "damping_ratio": 0.5 }] },
+        { "cmd": "setActorPoseLayers", "actor_id": "actor", "layers": [{ "root_bone_id": "arm", "clip_id": "wave", "weight": 0.75 }, { "root_bone_id": "head", "clip_id": "nod", "weight": 1.0, "start_ms": 200 }] },
         { "cmd": "setClipMarkers", "actor_id": "actor", "clip_id": "wave", "markers": [{"name": "accent", "time_ms": 120}] },
         { "cmd": "playActorSequence", "actor_id": "actor", "clips": ["wave", "idle"] },
         { "cmd": "seekActorTimeMs", "actor_id": "actor", "clip_id": "idle", "time_ms": 250 },

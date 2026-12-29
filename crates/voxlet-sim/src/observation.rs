@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+mod sampling;
+
 pub struct ObservedFrame {
     pub frame: SimFrameSnapshot,
     pub actors: Vec<ActorPose>,
@@ -49,6 +51,13 @@ pub struct PlaybackTake {
     pub clip: String,
     pub time_ms: f64,
     pub frame_time_ms: Option<u64>,
+    /// Signed fraction left after rounding the scene clock to a whole millisecond.
+    #[serde(
+        default,
+        deserialize_with = "crate::packet::supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub frame_remainder_ms: Option<f64>,
     pub camera: ReplayCamera,
     pub overrides: BTreeMap<String, f32>,
     pub variant: Option<String>,
@@ -61,6 +70,20 @@ pub struct PlaybackTake {
     /// Absent in older captures, which always replay without an overlay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_layer: Option<crate::packet::ActorPoseLayer>,
+    /// Each recorded scene-clock layer includes its resolved start_ms.
+    #[serde(
+        default,
+        deserialize_with = "crate::packet::supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pose_layers: Option<Vec<crate::packet::TimedActorPoseLayer>>,
+    /// Joint releases have a closed-form fixed-step solution from their origins.
+    #[serde(
+        default,
+        deserialize_with = "crate::packet::supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub joint_springs: Option<Vec<crate::packet::JointSpring>>,
 }
 
 #[derive(Debug, Clone)]
@@ -121,7 +144,9 @@ pub struct ActorPose {
     pub variant_basis: Option<String>,
     pub(crate) effective_yaw: f32,
     pub(crate) placement: Option<TakePlacement>,
-    pub(crate) pose_layer: Option<std::sync::Arc<crate::animation::BoundPoseLayer>>,
+    pub(crate) frame_remainder_ms: f64,
+    pub(crate) pose_layers: Option<std::sync::Arc<crate::animation::BoundPoseLayers>>,
+    pub(crate) joint_springs: Option<std::sync::Arc<crate::animation::BoundJointSprings>>,
     pub(crate) view_input: Option<Box<crate::view::ActorViewInput>>,
 }
 
@@ -269,6 +294,11 @@ impl VoxletSimulation {
         }
     }
 
+    /// For a sample from this simulation, actor slots remain valid until the next roster edit.
+    pub fn matches_roster(&self, frame: &ObservedFrame) -> bool {
+        frame.frame.roster_revision == self.roster_revision
+    }
+
     /// Capture a completed draw, excluding any transient preview or clip blend.
     /// A directional clip must have a declared mapping. Legacy name matching is
     /// still allowed for playback, but is not proof of the intended action.
@@ -278,7 +308,7 @@ impl VoxletSimulation {
         actor_id: &str,
     ) -> Result<PlaybackTake, String> {
         use crate::agent_rt::ParamValueSource;
-        if frame.frame.roster_revision != self.roster_revision {
+        if !self.matches_roster(frame) {
             return Err("staleSample".into());
         }
         let pose = frame
@@ -308,12 +338,20 @@ impl VoxletSimulation {
         } else {
             None
         };
+        let (pose_layer, pose_layers) = pose
+            .pose_layers
+            .as_ref()
+            .map(|p| p.specs())
+            .unwrap_or_default();
         Ok(PlaybackTake {
             placement,
             actor_id: Some(actor_id.into()),
             clip: pose.requested.clone(),
             time_ms: pose.clock_ms,
             frame_time_ms: Some(frame.frame.time_ms),
+            frame_remainder_ms: (pose.frame_remainder_ms != 0.
+                && (pose_layers.is_some() || pose.joint_springs.is_some()))
+            .then_some(pose.frame_remainder_ms),
             camera: frame.frame.camera.into(),
             overrides: pose
                 .resolved_params
@@ -325,7 +363,9 @@ impl VoxletSimulation {
             parallax_strength: Some(frame.frame.parallax_strength),
             lod_bias: Some(frame.frame.surfel_lod_bias),
             secondary_motion: Some(self.secondary_motion_enabled),
-            pose_layer: pose.pose_layer.as_ref().map(|layer| layer.spec.clone()),
+            pose_layer,
+            pose_layers,
+            joint_springs: pose.joint_springs.as_ref().map(|joints| joints.specs()),
         })
     }
 
@@ -340,7 +380,13 @@ impl VoxletSimulation {
     ) -> Result<ObservedFrame, String> {
         const MAX_TIME: u64 = (1 << 53) - 1;
         let scene_time = take.frame_time_ms.unwrap_or(take.time_ms as u64);
-        if !(0.0..=MAX_TIME as f64).contains(&take.time_ms) || scene_time > MAX_TIME {
+        let remainder = take.frame_remainder_ms.unwrap_or_default();
+        if !(0.0..=MAX_TIME as f64).contains(&take.time_ms)
+            || scene_time > MAX_TIME
+            || !(-0.5..0.5).contains(&remainder)
+            || (scene_time == 0 && remainder < 0.)
+            || (take.frame_remainder_ms.is_some() && take.frame_time_ms.is_none())
+        {
             return Err("invalidTime".into());
         }
         if take
@@ -351,7 +397,24 @@ impl VoxletSimulation {
             return Err("actorMismatch".into());
         }
         let idx = self.seek_target(actor_id, &take.clip, take.time_ms as u64)?;
-        let (_, pose_layer) = self.pose_layer_target(actor_id, take.pose_layer.as_ref())?;
+        if take.pose_layers.as_ref().is_some_and(|layers| {
+            !layers.is_empty()
+                && (take.frame_time_ms.is_none() || layers.iter().any(|l| l.start_ms.is_none()))
+        }) {
+            return Err("poseLayers needs frameTimeMs and each start_ms".into());
+        }
+        let (_, pose_layers) = self.pose_layers_target(
+            actor_id,
+            take.pose_layer.as_ref(),
+            take.pose_layers.as_deref(),
+        )?;
+        let joints = take.joint_springs.as_deref().unwrap_or_default();
+        if !joints.is_empty()
+            && (take.frame_time_ms.is_none() || joints.iter().any(|j| j.start_ms.is_none()))
+        {
+            return Err("jointSprings needs frameTimeMs and each start_ms".into());
+        }
+        let (_, joint_springs) = self.joint_springs_target(actor_id, joints)?;
         let stationary = self.bundle.actors[idx].behavior.is_stationary();
         let placement = if stationary || take.placement.is_some() {
             let transform = take.placement.map(|p| (p.position, p.yaw, Some(p.scale)));
@@ -379,27 +442,12 @@ impl VoxletSimulation {
                 return Err(format!("unknown parameter {name}"));
             }
         }
-        let previous = (
-            self.actors[idx].clone(),
-            self.bone_previews.clone(),
-            self.active_cue_flags.clone(),
-            self.camera,
-            self.camera_goal,
-            self.tour_playing,
-            self.paused,
-            self.time_ms,
-            self.frame_id,
-            self.parallax_strength,
-            self.surfel_lod_bias,
-            self.secondary_motion_enabled,
-            self.clock_remainder_ms,
-        );
-        let pending = self.pending_events.len();
-        let revision = self.control_revision;
+        let previous = sampling::FrameCheckpoint::capture(self);
+        let actor = self.actors[idx].clone();
         self.try_apply_packet(camera)?;
         self.paused = true;
         self.time_ms = scene_time;
-        self.clock_remainder_ms = 0.;
+        self.clock_remainder_ms = remainder;
         self.parallax_strength = parallax;
         self.surfel_lod_bias = lod;
         self.secondary_motion_enabled = take
@@ -415,8 +463,9 @@ impl VoxletSimulation {
             state.movement = None;
         }
         self.actors[idx].seek(&take.clip, take.time_ms);
-        self.actors[idx].pose_layer = pose_layer;
-        for name in previous.0.agent.param_overrides.keys() {
+        self.actors[idx].pose_layers = pose_layers;
+        self.actors[idx].joint_springs = joint_springs;
+        for name in actor.agent.param_overrides.keys() {
             if !take.overrides.contains_key(name) {
                 self.apply_packet(crate::HostPacket::ClearAgentParam {
                     actor_id: actor_id.into(),
@@ -433,10 +482,8 @@ impl VoxletSimulation {
         }
         self.refresh_bubble_positions();
         let mut actors = Vec::new();
-        let contacts = self.active_contacts.clone();
         let frame = self.snapshot_with_poses(Some(&mut actors), true);
-        self.active_contacts = contacts;
-        self.pending_events.truncate(pending);
+        previous.discard_notifications(self);
         let observed = ObservedFrame { frame, actors };
         let result = self.capture_take(&observed, actor_id).and_then(|actual| {
             if actual.clip != take.clip
@@ -447,23 +494,9 @@ impl VoxletSimulation {
             present(self, &observed)
         });
         if let Err(reason) = result {
-            (
-                self.actors[idx],
-                self.bone_previews,
-                self.active_cue_flags,
-                self.camera,
-                self.camera_goal,
-                self.tour_playing,
-                self.paused,
-                self.time_ms,
-                self.frame_id,
-                self.parallax_strength,
-                self.surfel_lod_bias,
-                self.secondary_motion_enabled,
-                self.clock_remainder_ms,
-            ) = previous;
+            self.actors[idx] = actor;
+            previous.restore(self);
             self.particle_bursts = observed.frame.particle_bursts;
-            self.control_revision = revision;
             self.refresh_bubble_positions();
             return Err(reason);
         }

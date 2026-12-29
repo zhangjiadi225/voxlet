@@ -58,6 +58,23 @@ impl VoxletGpuRenderer {
         if !live && (self.surfel_state.surfel_morph.is_some() || self.cross_form_morph.is_some()) {
             return Err(GpuError::Inspection("cannot replay a live GPU morph"));
         }
+        self.with_preserved_shatter(snapshot, live, |gpu| {
+            gpu.read_frame(
+                bundle,
+                snapshot,
+                w,
+                h,
+                DrawPass::Observation { live, upscale },
+            )
+        })
+    }
+
+    pub(super) fn with_preserved_shatter<T>(
+        &mut self,
+        snapshot: &SimFrameSnapshot,
+        live: bool,
+        draw: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let previous_shatter = self.brick_shatter_cache;
         // A shatter freezes the brick positions at its start. A different
         // observation must not overwrite those positions in the shared buffer.
@@ -70,13 +87,7 @@ impl VoxletGpuRenderer {
                     std::mem::take(&mut self.particle_morph_cap),
                 )
             });
-        let result = self.read_frame(
-            bundle,
-            snapshot,
-            w,
-            h,
-            DrawPass::Observation { live, upscale },
-        );
+        let result = draw(self);
         self.brick_shatter_cache = previous_shatter;
         if let Some((buffer, capacity)) = previous_buffer {
             self.particle_morph_buf = buffer;

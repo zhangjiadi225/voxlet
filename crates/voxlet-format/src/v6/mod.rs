@@ -25,13 +25,16 @@ pub const CAP_STAGING: u32 = 1 << 4;
 /// Group membership is stored directly on cast actors in the core manifest.
 pub const CAP_SYNC_GROUPS: u32 = 1 << 5;
 pub const CAP_INTERACTIONS: u32 = 1 << 6;
+/// Appends alpha mask bindings to the live-layer table in scenes and packs.
+pub const CAP_LAYER_MASKS: u32 = 1 << 7;
 pub const KNOWN_CAPABILITIES: u32 = CAP_RIG_DRIVERS
     | CAP_SPARSE_MORPH
     | CAP_DISCRETE_APPEARANCE
     | CAP_LIVE_LAYERS
     | CAP_STAGING
     | CAP_SYNC_GROUPS
-    | CAP_INTERACTIONS;
+    | CAP_INTERACTIONS
+    | CAP_LAYER_MASKS;
 
 pub(crate) fn required_capabilities(
     rigs: &[crate::RigTemplate],
@@ -45,8 +48,11 @@ pub(crate) fn required_capabilities(
         if ext.has_appearance() {
             caps |= CAP_DISCRETE_APPEARANCE;
         }
-        if ext.live_layers.is_some() {
+        if let Some(live) = &ext.live_layers {
             caps |= CAP_LIVE_LAYERS;
+            if live.has_masks() {
+                caps |= CAP_LAYER_MASKS;
+            }
         }
     }
     if surfels.iter().any(|s| s.morph_table.is_some()) {
@@ -254,6 +260,12 @@ fn split_v6(
         return Err(FormatError::Codec(format!(
             "unsupported v6 capability bits: {caps:#x}"
         )));
+    }
+    // Inventory readers do not decode the table that owns the mask column.
+    if caps & CAP_LAYER_MASKS != 0 && caps & CAP_LIVE_LAYERS == 0 {
+        return Err(FormatError::Codec(
+            "layer masks require the live layers capability".into(),
+        ));
     }
     let count = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
     if count > limits.max_chunks {
@@ -504,7 +516,7 @@ fn apply_v6_extensions(
                     cext.appearance_tracks = ap_tracks;
                 }
             }
-            10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw)?,
+            10 => crate::live_layers::apply_table(&mut bundle.rigs, &raw, caps)?,
             11 => bundle.environment.staging = Some(decode_extension(&raw)?),
             12 => bundle.environment.interactions = decode_extension(&raw)?,
             _ => unreachable!(),

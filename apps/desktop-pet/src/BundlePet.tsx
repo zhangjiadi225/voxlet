@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   VoxletStage,
@@ -8,6 +8,8 @@ import {
   type VoxletStageHandle,
   type VoxletStageProps,
 } from '@voxlet/web';
+import { bundleHitSample, bundleRoster, trackBundleRegions } from './bundleRegions.ts';
+import { beginBundleDrag, moveBundleDrag, pointerToNdc, takeBundleDrag, type BundleDrag } from './bundlePick.ts';
 
 interface BridgeEventPayload {
   actorId?: string;
@@ -42,15 +44,13 @@ function getQueryParam(name: string): string | undefined {
 export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit: () => void }) {
   const stageRef = useRef<VoxletStageHandle | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{
-    active: boolean;
-    actorId: string;
-    lastX: number;
-    lastY: number;
-    lastMs: number;
-    velX: number;
-    velY: number;
-  }>({ active: false, actorId: '*', lastX: 0, lastY: 0, lastMs: 0, velX: 0, velY: 0 });
+  const dragRef = useRef<BundleDrag | null>(null);
+  const releasingRef = useRef<BundleDrag | null>(null);
+  const dropSeqRef = useRef(0);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const trackerRef = useRef<ReturnType<typeof trackBundleRegions> | null>(null);
+  const coarseRef = useRef<string[]>([]);
+  const [source, setSource] = useState({ generation: 0, layered: false });
 
   const [bundleUrl] = useState<string | undefined>(() => getQueryParam('bundle'));
   const [bundleBytes, setBundleBytes] = useState<Uint8Array | null>(initial);
@@ -66,9 +66,48 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
     return custom.endsWith('/events') ? custom : `${custom.replace(/\/+$/, '')}/events`;
   }, []);
 
-  const sendCompanionPacket = useCallback((packet: VoxletHostPacket) => {
-    stageRef.current?.sendPacket(packet);
+  const refreshSource = useCallback(() => {
+    const { coarse, generation, layered } = bundleRoster(stageRef.current?.getInspectionMeta() ?? null);
+    coarseRef.current = coarse;
+    setSource(previous => previous.generation === generation && previous.layered === layered
+      ? previous : { generation, layered });
   }, []);
+
+  const stopDrag = useCallback((pointerId?: number, release = false) => {
+    // A reset can arrive after pointer-up but before native acknowledgement.
+    // Normal lostpointercapture after pointer-up is not a reset.
+    if (pointerId === undefined) releasingRef.current = null;
+    const generation = release ? stageRef.current?.getInspectionMeta()?.loadGeneration : undefined;
+    const drag = takeBundleDrag(dragRef, pointerId, release ? 'release' : 'cancel', generation);
+    if (!drag) return;
+    if (rootRef.current?.hasPointerCapture(drag.pointerId)) {
+      rootRef.current.releasePointerCapture(drag.pointerId);
+    }
+    const released = !isTauriRuntime() || trackerRef.current?.drag(false, drag.loadGeneration);
+    return { drag, released };
+  }, []);
+
+  useEffect(() => {
+    const cancel = () => stopDrag();
+    window.addEventListener('blur', cancel);
+    window.addEventListener('resize', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('resize', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+      cancel();
+    };
+  }, [stopDrag]);
+
+  const sendCompanionPacket = useCallback((packet: VoxletHostPacket) => {
+    if (packet.cmd === 'despawnActor') {
+      if (packet.actor_id === dragRef.current?.actorId) stopDrag();
+      if (packet.actor_id === releasingRef.current?.actorId) releasingRef.current = null;
+    }
+    stageRef.current?.sendPacket(packet);
+    if (packet.cmd === 'spawnActor' || packet.cmd === 'despawnActor') refreshSource();
+  }, [stopDrag, refreshSource]);
 
   const applyCompanionStyle = useCallback(() => {
     sendCompanionPacket({
@@ -80,25 +119,47 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
     });
   }, [sendCompanionPacket]);
 
-  const setNativeDragActive = useCallback((active: boolean) => {
+  useLayoutEffect(() => {
     if (!isTauriRuntime()) return;
-    void invoke('set_pet_drag_active', { active }).catch(() => {
-      // Ignore outside Tauri permission scope
+    const tracker = trackBundleRegions({
+      begin: () => invoke<number>('begin_pet_hit_session'),
+      end: epoch => invoke<void>('end_pet_hit_session', { epoch }),
+      cursor: () => invoke('pet_hit_cursor'),
+      submit: sample => invoke('set_pet_hit_sample', { sample }),
+      drag: (active, token) => invoke('set_pet_drag_active', { active, token }),
+    }, source.generation, source.layered, (last, cursor) => bundleHitSample(
+      last, stageRef.current, source.layered, cursor, innerWidth, innerHeight,
+      stageRef.current?.getCanvasElement()?.getBoundingClientRect(), toolbarRef.current?.getBoundingClientRect(),
+      coarseRef.current, window.devicePixelRatio,
+    ), stopDrag);
+    trackerRef.current = tracker;
+    let retry: number | undefined;
+    const update = () => void tracker.refresh().catch(() => {
+      // Ordinary bundles don't poll. A failed last resize still needs a retry.
+      if (!source.layered && retry === undefined && trackerRef.current === tracker) {
+        retry = window.setTimeout(() => { retry = undefined; update(); }, 100);
+      }
     });
-  }, []);
-
-  // Sync the interactive hit-test region around the avatar for native OS cursor polling.
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    void invoke('set_pet_hit_regions', {
-      regions: [[0.18, 0.14, 0.82, 0.88], [0.05, 0.84, 0.95, 1]],
-    }).catch(() => {
-      // Ignore outside Tauri permission scope
-    });
-    return () => {
-      void invoke('set_pet_drag_active', { active: false }).catch(() => {});
+    const reset = (event: Event) => {
+      if (tracker.resync((event as CustomEvent<[number, number]>).detail)) update();
     };
-  }, []);
+    window.addEventListener('voxlet-hit-reset', reset);
+    update();
+    const timer = source.layered ? window.setInterval(update, 25) : undefined;
+    const toolbar = toolbarRef.current;
+    const observer = new ResizeObserver(update);
+    if (toolbar) observer.observe(toolbar);
+    window.addEventListener('resize', update);
+    return () => {
+      tracker.stop();
+      trackerRef.current = null;
+      observer.disconnect();
+      window.removeEventListener('voxlet-hit-reset', reset);
+      window.removeEventListener('resize', update);
+      window.clearInterval(timer);
+      window.clearTimeout(retry);
+    };
+  }, [source, stopDrag]);
 
   // Apply companion style immediately (VoxletStage queues packets until WASM/WebGPU is ready).
   useEffect(() => {
@@ -151,15 +212,8 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
     };
   }, [bridgeUrl, sendCompanionPacket]);
 
-  const toNdc = useCallback((clientX: number, clientY: number) => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) {
-      return { ndcX: 0, ndcY: 0, aspect: 1 };
-    }
-    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
-    return { ndcX, ndcY, aspect: rect.width / rect.height };
-  }, []);
+  const toNdc = useCallback((clientX: number, clientY: number) =>
+    pointerToNdc(clientX, clientY, stageRef.current?.getCanvasElement()?.getBoundingClientRect()), []);
 
   const handleEvents = useCallback(
     (events: VoxletEngineEvent[]) => {
@@ -173,34 +227,11 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      const { ndcX, ndcY } = toNdc(e.clientX, e.clientY);
-      sendCompanionPacket({
-        cmd: 'setLookAt',
-        actor_id: '*',
-        x: ndcX,
-        y: ndcY,
-      });
-
-      if (dragRef.current.active) {
-        const now = performance.now();
-        const dt = Math.max(0.008, (now - dragRef.current.lastMs) / 1000);
-        const prevX = dragRef.current.lastX;
-        const prevY = dragRef.current.lastY;
-        const velX = (ndcX - prevX) / dt;
-        const velY = (ndcY - prevY) / dt;
-        dragRef.current.lastX = ndcX;
-        dragRef.current.lastY = ndcY;
-        dragRef.current.lastMs = now;
-        dragRef.current.velX = velX;
-        dragRef.current.velY = velY;
-        sendCompanionPacket({
-          cmd: 'pointerInteract',
-          actor_id: dragRef.current.actorId,
-          dx: (ndcX - prevX) * 12,
-          dy: (ndcY - prevY) * 12,
-          impulse: false,
-        });
-      }
+      const point = toNdc(e.clientX, e.clientY);
+      if (!point) return;
+      sendCompanionPacket({ cmd: 'setLookAt', actor_id: '*', x: point.ndcX, y: point.ndcY });
+      const packet = moveBundleDrag(dragRef.current, e.pointerId, point, performance.now());
+      if (packet) sendCompanionPacket(packet);
     },
     [sendCompanionPacket, toNdc]
   );
@@ -208,55 +239,54 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest('[data-pet-toolbar="true"]')) return;
+      if (!e.isPrimary || e.button !== 0 || dragRef.current) return;
       if (e.altKey && isTauriRuntime()) {
         void invoke('start_window_drag').catch(() => {});
         return;
       }
-      if (e.button !== 0) return;
 
-      const { ndcX, ndcY, aspect } = toNdc(e.clientX, e.clientY);
-      const picked = stageRef.current?.pickActorAt(ndcX, ndcY, aspect) ?? '*';
-      dragRef.current = {
-        active: true,
-        actorId: picked,
-        lastX: ndcX,
-        lastY: ndcY,
-        lastMs: performance.now(),
-        velX: 0,
-        velY: 0,
-      };
+      const drag = beginBundleDrag(
+        stageRef.current, toNdc(e.clientX, e.clientY), e.pointerId, performance.now()
+      );
+      if (!drag) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      setNativeDragActive(true);
+      releasingRef.current = null;
+      dragRef.current = drag;
+      if (isTauriRuntime()) {
+        const tracker = trackerRef.current;
+        if (!tracker) { stopDrag(); return; }
+        void tracker.drag(true, drag.loadGeneration).then(accepted => {
+          if (!accepted && dragRef.current === drag) stopDrag();
+        });
+      }
       sendCompanionPacket({
         cmd: 'pointerInteract',
-        actor_id: picked,
+        actor_id: drag.actorId,
         dx: 0,
         dy: 0,
         impulse: false,
       });
     },
-    [sendCompanionPacket, setNativeDragActive, toNdc]
+    [sendCompanionPacket, stopDrag, toNdc]
   );
 
-  const handlePointerUp = useCallback(() => {
-    if (!dragRef.current.active) return;
-    const { actorId, velX, velY } = dragRef.current;
-    dragRef.current.active = false;
-    setNativeDragActive(false);
+  const handlePointerUp = useCallback(async (e: React.PointerEvent<HTMLDivElement>) => {
+    const result = stopDrag(e.pointerId, true);
+    if (result?.drag.outcome !== 'release') return;
+    const { drag } = result;
+    releasingRef.current = drag;
+    const accepted = await result.released;
+    if (releasingRef.current !== drag) return;
+    releasingRef.current = null;
+    if (!accepted || drag.loadGeneration !== stageRef.current?.getInspectionMeta()?.loadGeneration) return;
     sendCompanionPacket({
       cmd: 'pointerInteract',
-      actor_id: actorId,
-      dx: velX * 4,
-      dy: velY * 4,
+      actor_id: drag.actorId,
+      dx: drag.velX * 4,
+      dy: drag.velY * 4,
       impulse: true,
     });
-  }, [sendCompanionPacket, setNativeDragActive]);
-
-  const handlePointerCancel = useCallback(() => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    setNativeDragActive(false);
-  }, [setNativeDragActive]);
+  }, [sendCompanionPacket, stopDrag]);
 
   const handleSelectState = useCallback(
     (state: VoxletAgentState) => {
@@ -268,10 +298,11 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
 
   const handleDragWindow = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    stopDrag();
     if (isTauriRuntime()) {
       void invoke('start_window_drag').catch(() => {});
     }
-  }, []);
+  }, [stopDrag]);
 
   const handleQuit = useCallback(() => {
     if (isTauriRuntime()) {
@@ -281,18 +312,29 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
     }
   }, []);
 
-  const handleDrop = useCallback(async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.vxc')) {
-      setStatusError('Drop a .vxc bundle file');
-      return;
-    }
-    const buf = new Uint8Array(await file.arrayBuffer());
-    setBundleBytes(buf);
-    setStatusError(null);
-  }, []);
+  const handleDrop = useCallback(
+    async (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files?.[0];
+      if (!file) return;
+      const seq = ++dropSeqRef.current;
+      if (!file.name.toLowerCase().endsWith('.vxc')) {
+        setStatusError('Drop a .vxc bundle file');
+        return;
+      }
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        if (seq !== dropSeqRef.current) return;
+        stopDrag();
+        setBundleBytes(buf);
+        setStatusError(null);
+      } catch {
+        if (seq !== dropSeqRef.current) return;
+        setStatusError('Failed to read .vxc bundle file');
+      }
+    },
+    [stopDrag]
+  );
 
   const stageProps: VoxletStageProps = {
     bundleUrl,
@@ -303,7 +345,17 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
     morphDurationMs: 600,
     interactive: false,
     onEvents: handleEvents,
-    onError: (msg) => setStatusError(msg),
+    onSourceLoaded: () => {
+      stopDrag();
+      refreshSource();
+    },
+    onError: (msg) => {
+      stopDrag();
+      // A failed replacement has no loaded stage. Restore the drop target,
+      // while a command error on a valid layered stage keeps its exact regions.
+      refreshSource();
+      setStatusError(msg);
+    },
     style: { background: 'transparent' },
   };
 
@@ -318,8 +370,8 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      onLostPointerCapture={handlePointerCancel}
+      onPointerCancel={e => stopDrag(e.pointerId)}
+      onLostPointerCapture={e => stopDrag(e.pointerId)}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
       style={{
@@ -377,6 +429,7 @@ export function BundlePet({ initial, exit }: { initial: Uint8Array | null; exit:
 
       {/* Tiny translucent hover toolbar */}
       <div
+        ref={toolbarRef}
         data-pet-toolbar="true"
         onPointerEnter={() => setToolbarHovered(true)}
         onPointerLeave={() => setToolbarHovered(false)}

@@ -1,4 +1,5 @@
 mod live_control;
+mod pick_identity;
 
 use super::*;
 use voxlet_format::{
@@ -265,6 +266,23 @@ fn project_inputs_use_explicit_clips_and_paused_clocks_across_inspection_changes
 }
 
 #[test]
+fn live_layer_picking_requires_a_submitted_draw_and_valid_coordinates() {
+    let pick = |rt: &VoxletEngineRuntime, x, y| -> Value {
+        serde_json::from_str(&rt.pick_live_layer_at_json(x, y)).unwrap()
+    };
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    assert_eq!(pick(&rt, 0., 0.)["reason"], "noScene");
+    rt.load_vxc_bytes(&build_two_actor_bundle().encode_vxc().unwrap())
+        .unwrap();
+    assert_eq!(pick(&rt, f32::NAN, 0.)["reason"], "invalidPoint");
+    assert_eq!(pick(&rt, 0., -1.01)["reason"], "invalidPoint");
+    assert_eq!(pick(&rt, 0., 0.)["reason"], "noFrame");
+    rt.step_deterministic(0.).unwrap();
+    // CPU inspector poses do not prove that a surface received a frame.
+    assert_eq!(pick(&rt, 0., 0.)["reason"], "noFrame");
+}
+
+#[test]
 fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
     use voxlet_format::{LayerSampling, LayerTile, LiveLayer, LiveLayers};
 
@@ -287,6 +305,8 @@ fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
                 .into(),
             anchors: Default::default(),
             sampling: LayerSampling::Linear,
+            mask_bone: None,
+            mask_only: false,
         }],
     });
     let data = bundle.encode_vxc().unwrap();
@@ -331,6 +351,39 @@ fn live_layer_edits_are_temporary_actor_scoped_and_do_not_outlive_a_load() {
             .is_err());
         assert_eq!(layers(&rt), adjusted);
     }
+    let snapshot = inspect(&mut rt, json!({"op":"observeActors"}));
+    let frame = |op: &str, frame: Value| {
+        json!({"op":op,"cursor":snapshot["cursor"],"actorId":"actor_a",
+         "edit":{"cmd":"setLayerFrame","part":"body_a","frame":frame}})
+    };
+    assert_eq!(
+        inspect(&mut rt, frame("checkSessionEdit", json!(2)))["ok"],
+        false
+    );
+    assert_eq!(
+        inspect(&mut rt, frame("checkSessionEdit", Value::Null))["ok"],
+        true
+    );
+    assert_eq!(layers(&rt), adjusted);
+    let reply = inspect(&mut rt, frame("applySessionEdit", Value::Null));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(reply["edit"]["frame"].is_null());
+    assert_ne!(reply["cursor"], snapshot["cursor"]);
+    let unpinned = layers(&rt);
+    assert_eq!(unpinned[0]["hiddenOverride"], false);
+    assert_eq!(unpinned[0]["angle"], 30.);
+    assert!(unpinned[0]["frameOverride"].is_null());
+    let mut repeated = frame("applySessionEdit", Value::Null);
+    repeated["cursor"] = reply["cursor"].clone();
+    let same = inspect(&mut rt, repeated.clone());
+    assert_eq!(same["ok"], true);
+    assert_ne!(same["cursor"], reply["cursor"]);
+    assert_eq!(inspect(&mut rt, repeated)["reason"], "staleState");
+    assert_eq!(layers(&rt), unpinned);
+    assert_eq!(
+        inspect(&mut rt, frame("applySessionEdit", json!(1)))["reason"],
+        "staleState"
+    );
     rt.set_layer_override_json("actor_a", "body_a", "null")
         .unwrap();
     assert_eq!(layers(&rt), baseline);

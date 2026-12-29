@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "cranium_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "action": "gaze_sweep",
+      "part": "cranium",
+      "min_pixels": 200
+    },
+    "lid_visible": {
+      "rep": "front",
+      "kind": "visible",
+      "action": "gaze_sweep",
+      "part": "lid",
+      "min_pixels": 14
+    },
+    "iris_center_beat0": {
+      "rep": "front",
+      "kind": "join",
+      "action": "gaze_sweep",
+      "beat": 0,
+      "moving": { "part": "iris", "anchor": "center" },
+      "reference": { "part": "sclera", "anchor": "center" },
+      "tolerance": 0.5
+    },
+    "iris_sclera_contact": {
+      "rep": "front",
+      "kind": "pixel_contact",
+      "action": "gaze_sweep",
+      "beat": 0,
+      "first": "iris",
+      "second": "sclera"
+    }
+  }
+}

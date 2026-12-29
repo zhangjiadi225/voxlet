@@ -131,13 +131,18 @@ fn readback_includes_transient_layers_and_placement_without_a_clip() {
     let mut scene = session();
     let bone = scene.bundle.as_ref().unwrap().rigs[0].bones[0].id.clone();
     let layer = json!({"root_bone_id":bone,"clip_id":"wave","weight":0.5});
-    for layer in [layer, Value::Null] {
-        let reply = send(
-            &mut scene,
-            json!({"packet":{
-                "cmd":"setActorPoseLayer","actor_id":"first","layer":layer
-            }}),
-        );
+    for packet in [
+        json!({"cmd":"setActorPoseLayer","actor_id":"first","layer":layer}),
+        json!({"cmd":"setActorPoseLayer","actor_id":"first","layer":null}),
+        json!({"cmd":"setActorPoseLayers","actor_id":"first","layers":[layer]}),
+        json!({"cmd":"setActorPoseLayers","actor_id":"first","layers":[]}),
+        json!({"cmd":"setActorJointSprings","actor_id":"first","joints":[{
+            "bone_id":bone,"axis":[0,0,1],"initial_deg":12,"rest_deg":0,"max_deg":20,
+            "frequency_hz":3,"damping_ratio":0.5
+        }]}),
+        json!({"cmd":"setActorJointSprings","actor_id":"first","joints":[]}),
+    ] {
+        let reply = send(&mut scene, json!({"packet":packet}));
         assert_eq!(reply["observations"]["first"]["control"]["id"], "first");
         assert_eq!(reply["applied"], 1);
     }

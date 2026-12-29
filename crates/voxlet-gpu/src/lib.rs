@@ -21,6 +21,7 @@ mod headless;
 pub use headless::HeadlessFramePipeliner;
 mod layers;
 pub use hand_drawn::HandDrawnProof;
+pub use layers::LiveLayerHit;
 #[cfg(all(feature = "native-media", not(target_arch = "wasm32")))]
 pub mod media;
 pub mod mesher;
@@ -28,6 +29,7 @@ pub mod morph;
 pub(crate) mod overlay;
 mod particle_emitter;
 mod pipelines;
+mod preview;
 mod readback;
 mod review;
 use review::DrawPass;
@@ -41,6 +43,7 @@ mod upload;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
@@ -289,6 +292,7 @@ pub struct VoxletGpuRenderer {
     pub adapter_info: Option<wgpu::AdapterInfo>,
     surface_format: wgpu::TextureFormat,
     layers: Option<layers::Compositor>,
+    submitted_layers: Option<(u64, layers::Batch)>,
     pixel_upscale: u32,
 
     scene_bgl: wgpu::BindGroupLayout,
@@ -589,6 +593,7 @@ impl VoxletGpuRenderer {
             queue,
             adapter_info: None,
             layers: None,
+            submitted_layers: None,
             surface_format,
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
@@ -741,12 +746,7 @@ impl VoxletGpuRenderer {
         width: u32,
         height: u32,
     ) -> Mat4 {
-        let upscale = snapshot
-            .pixel_upscale_override
-            .unwrap_or(self.pixel_upscale);
-        let (vw, vh) = Self::view_size(upscale, width, height);
-        let frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
-        Mat4::from_cols_array_2d(&frustum.uniform.view_proj)
+        Self::sample_projection(bundle, snapshot, [width, height], self.pixel_upscale)
     }
 
     pub fn render_to_view(
@@ -818,6 +818,7 @@ impl VoxletGpuRenderer {
             None
         };
         let hidden = actor_fx.as_ref();
+        let playback = matches!(&pass, DrawPass::Playback);
         let layers = layers::Batch::prepare(
             snapshot,
             hidden.map_or(&[][..], |h| h.layers.as_slice()),
@@ -825,6 +826,11 @@ impl VoxletGpuRenderer {
             [output_w, output_h],
             &pass,
             self.device.limits().max_texture_dimension_2d,
+            if playback {
+                self.submitted_layers.take().map(|(_, batch)| batch)
+            } else {
+                None
+            },
         );
         self.ensure_gbuffer(vw, vh);
 
@@ -1706,6 +1712,12 @@ impl VoxletGpuRenderer {
             virtual_height: vh,
         };
         self.last_render = Some(stats);
+        if playback {
+            // Multiple views (and renderer replacements) can share a simulation frame ID.
+            static NEXT_SUBMISSION: AtomicU64 = AtomicU64::new(1);
+            let id = NEXT_SUBMISSION.fetch_add(1, Ordering::Relaxed);
+            self.submitted_layers = Some((id, layers));
+        }
         stats
     }
 

@@ -14,6 +14,72 @@ pub struct ActorPoseLayer {
     pub weight: f32,
 }
 
+/// A subtree driven by elapsed scene time. Omitting the start retains the
+/// current cue for this root and clip, or starts a new one at dispatch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedActorPoseLayer {
+    pub root_bone_id: String,
+    pub clip_id: String,
+    pub weight: f32,
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start_ms: Option<u64>,
+}
+
+/// Damped release about a local joint axis. Angles are additive to the clip.
+/// The travel limit is measured from rest, and applies only to the visible result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointSpring {
+    pub bone_id: String,
+    pub axis: [f32; 3],
+    pub rest_deg: f32,
+    pub initial_deg: f32,
+    pub max_deg: f32,
+    pub frequency_hz: f32,
+    pub damping_ratio: f32,
+    #[serde(default)]
+    pub velocity_deg_s: f32,
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start_ms: Option<u64>,
+}
+
+// A misplaced start_ms must not silently trigger a cue now or reuse the old
+// origin. Keep strict envelopes local to the two scene-clock commands.
+fn pose_layers_packet<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<(String, Vec<TimedActorPoseLayer>), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Packet {
+        actor_id: String,
+        layers: Vec<TimedActorPoseLayer>,
+    }
+    let packet = Packet::deserialize(input)?;
+    Ok((packet.actor_id, packet.layers))
+}
+
+fn joint_spring_packet<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<(String, Vec<JointSpring>), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Packet {
+        actor_id: String,
+        joints: Vec<JointSpring>,
+    }
+    let packet = Packet::deserialize(input)?;
+    Ok((packet.actor_id, packet.joints))
+}
+
 /// Offset on the authored action clock, independent of the drawing cadence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +137,18 @@ pub enum HostPacket {
         actor_id: String,
         #[serde(deserialize_with = "Option::deserialize")]
         layer: Option<ActorPoseLayer>,
+    },
+    /// Replace the actor's entire pose selection. Roots must be disjoint. [] clears.
+    #[serde(deserialize_with = "pose_layers_packet")]
+    SetActorPoseLayers {
+        actor_id: String,
+        layers: Vec<TimedActorPoseLayer>,
+    },
+    /// Replace all joint releases on one actor. Omit start_ms to trigger now. [] clears.
+    #[serde(deserialize_with = "joint_spring_packet")]
+    SetActorJointSprings {
+        actor_id: String,
+        joints: Vec<JointSpring>,
     },
     /// Replace one instance's action markers. Null unsubscribes, [] observes completion only.
     SetClipMarkers {
@@ -447,6 +525,35 @@ mod tests {
                     }),
                 },
                 "setActorPoseLayer",
+            ),
+            (
+                HostPacket::SetActorPoseLayers {
+                    actor_id: "a".into(),
+                    layers: vec![TimedActorPoseLayer {
+                        root_bone_id: "arm".into(),
+                        clip_id: "wave".into(),
+                        weight: 0.75,
+                        start_ms: Some(125),
+                    }],
+                },
+                "setActorPoseLayers",
+            ),
+            (
+                HostPacket::SetActorJointSprings {
+                    actor_id: "a".into(),
+                    joints: vec![JointSpring {
+                        bone_id: "tip".into(),
+                        axis: [0., 0., 1.],
+                        rest_deg: 0.,
+                        initial_deg: 15.,
+                        max_deg: 30.,
+                        frequency_hz: 3.,
+                        damping_ratio: 0.5,
+                        velocity_deg_s: 0.,
+                        start_ms: None,
+                    }],
+                },
+                "setActorJointSprings",
             ),
             (
                 HostPacket::SetClipMarkers {

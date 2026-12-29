@@ -1,0 +1,46 @@
+.vx-session { width: min(960px, calc(100vw - 32px)); }
+.vx-session-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  border-block: 1px solid var(--border-hairline);
+}
+.vx-session-screen {
+  background: var(--vx-preview-bg, #101216);
+  position: relative;
+  height: clamp(200px, 52dvh, 510px);
+  border-radius: 8px;
+}
+.vx-session-screen > div, .vx-session-screen > small {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.vx-session-screen > small { padding: 18px; color: #dbe3ee; text-align: center; font-size: 12px; }
+.vx-session-screen canvas { max-width: 100%; max-height: 100%; }
+.vx-session-screen[data-recording=true] canvas { cursor: crosshair; }
+.vx-session-clock { margin-top: 12px; font-variant-numeric: tabular-nums; }
+.vx-session-clock input { flex: 1; min-width: 24px; accent-color: var(--accent-text); }
+.vx-session-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+  max-height: min(64dvh, 590px);
+  overflow: auto;
+  border-inline-start: 1px solid var(--border-hairline);
+}
+.vx-session-edit p { margin: 6px 0; color: var(--text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.vx-session-edit input { min-width: 0; flex: 1; }
+.vx-session-edit :is(select,textarea) { width: 100%; }
+.vx-session-edit textarea { margin-top: 8px; resize: vertical; height: 136px; font: 11px/1.6 ui-monospace, monospace; }
+.vx-session-edit summary { cursor: pointer; color: var(--text-secondary); }
+.vx-session :is(header,footer), .vx-session-edit .vx-color-row { flex-wrap: wrap; }
+@media (max-width: 730px) {
+  .vx-session-grid { grid-template-columns: minmax(0, 1fr); }
+  .vx-session-screen { height: 30dvh; }
+  .vx-session-edit { max-height: none; }
+}
