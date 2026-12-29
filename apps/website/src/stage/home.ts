@@ -1,7 +1,8 @@
 import { canvas, cut, local, origin, type Box, type Cast, type Pose } from './parts';
+import { rail, sail, windowLamp } from './harbor';
 import { portrait, greet } from './greeting';
 import {anchor,poses,growth} from '../landscape/layout';
-import { ease, mix, pushMs, noticeAt, sparkAt, release, windowLight, type Frame, type Point } from '../story/shots';
+import { ease, mix, pushMs, pullback, greetingTime, sparkAt, crouch, turnAt, offerAt, hello, windowLight, type Frame, type Point } from '../story/shots';
 
 export const harborSection = '港湾';
 type Piece=[string,string,Box,string?,Point?];
@@ -61,6 +62,7 @@ function slice(cast:Cast,image:HTMLImageElement,list:Piece[],exclude?:string){
   for(const {id,title,tile,pivot} of pieces.reverse())cast.add(id,title,tile,pivot);
 }
 
+export const aperture='M1175 393 L1518 339 L1595 328 V617 H1175Z';
 export function opening(cast:Cast,city:HTMLImageElement,room:HTMLImageElement,actor:HTMLImageElement){
   cast.section=harborSection;
   cast.add('twilight','天光',canvas(1672,941,c=>{
@@ -69,7 +71,7 @@ export function opening(cast:Cast,city:HTMLImageElement,room:HTMLImageElement,ac
       grad.addColorStop(i/4,color);
     c.fillStyle=grad;c.fillRect(0,0,1672,941);
   }));
-  slice(cast,city,harbor,'M1175 393 L1518 339 L1595 328 V617 H1175Z');
+  slice(cast,city,harbor,aperture);
   cast.section='窗与房间';
   slice(cast,room,home);
   portrait(cast,actor);
@@ -77,8 +79,8 @@ export function opening(cast:Cast,city:HTMLImageElement,room:HTMLImageElement,ac
   for(const [id,title] of home)cast.instance('return_'+id,id,'山顶 · '+title);
 }
 
-const roomOrigin:Point=[1012,340];
-const roomScale=.38;
+export const roomOrigin:Point=[1012,340];
+export const roomScale=.38;
 function place(base:Pose,[id,,[u,v],,pivot]:Piece,cast:Cast,angle=0,x=0,y=0){
   return cast.put(id,local(base,(pivot?.[0]??u)+x,(pivot?.[1]??v)+y,angle));
 }
@@ -99,14 +101,16 @@ export function distantWindow(cast:Cast,f:Frame,progress:number){
 export function windowScene(cast:Cast,f:Frame){
   const {width:w,height:h,view}=f;
   const root={...origin,...view};
-  const t=ease(0,pushMs,f.ms);
+  const t=ease(0,pushMs,f.ms)*(1-pullback(f.ms));
   const clock=f.reduced?0:f.time;
   cast.put('twilight',local(root,0,0));
   let tower=root;
   for(const part of harbor){
     const id=part[0];
-    const dx=id==='bough'?122*t:id==='sail'?3*Math.sin(clock/1923):0;
-    if(id==='tower'){
+    const dx=id==='bough'&&!f.reduced?1.5*f.pointer[0]*(1-t):0;
+    if(id==='sail')sail(cast,root,f,t);
+    else if(id==='city_train')rail(cast,root,f);
+    else if(id==='tower'){
       const p=place(root,part,cast);
       tower=local(p,-995,-52);
     }else place(['eaves','roof','balcony','antenna'].includes(id)?tower:root,part,cast,0,dx);
@@ -117,15 +121,38 @@ export function windowScene(cast:Cast,f:Frame){
     const id=part[0];
     const angle=id==='light'?.5*Math.sin(clock/631):id==='vine'?.52*Math.sin(clock/820):0;
     if(id==='house')room=local(place(house,part,cast),-222,0);
-    else place(room,part,cast,angle);
+    else{
+      const actor=place(room,part,cast,angle);
+      if(id==='light'&&!actor.hidden)f.lamp=windowLamp(actor);
+    }
   }
-  const mark=local(room,1062,703,0,.555);
+  const {ms}=f;
+  const sill=local(room,1062,703);
+  f.sill=[sill.x,sill.y];
+  if(ms>=turnAt)return;
+  // Duck to collect the lamp. Change from the leaning portrait to the
+  // side rig only when the actual window ledge hides her face and body.
+  const coil=ease(hello+75,turnAt,ms);
+  const duck=ease(crouch,turnAt+55,ms);
+  const mark=local(room,1062-16*coil,703+460*duck,-4*coil,.555*(1-.07*coil));
   const {spark,glow}=greet(cast,mark,{
-    ms:f.ms-noticeAt, time:f.time, pointer:f.pointer, reduced:f.reduced,
+    ms:greetingTime(ms),time:f.time,pointer:f.reduced?[0,0]:f.pointer,
+    reduced:f.reduced,holding:ms===hello,weight:f.drawing?.points.length,coil,
   });
-  const lift=ease(sparkAt+70,release,f.ms);
-  const star=cast.put('seed',{...spark,x:mix(spark.x,w*.5,lift),y:mix(spark.y,h*.49,lift)-h*.08*Math.sin(Math.PI*lift),
-    angle:mix(spark.angle,180,lift),scale:glow*mix(room.scale*.46,Math.min(w,h)/940,lift)});
-  f.star=[star.x,star.y];
-  f.light=star.hidden?0:glow;
+  f.star=[spark.x,spark.y];
+  f.light=glow;
+  if(ms>hello){
+    const close=ease(hello+70,turnAt-125,ms);
+    f.star=[mix(spark.x,sill.x-4*sill.scale,close),
+      mix(spark.y,sill.y,close)-Math.sin(Math.PI*close)*sill.scale*34];
+    f.light*=1-ease(turnAt-205,turnAt-40,ms);
+  }else if(f.lamp&&ms>offerAt-100&&ms<hello){
+    // The same pixel that lit the hanging lamp is lent to the visitor.
+    const t=ease(offerAt-100,sparkAt,ms);
+    f.gift=true;
+    f.cubeX=mix(f.lamp[0],spark.x,t)-w*.058*Math.sin(t*Math.PI);
+    f.cubeY=mix(f.lamp[1],spark.y,t)-h*.041*Math.sin(t*Math.PI);
+    f.cubeSize=Math.min(w,h)*.043*ease(0,.24,t)*(1-ease(sparkAt-100,hello,ms));
+    f.yaw=.8+t*2.4;
+  }
 }

@@ -1,5 +1,4 @@
 import {canvas,local,origin,apply,type Cast,type Brush} from './parts';
-import type {Frame} from '../story/shots';
 import {random} from '../journey/random';
 
 export function skyAssets(cast:Cast){
@@ -49,23 +48,4 @@ export function atmosphere(c:Brush,cast:Cast,id:string,x:number,y:number,w:numbe
   c.scale(p.scale,p.scale*h*tile.width/(tile.height*w));
   c.drawImage(tile,-part.pivot[0],-part.pivot[1]);
   c.restore();
-}
-
-const masks=new WeakMap<HTMLCanvasElement,string>();
-export function reveal(layer:HTMLCanvasElement,cast:Cast,f:Frame){
-  const a=f.road;
-  if(!a||!a.native||a.arrival<=0||a.arrival>=1||cast.edits.arrival?.hidden){
-    if(layer.style.maskImage)layer.style.maskImage='';
-    return;
-  }
-  // Rank in screen space *after* posing. The surface shader ranks each
-  // joint in its own bind space, including the hair and boot joints.
-  const part=cast.sources.get('arrival')!;
-  const tile=part.tiles[0];
-  if(!masks.has(tile))masks.set(tile,'url('+tile.toDataURL()+')');
-  layer.style.maskImage=masks.get(tile)!;
-  const p=apply(local(origin,a.x,a.feet+(4-71*a.arrival)*a.scale,0,2*f.height/tile.height),cast.edits.arrival);
-  layer.style.maskSize=f.width+'px '+tile.height*p.scale+'px';
-  layer.style.maskPosition=(p.x-f.width*.5)+'px '+(p.y-part.pivot[1]*p.scale)+'px';
-  layer.style.maskRepeat='repeat-x';
 }

@@ -1,6 +1,7 @@
+import { seed } from './seed';
+import { harborLight } from './beacon';
 import { anchor, owner, poses } from '../landscape/layout';
 import { embers } from '../journey';
-import { returningStar } from '../stage/overlook';
 import type { LightBrush } from './brush';
 import { direction, ease, overlook, screenPoint, windowLight, type Frame, type Point } from '../story/shots';
 
@@ -54,30 +55,11 @@ function flow(batch: LightBrush, f: Frame, line: Point[], strength: number) {
 function afterglow(batch: LightBrush, f: Frame) {
   const { width, height, time, reduced, finale, cubeY, cubeSize, spinAge } = f;
   const power = direction.light;
+  const tint=f.drawing?.custom?f.drawing.tint:gold;
   const t = reduced ? 0 : time / 1000;
-  if (f.light) {
-    const [x, y] = f.star;
-    const r = height * .076;
-    const [u,v] = returningStar(f, finale.flight);
-    for(let i=1; i<=36; i++) {
-      const d = i/37;
-      const progress = finale.flight - .32 * d;
-      if (progress < 0) break;
-      const [px,py] = returningStar(f, progress);
-      const scatter = r * .5 * d;
-      const size = r * (.035 + .08 * (1-d)**3);
-      batch.rect(px + x - u + (noise(i)-.5)*scatter, py + y - v + (noise(i+12)-.5)*scatter, size, size,
-        { color: i%3 ? 0xffeda5 : gold, alpha: power * f.light * (1-d), rotation: d*4 });
-    }
-    batch.ellipse(x, y, r, r, { color: gold, alpha: .86 * f.light * power, falloff: 1.7 });
-    batch.ellipse(x, y, r * .41, r * .41, { color: 0xffec98, alpha: .8 * f.light * power, falloff: 2 });
-  }
   const { rise, lit } = finale;
   const a = f.road;
   if (!rise || !a) return;
-  const reach = a.scale * 11;
-  if (f.lantern) batch.ellipse(...f.lantern, reach, reach,
-    { color: gold, alpha: rise * power * direction.wick * (.54 + .08 * Math.sin(4 * t)), falloff: 2 });
 
   // A handful of slow sparks hang over the bridge, at different depths.
   for (let i = 0; i < 55; i++) {
@@ -90,11 +72,11 @@ function afterglow(batch: LightBrush, f: Frame) {
     batch.rect(x, y, r, r, { color: 0xffda87, alpha });
   }
   if (!lit) return;
-  const cx = width / 2;
+  const cx = f.cubeX;
   const pulse = ease(0, 130, spinAge) * (1 - ease(130, 620, spinAge));
   const strength = power * lit * (.8 + .08 * Math.cos(2 * t) + .6 * pulse);
-  batch.ellipse(cx, cubeY, cubeSize * 2.65, cubeSize * 2.65, { color: 0xff8926, alpha: strength * .54, falloff: 2 });
-  batch.ellipse(cx, cubeY, cubeSize, cubeSize, { color: gold, alpha: strength * .64, falloff: 1.7 });
+  batch.ellipse(cx, cubeY, cubeSize * 2.65, cubeSize * 2.65, { color: f.drawing?.custom?tint:0xff8926, alpha: strength * .54, falloff: 2 });
+  batch.ellipse(cx, cubeY, cubeSize, cubeSize, { color: tint, alpha: strength * .64, falloff: 1.7 });
 
   // Light travels out along two arcs from the pixel on arrival and on tap.
   const wave = Math.min(spinAge, finale.wave * 1300);
@@ -120,59 +102,53 @@ function afterglow(batch: LightBrush, f: Frame) {
   }
 }
 
-export function paintLight(batch: LightBrush, f: Frame) {
+export function paintLight(batch: LightBrush, f: Frame, native = false) {
   batch.clear();
   const { shot, portrait, view, time, reduced, width, height } = f;
   const power = direction.light;
-  if (shot === 3) {
-    if (f.road) embers(batch, f, f.road);
+  f.fragments?.(batch);
+  if (shot <= 2 || f.flight) {
+    harborLight(batch,f,native);
     return;
   }
+  seed(batch,f);
+  if(f.road)embers(batch,f,f.road);
+  if(!f.road||!f.finale.wide)return;
   if (power <= 0) return;
   const glow = (point: Point, size: number, alpha: number) => {
     const [x, y] = screenPoint(view, point);
     const r = size * view.scale;
     batch.ellipse(x, y, r, r, { color: gold, alpha: alpha * power, falloff: 2 });
   };
-  const flicker = reduced ? 1 : .88 + .08 * Math.sin(time / 219) + .04 * Math.sin(time / 81);
-  if (shot <= 2) {
-    if (f.light){
-      const [x,y]=f.star,r=Math.min(width,height)*.114;
-      batch.ellipse(x,y,r,r,{color:gold,alpha:f.light*power*.86*flicker,falloff:2});
-      batch.ellipse(x,y,r*.33,r*.33,{color:0xffe994,alpha:f.light*power*.83,falloff:1.5});
+  // Continue the night sky past the painting's feathered edges on tall phones.
+  if (portrait) {
+    for (let i = 0; i < 128; i++) {
+      const y = noise(i + 320) * height;
+      const v = (y - view.y) / view.scale;
+      const edge = Math.max(ease(150, 0, v), ease(780, 941, v));
+      if (!edge) continue;
+      const r = .8 + 1.6 * noise(i + 170) ** 4;
+      const alpha = f.finale.wide * edge * (reduced ? .5 : .44 + .2 * Math.sin(time / 950 + i)) * power;
+      batch.rect(noise(i) * width, y, r, r, { color: i % 4 ? 0xaacaff : 0xffdf9f, alpha });
     }
-  } else {
-    f.road?.assemble?.(batch);
-    // Continue the night sky past the painting's feathered edges on tall phones.
-    if (portrait) {
-      for (let i = 0; i < 128; i++) {
-        const y = noise(i + 320) * height;
-        const v = (y - view.y) / view.scale;
-        const edge = Math.max(ease(150, 0, v), ease(780, 941, v));
-        if (!edge) continue;
-        const r = .8 + 1.6 * noise(i + 170) ** 4;
-        const alpha = edge * (reduced ? .5 : .44 + .2 * Math.sin(time / 950 + i)) * power;
-        batch.rect(noise(i) * width, y, r, r, { color: i % 4 ? 0xaacaff : 0xffdf9f, alpha });
-      }
-    }
-    if (!poses.get('river')!.hidden) flow(batch, f, channel.map(p=>anchor('river',p)), power);
-    windows.forEach((origin, i) => {
-      const id = buildings[i];
-      if(poses.get(id)!.hidden)return;
-      const point=anchor(id,origin);
-      const phase = reduced ? 0 : i * 42;
-      const since=f.ms-overlook-3600-phase;
-      const strength=ease(0,270,since)*(1-ease(390,1150,since));
-      const echo = f.spinAge - 310 - phase * .84;
-      const response = ease(0, 240, echo) * (1 - ease(240, 915, echo));
-      const shimmer = f.finale.rise * (i ? .055 + .048 * Math.cos(time / 1400 + i) : .58);
-      const alpha = Math.min(1, strength + response + shimmer);
-      if (alpha < .01) return;
-      const [x, y] = screenPoint(view, point);
-      const r = view.scale * (i ? 6 : 12);
-      glow(point, i ? 48 : 88, .94 * alpha * direction.windows);
-      batch.rect(x, y, r, 1.3 * r, { color: 0xffedb4, alpha: alpha * power * direction.windows });
-    });
-    afterglow(batch, f);
   }
+  if (!poses.get('river')!.hidden) flow(batch, f, channel.map(p=>anchor('river',p)), power*f.finale.wide);
+  windows.forEach((origin, i) => {
+    const id = buildings[i];
+    if(poses.get(id)!.hidden)return;
+    const point=anchor(id,origin);
+    const phase = reduced ? 0 : i * 42;
+    const since=f.ms-overlook-1990-phase;
+    const strength=ease(0,270,since)*(1-ease(390,1150,since));
+    const echo = f.spinAge - 310 - phase * .84;
+    const response = ease(0, 240, echo) * (1 - ease(240, 915, echo));
+    const shimmer = f.finale.rise * (i ? .055 + .048 * Math.cos(time / 1400 + i) : .58);
+    const alpha = Math.min(1, strength + response + shimmer);
+    if (alpha < .01) return;
+    const [x, y] = screenPoint(view, point);
+    const r = view.scale * (i ? 6 : 12);
+    glow(point, i ? 48 : 88, .94 * alpha * direction.windows);
+    batch.rect(x, y, r, 1.3 * r, { color: f.drawing?.custom?f.drawing.tint:0xffedb4, alpha: alpha * power * direction.windows });
+  });
+  afterglow(batch, f);
 }

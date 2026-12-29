@@ -1,7 +1,6 @@
 import { flatBrush, type LightBrush } from '../engine/brush';
 import { direction, ease, mix, type Frame } from '../story/shots';
 import type { Crossing } from './motion';
-import { probeSteps } from '../dragon/timing';
 import { random } from './random';
 
 import {canvas,local,origin,type Cast} from '../stage/parts';
@@ -153,18 +152,18 @@ export function bridge(cast:Cast){
   }
 }
 export function pave(cast:Cast,f:Frame,a:Crossing){
-  const { x, ground, travel, scale } = a;
+  const { origin:x, ground, travel, scale } = a;
   if (a.bloom <= 0 || ground > f.height + 12 * scale) return;
   const front = Math.max(8, (a.edge - x) / scale + travel);
-  const back = 16+ease(470,1380,a.age) * (x / scale + 30);
+  const back = 20+ease(-160,860,a.age) * (x / scale + 30);
   const start = Math.max(first,Math.floor((travel - x / scale) / 8) - 2);
   const fall = Math.max(8, (f.height - ground) / scale);
   for(let i=start;i<front/8 && i<=last;i++){
     const mid=i*8+4;
     const gap=i<0?back+mid:front-mid;
     const r=random(79*i+630);
-    const rise=i===-1||i===0?a.bloom:i===-2||i===1?ease(-1330,-730,a.sinceLanding):
-      ease(0,Math.min(5+Math.abs(i)*1.3,15)/direction.road,gap+r*2);
+    const rise=i>=-1&&i<=1?a.bloom:
+      a.bloom*ease(0,Math.min(5+Math.abs(i)*1.3,15)/direction.road,gap+r*2);
     if(!rise)continue;
     const left=x+(i*8-travel)*scale;
     const y=ground+(1-rise)**1.4*(fall+5+r*10)*scale;
@@ -173,21 +172,24 @@ export function pave(cast:Cast,f:Frame,a:Crossing){
     const growth=ease(4,19,gap)*rise;
     const wind=Math.sin(f.time/532+i)*2+9*Math.exp(-((mid-travel)**2)/200)*a.intensity;
     cast.put(alias('sprig',i),local(slab,0,0,wind,growth*direction.grass,frame));
-    const index=(i+6)/direction.spacing+2;
+    const index=(i+1)/direction.spacing+2;
     if(Number.isInteger(index)&&index>=0&&index<36){
-      const size=ease(12,45,gap)*direction.lantern;
-      cast.put(alias('post',index),local(slab,0,-13,0,size));
+      // Leave a clear opening at the overlook and in front of the sail.
+      const size=ease(12,45,gap)*ease(385,830,a.run)*direction.lantern;
+      const lamp=cast.put(alias('post',index),local(slab,0,-13,0,size));
+      if(!lamp.hidden&&size>.75){
+        const wick=local(lamp,0,-200);
+        a.posts.push([wick.x,wick.y,32*wick.scale]);
+      }
     }
   }
 }
 export function impact(batch:LightBrush,a:Crossing){
   const {x,ground,scale}=a;
   const impact=(1-ease(0,.24,a.phase%.5))*a.intensity;
-  const [near,far]=probeSteps;
-  const pulse=a.clip==='probe'?Math.max(0,1-Math.abs(a.age-near[1])/160,1-Math.abs(a.age-far[1])/160):
-    a.clip==='land'?Math.max(0,1-Math.abs(a.sinceLanding)/210):0;
+  const pulse=1-ease(0,315,a.age);
   if(pulse||impact){
-    const contact=x+scale*(impact?6:a.age<0?0:a.age<far[0]?2:6);
+    const contact=x+(.16-a.phase%.5)*a.step*scale;
     const strength=Math.max(pulse,impact)*direction.light;
     batch.ellipse(contact,ground,scale*17,scale*4,{color:0xff9e3c,alpha:strength*.7,falloff:2});
     for(let i=0;i<28;i++){
@@ -202,7 +204,7 @@ export function impact(batch:LightBrush,a:Crossing){
     { color: 0x0a0823, depth: .97, alpha: .82 * a.bloom, falloff: 1.7 });
   // First contact sends a pulse down the leading edge of the sole.
   if (impact > 0) {
-    const foot = x + (10 - a.step * (a.phase % .5)) * scale;
+    const foot = x + (.16 - a.phase % .5) * a.step * scale;
     batch.ellipse(foot, ground, 11 * scale, 1.45 * scale,
       { color: 0xffcd74, depth: .96, alpha: .87 * impact * direction.light, falloff: 1.6 });
   }

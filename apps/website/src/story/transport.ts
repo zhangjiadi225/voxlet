@@ -1,11 +1,10 @@
 import { clamp,direction,end,hello,shots } from './shots';
 
-// Story time stops at the greeting. Ambient motion keeps its own clock.
+// Story time stops at the drawing. Ambient motion keeps its own clock.
 export class Transport {
   ms=0;
   paused=false;
   private goal=0;
-  private catchUp=1;
   constructor(private wake:()=>void){}
   get running(){return !this.paused&&this.goal!==this.ms;}
   get complete(){return this.ms>=end;}
@@ -19,9 +18,10 @@ export class Transport {
     this.paused=false;
   }
   step(delta:number){
-    if(delta>0&&this.running)return;
+    // A wheel event is a direction, never a seek. Even separate gestures
+    // during playback leave the current leg and its playback speed intact.
+    if(this.running&&Math.sign(this.goal-this.ms)===Math.sign(delta))return;
     this.goal=delta>0?(this.ms<hello?hello:end):(this.ms>hello?hello:0);
-    this.catchUp=delta<0?Math.max(1,(this.ms-this.goal)/2400):1;
     this.paused=false;
     this.wake();
   }
@@ -34,6 +34,6 @@ export class Transport {
   advance(dt:number,reduced:boolean){
     if(!this.running)return;
     const distance=this.goal-this.ms;
-    this.ms+=reduced?distance:Math.sign(distance)*Math.min(Math.abs(distance),dt*direction.tempo*this.catchUp);
+    this.ms+=reduced?distance:Math.sign(distance)*Math.min(Math.abs(distance),dt*direction.tempo);
   }
 }

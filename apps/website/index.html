@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#071730" />
     <meta name="description" content="Voxlet is an open-source pixel engine for interactive 2D characters, particle animation and 3D voxel worlds. Meet a little dragon and watch a world grow from one pixel." />
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" href="/art/harbor.webp" fetchpriority="high" />
     <link rel="stylesheet" href="./src/style.css" />
     <title>Voxlet — Worlds that live.</title>
   </head>
@@ -29,16 +30,34 @@
       </nav>
     </header>
     <main id="stage" data-scene="harbor">
+      <div id="world">
       <canvas id="street" hidden aria-hidden="true"></canvas>
       <canvas id="set" aria-hidden="true"></canvas>
-      <canvas id="dissolve" hidden aria-hidden="true"></canvas>
+      <canvas id="dawn" aria-hidden="true"></canvas>
+      </div>
       <canvas id="light" aria-hidden="true"></canvas>
       <div class="shade"></div>
       <section class="headline">
-        <h1>Worlds<br />that live.</h1>
+        <h1 aria-label="Worlds that live.">Worlds<br /><span id="line">that live<i id="period" aria-hidden="true"><span><b></b><b></b><b></b><b></b><b></b></span></i></span></h1>
         <p>An open-source pixel engine.</p>
       </section>
+      <button id="sail" aria-label="Ripple the sky" hidden></button>
       <button id="visit" aria-label="Meet the dragon" hidden></button>
+      <section id="maker" aria-labelledby="invitation" hidden>
+        <h2 id="invitation">Draw her<br />a <span>light.</span></h2>
+        <div class="palette">
+          <div id="drawing" role="group" aria-label="Draw a light" aria-describedby="hint"></div>
+          <div class="brushes">
+            <div id="inks" role="group" aria-label="Colors"></div>
+            <button id="undo" title="Undo" aria-label="Undo"><svg class="icon" aria-hidden="true"><use href="#again"/></svg></button>
+            <button id="erase" title="Clear drawing" aria-label="Clear drawing">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+            </button>
+          </div>
+        </div>
+        <p id="hint" class="sr">Drag to draw. Select a pixel of the same color to erase it. Use arrow keys and space to paint.</p>
+        <button id="give"><span>Light her lantern</span><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+      </section>
       <section class="closing" inert hidden>
         <button id="turn-pixel" aria-label="Light up the islands" title="Light up the islands">
           <svg class="cube" viewBox="0 0 32 36" aria-hidden="true">
@@ -47,9 +66,10 @@
             <path fill="#f8851a" d="M16 18l16-9v18l-16 9z"/>
           </svg>
         </button>
-        <h2>Build your <span>world.</span></h2>
+        <h2>Build your <span>world</span><i id="full-stop"></i></h2>
         <div class="links">
           <a class="primary" href="%PLAYGROUND_URL%">Open Playground <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+          <button id="save" hidden>Save PNG <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M4 15v6h16v-6"/></svg></button>
           <a href="https://github.com/zhangjiadi225/voxlet/tree/main/docs">Read the docs <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
         </div>
       </section>
@@ -66,7 +86,7 @@
         </div>
         <button id="replay" hidden><svg class="icon" aria-hidden="true"><use href="#again"/></svg>Replay</button>
       </div>
-      <button id="outside" hidden aria-label="Follow her outside"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+      <button id="skip" hidden>Skip <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 9 6-9 6zM18 5v14"/></svg></button>
       <button id="sound" class="control" aria-label="Sound" aria-pressed="false" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M2 9h4l5-4v14l-5-4H2z"/>
@@ -82,7 +102,7 @@
       <h2 id="engine-title">Give a drawing<br />a life of its own.</h2>
       <p>Turn a drawing into movable parts, animate particles or build a 3D voxel world. One open-source Rust engine plays your work on the web, iOS and Android.</p>
       <h3>Beyond the window</h3>
-      <p>Scroll once to meet her. When she waves, scroll again to follow her outside. Watch one pixel become a bridge, a railway and a sky full of islands. Look for the window where you first met.</p>
+      <p>Scroll to meet her. Draw a light for her lantern, or scroll again to use the star. Follow your light across the islands and back to the first window.</p>
       <div class="links">
         <button class="primary" id="workshop">Visit the window <svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
         <a href="%PLAYGROUND_URL%">Open Playground <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>

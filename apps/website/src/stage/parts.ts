@@ -74,8 +74,9 @@ export class Cast {
         ![e.x,e.y,e.angle,e.scale].every(Number.isFinite)||e.scale<=0)throw Error('摆放参数无效 · '+id);
     }
   }
-  paint(c:Brush){
-    for(const {id,asset} of this.actors.values()){
+  paint(c:Brush,skipSection?:string){
+    for(const {id,asset,section} of this.actors.values()){
+      if(section===skipSection)continue;
       const p=this.poses.get(id);
       if(!p)continue;
       const {tiles,pivot}=this.sources.get(asset)!;

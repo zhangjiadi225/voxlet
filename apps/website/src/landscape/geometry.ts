@@ -40,7 +40,14 @@ function surface(asset: Asset, dots: Dot[]): Model {
   return { asset, dots, bounds: [left, top, w, h], mask: { kind: 'mask', size: [cols,rows], values } };
 }
 
-export function extract(image: HTMLImageElement) {
+export async function extract(image: HTMLImageElement) {
+  // Prepare the islands alongside the harbor reveal. Yield between groups
+  // of rows or assets, keeping the original traversal and point order.
+  let deadline=performance.now()+5;
+  async function nextFrame(){
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    deadline=performance.now()+5;
+  }
   const page = document.createElement('canvas');
   page.width = width;
   page.height = height;
@@ -77,6 +84,7 @@ export function extract(image: HTMLImageElement) {
   document.body.append(svg);
   c.fillStyle = '#fff';
   for (const [i, item] of catalog.entries()) {
+    if(performance.now()>=deadline)await nextFrame();
     shape.setAttribute('d',item.path);
     const box=shape.getBBox();
     const x=Math.floor(box.x),y=Math.floor(box.y);
@@ -120,47 +128,56 @@ export function extract(image: HTMLImageElement) {
     const r=tone>>16,g=tone>>8&255,b=tone&255;
     return (Math.min(53,r)<<16)+(Math.min(76,g)<<8)+Math.min(111,b);
   }
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-    const idx = labels[y*width+x]-1;
-    const item=catalog[idx];
-    if(!item)continue;
-    const tone=rgb(x,y), r=tone>>16, g=tone>>8&255, b=tone&255;
-    if(r<6 && g>11 && b-g>29 && b<87)continue;
-    if((item.id==='river' || item.id==='boat') && r<34 && b>g)continue;
-    if(item.id==='boat' && y>=737 && r<115)continue;
-    if((item.id==='cloud_sea'||item.id==='east_cloud') && r<12 && g<43 && b<100)continue;
-    if(item.id==='falls' && y>381 && g<71 && r<58)continue;
-    emit(idx,x,y,tone);
-    if(x%2 || y%2)continue;
-    // Reconstruct only the covered terrain. Leave real sky beyond the
-    // clifftop. Donors are stone, leaves and rail from this same palette.
-    if(item.id==='train' && y>=432-(x-736)*.234) {
-      // Continue track perspective under the train, including the bright
-      // reflection. Moving the carriage takes its pool of light with it.
-      const sx=594+(x-704)%82;
-      const sy=Math.round(y+19+.23*(x-694)-.19*(sx-594));
-      emit(indices.get('track')!,x,y,rgb(sx,sy),true);
-    }else if(item.id==='track' || item.id==='train'){
-      if(y>353 && x<Math.min(914,851+(y-353)*.75))
+  function scanRow(y:number){
+    for(let x=0;x<width;x++){
+      const idx = labels[y*width+x]-1;
+      const item=catalog[idx];
+      if(!item)continue;
+      const tone=rgb(x,y), r=tone>>16, g=tone>>8&255, b=tone&255;
+      if(r<6 && g>11 && b-g>29 && b<87)continue;
+      if((item.id==='river' || item.id==='boat') && r<34 && b>g)continue;
+      if(item.id==='boat' && y>=737 && r<115)continue;
+      if((item.id==='cloud_sea'||item.id==='east_cloud') && r<12 && g<43 && b<100)continue;
+      if(item.id==='falls' && y>381 && g<71 && r<58)continue;
+      emit(idx,x,y,tone);
+      if(x%2 || y%2)continue;
+      // Reconstruct only the covered terrain. Leave real sky beyond the
+      // clifftop. Donors are stone, leaves and rail from this same palette.
+      if(item.id==='train' && y>=432-(x-736)*.234) {
+        // Continue track perspective under the train, including the bright
+        // reflection. Moving the carriage takes its pool of light with it.
+        const sx=594+(x-704)%82;
+        const sy=Math.round(y+19+.23*(x-694)-.19*(sx-594));
+        emit(indices.get('track')!,x,y,rgb(sx,sy),true);
+      }else if(item.id==='track' || item.id==='train'){
+        if(y>353 && x<Math.min(914,851+(y-353)*.75))
+          emit(indices.get('town')!,x,y,slope(x,y),true);
+      }else if(item.parent==='town' && y>Math.max(237+8*Math.cos(x*.048)+4*Math.sin(x*.11),340-x*.39) && x<858){
         emit(indices.get('town')!,x,y,slope(x,y),true);
-    }else if(item.parent==='town' && y>Math.max(237+8*Math.cos(x*.048)+4*Math.sin(x*.11),340-x*.39) && x<858){
-      emit(indices.get('town')!,x,y,slope(x,y),true);
-    }else if(item.id==='boat' && Math.abs(y-722-(x-1138)*.21)<12){
-      emit(indices.get('river')!,x,y,rgb(x-104,y-22),true);
-    }else if(item.parent==='grove' && y>313 && y<365){
-      const base=rgb(1202+x%53,326+y%19);
-      emit(indices.get('grove')!,x,y,base,true);
-    }else if(item.id==='falls' && y>=365 && y<395){
-      emit(indices.get('grove')!,x,y,rgb(1392+x%17,y),true);
-    }else if(item.id==='dome' && y>124){
-      emit(indices.get('dome_isle')!,x,y,rgb(1209+x%15,132+y%10),true);
+      }else if(item.id==='boat' && Math.abs(y-722-(x-1138)*.21)<12){
+        emit(indices.get('river')!,x,y,rgb(x-104,y-22),true);
+      }else if(item.parent==='grove' && y>313 && y<365){
+        const base=rgb(1202+x%53,326+y%19);
+        emit(indices.get('grove')!,x,y,base,true);
+      }else if(item.id==='falls' && y>=365 && y<395){
+        emit(indices.get('grove')!,x,y,rgb(1392+x%17,y),true);
+      }else if(item.id==='dome' && y>124){
+        emit(indices.get('dome_isle')!,x,y,rgb(1209+x%15,132+y%10),true);
+      }
     }
   }
+  for(let y=0;y<height;y++){
+    if(y%8===0 && performance.now()>=deadline)await nextFrame();
+    scanRow(y);
+  }
   const edits=import.meta.glob<VoxletEntitySource>('./edits/*.json',{eager:true,import:'default'});
-  return catalog.map((item,i)=>{
+  const models:Model[]=[];
+  for(const [i,item] of catalog.entries()){
+    if(performance.now()>=deadline)await nextFrame();
     const custom=edits['./edits/'+item.id+'.json'];
-    return custom?readEntity(item,custom):surface(item,sets[i]);
-  });
+    models.push(custom?readEntity(item,custom):surface(item,sets[i]));
+  }
+  return models;
 }
 
 export function entity(model: Model): VoxletEntitySource {
