@@ -24,6 +24,9 @@ pub enum Selection {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Inspection {
+    /// Only reduce the response, never the samples used for acceptance.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub summary_only: bool,
     pub selection: Option<Selection>,
     pub times_ms: Vec<u32>,
     pub markers: Vec<Marker>,
@@ -216,9 +219,16 @@ impl Scene {
     }
 
     pub fn inspect(&self, req: &Inspection) -> Result<Value, String> {
+        if req.summary_only && req.expect.is_empty() {
+            return Err("summary_only requires named expectations in expect".into());
+        }
         let (focus, result) = self.sample(req)?;
+        let assessment = req.assess(&result);
+        if req.summary_only {
+            return Ok(json!({"selected":focus,"acceptance":req.summary(&result, &assessment)}));
+        }
         Ok(
-            json!({"cast":self.stage.cast,"sources":self.stage.sources,"fittings":self.stage.fittings,"selected":focus,"samples":result,"acceptance":req.assess(&result),
+            json!({"cast":self.stage.cast,"sources":self.stage.sources,"fittings":self.stage.fittings,"selected":focus,"samples":result,"acceptance":assessment,
             "camera_units":"world, relative to target, right/up/forward","geometry":{"cards":self.world.cards.len(),
             "particles":self.world.surfels.iter().map(|s|s.point_count()).sum::<usize>(),"bricks":self.world.bricks.len()}}),
         )

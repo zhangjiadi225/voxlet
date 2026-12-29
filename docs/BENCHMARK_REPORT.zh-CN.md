@@ -2,6 +2,8 @@
 
 **[English](./BENCHMARK_REPORT.md)** · **简体中文** · **[返回 README](../README.zh-CN.md)**
 
+> **历史测量。** 下表包含第 2 版场景文件。当前播放器读取第 6 版。报告未记录每行的具体提交，旧数字只适用于原输入和环境。新记录请注明提交、构建类型、素材、设备和分辨率。智能体的制作时间、修改成本与交接结果见[独立创作基准](AGENT_BENCHMARK.md)。
+
 > **核心结论摘要**：基于 Apple M4（`macOS 26.6.2`，`rustc 1.100.1 --release`，原生 Metal 后端，每帧强制执行 `wgpu::Maintain::Wait` 同步等待 GPU 完成）实测：
 > - **DeepSeek 大肥鱼真彩 64 帧 RGBA8 精灵动画**（`deepseek-whale-stage.vxc`，经 `fetch-and-build.sh` 拉取，原生 `upscale = 1`）：**`613 FPS`**（总帧耗时 `1.631 ms` p50，`1.673 ms` / `598 FPS` p95，CPU 仅 **`0.002 ms`**）；
 > - **128³ 两级稀疏微体素外表面球壳（`66,156` 真彩表面体素 + 八面体平滑法线 + 空块跳过 3D-DDA）**：**`318 FPS`**（总帧耗时 `3.145 ms`，烘焙耗时仅 `45.8 ms`）；
@@ -63,7 +65,26 @@
 
 ---
 
-## 4. 一键复现命令
+## 4. 用当前代码采集一组新数据
+
+以下两例使用仓库内的二维和三维素材，可直接从场景源文件运行。开发版结果单独记录。上表中的第三方素材、测试球壳和清明上河图需要单独准备并重编。
+
+```sh
+cargo build -p voxlet-cli
+for scene in voxbot-turntable-stage voxbot-3d-stage; do
+  target/debug/voxlet bench "examples/scenes/$scene/scene.json" --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
+done
+```
+
+2026 年 12 月 29 日用 `9a7009a` 开发版执行上述命令。设备为 Apple M4，系统为 macOS 26.6.2，渲染后端为 Metal。两例各跑一次。表中单位为毫秒，分别列出中位数和第 95 百分位。两例使用的素材和绘制路径不同，不能据此比较二维和三维谁更快。
+
+| 场景 | 模拟 p50 / p95 | 总帧耗时 p50 / p95 |
+|---|---:|---:|
+| `voxbot-turntable-stage` | 0.045 / 0.071 | 1.614 / 1.866 |
+| `voxbot-3d-stage` | 0.067 / 0.087 | 1.653 / 1.879 |
+
+<details>
+<summary>历史命令记录，依赖当时的素材和构建环境</summary>
 
 ```bash
 cargo build --release -p voxlet-cli
@@ -74,3 +95,5 @@ cargo build --release -p voxlet-cli
 ./target/release/voxlet bench target/qingming.vxc --actors 68 --frames 150 --width 1920 --height 1080 --upscale 2
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 150 --width 1920 --height 1080 --upscale 2
 ```
+
+</details>

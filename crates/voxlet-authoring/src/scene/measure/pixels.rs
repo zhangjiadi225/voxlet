@@ -1,9 +1,9 @@
 use super::{Frame, SourceMap};
-use crate::playback::{pixel_key, pixel_frame, DecodedPixels, PixelFrame};
-use std::{cell::RefCell, rc::Rc};
+use crate::playback::{pixel_frame, pixel_key, DecodedPixels, PixelFrame};
 use glam::{Vec2, Vec3};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::{cell::RefCell, rc::Rc};
 use voxlet_format::CardFacing;
 use voxlet_sim::observation::ActorPose;
 
@@ -116,6 +116,11 @@ impl<'a> Frame<'a> {
     pub(super) fn visibility(&self, actor: &str, part: &str) -> Result<Value, String> {
         let pose = self.observed.actor(actor)?;
 
+        // Live drawings composite after the opaque cards. The card-only
+        // depth probe cannot certify how many source cells remain visible.
+        if !self.observed.frame.layer_instances.is_empty() {
+            return Err("live layers need a rendered visibility comparison".into());
+        }
         if !self.observed.frame.surfel_instances.is_empty() {
             return Err("mixed geometry needs a rendered visibility comparison".into());
         }

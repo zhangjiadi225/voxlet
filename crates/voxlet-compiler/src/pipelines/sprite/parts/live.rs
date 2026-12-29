@@ -256,10 +256,18 @@ impl LiveArt {
 }
 
 impl PngTile {
-    fn decode(&self, [w, h]: [u16; 2]) -> Result<([u16; 2], u16, u16, Vec<u8>), String> {
+    pub(crate) fn image(&self, [w, h]: [u16; 2]) -> Result<image::RgbaImage, String> {
         let [x, y] = self.origin;
+        if x >= w || y >= h || self.png.len() > VoxletLimits::default().max_uncompressed_bytes {
+            return Err("drawing origin or PNG exceeds source limits".into());
+        }
         let png = STANDARD.decode(&self.png).map_err(|e| e.to_string())?;
-        let image = read_png(Cursor::new(png), (1, 1), [(w - x).into(), (h - y).into()])?;
+        read_png(Cursor::new(png), (1, 1), [(w - x).into(), (h - y).into()])
+    }
+
+    fn decode(&self, canvas: [u16; 2]) -> Result<([u16; 2], u16, u16, Vec<u8>), String> {
+        let [x, y] = self.origin;
+        let image = self.image(canvas)?;
         let bounds =
             tight_alpha_bbox_nonzero(&image, 0).ok_or("empty drawing, use a hidden key")?;
         let cropped = image::imageops::crop_imm(

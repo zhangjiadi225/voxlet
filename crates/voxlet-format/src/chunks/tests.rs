@@ -442,10 +442,69 @@ fn directory_guardrails_precede_payload_access() {
 }
 
 #[test]
+fn rigid_surface_contacts_survive_scene_reassembly_without_changing_other_rigs() {
+    let mut b = world();
+    let mut attached = rig();
+    attached.clips.truncate(1);
+    attached.clips[0].tracks.truncate(1);
+    attached.bones.push(RigBoneSpec {
+        id: "0".into(),
+        parent_index: None,
+        rest_offset: [0.; 3],
+        rest_rotation_quat: [0., 0., 0., 1.],
+        rest_scale: [1.; 3],
+        visual: BoneVisual::Empty,
+    });
+    let mut skinned = attached.clone();
+    skinned.id = "skinned".into();
+    b.rigs = vec![attached, skinned];
+    let mut rigid = shell(100, false);
+    rigid.skin = None;
+    let mut skin = shell(100, false);
+    skin.id = "skin".into();
+    let stream = skin.skin.as_mut().unwrap();
+    stream.joint_palette = vec![0];
+    stream.influences.fill([0, 255]);
+    b.surfels = vec![rigid, skin];
+    let identity = std::array::from_fn(|i| if i % 5 == 0 { 1. } else { 0. });
+    for (i, inverse_bind_matrices) in [vec![], vec![identity]].into_iter().enumerate() {
+        b.surfel_bindings.push(SurfelRigBinding {
+            rig_id: b.rigs[i].id.clone(),
+            surfel_id: b.surfels[i].id.clone(),
+            root_bone_id: Some("0".into()),
+            inverse_bind_matrices,
+        });
+    }
+    let src = &b.rigs[0].clips[0];
+    let compact = roundtrip_rig_clip(src).unwrap();
+    let mut bytes = b.encode_vxc().unwrap();
+    for _ in 0..2 {
+        let (world, cache) = crate::v6::decode_reusable(&bytes, &VoxletLimits::default()).unwrap();
+        let rigid = &world.rigs[0].clips[0];
+        let skinned = &world.rigs[1].clips[0];
+        assert_eq!(serialize(skinned).unwrap(), serialize(&compact).unwrap());
+        assert_ne!(serialize(skinned).unwrap(), serialize(src).unwrap());
+        assert_eq!(
+            rigid.tracks[0].keyframes.len(),
+            src.tracks[0].keyframes.len()
+        );
+        for (a, b) in src.tracks[0]
+            .keyframes
+            .iter()
+            .zip(&rigid.tracks[0].keyframes)
+        {
+            let q = a.rotation_quat;
+            assert!(q == b.rotation_quat || q.map(|v| -v) == b.rotation_quat);
+        }
+        bytes = crate::v6::encode_with_cache(&world, Some(&cache)).unwrap();
+    }
+}
+
+#[test]
 fn sparse_tracks_share_times_and_bound_rotation_error() {
     let mut clip = rig().clips.remove(0);
     let raw = serialize(&clip).unwrap();
-    let packed = rig_codec::encode(&clip).unwrap();
+    let packed = rig_codec::encode(&clip, Rotations::Compact).unwrap();
     assert!(packed.len() * 6 < raw.len());
     eprintln!("rig {} -> {} bytes", raw.len(), packed.len());
     let mut random = BoneTrack {
@@ -462,7 +521,7 @@ fn sparse_tracks_share_times_and_bound_rotation_error() {
         });
     }
     clip.tracks.push(random);
-    let data = rig_codec::encode(&clip).unwrap();
+    let data = rig_codec::encode(&clip, Rotations::Compact).unwrap();
     let mut budget = VoxletLimits::default().max_uncompressed_bytes;
     let mut restored = rig_codec::decode(&data, &mut budget).unwrap();
     for pair in restored.tracks.last().unwrap().keyframes.windows(2) {

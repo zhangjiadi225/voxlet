@@ -6,6 +6,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use image::RgbaImage;
 use serde_json::Value;
 
+use super::authoring::MaterialPatches;
 use super::obj::load_obj_mesh;
 use super::types::{
     AlphaMode, BakedTriangle, GlbAnimChannel, GlbAnimInterpolation, GlbAnimProperty,
@@ -883,6 +884,14 @@ pub fn load_animated_glb_bytes(
     bytes: &[u8],
     label: &str,
 ) -> Result<LoadedAnimatedGlb, CompileError> {
+    parse_animated_glb(bytes, label, None)
+}
+
+pub(super) fn parse_animated_glb(
+    bytes: &[u8],
+    label: &str,
+    mut patches: Option<&mut MaterialPatches>,
+) -> Result<LoadedAnimatedGlb, CompileError> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err(CompileError::Import {
             path: label.into(),
@@ -1019,6 +1028,9 @@ pub fn load_animated_glb_bytes(
 
                 if let Some(mi) = prim["material"].as_u64().map(|v| v as usize) {
                     if let Some(mat) = doc["materials"].as_array().and_then(|m| m.get(mi)) {
+                        if let Some(map) = patches.as_deref_mut() {
+                            map.record(mesh_idx, prim_idx, mi, mat["name"].as_str());
+                        }
                         // glTF 2.0 default baseColorFactor is [1, 1, 1, 1] when a material is bound.
                         base_color = [1.0, 1.0, 1.0, 1.0];
                         let exts = &mat["extensions"];
@@ -1619,12 +1631,19 @@ pub fn load_mesh_file(path: &Path) -> Result<LoadedMesh, CompileError> {
 /// Loads an animated `.glb` / `.vrm` file, falling back cleanly to static `LoadedMesh` with
 /// empty `joints`/`animations` for `.obj` or unrigged `.glb`.
 pub fn load_animated_glb_file(path: &Path) -> Result<LoadedAnimatedGlb, CompileError> {
+    parse_animated_file(path, None)
+}
+
+pub(super) fn parse_animated_file(
+    path: &Path,
+    patches: Option<&mut MaterialPatches>,
+) -> Result<LoadedAnimatedGlb, CompileError> {
     let bytes = fs::read(path).map_err(|e| CompileError::Io {
         path: path.display().to_string(),
         message: e.to_string(),
     })?;
     if bytes.starts_with(b"glTF") {
-        load_animated_glb_bytes(&bytes, &path.display().to_string())
+        parse_animated_glb(&bytes, &path.display().to_string(), patches)
     } else {
         let base_mesh = load_obj_mesh(path)?;
         Ok(LoadedAnimatedGlb {

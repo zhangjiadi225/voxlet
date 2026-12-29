@@ -4,7 +4,7 @@ These checks exercise editing and rendering through the public CLI. They create 
 
 ## Run from a checkout
 
-Use development builds with the same Rust toolchain and settings. Set `BASE` to a separate CLI built from `881db58`, the main branch after the original stack merged. The coverage and clearance scripts need only the current CLI. The coverage script also uses a local GPU and `ffmpeg` on the path for lossless PNG decoding.
+Use development builds with the same Rust toolchain and settings. Set `BASE` to another development CLI that accepts the **same source version** as the candidate. The current inspector uses entity v5. Record both revisions and use separate Cargo target directories. Each current trace records the case, source and executable SHA-256 digests when given file paths. Identical executables can only measure repeatability. The reference pair below takes v2 input. The coverage and clearance scripts need only the current CLI. The coverage script also uses a local GPU and `ffmpeg` on the path for lossless PNG decoding.
 
 ```sh
 cargo build -p voxlet-cli
@@ -32,6 +32,15 @@ The optional `grid` in a case declares column/row pairs, spacing, vertical cente
 ## Reference run on 2026-12-26
 
 Apple M4, macOS 26.6.2, Metal, Rust 1.100.1 and Node 24.21. Development builds of `881db58` and `fe16390` used identical inputs. The large point workload was a separate editable source at revision `9ab908064bce5e31`. Its art is external to these scripts. The included 91,294-point inspector exercises the same drivers with a different workload.
+
+To repeat the historical inspector comparison, use CLIs from `881db58` and `fe16390`. Extract the driver, case and v2 source together. The external 42,022-point workload is not included.
+
+```sh
+OLD=$(mktemp -d)
+git archive bc43c00a138ed377fa041b12decc13d433233311 scripts/authoring examples/authoring/inspector > "$OLD/inputs.tar"
+tar -xf "$OLD/inputs.tar" -C "$OLD"
+node "$OLD/scripts/authoring/profile.mjs" "$BASE_881DB58" "$CLI_FE16390" "$OLD/scripts/authoring/axle.json" "$OLD/traces" 4
+```
 
 ### Surface retention
 

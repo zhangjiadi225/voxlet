@@ -18,7 +18,7 @@ pub use particle::Particle;
 pub(crate) use sampling::Schedule;
 pub use sampling::{SampleOrigin, SampleTime};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Marker {
     pub part: String,

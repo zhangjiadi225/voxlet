@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
+import { sha256 } from '../../packages/distribution/release.cjs';
 
 const [base, candidate, config, out, repetitions = '3'] = process.argv.slice(2);
 if (!out || !Number.isInteger(+repetitions) || +repetitions < 1) {
@@ -12,8 +13,18 @@ if (!out || !Number.isInteger(+repetitions) || +repetitions < 1) {
 }
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const spec = read(config);
-const source = read(path.resolve(path.dirname(config), spec.source));
+const sourcePath = path.resolve(path.dirname(config), spec.source);
+const source = read(sourcePath);
 const binaries = { base, candidate };
+const identities = Object.fromEntries(Object.entries(binaries).map(([label, file]) =>
+  [label, fs.existsSync(file) ? sha256(file) : null]));
+if (!identities.base || !identities.candidate) {
+  console.warn('Pass paths to both executables to record their SHA-256 digests.');
+} else if (identities.base === identities.candidate) {
+  console.warn('Identical executables. Treat this run as a repeatability check. Use separate build directories for a version comparison.');
+}
+const sourceSha256 = sha256(sourcePath);
+const caseSha256 = sha256(config);
 const timer = '/usr/bin/time';
 const mac = process.platform === 'darwin';
 const measure = fs.existsSync(timer) && (mac || (process.platform === 'linux' &&
@@ -105,6 +116,7 @@ function run(label, round) {
   const peak = steps.slice(1).map(s => s.peakBytes);
   const result = {
     label, round, revision, accepted, artifact: asset.artifact, totalMs,
+    binarySha256: identities[label], sourceSha256, caseSha256,
     peakBytes: peak.includes(null) ? null : Math.max(...peak),
     sourceBytes: bytes(path.join(project, 'sources')), steps,
   };

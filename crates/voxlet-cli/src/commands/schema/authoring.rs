@@ -140,9 +140,7 @@ fn live_source_schema() -> Value {
     props["actions"]["additionalProperties"]["properties"]["representation_tracks"]["description"] =
         json!("Representation then part. Live layer transforms use XY pixel shifts, Z rotation and XY scale relative to rest.");
     let xy = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
-    let tile = json!({"type":"object","required":["png"],"additionalProperties":false,
-        "properties":{"png":{"type":"string","contentEncoding":"base64","contentMediaType":"image/png",
-        "description":"Static RGBA8 PNG with sRGB or no profile."},"origin":xy}});
+    let tile = drawing::tile();
     let key = json!({"type":"object","additionalProperties":false,"properties":{
         "frame":{"type":"integer","minimum":0,"maximum":65534},"hidden":{"type":"boolean"}}});
     let layer = json!({"type":"object","required":["part","pivot","frames"],"additionalProperties":false,
@@ -210,27 +208,54 @@ fn selection_schema() -> Value {
 }
 
 fn inspection_schema() -> Value {
+    let endpoint = json!({"type":"object","required":["actor","marker"],"additionalProperties":false,
+        "properties":{"actor":{"type":"string"},"marker":{"type":"object","required":["part"],
+            "properties":{"part":{"type":"string"},"anchor":{"type":["string","null"]},"particle":{"type":"object"}}}}});
     let probe = json!({"type":"object","required":["kind"],"properties":{
-        "kind":{"enum":["visibility","span","ray","passage","separation","support","probe_region"]},
+        "kind":{"enum":["visibility","span","ray","passage","separation","support","distance","probe_region"]},
         "region":probe_region_schema(),"details":probe_details(),
         "subject":{"type":["object","null"],"required":["actor"],"additionalProperties":false,
             "description":"Restrict particle geometry to an actor, optionally a part and its patch. Required for probe_region in a mixed scene.",
             "properties":{"actor":{"type":"string"},"part":{"type":["string","null"]},"patch":{"type":["string","null"]}},
             "if":{"required":["patch"],"properties":{"patch":{"type":"string"}}},"then":{"required":["part"],"properties":{"part":{"type":"string"}}}}
-    },"if":{"properties":{"kind":{"const":"probe_region"}}},"then":{"required":["region"],"not":{"required":["map"]}}});
+    },"if":{"properties":{"kind":{"const":"probe_region"}}},"then":{"required":["region"],"not":{"required":["map"]}},
+        "else":{"if":{"properties":{"kind":{"const":"distance"}}},"then":{
+            "description":"World distance between two distinct markers on one or two actors. Delta points from first to second.",
+            "required":["first","second"],"additionalProperties":false,
+            "properties":{"kind":{},"first":endpoint,"second":endpoint}}}});
     json!({"type":"object","description":"Check every camera and time. Match expectations to probe IDs. A clip expectation only needs actor and action.",
+        "if":{"properties":{"summary_only":{"const":true}},"required":["summary_only"]},"then":{"required":["expect"],"properties":{"expect":{"minProperties":1}}},
         "properties":{"selection":selection_schema(),"site_filter":site_filter(),"markers":{"type":"array"},"views":{"type":"array"},"viewport":{"type":"array"},
+        "summary_only":{"type":"boolean","default":false,"description":"Return counts, first issue and peak distance per expectation. Samples all requested views and times."},
         "times_ms":{"type":"array"},"detail":{"enum":["full","coarse"]},
         "probes":{"type":"object","additionalProperties":probe},
         "expect":{"type":"object","additionalProperties":{"type":"object","required":["kind"],"properties":{
-            "kind":{"enum":["visible","clear","hit","separated","fits","supported","clip"]},"actor":{"type":"string"},"action":{"type":"string"},
-            "part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"},"min_pixels":{"type":"integer","minimum":1}}}}}})
+            "kind":{"enum":["visible","clear","hit","separated","fits","supported","within","clip"]},"actor":{"type":"string"},"action":{"type":"string"},
+            "part":{"type":"string"},"patch":{"type":"string"},"point_id":{"type":"string"},"min_pixels":{"type":"integer","minimum":1}},
+            "if":{"properties":{"kind":{"const":"within"}}},"then":{"required":["tolerance"],"properties":{"tolerance":{"type":"number","minimum":0,"description":"Maximum marker distance in world units, inclusive."}}}}}}})
+}
+
+fn motion_goal() -> Value {
+    let marker = json!({"type":"object","required":["part"],"properties":{
+        "part":{"type":"string"},"anchor":{"type":"string"},"particle":{"type":"object"}}});
+    json!({"type":"object","additionalProperties":false,
+    "description":"Measure alternating excursions between different parts relative to the window start. The last sample must return to rest. Use trace for one-way travel.",
+    "required":["action","moving","reference","window_ms","axis","min_excursion","cycles","return_tolerance"],
+    "properties":{
+        "action":{"type":"string"},"moving":marker,"reference":marker,
+        "window_ms":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0}},
+        "axis":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"Nonzero vector in the reference part's axes."},
+        "cycles":{"type":"integer","minimum":1,"description":"Each cycle crosses the positive threshold, then the negative threshold."},
+        "min_excursion":{"type":"number","exclusiveMinimum":0},
+        "return_tolerance":{"type":"number","minimum":0,"description":"Must be smaller than min_excursion."}
+    }})
 }
 
 fn policy_schema() -> Value {
     json!({"type":"object","properties":{
         "rules":{"type":"object","additionalProperties":{"type":"object","required":["rep","kind"],"properties":{
             "rep":{"type":"string"},"kind":{"enum":["motion","join","fit","ray","posed_ray","pixel_contact","coverage","visible","separation"]},
+            "goal":motion_goal(),
             "action":{"type":"string"},"beat":{"type":"integer","minimum":0},"first":{"type":"string"},"second":{"type":"string"},
             "origin":{"type":"array"},"direction":{"type":"array"},"expect":{"type":"object"}}}},
         "visual_review":{"type":"boolean"},
@@ -284,7 +309,7 @@ pub(crate) fn query_schema() -> Value {
         "operation_id":{"type":"string"},"action":{"type":"string"},"beat":{"type":"integer","minimum":0},
         "canvas":{"type":"array","description":"[x,y] pixels"},"origin":{"type":"array"},"direction":{"type":"array"},"normal":{"type":"array"},
         "detail":{"enum":["full","coarse"]},"marker":{"type":"object","required":["part"],"description":"Select pivot by part, add anchor for a fixed attachment, or particle to follow a decoded point instead. Use kind point with patch and point_id, or kind sample with patch, section and exact uv."},
-        "goal":{"type":"object"},"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
+        "goal":motion_goal(),"target":{"type":"object","required":["part","patch"]},"ring":{"type":"object"},"shaft":{"type":"object"},
         "times_ms":{"type":"array","items":{"type":"integer","minimum":0}},"views_deg":{"type":"array"},
         "reps":{"type":"array","items":{"type":"string"},"description":"For render use a list even for a single representation. Omit to render all."},"compare_part":{"type":"string"}
     }});
@@ -429,6 +454,7 @@ fn edit_operation() -> Value {
             "anyOf":[{"required":["parent"]},{"required":["pivot"]},{"required":["pivot_point"]},{"required":["axis"]},{"required":["limits_deg"]}],
             "not":{"required":["pivot","pivot_point"]}}}
     ]);
+    drawing::extend_edits(&mut schema);
     drivers::extend_edits(&mut schema);
     schema
 }

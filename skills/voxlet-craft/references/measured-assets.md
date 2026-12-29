@@ -17,6 +17,18 @@ Start with the existing source when one exists. Name the smallest thing the user
 | Plant or animal | Trunk or body axis, branch or wing attachments, rest silhouette and asymmetry | Structural branches, canopy clusters, seasonal materials and attached objects. Keep a seed if sampling | Change one cluster or motion arc. Inspect attachment drift, ground clearance and the return to rest |
 | Mechanism | Hinge axis, rest angle, travel limits, contact and tip offset | Housing, moving links, tool and receiving surface | Inspect both stops and the crossing between them. Derive a trace from the moving tip where appropriate |
 
+## Edit a material on one part
+
+For a fresh editable GLB import, read the target part's patches with `source`. The slot number distinguishes identically named materials, and different parts may use the same slot. Check `history` for `capabilities.appearance_ops` before trying [`recolor_patch`](../../../docs/AUTHORING.md#change-the-source-of-a-held-drawing-or-a-surface-patch). Use it for a uniform base color. It also sets explicit point colors, so choose a stroke for small accents or to preserve texture variation elsewhere. Omit `roughness` to leave it unchanged. Check both rendered views and a sibling part before acceptance. A re-export can renumber the slots. Read the new source before carrying an edit across.
+
+## Verify a grip or strike after compilation
+
+When adding a tool to an existing surface, first decide which actions show it. [Use a visibility key](../../../docs/AUTHORING.md#keep-new-props-out-of-existing-actions) in each older action that must stay unchanged. Compare the old shots and the new one after switching actions in both directions.
+
+Put a named anchor on each side of the contact. Replay the saved scene and measure both markers in world coordinates throughout the hold, at impact and between keys. Compare with the tolerance for this work at the intended scale. A script that generated the poses can have smaller errors than the decoded playback. Preserve both measurements. Use `trace` for a tool lifted from a low point and returned to it. Reserve `motion` for swings that cross both sides of the starting projection.
+
+Start with the [wrist query](../../../examples/authoring/inspector/check-wrist.json). Replace both actors, markers, views, times, tolerance and clip. Use `inspection.summary_only` to locate the peak. Read `acceptance.passed` and every unknown count. Omit the flag to inspect individual samples. A missing point cannot certify contact.
+
 ## Measure and sample a patch
 
 Use an existing box, plane, cylinder or revolution profile when it describes the part. For an irregular strip or shell with measured sections, [loft.mjs](../scripts/loft.mjs) interpolates between corresponding landmarks and emits a v5 `shape` with named points. It needs Node.js only. The section coordinates are local to the patch. This small roof strip illustrates the file format.

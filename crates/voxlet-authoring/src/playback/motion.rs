@@ -82,20 +82,25 @@ impl MotionGoal {
             .try_normalize()
             .ok_or("invalid observation axis")?;
         let [start, end] = self.window_ms;
+        if self.cycles == 0 {
+            return Err("motion requires cycles >= 1 (positive then negative excursion about the window start). Use trace for one-way travel or a lasting pose change".into());
+        }
+        if !self.min_excursion.is_finite()
+            || !self.return_tolerance.is_finite()
+            || self.min_excursion <= 0.
+            || self.return_tolerance < 0.
+            || self.return_tolerance >= self.min_excursion
+        {
+            return Err("motion requires 0 <= return_tolerance < min_excursion".into());
+        }
         if start >= end
             || !times.contains(&start)
             || !times.contains(&end)
             || times.first() != Some(&0)
             || times.windows(2).any(|p| p[0] >= p[1])
-            || !self.min_excursion.is_finite()
-            || !self.return_tolerance.is_finite()
-            || self.min_excursion <= 0.
-            || self.return_tolerance < 0.
-            || self.return_tolerance >= self.min_excursion
-            || self.cycles == 0
             || self.moving.part == self.reference.part
         {
-            return Err("need distinct markers, ordered samples including 0 and window bounds, a positive excursion and smaller return tolerance".into());
+            return Err("motion requires distinct parts and increasing samples including 0 and both window bounds".into());
         }
         let mut replay = Replay::new(&product.bundle);
         replay.play(actor, REST)?;

@@ -230,6 +230,7 @@ export interface VoxletActionProvenance {
 export interface VoxletAuthorCapabilities {
   source_versions: number[];
   key_ops: string[];
+  appearance_ops?: string[];
   track_kinds: string[];
 }
 type Drawings<T = never> = {
@@ -346,11 +347,13 @@ type ProbeEvidence = Fields & {
 
 type Selection = { by: 'id'; actor: string } | { by: 'leftmost'; camera: string; asset?: string };
 type Subject = { actor: string; part?: string; patch?: string };
+type SceneMarker = { actor: string; marker: VoxletMarker };
 type Probe =
   | { kind: 'visibility'; actor: string; part: string }
   | ({ kind: 'ray'; subject?: Subject } & Ray)
   | { kind: 'probe_region'; region: VoxletProbeRegion; subject?: Subject; details?: boolean }
   | { kind: 'span'; subject: Subject; axis: XYZ }
+  | { kind: 'distance'; first: SceneMarker; second: SceneMarker }
   | { kind: 'separation'; first: Subject; second: Subject; margin: number }
   | { kind: 'passage'; body: Subject; first: Subject; second: Subject; axis: XYZ; margin: number }
   | { kind: 'support'; actor: string; feet: VoxletMarker[]; platform?: Subject; floor_z?: number; tolerance: number };
@@ -363,6 +366,8 @@ export interface VoxletSite {
 }
 
 export interface VoxletSceneInspection {
+  /** Require expect and return its counts, first issues and distance peaks instead of full samples. */
+  summary_only?: boolean;
   /** Resolve named sites against each sampled pose in samples[].site_query. */
   site_filter?: { near?: string; purpose?: string; available_only?: boolean };
   selection?: Selection;
@@ -374,6 +379,7 @@ export interface VoxletSceneInspection {
   probes?: Record<string, Probe>;
   expect?: Record<string,
     | { kind: 'visible'; min_pixels: number }
+    | { kind: 'within'; tolerance: number }
     | { kind: 'clear' | 'separated' | 'supported' | 'fits' }
     | ({ kind: 'hit'; point_id?: string } & Subject)
     | { kind: 'clip'; actor: string; action: string }>;
@@ -449,6 +455,10 @@ export type VoxletAuthorEdit = { part: string } & (
   | VoxletJointEdit
   | ({ op: 'angle'; degrees: number } & Beat)
   | ({ op: 'shift_layer'; delta_px: XY } & Beat)
+  | ({ op: 'edit_drawing'; expected_tile: string; tile: string; change:
+      | { kind: 'recolor'; from: [number, number, number]; to: [number, number, number] }
+      | { kind: 'replace'; drawing: VoxletLiveLayers['live']['tiles'][string] } } & Beat)
+  | { op: 'recolor_patch'; patch: string; rgb: [number, number, number]; roughness?: number }
   | ({ op: 'paint_pixel'; canvas: XY; glyph: string; color?: string } & Beat)
   | ({ op: 'recolor_visible'; from: string; glyph: string; color?: string } & Beat)
   | { op: 'animate'; action: string; beats_ms: number[]; looped?: boolean; angles_deg?: number[];

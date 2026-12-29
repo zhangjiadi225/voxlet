@@ -246,6 +246,59 @@ fn wave(key: &str) -> MotionGoal {
 }
 
 #[test]
+fn hiding_a_surface_part_in_one_action_keeps_it_in_the_next_action() {
+    let mut doc = robot();
+    doc.actions
+        .insert("second".into(), doc.actions["wave.r"].clone());
+    let edit = serde_json::from_value(serde_json::json!({
+        "op":"set_appearance_track","part":"hand.r","action":"wave.r",
+        "track":{"visibility":[{"ms":0,"visible":false}]}
+    }))
+    .unwrap();
+    let candidate = doc.edited("solid", &[edit]).unwrap();
+    let product = candidate.encode("solid").unwrap().decode().unwrap();
+    let actor = &product.bundle.actors[0].id;
+    let hand = product.bundle.rigs[0]
+        .bones
+        .iter()
+        .position(|b| b.id == "hand.r")
+        .unwrap();
+    let mut replay = Replay::new(&product.bundle);
+    for (start, action, hidden) in [
+        (0, "wave.r", true),
+        (300, "second", false),
+        (600, "wave.r", true),
+    ] {
+        replay.play(actor, action).unwrap();
+        for time in [start, start + 300] {
+            let frame = replay.at(time).unwrap();
+            let pose = frame.actor(actor).unwrap();
+            assert_eq!(
+                pose.hidden_bones.contains(&hand),
+                hidden,
+                "{action} at {time} ms"
+            );
+        }
+    }
+}
+
+#[test]
+fn one_way_travel_and_invalid_cycle_thresholds_explain_the_recovery() {
+    let doc = robot();
+    let product = doc.encode("solid").unwrap().decode().unwrap();
+    let times = &doc.actions["wave.r"].beats_ms;
+    let actor = &product.bundle.actors[0].id;
+    let mut goal = wave("solid");
+    goal.cycles = 0;
+    let message = goal.measure(&product, actor, times).unwrap_err();
+    assert!(message.contains("cycles") && message.contains("trace"));
+    goal.cycles = 2;
+    goal.return_tolerance = goal.min_excursion;
+    let message = goal.measure(&product, actor, times).unwrap_err();
+    assert!(message.contains("return_tolerance < min_excursion"));
+}
+
+#[test]
 fn two_cycles_in_local_coordinates_on_decoded_frames_and_bones() {
     let doc = robot();
     for key in ["front", "solid"] {

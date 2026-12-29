@@ -43,6 +43,8 @@ done
 4. **Playback.** The decoded rig owns the available clips. `action` reports playback packets per representation. Beat-aligned actions can also export a pattern. Independent tracks report a transfer restriction to prevent timing loss. Supply that pattern to a target entity's `action` query to resolve roles, side, parent, axes, clocks and limits before trying its proposed edits. `animate` adds tracks. `angle` changes an existing shared track, which invalidates both representations. Pixel frame indices belong to their original layers. Recheck the new asset's actual excursion and timing.
 5. **Evidence.** `trace` and `motion` replay the simulation in isolation. The tests measure a marker relative to another marker through the selected time window. A matching clip name alone cannot establish two completed swings. The example checks two cycles on both the held pixel frames and the particle joint transforms.
 
+Use `motion` for alternating swings. The moving marker is measured in the reference part's axes. Subtract its projection at the start of `window_ms`. Each cycle must reach at least `+min_excursion` then at most `-min_excursion`. The window ends near its starting projection and the final sample must return to rest. Set `cycles >= 1` and `0 <= return_tolerance < min_excursion`. A tool that lifts and comes back down twice might never cross the negative threshold. Use `trace` at the lows, highs and endpoints for that motion, a walk to a new location or a lasting rotation. Track a point away from the axle to measure a turn.
+
 ## Inspect visible colors before a local edit
 
 For palette-backed pixel layers, `pixel_colors` reports the source color keys that contribute to each pose of one part. See the [Airmail example](../examples/authoring/airmail/README.md) for an editable two-actor scene.
@@ -52,6 +54,32 @@ For palette-backed pixel layers, `pixel_colors` reports the source color keys th
 ```
 
 Read `evidence.pixel_colors.palette` for key-to-RGBA values and `beats[].hits` for visible canvas pixel counts per key. Use `sampled_beat` to avoid double counting the end of a loop. `__rest` selects the rest pose. A `recolor_visible` edit uses the same ownership rules. Check `locked`, preserve the original alpha and try the edit against the revision that supplied the query. Existing checks and visual review still apply.
+
+### Change the source of a held drawing or a surface patch
+
+Read `capabilities.appearance_ops` from the project's `history` response. Use a listed operation inside the intended representation's `ops` in a [trial](#repair-acceptance-and-recovery). On earlier versions keep a separate proposed source if the operation is absent. Preserve the active revision and review the candidate in each affected action and actor.
+
+- For [live drawings](#live-2d-drawings), read the layer key and look up its local frame in `frames`. The following operation on the `entity-v5` example changes one occurrence of tile `a` in `front`. Recolor matches exact source RGB and skips transparent pixels. All alpha values and the tile origin stay fixed. To replace the artwork, use `"change":{"kind":"replace","drawing":{"png":"…","origin":[0,0]}}` with the actual PNG and origin. A shape lock also protects bounds and alpha. Loop endpoints stay paired. [Review the hold boundaries](../skills/voxlet-craft/references/drawing-sheets.md).
+
+```json
+{"op":"edit_drawing","part":"bar","action":"swing","beat":1,"expected_tile":"a","tile":"blue","change":{"kind":"recolor","from":[30,60,90],"to":[20,90,230]}}
+```
+
+- For a surface, query `source` first and copy the exact part and patch IDs. A fresh editable GLB import through `bake-mesh` or the conversion tool groups samples by joint and source material slot. Slots with the same name remain distinct. Primitives without a material still use `surface`. Old saved projects retain their original grouping. This operation sets a uniform base color, including explicit point materials. It preserves metallic, emission, existing strokes and any omitted roughness. A stroke or animated appearance can still cover the new base. Inspect the affected patch from multiple views.
+
+```json
+{"op":"recolor_patch","part":"bar","patch":"rod","rgb":[28,47,90],"roughness":0.8}
+```
+
+### Keep new props out of existing actions
+
+A surface part is shared by all actions. Adding a tool can therefore change an earlier shot even when its motion keys stay identical. For each existing action that should omit a new part, add a visibility key at zero in its `appearance_tracks` for the correct representation. The equivalent operation in a trial under `solid` is shown below. Use the actual part and action IDs. Read the current track first. The operation replaces that part's entire appearance track, including any material keys. It requires unlocked motion.
+
+```json
+{"op":"set_appearance_track","part":"tool","action":"idle","track":{"visibility":[{"ms":0,"visible":false}]}}
+```
+
+Compare the same views and times of the old actions, verify the new action with the prop visible, then switch back. Check the rest pose separately. See the [playback regression](../crates/voxlet-authoring/tests/playback.rs).
 
 ## Independent motion keys
 
@@ -426,6 +454,22 @@ For a versioned project transfer the complete project, pinned scene folders, ori
 Declare `sockets` on the source. For example, `{"tip":{"parent":"arm","options":{"light":"lamp","cover":"cap"},"default":"cover"}}` names two existing child parts. The parent-local offsets, motion and descendants belong to the parts. Omit `tip` from an actor's `equipment` to inherit the cover, use `{"tip":null}` to remove it or `{"tip":"light"}` to attach the lamp. A nondefault selection needs the exact editable source at composition time.
 
 The scene keeps the resolved choices per actor. Equal selections share a rig. Each distinct drawing combination has its own composited frames and ownership maps. Particle variants share the same point data and change which draws belong to their rig. A detached subtree cannot establish support. `cast.environment` supplies the scene settings and `cast.cameras` supplies views. Without them the scene frames the cast independently of asset ordering.
+
+## Measure contact in a saved scene
+
+After the [first run](#first-run), check two wrist markers and the playing clip from two cameras in one query per scene.
+
+```sh
+for rep in front solid; do
+  "$V" entity query "$LIB/scenes/duet-$rep" --request "$D/check-wrist.json"
+done
+```
+
+The [request](../examples/authoring/inspector/check-wrist.json) names two distinct actor and marker pairs. Use the same actor for a joint or two actors for a handoff. The `distance` probe resolves both from the same decoded physical pose. Its `delta` points from the first marker to the second in world units. A matching `within` expectation accepts distances up to and including its tolerance. Missing or detached markers and identical endpoints give an unknown result. Use a separate `clip` expectation to check playback identity.
+
+Set `inspection.summary_only` to true with at least one expectation for pass, fail and unknown counts, the first issue, and the largest measured distance with its time, camera and delta. Omit the flag for individual samples. Both modes check every requested camera and time. Test contact keys, impacts and intermediate times separately when they have different tolerances. A sample cannot prove continuous contact, visibility or freedom from collision.
+
+A rig with rigidly attached particle surfaces preserves animated rotations through VXC v6 encoding. It uses the existing full-precision escape when a compact rotation would move the pose. Compact tracks on purely skinned rigs keep their angular error bound.
 
 ## Scene measurements and their limits
 

@@ -24,7 +24,7 @@ mod voxelize;
 
 pub use anim::{bake_animated_glb_frames, bake_animated_glb_parts};
 pub use authoring::{
-    classify_editable_glb, classify_editable_glb_at, EditableImportClassification,
+    classify_editable_glb, classify_editable_glb_at, AuthoringMesh, EditableImportClassification,
     EditableRejectionReason,
 };
 pub use glb::{load_animated_glb_bytes, load_animated_glb_file, load_glb_bytes, load_mesh_file};
@@ -56,7 +56,7 @@ mod tests {
     use glam::{Mat4, Quat, Vec2, Vec3};
     use voxlet_format::{BoneVisual, RigBoneSpec, VoxletLimits};
 
-    fn pack_glb(json: serde_json::Value, bin: &[u8]) -> Vec<u8> {
+    pub(super) fn pack_glb(json: serde_json::Value, bin: &[u8]) -> Vec<u8> {
         let mut json_bytes = serde_json::to_vec(&json).unwrap();
         while !json_bytes.len().is_multiple_of(4) {
             json_bytes.push(b' ');
@@ -82,6 +82,11 @@ mod tests {
     /// Builds a synthetic 2-bone skinned + animated humanoid GLB with `RightUpperArm` listed
     /// before its parent `Hips` to also exercise topological joint sorting and weight remapping.
     fn build_synthetic_two_bone_glb() -> Vec<u8> {
+        let (json, bin) = two_bone_source();
+        pack_glb(json, &bin)
+    }
+
+    pub(super) fn two_bone_source() -> (serde_json::Value, Vec<u8>) {
         let mut bin = Vec::new();
         let push_f32s = |buf: &mut Vec<u8>, vals: &[f32]| -> (usize, usize) {
             let off = buf.len();
@@ -197,7 +202,7 @@ mod tests {
             ]
         });
 
-        pack_glb(json, &bin)
+        (json, bin)
     }
 
     #[test]

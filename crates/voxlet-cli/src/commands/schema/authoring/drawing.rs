@@ -34,3 +34,65 @@ pub(super) fn request() -> Value {
             "group":{"enum":["alpha","rgba"]},"source_id":{"type":"string","description":"From sprite_plan for the same PNG, grid and group."},
             "output":file,"task":{"oneOf":[guide,repair,share]}}})
 }
+
+pub(super) fn tile() -> Value {
+    json!({"type":"object","required":["png"],"additionalProperties":false,
+        "properties":{"png":{"type":"string","contentEncoding":"base64","contentMediaType":"image/png",
+          "description":"Static RGBA8 PNG with sRGB or no profile."},
+          "origin":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0,"maximum":65535}}}})
+}
+
+pub(super) fn extend_edits(schema: &mut Value) {
+    let id = json!({"type":"string","minLength":1});
+    let rgb = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0,"maximum":255}});
+    let operations = schema["properties"]["op"]["enum"].as_array_mut().unwrap();
+    operations.extend([json!("edit_drawing"), json!("recolor_patch")]);
+    let rules = schema["allOf"].as_array_mut().unwrap();
+    rules.push(json!({"if":{"properties":{"op":{"const":"edit_drawing"}}},"then":{
+        "description":"Live layer only. Copy one held drawing at a named action beat to a fresh tile. Read expected_tile from the current layer keys and frames. Loop endpoints stay paired. Source RGB edits preserve alpha.",
+        "required":["op","part","action","beat","expected_tile","tile","change"],"additionalProperties":false,
+        "properties":{"op":{"const":"edit_drawing"},"part":id,"action":id,"beat":{"type":"integer","minimum":0},
+            "expected_tile":id,"tile":id,"change":{"oneOf":[
+              {"type":"object","required":["kind","from","to"],"additionalProperties":false,
+                "properties":{"kind":{"const":"recolor"},"from":rgb,"to":rgb}},
+              {"type":"object","required":["kind","drawing"],"additionalProperties":false,
+                "properties":{"kind":{"const":"replace"},"drawing":tile()}}
+            ]}},
+        "examples":[{"op":"edit_drawing","part":"bar","action":"swing","beat":1,"expected_tile":"a","tile":"blue",
+            "change":{"kind":"recolor","from":[30,60,90],"to":[20,90,230]}}]
+    }}));
+    rules.push(json!({"if":{"properties":{"op":{"const":"recolor_patch"}}},"then":{
+        "description":"Surface only. Set the base RGB of one named patch and all its explicit point materials. Preserve metallic, emission, existing strokes and, unless supplied, roughness.",
+        "required":["op","part","patch","rgb"],"additionalProperties":false,
+        "properties":{"op":{"const":"recolor_patch"},"part":id,"patch":id,"rgb":rgb,
+            "roughness":{"type":"number","minimum":0,"maximum":1}},
+        "examples":[{"op":"recolor_patch","part":"bar","patch":"rod","rgb":[28,47,90],"roughness":0.8}]
+    }}));
+}
+
+#[test]
+fn source_edit_examples_compile_and_obey_color_locks() {
+    use voxlet_compiler::entity::{Document, Edit, Lock};
+    let schema = super::edit_operation();
+    for (op, rep, source) in [
+        ("edit_drawing", "front", super::live_source_example()),
+        ("recolor_patch", "solid", super::source_example()),
+    ] {
+        let mut doc: Document = serde_json::from_value(source).unwrap();
+        let rule = schema["allOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["if"]["properties"]["op"]["const"] == op)
+            .unwrap();
+        let edit: Edit = serde_json::from_value(rule["then"]["examples"][0].clone()).unwrap();
+        assert!(schema["properties"]["op"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(op)));
+        let next = doc.edited(rep, std::slice::from_ref(&edit)).unwrap();
+        assert_ne!(doc.revision().unwrap(), next.revision().unwrap());
+        doc.parts.get_mut("bar").unwrap().locked.insert(Lock::Color);
+        assert!(doc.edited(rep, &[edit]).unwrap_err().contains("locked"));
+    }
+}
