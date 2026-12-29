@@ -1,11 +1,13 @@
 ---
 name: voxlet-style-anime
-description: "Optional Voxlet preset for anime pixel (日系精细像素). Develop character silhouettes, facial acting, material detail and expressive motion across shots. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
+description: "Optional Voxlet preset for anime pixel (日系精细像素) and its golden backlit anime variant (逆光剧场动画). Develop character silhouettes, facial acting, material detail and expressive motion across shots. Use only on explicit selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
 ---
 
 # Anime pixel · 日系精细像素
 
 Carry a performance through pose, expression and secondary motion. Keep any user constraints. If the work already has a direction, follow it unless the user asks for a change.
+
+If [Golden backlit anime · 逆光剧场动画](references/golden-backlight.md) is selected, use its guidance on how light crosses hair, skin and cloth as the pose changes.
 
 For a detailed figure, a gesture near the face or a change of view, use [character art and acting](references/character-performance.md). Follow the parts that matter to the shot. A spare graphic face, a long figure and a tiny round character can all carry a performance.
 
