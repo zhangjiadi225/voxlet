@@ -1,6 +1,7 @@
 import { itemUses, type Item, type World } from './schema.ts';
 
-import { description, poseOf, roomOf } from '../creation/project.ts';
+import { description, inUse, poseOf, roomOf } from '../creation/project.ts';
+import { journey, type Journey } from '../creation/movement.ts';
 import type { Position } from '../creation/schema.ts';
 
 export const width = 256,
@@ -67,6 +68,7 @@ export type Walk = {
   duration: number;
   arriving?: boolean;
   path3d?: [Position, Position];
+  journey?: Journey;
 };
 function gatePosition(w: World, destination?: string, selectedId?: string) {
   const room = roomOf(w);
@@ -84,7 +86,11 @@ export function route(from: World, to: World, selectedId?: string): Walk | undef
     if (!from.creation || !roomOf(from) || (!travel && from.using === to.using)) return;
     const start = poseOf(from),
       end = travel ? (gatePosition(from, to.here, selectedId) ?? start) : poseOf(to);
-    return { points: [], path3d: [start, end], travel, duration: travel ? 780 : 540 };
+    const leaving = inUse(from)?.use;
+    const entering = travel ? undefined : inUse(to)?.use;
+    const path = [start, leaving?.approach, entering?.approach, end].filter((p): p is Position => !!p);
+    const trip = journey(from.creation, path, leaving?.yaw_deg, entering?.yaw_deg);
+    return { points: [], path3d: [start, end], travel, duration: trip?.duration ?? 0, journey: trip };
   }
   if (!travel && from.using === to.using) return;
   const start = contact(occupant(from)),
@@ -99,10 +105,13 @@ export function route(from: World, to: World, selectedId?: string): Walk | undef
 export function arrival(w?: World, from?: string): Walk {
   if (w?.creation) {
     const end = poseOf(w);
+    const start = gatePosition(w, from) ?? end;
+    const trip = journey(w.creation, [start, end]);
     return {
       points: [],
-      path3d: [gatePosition(w, from) ?? end, end],
-      duration: 650,
+      path3d: [start, end],
+      duration: trip?.duration ?? 0,
+      journey: trip,
       travel: true,
       arriving: true,
     };

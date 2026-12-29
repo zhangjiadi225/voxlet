@@ -4,10 +4,12 @@ import { advance, bounds, clamp, grounded, route, type Space, type Stop } from '
 import { invited, moodAction, night, type Intent, type Life } from '../../life/index.ts';
 import type { Mood, Note } from '../../world/schema.ts';
 import type { Snapshot } from '../../world/runtime.ts';
+import type { Creation } from '../../creation/schema.ts';
 
 type Input = {
   now: number;
   notes: Note[];
+  behavior?: Creation['behavior'];
   mood: Mood;
   request?: Snapshot['performance'];
   tap: boolean;
@@ -230,7 +232,7 @@ export class Director {
     if (!life.enabled || !life.ready) return;
     this.wait -= dt;
     if (this.wait <= 0) {
-      const intent = life.decide(now, input.notes, undefined, mood);
+      const intent = life.decide(now, input.notes, undefined, mood, input.behavior);
       if (intent) this.start(intent, input);
       else this.wait = 6000;
     }

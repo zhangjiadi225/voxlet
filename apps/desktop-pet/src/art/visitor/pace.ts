@@ -8,22 +8,30 @@ export function ease(x: number) {
   return p * p * (3 - 2 * p);
 }
 
+// Wings unfold before takeoff. Finish in time for the landing pose.
+export function flightAt(ms: number) {
+  return { progress: ease((ms - 930) / 4270), lift: ease((ms - 930) / 630) * ease((5200 - ms) / 680) };
+}
+
 // Integral of a smooth velocity ramp. The GLB samples leg IK at this same
 // phase. Neither a dropped frame nor the window's pixel density advances a foot.
-export function strideAt(ms: number, walk: boolean) {
-  const cycle = walk ? 840 : 640;
-  const stride = walk ? 520 : 900;
-  const cycles = walk ? 2 : 3;
-  const ramp = walk ? 400 : 320;
+export const gaitTiming = {
+  walk: { cycle: 840, stride: 520, cycles: 2, ramp: 400 },
+  run: { cycle: 640, stride: 900, cycles: 3, ramp: 320 },
+};
+export const windup = 480;
+export function strideAt(ms: number, walk: boolean, repeats?: number) {
+  const timing = walk ? gaitTiming.walk : gaitTiming.run;
+  const { cycle, stride, ramp } = timing;
+  const cycles = repeats ?? timing.cycles;
   const travel = cycle * cycles;
-  const t = ms - 480;
+  const t = ms - windup;
   const remaining = travel + ramp - t;
   const rampDistance = (elapsed: number) => {
     const x = clamp(elapsed / ramp);
     return ramp * x ** 3 * (1 - x / 2);
   };
-  const time =
-    t < ramp ? rampDistance(t) : remaining < ramp ? travel - rampDistance(remaining) : t - ramp / 2;
+  const time = t < ramp ? rampDistance(t) : remaining < ramp ? travel - rampDistance(remaining) : t - ramp / 2;
   return {
     phase: time / cycle,
     speed: ease(t / ramp) * ease(remaining / ramp),

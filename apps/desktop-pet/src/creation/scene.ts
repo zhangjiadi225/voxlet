@@ -3,7 +3,9 @@ import type { Book, World } from '../world/schema.ts';
 import type { Snapshot } from '../world/runtime.ts';
 import { anchor, courierAsset, courierClip, courierActions, roomScale } from './courier.ts';
 import { assetFor, roomOf, inUse, poseOf } from './project.ts';
-import type { Creation, Location, SavedAsset } from './schema.ts';
+import type { Creation, Location, Position, SavedAsset } from './schema.ts';
+import { sampleJourney } from './movement.ts';
+import { defaultView } from './framing.ts';
 
 export type SceneRequest = Extract<VoxletAuthorRequest, { op: 'scene' }>;
 
@@ -53,19 +55,7 @@ export function requestFor(art: Creation, library: SavedAsset[] | undefined, roo
       position: anchor(room?.spawn ?? [0, 0, 0], k, ((yaw_deg ?? 0) * Math.PI) / 180),
       yaw_deg,
     };
-    if (!room?.cameras?.length) {
-      const [x, y, z] = room?.spawn ?? [0, 0, 0];
-      cast.cameras = [
-        {
-          id: 'front',
-          name: '星桥',
-          target: [x, y, z + 12 * (scale ?? 1)],
-          yaw_rad: 0,
-          pitch_rad: room ? 0.16 : 0.054,
-          ortho_height_voxels: room ? 60 : 32 * (scale ?? 1),
-        },
-      ];
-    }
+    if (!room?.cameras?.length) cast.cameras = [defaultView(art, room)];
   } else insert('resident', { asset, position: room?.spawn, action, yaw_deg, scale, equipment });
   for (const { id, name, use, destination, ...entry } of room?.objects ?? []) insert(id, entry);
   return { op: 'scene', cast, sources };
@@ -89,6 +79,34 @@ export function affectedRooms(before: Book, after: Book) {
   );
 }
 
+export function transform(art: Creation, position: Position, yaw: number): VoxletHostPacket {
+  const courier = art.resident.asset === courierAsset;
+  const scale = courier ? roomScale(art.resident.scale) : (art.resident.scale ?? 1);
+  return {
+    cmd: 'setActorTransform',
+    actor_id: 'resident',
+    position: courier ? anchor(position, scale, yaw) : position,
+    yaw,
+    scale,
+  };
+}
+
+function playback(actor_id: string, clips: string[]): VoxletHostPacket {
+  return clips.length === 1
+    ? { cmd: 'playActorClip', actor_id, clip_id: clips[0] }
+    : { cmd: 'playActorSequence', actor_id, clips };
+}
+
+// Unconfigured custom residents can predate room walking. Use the same
+// fallback on every leg, including a walk immediately following a flight.
+export function travelClip(art: Creation, library: SavedAsset[] | undefined, clip: string) {
+  const player = art.resident;
+  if (player.asset === courierAsset) return clip;
+  const actions = assetFor(library, art, player.asset).source.actions ?? {};
+  if (Object.hasOwn(actions, clip)) return clip;
+  return player.action ?? (Object.hasOwn(actions, 'idle') ? 'idle' : '__rest');
+}
+
 export function performancePackets(
   w: World,
   library: SavedAsset[] | undefined,
@@ -103,9 +121,10 @@ export function performancePackets(
   const courier = player.asset === courierAsset;
   const source = courier ? undefined : assetFor(library, art, player.asset).source;
   const room = roomOf(w);
-  const use = compact ? undefined : inUse(w)?.use;
-  const path = compact ? undefined : motion?.walk.path3d;
-  const mood = path ? 'walk' : (pose ?? 'idle');
+  const trip = compact ? undefined : motion?.walk.journey;
+  const start = trip && sampleJourney(trip, 0);
+  const use = compact || motion ? undefined : inUse(w)?.use;
+  const mood = pose ?? 'idle';
   const mapped = player.clips && Object.hasOwn(player.clips, mood) ? player.clips[mood] : mood;
   const available = (s: string) =>
     courier ? courierActions.includes(s) : Object.hasOwn(source?.actions ?? {}, s);
@@ -114,19 +133,20 @@ export function performancePackets(
   if (courier)
     packets.push(
       { cmd: 'setSurfelStyle', outline: false, lod_bias: 1, use_compute_skin: true },
-      { cmd: 'setSecondaryMotion', enabled: false, breathing_amp: 0, sway_amp: 0 },
-      {
-        cmd: 'setTransitionConfig',
-        p1x: 0.34,
-        p1y: 0,
-        p2x: 0.45,
-        p2y: 1,
-        duration_ms: 270,
-        subframe_smooth: true,
-        clip_morph: true,
-        arc_strength: 0,
-      }
+      { cmd: 'setSecondaryMotion', enabled: false, breathing_amp: 0, sway_amp: 0 }
     );
+  if (courier || art.locomotion?.transitionMs !== undefined)
+    packets.push({
+      cmd: 'setTransitionConfig',
+      p1x: 0.34,
+      p1y: 0,
+      p2x: 0.45,
+      p2y: 1,
+      duration_ms: art.locomotion?.transitionMs ?? 270,
+      subframe_smooth: true,
+      clip_morph: true,
+      arc_strength: 0,
+    });
   if (room) {
     const initial = room.environment?.night_blend;
     const normal = typeof initial === 'number' ? initial : 0;
@@ -145,38 +165,31 @@ export function performancePackets(
     });
   }
   if (!compact && room) {
-    const transform = {
-      cmd: 'setActorTransform' as const,
-      actor_id: 'resident',
-      yaw: ((use?.yaw_deg ?? player.yaw_deg ?? 0) * Math.PI) / 180,
-      scale: courier ? roomScale(player.scale) : (player.scale ?? 1),
-    };
-    const position = (p: Parameters<typeof anchor>[0]) =>
-      courier ? anchor(p, transform.scale, transform.yaw) : p;
-    if (path) packets.push({ ...transform, position: position(path[0]) });
-    packets.push({
-      ...transform,
-      position: position(path?.[1] ?? poseOf(w)),
-      duration_ms: path ? motion!.walk.duration : 0,
-    });
+    packets.push(
+      transform(
+        art,
+        start?.position ?? poseOf(w),
+        start?.yaw ?? ((use?.yaw_deg ?? player.yaw_deg ?? 0) * Math.PI) / 180
+      )
+    );
     for (const o of room.objects) {
-      if (!o.use?.objectAction) continue;
+      if (!o.use?.objectAction && !o.use?.objectSequence) continue;
       const normal =
         o.action ??
         (Object.hasOwn(assetFor(library, art, o.asset).source.actions ?? {}, 'idle') ? 'idle' : '__rest');
-      packets.push({
-        cmd: 'playActorClip',
-        actor_id: o.id,
-        clip_id: w.using === o.id ? o.use.objectAction : normal,
-      });
+      const active = o.use.objectSequence ?? [o.use.objectAction ?? normal];
+      packets.push(playback(o.id, use === o.use ? active : [normal]));
     }
   }
-  const clip =
-    (!path && !pose && use?.residentAction) ||
-    (available(mapped) && (mood !== 'idle' || player.clips?.idle) ? mapped : idle);
-  const movingLeft = path && path[0][0] > path[1][0] && clip === 'walk';
-  const actorClip = courier ? (movingLeft ? 'walk_left' : courierClip(clip)) : clip;
-  packets.push({ cmd: 'playActorClip', actor_id: 'resident', clip_id: actorClip });
+  const base = available(mapped) && (mood !== 'idle' || player.clips?.idle) ? mapped : idle;
+  const clips = start
+    ? [travelClip(art, library, start.clip)]
+    : use && !pose
+      ? (use.sequence ?? [use.residentAction ?? base])
+      : [base];
+  const actions = courier ? clips.map(courierClip) : clips;
+  if (courier && actions.at(-1) === 'sleep') actions.push('dream');
+  packets.push(playback('resident', actions));
   if (performance && (!compact || performance.actor === 'resident')) {
     const dragon = courier && ['visitor', 'resident'].includes(performance.actor);
     packets.push({
