@@ -1,0 +1,891 @@
+:root {
+  --ink: #222326;
+  --gray: #60636a;
+  --paper: #f8f8fa;
+  --field: #fff;
+  --line: #16182224;
+  --mist: #1719250c;
+  --hover: #17192516;
+  --tint: #0964ce;
+  --red: #bc3027;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-color-scheme: dark) {
+  .nest :is(dialog, nav) {
+    color-scheme: dark;
+    --ink: #f4f4f6;
+    --gray: #bcbec6;
+    --paper: #2b2c30;
+    --field: #202125;
+    --line: #ffffff30;
+    --mist: #ffffff10;
+    --hover: #ffffff20;
+    --tint: #78b8ff;
+    --red: #ff8076;
+  }
+}
+body {
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  color: var(--ink);
+}
+.host {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.nest,
+.nest * {
+  box-sizing: border-box;
+}
+.nest,
+.island,
+.display {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nest {
+  overflow: clip;
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nest button,
+.nest input,
+.nest select {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+.nest button {
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--ink);
+  background: var(--mist);
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 100ms var(--ease);
+}
+.nest .sheet button {
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-weight: 500;
+}
+.nest button svg,
+.nest .sheet svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+.nest :is(nav, .sheet) svg {
+  width: 15px;
+  height: 15px;
+}
+.nest :is(.sheet, nav) button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.nest :is(.sheet, nav) button:active:not(:disabled) {
+  filter: brightness(0.91);
+}
+.nest button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.nest :focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+.nest button.primary {
+  background: #0964ce;
+  color: white;
+  padding-inline: 12px;
+}
+.nest button.primary:hover:not(:disabled) {
+  background: #0756b2;
+}
+.nest button.danger {
+  color: var(--red);
+  background: transparent;
+}
+.nest button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+  color: var(--tint);
+}
+.scene {
+  width: 100%;
+  position: relative;
+  aspect-ratio: 8/5;
+  cursor: pointer;
+}
+.scene > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.actor {
+  position: absolute;
+  pointer-events: none;
+}
+.nest h2,
+.nest h3,
+.nest p {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.nest h2 {
+  line-height: 1.4;
+  font-size: 14px;
+  font-weight: 600;
+}
+.nest h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nest small {
+  display: block;
+  font-size: 12px;
+  color: var(--gray);
+}
+.nest p {
+  line-height: 1.5;
+  color: var(--gray);
+}
+.nest .alert {
+  color: var(--red);
+  max-height: 64px;
+  overflow: auto;
+}
+.intro {
+  display: grid;
+  gap: 4px;
+}
+.nest .chips {
+  margin-inline: -4px;
+  padding-inline: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.nest .chips button {
+  font-size: 12px;
+  min-height: 28px;
+}
+.nest input,
+.nest select,
+.nest textarea {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+  border-radius: 7px;
+  user-select: text;
+  -webkit-user-select: text;
+  min-height: 30px;
+}
+.nest input[type='checkbox'] {
+  width: 15px;
+  min-height: 15px;
+}
+.nest input[type='color'] {
+  padding: 3px;
+  width: 50px;
+}
+.nest textarea {
+  min-height: 64px;
+  font: inherit;
+  color: var(--ink);
+  resize: vertical;
+}
+.nest .sheet input[hidden] {
+  display: none;
+}
+.nest .sheet .row button {
+  max-width: 48%;
+  overflow-wrap: anywhere;
+}
+.art-view .art-canvas {
+  position: absolute;
+  inset: 0;
+}
+.art-loading {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--paper);
+  background: #29283a;
+  text-align: center;
+  overflow: auto;
+}
+.art-loading span {
+  font-size: 13px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.nest .art-view .camera {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  color: var(--paper);
+  background: #221b2acf;
+  font-size: 12px;
+  max-width: 80%;
+  overflow-wrap: anywhere;
+}
+.nest .camera svg {
+  width: 14px;
+  height: 14px;
+}
+.review-detail {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.review-detail details {
+  padding-top: 8px;
+}
+.review-detail summary {
+  font-size: 13px;
+  cursor: pointer;
+}
+.review-detail pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.nest .review-detail p {
+  overflow-wrap: anywhere;
+}
+.nest .intro {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nest .intro small {
+  overflow-wrap: anywhere;
+}
+.nest .row,
+.nest .inline,
+.nest header,
+.nest .chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nest header {
+  padding: 6px 7px 4px 14px;
+  flex: none;
+}
+.sheet header h2 {
+  flex: 1;
+  cursor: grab;
+}
+.nest .sheet header button {
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  background: transparent;
+  color: var(--gray);
+  border-radius: 50%;
+}
+.nest dialog::backdrop {
+  background: transparent;
+}
+.nest :is(dialog, nav) {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 2px 5px #0001,
+    0 8px 20px #00000016;
+}
+.nest dialog {
+  width: min(328px, 100% - 32px);
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: min(412px, 100dvh - 44px);
+}
+.sheet .scroll {
+  padding: 4px 14px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.sheet .scroll,
+.sheet form,
+.sheet .token {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.sheet .token {
+  padding: 10px;
+  background: var(--mist);
+  border-radius: 10px;
+  gap: 5px;
+}
+.sheet .token strong,
+.sheet .row > span {
+  flex: 1;
+}
+.sheet details {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.sheet details > * + * {
+  margin-top: 8px;
+}
+.sheet summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.sheet label:not(.inline) {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.sheet .inline {
+  justify-content: space-between;
+}
+.sheet .pair,
+.sheet .tiles,
+.sheet .slots {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sheet .tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sheet .slots {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.sheet .pair:has(> button) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.nest .sheet button.row {
+  min-height: 32px;
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.nest .sheet button.row > svg:last-child:not(:first-child),
+.nest .daily button.row > svg:last-child {
+  margin-inline-start: auto;
+  color: var(--gray);
+}
+.sheet .tiles button,
+.sheet .slots button {
+  padding-inline: 4px;
+}
+.nest .sheet :is(small, p, strong, label) {
+  overflow-wrap: anywhere;
+}
+.nest .sheet .inline input[type='checkbox'] {
+  flex: none;
+}
+.nest .sheet .intro {
+  padding-bottom: 4px;
+}
+.nest .sheet .row {
+  min-width: 0;
+}
+.nest .sheet .row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice {
+  align-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+}
+.notice > * {
+  padding: 12px;
+  background: var(--paper);
+  border-radius: 12px;
+}
+
+.island {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  pointer-events: none;
+}
+.display {
+  position: relative;
+  width: min(100vw - 24px, calc(320px * var(--pet-size)), (100dvh - 126px) * 1.6);
+  aspect-ratio: 8/5;
+  display: grid;
+  place-items: center;
+}
+.display.greeting {
+  width: min(100vw - 24px, calc(248px * var(--pet-size)), 100dvh - 126px);
+  aspect-ratio: 1;
+}
+.nest dialog[data-panel='more'] {
+  width: clamp(132px, 50vw - 58px, 168px);
+}
+.nest dialog[data-panel='actions'] {
+  width: min(282px, 100% - 24px);
+}
+.nest [data-panel='more'] h2 {
+  font-size: 13px;
+}
+.nest :is([data-panel='more'], [data-panel='actions']) .scroll {
+  gap: 0;
+  padding: 0 6px 6px;
+}
+.nest [data-panel='more'] hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px 8px;
+}
+.nest [data-panel='more'] button.row,
+.nest .sheet .actions button {
+  background: transparent;
+  padding: 3px 8px;
+  font-weight: 400;
+  min-height: 28px;
+}
+.nest [data-panel='more'] button.row svg {
+  color: var(--gray);
+}
+.nest .sheet .actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.nest .sheet .actions button {
+  padding-inline: 2px;
+}
+.nest .sheet .actions button:last-child {
+  grid-column: 1/-1;
+  margin-top: 3px;
+  color: var(--tint);
+}
+.visitor {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 4px 4px #13132e42);
+}
+.visitor > canvas {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.visitor-stage {
+  opacity: 0;
+  pointer-events: none;
+}
+.display > .scene {
+  grid-area: 1/1;
+  pointer-events: none;
+}
+.island:not(.place) .display > .scene {
+  filter: drop-shadow(0 6px 8px #07142830);
+}
+.nest .touch {
+  position: absolute;
+  top: 5%;
+  left: 23%;
+  width: 54%;
+  height: 90%;
+  border: 0;
+  padding: 0;
+  border-radius: 32px;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+/* Keep the wallpaper clickable beside the antlers and above the lamp. */
+.nest .greeting .touch {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.greeting .touch span {
+  position: absolute;
+  pointer-events: auto;
+}
+.greeting .horns {
+  inset: 14% 25% 49% 31%;
+}
+.greeting .arms {
+  inset: 44% 28% 32% 34%;
+}
+.greeting .lamp {
+  inset: 51% 23% 23% 67%;
+}
+.greeting .feet {
+  inset: 66% 34% 8% 32%;
+}
+.greeting + .dock-space {
+  --side: max(0px, 50vw - 50% - 10px);
+  --x: var(--pet-x, 0px);
+  top: 91%;
+  translate: calc(clamp(-1 * var(--side), var(--x), var(--side)) - var(--x)) var(--dock-y, 0px);
+}
+.nest .touch,
+.nest .touch:hover:not(:disabled) {
+  background: transparent;
+}
+.nest .touch:active:not(:disabled) {
+  cursor: grabbing;
+  transform: none;
+}
+.nest .touch:focus-visible {
+  outline-color: #42d1ba;
+  outline-offset: 4px;
+}
+.island.place,
+.island.reviewing {
+  width: min(100% - 32px, calc(720px * var(--pet-size)), (100dvh - 148px) * 1.6);
+  gap: 12px;
+}
+.island.place .display,
+.island.reviewing .display {
+  width: 100%;
+  pointer-events: auto;
+}
+.island.place .display {
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow:
+    0 2px 6px #121c2828,
+    0 14px 24px #121c2840;
+}
+.place .display > .scene,
+.reviewing .display > .art-view {
+  pointer-events: auto;
+}
+.island:not(.place) .art-loading {
+  justify-self: center;
+  width: fit-content;
+  min-width: 140px;
+  max-width: 100%;
+  max-height: 132px;
+  aspect-ratio: auto;
+  border-radius: 16px;
+  font-size: 13px;
+  background: #192e34ed;
+}
+.dock-space {
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  position: absolute;
+  top: 88%;
+  width: max-content;
+  justify-self: center;
+  padding-top: 12px;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease),
+    visibility 0s 150ms;
+}
+.dock-space[data-visible='true'] {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.island[data-clip='carry'] .dock-space {
+  display: none;
+}
+.place .dock-space {
+  position: relative;
+  top: auto;
+  padding: 0;
+}
+.nest nav {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  gap: 1px;
+  border-radius: 20px;
+  box-shadow: 0 2px 8px #0002;
+}
+.nest nav button {
+  position: relative;
+  padding: 4px 7px;
+  background: transparent;
+  min-width: 30px;
+  min-height: 28px;
+  border-radius: 16px;
+}
+.nest :is(.decision, .location, .warning) {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 24px;
+  background: #19292ff0;
+  color: #fff;
+  pointer-events: auto;
+  border: 1px solid #ffffff38;
+  box-shadow:
+    inset 0 1px 0 #ffffff0a,
+    0 2px 4px #09222e18,
+    0 8px 20px #09222e2b;
+}
+.nest :is(.decision, .warning) button {
+  position: relative;
+  background: transparent;
+  color: #fff;
+  border-radius: 20px;
+  min-width: 36px;
+}
+.nest :is(.decision, .warning) button:hover:not(:disabled) {
+  background: #ffffff21;
+}
+.nest .decision .primary {
+  background: #93f2d6;
+  color: #113932;
+  padding-inline: 12px;
+}
+.nest .decision .primary:hover:not(:disabled) {
+  background: #bbf9e7;
+}
+.nest :is(.decision, .warning) :focus-visible {
+  outline-color: #93f2d6;
+}
+.nest nav .size-grip {
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.size-grip output {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  padding: 3px 9px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  color: white;
+  background: #19292fee;
+}
+.size-picker {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  margin: 0 4px 4px;
+  padding-bottom: 4px;
+}
+.nest .size-picker input {
+  flex: 1;
+  min-height: 28px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  touch-action: none;
+  cursor: pointer;
+}
+.nest .size-picker button {
+  padding: 3px;
+  min-width: 24px;
+  min-height: 28px;
+  background: transparent;
+}
+.nest .size-picker .size-reset {
+  min-width: 40px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--gray);
+}
+@media (max-width: 451px) {
+  /* Keep the track usable when the menu shares a small window with the pet. */
+  .nest .size-picker .size-reset {
+    position: absolute;
+    top: 6px;
+    right: 36px;
+  }
+}
+.nest .online:after {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  right: 4px;
+  top: 4px;
+  border-radius: 50%;
+  background: #26ab61;
+  box-shadow: 0 0 0 1px var(--paper);
+}
+.nest .location {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  min-height: 28px;
+  font-size: 12px;
+  max-width: calc(100% - 16px);
+  padding: 4px 12px;
+  cursor: grab;
+  overflow-wrap: anywhere;
+}
+.nest .location:hover:not(:disabled) {
+  background: #233d45;
+}
+.nest .decision {
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 16px;
+  border-radius: 22px;
+}
+.proposal {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  cursor: grab;
+  padding: 4px 0;
+}
+.proposal small {
+  color: #c1dbdf;
+}
+.proposal small,
+.proposal strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.proposal strong {
+  font-size: 13px;
+}
+.proposal strong.memory {
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 72px;
+  cursor: auto;
+}
+.nest .warning {
+  position: absolute;
+  bottom: 8px;
+  max-width: calc(100% - 24px);
+  padding-left: 16px;
+  overflow: auto;
+  max-height: 96px;
+  overflow-wrap: anywhere;
+}
+.nest .art-view .camera {
+  min-height: 28px;
+  border-radius: 16px;
+  padding: 4px 12px;
+}
+.nest .art-view .camera:hover:not(:disabled) {
+  background: #1e3036;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .nest :is(dialog, nav) {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    --gray: var(--ink);
+    --line: color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nest dialog[open],
+  .decision {
+    animation: appear 120ms var(--ease);
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nest button,
+  .dock-space {
+    transition: none;
+  }
+}
+
+.nest .clients {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.nest .client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.nest .client-row button {
+  font-size: 12px;
+  padding: 4px 9px;
+  min-height: 26px;
+  border-radius: 8px;
+}
+.nest .client-row svg {
+  width: 14px;
+  height: 14px;
+}
+.nest .clients code {
+  display: block;
+  font-size: 11px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.nest .clients .invitation {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--mist);
+}
+.nest .clients bdi {
+  font:
+    600 15px ui-monospace,
+    monospace;
+  color: var(--tint);
+}

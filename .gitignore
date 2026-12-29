@@ -4,6 +4,7 @@ target/
 packages/react-native/.cache/
 packages/web/wasm/
 apps/studio/wasm/
+apps/desktop-pet/wasm/
 packages/native/ios/prebuilt/
 packages/native/android/prebuilt/
 packages/cli-platforms/*/bin/voxlet
