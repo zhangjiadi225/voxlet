@@ -43,6 +43,16 @@ impl VoxletSimulation {
     /// retain their permissive fallbacks for unknown actors and clip IDs.
     pub fn validate_packet(&self, packet: &HostPacket) -> Result<(), String> {
         match packet {
+            HostPacket::PlayActorParticles { duration_ms, .. } => {
+                crate::actor_particles::Clock::Scene {
+                    start: self.time_ms,
+                    duration: *duration_ms,
+                }
+                .validate()?;
+            }
+            HostPacket::SetActorParticles { progress, .. } => {
+                crate::actor_particles::Clock::Manual(*progress).validate()?;
+            }
             HostPacket::SetCamera {
                 target,
                 yaw_rad,

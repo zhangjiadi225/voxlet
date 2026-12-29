@@ -7,6 +7,56 @@ before final composition and nearest-neighbor upscaling. No DOM overlay or pixel
 required. [TypeScript definitions](../packages/protocol/src/effects.ts) and the
 [Rust command schema](../crates/voxlet-gpu/src/effects/timeline.rs) describe the same commands.
 
+## Particle animation on a single actor
+
+In Studio, select an actor and open **Motion → Particle VFX**. The first two controls
+still affect the whole scene. The row with the actor ID plays an independent cycle.
+Drag its slider to hold a phase and use the reset button to restore the original draw.
+The storyboard editor also accepts an **Actor particles** cue with a target and duration.
+A newly inserted cue fits the remaining sequence time. Imported and edited durations are explicit.
+
+| Motion | Studio duration | Action |
+| --- | ---: | --- |
+| `eclipse` | 9 s | The contour peels into a tilted disk, contracts to a hairline, then flashes and reforms. |
+| `transit` | 8 s | A release front sends the actor along braided streams and back. |
+| `ripple` | 1.8 s | A raised circular wave crosses the surface. |
+| `wind` | 3.6 s | Filaments lift off the windward edge and return. |
+| `sand` | 3.4 s | The lower edge crumbles into a dune that rises back into shape. |
+| `levitate` | 4.2 s | Loose grains rise above a drifting silhouette. |
+| `scan` | 2.6 s | A luminous plane separates and restores the drawing. |
+| `breathe` | 3 s | The silhouette expands and settles with a small phase delay at the edge. |
+
+Use the mounted stage's `sendPacket` method after loading a scene. The first call
+starts playback on one instance. The second holds a different actor in the middle
+of its outward transfer.
+
+```ts
+stage.sendPacket({ cmd: 'playActorParticles', actor_id: 'left', motion: 'eclipse', duration_ms: 9000 });
+stage.sendPacket({ cmd: 'setActorParticles', actor_id: 'right', motion: 'transit', progress: 0.28 });
+```
+
+The equivalent timed storyboard event works in Studio and `voxlet render-video`.
+
+```json
+{ "time_ms": 0, "event": { "kind": "play_actor_particles", "actor_id": "left", "motion": "eclipse", "duration_ms": 9000 } }
+```
+
+- An actor owns one cue. A new cue replaces it. Use `"*"` for the current roster.
+  The duration is a positive integer in milliseconds. The scene clock controls pause,
+  time scale and timeline seeks. Seeking back into the last cycle samples it again.
+- A manual phase between 0 and 1 holds the effect while the underlying rig can continue
+  playing. Sending either endpoint clears the cue. A hard playback reset
+  (`seekTimeMs`), despawn or scene replacement also clears it. Playback telemetry
+  exposes the inspected actor's `actorParticles` with `motion`, `progress` and `held`.
+- Placement, contacts and sockets continue to use the logical pose. Each view samples
+  that pose's card pixels, visible drawing tiles, exposed voxels and skinned surface
+  points. The renderer uses the nearer source frame for interpolated cards and a
+  bounded sample for dense assets. Projected backdrops and incomplete staged surfaces
+  retain their regular drawing. Independent media timelines have no actor bindings.
+- Global shatter, implode and cross-form transitions take visual priority while active.
+  The actor clock keeps advancing. Playing or scrubbing an actor in Studio clears a
+  global shatter or implode. At rest the renderer uses the original asset path.
+
 ## Mounted renderers
 
 The Web stage and React Native view expose `sendEffectCommand(command)` on the mounted handle.

@@ -379,6 +379,7 @@ impl VoxletSimulation {
                 derived.ik.clone_from(&pose.ik);
             }
         }
+        frame.actor_particles.retain_mut(|cue| cue.rebind(&actors));
         EvaluatedViewFrame {
             view_id: view.view_id.clone(),
             frame_id: base.frame.frame_id,

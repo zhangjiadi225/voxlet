@@ -6,3 +6,4 @@ export * from './drawingRegistry';
 export * from './agentPresets';
 export * from './playground';
 export * from './styleStudies';
+export * from './particleMotions';

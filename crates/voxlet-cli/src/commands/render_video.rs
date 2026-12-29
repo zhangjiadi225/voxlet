@@ -795,6 +795,15 @@ impl DispatchCtx<'_> {
                 }
                 StoryboardEventKind::TriggerShatter => HostPacket::TriggerShatter,
                 StoryboardEventKind::TriggerImplode => HostPacket::TriggerImplode,
+                StoryboardEventKind::PlayActorParticles {
+                    actor_id,
+                    motion,
+                    duration_ms,
+                } => HostPacket::PlayActorParticles {
+                    actor_id: actor_id.clone(),
+                    motion: *motion,
+                    duration_ms: *duration_ms,
+                },
                 StoryboardEventKind::SetShatter { amount } => {
                     HostPacket::SetShatter { amount: *amount }
                 }

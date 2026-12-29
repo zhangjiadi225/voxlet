@@ -63,6 +63,7 @@ impl ActorRuntime {
         self.interrupt_animation(false);
         self.clear_transition();
         self.movement = None;
+        self.particle_motion = None;
         self.stop_hold_remaining_ms = 0.;
         self.last_stop_idx = None;
         self.palette_override.clear();

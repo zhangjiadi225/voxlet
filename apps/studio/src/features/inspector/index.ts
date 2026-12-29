@@ -8,3 +8,4 @@ export {
 } from './CurveEditor';
 export { useAgentControls } from './useAgentControls';
 export { PerformanceCard } from './PerformanceCard';
+export { ActorParticles } from './ActorParticles';

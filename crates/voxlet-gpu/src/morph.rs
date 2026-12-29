@@ -846,6 +846,7 @@ pub fn extract_snapshot_morph_points(
         &snapshot.surfel_skin_matrices,
         &snapshot.surfel_morph_weights,
         cap,
+        0.25,
     ));
 
     if points.len() > cap {
@@ -874,6 +875,7 @@ pub fn extract_surfel_morph_points(
         skin_matrices,
         &[],
         max_points.max(1),
+        0.25,
     )
 }
 
@@ -900,15 +902,17 @@ pub fn extract_surfel_morph_points_for(
         &snapshot.surfel_skin_matrices,
         &snapshot.surfel_morph_weights,
         max_points,
+        0.25,
     )
 }
 
-fn sample_surfaces(
+pub(crate) fn sample_surfaces(
     bundle: &VoxletWorldBundle,
     instances: &[EvaluatedSurfelInstance],
     skin_matrices: &[[[f32; 4]; 3]],
     weights: &[f32],
     budget: usize,
+    min_size: f32,
 ) -> Vec<WorldMorphPoint> {
     let mut out = Vec::new();
     // Allocate progressively, so an earlier large actor cannot consume a later actor's share.
@@ -945,7 +949,7 @@ fn sample_surfaces(
                 .map_or_else(|| asset.unpack_point(asset.points[i]).rgb, |m| m.rgb);
             out.push(WorldMorphPoint {
                 pos: position.to_array(),
-                size: (radius * plan.radius * 1.45).max(0.25),
+                size: (radius * plan.radius * 1.45).max(min_size),
                 rgba: [r, g, b, 255],
                 outline_group: inst.outline_group,
             });

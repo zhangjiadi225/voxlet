@@ -270,7 +270,7 @@ test('invalid cue paths, forged commands, non-finite data and missing frame chan
   assert.throws(() => resolveAsset([primary], 'https://invalid.example/asset.vxc'), /Missing/);
 });
 
-test('all 14 packet cues translate and the 15th, morph, remains an asset operation', () => {
+test('all packet cues translate while morph remains an asset operation', () => {
   const actors = { actor_id: '' };
   const cues = [
     { kind: 'play_clip', ...actors, clip_id: 'idle' }, { kind: 'camera_preset', id: 'top' },
@@ -281,13 +281,24 @@ test('all 14 packet cues translate and the 15th, morph, remains an asset operati
     { kind: 'spawn_particle_burst', ...sparkParams(), count: 6 },
     { kind: 'set_particle_emitter', ...sparkParams(), enabled: true, rate: 12 },
     { kind: 'set_render_style', transparent_bg: false }, { kind: 'set_emotion', ...actors, emotion: 'love', intensity: 1 },
+    { kind: 'play_actor_particles', ...actors, motion: 'eclipse', duration_ms: 9000 },
   ];
   const board = parseStoryboard({ events: cues.map(event => ({ time_ms: 0, event })) });
   const packets = board.events.map(c => eventPacket(c.event, 'hero'));
-  assert.equal(new Set(packets.map(p => p.cmd)).size, 14);
+  assert.equal(new Set(packets.map(p => p.cmd)).size, 15);
   assert.equal(packets[0].actor_id, 'hero');
   assert.equal(packets[9].part_id, null);
   assert.equal(packets[12].parallax_strength, 0);
+  assert.deepEqual(packets.at(-1), { cmd: 'playActorParticles', actor_id: 'hero', motion: 'eclipse', duration_ms: 9000 });
+});
+
+test('actor particle cues validate the preset and duration before dispatch', () => {
+  const cue = { kind: 'play_actor_particles', actor_id: '*', motion: 'transit', duration_ms: 8000 };
+  const read = opts => parseStoryboard({ events: [{ time_ms: 0, event: { ...cue, ...opts } }] }).events[0].event;
+  assert.equal(eventPacket(read({}), 'hero').actor_id, '*');
+  assert.throws(() => read({ motion: 'unknown' }), /motion/);
+  assert.throws(() => read({ duration_ms: 0 }), /duration_ms/);
+  assert.throws(() => read({ duration_ms: 0.25 }), /duration_ms/);
 });
 
 test('integer frame times preserve a 760 ms clip and do not drift at 30 fps', () => {

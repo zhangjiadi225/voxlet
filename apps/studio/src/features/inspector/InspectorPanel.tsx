@@ -91,6 +91,7 @@ export interface InspectorPanelProps {
   clips: ClipPickerItem[];
   sockets?: VoxletSocketMeta[];
   wardrobe?: React.ReactNode;
+  actorParticles?: React.ReactNode;
   materials?: React.ReactNode;
   onSetSocketPart?: (socketId: string, partId: string | null) => void;
   telemetry: VoxletPlaybackTelemetry | null;
@@ -191,6 +192,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   clips,
   sockets = [],
   wardrobe,
+  actorParticles,
   materials,
   onSetSocketPart,
   telemetry,
@@ -741,6 +743,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ariaLabel={tr('Manual particle VFX progress', '粒子特效手动进度')}
                 />
               </div>
+              {actorParticles}
             </section>
 
             {/* Card 3: Cross-Asset Morph */}

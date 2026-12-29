@@ -18,7 +18,7 @@ import {
 } from './playback';
 import { TopBar, type ViewMode } from './features/header';
 import { AssetImporterModal } from './features/importer';
-import { InspectorPanel, PerformanceCard, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
+import { ActorParticles, InspectorPanel, PerformanceCard, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import {
@@ -676,6 +676,11 @@ export const App: React.FC = () => {
     stageRef.current?.sendPacket(eventPacket(event, ''));
     animatePlayhead(2800);
   }, [animatePlayhead]);
+
+  const clearGlobalParticles = () => {
+    setDeformAmount(0);
+    stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
+  };
 
   const handleTriggerShatter = () => { resume(); triggerEffect({ kind: 'trigger_shatter' }); };
   const handleTriggerImplode = () => { resume(); triggerEffect({ kind: 'trigger_implode' }); };
@@ -1422,6 +1427,23 @@ export const App: React.FC = () => {
           onMorphNext={handleMorphNext}
           onSetDurationMs={setDurationMs}
           onSetArcStrength={setArcStrength}
+          actorParticles={inspectionMeta?.actorId && (
+            <ActorParticles key={`${inspectionMeta?.loadGeneration}-${defaultActorId}`}
+              actor={defaultActorId} sample={telemetry?.actorParticles}
+              onPlay={(motion, duration_ms) => {
+                clearGlobalParticles();
+                resume();
+                stageRef.current?.sendPacket({ cmd: 'playActorParticles', actor_id: defaultActorId, motion, duration_ms });
+                syncTelemetry();
+              }}
+              onHold={(motion, progress) => {
+                if (progress > 0 && progress < 1) clearGlobalParticles();
+                stageRef.current?.sendPacket({ cmd: 'setActorParticles', actor_id: defaultActorId, motion, progress });
+                if (pausedRef.current) stageRef.current?.stepDeterministic(0);
+                syncTelemetry();
+              }}
+            />
+          )}
           onTriggerShatter={handleTriggerShatter}
           onTriggerImplode={handleTriggerImplode}
           onSetDeformAmount={(v) => {

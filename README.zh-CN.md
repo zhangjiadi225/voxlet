@@ -30,6 +30,12 @@
 
 从[双席接力示例](packages/web/examples/agent-runtime/)开始。人在网页上指定下一轮发起方，两个本地策略分别提交动作，Voxlet 负责移动、播放和绘制。参见[源码构建与智能体接入](docs/AGENT_RUNTIME.md)、[动作与时间轴](docs/ANIMATION.md)、[原生特效](docs/EFFECTS.md)和[精灵图切分](docs/SPRITE_PLAN.md)。示例需要带编译器的网页开发版本。
 
+当前源码为每个角色内置了[八种粒子动画](docs/studio/README.md#播放角色粒子动画)，无需给素材另做动作轨道。在创作台选中角色，打开「动作 → 粒子特效」即可试播。场景加载后，也可以用 `sendPacket`（向引擎发送指令）让 `hero` 播放日蚀。把角色标识换成 `"*"`，场内每个角色就会围绕自己的中心播放。
+
+```ts
+stage.sendPacket({ cmd: 'playActorParticles', actor_id: 'hero', motion: 'eclipse', duration_ms: 9000 });
+```
+
 ## 快速开始
 
 ### 选择一个接入入口

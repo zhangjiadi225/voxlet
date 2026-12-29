@@ -841,6 +841,7 @@ impl SurfelRendererState {
         &mut self,
         limits: &wgpu::Limits,
         snapshot: &SimFrameSnapshot,
+        hidden: &[bool],
         frustum: &FrustumBasis,
         world_per_pixel: f32,
         observing: bool,
@@ -869,6 +870,9 @@ impl SurfelRendererState {
         history.bias = snapshot.surfel_lod_bias;
         let mut desired_total = 0u64;
         for (index, inst) in snapshot.surfel_instances.iter().enumerate() {
+            if hidden.get(index) == Some(&true) {
+                continue;
+            }
             // Hidden tracks should not consume the visible actors' LOD budget.
             if snapshot
                 .staging
@@ -971,6 +975,7 @@ impl SurfelRendererState {
         surfel_compute_bgl: &wgpu::BindGroupLayout,
         surfel_pre_bgl: &wgpu::BindGroupLayout,
         snapshot: &SimFrameSnapshot,
+        hidden: &[bool],
         frustum: &FrustumBasis,
         pass: DrawPass<'_>,
     ) -> (Vec<PreparedSurfelDraw>, usize) {
@@ -1003,6 +1008,7 @@ impl SurfelRendererState {
                 let (draws, scratch) = self.plan_draws(
                     &device.limits(),
                     snapshot,
+                    hidden,
                     frustum,
                     world_per_pixel,
                     matches!(pass, DrawPass::Observation { .. }),
