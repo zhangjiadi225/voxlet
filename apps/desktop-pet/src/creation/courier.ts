@@ -17,7 +17,8 @@ export const hasCourier = (w: World) =>
 export const profileFor = (world: World, id: string) => (hasCourier(world) ? 'lamplighter' : 'resident.' + id);
 export const courierClip = (id: string) => (id === 'hover' ? 'fly' : id === 'return' ? 'idle' : id);
 export const courierActions = Object.keys(actions);
-export const roomScale = (scale = 1) => (scale * 24) / 382;
+export const roomHeight = 24;
+export const roomScale = (scale = 1) => (scale * roomHeight) / 382;
 
 // The mesh bind origin includes the length of the tail. Anchor her boots
 // to the room's contact point, including when she faces a different way.

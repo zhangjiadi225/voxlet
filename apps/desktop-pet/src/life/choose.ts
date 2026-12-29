@@ -1,5 +1,6 @@
 import type { Action } from '../art/visitor/actions.ts';
 import type { Mood, Note } from '../world/schema.ts';
+import type { Creation } from '../creation/schema.ts';
 import { night, period, weight, type Memory, type Source } from './memory.ts';
 
 export const reasons = {
@@ -15,6 +16,7 @@ export const reasons = {
   practice: '再回想一下读过的内容',
   follow: '接着完成刚才的打算',
   variety: '换件有趣的事做',
+  routine: '按设定的日常节奏活动',
   menu: '你刚刚选的动作',
   agent: '收到外部伙伴的邀请',
   signal: '跟着此刻的心情',
@@ -131,10 +133,26 @@ export function choose(
   options: Action[] = activities,
   follow?: Action,
   mood?: Mood,
-  random = Math.random
+  random = Math.random,
+  behavior?: Creation['behavior']
 ): Intent | undefined {
   const wishes = preferences(notes, now);
-  const can = (a: Action) => options.includes(a) && wishes.get(a) !== false;
+  const slot = period(now);
+  const blocked = new Set<Action>();
+  const biases = new Map<Action, number>();
+  for (const rule of behavior?.rules ?? []) {
+    if (rule.period && rule.period !== ['night', 'morning', 'afternoon', 'evening'][slot]) continue;
+    if (m.energy < (rule.minEnergy ?? 0) || m.energy > (rule.maxEnergy ?? 100)) continue;
+    const a = rule.action;
+    const cooldown = rule.cooldownMs ?? 0;
+    if (
+      rule.enabled === false ||
+      (cooldown && m.recent.some((e) => e.action === a && now >= e.at && now - e.at < cooldown))
+    )
+      blocked.add(a);
+    if (rule.bias !== undefined) biases.set(a, rule.bias);
+  }
+  const can = (a: Action) => options.includes(a) && wishes.get(a) !== false && !blocked.has(a);
   const self = (action: Action, reason: Intent['reason'], then?: Action): Intent => ({
     action,
     reason,
@@ -156,7 +174,6 @@ export function choose(
     (m.energy >= 35 || !['walk', 'celebrate'].includes(follow))
   )
     return self(follow, 'follow');
-  const slot = period(now);
   let best: Intent | undefined;
   let high = -Infinity;
   for (const a of options) {
@@ -194,6 +211,7 @@ export function choose(
     const habit = m.routines.find((r) => r.action === a && r.period === slot);
     if (habit) bias(Math.min(24, weight(habit, now) * 9), 'habit');
     if (wishes.get(a)) bias(26, 'preference');
+    bias(biases.get(a) ?? 0, 'routine');
     if (score > high) {
       const next = pairs[a];
       high = score;

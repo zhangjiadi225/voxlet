@@ -64,6 +64,17 @@ export async function handle(
         scopes: { play: grant.play, edit: grant.edit, memory: grant.memory },
         creation: {
           sourceVersion: 5,
+          direction: [
+            'locomotion',
+            'behavior',
+            'place.framing',
+            'use.approach',
+            'use.sequence',
+            'use.objectSequence',
+            'use.camera',
+            'use.activity',
+            'use.holdMs',
+          ],
           unavailable: creationUnavailable(),
           endpoint: '/v1/compose',
           maxDocumentBytes,
@@ -114,6 +125,8 @@ export async function handle(
           revision: book.revision,
           builtIn: true,
           resident: art?.resident ?? courier,
+          locomotion: art?.locomotion,
+          behavior: art?.behavior,
           actions: Object.keys(actions),
         };
       if (!art || !!call.asset === !!call.place) throw Error('EXPECTED_ONE_SOURCE');

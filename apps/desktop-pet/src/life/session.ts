@@ -73,7 +73,7 @@ export function useResident(life: Life, state: Snapshot, compact: boolean, pause
             : personality
               ? 'quiet'
               : undefined;
-      const intent = life.decide(now, book.notes, [...options.keys()], mood);
+      const intent = life.decide(now, book.notes, [...options.keys()], mood, w.creation?.behavior);
       const activity = intent && options.get(intent.action);
       if (!intent || !activity) {
         later(pick, 15000);

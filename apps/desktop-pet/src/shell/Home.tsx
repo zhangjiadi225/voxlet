@@ -191,7 +191,17 @@ export function Home({ desktop, state }: { desktop: Desktop; state: Snapshot }) 
     close();
     setHover(false);
     setFocus(false);
-    if (busy && changingWorld) expand(!!location(draft.change.next.world));
+    // A proposal can temporarily show a room to rehearse new rules. Keep
+    // the user's desktop mode after accepting a change of routine or gait.
+    const c = draft.command;
+    const tuning =
+      c.op === 'compose' &&
+      (c.locomotion !== undefined || c.behavior !== undefined) &&
+      !c.place &&
+      !c.related?.length &&
+      !c.resident &&
+      !c.assets?.length;
+    if (busy && changingWorld && !tuning) expand(!!location(draft.change.next.world));
   }, [draft, busy, changingWorld]);
   useEffect(() => {
     const request = state.performance;

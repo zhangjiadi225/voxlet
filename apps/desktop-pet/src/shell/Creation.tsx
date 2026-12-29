@@ -14,6 +14,7 @@ import {
 import type { Desktop, Snapshot } from '../world/runtime.ts';
 import type { Actor, Position } from '../creation/schema.ts';
 import { courierAsset } from '../creation/courier.ts';
+import { actions, isAction } from '../art/visitor/actions.ts';
 import { assetFor, exportProject, reposition, roomOf } from '../creation/project.ts';
 import { creationUnavailable } from '../creation/support.ts';
 import { download, importDesign } from '../creation/files.ts';
@@ -265,6 +266,8 @@ export function Review({ state, desktop, close }: { state: Snapshot; desktop: De
       p.id === command.place?.id ||
       command.related?.some((r) => p.id === r.id) ||
       command.look !== undefined ||
+      command.locomotion !== undefined ||
+      command.behavior !== undefined ||
       command.resident ||
       changed.has(art.resident.asset) ||
       p.objects.some((o) => changed.has(o.asset))
@@ -272,6 +275,9 @@ export function Review({ state, desktop, close }: { state: Snapshot; desktop: De
   const target = draft.change.next.world.here;
   const reviewPlaces = art.places.filter((p) => p.id === target || rooms.includes(p));
   const removed = [command.place, ...(command.related ?? [])].flatMap((p) => p?.remove ?? []);
+  const movement = command.locomotion;
+  const behavior = command.behavior;
+  const clipName = (id: string) => (art.resident.asset === courierAsset && isAction(id) ? actions[id] : id);
   return (
     <div className="review-detail">
       <p>
@@ -281,6 +287,9 @@ export function Review({ state, desktop, close }: { state: Snapshot; desktop: De
             ? '预览失败，原来的世界还在。'
             : draft.change.title}
       </p>
+      {reviewPlaces.some((room) => room.objects.some((o) => o.use)) && (
+        <p>可在预览里点家具试用，点伙伴归位。试用位置不会保存。</p>
+      )}
       {reviewPlaces.length > 1 && (
         <div className="chips" aria-label="预览地点">
           {reviewPlaces.map((p) => (
@@ -308,9 +317,46 @@ export function Review({ state, desktop, close }: { state: Snapshot; desktop: De
           <p>保存后将把原来的伙伴转成可编辑动画，旧房间和家具转为独立静态图层。可撤销本次转换。</p>
         )}
         {command.style !== undefined && <p>风格说明 · {command.style || '清空'}</p>}
+        {movement !== undefined && (
+          <p>
+            室内移动 · {movement ? (movement.speed ?? 1) + ' 倍速' : '恢复默认'}
+            {movement?.runAt !== undefined && ' · 跑步距离 ≥ ' + movement.runAt}
+            {movement?.flight?.enabled !== false &&
+              (movement?.flyAt !== undefined || movement?.flight?.enabled) &&
+              ' · 远距离飞行'}
+          </p>
+        )}
+        {behavior !== undefined && (
+          <p>
+            自主活动 · {behavior ? (behavior.excursions === false ? '留在当前地点' : '允许串门') : '恢复默认'}
+            {behavior?.rules?.map((rule, i) => (
+              <span key={i}>
+                <br />
+                {actions[rule.action]} ·{' '}
+                {rule.enabled === false
+                  ? '暂停'
+                  : rule.bias
+                    ? rule.bias > 0
+                      ? '增加偏好'
+                      : '降低偏好'
+                    : '调整节奏'}
+              </span>
+            ))}
+          </p>
+        )}
         {rooms.map((r) => (
           <p key={r.id}>
             {r.name} · {r.objects.map((o) => o.name).join('、') || '空场景'}
+            {r.framing && ' · 自定义镜头'}
+            {r.objects.map(
+              ({ id, name, use }) =>
+                use?.sequence && (
+                  <span key={id}>
+                    <br />
+                    {name} · {use.sequence.map(clipName).join(' → ')}
+                  </span>
+                )
+            )}
           </p>
         ))}
         {removed.length > 0 && <p>移除 · {removed.join('、')}</p>}

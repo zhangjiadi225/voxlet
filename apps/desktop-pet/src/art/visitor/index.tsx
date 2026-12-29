@@ -148,6 +148,7 @@ export function Visitor(props: Props) {
         d.tick(dt, {
           mood,
           notes: desktop.snapshot().book.notes,
+          behavior: desktop.snapshot().book.world.creation?.behavior,
           tap,
           over: awake,
           request,

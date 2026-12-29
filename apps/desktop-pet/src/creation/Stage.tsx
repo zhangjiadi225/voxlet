@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { VoxletStage, type VoxletStageHandle } from '@voxlet/web';
 import { RotateCcw } from 'lucide-react';
 import type { Desktop, Snapshot } from '../world/runtime.ts';
-import type { Mood } from '../world/schema.ts';
+import type { Mood, World } from '../world/schema.ts';
 import { compile } from './compile.ts';
 import { affectedRooms, performancePackets, requestFor } from './scene.ts';
 import { mountCourier, courierAsset } from './courier.ts';
 import { present } from '../art/visitor/webkit.ts';
 import { roomOf } from './project.ts';
+import { route } from '../world/space.ts';
+import { usePlayback } from './playback.ts';
 
 type Props = {
   desktop: Desktop;
@@ -38,17 +40,32 @@ function frame(stage: VoxletStageHandle | null) {
 }
 
 export function CreationStage({ desktop, state, compact, pose, onItem, onPet, onPresented }: Props) {
-  const { draft, book, motion } = state;
+  const { draft, book } = state;
   const preview = draft?.command.op === 'compose' && !state.busy ? draft : undefined;
-  const selected = motion?.world === book.world ? book : (draft?.change.next ?? book);
+  const selected = state.motion?.world === book.world ? book : (draft?.change.next ?? book);
   const reviewPlace = state.preview?.place;
-  const world = useMemo(
+  const base = useMemo(
     () =>
       reviewPlace && reviewPlace !== selected.world.here
         ? { ...selected.world, here: reviewPlace, using: null }
         : selected.world,
     [reviewPlace, selected.world]
   );
+  // Rehearse a proposed interaction without calling the command writer.
+  // A rejected or replaced proposal takes its temporary pose with it.
+  const [trial, rehearse] = useState<{ base: World; world: World; motion?: Snapshot['motion'] }>();
+  const active = preview && trial?.base === base ? trial : undefined;
+  const world = active?.world ?? base;
+  const motion = active?.motion ?? state.motion;
+  useEffect(() => {
+    if (!active) {
+      rehearse(undefined);
+      return;
+    }
+    if (!active.motion) return;
+    const timer = setTimeout(() => rehearse({ base, world }), active.motion.walk.duration);
+    return () => clearTimeout(timer);
+  }, [active, base, world]);
   const art = world.creation!;
   const courier = art.resident.asset === courierAsset;
   const room = compact ? undefined : roomOf(world);
@@ -130,28 +147,18 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
     [world, selected.library, mood, motion, compact, state.performance, state.atmosphere.weather, preview]
   );
   const bytes = current?.bytes;
-  const mounted = useRef<Uint8Array | null>(null);
-  const [ready, setReady] = useState<Uint8Array>();
-  const [manual, setManual] = useState<Uint8Array>();
-  useEffect(() => {
-    if (!bytes || !courier || manual !== bytes || !stage.current) return;
-    const player = stage.current;
-    let id = 0,
-      last = performance.now(),
-      frames = 0;
-    const paint = (now: number) => {
-      if (mounted.current !== bytes) return;
-      const dt = Math.min(60, Math.max(0, now - last));
-      if (frames < 2 || dt >= 1000 / 45) {
-        present(() => player.stepDeterministic(reduced ? 0 : dt));
-        last = now;
-        if (++frames === 2) setReady(bytes);
-      }
-      if (!reduced || frames < 2) id = requestAnimationFrame(paint);
-    };
-    id = requestAnimationFrame(paint);
-    return () => cancelAnimationFrame(id);
-  }, [manual, bytes, courier, reduced, reduced ? packets : null]);
+  const player = usePlayback({
+    stage,
+    bytes,
+    world,
+    library: selected.library,
+    compact,
+    reduced,
+    packets,
+    trip: compact ? undefined : motion?.walk.journey,
+    action: state.performance?.actor === 'resident' ? state.performance.action : mood,
+  });
+  const { ready } = player;
   // Stage loading reports a decode. Wait for actual animation-loop frames
   // before enabling the approval button.
   useEffect(() => {
@@ -159,9 +166,6 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
     desktop.rendered(preview, () => frame(stage.current), world.here);
   }, [ready, bytes, preview, desktop, current?.error, world.here]);
 
-  const [camera, selectCamera] = useState(0);
-  const views = room?.cameras;
-  useEffect(() => selectCamera(0), [bytes]);
   const failed = current?.error;
   useEffect(() => {
     if (failed) onPresented?.(false);
@@ -178,13 +182,19 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
     <div className="scene art-view" aria-label={[art.resident.name, room?.name].filter(Boolean).join(' · ')}>
       <div
         className="art-canvas"
+        ref={player.surface}
+        onWheelCapture={player.manual}
+        onPointerMoveCapture={(e) => {
+          if (e.buttons && Math.hypot(start.current[0] - e.clientX, start.current[1] - e.clientY) > 5)
+            player.manual();
+        }}
         onPointerDown={(e) => {
           start.current = [e.clientX, e.clientY];
         }}
         onPointerUp={(e) => {
           if (
             compact ||
-            draft ||
+            (draft && (!preview || state.preview?.state !== 'ready' || !!motion)) ||
             state.busy ||
             Math.hypot(start.current[0] - e.clientX, start.current[1] - e.clientY) > 5
           )
@@ -195,7 +205,21 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
             1 - ((e.clientY - r.top) / r.height) * 2,
             r.width / r.height
           );
-          if (hit === 'resident') onPet();
+          if (preview) {
+            const object = room?.objects.find((o) => o.id === hit);
+            if (object?.destination) return desktop.inspect(object.destination);
+            if (!object?.use && hit !== 'resident') return;
+            const next = {
+              ...world,
+              using: hit === 'resident' || hit === world.using ? null : (object?.id ?? null),
+            };
+            const walk = !reduced && route(world, next);
+            rehearse({
+              base,
+              world: next,
+              motion: walk && walk.duration ? { world, start: performance.now(), walk } : undefined,
+            });
+          } else if (hit === 'resident') onPet();
           else if (hit && room?.objects.some((o) => o.id === hit && (o.use || o.destination))) onItem(hit);
         }}
       >
@@ -211,14 +235,9 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
           paused={reduced}
           packets={packets}
           morphOnSwitch={false}
-          onSourceLoaded={(source) => {
-            mounted.current = source;
-            stage.current?.setRenderLoopPaused(courier);
-            if (courier) setManual(source);
-          }}
-          onFpsSample={() => {
-            if (mounted.current) setReady(mounted.current);
-          }}
+          renderSize={player.renderSize}
+          style={player.renderSize ? { imageRendering: 'auto' } : undefined}
+          onSourceLoaded={player.mounted}
           onError={(message) => {
             accepted.current = undefined;
             setLoaded({ key, draft: preview, error: message });
@@ -226,19 +245,10 @@ export function CreationStage({ desktop, state, compact, pose, onItem, onPet, on
           }}
         />
       </div>
-      {!compact && !!views?.length && (
-        <button
-          className="camera"
-          aria-label="切换或重置镜头"
-          onClick={() => {
-            const next = (camera + 1) % views.length;
-            const { target, yaw_rad, pitch_rad, ortho_height_voxels } = views[next];
-            stage.current?.sendPacket({ cmd: 'setCamera', target, yaw_rad, pitch_rad, ortho_height_voxels });
-            selectCamera(next);
-          }}
-        >
+      {player.hasViews && (
+        <button className="camera" aria-label="切换或重置镜头" onClick={player.next}>
           <RotateCcw />
-          {views.length === 1 ? '归位' : views[camera % views.length].name}
+          {player.label}
         </button>
       )}
     </div>

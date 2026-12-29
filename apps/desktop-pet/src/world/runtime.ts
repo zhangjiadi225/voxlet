@@ -188,7 +188,7 @@ export class Desktop {
   private async walk(walk: Walk, world: Book['world']) {
     // Hidden tray windows can stop receiving animation frames. Simulate the
     // remaining path without painting, so the agent still gets a receipt.
-    if (document.hidden) return;
+    if (document.hidden || !walk.duration) return;
     const start = performance.now();
     await new Promise<void>((resolve) => {
       let raf = 0;

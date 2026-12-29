@@ -1,6 +1,6 @@
 import type { Action } from './actions.ts';
 import { length } from './timing.ts';
-import { clamp, ease, strideAt } from './pace.ts';
+import { clamp, ease, flightAt, strideAt } from './pace.ts';
 
 export { clamp, ease };
 export type Point = { x: number; y: number };
@@ -59,18 +59,10 @@ export function route(action: Action, start: Point, space: Space, random = Math.
 
 export function advance(start: Point, stop: Stop, ms: number, space: Space) {
   const t = clamp(ms / stop.ms);
-  const fly = stop.clip === 'fly' || stop.clip === 'hover';
-  // The wings open first. Complete travel before the feet take weight.
-  const p = grounded(stop.clip)
-    ? strideAt(ms, stop.clip === 'walk').progress
-    : fly
-      ? ease((ms - 930) / 4270)
-      : ease(t);
+  const flight = stop.clip === 'fly' || stop.clip === 'hover' ? flightAt(ms) : undefined;
+  const p = grounded(stop.clip) ? strideAt(ms, stop.clip === 'walk').progress : (flight?.progress ?? ease(t));
   const x = lerp(start.x, stop.x, p);
   let y = lerp(start.y, stop.y, p);
-  if (fly) {
-    const lift = ease((ms - 930) / 630) * ease((5200 - ms) / 680);
-    y -= Math.min(Math.max(0, y + bounds(space).y), space.size * 0.29) * lift;
-  }
+  if (flight) y -= Math.min(Math.max(0, y + bounds(space).y), space.size * 0.29) * flight.lift;
   return { x, y };
 }

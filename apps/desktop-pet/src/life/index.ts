@@ -1,5 +1,6 @@
 import type { Action } from '../art/visitor/actions.ts';
 import type { Mood, Note } from '../world/schema.ts';
+import type { Creation } from '../creation/schema.ts';
 import { choose, type Intent } from './choose.ts';
 import { elapse, fresh, memorySchema, remember, type Memory } from './memory.ts';
 import type { LifeStorage } from './storage.ts';
@@ -97,10 +98,10 @@ export class Life {
     this.checkpoint();
   }
 
-  decide(now: number, notes: Note[], options?: Action[], mood?: Mood) {
+  decide(now: number, notes: Note[], options?: Action[], mood?: Mood, behavior?: Creation['behavior']) {
     if (!this.ready || !this.enabled) return;
     this.progress(now);
-    const intent = choose(this.state, now, notes, options, this.next, mood);
+    const intent = choose(this.state, now, notes, options, this.next, mood, Math.random, behavior);
     this.next = undefined;
     return intent;
   }

@@ -33,11 +33,13 @@ export function reposition(actor: Actor, position: Position, yaw_deg: number, sc
   const use = { ...actor.use };
   const delta = yaw_deg - (actor.yaw_deg ?? 0);
   if (use.yaw_deg !== undefined) use.yaw_deg += delta;
-  if (use.position) {
+  for (const point of ['position', 'approach'] as const) {
+    const at = use[point];
+    if (!at) continue;
     const angle = (delta * Math.PI) / 180;
     const factor = scale / (actor.scale ?? 1);
-    const [x, y, z] = use.position.map((v, i) => (v - actor.position[i]) * factor);
-    use.position = [
+    const [x, y, z] = at.map((v, i) => (v - actor.position[i]) * factor);
+    use[point] = [
       position[0] + x * Math.cos(angle) - y * Math.sin(angle),
       position[1] + x * Math.sin(angle) + y * Math.cos(angle),
       position[2] + z,
@@ -63,6 +65,22 @@ function check(art: Creation, library: SavedAsset[] | undefined) {
   if (art.resident.asset === courierAsset && art.resident.equipment) throw Error('星桥信使不支持这个装备。');
   clip(art.resident.asset, art.resident.action);
   for (const action of Object.values(art.resident.clips ?? {})) clip(art.resident.asset, action);
+  const move = art.locomotion;
+  for (const mode of ['walk', 'run'] as const) {
+    const gait = move?.[mode];
+    if (gait || (mode === 'run' && move?.runAt !== undefined))
+      clip(art.resident.asset, gait?.clip ?? art.resident.clips?.[mode] ?? mode);
+    clip(art.resident.asset, gait?.leftClip);
+  }
+  if (
+    move?.flight?.clip ||
+    move?.flight?.enabled ||
+    (move?.flyAt !== undefined && move.flight?.enabled !== false)
+  )
+    clip(art.resident.asset, move.flight?.clip ?? art.resident.clips?.fly ?? 'fly');
+  if (move?.jumpAt) clip(art.resident.asset, art.resident.clips?.jump ?? 'jump');
+  for (const r of art.behavior?.rules ?? [])
+    if ((r.minEnergy ?? 0) > (r.maxEnergy ?? 100)) throw Error('活动规则的精力范围反了。');
   for (const p of art.places) {
     if (!unique(p.objects)) throw Error('同一个地方的物件不能重名。');
     for (const o of p.objects) {
@@ -72,6 +90,14 @@ function check(art: Creation, library: SavedAsset[] | undefined) {
       clip(o.asset, o.action);
       clip(o.asset, o.use?.objectAction);
       clip(art.resident.asset, o.use?.residentAction);
+      const u = o.use;
+      if (!u) continue;
+      if ((u.sequence && u.residentAction) || (u.objectSequence && u.objectAction))
+        throw Error(o.name + ' 的同一角色只能设置单个动作或动作序列。');
+      for (const id of u.sequence ?? []) clip(art.resident.asset, id);
+      for (const id of u.objectSequence ?? []) clip(o.asset, id);
+      if (u.camera && p.cameras?.filter((c) => c.id === u.camera).length !== 1)
+        throw Error(o.name + ' 的互动镜头需要对应本地点的唯一镜头。');
     }
   }
 }
@@ -95,7 +121,7 @@ export function collect(book: Book) {
 }
 
 function editRoom(rooms: Location[], patch: NonNullable<Compose['place']>) {
-  const { id, objects = [], remove = [], environment, ...fields } = patch;
+  const { id, objects = [], remove = [], environment, framing, ...fields } = patch;
   const prior = rooms.find((p) => p.id === id);
   if (!prior && (!fields.name || (!rooms.length && id !== 'home')))
     throw Error('请命名新地点，第一处住所的标识为 home。');
@@ -107,6 +133,7 @@ function editRoom(rooms: Location[], patch: NonNullable<Compose['place']>) {
   for (const o of objects) rows.set(o.id, o);
   Object.assign(room, fields);
   if (environment !== undefined) room.environment = environment ?? undefined;
+  if (framing !== undefined) room.framing = framing ?? undefined;
   room.objects = [...rows.values()];
   if (!prior) rooms.push(room);
   return room;
@@ -125,6 +152,10 @@ export function compose(next: Book, command: Compose) {
   const current = resident ?? courier;
   if (command.look !== undefined && current.asset !== courierAsset) throw Error('请选择当前角色的可编辑源稿。');
   const art: Creation = w.creation ?? { resident: current, style: '', places: initial!.places, assets: [] };
+  // A rig swap must not inherit the previous rig's stride or clip names.
+  if (command.locomotion !== undefined || art.resident.asset !== current.asset)
+    art.locomotion = command.locomotion ?? undefined;
+  if (command.behavior !== undefined) art.behavior = command.behavior ?? undefined;
   art.resident =
     command.look === undefined
       ? current
@@ -145,6 +176,8 @@ export function compose(next: Book, command: Compose) {
     !command.resident &&
     !command.assets?.length &&
     command.style === undefined &&
+    command.locomotion === undefined &&
+    command.behavior === undefined &&
     command.look === undefined
   )
     throw Error('没有提交任何改动。');
@@ -208,6 +241,8 @@ export function description(w: World) {
   return {
     phase: room ? 'living' : 'house',
     mode: 'compose',
+    locomotion: art.locomotion,
+    behavior: art.behavior,
     style: art.style,
     resident: art.resident,
     here: w.here,
@@ -221,6 +256,7 @@ export function description(w: World) {
       spawn: room.spawn,
       door: room.door,
       cameras: room.cameras,
+      framing: room.framing,
       objects: room.objects,
     },
   };
@@ -234,6 +270,8 @@ export function exportProject(book: Book): Compose {
   });
   return {
     op: 'compose',
+    locomotion: art.locomotion,
+    behavior: art.behavior,
     style: art.style,
     resident: art.resident,
     place: roomOf(book.world),

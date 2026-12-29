@@ -136,8 +136,29 @@ print(json.dumps(dict(op="compose", assets=assets, place=home, related=[grove]),
 
 The example emits the command alone. Check the actual scene and adjust it before approval. To change the outdoor ribs alone, clone `rib` with a new ID and update the four outdoor instances. To redesign both places together, submit only the replacement `rib` source. Keep the existing resident and its style by omitting both fields.
 
+## Direct movement and daily life
+
+Check `capabilities.creation.direction` and `commandSpec` before using these fields. Older installations support single actions. Read the accepted `observe.locomotion`, `observe.behavior` and relevant place source first. Each supplied section replaces that section. Copy settings you intend to keep. Omit a section to preserve it or send `null` to restore defaults. A different resident asset clears the previous gait unless a replacement is supplied. Reuse the current assets and omit `resident` for routine changes.
+
+For a courier with default settings who should walk more slowly, fly across long rooms and stay home to read in the evening, a possible command is
+
+```json
+{
+  "op":"compose",
+  "locomotion":{"speed":0.85,"runAt":36,"flyAt":56,"flight":{"enabled":true,"height":7},"transitionMs":300},
+  "behavior":{"excursions":false,"rules":[{"action":"read","period":"evening","minEnergy":38,"bias":18,"cooldownMs":90000}]}
+}
+```
+
+- `locomotion` controls routes inside authored scenes, including doorways. The desktop still owns free roaming and pointer safety. Tune `speed` as a multiplier, `transitionMs` in 40–2500 ms and `runAt` or `flyAt` as distances in room units per leg. Flight takes precedence. `flight.enabled:false` disables it. Setting `flyAt` or enabling flight opts in. `flight` also accepts `clip`, `height` and `durationMs`. A single route fits within five seconds so clients can receive a travel receipt.
+- A `walk` or `run` section takes `clip`, optional `leftClip`, `stride` (distance per full left-right cycle at scale 1), `cycleMs`, `startMs` and `syncFootsteps`. Calibrate these to the asset. Set `syncFootsteps:false` for free-running animation. The courier has calibrated walk and run tracks, mirrored variants and a landing jump for height differences from three units at normal scale. Prefer speed changes over editing her stride. Set `jumpAt` to a height difference or `false`. For other residents, supply a real jump action or map `resident.clips.jump` before opting in.
+- For a bed, replace the existing instance's `use` with e.g. `{"label":"蜷起来睡","approach":[20,-10,0],"position":[30,-10,8],"sequence":["sit","yawn","sleep"],"activity":"sleep","holdMs":21000}`. Keep the rest of the instance. Both points are absolute. Leave a clear path through the optional floor waypoint on the way in and out. Movement finishes before interaction. Use either `sequence` or `residentAction` for the resident, and either `objectSequence` or `objectAction` for the prop. Both tracks start together. Each earlier clip runs once and the last keeps its authored mode. A final courier sleep continues breathing. Use actual clip IDs from the respective actors.
+- `use.camera` can select a unique camera ID in that room on arrival. Set `place.framing` on the room to direct automatic shots. `smallWidth` is a CSS pixel breakpoint. `smallHeight`, `sleepHeight` and `flightHeight` are orthographic heights of at least 16. Lower values zoom in. `follow:true` tracks the resident at all sizes, `false` keeps the first view. `blendMs:0` cuts immediately. Use `quality:"auto"` for adaptive sampling, `"high"` for more detail or `"native"` for pixel art. Supply a base camera for a custom resident. Keep the first shot wide enough to reach all objects.
+- `behavior.rules` adjusts the local planner in rooms and on the desktop. Each rule targets a supported activity ID. Optional `period` values `night`, `morning`, `afternoon` and `evening` start at 00, 06, 12 and 18 local time. Gate by `minEnergy` and `maxEnergy` (0–100). Use `enabled:false` to exclude, `bias` from −40 to 40 to adjust preference and `cooldownMs` against recent activity. Exclusions win, with the last matching bias used. Respect the user's automation switch, explicit preferences and sleep needs. `excursions:false` prevents autonomous door trips. Manual actions remain available.
+- Bind a prop to a planner activity with `use.activity` or set it to `false` for manual use only. `holdMs` sets autonomous dwell time, extended for the sequences. These rules are world design data. They grant no access to private memory and never execute scripts.
+
 ## Review with the user
 
 1. On a transport timeout check `status` with the same operationId. Retry the unchanged request only if unknown. On STALE_REVISION re-observe and reconcile. Stop on revocation, refusal, or a competing pending edit.
 2. A pending composition has `preview.state` preparing, ready or failed. The user can preview related places. Check preview.place. When ready, request `frame` with its operationId to see the actual stage, if permitted. Check the silhouette, scale, contacts, occlusion and framing. A decoded scene alone does not establish quality. On failure read the reason. Use `withdraw` only on your own pending proposal if revising it, then re-observe and use a new operation ID. Never override a user's refusal.
-3. The user approves in the desktop app. Report pending as pending. After `applied` re-observe for the new revision. Keep the original design and the user's next requested change distinct.
+3. In a ready preview the user can click furniture to rehearse, click the companion to return, or switch from automatic framing to the full room and named shots. A rehearsal has no effect on the accepted position, daily memory or the proposal. The user approves in the desktop app. Report pending as pending. After `applied` re-observe for the new revision. Keep the original design and the user's next requested change distinct.
