@@ -1,5 +1,5 @@
 import { sceneFile } from '../story/assets';
-import { extract, type Model } from './geometry';
+import { extract, width, height, type Model } from './geometry';
 import { poses, growth } from './layout';
 
 type Renderer = Awaited<ReturnType<typeof import('./native').open>>;
@@ -30,23 +30,22 @@ function layer({bounds:[left,top,w,h],dots}: Model) {
 }
 
 export class Landscape {
-  constructor(private atlas: HTMLImageElement) {}
+  private atlas!:HTMLImageElement;
+  load(atlas:HTMLImageElement){this.atlas=atlas}
   models:Model[]=[];
   private renderer?:Renderer;
+  private reflection?:Brush;
   private layers=new WeakMap<Model,ReturnType<typeof layer>>();
   private closed=false;
   status='远景准备中';
   bytes?:Uint8Array;
 
-  prepare(){
-    if(!this.models.length && this.atlas.naturalWidth)this.models=extract(this.atlas);
-  }
-
   async mount(native:boolean,editing:boolean,wake:()=>void){
     try{
       await this.atlas.decode();
       if(this.closed)return;
-      this.prepare();
+      this.models=await extract(this.atlas);
+      if(this.closed)return;
       if(native){
         const api=await import('./native');
         const bytes=editing?api.compose(this.models):await sceneFile('landscape');
@@ -67,13 +66,30 @@ export class Landscape {
     console.warn(this.status);
   }
 
-  render(ctx:Brush,progress:number){
+  render(ctx:Brush,progress:number,capture=false){
     if(this.renderer) {
       try {
         const frame=this.renderer.render(progress);
-        if(frame){ctx.drawImage(frame,0,0);return;}
+        if(frame){ctx.drawImage(frame,0,0);return frame;}
       } catch(error){this.fallback(error);}
     }
+    // The reflection and the shore must share the same exposure.
+    if(capture){
+      if(!this.reflection){
+        const canvas=document.createElement('canvas');
+        canvas.width=width;
+        canvas.height=height;
+        this.reflection=canvas.getContext('2d')!;
+      }
+      this.reflection.clearRect(0,0,width,height);
+      this.paint(this.reflection,progress);
+      ctx.drawImage(this.reflection.canvas,0,0);
+      return this.reflection.canvas;
+    }
+    this.paint(ctx,progress);
+  }
+
+  private paint(ctx:Brush,progress:number){
     for(const model of this.models){
       const a=poses.get(model.asset.id)!;
       const value=growth(a,progress);

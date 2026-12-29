@@ -1,46 +1,56 @@
 import {Cast,canvas,type Brush} from './parts';
 import * as native from './native';
+import {harborBacking,traffic} from './harbor';
 import {skyAssets} from './air';
+import {greetingSection} from './greeting/art';
 import {opening,windowScene,distantWindow,harborSection} from './home';
-import {overlookAssets,foreground,panorama,returnLight} from './overlook';
+import {overlookAssets} from './overlook';
 import {bridge,pave} from '../journey/street';
-import {drawExposure} from '../dragon/frames';
+import {dissolve} from '../journey/dissolve';
 import {image,sceneFile} from '../story/assets';
-import {direction,referenceScreen,sample,pushMs,release,type Frame} from '../story/shots';
+import {direction,referenceScreen,sample,pushMs,crouch,sillClip,turnAt,dark,type Frame} from '../story/shots';
 import type {VoxletEntitySource} from '@voxlet/web-full/runtime';
 
 export function layout(cast:Cast,f:Frame){
   cast.poses.clear();
-  if(f.ms<release){
+  if(f.ms<dark){
     windowScene(cast,f);
     return;
   }
   const a=f.road;
-  if(a?.dawn){
+  if(a){
     distantWindow(cast,f,a.progress**(1/direction.worldPace));
     pave(cast,f,a);
-    panorama(cast,f,a);
-    returnLight(cast,f);
   }
 }
 
 export class Stage {
   cast=new Cast();
   private city?:HTMLCanvasElement;
+  private backing?:HTMLCanvasElement;
   bytes?:Uint8Array;
   private still=new Set<string>();
   private renderer?:Awaited<ReturnType<typeof native.open>>;
   private fallback?:HTMLImageElement;
   private closed=false;
   status='舞台准备中';
-  constructor(private surface:HTMLCanvasElement,private curtain:HTMLCanvasElement){}
-  async prepare(){
-    const art=[image('harbor'),image('home'),image('greeting'),image('horizon')];
-    await Promise.all(art.map(img=>img.decode()));
+  private disintegrate=dissolve();
+  constructor(private surface:HTMLCanvasElement){}
+  async prepare(preview:(image:HTMLImageElement,room?:HTMLImageElement)=>void){
+    const city=image('harbor');
+    await city.decode();
+    preview(city);
+    this.backing=harborBacking(city);
+    const art=[city,image('home'),image('greeting')];
+    const horizon=image('horizon');
+    await Promise.all(art.slice(1).map(img=>img.decode()));
+    preview(city,art[1]);
     opening(this.cast,art[0],art[1],art[2]);
     skyAssets(this.cast);
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
     bridge(this.cast);
-    overlookAssets(this.cast,art[2],art[3],art[1]);
+    // Reserve the existing horizon actor, even on a slow or missing late image.
+    overlookAssets(this.cast,art[2],horizon,art[1]);
     const edits=import.meta.glob<VoxletEntitySource>('./edits/*.json',{eager:true,import:'default'});
     for(const [id,part] of this.cast.sources){
       const source=edits['./edits/'+id+'.json'];
@@ -48,7 +58,7 @@ export class Stage {
     }
     this.cast.validate();
     for(const actor of this.cast.actors.values()){
-      if(actor.section===harborSection&&actor.id!=='bough'&&actor.id!=='sail')this.still.add(actor.id);
+      if(actor.section===harborSection&&!['bough','sail','city_train'].includes(actor.id))this.still.add(actor.id);
     }
   }
   source(){
@@ -62,11 +72,12 @@ export class Stage {
     if(this.closed){next.close();return;}
     if(editing)this.bytes=bytes;
     this.renderer=next;
+    this.city=undefined;
     next.target.hidden=true;
     this.surface.after(next.target);
     this.status='引擎舞台 · '+this.cast.actors.size+' 个实体';
   }
-  prepareFallback(){this.fallback??=image('stride');}
+  prepareFallback(){this.fallback??=image('stride');return this.fallback}
   fallbackMode(e:unknown){
     this.renderer?.close();
     this.renderer=undefined;
@@ -77,59 +88,68 @@ export class Stage {
   // the static harbor while each live actor keeps its own pose.
   private harbor(ctx:Brush,f:Frame){
     const {cast,renderer}=this;
-    if(!renderer||f.ms>=release)return;
+    if(f.ms>=dark)return;
     if(!this.city){
       const still=cast.fork();
       const frame=sample(referenceScreen,0,0,false,[0,0]);
       frame.view={x:0,y:0,scale:1};
       layout(still,frame);
       for(const id of still.poses.keys())if(!this.still.has(id))still.poses.delete(id);
-      const target=renderer.draw(still,frame,1);
-      if(!target)return;
-      this.city=canvas(frame.width,frame.height,c=>c.drawImage(target,0,0));
+      const target=renderer?.draw(still,frame,1);
+      this.city=canvas(frame.width,frame.height,c=>{
+        if(target)c.drawImage(target,0,0);
+        else still.paint(c);
+        if(this.backing)c.drawImage(this.backing,0,0);
+      });
     }
     const {x,y,scale}=f.view;
     ctx.drawImage(this.city,x,y,this.city.width*scale,this.city.height*scale);
     for(const id of this.still)cast.poses.delete(id);
+    traffic(ctx,cast);
   }
-  private paint(ctx:Brush,f:Frame,density:number,capture=false){
+  private paint(ctx:Brush,f:Frame,density:number){
     const {cast}=this;
     layout(cast,f);
     if(!cast.poses.size){if(this.renderer)this.renderer.target.hidden=true;return;}
     try{
       this.harbor(ctx,f);
+      if(this.renderer?.target.style.clipPath)this.renderer.target.style.clipPath='';
+      if(f.sill&&f.ms>=crouch&&f.ms<turnAt){
+        // The room is opaque. Clip just the portrait at the ledge, keeping
+        // the rig on its own surface without a GPU readback during the turn.
+        cast.paint(ctx,greetingSection);
+        for(const id of cast.poses.keys()){
+          if(cast.actors.get(id)!.section!==greetingSection)cast.poses.delete(id);
+        }
+        const portrait=this.renderer?.draw(cast,f,density);
+        if(portrait){
+          portrait.style.clipPath=sillClip(f);
+          portrait.hidden=false;
+        }else{
+          if(this.renderer)this.renderer.target.hidden=true;
+          ctx.save();
+          ctx.beginPath();ctx.rect(0,0,f.width,f.sill[1]);ctx.clip();
+          cast.paint(ctx);
+          ctx.restore();
+        }
+        return;
+      }
       // At distance, project the same sub-pixel tiles into the harbor
       // buffer. The close view resolves each layer in the live card pass.
-      if(this.renderer&&f.ms<pushMs*.58){
+      if(this.renderer&&f.ms<dark&&(f.ms>=turnAt||f.ms<pushMs*.58||f.view.scale<Math.max(f.width/1672,f.height/941)*1.4)){
         this.renderer.target.hidden=true;
         cast.paint(ctx);
         return;
       }
-      // Switch sampling while the column covers the turn. Fine hair and
-      // distant window frames need more than one sample per display pixel.
-      const rearDensity=Math.min(1.5,1920/Math.max(f.width,f.height));
-      const surface=this.renderer?.draw(cast,f,f.road?.rear?Math.max(rearDensity,density):density);
-      if(surface){
-        if(capture)ctx.drawImage(surface,0,0,f.width,f.height);
-        else{
-          surface.hidden=false;
-        }
-        return;
-      }
+      const surface=this.renderer?.draw(cast,f,density);
+      if(surface){surface.hidden=false;return;}
     }catch(e){this.fallbackMode(e);}
     if(this.renderer)this.renderer.target.hidden=true;
     cast.paint(ctx);
   }
-  freeze(f:Frame,density:number){
-    const held=sample(f,release-.001,f.time-(f.ms-release),f.reduced,f.pointer);
-    return canvas(Math.round(f.width*density),Math.round(f.height*density),ctx=>{
-      ctx.scale(density,density);
-      this.paint(ctx,held,density,true);
-    });
-  }
   draw(f:Frame,density:number){
-    const {width:w,height:h,road:a}=f;
-    const {surface,curtain}=this;
+    const {width:w,height:h}=f;
+    const {surface}=this;
     if(surface.width!==Math.round(w*density)||surface.height!==Math.round(h*density)){
       surface.width=Math.round(w*density);
       surface.height=Math.round(h*density);
@@ -138,22 +158,6 @@ export class Stage {
     ctx.setTransform(surface.width/w,0,0,surface.height/h,0,0);
     ctx.clearRect(0,0,w,h);
     this.paint(ctx,f,density);
-    if(!a)return;
-    if(!a.native&&!a.rear&&a.arrival>0){
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0,a.feet-a.scale*(a.arrival*65+1),w,h);
-      ctx.clip();
-      this.prepareFallback();
-      drawExposure(ctx,this.fallback!,a.x,a.feet,a.scale,a.exposure);
-      ctx.restore();
-    }
-    if(Math.abs(f.position-3.43)*direction.turn<.22){
-      const fore=curtain.getContext('2d')!;
-      fore.clearRect(0,0,w,h);
-      curtain.hidden=false;
-      curtain.style.zIndex='1';
-      foreground(fore,this.cast,f,a);
-    }
+    this.disintegrate(ctx,f);
   }
 }

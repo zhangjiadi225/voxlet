@@ -3,7 +3,7 @@ import * as wasm from '@voxlet/web-full/wasm';
 import { duration } from '../dragon/timing';
 import { dragon } from '../dragon';
 
-// A separate 3D actor. The last camera orbits it without resampling the drawings.
+// An independent 3D actor shared by the title, the last tread and the new sky.
 export const pixelX = 6000;
 const pixel: VoxletEntitySource = {
   schema_version: 5, entity_id: 'ember', license: 'MIT',
@@ -39,8 +39,8 @@ export const walkX = 3500;
 type Scene = Extract<VoxletAuthorRequest, { op: 'scene' }>;
 export function prepareScene(courier: HTMLImageElement) {
   const walker = dragon(courier);
-  // Bind a reversible assembly of the actual surface points to the door
-  // playhead. The isolated actor and the exported exposures start whole.
+  // Keep the editable reveal track for existing asset consumers. The live
+  // crossing uses the complete actor throughout, including the first stone.
   walker.params = { arrival: { kind: 'scalar', min: 0, max: 1, default_value: 1, allow_host: true } };
   const request: Scene = {
     op: 'scene', sources: { ember: pixel, walker },

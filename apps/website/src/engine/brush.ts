@@ -43,3 +43,15 @@ export function flatBrush(ctx: CanvasRenderingContext2D): LightBrush {
     },
   };
 }
+
+// The original artwork faces right. Only its transparent pass is mirrored.
+// All scene effects, including asymmetrical drawings, use screen coordinates.
+export function leftFacing(batch:LightBrush,w:number):LightBrush{
+  return {
+    clear:()=>batch.clear(),
+    ellipse:(x,y,rx,ry,style)=>batch.ellipse(w-x,y,rx,ry,style),
+    rect:(x,y,width,height,style)=>batch.rect(w-x,y,width,height,
+      style.rotation?{...style,rotation:-style.rotation}:style),
+    segment:(x,y,u,v,width,style)=>batch.segment(w-x,y,w-u,v,width,style),
+  };
+}

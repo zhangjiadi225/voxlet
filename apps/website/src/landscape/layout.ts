@@ -40,7 +40,20 @@ function resolvePoses() {
 
 export const poses = resolvePoses();
 const parked = poses.get('train')!;
-export const restPose=(id:string)=>id==='train'?parked:poses.get(id)!;
+const moored=poses.get('boat')!;
+export const restPose=(id:string)=>id==='train'?parked:id==='boat'?moored:poses.get(id)!;
+
+// The sail emerges above the bridge and slows in its painted berth.
+// Recompute from the rest pose on every seek, including the return trip.
+export function sailHome(t:number){
+  const previous=poses.get('boat')!;
+  const u=1-t;
+  const river=poses.get('river')!;
+  const x=moored.x+river.scale*243*u;
+  const y=moored.y+river.scale*(74*u+18*u*u);
+  const scale=moored.scale*(1+.12*u);
+  if(previous.x!==x||previous.y!==y||previous.scale!==scale)poses.set('boat',{...moored,x,y,scale});
+}
 
 // Keep the authored station position intact. At any seek, re-evaluate the
 // carriage from that position, including transformations of its parent.

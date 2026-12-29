@@ -1,6 +1,7 @@
+import { tide } from './tide';
 import type { LightBrush } from '../engine/brush';
-import { direction, dolly, ease, mix, type Frame } from '../story/shots';
-import { train } from '../landscape/layout';
+import { direction, dolly, ease, mix, worldAt, type Frame } from '../story/shots';
+import { sailHome, train } from '../landscape/layout';
 import { atmosphere } from '../stage/air';
 import type { Cast } from '../stage/parts';
 import { assemble } from './islands';
@@ -14,39 +15,44 @@ function rect(c: Brush, color: string, x: number, y: number, w: number, h: numbe
 }
 export function worldCamera(f:Frame,a:Crossing){
   const {width:w,height:h}=f;
-  // The same camera projects the landing sites and the airborne fragments.
-  // A narrow frame follows the old town first and reaches the falls later.
-  // Keep the skyline independent of the runner's framing.
-  const wide = Math.min(w*2.25,Math.max(w*1.025,h*1.32))*direction.islandZoom;
-  const pan = ease(.08, .94, a.progress);
-  const view = dolly({
-    scale: wide / 1672,
-    x: (w - wide) * mix(.09, f.portrait ? .956 : .91, pan),
-    y: (h - wide * 941 / 1672) * (f.portrait ? .24 : .19) - h * .067 * (1 - ease(.12, .53, a.progress)),
-  }, f.view, ease(3, 3.57, f.position));
-  return view;
+  // Track to the right, then widen the same view to admit the sail.
+  const wide=Math.min(w*2.22,Math.max(w*1.09,h*1.42))*direction.islandZoom;
+  const pan=ease(0,1,a.progress);
+  const track={
+    scale:wide/1672,
+    x:(w-wide)*mix(.01,f.portrait?.405:.79,pan),
+    y:(h-wide*941/1672)*(f.portrait?.29:.38)-h*.071*(1-pan),
+  };
+  return dolly(track,f.view,f.finale.wide);
 }
 
 export function sky(c:Brush,f:Frame,a:Crossing,landscape:Landscape,cast:Cast){
   const {width:w,height:h}=f;
-  if(!a.dawn){
-    rect(c,'#000',0,0,w,h);
-    return;
-  }
   const view=worldCamera(f,a);
-  const progress = mix(a.progress ** (1 / direction.worldPace), 1, ease(3, 3.42, f.position));
+  const progress=a.progress**(1/direction.worldPace);
   f.view=view;
   train(progress,direction.train);
-  const mist = 1 - ease(3, 3.62, f.position);
+  sailHome(f.finale.home);
+  const mist=1-f.finale.wide;
   const {rise}=f.finale;
   c.save();
-  c.globalAlpha = a.dawn;
+  let sea:HTMLCanvasElement|undefined;
   if (progress > 0) {
     c.save();
     c.translate(view.x, view.y);
     c.scale(view.scale, view.scale);
-    landscape.render(c, progress);
+    sea=landscape.render(c,progress,!!f.finale.wide);
     c.globalAlpha = 1;
+    if(view.x>0||view.x+1672*view.scale<w){
+      const side=c.createLinearGradient(0,0,1672,0);
+      side.addColorStop(0,'transparent');
+      side.addColorStop(.063,'black');
+      side.addColorStop(.923,'black');
+      side.addColorStop(1,'transparent');
+      c.globalCompositeOperation='destination-in';
+      c.fillStyle=side;
+      c.fillRect(0,0,1672,941);
+    }
     if (f.portrait) {
       const edge = c.createLinearGradient(0, 0, 0, 941);
       edge.addColorStop(0, 'transparent');
@@ -72,21 +78,36 @@ export function sky(c:Brush,f:Frame,a:Crossing,landscape:Landscape,cast:Cast){
   c.globalAlpha = 1;
   rect(c, '#000', 0, 0, w, h);
   c.globalCompositeOperation = 'source-over';
-  c.globalAlpha = a.dawn * mist;
+  c.globalAlpha = mist;
   atmosphere(c,cast,'haze',0,0,w,h);
   atmosphere(c,cast,'dawn',w*.68,a.ground,h*1.1,h*1.1);
-  atmosphere(c,cast,'shade',a.x,a.ground-29*a.scale,85*a.scale,85*a.scale);
+  c.globalAlpha=mist*ease(-820,-200,a.age);
+  atmosphere(c,cast,'shade',a.x,a.feet-29*a.scale,85*a.scale,85*a.scale);
   const time=f.reduced?0:f.time;
   if(rise){
     c.globalAlpha=rise*.81;
     atmosphere(c,cast,'dawn',w*.5,h*.93,w*.84,h*1.15);
   }
-  c.globalAlpha=(.46+.54*mist+.36*rise)*a.dawn;
+  c.globalAlpha=.46+.54*mist+.36*rise;
   const drift=w*.12*a.progress;
   atmosphere(c,cast,'stars',-drift,-6+5*Math.sin(time/1870),w*1.15,h+12);
+  if(sea)tide(c,sea,f);
+  const reveal=ease(worldAt,worldAt+883,f.ms);
+  if(reveal<1){
+    const radius=Math.hypot(w,h)*.5;
+    const front=radius*1.64*reveal;
+    const glow=c.createRadialGradient(w*.5,h*.5,0,w*.5,h*.5,Math.max(1,front));
+    glow.addColorStop(0,'black');
+    glow.addColorStop(.63,'black');
+    glow.addColorStop(1,'transparent');
+    c.globalAlpha=1;
+    c.globalCompositeOperation='destination-in';
+    c.fillStyle=glow;
+    c.fillRect(0,0,w,h);
+  }
   c.restore();
   if (progress > 0 && !f.reduced) {
-    const strength = a.dawn * ease(0, .034, progress);
+    const strength = ease(0, .034, progress);
     return (batch: LightBrush) => assemble(batch, view, progress, strength, time, landscape.models);
   }
 }

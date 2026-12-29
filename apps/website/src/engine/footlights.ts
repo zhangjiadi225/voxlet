@@ -1,21 +1,21 @@
 import type {VoxletEffectCommand,VoxletEffectTrack} from '@voxlet/web-full/runtime';
-import {cycle,duration,probeSteps} from '../dragon/timing';
-import {cycles,landing,departure,direction,probeMs,walkerScale,type Frame} from '../story/shots';
+import {cycle} from '../dragon/timing';
+import {contacts,cycles,landing,direction,walkerScale,type Frame} from '../story/shots';
 
 // Anchor each spark to the evaluated boot, including during a seek.
 // Time is on the film clock, so pausing or reversing never leaves a trail
 // of effects running on a different clock.
 export function footsteps(scale:number){
-  const contacts=[landing,...probeSteps.map(([,plant])=>departure+plant)];
-  for(let i=0;i<=cycles*2;i++)
-    contacts.push(departure+probeMs+(duration.start+i*cycle/2)/direction.strideRate);
-  return contacts.map((at,i)=>{
-    const bone=i===1||i>=3&&i%2?'boot':'boot_far';
+  const bridge=Array.from({length:cycles*2+1},(_,i)=>landing+i*cycle/2/direction.strideRate);
+  return [...contacts,...bridge].map((at,index)=>{
+    const i=at<landing?index:index-contacts.length;
+    const strong=at>=landing?i<3:i===contacts.length-1;
+    const bone=i%2?'boot_far':'boot';
     const track:VoxletEffectTrack={durationMs:320,fadeOutMs:310,
       at:{actor:'walker',bone,offset:[1,0,-3.7]},depth:0,
       color:0xffda87,alpha:.76*Math.min(1,direction.light),
-      effect:{kind:'burst',count:i<3?19:9,radius:scale*(i<3?10:7),width:scale*.44,seed:1531+i}};
-    return {op:'play',id:'step_'+i,startMs:Math.round(at),tracks:[track]} as const;
+      effect:{kind:'burst',count:strong?19:9,radius:scale*(strong?10:7),width:scale*.44,seed:1531+i}};
+    return {op:'play',id:'step_'+index,startMs:Math.round(at),tracks:[track]} as const;
   });
 }
 
@@ -24,7 +24,7 @@ export function footlights(send:(command:VoxletEffectCommand)=>void){
   let scale=0;
   let last='';
   return (f:Frame,density:number)=>{
-    if(!f.road||f.shot!==3||f.reduced||!direction.light){last='';return;}
+    if((!f.flight&&f.walkMs<0)||f.reduced||!direction.light){last='';return;}
     const size=walkerScale(f)*density;
     if(scale!==size){
       scale=size;

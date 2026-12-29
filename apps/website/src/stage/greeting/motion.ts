@@ -7,7 +7,7 @@ import { smileFrame } from './smile';
 import { beats } from './timing';
 
 // Local time starts when she notices a visitor. Negative time is idle.
-type Acting={ms:number;time:number;pointer:Point;reduced:boolean};
+type Acting={ms:number;time:number;pointer:Point;reduced:boolean;holding?:boolean;weight?:number;coil?:number};
 
 // One broad wave and a smaller answer. Sample the same arc a little
 // later at the wrist and fingertips so the arm can lead each reversal.
@@ -22,11 +22,13 @@ function expression(cast:Cast,face:Pose,f:Acting,clock:number){
   const follow=ease(550,1100,t)*(1-ease(0,280,offer));
   const down=ease(90,510,offer)*(1-ease(810,1400,offer));
   const gazeAt=(v:number)=>gazeRadius+Math.round(clamp(v*direction.look,-1,1)*gazeRadius);
-  const x=mix(-1,0,notice)+.42*follow*f.pointer[0]-down;
-  const y=mix(.6,0,notice)+.42*follow*f.pointer[1]+down;
+  const glance=ease(2090,2450,t)*(1-ease(2530,2690,t));
+  const curiosity=1-ease(-300,60,t);
+  const x=mix(-.7,0,notice)-.84*(f.coil??0)+(.54*curiosity+.42*follow)*f.pointer[0]-down-glance*.9;
+  const y=mix(.36,0,notice)+.94*(f.coil??0)+(.39*curiosity+.42*follow)*f.pointer[1]+down-glance*.82;
   const gaze=gazeAt(y)*gazeSpan+gazeAt(x);
   // Keep the unscripted blinks out of the recognition and hand-off beats.
-  const idle=1-ease(-360,-30,t)+ease(beats.hold-350,beats.hold,t)*(1-ease(0,170,offer));
+  const idle=f.holding?1:1-ease(-360,-30,t)+ease(beats.hold-350,beats.hold,t)*(1-ease(0,170,offer));
   const shut=f.reduced?0:Math.max(blink(t-410),blink(offer-315),idle*blink(clock%3970-2520));
   const cheeks=ease(595,1370,t)-.58*ease(1680,2590,t)-.42*ease(0,280,offer);
   const lid=lidFrame(shut,cheeks);
@@ -82,7 +84,7 @@ function gesture(cast:Cast,body:Pose,t:number,offer:number,nod:number){
 export function greet(cast:Cast,mark:Pose,f:Acting){
   const t=f.ms,clock=f.reduced?0:f.time;
   const offer=t-beats.hold,arm=t-beats.wave;
-  const breath=Math.sin(clock/685)*(1-ease(0,1350,offer));
+  const breath=Math.sin(clock/685)*(1-.67*ease(0,1350,offer));
   const attention=ease(190,860,t);
   const dip=ease(190,400,t)-ease(400,720,t);
   const brighten=(ms:number)=>ease(10,580,ms)-.52*ease(810,1730,ms);
@@ -99,7 +101,8 @@ export function greet(cast:Cast,mark:Pose,f:Acting){
   cast.put('rest_arm',local(body,752,731,.25*breath-.35*lean,1.01));
   // The torso already carries the head through the lean. Keep the extra
   // neck motion small, especially at the tips of the horns.
-  const tilt=2.4-4.2*attention+3.2*joy+.6*dip+1.4*nod;
+  const tilt=2.4-4.2*attention+3.2*joy+.6*dip+1.4*nod
+    +(f.holding?1.5-3*ease(0,55,f.weight??0):0);
   const head=cast.put('face',local(body,541-21*(1-attention)-2*joy-6*nod+breath,
     505+15*(1-attention)+3*dip-1.5*joy+8.5*nod+1.2*breath,
     direction.tilt*tilt+.18*breath));
