@@ -282,7 +282,7 @@ export const VOXLET_AGENT_TOOLS: readonly VoxletAgentToolDefinition[] = [
   {
     name: 'voxlet_craft_pixel',
     description:
-      'Generate a compact animated pixel avatar or sprite offline purely on device (zero image-gen API, zero network, <10ms). Outputs a live `.vxc` bundle AND a crisp CPU-rendered transparent `poster.png` thumbnail.',
+      'Compile an animated pixel grid on device into a playable `.vxc` scene and a transparent `poster.png` thumbnail.',
     parameters: {
       type: 'object',
       required: ['recipe'],

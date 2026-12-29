@@ -48,7 +48,7 @@
 同一主版本内，每个新发行版都必须保留从兼容起点到上一版的公开调用方式和既有文件的读取能力。
 
 - [编译器](../crates/voxlet-compiler/src/entity.rs)继续接受原有的实体源稿与配方。新增可选字段缺省时保留旧行为。
-- [场景](../crates/voxlet-format/src/lib.rs)和[资产包](../crates/voxlet-format/src/pack.rs)由新读取器直接解码，无需找回源稿重编。扩展按实际使用的能力声明。例如只有用到图层蒙版的作品才要求播放器支持蒙版。旧播放器缺少必需能力时应明确拒绝加载。
+- [播放器](../crates/voxlet-ffi/src/runtime/mod.rs)直接加载已有场景（`.vxc`），无需找回源稿重编。[编译器](../crates/voxlet-compiler/src/pack.rs)读取已有资产包（`.vxpack`）用于制作场景。扩展按实际使用的能力声明。例如只有用到图层蒙版的作品才要求播放器支持蒙版。旧播放器缺少必需能力时应明确拒绝加载。
 - [Studio](../apps/studio/src/features/projects/archive.ts)继续打开已有工程，恢复角色初值、素材、分镜和随包保存的源稿。保留文件摘要、引用、读取预算和源稿校验。更新编译器时，带源稿的旧工程也要覆盖到，不能仅检查空白工程。
 - [宿主协议](../packages/protocol/src/index.ts)保留旧指令、参数含义与回执。命令行和开发包的公开字段不能在次版本中删除或改义。
 

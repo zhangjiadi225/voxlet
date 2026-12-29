@@ -14,6 +14,7 @@ import {
   SegmentedControl,
   useI18n,
 } from '../../shared';
+import { recordedMetadata } from './metadata';
 import { parseVideoSourceUrl } from './embedParser';
 
 export type CompareLayoutMode = 'side-by-side' | 'wipe' | 'solo';
@@ -50,7 +51,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
   const [muted, setMuted] = useState<boolean>(true);
   const [speed, setSpeed] = useState<number>(1);
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(0);
+  const [media, setMedia] = useState<{ url: string; duration: number; resolution?: string }>();
 
   const blobUrlsRef = useRef<string[]>([]);
   const leftVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -74,7 +75,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
     setWipePos(0.5);
     setPlaying(true);
     setCurrentTime(0);
-    setDuration(0);
+    setMedia(undefined);
   }, [asset.id, asset.videoCompare]);
 
   useEffect(() => {
@@ -95,6 +96,8 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
       : localReconstructedUrl || localParticleUrl;
 
   const leftDirectUrl = localSourceUrl || localReconstructedUrl;
+  const leftLabel = localSourceUrl || !localReconstructedUrl
+    ? tr('Original', '原视频') : tr('Linear reference video', '线性还原参考视频');
   const effectiveLeftIsIframe =
     layoutMode === 'side-by-side' && useEmbedSource && parsedEmbed.kind === 'iframe';
 
@@ -189,14 +192,32 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
     setWipePos(Math.max(0.02, Math.min(0.98, ratio)));
   };
 
-  const fps = cfg?.fps ?? 60;
-  const totalFrames = duration > 0 ? Math.max(1, Math.round(duration * fps)) : 0;
-  const currentFrame = Math.min(totalFrames, Math.round(currentTime * fps));
+  const recorded = recordedMetadata(cfg, effectiveLeftIsIframe ? activeEmbedUrl : leftDirectUrl, rightVideoUrl);
+  const loaded = media?.url === rightVideoUrl ? media : undefined;
+  const duration = loaded?.duration ?? 0;
+  const { fps, particlesPerFrame } = recorded;
+  const position = Math.min(currentTime, duration);
+  const progress = fps
+    ? `≈ F ${Math.round(position * fps)}/${Math.round(duration * fps)}`
+    : `${position.toFixed(2)} / ${duration.toFixed(2)} s`;
+  const spec = [
+    loaded?.resolution ?? recorded.resolution,
+    fps && tr(`${fps} FPS (recorded)`, `${fps} FPS（记录值）`),
+  ].filter(Boolean).join(' · ');
 
-  const rightLabel =
-    rightVariant === 'particle'
-      ? tr('Voxlet Dense GPU Particle Reconstruction', 'Voxlet 100% 超密 GPU 粒子重构')
-      : tr('Voxlet Linear Reference', 'Voxlet 线性还原参考');
+  const handleMetadata = ({ currentTarget: video }: React.SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight, duration } = video;
+    setMedia({
+      url: rightVideoUrl,
+      duration: Number.isFinite(duration) ? duration : 0,
+      resolution: videoWidth && videoHeight ? `${videoWidth}×${videoHeight}` : undefined,
+    });
+    setCurrentTime(video.currentTime);
+  };
+
+  const rightLabel = rightVideoUrl && rightVideoUrl === localReconstructedUrl
+    ? tr('Linear reference video', '线性还原参考视频')
+    : tr('Pre-rendered particle video', '预渲染粒子视频');
 
   return (
     <main
@@ -245,7 +266,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
               value={rightVariant}
               onChange={setRightVariant}
               options={[
-                { value: 'particle', label: tr('Dense Particles', '纯粒子重构') },
+                { value: 'particle', label: tr('Particle video', '粒子视频') },
                 { value: 'reconstructed', label: tr('Linear Ref', '线性对照') },
               ]}
             />
@@ -304,12 +325,12 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
                 if (!useEmbedSource) setLayoutMode('side-by-side');
               }}
               title={tr(
-                'Switch original pane between embedded web player and synced local 60fps clip',
-                '在嵌入网页播放器与本地 60fps 同步原片之间切换'
+                'Switch original pane between embedded web player and local clip',
+                '在嵌入网页播放器与本地原片之间切换'
               )}
               style={{ padding: '4px 8px', fontSize: 10.5, flexShrink: 0 }}
             >
-              {useEmbedSource ? tr('Use Local 60fps', '切本地60帧') : tr('Use Link Player', '切嵌入链接')}
+              {useEmbedSource ? tr('Use Local Clip', '切本地原片') : tr('Use Link Player', '切嵌入链接')}
             </button>
           )}
         </form>
@@ -341,60 +362,21 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
             pointerEvents: 'none',
           }}
         >
-          <span
-            className="vx-glass-dock vx-num"
-            style={{
-              padding: '3px 9px',
-              borderRadius: 999,
-              fontSize: 10.5,
-              color: '#5AC8FA',
-              fontWeight: 600,
-            }}
-          >
-            {cfg?.resolution ?? '1920×1080'} · {fps} FPS
-          </span>
-          {typeof cfg?.psnrDb === 'number' && (
+          {[
+            [spec, '#5AC8FA'],
+            [recorded.quality, COLORS.green],
+            [particlesPerFrame && particlesPerFrame > 0
+              ? `${particlesPerFrame.toLocaleString()} ${tr('particles/frame', '粒子/帧')}` : '', '#c084fc'],
+            [recorded.renderTimingSummary, COLORS.textSecondary],
+          ].map(([label, color]) => label && (
             <span
+              key={label}
               className="vx-glass-dock vx-num"
-              style={{
-                padding: '3px 9px',
-                borderRadius: 999,
-                fontSize: 10.5,
-                color: COLORS.green,
-                fontWeight: 600,
-              }}
+              style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, color, fontWeight: 600 }}
             >
-              PSNR {cfg.psnrDb >= 99 ? '∞ (0 err)' : `${cfg.psnrDb.toFixed(1)} dB`} · SSIM{' '}
-              {(cfg.ssim ?? 1.0).toFixed(4)}
+              {label}
             </span>
-          )}
-          {typeof cfg?.particlesPerFrame === 'number' && cfg.particlesPerFrame > 0 && (
-            <span
-              className="vx-glass-dock vx-num"
-              style={{
-                padding: '3px 9px',
-                borderRadius: 999,
-                fontSize: 10.5,
-                color: '#c084fc',
-                fontWeight: 600,
-              }}
-            >
-              {(cfg.particlesPerFrame / 1_000_000).toFixed(2)}M {tr('particles/frame', '粒子/帧')}
-            </span>
-          )}
-          {cfg?.renderTimingSummary && (
-            <span
-              className="vx-glass-dock vx-num"
-              style={{
-                padding: '3px 9px',
-                borderRadius: 999,
-                fontSize: 10.5,
-                color: COLORS.textSecondary,
-              }}
-            >
-              {cfg.renderTimingSummary}
-            </span>
-          )}
+          ))}
         </div>
 
         {/* Top-right Local Upload Shortcuts */}
@@ -439,7 +421,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
           </label>
         </div>
 
-        {/* MODE 1: SIDE-BY-SIDE (Supports Embedded Link Player + Synced Voxlet 60fps Video) */}
+        {/* MODE 1: SIDE-BY-SIDE (Supports Embedded Link Player + Pre-rendered Video) */}
         {layoutMode === 'side-by-side' && (
           <div
             style={{
@@ -481,7 +463,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
               >
                 {effectiveLeftIsIframe
                   ? `${tr('Original Player', '原视频嵌入播放器')} · ${parsedEmbed.provider}`
-                  : tr('Original 60fps Source', '原视频（60fps 对照）')}
+                  : leftLabel}
               </span>
 
               {effectiveLeftIsIframe ? (
@@ -530,7 +512,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
               )}
             </div>
 
-            {/* Right: Voxlet 60fps Particle / Clean Reconstruction */}
+            {/* Right: Voxlet Particle / Clean Reconstruction */}
             <div
               style={{
                 position: 'relative',
@@ -567,7 +549,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
                   loop
                   playsInline
                   muted={muted}
-                  onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                  onLoadedMetadata={handleMetadata}
                   onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
                   style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                 />
@@ -641,7 +623,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
                 loop
                 playsInline
                 muted={muted}
-                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                onLoadedMetadata={handleMetadata}
                 onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
                 style={{
                   position: 'absolute',
@@ -653,7 +635,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
               />
             )}
 
-            {/* Clipped top layer: Left (Original 60fps Source) */}
+            {/* Clipped top layer: Left (Original Source) */}
             {leftDirectUrl && (
               <div
                 style={{
@@ -724,7 +706,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
                 pointerEvents: 'none',
               }}
             >
-              {tr('Original 60fps', '原视频 60fps')}
+              {leftLabel}
             </span>
             <span
               className="vx-glass-dock"
@@ -767,7 +749,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
                 loop
                 playsInline
                 muted={muted}
-                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                onLoadedMetadata={handleMetadata}
                 onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
                 style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
               />
@@ -823,7 +805,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
             type="button"
             className="vx-dock-btn"
             onClick={handleRestart}
-            title={tr('Restart from frame 0', '从第 0 帧重播')}
+            title={tr('Restart', '从头重播')}
           >
             <IconReset size={12} />
           </button>
@@ -832,7 +814,8 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
             type="range"
             min={0}
             max={Math.max(duration, 0.01)}
-            step={1 / fps}
+            step={fps ? 1 / fps : 'any'}
+            disabled={!duration}
             value={Math.min(currentTime, Math.max(duration, 0.01))}
             onChange={(e) => handleScrub(Number(e.target.value))}
             aria-label={tr('Timeline scrub', '时间轴进度')}
@@ -840,7 +823,7 @@ export const VideoCompareStage: React.FC<VideoCompareStageProps> = ({ asset }) =
           />
 
           <span className="vx-num" style={{ fontSize: 10.5, color: COLORS.textSecondary, minWidth: 88 }}>
-            F {String(currentFrame).padStart(3, '0')}/{String(totalFrames).padStart(3, '0')}
+            {duration ? progress : '—'}
           </span>
 
           <div className="vx-seg" style={{ padding: 2, borderRadius: 6 }}>

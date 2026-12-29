@@ -1,10 +1,10 @@
 # Editable pixel and particle entities
 
-An editable entity describes the parts of an object, how they move and how they are drawn. The compiler handles plain parts, joint tracks, drivers, morphs and [live 2D drawings](#live-2d-drawings). Start with the example from your installed CLI and keep its format fields intact. See [particle worlds](PARTICLE_WORLDS.md) for named segmentation, point edits, CPU previews, budgets, scene history and live refresh. Keep the project directory when handing it to another agent. A scene or pack alone can play without that source, but cannot recover the layer ownership, drawing instructions or edit history.
+An editable entity describes the parts of an object, how they move and how they are drawn. The compiler handles plain parts, joint tracks, drivers, morphs and [live 2D drawings](#live-2d-drawings). Start with the example from your installed CLI and keep its format fields intact. See [particle worlds](PARTICLE_WORLDS.md) for named segmentation, point edits, CPU previews, budgets, scene history and live refresh. Keep the project directory when handing it to another agent. A compiled scene can play independently. A pack provides reusable compiler inputs. Keep the source to preserve layer ownership, drawing instructions and edit history.
 
 ## First run
 
-Use a development build from this branch. The examples assume a POSIX shell at the repository root and a recent Node.js with `structuredClone`. No external service or model key is needed.
+Use the [1.3.0 development build](../CHANGELOG.md) from this branch. With the released 1.2.0 CLI, run `voxlet schema entity-v5 --example` in place of `voxlet schema entity-source --example`. Check `voxlet schema --list` before using other new commands. The examples assume a POSIX shell at the repository root and a recent Node.js with `structuredClone`. No external service or model key is needed.
 
 ```sh
 cargo build -p voxlet-cli
@@ -145,12 +145,12 @@ This example imports a single plane, then selects and animates a region in one t
 ```sh
 V=target/debug/voxlet
 P=target/library/split-example
-"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png"]}}'
+"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png"]}}'
 REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).active_revision')
 "$V" entity edit "$P" --request '{
   "mode":"trial","operation_id":"rotate","base_revision":"'"$REV"'",
   "changes":[{"rep":"dots","ops":[
-    {"op":"split","part":"layer0","patch":"ink","seed":"p45_44"},
+    {"op":"split","part":"layer0","patch":"ink","seed":"p68_44"},
     {"op":"animate","part":"target","action":"rotate","beats_ms":[0,400,800],"angles_deg":[0,30,0]}
   ]}]}'
 "$V" entity query "$P" --draft rotate --request '{"op":"render","action":"rotate","times_ms":[0,400],"detail":"full"}'
@@ -332,11 +332,11 @@ Start from a PNG or a row-major sheet. A numbered map is optional. It writes sid
 
 ```sh
 mkdir -p target/regions
-cp examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png target/regions/unit.png
-"$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[35,36,45,46,48]}}'
+cp examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png target/regions/unit.png
+"$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[768,935,1095,1096,1189]}}'
 ```
 
-The example has two eyes with the same color and area. Inspect the map and the runs before assigning either. `alpha` (default) groups all four-connected pixels with positive alpha. `rgba` also splits changes of exact color or opacity. Set `grid` to `[columns,rows]` for a sheet. Frames start at zero, region numbers at one. Each run is `[row,start,end_exclusive]` in frame coordinates. `unlabeled` lists numbers that could not fit on the overlay. `previous.kind = unique_translation` requires a unique match of all translated pixel positions and colors in the adjacent frames. Duplicate shapes remain ambiguous and changed or occluded regions can be unknown.
+The selected regions have similar shades of cream. Check the numbered map and pixel runs before assigning them to parts. `alpha` (default) groups all four-connected pixels with positive alpha. `rgba` also splits changes of exact color or opacity. Set `grid` to `[columns,rows]` for a sheet. Frames start at zero, region numbers at one. Each run is `[row,start,end_exclusive]` in frame coordinates. `unlabeled` lists numbers that could not fit on the overlay. `previous.kind = unique_translation` requires a unique match of all translated pixel positions and colors in the adjacent frames. Duplicate shapes remain ambiguous and changed or occluded regions can be unknown.
 
 Repeat the same query with `options.confirm`. Supply `source_id` from the scan, `entity_id`, `rep` and a back-to-front `parts` array. Each entry needs a `part` ID, `role` and `regions` (one list of numbers per frame). For example `{"part":"eye.a","role":"eye","parent":"unit","regions":[[35]],"pivots":[[46,45]]}` describes one eye in the image above. Each visible region must be assigned exactly once. An empty frame list for a part leaves its hidden pixels unknown. Specify `side` only with evidence. Optional `pivots` are canvas positions for every frame. For a sheet, also supply `confirm.clip` with `action`, `looped` and `edges_ms` (start of each frame from zero and an exclusive end).
 
@@ -501,7 +501,7 @@ The [two-actor diagnostic](../examples/authoring/inspector/preview.mjs) takes a 
 
 For a model, call `voxlet_convert_asset` with `{"input_path":"model.glb","resolution":128,"inspect_editable":true}` for a read-only classification. This examines the original mesh, creates no project and leaves the active scene alone. Supply only the input path, optional ID and resolution with this flag. A true `editable.editable` in this response means the input is representable.
 
-For conversion, omit the inspection flag and supply separate `out_vxc_path` and `editable_out` paths. With this option the playback file must be new or byte-identical. Keep the original input, the whole returned `editable.out` directory and `editable.revision`. See [mesh import](../skills/voxlet-usage/references/cli-reference.md#6-voxlet-bake-mesh) for the equivalent CLI invocation. Playback can succeed while the authoring result lists unsupported joints or influences. Existing model projects are preserved. Inspect the topology report and use a separate directory for a new import. Playback-only presets, sockets and outline settings do not reconstruct the editable source.
+For conversion, omit the inspection flag and supply separate `out_vxc_path` and `editable_out` paths. With this option the playback file must be new or byte-identical. Keep the original input, the whole returned `editable.out` directory and `editable.revision`. See [mesh import](CLI.md#6-voxlet-bake-mesh) for the equivalent CLI invocation. Playback can succeed while the authoring result lists unsupported joints or influences. Existing model projects are preserved. Inspect the topology report and use a separate directory for a new import. Playback-only presets, sockets and outline settings do not reconstruct the editable source.
 
 For the [Studio gallery handoff](../examples/styles/README.md#compare-an-edit), retain the full project archive. Surface and palette studies carry their pinned documents, including the separate scenery of a multi-asset cast. An older playback-only copy cannot recover lost geometry by reopening it.
 
@@ -580,7 +580,7 @@ Set `cast.acceptance` to an inspection to require it before saving. All expectat
 
 A project keeps the complete source identity at `sources/<revision>.json`. Small documents and earlier exports are plain JSON. Large explicit point tables use a manifest with `source_chunks: 1`. Each `groups` entry addresses one representation, part and patch, then lists content IDs in point order. Keep the accompanying `sources/blocks/<id>.json` files with the manifest. The compiler checks each block and the reconstructed document against its revision before opening it. To copy a project, retain all the referenced blocks, including those needed by its history. The full document, preview and pack formats remain independent.
 
-For interactive adjustments, load the saved `.vxc` once. Use `seekActorTimeMs` for one actor’s exact clip time, `seekActorClip` for legacy frame or progress positioning or [`setBonePreview`](../skills/voxlet-usage/references/host-integration.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
+For interactive adjustments, load the saved `.vxc` once. Use `seekActorTimeMs` for one actor’s exact clip time, `seekActorClip` for legacy frame or progress positioning or [`setBonePreview`](INTEGRATION.md) to try a temporary rotation on one actor. The preview lives only in the player. On release, clear it and send the intended source edits in one trial. Source locks, joint limits and approval still apply. For repeated queries and trials, keep an editing session open.
 
 A trial reuses a checked representation or particle part when its dependencies, palette indices and compiler version agree. A batch of `angle`, `animate`, `insert_key`, `update_key` or `remove_key` edits can rebuild motion while retaining the rig layout, particles and bindings. Multi-action surfaces can reuse unchanged clips from the same in-memory compilation. A cold reopen rebuilds those clips from source to avoid accumulating preview quantization. Mixed edits check each part. Unchanged particle tiers keep their compressed payloads, and identical source addresses keep their serialized map. Pixel frames still follow their own composition path.
 
@@ -628,9 +628,9 @@ if (exported) {
 
 ## Upgraded asset catalog
 
-Character and mascot asset families also ship editable sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
+Keep the editable source (`entity.json`) together with its acceptance rules (`checks.json`). The catalog verifier uses these sources.
 
-- `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
+- [Inspector](../examples/authoring/inspector/) (MIT) exercises a shared rig across pixel and surface representations.
 - `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.
 - `showcase/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
 

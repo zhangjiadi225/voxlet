@@ -23,7 +23,7 @@ const run = (...args) =>
   execFileSync(exe, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 const CATALOG = [
-  { key: 'voxbot', rel: 'examples/authoring/voxbot' },
+  { key: 'inspector', rel: 'examples/authoring/inspector' },
   { key: 'shanhai__baize', rel: 'examples/authoring/shanhai/baize' },
   { key: 'shanhai__bifang', rel: 'examples/authoring/shanhai/bifang' },
   { key: 'shanhai__danfeng', rel: 'examples/authoring/shanhai/danfeng' },
@@ -63,7 +63,7 @@ for (const { key, rel } of CATALOG) {
     run('check', vxc);
     run('check', pack);
     totalReps += 1;
-    if (render && (key === 'voxbot' || key === 'shanhai__jiuwei' || key === 'deepseek-whale')) {
+    if (render && (key === 'inspector' || key === 'shanhai__jiuwei' || key === 'deepseek-whale')) {
       const qaDir = join(work, 'qa', `${key}_${rep}`);
       const qaArgs = ['render-qa', vxc, '--out', qaDir, '--width', '512', '--height', '512', '--upscale', '1', '--gif-frames', '0'];
       qaArgs.push(item.kind === 'surface' ? '--diag-views' : '--sprite-qa');
@@ -81,21 +81,21 @@ const find = filter => {
 };
 
 assert.equal(find({ tags: ['shanhai-dex'], part: { role: 'aura', side: 'right' } }).length, 10);
-assert.equal(find({ tags: ['dual-rep'], part: { role: 'gripper', side: 'right' }, actions: ['wave.r'], representations: ['front', 'solid'] }).length, 1);
+assert.equal(find({ tags: ['inspection'], part: { role: 'gripper', side: 'right' }, actions: ['wave.r'], representations: ['front', 'solid'] }).length, 1);
 assert.equal(find({ tags: ['non-commercial'], actions: ['coding', 'pout'] }).length, 1);
 
-// Verify cross-entity pinned scene composition (VoxBot + ShanHai Jiuwei sharing one stage).
+// Verify cross-entity pinned scene composition (Inspector + ShanHai Jiuwei sharing one stage).
 const composeReq = {
   mode: 'compose',
   output: 'scenes/mit-duo',
   cast: {
     id: 'mit-duo',
     assets: {
-      voxbot: { directory: 'voxbot', rep: 'front' },
+      inspector: { directory: 'inspector', rep: 'front' },
       jiuwei: { directory: 'shanhai__jiuwei', rep: 'front' },
     },
     actors: {
-      bot: { asset: 'voxbot', position: [-20, 0, 0] },
+      scout: { asset: 'inspector', position: [-20, 0, 0] },
       fox: { asset: 'jiuwei', position: [20, 0, 0] },
     },
     cameras: [
@@ -118,7 +118,7 @@ const composePath = join(work, 'compose-duo.json');
 writeFileSync(composePath, JSON.stringify(composeReq, null, 2));
 const composed = JSON.parse(run('entity', 'edit', lib, '--request', composePath));
 assert.equal(composed.output, 'scenes/mit-duo');
-assert.equal(composed.selected, 'bot');
+assert.equal(composed.selected, 'scout');
 const duoVxc = join(lib, composed.output, 'scene.vxc');
 run('check', duoVxc);
 if (render) {

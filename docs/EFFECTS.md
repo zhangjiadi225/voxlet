@@ -9,6 +9,8 @@ required. [TypeScript definitions](../packages/protocol/src/effects.ts) and the
 
 ## Particle animation on a single actor
 
+`playActorParticles` requires the [1.3.0 development build](../CHANGELOG.md). The 1.2.0 packages do not include this command.
+
 In Studio, select an actor and open **Motion → Particle VFX**. The first two controls
 still affect the whole scene. The row with the actor ID plays an independent cycle.
 Drag its slider to hold a phase and use the reset button to restore the original draw.

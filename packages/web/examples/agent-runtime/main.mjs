@@ -57,7 +57,7 @@ function showTurn(sender, result) {
   select('#blue').textContent = sender ? '蓝方 · 接收' : '蓝方 · 发起';
   select('#amber').textContent = sender ? '橙方 · 发起' : '橙方 · 接收';
   select('progress').style.setProperty('--sender', sender ? 'var(--amber)' : 'var(--blue)');
-  record(sceneMs, sender, '开始转身');
+  record(sceneMs, sender, '开始传递');
 }
 
 function present({ frame, events }, dt) {
@@ -67,7 +67,7 @@ function present({ frame, events }, dt) {
     if (event.event === 'clipMarker') {
       record(event.at_ms, relay.ids.indexOf(event.actor_id), event.name === 'release' ? '发射标记' : '抵达标记');
     } else if (event.event === 'clipEnded' && event.clip_id === 'turn') {
-      record(event.at_ms, relay.ids.indexOf(event.actor_id), '转身结束');
+      record(event.at_ms, relay.ids.indexOf(event.actor_id), '动作结束');
     }
   }
   if (frame) {
@@ -235,9 +235,9 @@ function saveFile(file, name) {
 function saveJson(data, name) {
   saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name);
 }
-bundle.addEventListener('click', () => saveFile(new Blob([relay.bundle]), 'voxbot-relay.vxc'));
-save.addEventListener('click', () => saveJson(relay.source, 'voxbot-relay.json'));
-download.addEventListener('click', () => saveJson(recording, 'voxbot-relay.session.json'));
+bundle.addEventListener('click', () => saveFile(new Blob([relay.bundle]), 'jiuwei-relay.vxc'));
+save.addEventListener('click', () => saveJson(relay.source, 'jiuwei-relay.json'));
+download.addEventListener('click', () => saveJson(recording, 'jiuwei-relay.session.json'));
 addEventListener('pagehide', event => {
   redrawsLeft = 0;
   setPlaying(false);
@@ -251,7 +251,7 @@ try {
   if (!navigator.gpu) throw new Error('此示例需要支持 WebGPU 的本地浏览器');
   relay = await openRelay(select('canvas'));
   const { grid, canvas } = relay.plan;
-  select('#sheet').textContent = 'VoxBot · MIT · ' + grid.join(' × ') + ' 帧 · 每帧 ' + canvas.join(' × ') + ' px';
+  select('#sheet').textContent = '九尾 · MIT · ' + grid.join(' × ') + ' 帧 · 每帧 ' + canvas.join(' × ') + ' px';
   select('progress').max = PERIOD;
   save.disabled = bundle.disabled = false;
   controls(true);

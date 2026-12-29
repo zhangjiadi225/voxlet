@@ -1,6 +1,8 @@
 # Voxlet CLI reference
 
-Use `npx voxlet` after installing `@voxlet/cli` in the project, or use a local binary such as `target/debug/voxlet`. Only [launcher management](#npm-launcher-management) requires the npm launcher. In a build from this branch, `voxlet --version` prints the workspace release. Check `voxlet <command> --help` for the installed version's flags and examples from the [command registry](../../../crates/voxlet-cli/src/commands/mod.rs).
+Use `npx voxlet` after installing `@voxlet/cli` in the project, or use a local binary such as `target/debug/voxlet`. Only [launcher management](#npm-launcher-management) requires the npm launcher. Check `voxlet <command> --help` for flags and examples from the [command registry](../crates/voxlet-cli/src/commands/mod.rs).
+
+With the [1.3.0 development build](../CHANGELOG.md), `voxlet --version` prints the workspace version. On 1.2.0, use `npm ls @voxlet/cli` to check a local installation and `voxlet schema entity-v5 --example` wherever this guide uses `schema entity-source --example`.
 
 ## 0. `voxlet schema`
 Use `--list` for available schemas, `--example` for a starter input and `--schema` for its structure.
@@ -11,7 +13,7 @@ voxlet schema storyboard --schema
 ```
 
 ## 1. `voxlet craft-pixel`
-Zero-image L0 compiler: builds animated sprites, Socket accessories, icons, or props from declarative ASCII pixel-grid recipes.
+Build animated sprites, accessories, icons or props from a text grid and a palette. No image file is required.
 ```bash
 voxlet craft-pixel <recipe.json> [--out-pack <dir> --out-scene <dir> --out-vxc <bundle.vxc> --id <name>]
 ```
@@ -51,7 +53,7 @@ voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operati
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for editable sources (independent joint keys, drivers/morphs/appearance, live layers, multi-view calibration, policy, review, and reuse). `init` creates a file-based recipe. For named segments, CPU composition previews and incremental scene editing see [particle worlds](../../../docs/PARTICLE_WORLDS.md).
+See the [authoring workflow](AUTHORING.md) for editable sources (independent joint keys, drivers/morphs/appearance, live layers, multi-view calibration, policy, review, and reuse). `init` creates a file-based recipe. For named segments, CPU composition previews and incremental scene editing see [particle worlds](PARTICLE_WORLDS.md).
 
 ## 5. `voxlet dissect-layers`
 Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
@@ -151,10 +153,10 @@ voxlet render-video <bundle.vxc | scene.json> --out <path> \
   --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq]
 ```
 
-Use `--clock exact` to evaluate events at their authored times, including between frames. The default `legacy` mode preserves older exports. See [sampling and event order](../../../docs/ANIMATION.md#export-at-exact-event-times).
+Use `--clock exact` to evaluate events at their authored times, including between frames. The default `legacy` mode preserves older exports. See [sampling and event order](ANIMATION.md#export-at-exact-event-times).
 
 ## 16. `voxlet bench`
-Measures [offscreen rendering](../../../docs/BENCHMARK_REPORT.md) in two passes. Compare `pipelined_avg_ms` for throughput and `total_p95_ms` for per-frame latency including the GPU wait. The reciprocal fields do not measure screen presentation. Record the output and internal size, actual actor count, adapter and backend. A missed `--target-fps` budget produces a warning.
+Measures [offscreen rendering](BENCHMARK_REPORT.md) in two passes. Compare `pipelined_avg_ms` for throughput and `total_p95_ms` for per-frame latency including the GPU wait. The reciprocal fields do not measure screen presentation. Record the output and internal size, actual actor count, adapter and backend. A missed `--target-fps` budget produces a warning.
 ```bash
 voxlet bench <bundle.vxc | scene.json> \
   [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 \
@@ -171,7 +173,7 @@ Outputs `bundles/*.vxc`, `qa/*.png`, `factory-contact-sheet.png`, `factory-repor
 
 ## npm launcher management
 
-Asset commands and manual `voxlet mcp` work without setup. The npm launcher caches its platform binary under `$XDG_CACHE_HOME/voxlet` or `~/.cache/voxlet`. The [resolver](../../../packages/distribution/release.cjs) checks downloaded files and extracted contents against hashes pinned in the npm package. The [npm build record](https://registry.npmjs.org/-/npm/v1/attestations/@voxlet%2fcli@1.2.0) identifies the publishing workflow for the baseline package. It does not independently sign native binaries.
+Asset commands and manual `voxlet mcp` work without setup. The npm launcher caches its platform binary under `$XDG_CACHE_HOME/voxlet` or `~/.cache/voxlet`. The [resolver](../packages/distribution/release.cjs) checks downloaded files and extracted contents against hashes pinned in the npm package. The [npm build record](https://registry.npmjs.org/-/npm/v1/attestations/@voxlet%2fcli@1.2.0) identifies the publishing workflow for the baseline package. It does not independently sign native binaries.
 
 **Optional persistent installation.** For example, `npx voxlet setup --agent codex` installs the CLI globally, stores the release's skills under `~/.voxlet`, links them into the selected client's skills directory and registers the `voxlet` MCP server. Without `--agent`, setup targets every detected client. Setup has no dry run. It requires Node.js 18+, npm, curl, tar and a writable global npm prefix.
 
@@ -181,7 +183,7 @@ Asset commands and manual `voxlet mcp` work without setup. The npm launcher cach
 | `claude-code` | `~/.claude.json` | `~/.claude/skills/voxlet-*` |
 | `cursor` | `~/.cursor/mcp.json` | `~/.cursor/skills/voxlet-*` |
 
-The [installer](../../../packages/cli/scripts/agents.mjs) uses `CODEX_HOME` for Codex configuration. With `CLAUDE_CONFIG_DIR` set, Claude Code uses `.claude.json` and `skills/` under that directory. Setup checks for conflicts before editing client files. Restart the selected clients after setup.
+The [installer](../packages/cli/scripts/agents.mjs) uses `CODEX_HOME` for Codex configuration. With `CLAUDE_CONFIG_DIR` set, Claude Code uses `.claude.json` and `skills/` under that directory. Setup checks for conflicts before editing client files. Restart the selected clients after setup.
 
 - `voxlet update` upgrades the global npm package to the latest version and runs setup again. Repeat the client selector to limit the update.
 - `voxlet uninstall` removes managed links, unmodified server entries and the global npm launcher. Cached assets and downloaded skill sources remain in the user profile.

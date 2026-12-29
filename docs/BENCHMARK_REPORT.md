@@ -6,24 +6,20 @@
 
 ## Reusable MIT examples
 
-All timings on this page predate the wgpu upgrade. The [recorded run](https://github.com/zhangjiadi225/voxlet/blob/2d3f1f6b3d8666b839f650faad72cb0950bbb6aa/docs/BENCHMARK_REPORT.md#4-collect-new-measurements) used the development build at [`9a7009a`](https://github.com/zhangjiadi225/voxlet/commit/9a7009a849a30e0aae39fede3e66e726cf8e4356) on December 29, 2026, on Apple M4, macOS 26.6.2, Metal. Each scene ran once with one actor, 150 frames per pass and 520×520 internal and output resolution (1×). Times are in milliseconds. The two scenes use different artwork and drawing paths. Compare each scene against itself across revisions.
-
-| Scene | Simulation p50 / p95 | Synchronous frame p50 / p95 |
-| --- | ---: | ---: |
-| [`voxbot-turntable-stage`](../examples/scenes/voxbot-turntable-stage/scene.json) | 0.045 / 0.071 | 1.614 / 1.866 |
-| [`voxbot-3d-stage`](../examples/scenes/voxbot-3d-stage/scene.json) | 0.067 / 0.087 | 1.653 / 1.879 |
-
-From the repository root, with a supported GPU, collect a new sample using only the [MIT examples](../examples/).
+Measure a sprite and a particle surface using [Jiuwei](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json) and [Juniper](../apps/studio/public/samples/juniper.glb). Run the commands below from the repository root with a supported GPU. Historical timings used different scenes before the wgpu upgrade. Compare each input only against the same input and settings.
 
 ```sh
 cargo build -p voxlet-cli
-for scene in voxbot-turntable-stage voxbot-3d-stage; do
-  target/debug/voxlet bench "examples/scenes/$scene/scene.json" \
+target/debug/voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc
+target/debug/voxlet bake-mesh apps/studio/public/samples/juniper.glb --id juniper \
+  --representation surfel --resolution 96 --out-vxc target/juniper.vxc
+for scene in target/jiuwei.vxc target/juniper.vxc; do
+  target/debug/voxlet bench "$scene" \
     --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
 done
 ```
 
-Record the commit, build profile, input, camera, actual actor count, system, adapter, backend, both resolutions and raw JSON for each run. Keep failures and retries. Compare development and optimized builds separately. The recorded table has no pipelined measurements.
+Record the commit, build profile, input, camera, actual actor count, system, adapter, backend, both resolutions and raw JSON for each run. Keep failures and retries. Compare development and optimized builds separately.
 
 ## What the numbers mean
 

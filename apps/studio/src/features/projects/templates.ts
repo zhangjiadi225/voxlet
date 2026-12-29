@@ -2,7 +2,7 @@ import type {
   VoxletInspectionMeta as Meta, VoxletParticleParams, VoxletStoryboardEvent as Cue,
   VoxletStoryboardEventKind as Event, VoxletStoryboardSequence as Board,
 } from '@voxlet/web';
-import { BOT_LOOKS, EFFECTS, type EffectId } from '../../registries/showcaseRegistry.ts';
+import { COSTUME_LOOKS, EFFECTS, type EffectId } from '../../registries/showcaseRegistry.ts';
 import { ProjectProblem } from '../../shared/problem.ts';
 import {
   equipmentPackets, framing, parseStoryboard, sparkParams,
@@ -19,7 +19,7 @@ export type EffectOptions = {
 
 /** Fill the example controls from a saved copy without re-expanding it on load. */
 export function effectDefaults(board: Board, assetId: string) {
-  const fallback = assetId === 'voxbot-3d-stage' ? 'roles' : assetId === 'shanhai-jiuwei' ? 'evolve' : 'sparks';
+  const fallback = assetId === 'shanhai-jiuwei' ? 'evolve' : 'sparks';
   const saved = EFFECTS.find(s => s.id === board.id);
   const spec = saved ?? EFFECTS.find(s => s.id === fallback)!;
   const tint = saved && board.events.map(c => c.event).find(e =>
@@ -34,10 +34,10 @@ export function effectDefaults(board: Board, assetId: string) {
 }
 
 /** Only enumerate the accessories declared by the registered looks. Keep other slots untouched. */
-export function lookbookChoices(looks: (typeof BOT_LOOKS)[number][]): Equipment[] {
-  if (looks.length !== BOT_LOOKS.length) return [];
+export function lookbookChoices(looks: (typeof COSTUME_LOOKS)[number][]): Equipment[] {
+  if (looks.length !== COSTUME_LOOKS.length) return [];
   let rows: Equipment[] = [{}];
-  for (const id of Object.keys(BOT_LOOKS[0].equipment) as Array<keyof typeof BOT_LOOKS[0]['equipment']>) {
+  for (const id of Object.keys(COSTUME_LOOKS[0].equipment) as Array<keyof typeof COSTUME_LOOKS[0]['equipment']>) {
     const parts = [...new Set([null, ...looks.map(look => look.equipment[id])])];
     rows = rows.flatMap(row => parts.map(part => ({ ...row, [id]: part })));
   }
@@ -46,7 +46,7 @@ export function lookbookChoices(looks: (typeof BOT_LOOKS)[number][]): Equipment[
 
 export function supportsRoles(meta: Meta): boolean {
   try {
-    for (const look of BOT_LOOKS) {
+    for (const look of COSTUME_LOOKS) {
       equipmentPackets(meta, look.equipment);
       if (!meta.clips.some(c => c.id === look.clip)) return false;
     }
@@ -73,10 +73,10 @@ export function makeEffect(options: EffectOptions, meta: Meta, base: Board): Boa
   switch (effect) {
     case 'roles': {
       if (!supportsRoles(meta)) throw Error('Missing costume slots or clips');
-      const clips = BOT_LOOKS.map(l => meta.clips.find(c => c.id === l.clip)!);
+      const clips = COSTUME_LOOKS.map(l => meta.clips.find(c => c.id === l.clip)!);
       const sum = clips.reduce((s, c) => s + c.durationMs, 0);
       let time = 0;
-      BOT_LOOKS.forEach((look, index) => {
+      COSTUME_LOOKS.forEach((look, index) => {
         const at = Math.round(time * duration / sum);
         for (const [socket_id, part_id] of Object.entries(look.equipment)) {
           add(at, { kind: 'set_socket_part', actor_id, socket_id, part_id });

@@ -127,7 +127,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         usage: "build <scene.json> --out <bundle.vxc> [--json]",
         summary: "Compile and validate a scene recipe into a compressed .vxc bundle",
         examples: &[
-            "voxlet build examples/scenes/voxbot-3d-stage/scene.json --out target/voxbot.vxc --json",
+            "voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc --json",
         ],
         run: build::run,
     },
@@ -137,7 +137,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         usage: "pack-build <pack.json | pack_dir> --out <pack.vxpack>",
         summary: "Validate and pack a reusable Asset Pack into LZ4 .vxpack",
         examples: &[
-            "voxlet pack-build examples/packs/voxbot-3d/pack.json --out target/voxbot.vxpack",
+            "voxlet pack-build examples/packs/shanhai-dex/creatures/jiuwei/pack.json --out target/jiuwei.vxpack",
         ],
         run: pack_build::run,
     },
@@ -204,7 +204,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         examples: &[
             "voxlet check target/pet.vxc --json",
-            "voxlet check examples/scenes/voxbot-3d-stage/scene.json --strict-spatial",
+            "voxlet check examples/packs/shanhai-dex/creatures/jiuwei/scene.json --strict-spatial",
         ],
         run: check::run,
     },
@@ -228,7 +228,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Measure offscreen pipelined throughput and per-frame sync latency with draw and memory statistics",
         examples: &[
             "voxlet bench target/pet.vxc --frames 60 --json",
-            "voxlet bench examples/scenes/voxbot-3d-stage/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json",
+            "voxlet bench examples/packs/shanhai-dex/creatures/jiuwei/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json",
         ],
         run: bench::run,
     },

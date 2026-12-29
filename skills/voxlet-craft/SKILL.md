@@ -57,7 +57,7 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 For a measured character, building, plant or articulated object, use [construction and handoff](references/measured-assets.md). It covers source ownership, editable mesh import, stable point sampling and the next local edit. Use it selectively. A palette correction on an existing sprite needs only the original layer and its keys.
 
-Start with `voxlet schema entity-source --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
+Check `voxlet schema --list` first. Start with `voxlet schema entity-source --example` (`voxlet schema entity-v5 --example` on the 1.2.0 CLI) or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
 For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
 
@@ -81,7 +81,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 1. **Match tool to complexity (L0 vs L1–L3)**: Never invent complex organic characters or detailed illustrations with procedural voxel ellipsoid loops — feed real artwork or 3D meshes (`.glb`/`.vrm`/`.obj`) through `dissect-sprite`, `dissect-layers`, or `bake-mesh`. For simple 8×8–48×48 retro pixel sprites, Socket accessories, icons, and VFX frames, use zero-image **L0 `voxlet craft-pixel`** (or MCP `voxlet_craft_pixel`).
 2. **Engine stays domain-agnostic**: Put palettes, cards, rigs, and scenes in `examples/packs/<name>/` and `examples/scenes/<name>/` — never hardcode theme logic in `crates/*`.
-3. **Preserve upstream licenses & non-commercial boundary**: Official packs (`examples/packs/shanhai-dex`, `examples/packs/voxbot-*`) are MIT-licensed; third-party/community demo assets in this repository remain **strictly non-commercial**. Always include `NOTICE.md` when importing third-party artwork.
+3. **Preserve upstream licenses & non-commercial boundary**: Official packs (`examples/packs/shanhai-dex`) are MIT-licensed; third-party/community demo assets in this repository remain **strictly non-commercial**. Always include `NOTICE.md` when importing third-party artwork.
 4. **Mandatory Visual QA Gate**: No asset or scene is done until `voxlet check` passes with 0 errors AND you have visually inspected every output image from `voxlet render-qa` (or `voxlet batch --render-qa`).
 
 ## Asset Pipeline Decision Matrix (`PIPELINE_REGISTRY`)

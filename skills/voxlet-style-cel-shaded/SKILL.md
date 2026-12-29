@@ -16,7 +16,7 @@ Try 45% sky blue `#5489BE`, 30% warm ivory `#F5EDDA`, 15% vermilion `#DC523A` an
 ## Choose what controls the shading
 
 - **Drawn views or a fixed shot.** Paint the shadow boundary into the [pose drawings](../voxlet-craft/references/drawing-sheets.md#prepare-art-for-a-performance). Redraw the boundary where the form turns or a cast shadow crosses a joint. Keep ink and fills on the same registration.
-- **Free rotation.** Start with a textured mesh. For a skinned surface, [bake the mesh](../voxlet-usage/references/cli-reference.md#6-voxlet-bake-mesh) with `--representation surfel`. Compare the same view with and without `--surfel-outline` if an outer line helps. Keep material divisions and durable markings in the source art. Voxlet's soft anime lighting can smooth a transition. The outline option controls the contour and does not create hard shadow bands. Painted shadows stay fixed to the surface, so check any required relighting separately.
+- **Free rotation.** Start with a textured mesh. For a skinned surface, [bake the mesh](../../docs/CLI.md#6-voxlet-bake-mesh) with `--representation surfel`. Compare the same view with and without `--surfel-outline` if an outer line helps. Keep material divisions and durable markings in the source art. Voxlet's soft anime lighting can smooth a transition. The outline option controls the contour and does not create hard shadow bands. Painted shadows stay fixed to the surface, so check any required relighting separately.
 
 ## Check the moving drawing
 

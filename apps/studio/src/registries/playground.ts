@@ -104,7 +104,8 @@ export function playgroundItems(assets: StudioAsset[], url: Url, chinese: (a: St
     items.push({
       key: example.effect, group: 'storyboards', title: [example.en, example.zh],
       caption: [fx.en + duration, fx.zh + duration], tint: example.tint ?? fx.color,
-      image: url('samples/works/' + example.effect + '.png'), action: { type: 'example', example },
+      image: url(example.cover ?? 'samples/works/' + example.effect + '.png'),
+      action: { type: 'example', example },
     });
   }
   for (const demo of SHOWCASE_ITEMS) {
@@ -122,7 +123,7 @@ export function playgroundItems(assets: StudioAsset[], url: Url, chinese: (a: St
     action: { type: 'demo', id: 'density' },
   }, {
     key: 'mesh', group: 'live', title: ['3D model conversion', '三维模型转换'],
-    image: url('media/voxbot-3d-day.png'), caption: ['Pixel Lab · GLB', '像素工坊 · GLB'],
+    image: url('media/juniper-day.png'), caption: ['Pixel Lab · GLB', '像素工坊 · GLB'],
     action: { type: 'demo', id: 'mesh' },
   });
   return items;

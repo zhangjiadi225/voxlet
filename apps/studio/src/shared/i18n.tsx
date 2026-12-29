@@ -88,8 +88,6 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'factory-grok_pet': 'Grok 桌宠',
   'factory-deepseek_whale_3d': '3D 鲸鱼娘 · 动捕粒子',
   'factory-deepseek_chibi_3d': 'Q版大肥鱼 · 16 动作粒子',
-  'voxbot-turntable-stage': 'VoxBot 四向 · 旋转立绘',
-  'voxbot-3d-stage': 'VoxBot 3D · 换装台',
   'shanhai-jiuwei': '#01 九尾小灵狐',
   'shanhai-bifang': '#02 毕方幼鸟',
   'shanhai-danfeng': '#03 丹穴小凤',
@@ -100,7 +98,7 @@ const ASSET_ZH_LABELS: Record<string, string> = {
   'shanhai-kun': '#12 北海小灵鲲',
   'shanhai-feifei': '#20 朏朏小狸猫',
   'shanhai-baize': '#29 白泽小玉兽',
-  'video-particle-compare': '高清视频 · 粒子对比舞台',
+  'video-particle-compare': '视频 · 粒子成片对比',
 };
 
 export function localizeAssetLabel(asset: { id: string; label: string; labelZh?: string }, lang: StudioLang): string {

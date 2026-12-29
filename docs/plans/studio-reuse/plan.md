@@ -21,7 +21,7 @@
 
 ## 2. 原来的路径为什么不够
 
-- [四向版机器人](../../../examples/scenes/voxbot-turntable-stage/scene.json)和[三维装备版](../../../examples/scenes/voxbot-3d-stage/scene.json)是两份不同的素材。旧准备脚本只包含四向版，给它显示三维配件会造成选择无效。同名的[九尾展示骨架](../../../examples/packs/shanhai-dex/creatures/jiuwei/rigs/jiuwei_rig.rig.json)和[可编辑实体](../../../examples/authoring/shanhai/jiuwei/entity.json)也分别有七段与五段动作，待机长度分别为 1,000 与 2,400 毫秒。选择、校验、计时都需要使用当前实际解码的包。
+- [四向版机器人](https://github.com/zhangjiadi225/voxlet/blob/eb56850c5b0e0624980ce5f0e2335b3dff64f911/examples/scenes/voxbot-turntable-stage/scene.json)和[三维装备版](https://github.com/zhangjiadi225/voxlet/blob/eb56850c5b0e0624980ce5f0e2335b3dff64f911/examples/scenes/voxbot-3d-stage/scene.json)是两份不同的素材。旧准备脚本只包含四向版，给它显示三维配件会造成选择无效。同名的[九尾展示骨架](../../../examples/packs/shanhai-dex/creatures/jiuwei/rigs/jiuwei_rig.rig.json)和[可编辑实体](../../../examples/authoring/shanhai/jiuwei/entity.json)也分别有七段与五段动作，待机长度分别为 1,000 与 2,400 毫秒。选择、校验、计时都需要使用当前实际解码的包。
 - 原有演示由页面按各自的节奏触发，分镜编辑和播放只覆盖部分事件。用户能看到效果，却很难取出一段、换角色再播。现在[效果注册表](../../../apps/studio/src/registries/showcaseRegistry.ts)记录案例、配色、造型和依赖，[模板](../../../apps/studio/src/features/projects/templates.ts)只生成普通事件。用户改过的有序分镜决定下一次播放。旧的动作连播、智能体互动和夜景巡航保留原入口，未把巡航或临时演示计时器伪装成可编辑分镜。
 - 单独导出的分镜文本只保留指令。用户导入的两份场景存在当前页面内，关闭页面后，名字或临时地址无法复原素材。工程因此带上播放包，个人粒子效果只带事件和参考机位。两者都能在新会话打开。
 
@@ -102,7 +102,7 @@
 - [原生特效轨](../../EFFECTS.md)可在后续添加跟随主体的效果时使用。届时保存效果引用、绑定与一次触发，交给引擎求值。现有双星案例以可逐条编辑的粒子分镜为准。
 - [智能体角色控制](../../AGENT_RUNTIME.md)已有席位、命令边界与回执。后续接入助手时按授权范围使用，外部操作不会因打开工程自动获得控制权。
 
-原[二维角色清单](../../../tasks/todo.md)与[既有技术方案](../../archive/asset-motion/plan.md)保留。引擎层只放通用运行、检查和渲染能力，题材、角色和案例留在素材与工作台内。
+原[二维角色清单](../../archive/layered-characters/todo.md)与[既有技术方案](../../archive/asset-motion/plan.md)保留。引擎层只放通用运行、检查和渲染能力，题材、角色和案例留在素材与工作台内。
 
 ## 暂缓的案例构想
 

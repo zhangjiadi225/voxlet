@@ -6,24 +6,20 @@
 
 ## 可复用的 MIT 示例
 
-本页的计时数据均采集于 wgpu 升级前。[原始记录](https://github.com/zhangjiadi225/voxlet/blob/2d3f1f6b3d8666b839f650faad72cb0950bbb6aa/docs/BENCHMARK_REPORT.zh-CN.md#4-用当前代码采集一组新数据)来自 2026 年 12 月 29 日的 [`9a7009a`](https://github.com/zhangjiadi225/voxlet/commit/9a7009a849a30e0aae39fede3e66e726cf8e4356) 开发版。设备为 Apple M4，系统为 macOS 26.6.2，图形后端为 Metal。两个场景各跑一次，各有一个角色，每轮 150 帧，内部绘制和输出均为 520×520（1×）。表中单位为毫秒。两个场景的素材和绘制路径不同，适合各自跨版本对比。
-
-| 场景 | 模拟 p50 / p95 | 同步单帧总耗时 p50 / p95 |
-| --- | ---: | ---: |
-| [`voxbot-turntable-stage`](../examples/scenes/voxbot-turntable-stage/scene.json) | 0.045 / 0.071 | 1.614 / 1.866 |
-| [`voxbot-3d-stage`](../examples/scenes/voxbot-3d-stage/scene.json) | 0.067 / 0.087 | 1.653 / 1.879 |
-
-在有可用图形设备的机器上，从仓库根目录执行以下命令。只需仓库内的 [MIT 示例](../examples/)。
+使用 [九尾](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json)和[杜松狐](../apps/studio/public/samples/juniper.glb)分别测量二维精灵和三维表面粒子。在有图形设备的机器上，从仓库根目录运行以下命令。下方的历史数据采自升级 wgpu 前的其他场景，不能用作这两个示例的对照值。
 
 ```sh
 cargo build -p voxlet-cli
-for scene in voxbot-turntable-stage voxbot-3d-stage; do
-  target/debug/voxlet bench "examples/scenes/$scene/scene.json" \
+target/debug/voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc
+target/debug/voxlet bake-mesh apps/studio/public/samples/juniper.glb --id juniper \
+  --representation surfel --resolution 96 --out-vxc target/juniper.vxc
+for scene in target/jiuwei.vxc target/juniper.vxc; do
+  target/debug/voxlet bench "$scene" \
     --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
 done
 ```
 
-每次记录提交、构建类型、输入、镜头、实际角色数、系统、显卡、图形后端、内部和输出尺寸，保留原始 JSON（结构化结果）、失败和重试记录。开发版和优化版分开比较。上表没有记录流水线吞吐量。
+每次记录提交、构建类型、输入、镜头、实际角色数、系统、显卡、图形后端、内部和输出尺寸，保留原始 JSON（结构化结果）、失败和重试记录。开发版和优化版分开比较。
 
 ## 计时范围
 

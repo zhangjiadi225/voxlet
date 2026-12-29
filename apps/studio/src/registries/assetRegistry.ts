@@ -28,7 +28,7 @@ export interface StudioVideoCompareConfig {
 export interface StudioClip {
   id: string;
   label: string;
-  frames: number;
+  frames?: number;
   previewGif: string;
 }
 
@@ -96,7 +96,7 @@ export const VIDEO_PARTICLE_PLACEHOLDER_SVG =
       <circle cx="90" cy="40" r="3" fill="#ff6b9d"/>
       <circle cx="98" cy="48" r="2" fill="#7dd3fc"/>
       <circle cx="84" cy="49" r="1.8" fill="#c084fc"/>
-      <text x="64" y="106" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">60FPS VIDEO</text>
+      <text x="64" y="106" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">VIDEO</text>
     </svg>`
   );
 
@@ -182,73 +182,42 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   };
 }
 
-const VOXBOT_3D_ASSET: StudioAsset = {
-  id: 'voxbot-3d-stage',
-  label: 'VoxBot 3D · Wardrobe',
+const JUNIPER_ASSET: StudioAsset = {
+  id: 'juniper-stage',
+  label: 'Juniper · 3D turntable',
+  labelZh: '杜松狐 · 三维转台',
   category: '3d-voxel',
-  specBadge: '3D · 3 sockets · 6 accessories',
-  bundleUrl: assetUrl('voxbot-3d-stage.vxc'),
+  specBadge: 'GLB · surfels',
+  bundleUrl: assetUrl('juniper-stage.vxc'),
   upscale: 1,
-  actorId: 'voxbot_hero',
-  defaultPreset: 'hero_three_quarter',
-  cameraPresets: [
-    { id: 'hero_three_quarter', label: '3/4 Hero' },
-    { id: 'front_portrait', label: 'Front' },
-    { id: 'side_profile', label: 'Side' },
-    { id: 'rear_battery', label: 'Back' },
-  ],
-  dayImage: assetUrl('media/voxbot-3d-day.png'),
-  nightImage: assetUrl('media/voxbot-3d-night.png'),
-  // Skeletal animation timing comes from the inspected rig, not an image strip.
+  actorId: 'baked_mesh',
+  defaultPreset: 'surface_overview',
+  cameraPresets: SHOWROOM_3D_PRESETS,
+  dayImage: assetUrl('media/juniper-day.png'),
+  nightImage: assetUrl('media/juniper-night.png'),
+  startClip: 'turntable',
   clips: [],
-  notice: 'MIT Official · VoxBot 3D · Modular accessories',
-};
-
-const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
-  id: 'voxbot-turntable-stage',
-  label: 'VoxBot 4-Dir · Turntable',
-  category: '2d-sprite',
-  specBadge: '4-Dir (_dir4) · Auto-Turn',
-  bundleUrl: assetUrl('voxbot-turntable-stage.vxc'),
-  upscale: 2,
-  actorId: 'hero_sprite',
-  defaultPreset: 'sprite_overview',
-  defaultDragMode: 'orbit',
-  dayImage: assetUrl('media/voxbot-turntable-day.png'),
-  nightImage: assetUrl('media/voxbot-turntable-night.png'),
-  clips: [
-    {
-      id: 'idle',
-      label: 'idle · Orbit to Switch Angles',
-      frames: 4,
-      previewGif: assetUrl('media/voxbot-turntable-day.png'),
-    },
-  ],
-  notice: 'MIT Official · VoxBot 4-Direction Turntable (_dir4 camera-relative sprite)',
+  notice: 'MIT · Juniper from the voxel art study',
 };
 
 const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
   id: 'video-particle-compare',
-  label: 'HD Video · Particle Compare',
+  label: 'Video · Particle Compare',
   category: 'video-particle',
-  specBadge: '60fps · Source ↔ Particle',
+  specBadge: 'Source ↔ Video',
   upscale: 1,
   actorId: 'video_stage',
   dayImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
   nightImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
   clips: [],
-  notice:
-    'Native-Resolution Video Pipeline · Embed YouTube / Bilibili / MP4 source links to compare against Voxlet 60fps GPU particle reconstruction',
-  resolution: '1920×1080',
+  notice: 'Compare a source clip or embedded player with a pre-rendered video.',
   videoCompare: {
-    fps: 60,
-    resolution: '1920×1080',
     preferEmbedPlayer: true,
   },
 };
 
-// Storyboards and the cross-form demo resolve these sources without listing them as standalone works.
-export const DEMO_ASSETS = [VOXBOT_3D_ASSET];
+// The morph demo needs a mesh that can play as soon as its bundle loads.
+export const DEMO_ASSETS = [JUNIPER_ASSET];
 
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
@@ -256,24 +225,23 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     localOnly: true,
     label: 'DeepSeek Whale',
     category: '2d-sprite',
-    specBadge: '480f (120×4) · Indexed-Delta',
+    specBadge: 'Animated sprite',
     bundleUrl: assetUrl('deepseek-whale-stage.vxc'),
     upscale: 2,
     actorId: 'hero_sprite',
     dayImage: assetUrl('media/deepseek-whale-showcase.png'),
     nightImage: assetUrl('media/deepseek-whale-night.png'),
     clips: [
-      { id: 'idle', label: 'idle · Idle', frames: 120, previewGif: assetUrl('media/deepseek-whale-idle.gif') },
-      { id: 'coding', label: 'coding · Coding', frames: 120, previewGif: assetUrl('media/deepseek-whale-coding.gif') },
-      { id: 'eat_rice', label: 'eat_rice · Eating', frames: 120, previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
-      { id: 'pout', label: 'pout · Pout', frames: 120, previewGif: assetUrl('media/deepseek-whale-pout.gif') },
+      { id: 'idle', label: 'idle · Idle', previewGif: assetUrl('media/deepseek-whale-idle.gif') },
+      { id: 'coding', label: 'coding · Coding', previewGif: assetUrl('media/deepseek-whale-coding.gif') },
+      { id: 'eat_rice', label: 'eat_rice · Eating', previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
+      { id: 'pout', label: 'pout · Pout', previewGif: assetUrl('media/deepseek-whale-pout.gif') },
     ],
-    notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale · 480 Real Continuous Frames · Indexed-Delta 256c (Non-Commercial)',
+    notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale (Non-Commercial)',
     defaultPreset: 'sprite_overview',
   },
   ...STYLE_ASSETS,
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
-  VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
 ];
 
@@ -316,7 +284,9 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
       .map((j) => {
         const isMesh = j.kind === 'mesh';
         const isSurfel = (j.surfel_count ?? 0) > 0 || j.representation === 'surfel';
-        const vxcKb = (j.vxc_bytes ?? 0) / 1024;
+        const vxcKb = j.vxc_bytes == null ? undefined : j.vxc_bytes / 1024;
+        const count = isSurfel ? j.surfel_count : j.active_voxels;
+        const geometry = isSurfel ? 'surfels' : 'voxels';
         const res = j.resolution ?? '';
         const cleanLabel = j.label
           ? j.label.replace(/\s*\((320³|256³|224³|128f|480f)\)/g, '').trim()
@@ -328,10 +298,9 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
           label: cleanLabel,
           category: isMesh ? '3d-voxel' : '2d-sprite',
           specBadge: isMesh
-            ? isSurfel
-              ? `${(j.surfel_count ?? 0).toLocaleString()} surfels${clipTag}`
-              : `${(j.active_voxels ?? 0).toLocaleString()} vox · ${res}`
-            : `${j.frames ?? 0}f · Indexed-Delta`,
+            ? [count == null ? geometry : `${count.toLocaleString()} ${geometry}`, !isSurfel && res]
+                .filter(Boolean).join(' · ') + clipTag
+            : j.frames ? `${j.frames}f` : 'Sprite',
           bundleUrl: assetUrl(`factory/bundles/${j.id}.vxc`),
           upscale: isMesh ? 1 : 2,
           actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
@@ -340,8 +309,9 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
           dayImage: assetUrl(`factory/qa/${j.id}.png`),
           nightImage: assetUrl(`factory/qa/${j.id}.png`),
           clips: [],
-          notice: `${j.license ?? 'Non-Commercial'} · ${j.label ?? j.id} · ${vxcKb.toFixed(1)} KB .vxc`,
-          voxels: isSurfel ? j.surfel_count : j.active_voxels,
+          notice: [j.license ?? 'Non-Commercial', j.label ?? j.id, vxcKb != null && `${vxcKb.toFixed(1)} KiB .vxc`]
+            .filter(Boolean).join(' · '),
+          voxels: count,
           occupancyPct: j.occupancy_pct,
           resolution: res,
           vxcKb,
@@ -440,28 +410,26 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
     if (!Array.isArray(data.items)) return [];
     return data.items.map((item) => {
       const thumb = resolveShowcasePath(item.thumbnail) ?? VIDEO_PARTICLE_PLACEHOLDER_SVG;
-      const fps = item.fps ?? 60;
-      const res = item.resolution ?? '1920×1080';
       return {
         id: `video-showcase-${item.id}`,
         label: item.label,
         category: 'video-particle',
-        specBadge: item.specBadge ?? `${fps}fps · ${res}`,
+        specBadge: item.specBadge ?? 'Pre-rendered video',
         upscale: 1,
         actorId: 'video_stage',
         dayImage: thumb,
         nightImage: thumb,
         clips: [],
         notice: item.notice ?? 'Non-Commercial Local Preview',
-        resolution: res,
+        resolution: item.resolution,
         videoCompare: {
           sourceUrl: resolveShowcasePath(item.sourceUrl),
           embedSourceUrl: item.embedSourceUrl,
           sourceStartSec: item.sourceStartSec,
           reconstructedUrl: resolveShowcasePath(item.reconstructedUrl),
           particleUrl: resolveShowcasePath(item.particleUrl),
-          fps,
-          resolution: res,
+          fps: item.fps,
+          resolution: item.resolution,
           psnrDb: item.psnrDb,
           ssim: item.ssim,
           particlesPerFrame: item.particlesPerFrame,

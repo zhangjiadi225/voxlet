@@ -60,7 +60,7 @@ export function playMorph(run: Showcase, switchTo: (target: string, style: numbe
   };
   step('shanhai-jiuwei', 0, '1/4 · Nine-Tailed Fox (2D) · Flow particle stream', '1/4 · 九尾小灵狐 (2D) · 流散粒子过渡');
   run.after(1800, () => step('shanhai-yinglong', 1, '2/4 · Winged Yinglong (2D) · Vortex spiral morph', '2/4 · 云翼小应龙 (2D) · 旋涡螺旋变形'));
-  run.after(4400, () => step('voxbot-3d-stage', 2, '3/4 · VoxBot 3D · Reform 2D → 3D', '3/4 · 三维机器人 · 2D → 3D 粒子重构'));
+  run.after(4400, () => step('juniper-stage', 2, '3/4 · Juniper · Reform 2D → 3D', '3/4 · 杜松狐 · 2D → 3D 粒子重构'));
   run.after(7000, () => step('shanhai-baize', 0, '4/4 · Jade Baize (2D) · Flow 3D → 2D return', '4/4 · 白泽小玉兽 (2D) · 3D → 2D 流散回归'));
   run.after(9300, () => run.finish('Cross-asset particle morph'));
 }

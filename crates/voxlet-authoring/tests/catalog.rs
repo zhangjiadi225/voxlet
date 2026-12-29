@@ -13,7 +13,7 @@ fn repo_root() -> PathBuf {
 }
 
 const UPGRADED_CATALOG: &[&str] = &[
-    "examples/authoring/voxbot",
+    "examples/authoring/inspector",
     "examples/authoring/shanhai/baize",
     "examples/authoring/shanhai/bifang",
     "examples/authoring/shanhai/danfeng",
@@ -65,5 +65,5 @@ fn authoring_v5_catalog_validates_and_passes_all_policies() {
         }
         total_rules += report.checks.len();
     }
-    assert_eq!(total_rules, 60);
+    assert_eq!(total_rules, 59);
 }

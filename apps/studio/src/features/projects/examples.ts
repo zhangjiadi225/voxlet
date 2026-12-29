@@ -1,5 +1,5 @@
 import type { VoxletInspectionMeta, WasmVoxletModule } from '@voxlet/web';
-import { BOT_FINISHES, BOT_LOOKS, EFFECTS, type StudioExample } from '../../registries/showcaseRegistry.ts';
+import { EFFECTS, type StudioExample } from '../../registries/showcaseRegistry.ts';
 import { inspectSource, validateProject } from './performance.ts';
 import type { Source, StudioProject } from './sources.ts';
 import { EMPTY_STORYBOARD, type SceneState } from '../../playback/index.ts';
@@ -16,8 +16,6 @@ export function exampleProject(
     throw Error('Unexpected example source');
   const meta = inspectSource(mod, primary.bytes);
   const scene = initialScene(primary, meta, spec.clip ?? 'idle');
-  scene.equipment = { ...BOT_LOOKS.find(item => item.id === spec.look)?.equipment };
-  scene.palette = BOT_FINISHES.find(item => item.id === spec.finish)?.remap;
   const { id, duration, color } = EFFECTS.find(item => item.id === spec.effect)!;
   const board = makeEffect({
     effect: id, duration, color: spec.tint ?? color, target: target?.id,

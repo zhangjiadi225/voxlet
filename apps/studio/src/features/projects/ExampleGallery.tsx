@@ -12,7 +12,6 @@ import { createPerformance } from './performance';
 import { problemText } from '../../shared/problem';
 import type { StudioProject } from './sources';
 import { transparentPass } from './sequence';
-import { supportsRoles } from './templates';
 import { usePreview } from './usePreview';
 import type { useStudioProjects } from './useStudioProjects';
 import './examples.css';
@@ -141,12 +140,9 @@ function GalleryDialog({ controls, meta, apply, appendAt, close, assets, collect
 
   const example = selection?.action.type === 'example' ? selection.action.example : undefined;
   const variation = selection?.action.type === 'style' ? selection.action.study.variation : undefined;
-  const incompatible = example?.effect === 'roles' && meta && !supportsRoles(meta);
   const layered = example?.effect === 'evolve' && meta?.actors?.some(actor => actor.layerCanvas);
-  const canReuse = !!example && !!work && meta && !controls.calibration && !incompatible && !layered;
-  const hint = incompatible
-    ? tr('These outfits need VoxBot 3D. Open a copy to try them.', '三职业需要机器人的挂点与动作。打开副本即可试装。')
-    : layered ? tr('Use a sprite or a 3D asset for morphs.', '请选择平面精灵或三维素材来变形。')
+  const canReuse = !!example && !!work && meta && !controls.calibration && !layered;
+  const hint = layered ? tr('Use a sprite or a 3D asset for morphs.', '请选择平面精灵或三维素材来变形。')
     : !selection ? tr('Select a scene to preview it.', '点选画面试播案例。')
     : !work ? tr('Loading example…', '正在载入案例…')
     : variation ? tr(...variation.detail)

@@ -252,8 +252,8 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
               mime: 'image/png',
             }
           : {
-              url: assetUrl('samples/voxbot-sample.glb'),
-              name: 'voxbot-sample.glb',
+              url: assetUrl('samples/juniper.glb'),
+              name: 'juniper.glb',
               mime: 'model/gltf-binary',
             };
       try {
@@ -491,7 +491,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                   className="vx-btn"
                   disabled={loadingSample !== null}
                   onClick={() => void loadBuiltInSample('glb')}
-                  title={tr('Load built-in sample 3D model (VoxBot GLB)', '加载内置示例 3D 模型（VoxBot GLB）')}
+                  title={tr('Load built-in sample 3D model (Juniper GLB)', '加载内置示例 3D 模型（Juniper GLB）')}
                   style={{ padding: '4px 8px', fontSize: 11 }}
                 >
                   <IconCube size={12} color={COLORS.ice} />
@@ -679,7 +679,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                       <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.textPrimary }}>
                         {loadingSample === 'glb'
                           ? tr('Loading sample...', '正在加载示例...')
-                          : tr('Sample GLB · VoxBot 3D', '示例 3D 模型 · VoxBot')}
+                          : tr('Sample GLB · Juniper', '示例 3D 模型 · 杜松狐')}
                       </div>
                       <div style={{ fontSize: 10, color: COLORS.textTertiary, marginTop: 1 }}>
                         {tr('GLB · In-browser 3D voxel baking', 'GLB · 浏览器内实时 3D 体素烘焙')}

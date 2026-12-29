@@ -35,12 +35,12 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo build -p voxlet-cli
 ./target/debug/voxlet --help
 ./target/debug/voxlet schema --list
-./target/debug/voxlet inspect examples/scenes/voxbot-3d-stage/scene.json --summary --json
+./target/debug/voxlet inspect examples/packs/shanhai-dex/creatures/jiuwei/scene.json --summary --json
 ```
 
 ### Optional global CLI, skills and MCP registration
 
-Conversion, playback and manual MCP use work without setup. For a persistent installation, review the [configuration files and skill links](references/cli-reference.md#npm-launcher-management) first. Use `--agent` to select one client. Omitting it targets every detected client. Avoid duplicate MCP entries.
+Conversion, playback and manual MCP use work without setup. For a persistent installation, review the [configuration files and skill links](../../docs/CLI.md#npm-launcher-management) first. Use `--agent` to select one client. Omitting it targets every detected client. Avoid duplicate MCP entries.
 
 ### Manual MCP Server Configuration (`.mcp.json`)
 
@@ -63,7 +63,7 @@ Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) bef
 
 For [an editable handoff](../../docs/AUTHORING.md#hand-off-editable-work), retain the complete project, pinned sources and image proofs. For `voxlet_craft_pixel`, supply `out_recipe_path` alongside the playable output. A new session can pass only `read_recipe_path` to get the source without replacing the active scene.
 
-For a mesh, [inspect editability](references/cli-reference.md#6-voxlet-bake-mesh) with `voxlet_convert_asset` and `inspect_editable:true` before making a playback copy. A successful probe creates no project. Request `editable_out` when converting and check the returned directory and revision.
+For a mesh, [inspect editability](../../docs/CLI.md#6-voxlet-bake-mesh) with `voxlet_convert_asset` and `inspect_editable:true` before making a playback copy. A successful probe creates no project. Request `editable_out` when converting and check the returned directory and revision.
 
 For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `voxlet_entity_edit` mode `split` in a fresh project with aligned back-to-front RGBA layers or a still with a mask or seed. Portable `authorEntity` takes `op: "split"` with `size` and inline RGBA hex and returns a candidate. Imported `dots` and generated particles share trial op `split` with a named part, patch and a picked `seed` or exact `ids`. Inspect the draft before accepting.
 
@@ -72,13 +72,13 @@ Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabl
 Use the [MIT examples](../../examples/) for [offscreen benchmarks](../../docs/BENCHMARK_REPORT.md). The [non-commercial showcase](../../showcase/NOTICE.md) requires separately prepared inputs.
 
 ```bash
-./target/debug/voxlet check examples/scenes/voxbot-3d-stage/scene.json
-./target/debug/voxlet bench examples/scenes/voxbot-3d-stage/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
+./target/debug/voxlet check examples/packs/shanhai-dex/creatures/jiuwei/scene.json
+./target/debug/voxlet bench examples/packs/shanhai-dex/creatures/jiuwei/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
 ```
 
-See [`references/cli-reference.md`](./references/cli-reference.md) for all subcommands and flags.
+See [CLI reference](../../docs/CLI.md) for all subcommands and flags.
 
-## 2. Run the Studio engine playground
+## 2. Run the Playground and Studio editor
 
 For a local development build, follow the [playground guide](../../docs/studio/README.md). The packaging and publishing operations below are separate from local preview.
 
@@ -96,15 +96,15 @@ pnpm --filter @voxlet/studio run prepare:assets
 pnpm --filter @voxlet/studio run deploy:pages
 ```
 
-> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/`. `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to **Metal Ref** mode.
+> **Slim vs Studio WASM**: `pnpm run build:wasm` builds the slim render-only `@voxlet/web` WASM into `packages/web/wasm/`. `pnpm --filter @voxlet/studio run build:wasm` invokes `cargo xtask package-web --with-compiler --out-dir apps/studio/wasm` for Studio's in-browser Pixel Lab conversion without coupling `xtask` or `@voxlet/web` (`deploy-pages.sh` verifies those compiler exports are present). If WASM is absent or the browser lacks WebGPU, Studio falls back to a preview when available.
 
 ## 3. Embed in React Native / Web / Native Apps
 
-- **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS environment-independent pure-Rust on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for zero-VRAM list avatars.
-- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (bundled slim render-only `voxlet_ffi_bg.wasm`, zero config) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'voxbot_hero', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
+- **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for list items that do not need a live renderer.
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (includes `voxlet_ffi_bg.wasm` for playback) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (caches one matching platform binary on first use).
 
-See [`references/host-integration.md`](./references/host-integration.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
+See [Host integration](../../docs/INTEGRATION.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.
 
 ### Real-time actors and scoped control
 
@@ -121,5 +121,5 @@ pnpm run check   # clippy -D warnings + cargo test --workspace + pnpm run build:
 
 ## Reference Files
 
-- [`references/cli-reference.md`](./references/cli-reference.md) — Command examples, output options and launcher management. Use `voxlet <command> --help` for the installed version.
-- [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide
+- [CLI reference](../../docs/CLI.md) — Command examples, output options and launcher management. Use `voxlet <command> --help` for the installed version.
+- [Host integration](../../docs/INTEGRATION.md) — React Native, Web, iOS, Android, `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide

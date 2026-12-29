@@ -31,9 +31,9 @@ for required in \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/voxbot-turntable-stage.vxc" \
+  "$DIST_DIR/juniper-stage.vxc" \
   "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
-  "$DIST_DIR/samples/voxbot-sample.glb" \
+  "$DIST_DIR/samples/juniper.glb" \
   "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
   if [[ ! -s "$required" ]]; then
     echo "error: missing required build output: $required" >&2
@@ -70,7 +70,7 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
   fi
 done
 
-for asset in voxbot-3d-stage.vxc voxbot-turntable-stage.vxc media/voxbot-3d-day.png media/voxbot-3d-night.png; do
+for asset in media/juniper-day.png media/juniper-night.png; do
   if [[ ! -s "$DIST_DIR/$asset" ]]; then
     echo "error: missing required build output: $DIST_DIR/$asset" >&2
     exit 1
@@ -86,12 +86,18 @@ sed '/<\/head>/i\
     <link rel="icon" href="../mark.svg" />
 ' "$DIST_DIR/index.html" > "$PLAYGROUND_DIR/index.html"
 # A direct deploy can copy a stale public bundle without running prepare-playground.sh.
-rm -f "$PLAYGROUND_DIR/voxbot-stack-stage.vxc"
+rm -f "$PLAYGROUND_DIR/voxbot-stack-stage.vxc" "$PLAYGROUND_DIR/voxbot-3d-stage.vxc" "$PLAYGROUND_DIR/voxbot-turntable-stage.vxc"
 rm -rf "$PLAYGROUND_DIR/wasm" "$PLAYGROUND_DIR/voxlet-wasm/voxlet_ffi.wasm" "$PLAYGROUND_DIR/factory/bundles/deepseek_whale.vxc" "$PLAYGROUND_DIR/video-showcase"
 # Only local builds include offline video clips. Keep the public library lookup valid.
 mkdir "$PLAYGROUND_DIR/video-showcase"
 printf '{"items":[]}\n' > "$PLAYGROUND_DIR/video-showcase/manifest.json"
 cp "$REPO_ROOT/LICENSE" "$SITE_DIR/"
+# Keep credits alongside the gallery, even when public/ starts empty.
+cp "$REPO_ROOT/LICENSE" "$PLAYGROUND_DIR/"
+while IFS= read -r notice; do
+  mkdir -p "$PLAYGROUND_DIR/$(dirname "$notice")"
+  cp "$notice" "$PLAYGROUND_DIR/$notice"
+done < <(git ls-files 'showcase/*NOTICE.md')
 touch "$SITE_DIR/.nojekyll"
 du -sh "$SITE_DIR"
 if [[ "${1:-}" == "--build-only" ]]; then

@@ -27,7 +27,7 @@ export interface TopBarProps {
   selectedAsset: StudioAsset;
   inspectionMeta: VoxletInspectionMeta | null;
   viewMode: ViewMode;
-  fps: number;
+  fps: number | null;
   activeShowcase: LiveShowcase | null;
   examples: React.ReactNode;
   onRunShowcase: (id: ShowcaseId) => void;
@@ -53,8 +53,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   const { lang, toggleLang, tr } = useI18n();
   const displayAssetLabel = localizeAssetLabel(selectedAsset, lang);
 
+  const video = selectedAsset.category === 'video-particle';
   const specText =
-    selectedAsset.category === '3d-voxel'
+    video || selectedAsset.category === '3d-voxel'
       ? selectedAsset.specBadge
       : inspectionMeta && inspectionMeta.totalFrames > 0
         ? `${inspectionMeta.totalFrames}f · ${inspectionMeta.cardWidth}×${inspectionMeta.cardHeight}`
@@ -230,16 +231,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="vx-btn"
+          disabled={video}
           onClick={() => onChangeViewMode(viewMode === 'live' ? 'preview' : 'live')}
           title={
-            viewMode === 'live'
+            video ? tr('Pre-rendered video comparison', '预渲染视频对比')
+            : viewMode === 'live'
               ? tr(
-                  'Live WebGPU rendering — click to switch to offline Metal reference',
-                  'WebGPU 实时渲染中 — 点击切换为离线参考预览'
+                  'WebGPU render loop rate. Click for a preview.',
+                  'WebGPU 渲染循环的采样帧率，点击切换到预览'
                 )
               : tr(
-                  'Offline Metal reference — click to switch to live WebGPU rendering',
-                  '离线参考预览中 — 点击切换回 WebGPU 实时渲染'
+                  'Preview. Click for live WebGPU rendering.',
+                  '预览中，点击切换回 WebGPU 实时渲染'
                 )
           }
           style={{
@@ -255,15 +258,15 @@ export const TopBar: React.FC<TopBarProps> = ({
               width: 6,
               height: 6,
               borderRadius: '50%',
-              background: viewMode === 'live' ? COLORS.green : COLORS.amber,
+              background: !video && viewMode === 'live' && fps !== null ? COLORS.green : COLORS.amber,
             }}
           />
           <span className="vx-num" style={{ color: COLORS.textPrimary }}>
-            {selectedAsset.category === 'video-particle'
-              ? `${tr('Video', '视频')} · ${selectedAsset.videoCompare?.fps ?? 60} FPS`
+            {video
+              ? tr('Video comparison', '视频对比')
               : viewMode === 'live'
-                ? `WebGPU · ${fps} FPS`
-                : tr('Metal Ref', '离线参考')}
+                ? `WebGPU · ${fps ?? '—'} FPS`
+                : tr('Preview', '预览')}
           </span>
         </button>
 

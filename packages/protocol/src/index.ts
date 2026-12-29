@@ -870,7 +870,7 @@ export interface VoxletPixelGridClip {
   looped?: boolean;
 }
 
-/** Zero-image L0 pixel sprite recipe compiled in ~2ms offline on mobile/desktop/CLI. */
+/** Pixel sprite recipe for local compilation without an input image. */
 export interface VoxletPixelGridRecipe {
   id?: string;
   world_height_voxels?: number;

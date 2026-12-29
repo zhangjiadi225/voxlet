@@ -1,6 +1,6 @@
 # Directing actors with agents
 
-This guide follows the repository sources. Use matching Rust and TypeScript builds. The [two-seat example](../packages/web/examples/agent-runtime/) uses the four [MIT VoxBot views](../examples/packs/voxbot-turntable/NOTICE.md). It does not load a service, game, model or key from outside the checkout.
+This guide follows the repository sources. Use matching Rust and TypeScript builds. The [two-seat example](../packages/web/examples/agent-runtime/) uses the first four [Jiuwei frames](../examples/packs/shanhai-dex/creatures/jiuwei/cards/) from the [MIT collection](../examples/packs/shanhai-dex/NOTICE.md). It does not load a service, game, model or key from outside the checkout.
 
 ## Run the example from source
 
@@ -28,19 +28,19 @@ The [relay code](../packages/web/examples/agent-runtime/relay.mjs) is a worked e
 
 ## Record and replay a round
 
-Choose **从头录制** to start a fresh match. Change the next sender or press **蓝方轻晃** for a host-controlled spring, then choose **结束录制**. **重播场次** plays the confirmed turns on a new engine and stops at the end. Save both **导出记录** (`voxbot-relay.session.json`) and **导出场景 .vxc** (`voxbot-relay.vxc`). In [Studio](studio/README.md#检视二维分层录一段互动) choose **创作 → 互动记录 → 录制或打开 → 打开文件** and select the pair. **导出角色源文件** saves the editable drawing separately.
+Choose **从头录制** to start a fresh match. Change the next sender or press **蓝方轻晃** for a host-controlled spring, then choose **结束录制**. **重播场次** plays the confirmed turns on a new engine and stops at the end. Save both **导出记录** (`jiuwei-relay.session.json`) and **导出场景 .vxc** (`jiuwei-relay.vxc`). In [Studio](studio/README.md#检视二维分层录一段互动) choose **创作 → 互动记录 → 录制或打开 → 打开文件** and select the pair. **导出角色源文件** saves the editable drawing separately.
 
 For a standalone host, load two independent engines from the same bytes, apply the same actor setup, clock, camera and marker subscriptions, and disable automatic stepping. The relay binds its exact ordered packet strings and a version prefix in [mountRelay](../packages/web/examples/agent-runtime/relay.mjs). Studio accepts a plain bundle or the [trusted relay setup](../packages/web/examples/agent-runtime/setup.mjs) shared with the example. A custom host must reproduce its own setup. A source ID checks for a matching input and grants no authority to run setup commands from a file.
 
-To try a single actor, serve the exported `voxbot-relay.vxc` beside your own app page on localhost or HTTPS. The relay's development server serves only its own files. Run this module with the matching web package. It uses the bundle's original actor without the relay setup and logs two observations without opening a canvas.
+To try a single actor, serve the exported `jiuwei-relay.vxc` beside your own app page on localhost or HTTPS. The relay's development server serves only its own files. Run this module with the matching web package. It uses the bundle's original actor without the relay setup and logs two observations without opening a canvas.
 
 ```ts
 import {
   loadBundledVoxletWasm, recordVoxletSession, replayVoxletSession, voxletSessionSourceId,
 } from '@voxlet/web/runtime';
 
-const response = await fetch('./voxbot-relay.vxc');
-if (!response.ok) throw Error('Missing voxbot-relay.vxc');
+const response = await fetch('./jiuwei-relay.vxc');
+if (!response.ok) throw Error('Missing jiuwei-relay.vxc');
 const bytes = new Uint8Array(await response.arrayBuffer());
 const sourceId = await voxletSessionSourceId(bytes, []);
 const wasm = await loadBundledVoxletWasm();
@@ -78,7 +78,7 @@ try {
 }
 ```
 
-To try storyboard conversion in Studio, save `JSON.stringify(recording)` as `single.session.json`. First load `voxbot-relay.vxc` on the main stage. Then open the JSON in **互动记录 → 录制或打开 → 打开文件**. Studio checks the main stage's source before replacing its storyboard. The clip starts at 0 ms and the recording lasts 480 ms.
+To try storyboard conversion in Studio, save `JSON.stringify(recording)` as `single.session.json`. First load `jiuwei-relay.vxc` on the main stage. Then open the JSON in **互动记录 → 录制或打开 → 打开文件**. Studio checks the main stage's source before replacing its storyboard. The clip starts at 0 ms and the recording lasts 480 ms.
 
 - Give the recorder exclusive control from scene time zero. Use its `controller` for turns, `sendEffectCommand` for native effect tracks and `stepObserved` for every step. The recorder keeps fully accepted batches, each target's status, effect commands and ordered step sizes, including zero and skipped presentations. A missing frame still consumes the elapsed time.
 - The JSON contains the source ID, initial cast and ordered inputs. Version 1 covers turns, effects and steps. The first confirmed host edit selects version 2 at finish. Both omit unsubmitted decisions, seat tokens and control cursors. Use trusted host records only. Review actor data before sharing. A rejected read-only check can be corrected. Discard an interrupted recording after a partial or uncertain write.
