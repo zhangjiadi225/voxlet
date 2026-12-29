@@ -282,6 +282,19 @@ fn interpolate_tri_skin_by_joint_id(
     (out_j, out_w)
 }
 
+// A single chunk still needs to run inline on the web. Even one native
+// thread would trap in the browser compiler, including during LOD calibration.
+fn run_worker<'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    work: impl FnOnce() + Send + 'scope,
+) {
+    if cfg!(target_arch = "wasm32") {
+        work();
+    } else {
+        scope.spawn(work);
+    }
+}
+
 /// Computes surface-normal-aware crevice AO in parallel using a flat spatial grid.
 fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
     let n = surfels.len();
@@ -310,7 +323,7 @@ fn apply_surfel_crevice_ao(surfels: &mut [CandidateSurfel], spacing: f32) {
             let em_ref = &emissives;
             let unlit_ref = &unlits;
             let tg_ref = &toggle_groups;
-            scope.spawn(move || {
+            run_worker(scope, move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
                     let p = pos_ref[i];
@@ -410,7 +423,7 @@ fn classify_adaptive_spacings(
             let skin_ref = &skin_sig;
             let ed_ref = &edge_dists;
             let tg_ref = &toggle_groups;
-            scope.spawn(move || {
+            run_worker(scope, move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
                     let ed = ed_ref[i];
@@ -813,7 +826,7 @@ fn calibrate_radii_and_build_lods(
             let tsp_ref = &target_sp;
             let ed_ref = &edge_dists;
             let tg_ref = &toggle_groups;
-            scope.spawn(move || {
+            run_worker(scope, move || {
                 for (local_i, dst) in out_chunk.iter_mut().enumerate() {
                     let i = start + local_i;
                     let p = pos_ref[i];
@@ -871,7 +884,7 @@ fn calibrate_radii_and_build_lods(
     let surfels_ref: &[CandidateSurfel] = surfels;
     std::thread::scope(|scope| {
         for (&cnt, dst) in tier_counts.iter().zip(tier_results.iter_mut()) {
-            scope.spawn(move || {
+            run_worker(scope, move || {
                 *dst = evaluate_prefix_coverage(surfels_ref, cnt, probes, base_spacing);
             });
         }

@@ -14,6 +14,22 @@ import { validateProject } from '../../src/features/projects/performance.ts';
 const read = path => readFileSync(new URL(path, import.meta.url));
 mod.initSync({ module: read('../../wasm/voxlet_ffi_bg.wasm') });
 
+test('the Juniper sample imports as a multi-level particle surface with the Studio defaults', () => {
+  const mesh = read('../../public/samples/juniper.glb');
+  const scene = mod.convertMeshToSurfelVxc(mesh, 'juniper', 128, false, true);
+  const engine = mod.WasmVoxletEngine.createHeadless();
+  try {
+    engine.loadVxc(scene);
+    const { actorId, clips, surfaces } = JSON.parse(engine.getInspectionMetaJson());
+    assert.equal(actorId, 'baked_mesh');
+    assert.ok(clips.some(clip => clip.id === 'turntable'));
+    assert.ok(surfaces[0].pointCount > 0);
+    assert.ok(surfaces[0].lodTiers > 1);
+  } finally {
+    engine.free();
+  }
+});
+
 for (const study of STYLE_STUDIES) {
   test(`style study ${study.id} keeps its camera, loop and artwork through a project round trip`, async () => {
     const folder = '../../../../examples/styles/' + study.id + '/';

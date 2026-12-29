@@ -6,7 +6,7 @@
 - Studio shows sampled render-loop rates and distinguishes pre-rendered video from live playback. Replacing a video clears the example’s recorded measurements.
 - Retire the VoxBot demos. Mesh import uses Juniper, the relay uses Jiuwei and existing projects retain their embedded scenes.
 - Include a dedicated README in each of the seven npm packages. Start with the [examples](examples/README.md), [host integration guide](docs/INTEGRATION.md) or [CLI reference](docs/CLI.md).
-
+- Fix a crash when importing a 3D model as a particle surface in Studio. The WebAssembly compiler now samples the mesh on the calling thread.
 - Upgrade the renderer to wgpu 31.0.1. Benchmark output distinguishes internal scene size from output size. Published timings predate this upgrade.
 - `voxlet --version` reports the release shared by the CLI and SDKs.
 - Use `voxlet schema entity-source --example` for editable sources. The original command remains available to existing scripts.
