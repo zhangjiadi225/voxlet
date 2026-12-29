@@ -6,11 +6,15 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:5174",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build:wasm && npm run build",
     "frontendDist": "../dist"
   },
   "bundle": {
     "active": true,
+    "resources": {
+      "../desktop-mcp.mjs": "desktop-mcp.mjs",
+      "../skills/voxlet-desktop/SKILL.md": "skills/voxlet-desktop/SKILL.md"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -25,10 +29,14 @@
       {
         "label": "main",
         "title": "Voxlet Pet",
-        "width": 360,
-        "height": 420,
+        "width": 480,
+        "minWidth": 344,
+        "height": 480,
+        "minHeight": 420,
+        "dragDropEnabled": false,
         "resizable": true,
         "transparent": true,
+        "acceptFirstMouse": true,
         "decorations": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,

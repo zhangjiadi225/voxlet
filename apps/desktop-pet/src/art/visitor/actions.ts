@@ -1,0 +1,37 @@
+// The menu and paired clients can request the same transient performances.
+// Individual walk-cycle frames and other transition clips stay private.
+export const actions = {
+  ribbon: '整理头发',
+  cuddle: '抱膝',
+  stretch: '伸懒腰',
+  yawn: '打哈欠',
+  swing: '晃脚',
+  tail: '玩尾巴',
+  stars: '数星星',
+  daydream: '趴着发呆',
+  chase: '追光标',
+  reach: '伸手触碰',
+  shy: '害羞躲开',
+  read: '翻开笔记本',
+  think: '托腮思考',
+  lantern: '提灯',
+  blow: '吹灭灯火',
+  sleep: '蜷起来睡',
+  wake: '醒来',
+  jump: '跳起来',
+  spin: '转身一圈',
+  celebrate: '撒星星',
+  rise: '起身',
+  walk: '散步',
+  run: '小跑',
+  glance: '跑着回头看',
+  hover: '悬停',
+  fly: '飞去别处',
+  peek: '躲起来探头',
+  return: '回到屏幕中央',
+  sit: '坐下',
+  perch: '趴在窗沿',
+  idle: '回到待机',
+};
+export type Action = keyof typeof actions;
+export const isAction = (name: string): name is Action => Object.hasOwn(actions, name);

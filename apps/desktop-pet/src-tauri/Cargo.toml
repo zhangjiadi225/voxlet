@@ -11,6 +11,23 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+tiny_http = "0.12"
+sha2 = "0.11"
+ureq = "3.5"
+uuid = { version = "1", features = ["v4"] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+
+voxlet-format = { path = "../../../crates/voxlet-format" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+toml_edit = "0.25"
+libc = "0.2"
+
+[profile.dev.package.voxlet-format]
+opt-level = 2
+
+[profile.dev.package.lz4_flex]
+opt-level = 2
 
 [workspace]

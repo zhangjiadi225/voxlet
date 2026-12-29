@@ -11,13 +11,18 @@
     "preview": "vite preview",
     "bridge": "node agent-hook-bridge.mjs",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "mcp": "node desktop-mcp.mjs",
+    "build:wasm": "cargo xtask package-web --with-compiler --out-dir apps/desktop-pet/wasm",
+    "test": "node --experimental-strip-types --test tests/*.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
     "@voxlet/web": "workspace:*",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "lucide-react": "^0.475.0",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.0",

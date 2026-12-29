@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星桥信使 · 八幕</title>
+<style>
+*{box-sizing:border-box} body{margin:0;color:#efeaf1;background:#090d21;font:14px system-ui;overflow:hidden}
+main{position:absolute;inset:0;display:grid;place-items:center}
+canvas{display:block;width:min(100vw,177.77778vh);height:auto;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+footer{position:fixed;bottom:0;left:0;right:0;padding:60px 5vw 22px;display:flex;flex-wrap:wrap;
+gap:10px;align-items:center;justify-content:center;background:linear-gradient(transparent,#070e20ed);transition:opacity .25s}
+footer.idle{opacity:0;pointer-events:none}
+button,input{font:inherit;cursor:pointer;accent-color:#ffd78b}button{color:inherit;background:none;border:none;padding:6px 10px;border-radius:6px}
+button:hover,button:focus-visible{background:#FFFFFF15}button[aria-pressed=true]{color:#ffda86}
+output{font:12px ui-monospace,monospace;color:#eacad0}input{min-width:100px;flex:1}
+nav{display:flex;justify-content:center;flex-wrap:wrap;width:100%;font-size:13px}
+aside{font-size:12px;color:#b6bbd7}
+@media(max-width:790px){nav{font-size:12px}button{padding:4px 6px}aside{display:none}footer{padding-bottom:6px}}
+</style>
+<main><canvas width="1440" height="810" aria-label="星桥信使三维动作预览，左右拖动可旋转视角"></canvas></main>
+<footer>
+  <button id="play">暂停</button><output>00 / 40</output><input id="scrub" type="range" min="0" max="40" step=".001" value="0" aria-label="播放位置">
+  <button id="view">还原视角</button><button id="slow">慢放</button>
+  <aside>左右拖动旋转视角　空格暂停</aside><nav></nav>
+</footer>
+<script type="importmap">IMPORTS</script>
+<script type="module">
+import * as T from 'three';
+import {GLTFLoader} from 'courier-loader';
+const travel=TRAVEL_DATA;
+const gltf=await new GLTFLoader().parseAsync(Uint8Array.from(atob('COURIER_DATA'),c=>c.charCodeAt(0)).buffer,'');
+const stage=document.querySelector('canvas'), ctx=stage.getContext('2d',{alpha:false});
+const W=stage.width,H=stage.height;
+const voxlet=location.search==='?voxlet' ? await (await import('./engine.mjs')).live(W,H):null;
+const scene=new T.Scene(),camera=new T.OrthographicCamera();
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(W,H);
+const model=gltf.scene;
+model.traverse(m=>{
+  if(!m.isMesh)return;
+  m.frustumCulled=false;
+  // Ink and evening rim use skinned surface normals. The lamp glow
+  // is projected from its moving handle, including while orbiting.
+  m.material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 ink;\n'+shader.vertexShader.replace('#include <defaultnormal_vertex>',
+      '#include <defaultnormal_vertex>\nink=normalize(transformedNormal);');
+    shader.fragmentShader='varying vec3 ink;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 n=normalize(ink);
+      n*=sign(n.z);
+      float facing=abs(n.z);
+      float edge=1.-smoothstep(.06,.45,facing);
+      float key=dot(n,normalize(vec3(.8,.6,.3)));
+      float rim=smoothstep(.36,.91,key)*edge;
+      float violet=smoothstep(.25,.97,dot(n,vec3(-.78,.58,0.)))*edge;
+      outgoingLight*=mix(vec3(.71,.70,.85),vec3(1.04,.99,.94),smoothstep(-.75,.26,key));
+      outgoingLight+=rim*vec3(.88,.38,.105)+violet*vec3(.29,.19,.37);
+      outgoingLight*=1.-(1.-smoothstep(.02,.17,facing))*.52;
+      #include <opaque_fragment>
+    `);
+  };
+});
+scene.add(model);
+const mixer=new T.AnimationMixer(model),actions=gltf.animations.map(c=>mixer.clipAction(c));
+actions.forEach(a=>{a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true});
+const lamp=model.getObjectByName('lamp'), head=model.getObjectByName('head');
+const tau=Math.PI*2,clamp=t=>Math.max(0,Math.min(t,1)),mix=(a,b,v)=>a+(b-a)*v;
+function ease(t,a,b){const u=clamp((t-a)/(b-a));return u*u*(3-2*u)}
+function gate(t,a,b,c,d){return ease(t,a,b)*(1-ease(t,c,d))}
+const {cos,sin}=Math;
+function dot(x,y,r,color){
+  ctx.fillStyle=color;ctx.fillRect(x-r/2,y-r/2,r,r);
+}
+function halo(x,y,r,color,stretch=1){
+  ctx.save();ctx.translate(x,y);ctx.scale(1,stretch);
+  const g=ctx.createRadialGradient(0,0,0,0,0,r);
+  g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g;ctx.fillRect(-r,-r,r*2,r*2);ctx.restore();
+}
+function star(x,y,r,color){
+  ctx.beginPath();
+  for(let i=0;i<8;i++){
+    const a=i*tau/8,rx=i%2?.24*r:r;
+    ctx.lineTo(x+cos(a)*rx*.73,y+sin(a)*rx*1.15);
+  }
+  ctx.closePath();ctx.fillStyle=color;ctx.fill();
+}
+let seed=477;
+function random(){seed=seed*16807%2147483647;return seed/2147483647}
+const dust=Array.from({length:241},()=>[random()*W,random()*H,random(),random()*tau]);
+const haze=Array.from({length:220},()=>[random()*W,random(),random(),random()]);
+function sky(t,b,x,base){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  [[0,'#0c102c'],[.47,'#191f49'],[.8,'#34376b'],[.923,'#484371'],[1,'#171c40']].forEach(([s,c])=>g.addColorStop(s,c));
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  halo(W*.6,base,H*.95,'#ed89854a',.45);
+  halo(W*.51,H*.3,H*.71,'#41499888');
+  for(const [a,y,s,v] of haze){
+    const xx=(a+W*4-t*2-b.road*.008)%W;
+    const yy=base-H*(.12+.08*cos(xx*.007)+y**2*.11);
+    ctx.fillStyle='rgba(149,136,222,'+(v*.04)+')';
+    ctx.fillRect(xx-63,Math.round(yy/9)*9,34+s*99,9+9*Math.floor(v*2));
+  }
+  for(const [a,y,s,v] of dust){
+    const xx=(a+W*4-b.road*(.011+s*.019)-t*s*2)%W;
+    const yy=y*.9+6*sin(v+t*.6);
+    ctx.globalAlpha=(.7+.3*sin(t*2+v))*(.2+.8*s);
+    const color=s>.9?'#ffe0a0':'#bac9ff';
+    if(s>.967)star(xx,yy,3+4*s,color);else dot(xx,yy,.7+s*1.75,color);
+  }
+  ctx.globalAlpha=1;
+  const ground=ctx.createLinearGradient(0,base-60,0,H);
+  ground.addColorStop(0,'#17163500');ground.addColorStop(.4,'#20284c');ground.addColorStop(1,'#0d142e');
+  ctx.fillStyle=ground;ctx.fillRect(0,base-60,W,H-base+60);
+  const tile=151*H/b.height;
+  for(let i=-1;i<=W/tile+1;i++){
+    const xx=i*tile-((b.road*H/b.height)%tile);
+    ctx.fillStyle='rgba(170,183,238,.15)';ctx.fillRect(xx,base,tile-5,1.35);
+    ctx.fillRect(xx+tile/3,base+13,tile*.28,1);
+    if(i%3===0)dot(xx,base,3,'#fdd3939c');
+  }
+  halo(x,base,245*H/b.height,'#070b24de',.125);
+  halo(x,base+2,172*H/b.height,'rgba(0,0,21,'+.72*(1-b.lift/400)+')',.068);
+}
+function project(node,offset){
+  const v=new T.Vector3(...offset).multiplyScalar(1/560);
+  v.applyMatrix4(node.matrixWorld).project(camera);
+  return [(1+v.x)*W/2,(1-v.y)*H/2,v.z];
+}
+function pointer(t){
+  if(t<28.65||t>33.35)return;
+  const alpha=gate(t,28.65,29.14,32.74,33.35);
+  const [px,py]=project(head,[3,190,31]);
+  const follow=ease(t,28.78,29.51);
+  const release=ease(t,31.97,32.33),away=ease(t,32.33,33.43);
+  const x=mix(W*.85,px,follow)+away*W*.18;
+  const y=mix(H*.19,py,follow)-68*sin(follow*Math.PI)-release*132-away*41;
+  ctx.save();ctx.translate(x,y);ctx.globalAlpha=alpha;
+  if(t>=29.48&&t<32){
+    halo(0,0,36,'#ffc36294');ctx.beginPath();ctx.arc(0,0,15+sin(t*6)*2,0,tau);
+    ctx.strokeStyle='#ffd486b0';ctx.lineWidth=1.6;ctx.stroke();
+  }
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(5,32);ctx.lineTo(12,23);
+  ctx.lineTo(19,36);ctx.lineTo(25,33);ctx.lineTo(18,20);ctx.lineTo(30,18);
+  ctx.closePath();ctx.fillStyle='#fff8ef';ctx.lineWidth=3.5;ctx.lineJoin='round';
+  ctx.strokeStyle='#171733';ctx.stroke();ctx.fill();ctx.restore();
+}
+function ink(t,b){
+  const i=b.cue,[start,name,description]=travel.cues[i];
+  ctx.save();ctx.translate(64,65);
+  ctx.fillStyle='#f3ca8e';ctx.font='15px ui-monospace,monospace';ctx.letterSpacing='2.3px';
+  ctx.fillText('0'+(i+1)+'   /   08',0,0);
+  star(152,-6,7,'#f6d292');
+  ctx.globalAlpha=i?ease(t,start,start+.23):1;
+  ctx.fillStyle='#fff4df';ctx.font='bold 35px "Songti SC",serif';ctx.letterSpacing='3px';
+  ctx.fillText(name,0,51);ctx.fillStyle='#bbc1dc';ctx.font='17px "PingFang SC",system-ui';
+  ctx.letterSpacing='1.7px';ctx.fillText(description,1,89);
+  ctx.restore();
+  ctx.fillStyle='#dbd9edab';ctx.textAlign='right';ctx.font='17px "Songti SC",serif';
+  ctx.letterSpacing='4px';ctx.fillText(voxlet?'星桥信使 · VOXLET':'星桥信使',W-60,65);ctx.letterSpacing='0px';ctx.textAlign='left';
+  for(let k=0;k<8;k++){
+    const x=W/2-133+k*34;
+    ctx.fillStyle=k===i?'#ffda8e':'#ffffff40';ctx.fillRect(x,H-25,27,2.3);
+  }
+}
+let active=-1,orbit=0,angle=0;
+function render(t,labels=true){
+  const n=t*travel.fps,lo=Math.floor(n);
+  const b={...travel.positions[lo]},end=travel.positions[lo+1]??b;
+  for(const id of ['x','height','center','road','lift'])b[id]=mix(b[id],end[id],n-lo);
+  const i=b.cue;
+  if(active!==i){mixer.stopAllAction();actions[i].reset().play();active=i}
+  const action=actions[i];action.paused=true;action.time=t-travel.cues[i][0];mixer.update(0);
+  const h=b.height/1120,w=h*W/H,cy=b.center/560,tilt=.054+angle;
+  const x=b.x*H/b.height+W/2,base=H*(.5+b.center/b.height);
+  Object.assign(camera,{left:-w,right:w,bottom:-h,top:h,near:.01,far:40});
+  camera.position.set(0,cy+6*sin(tilt),6*cos(tilt));camera.lookAt(0,cy,0);camera.updateProjectionMatrix();
+  model.position.x=b.x/560;model.rotation.y=orbit;
+  if(voxlet){
+    // Three supplies the same two projection anchors as the mesh take.
+    // Only Voxlet's pixels are composited for the character itself.
+    model.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+    voxlet.draw(b,action.time,tilt);
+  }else renderer.render(scene,camera);
+  sky(t,b,x,base);
+  const [lx,ly]=project(lamp,[0,-137,0]);
+  halo(lx,ly,H*135/b.height,'#ff9f2982');
+  ctx.drawImage(voxlet?.canvas??renderer.domElement,0,0);
+  ctx.globalCompositeOperation='lighter';
+  const away=ease(Math.abs(Math.sin(b.heading*Math.PI/180)),.86,.99)*ease(Math.sin(b.heading*Math.PI/180),0,.3);
+  ctx.globalAlpha=1-away;
+  halo(lx,ly,H*78/b.height,'#ff9c2b89');
+  for(let k=0;k<19;k++){
+    const phase=(k*.213+t*.62)%1;
+    const xx=lx+sin(k*37+phase*3)*(31+39*phase)*H/b.height;
+    const yy=ly+(37-150*phase)*H/b.height;
+    ctx.globalAlpha=(1-away)*.86*sin(phase*Math.PI);
+    dot(xx,yy,1+k%3,'#ffc657');
+  }
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  pointer(t);
+  if(labels)ink(t,b);
+}
+const nav=document.querySelector('nav'),footer=document.querySelector('footer');
+const scrub=document.querySelector('#scrub'),play=document.querySelector('#play'),slow=document.querySelector('#slow');
+const output=document.querySelector('output');
+let paused=false ,speed=1,clock=0,prev=performance.now(),lastSeen=prev,drag=null;
+function seek(t){
+  clock=Math.max(0,Math.min(t,travel.duration));scrub.value=clock;
+  render(clock);
+  output.textContent=String(Math.floor(clock)).padStart(2,'0')+' / 40';
+  [...nav.children].forEach((el,i)=>el.setAttribute('aria-pressed',i===active));
+}
+function pause(value){paused=value;play.textContent=paused?'播放':'暂停'}
+function jump(i){orbit=angle=0;seek(travel.cues[i][0]);pause(false)}
+for(const [i,[,name]] of travel.cues.entries()){
+  const el=document.createElement('button');el.textContent='0'+(i+1)+'  '+name;
+  el.onclick=()=>jump(i);nav.appendChild(el);
+}
+scrub.oninput=()=>{pause(true);seek(+scrub.value)};
+play.onclick=()=>{if(clock>=40)seek(0);pause(!paused)};
+slow.onclick=()=>{speed=speed===1?.35:1;slow.textContent=speed===1?'慢放':'原速'};
+document.querySelector('#view').onclick=()=>{orbit=angle=0;seek(clock)};
+document.onkeydown=e=>{
+  if(e.key===' '){e.preventDefault();play.click()}
+  if(/^[1-8]$/.test(e.key))jump(+e.key-1);
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();pause(true);seek(clock+(e.key==='ArrowLeft'?-1:1)/30)}
+};
+stage.onpointerdown=e=>{if(voxlet)return;stage.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,orbit,angle];pause(true)};
+stage.onpointermove=e=>{if(!drag)return;orbit=drag[2]+(e.clientX-drag[0])*.009;
+ angle=Math.max(-.57,Math.min(.57,drag[3]+(e.clientY-drag[1])*.004));render(clock)};
+stage.onlostpointercapture=()=>{drag=null};
+document.onpointermove=()=>{lastSeen=performance.now();footer.classList.remove('idle')};
+function tick(now){
+  if(!paused){seek(clock+Math.min(.08,(now-prev)*.001)*speed);if(clock>=40)pause(true)}
+  footer.classList.toggle('idle',!paused&&now-lastSeen>1600);
+  prev=now;requestAnimationFrame(tick);
+}
+window.capture=(t,labels=true)=>{
+  pause(true);orbit=angle=0;render(t,labels);return stage.toDataURL('image/jpeg',.96).split(',')[1];
+};
+seek(0);requestAnimationFrame(tick);
+</script>
+</html>

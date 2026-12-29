@@ -5,7 +5,10 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmDir = path.resolve(__dirname, '../../packages/web/wasm');
+const desktopWasm = path.resolve(__dirname, 'wasm');
+const wasmDir = fs.existsSync(path.join(desktopWasm, 'voxlet_ffi.js'))
+  ? desktopWasm
+  : path.resolve(__dirname, '../../packages/web/wasm');
 const mediaDir = path.resolve(__dirname, '../../docs/media');
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -23,7 +26,7 @@ function mountStaticDir(server: import('vite').ViteDevServer, route: string, roo
   server.middlewares.use(route, (req, res, next) => {
     const cleanRel = decodeURIComponent((req.url ?? '/').split('?')[0]).replace(/^\/+/, '');
     const filePath = path.resolve(rootDir, cleanRel);
-    if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath)) {
+    if (!filePath.startsWith(rootDir + path.sep) || !fs.existsSync(filePath)) {
       next();
       return;
     }
@@ -41,6 +44,17 @@ function mountStaticDir(server: import('vite').ViteDevServer, route: string, roo
 function voxletWasmAssetsPlugin(): Plugin {
   return {
     name: 'voxlet-desktop-pet-assets',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === '../wasm/voxlet_ffi.js') {
+        return hasBundledWasm ? path.join(wasmDir, 'voxlet_ffi.js') : '\0missing-voxlet-wasm';
+      }
+    },
+    load(id) {
+      if (id === '\0missing-voxlet-wasm') {
+        return 'export default function init() { throw new Error("未安装 Voxlet WASM，无法播放 .vxc 文件") }';
+      }
+    },
     configureServer(server) {
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/media', mediaDir);
@@ -50,19 +64,29 @@ function voxletWasmAssetsPlugin(): Plugin {
 
 const hasBundledWasm = fs.existsSync(path.join(wasmDir, 'voxlet_ffi.js'));
 
+const hasAuthoring =
+  hasBundledWasm &&
+  fs.existsSync(path.join(wasmDir, 'voxlet_ffi_bg.wasm')) &&
+  fs.readFileSync(path.join(wasmDir, 'voxlet_ffi.js'), 'utf8').includes('authorEntity');
+
 export default defineConfig({
+  define: { __DESKTOP_AUTHORING__: JSON.stringify(hasAuthoring) },
   plugins: [react(), voxletWasmAssetsPlugin()],
+  worker: { format: 'es', plugins: () => [voxletWasmAssetsPlugin()] },
+  // A fresh workspace can open the offline companion without prebuilding SDK distributions.
+  resolve: {
+    alias: {
+      '@voxlet/web/runtime': path.resolve(__dirname, '../../packages/web/src/runtime.ts'),
+      '@voxlet/web': path.resolve(__dirname, '../../packages/web/src/index.ts'),
+      '@voxlet/protocol': path.resolve(__dirname, '../../packages/protocol/src/index.ts'),
+    },
+  },
   clearScreen: false,
   server: {
     host: '127.0.0.1',
     port: 5174,
     strictPort: true,
   },
-  build: {
-    target: 'esnext',
-    rollupOptions: {
-      // Allow CI builds without prebuilt WASM binaries; runtime falls back cleanly.
-      external: hasBundledWasm ? [] : ['../wasm/voxlet_ffi.js'],
-    },
-  },
+  optimizeDeps: { exclude: ['@voxlet/web'] },
+  build: { target: 'esnext' },
 });

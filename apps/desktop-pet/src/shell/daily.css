@@ -1,0 +1,69 @@
+.daily {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.daily-now {
+  padding: 10px;
+  background: var(--mist);
+  border-radius: 10px;
+}
+.nest .daily p {
+  margin-block-start: 3px;
+}
+.vitals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 9px 0;
+}
+.vitals span,
+.daily-now small,
+.footprint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.vitals span {
+  justify-content: space-between;
+}
+.vitals meter {
+  display: block;
+  margin-top: 4px;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--line);
+  border: none;
+  border-radius: 4px;
+}
+.vitals meter::-webkit-meter-bar {
+  background: var(--line);
+  border: 0;
+  height: 6px;
+}
+.vitals meter::-webkit-meter-optimum-value {
+  background: var(--tint);
+  border-radius: 4px;
+}
+.nest .daily-now small {
+  display: flex;
+}
+.nest .daily-now small svg {
+  width: 14px;
+  height: 14px;
+}
+.footprint {
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.footprint time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--gray);
+}
+.footprint:last-child {
+  border-bottom: 0;
+}
