@@ -277,11 +277,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--upscale" => {
                 i += 1;
-                upscale = args
-                    .get(i)
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(2)
-                    .max(1);
+                upscale = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(2).max(1);
             }
             other if !other.starts_with('-') => {
                 manifest_path = Some(PathBuf::from(other));
@@ -295,8 +291,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let out_dir = out_dir.ok_or("missing --out <dir>")?;
     let raw_manifest = fs::read_to_string(&manifest_path)
         .map_err(|e| format!("failed to read '{}': {e}", manifest_path.display()))?;
-    let doc: serde_json::Value = serde_json::from_str(&raw_manifest)
-        .map_err(|e| format!("invalid manifest JSON: {e}"))?;
+    let doc: serde_json::Value =
+        serde_json::from_str(&raw_manifest).map_err(|e| format!("invalid manifest JSON: {e}"))?;
     let jobs = doc["jobs"]
         .as_array()
         .ok_or("manifest JSON missing 'jobs' array")?;
@@ -361,6 +357,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let mut gpu_qa_wall_ms = 0.0f64;
     let mut gpu_bench_wall_ms = 0.0f64;
+    let (bw, bh) = (1280u32, 720u32);
 
     if render_qa || bench_frames > 0 {
         let has_world = results.iter().any(|r| r.check_ok && r.media_dir.is_none());
@@ -466,8 +463,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         if let Some(rend) = renderer_bench.as_mut() {
             let t_bench = Instant::now();
-            let bw = 1280u32;
-            let bh = 720u32;
             let out_tex = rend.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("batch-bench-target"),
                 size: wgpu::Extent3d {
@@ -481,6 +476,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -499,13 +495,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     let snap = sim.step(16.667);
                     let _ = rend.render_to_view(&sim.bundle, &snap, &out_view, bw, bh);
                 }
-                rend.device.poll(wgpu::Maintain::Wait);
+                rend.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .map_err(|e| e.to_string())?;
                 let mut times = Vec::with_capacity(bench_frames);
                 for _ in 0..bench_frames {
                     let t0 = Instant::now();
                     let snap = sim.step(16.667);
                     let _ = rend.render_to_view(&sim.bundle, &snap, &out_view, bw, bh);
-                    rend.device.poll(wgpu::Maintain::Wait);
+                    rend.device
+                        .poll(wgpu::PollType::wait_indefinitely())
+                        .map_err(|e| e.to_string())?;
                     times.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
                 r.record_timings(&mut times);
@@ -612,8 +612,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
          - **CPU Stage**: `{cpu_stage_wall_ms:.1} ms` across **{workers}** thread(s) (**{assets_per_sec:.2} assets/s**)\n\
          - **GPU QA Wall**: `{gpu_qa_wall_ms:.1} ms` | **GPU Bench Wall**: `{gpu_bench_wall_ms:.1} ms`\n\
          - **Totals**: `{total_frames}` RGBA8 frames · `{total_surfels}` hollow 3D surfels · `{total_voxels}` sparse 3D voxels · {totals}\n\n\
-         | Asset | Kind | Resolution | Content | Dissect | Compile | Raw KB | `.vxc` KB | GPU p50 / p95 | FPS p50 | Status |\n\
-         | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n",
+         | Asset | Kind | Asset resolution | Content | Dissect | Compile | Raw KB | `.vxc` KB | Offscreen p50 / p95 | Status |\n\
+         | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n",
     );
     for r in &results {
         let content = if r.surfel_count > 0 {
@@ -635,14 +635,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         } else {
             "—".to_string()
         };
-        let fps_col = if r.fps_p50 > 0.0 {
-            format!("{:.0}", r.fps_p50)
-        } else {
-            "—".to_string()
-        };
         let status = if r.check_ok { "PASS" } else { "FAIL" };
         md.push_str(&format!(
-            "| `{}` | `{}` | `{}` | {} | {:.1} ms | {:.1} ms | {:.1} | {:.1} | {} | {} | {} |\n",
+            "| `{}` | `{}` | `{}` | {} | {:.1} ms | {:.1} ms | {:.1} | {:.1} | {} | {} |\n",
             r.id,
             r.kind,
             r.resolution,
@@ -652,8 +647,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             r.raw_input_bytes as f64 / 1024.0,
             r.vxc_bytes as f64 / 1024.0,
             gpu_col,
-            fps_col,
             status
+        ));
+    }
+    if bench_frames > 0 {
+        md.push_str(&format!(
+            "\nOffscreen timings cover {bench_frames} frames per measured asset. Scene timings include simulation, rendering and GPU wait at {bw}×{bh} output (requested upscale {upscale}×). Native media timings include seeking, drawing and pixel readback.\n"
         ));
     }
     fs::write(out_dir.join("factory-report.md"), &md).map_err(|e| e.to_string())?;

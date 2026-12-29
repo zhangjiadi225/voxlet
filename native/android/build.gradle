@@ -13,7 +13,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 group = 'com.voxlet'
-version = '1.2.0'
+version = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
 
 repositories {
   google()

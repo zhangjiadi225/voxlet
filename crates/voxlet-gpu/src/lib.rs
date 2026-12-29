@@ -375,6 +375,7 @@ fn begin_gbuffer_pass<'a>(
     let color = |view| {
         Some(wgpu::RenderPassColorAttachment {
             view,
+            depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
                 load: if clear {
@@ -407,6 +408,7 @@ fn begin_gbuffer_pass<'a>(
         }),
         timestamp_writes: None,
         occlusion_query_set: None,
+        multiview_mask: None,
     })
 }
 
@@ -508,7 +510,7 @@ impl VoxletGpuRenderer {
             label: Some("voxlet-nearest-sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
 
@@ -1453,6 +1455,7 @@ impl VoxletGpuRenderer {
                     label: Some("voxlet-surfel-ewa-depth-pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &ewa.ewa_id_view,
+                        depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1469,6 +1472,7 @@ impl VoxletGpuRenderer {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 ewa_dpass.set_bind_group(0, &self.surfel_cam_bg, &[]);
                 for draw in &surfel_draws {
@@ -1498,6 +1502,7 @@ impl VoxletGpuRenderer {
                     color_attachments: &[
                         Some(wgpu::RenderPassColorAttachment {
                             view: &ewa.ewa_albedo_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1506,6 +1511,7 @@ impl VoxletGpuRenderer {
                         }),
                         Some(wgpu::RenderPassColorAttachment {
                             view: &ewa.ewa_normal_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1514,6 +1520,7 @@ impl VoxletGpuRenderer {
                         }),
                         Some(wgpu::RenderPassColorAttachment {
                             view: &ewa.ewa_pbr_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -1528,6 +1535,7 @@ impl VoxletGpuRenderer {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 ewa_apass.set_bind_group(0, &self.surfel_cam_bg, &[]);
                 for draw in &surfel_draws {
@@ -1552,6 +1560,7 @@ impl VoxletGpuRenderer {
                     color_attachments: &[
                         Some(wgpu::RenderPassColorAttachment {
                             view: &targets.albedo_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
@@ -1560,6 +1569,7 @@ impl VoxletGpuRenderer {
                         }),
                         Some(wgpu::RenderPassColorAttachment {
                             view: &targets.normal_ao_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
@@ -1568,6 +1578,7 @@ impl VoxletGpuRenderer {
                         }),
                         Some(wgpu::RenderPassColorAttachment {
                             view: &targets.id_mat_view,
+                            depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
@@ -1578,6 +1589,7 @@ impl VoxletGpuRenderer {
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 ewa_rpass.set_pipeline(&self.surfel_ewa_resolve_pipeline);
                 ewa_rpass.set_bind_group(0, &ewa.ewa_resolve_bind_group, &[]);
@@ -1590,6 +1602,7 @@ impl VoxletGpuRenderer {
                 label: Some("voxlet-composite-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.composite_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -1599,6 +1612,7 @@ impl VoxletGpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             cpass.set_pipeline(&self.composite_pipeline);
             cpass.set_bind_group(0, &self.scene_bg, &[]);
@@ -1626,6 +1640,7 @@ impl VoxletGpuRenderer {
                 label: Some("voxlet-particles-and-effects-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.composite_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -1642,6 +1657,7 @@ impl VoxletGpuRenderer {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             if let Some(renderer) = self.actor_particles.as_ref().filter(|_| actor_fx.is_some()) {
                 renderer.draw(&mut ppass, &self.scene_bg);
@@ -1670,6 +1686,7 @@ impl VoxletGpuRenderer {
                 label: Some("voxlet-blit-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: output_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -1679,6 +1696,7 @@ impl VoxletGpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             bpass.set_pipeline(&self.blit_pipeline);
             bpass.set_bind_group(0, &targets.blit_bind_group, &[]);

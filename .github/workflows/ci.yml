@@ -22,12 +22,52 @@ jobs:
       - run: cargo clippy -p voxlet-ffi --features native-compiler --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo test -p voxlet-ffi --features native-compiler
+      - name: Read files from the first supported Voxlet release
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/voxlet-baseline"
+          mkdir -p "$base"
+          npm install --prefix "$base" --ignore-scripts --no-fund --no-audit @voxlet/cli@1.2.0
+          old="$base/node_modules/.bin/voxlet"
+          "$old" schema pixel-grid --example > "$base/star.json"
+          "$old" craft-pixel "$base/star.json" --out-pack "$base/pack" --out-vxc "$base/star.vxc"
+          "$old" pack-build "$base/pack" --out "$base/star.vxpack"
+          "$old" schema entity-v5 --example > "$base/entity.json"
+          "$old" entity build "$base/entity.json" --out "$base/hinge"
+          cargo build --locked -p voxlet-cli
+          target/debug/voxlet check "$base/star.vxpack" --json | jq -e '.ok and .stats.cards == 1'
+          target/debug/voxlet check "$base/star.vxc" --json | jq -e '.ok and .stats.actors == 1'
+          target/debug/voxlet inspect "$base/star.vxc" --summary --json | jq -e '.counts.card_frames == 2 and .actors[0].active_clip == "idle"'
+          target/debug/voxlet check "$base/hinge/reps/"*/asset.vxpack
+          target/debug/voxlet check "$base/hinge/reps/"*/scene.vxc
+          target/debug/voxlet entity build "$base/entity.json" --out "$base/reopened"
       - name: Check slim render-only WASM build
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown
       - name: Check standalone compiler without the player
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown --no-default-features --features web-compiler
       - name: Check web-compiler WASM feature
         run: cargo check -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
+
+  native:
+    name: Compile check for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-ios
+          - os: ubuntu-latest
+            target: aarch64-linux-android
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked -p voxlet-ffi --features native-compiler --target ${{ matrix.target }}
 
   sdk:
     name: TypeScript Core SDK Build

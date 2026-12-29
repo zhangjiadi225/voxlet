@@ -168,7 +168,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
         }
         let source = load_document(&mpath)
             .map_err(|e| e.to_string())?
-            .ok_or("--checks expects a v5 entity with editable parts")?;
+            .ok_or("--checks expects an entity with editable parts")?;
         let policy = voxlet_compiler::media::storage::read_json(path).map_err(|e| e.to_string())?;
         voxlet_authoring::repository::Index::create(&out, &source, policy)?.build
     } else {

@@ -108,7 +108,7 @@ impl Probe {
             pass.dispatch_workgroups(1, 1, 1);
         }
         encoder.copy_buffer_to_buffer(&self.words, 0, &self.readback, 0, 8);
-        let submission = renderer.queue.submit([encoder.finish()]);
+        let submission = renderer.queue.submit([encoder.finish()]).unwrap();
         let (tx, ready) = mpsc::channel();
         self.readback
             .slice(..)
@@ -126,7 +126,12 @@ impl Probe {
 
 impl Pending<'_> {
     fn receive(self, device: &wgpu::Device, presented: &SimFrameSnapshot) -> Option<Pixel> {
-        device.poll(wgpu::Maintain::WaitForSubmissionIndex(self.submission));
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission),
+                timeout: None,
+            })
+            .unwrap();
         self.ready.recv().unwrap().unwrap();
         // Logical frames can be shared by several cameras. Reject stale results
         // at delivery, even if the map callback ran before the newer draw.
@@ -135,7 +140,7 @@ impl Pending<'_> {
             && self.source.view_id == presented.view_id
             && self.source.camera_version == presented.camera_version;
         let pixel = current.then(|| {
-            let data = self.readback.slice(..).get_mapped_range();
+            let data = self.readback.slice(..).get_mapped_range().unwrap();
             let [group, depth] = bytemuck::pod_read_unaligned::<[u32; 2]>(&data);
             Pixel {
                 group: group as u16,
@@ -255,6 +260,7 @@ fn occlusion_camera_and_shared_groups() {
             format: renderer.surface_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default());
     let draw = |r: &mut VoxletGpuRenderer, b: &VoxletWorldBundle, f: &SimFrameSnapshot| {

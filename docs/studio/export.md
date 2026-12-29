@@ -26,7 +26,7 @@
 
 [本地作品库](../../apps/studio/src/features/projects/library.ts)使用 IndexedDB（浏览器内置的本地数据库）。摘要与工程文件在同一事务里写入，每次分配独立编号，重名也保留两份。打开前先解包并校验，失败时不替换舞台，删除需明确确认。网页内切换的草稿只在当前会话有效。
 
-[工程包](../../apps/studio/src/features/projects/archive.ts)以 `project.json` 记录类型 `voxlet-studio`、版本、标题、场景、素材表和分镜摘要。单角色和多角色工程均写版本 3。`scene.actors` 按演员标识记录初值，`scene.actor` 指示打开时的焦点和默认分镜目标。工作台只接受版本 3。工程、源稿和播放素材[各自定义版本](../ARCHITECTURE.md#版本由各格式独立决定)。
+[工程包](../../apps/studio/src/features/projects/archive.ts)以 `project.json` 记录类型 `voxlet-studio`、版本、标题、场景、素材表和分镜摘要。`scene.actors` 按演员标识记录初值，`scene.actor` 指示打开时的焦点和默认分镜目标。保存时由工具写入格式标识，打开时按[兼容性约定](../ARCHITECTURE.md#兼容性约定)检查工程和素材。
 
 `storyboard.json` 是可编辑演出来源。主素材固定使用 `source-0`，其余引用在工程内部重命名，相同内容只保留一份 `assets/N.vxc`。文件按原样存入，单包上限 256 MiB。打开时核对版本、相对路径、重复项、总量、素材头、引用闭合性、分镜和素材的 SHA-256 内容摘要，再用引擎解码检查。内容摘要用于检测损坏，不证明作者身份或授权。
 

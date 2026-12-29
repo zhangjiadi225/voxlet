@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { CLI_PACKAGE, SDK_PACKAGES, inspectEngine, stagePackage } from '../engine-packages.mjs';
+import { CLI_PACKAGE, SDK_PACKAGES, inspectEngine, releaseVersion, stagePackage } from '../engine-packages.mjs';
 import { checkInstallSize, prepareReleaseAssets, skillLinks } from '../release-assets.mjs';
 import release from '../../packages/distribution/release.cjs';
 import { clients, planAgent } from '../../packages/cli/scripts/agents.mjs';
@@ -19,6 +19,11 @@ function put(path, contents = 'fixture') {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, contents);
 }
+
+test('Rust, the CLI and all SDKs use the workspace release', () => {
+  const root = process.cwd();
+  assert.equal(releaseVersion(root), JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version);
+});
 
 test('only seven npm packages, with separate player and combined archives', t => {
   assert.deepEqual([...SDK_PACKAGES, CLI_PACKAGE].map(p => p.name), [

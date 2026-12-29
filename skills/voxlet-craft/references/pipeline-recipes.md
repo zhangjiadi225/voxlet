@@ -1,12 +1,14 @@
 # Voxlet Asset & World Production Recipes
 
-> **Self-discovery**: Every CLI builder supports `--help`, one-step `--out-vxc <file.vxc>`, and `--json`. Print valid JSON starter recipes anytime with `voxlet schema <pixel-grid|scene|pack|entity|storyboard|host-packet|batch-manifest> --example`.
+Use `voxlet <command> --help` to check the output options. `voxlet schema --list` lists available templates. Print a starter recipe with `voxlet schema <kind> --example`.
 
 ## Pipeline L0 — Zero-Image Pixel Sprites & Socket Props (`voxlet craft-pixel`)
 
 ```bash
+mkdir -p target
 voxlet schema pixel-grid --example > target/star.json
 voxlet craft-pixel target/star.json --out-vxc target/star.vxc --json
+voxlet check target/star.vxc
 voxlet render-qa target/star.vxc --out target/qa --sprite-qa --width 480 --height 480 --upscale 2
 ```
 
@@ -111,6 +113,8 @@ voxlet bake-mesh prop.obj --id prop_3d --resolution 128 \
   --out-pack target/prop_3d.vxpack --out-scene target/prop_3d.vxc --json
 ```
 
+Choose a mesh resolution for the detail visible at the intended size. Start with `64³` for small props or `128³` for a larger model. Compare higher resolutions at the same camera and output size. Use [`voxlet bench`](../../../docs/BENCHMARK_REPORT.md) for offscreen timings and measure playback on the target device before quoting a frame rate.
+
 ## Pipeline E — Canonical L0–L4 Entity Reuse (`voxlet entity`)
 
 ```bash
@@ -118,11 +122,6 @@ voxlet entity init hero --out hero/entity.json --anchor hero.png
 voxlet entity build hero/entity.json --out target/hero_build --qa
 voxlet entity inspect target/hero_build/entity-build.json --json
 ```
-
-Resolution guidelines:
-- `64³`: small handheld props / fast mobile previews
-- `128³`: hero statues, vehicles, planetary globes (`~318 FPS` on Apple M4 Metal at `upscale=1`)
-- `192³–256³`: showcase museum pieces (verify GPU memory & frame time via `voxlet bench`)
 
 ---
 

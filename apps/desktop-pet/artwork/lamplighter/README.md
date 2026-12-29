@@ -2,7 +2,7 @@
 
 [The original painting](../../src/art/visitor/lamplighter.png) guides the character and doubles as the fallback when live rendering is unavailable. The [portrait](rig/portrait.png) and [clothing](rig/parts.png) sheets were created for this character. The live desktop now uses the [Starbridge Courier](../star-courier/). The older seven sheets, [timings](clips.ts) and [compiler](build.mjs) are retained as source references for the previous animation.
 
-[Landmarks](../../src/art/visitor/rig.ts) guide the [reference builder](rig/build.mjs). The builder assembles a v5 entity with 30 parented layers. It registers the wrist, elbow, ankle and neck pivots, separate eye, mouth and hand drawings, book and lantern, ponytail and eleven tail joints. The engine handles parent transforms, filtering and compositing.
+[Landmarks](../../src/art/visitor/rig.ts) guide the [reference builder](rig/build.mjs). The builder assembles an entity with 30 parented layers. It registers the wrist, elbow, ankle and neck pivots, separate eye, mouth and hand drawings, book and lantern, ponytail and eleven tail joints. The engine handles parent transforms, filtering and compositing.
 
 For interactive trajectories and the current action library, see the [visitor](../../src/art/visitor/).
 

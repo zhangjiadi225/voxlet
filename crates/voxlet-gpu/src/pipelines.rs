@@ -128,7 +128,7 @@ pub(super) fn flat_pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }
@@ -153,6 +153,7 @@ pub(super) fn texture(
         format,
         usage,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -169,8 +170,8 @@ fn gbuffer_targets() -> [Option<wgpu::ColorTargetState>; 3] {
 fn gbuffer_depth() -> Option<wgpu::DepthStencilState> {
     Some(wgpu::DepthStencilState {
         format: wgpu::TextureFormat::Depth32Float,
-        depth_write_enabled: true,
-        depth_compare: wgpu::CompareFunction::LessEqual,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
         stencil: wgpu::StencilState::default(),
         bias: wgpu::DepthBiasState::default(),
     })
@@ -223,13 +224,13 @@ pub(super) fn create_emitter_pipelines(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
     (
@@ -371,8 +372,8 @@ pub(crate) fn create_voxlet_pipelines(
 
     let geom_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-geom-pll"),
-        bind_group_layouts: &[&scene_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&scene_bgl)],
+        immediate_size: 0,
     });
 
     let chunk_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -381,13 +382,13 @@ pub(crate) fn create_voxlet_pipelines(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_chunk"),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<ChunkVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &wgpu::vertex_attr_array![
                     0 => Float32x3, 1 => Float32x3, 2 => Float32, 3 => Uint32, 4 => Uint32
                 ],
-            }],
+            })],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -403,7 +404,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -414,12 +415,12 @@ pub(crate) fn create_voxlet_pipelines(
             module: &shader,
             entry_point: Some("vs_brick"),
             buffers: &[
-                wgpu::VertexBufferLayout {
+                Some(wgpu::VertexBufferLayout {
                     array_stride: 12,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                },
-                wgpu::VertexBufferLayout {
+                }),
+                Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<BrickInstanceGpu>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
@@ -427,7 +428,7 @@ pub(crate) fn create_voxlet_pipelines(
                         5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4,
                         9 => Uint32x4, 10 => Float32x4, 11 => Float32x4, 12 => Uint32x2
                     ],
-                },
+                }),
             ],
             compilation_options: Default::default(),
         },
@@ -444,7 +445,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -455,19 +456,19 @@ pub(crate) fn create_voxlet_pipelines(
             module: &shader,
             entry_point: Some("vs_card"),
             buffers: &[
-                wgpu::VertexBufferLayout {
+                Some(wgpu::VertexBufferLayout {
                     array_stride: 8,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Float32x2],
-                },
-                wgpu::VertexBufferLayout {
+                }),
+                Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<CardInstanceGpu>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
                         1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4,
                         5 => Uint32x4, 6 => Float32x4, 7 => Float32x4
                     ],
-                },
+                }),
             ],
             compilation_options: Default::default(),
         },
@@ -483,7 +484,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -503,8 +504,8 @@ pub(crate) fn create_voxlet_pipelines(
     });
     let card_effect_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-card-effect-pll"),
-        bind_group_layouts: &[&scene_bgl, &card_effect_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&scene_bgl), Some(&card_effect_bgl)],
+        immediate_size: 0,
     });
 
     let shatter_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -513,11 +514,11 @@ pub(crate) fn create_voxlet_pipelines(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_card_shatter"),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: 4,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![0 => Uint32],
-            }],
+            })],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -533,7 +534,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -543,13 +544,13 @@ pub(crate) fn create_voxlet_pipelines(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_card_morph"),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<MorphPixelGpu>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
                     0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32x2
                 ],
-            }],
+            })],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -564,7 +565,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -574,13 +575,13 @@ pub(crate) fn create_voxlet_pipelines(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_particle_morph"),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<MorphParticle3DGpu>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
                     0 => Float32x4, 1 => Float32x4, 2 => Uint32x2, 3 => Uint32x2
                 ],
-            }],
+            })],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -595,14 +596,14 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: depth_state,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
     let composite_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-composite-pll"),
-        bind_group_layouts: &[&scene_bgl, &gbuf_read_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&scene_bgl), Some(&gbuf_read_bgl)],
+        immediate_size: 0,
     });
     let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-composite-pipeline"),
@@ -626,14 +627,14 @@ pub(crate) fn create_voxlet_pipelines(
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
     let blit_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-blit-pll"),
-        bind_group_layouts: &[&blit_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&blit_bgl)],
+        immediate_size: 0,
     });
     let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-blit-pipeline"),
@@ -657,7 +658,7 @@ pub(crate) fn create_voxlet_pipelines(
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -755,8 +756,8 @@ pub(crate) fn create_voxlet_pipelines(
     let surfel_depth_state = gbuffer_depth();
     let surfel_depth_readonly_state = Some(wgpu::DepthStencilState {
         format: wgpu::TextureFormat::Depth32Float,
-        depth_write_enabled: false,
-        depth_compare: wgpu::CompareFunction::LessEqual,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
         stencil: wgpu::StencilState::default(),
         bias: wgpu::DepthBiasState::default(),
     });
@@ -797,8 +798,8 @@ pub(crate) fn create_voxlet_pipelines(
 
     let surfel_draw_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-draw-pll"),
-        bind_group_layouts: &[&surfel_cam_bgl, &surfel_draw_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&surfel_cam_bgl), Some(&surfel_draw_bgl)],
+        immediate_size: 0,
     });
 
     let surfel_quad_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -823,7 +824,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: surfel_depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -849,7 +850,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: surfel_depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -876,7 +877,7 @@ pub(crate) fn create_voxlet_pipelines(
             },
             depth_stencil: surfel_depth_state.clone(),
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -903,14 +904,14 @@ pub(crate) fn create_voxlet_pipelines(
             },
             depth_stencil: surfel_depth_readonly_state.clone(),
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
     let surfel_compute_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-compute-pll"),
-        bind_group_layouts: &[&surfel_cam_bgl, &surfel_compute_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&surfel_cam_bgl), Some(&surfel_compute_bgl)],
+        immediate_size: 0,
     });
     let surfel_compute_pipeline =
         device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -924,8 +925,8 @@ pub(crate) fn create_voxlet_pipelines(
 
     let surfel_pre_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-pre-pll"),
-        bind_group_layouts: &[&surfel_cam_bgl, &surfel_pre_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&surfel_cam_bgl), Some(&surfel_pre_bgl)],
+        immediate_size: 0,
     });
     let surfel_pre_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-surfel-pre-pipeline"),
@@ -949,7 +950,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: surfel_depth_state.clone(),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -976,7 +977,7 @@ pub(crate) fn create_voxlet_pipelines(
             },
             depth_stencil: surfel_depth_state.clone(),
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -1003,14 +1004,14 @@ pub(crate) fn create_voxlet_pipelines(
             },
             depth_stencil: surfel_depth_readonly_state,
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
     let surfel_ewa_resolve_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-ewa-resolve-pll"),
-        bind_group_layouts: &[&ewa_resolve_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&ewa_resolve_bgl)],
+        immediate_size: 0,
     });
     let surfel_ewa_resolve_pipeline =
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1031,14 +1032,14 @@ pub(crate) fn create_voxlet_pipelines(
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
     let surfel_morph_pll = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("voxlet-surfel-morph-pll"),
-        bind_group_layouts: &[&surfel_cam_bgl, &surfel_morph_bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&surfel_cam_bgl), Some(&surfel_morph_bgl)],
+        immediate_size: 0,
     });
     let surfel_morph_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("voxlet-surfel-morph-pipeline"),
@@ -1062,7 +1063,7 @@ pub(crate) fn create_voxlet_pipelines(
         },
         depth_stencil: surfel_depth_state,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 

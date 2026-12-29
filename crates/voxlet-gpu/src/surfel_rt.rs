@@ -27,7 +27,7 @@ pub(crate) use sampling::Sampling;
 fn scratch_limit(limits: &wgpu::Limits) -> usize {
     let bytes = limits
         .max_buffer_size
-        .min(u64::from(limits.max_storage_buffer_binding_size));
+        .min(limits.max_storage_buffer_binding_size);
     (bytes / std::mem::size_of::<PretransformedSurfelGpu>() as u64) as usize
 }
 
@@ -1314,10 +1314,10 @@ mod tests {
 
     #[test]
     fn scratch_falls_back_per_instance_at_either_storage_limit() {
-        let size = std::mem::size_of::<PretransformedSurfelGpu>() as u32;
+        let size = std::mem::size_of::<PretransformedSurfelGpu>() as u64;
         for (buffer, storage) in [(size * 20, size * 13 + 1), (size * 13, size * 20)] {
             let limit = scratch_limit(&wgpu::Limits {
-                max_buffer_size: buffer as u64,
+                max_buffer_size: buffer,
                 max_storage_buffer_binding_size: storage,
                 ..Default::default()
             });

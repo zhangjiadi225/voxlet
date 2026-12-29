@@ -8,11 +8,11 @@ Call `voxlet_entity_query` with the project as `path` and `{"op":"history"}` as 
 - `params` contains numeric ranges, defaults and the `allow_host` and `allow_action` permissions. `drivers` maps IDs to their inputs, targets, representation scopes and samples. Use an unfiltered description before editing shared declarations. A part selector limits the returned drivers and parameters.
 - `actions` gives the existing motion and parameter tracks. Check the whole motion range before adding any rotation. Preserve the fixed base. If a suitable host-writable parameter already drives only the intended parts, use it directly and skip the edit.
 
-Use `voxlet schema entity-edit --schema` or `voxlet://schemas/entity-edit` for the operation examples in `changes.items.properties.ops.items.allOf`. Check for v5, the specific key operations and `rig_drivers` before adding control. If the tool lacks support, retain the current revision and any valid earlier draft, report the missing operation and show only the evidence available. Respect locks and never use a calibration proposal to bypass a restriction.
+Use `voxlet schema entity-edit --schema` or `voxlet://schemas/entity-edit` for the operation examples in `changes.items.properties.ops.items.allOf`. Check for the specific key operations and `rig_drivers` before adding control. If the tool lacks support, retain the current revision and any valid earlier draft, report the missing operation and show only the evidence available. Respect locks and never use a calibration proposal to bypass a restriction.
 
 ## Trial a bounded rotation
 
-This request assumes a v5 surface called `solid` with a `bar` part whose existing swing reaches 45° within an 80° upper limit. A 30° offset keeps the combined pose within range. Substitute the actual project IDs, axis and safe range, choose a fresh operation ID and copy the current revision. Send the object as `request` to `voxlet_entity_edit` with the project as `path`.
+This request assumes a surface called `solid` with a `bar` part whose existing swing reaches 45° within an 80° upper limit. A 30° offset keeps the combined pose within range. Substitute the actual project IDs, axis and safe range, choose a fresh operation ID and copy the current revision. Send the object as `request` to `voxlet_entity_edit` with the project as `path`.
 
 ```json
 {
@@ -37,7 +37,7 @@ This request assumes a v5 surface called `solid` with a `bar` part whose existin
 }
 ```
 
-For this v5 source verify `candidate_schema_version` is 5, `active_revision` remains the original and `entry.candidate_revision` identifies the result. Query the candidate with top-level `draft` set to the operation ID. Check `describe`, `checks` and the saved `trial` audit. A failed check prevents acceptance. An unchanged or locked part needs no attempt to rewrite the source.
+Verify `candidate_schema_version` matches the source, `active_revision` remains the original and `entry.candidate_revision` identifies the result. Query the candidate with top-level `draft` set to the operation ID. Check `describe`, `checks` and the saved `trial` audit. A failed check prevents acceptance. An unchanged or locked part needs no attempt to rewrite the source.
 
 ## Compare the original and the candidate
 
@@ -60,7 +60,7 @@ can supply their own name and return the complete `review` object on acceptance.
 Leave the original active and deliver the operation ID and evidence when approval
 is pending. A live preview of a host override is additional evidence of behavior.
 
-## Other ordinary v5 edits
+## Other ordinary edits
 
 | Operation | Scope and lock | Before applying | Invalid example |
 | --- | --- | --- | --- |

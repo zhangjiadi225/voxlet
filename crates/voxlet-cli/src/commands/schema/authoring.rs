@@ -5,12 +5,12 @@ mod drivers;
 mod motion_links;
 mod staging;
 
-use super::SchemaDoc;
+use super::{SchemaDoc, ENTITY_SCHEMA_VERSION};
 use serde_json::{json, Value};
 
 pub(super) const LIVE_SOURCE: SchemaDoc = SchemaDoc {
-    kind: "entity-v5",
-    summary: "Named pixel layers, particle surfaces, timed tracks, drivers and live drawings",
+    kind: "entity-source",
+    summary: "Editable entity source with pixel layers, particle surfaces, tracks and drivers",
     used_by: "voxlet entity build <entity.json> --out project --checks checks.json",
     schema: live_source_schema,
     example: live_source_example,
@@ -35,7 +35,7 @@ pub(super) const EDIT: SchemaDoc = SchemaDoc {
 
 #[cfg(test)]
 pub(crate) fn source_example() -> Value {
-    json!({"schema_version":5,"entity_id":"pendulum","parts":{"bar":{"role":"lever","limits_deg":[-80,80]}},
+    json!({"schema_version":ENTITY_SCHEMA_VERSION,"entity_id":"pendulum","parts":{"bar":{"role":"lever","limits_deg":[-80,80]}},
     "actions":{"swing":{"beats_ms":[0,150,300],"angles_deg":{"bar":[0,45,0]}}},
     "representations":{
         "front":{"kind":"pixels","canvas":[8,8],"palette":{"a":"#50adff"},
@@ -47,7 +47,7 @@ pub(crate) fn source_example() -> Value {
 }
 pub(crate) fn source_schema() -> Value {
     json!({"type":"object","required":["schema_version","entity_id","parts","representations"],"properties":{
-        "schema_version":{"const":5},"entity_id":{"type":"string"},"display_name":{"type":"string"},"license":{"type":"string"},
+        "schema_version":{"const":ENTITY_SCHEMA_VERSION},"entity_id":{"type":"string"},"display_name":{"type":"string"},"license":{"type":"string"},
         "tags":{"type":"array","items":{"type":"string"}},
         "parts":{"type":"object","additionalProperties":{"type":"object","required":["role"],"properties":{
             "role":{"type":"string"},"parent":{"type":"string"},"side":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},
@@ -120,7 +120,7 @@ fn driver_source_schema() -> Value {
 fn live_source_example() -> Value {
     // A one-pixel straight RGBA8 drawing shared by two articulated parts.
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
-    json!({"schema_version":5,"entity_id":"hinge",
+    json!({"schema_version":ENTITY_SCHEMA_VERSION,"entity_id":"hinge",
         "parts":{"bar":{"role":"joint"},"tip":{"role":"tip","parent":"bar"}},
         "actions":{"swing":{"beats_ms":[0,150,300],"tracks":{"bar":{"kind":"angle","keys":[
             {"ms":0,"deg":0},{"ms":75,"deg":45},{"ms":300,"deg":0}

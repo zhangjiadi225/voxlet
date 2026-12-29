@@ -72,7 +72,6 @@ export interface StudioAsset {
   occupancyPct?: number;
   resolution?: string;
   vxcKb?: number;
-  benchFps?: number;
   defaultPreset?: string;
   defaultDragMode?: 'pan' | 'orbit';
   cameraPresets?: StudioCameraPreset[];
@@ -293,7 +292,6 @@ interface FactoryReportJob {
   representation?: string;
   occupancy_pct?: number;
   resolution?: string;
-  fps_p50?: number;
 }
 
 export async function loadFactoryAssets(): Promise<StudioAsset[]> {
@@ -347,7 +345,6 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
           occupancyPct: j.occupancy_pct,
           resolution: res,
           vxcKb,
-          benchFps: j.fps_p50,
           cameraPresets: isMesh ? SHOWROOM_3D_PRESETS : undefined,
         };
       });
@@ -455,11 +452,8 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
         dayImage: thumb,
         nightImage: thumb,
         clips: [],
-        notice:
-          item.notice ??
-          `Local 60fps Video Showcase · ${res} @ ${fps} FPS · Non-Commercial Local Preview`,
+        notice: item.notice ?? 'Non-Commercial Local Preview',
         resolution: res,
-        benchFps: fps,
         videoCompare: {
           sourceUrl: resolveShowcasePath(item.sourceUrl),
           embedSourceUrl: item.embedSourceUrl,

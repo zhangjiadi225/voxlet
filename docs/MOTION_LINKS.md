@@ -4,9 +4,9 @@ Use `actions.<action>.motion_links` for a relationship authored into one rig. Us
 
 ## Linking motion to a surface
 
-A moving tool can carry a second part, turn a gauge when it reaches a marker, or uncover a line as its tip travels. Declare these relationships under `actions.<action>.motion_links.<surface_rep>` in the v5 entity source. The list belongs to one action and one surface representation. Its ordering does not control evaluation.
+A moving tool can carry a second part, turn a gauge when it reaches a marker, or uncover a line as its tip travels. Declare these relationships under `actions.<action>.motion_links.<surface_rep>` in the entity source. The list belongs to one action and one surface representation. Its ordering does not control evaluation.
 
-The source owns the poses, anchors, measured path and parameter names. The cast chooses the material effect that consumes each parameter. Changing a source key and recompiling regenerates the dependent tracks. A v6 player samples ordinary bone and parameter keys at the actor's local clip time. Seeking, reversing, pausing, looping and replaying an export therefore need no contact history.
+The source owns the poses, anchors, measured path and parameter names. The cast chooses the material effect that consumes each parameter. Changing a source key and recompiling regenerates the dependent tracks. The player samples ordinary bone and parameter keys at the actor's local clip time. Seeking, reversing, pausing, looping and replaying an export therefore need no contact history.
 
 ## A working source
 
@@ -148,7 +148,7 @@ A crane moves a tool, a dock detects its arrival and a door opens. The crane, to
 }
 ```
 
-The composer looks up named surface anchors in the pinned, equipped asset map. The editable cast keeps those names. The scene stores local offsets and part IDs in a capability-gated v6 chunk. Refreshing an asset resolves its anchors again. Scenes without interactions have no extra chunk.
+The composer looks up named surface anchors in the pinned, equipped asset map. The editable cast keeps those names. The scene stores local offsets and part IDs in a capability-gated chunk. Refreshing an asset resolves its anchors again. Scenes without interactions have no extra chunk.
 
 - Omit `part` to use the actor root, or omit `anchor` to use the specified part's pivot. Add an optional `offset: [x, y, z]` in that frame before rotation and scale. An anchor name requires a surface part.
 - A follow translates the entire target actor until its target point coincides with the source point. Its pose, orientation, scale and motion clock remain independent. The underlying placement remains available when the constraint is removed.

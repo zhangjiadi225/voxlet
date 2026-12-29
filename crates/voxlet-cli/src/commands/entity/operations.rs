@@ -309,7 +309,7 @@ pub fn dispatch(
                     e.to_string()
                 }
             })?
-            .ok_or("expected an editable v5 source")?;
+            .ok_or("expected an editable entity source")?;
         let query: Query = serde_json::from_value(request).map_err(|e| e.to_string())?;
         return finish(query.run(&source, &Policy::default())?);
     }

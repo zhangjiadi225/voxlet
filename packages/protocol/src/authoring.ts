@@ -116,7 +116,7 @@ export interface VoxletPixelLayers {
   }>;
 }
 
-/** V5. Names and parents come from parts. Coordinates are absolute pixels
+/** Names and parents come from parts. Coordinates are absolute pixels
  * from the top left of the original canvas with positive Y downwards. */
 export interface VoxletLiveLayers {
   kind: 'pixels';

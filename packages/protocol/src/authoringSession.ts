@@ -25,7 +25,7 @@ export function checkAuthoringCommand(opened: VoxletSessionOpened, step: VoxletS
     for (const edit of change.ops) {
       if (edit.op !== 'insert_key' && edit.op !== 'update_key' && edit.op !== 'remove_key') continue;
       if (!caps?.source_versions.includes(5) || !caps.key_ops.includes(edit.op)) {
-        throw new Error(`Update the Voxlet compiler to use ${edit.op} (entity v5)`);
+        throw new Error(`Update the Voxlet compiler to use ${edit.op}`);
       }
       if (edit.op !== 'remove_key') {
         const kind = 'deg' in edit.key ? 'angle' : 'trs';

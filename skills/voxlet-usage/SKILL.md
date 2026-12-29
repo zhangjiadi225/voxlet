@@ -13,50 +13,51 @@ Use this skill when running the `voxlet` CLI, launching or deploying **VOXLET ST
 
 For timed scenes see [motion and transport](../../docs/MOTION.md) and [staging](../../docs/STAGING.md). Use [motion links](../../docs/MOTION_LINKS.md) for parts in one rig and `cast.environment.interactions` for independent actors. For [semantic import and inpainting](../../docs/MODEL_PLANES.md), inspect `voxlet schema planes --example`. Use `--parts` with reviewed layers or `--provider` for automatic segmentation. Use a trusted `--inpaint` adapter and confirm the target masks before sending any artwork.
 
-For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh. Source v5, Studio v3, VXC v6 and VXPACK v6 are required.
+For editable worlds, read [the command workflow](../../docs/PARTICLE_WORLDS.md) before using `split`, `preview_cpu`, `budget` or `world_trial`. Use the library root for edits and the scene directory for `world_history`. Load a scene directory with `voxlet_load_scene` and pass its prior `base_scene_id` on refresh.
 
 For [named sites](../../docs/PARTICLE_WORLDS.md#find-and-reserve-a-site), use `world_sites` for a saved pose or `voxlet_observe_sites` for the current mounted simulation. Keep the publication token for world edits and the live cursor for control packets. For a [renderer-free handoff](../../docs/SPRITE_PLAN.md#share-selected-drawings), use a local sheet with `voxlet_entity_edit` and `mode:"drawing"`.
 
 For [live edits](../../docs/LIVE_WORLD_EDITS.md) use `voxlet_world_edit` in native MCP. Read the generation, group related actor changes and ordered paint strokes in one edit, then poll and apply the job. Undo restores that whole step. Stage reviewed changes and follow the returned `kind`. Address each required review before accepting a [mixed transaction](../../docs/LIVE_WORLD_EDITS.md#publish-and-restore-a-group). Reload the accepted publication and read its current asset paths.
 
-Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc` v6** chunked container (pure LZ4 + per-chunk FNV64 checksums, gates v6 capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
+Voxlet combines **5 rendering primitives** inside an independently addressable **`.vxc`** chunked container (pure LZ4 + per-chunk FNV64 checksums, checks required capabilities for rig/view drivers, sparse surfel morphs, discrete appearance and live layers):
 1. **Static Macro World (`32³` sparse chunks)**: Greedy-meshed voxel terrain & architecture.
 2. **Dynamic Articulated Bricks (OBB / `SparseSurfaceVolume`)**: Rigid skeletal parts OR modeling-grade `8×8×8` sparse surface shells (`up to 384³`) with 512-bit occupancy bitmask VRAM compression, RGB8 + octahedral smooth normals + studio PBR (`MaterialKind::SparsePbrSurface = 8`).
 3. **3D Hollow Surface Particle Shells (`SurfelAsset`)**: 4-bone GPU-skinned surfels with Compute pre-transform + `draw_indirect`, progressive LOD tiers, and 2-Pass EWA splatting.
 4. **2.5D / 2D Pixel Cards (`PixelCardAsset`)**: 256-color Indexed-Delta (with 24-frame motion-compensated GOPs & 8-slot LRU GPU page window), lossless RGBA8, or material-palette animated sprites with `yaw/pitch/roll` articulation.
 5. **Choreography, Persistent Particles & Native Media**: Spline patrol actors, 7-state Pixel Agent runtime, opt-in GPU Compute Ping-Pong persistent particle emitter (`setParticleEmitter` / `spawnParticleBurst`), native-resolution `.vxasset`/`.vxvideo` Gaussian/aligned particle renderer, water reflection, and camera tours.
 
-## 1. Build & Run the CLI
+## 1. Run the CLI
+
+In an app with `@voxlet/cli` installed locally, use `npx voxlet --help`. The first invocation caches a matching platform binary. For a source build, the following commands use the development profile.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --release -p voxlet-cli
-./target/release/voxlet --help            # grouped 4-category router
-./target/release/voxlet <cmd> --help      # usage + real copy-paste examples for any command
-./target/release/voxlet schema --list     # JSON Schema + minimal valid --example templates
-./target/release/voxlet inspect scene.vxc --summary --json  # exact actor_id / clip_id / socket_id
+cargo build -p voxlet-cli
+./target/debug/voxlet --help
+./target/debug/voxlet schema --list
+./target/debug/voxlet inspect examples/scenes/voxbot-3d-stage/scene.json --summary --json
 ```
 
-### Install the CLI, skills and MCP server
+### Optional global CLI, skills and MCP registration
 
-Run `npx -y @voxlet/cli setup` for detected Codex, Claude Code and Cursor clients. For one client append `--agent codex`, `--agent claude-code` or `--agent cursor`. The installer registers a persistent global launcher. Do not add a second MCP entry. For releases before setup was introduced, use manual configuration.
+Conversion, playback and manual MCP use work without setup. For a persistent installation, review the [configuration files and skill links](references/cli-reference.md#npm-launcher-management) first. Use `--agent` to select one client. Omitting it targets every detected client. Avoid duplicate MCP entries.
 
 ### Manual MCP Server Configuration (`.mcp.json`)
 
-Connect any MCP-compatible AI coding agent (Claude Code, Cursor, Codex, Antigravity) with zero Rust install:
+With the CLI installed in the project, run the following configuration from the project root.
 
 ```json
 {
   "mcpServers": {
     "voxlet": {
       "command": "npx",
-      "args": ["-y", "@voxlet/cli", "mcp"]
+      "args": ["--no", "voxlet", "mcp"]
     }
   }
 }
 ```
 
-Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [v5 entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
+Discover available operations with `tools/list`, `resources/list` and `prompts/list`. For [entity authoring](../../docs/AUTHORING.md), use the local build's `voxlet mcp`, the `author-entity` prompt, `voxlet_entity_query` and `voxlet_entity_edit`. The tools share request bodies with `entity query` and `entity edit`. Check the running server's capabilities before using new fields.
 
 Read [per-target receipts](../../docs/AUTHORING.md#check-a-live-instruction) before retrying. Use `{"observe":["mira"]}` with `voxlet_send_packet` for a read-only sample. Omit timestamps in `voxlet_render_view` for the current pose. For [one pending instance](../../docs/AUTHORING.md#preview-a-change-on-one-actor), pass the library as `path` and put `preview` inside the scene request. Entity queries use a top-level `draft` instead. Check omitted frames with [image_index](../../docs/AUTHORING.md#retrieve-matching-frames).
 
@@ -68,14 +69,11 @@ For [particle imports](../../docs/AUTHORING.md#split-one-editable-target), use `
 
 Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabled build (`web-compiler` or `native-compiler`). These operations return files and evidence. The host saves revisions and manages approval. Playback-only builds can remain lean.
 
-Use [official examples](../../examples/) for a portable first run. The following optional commands require the separate non-commercial showcase and its local benchmark inputs.
+Use the [MIT examples](../../examples/) for [offscreen benchmarks](../../docs/BENCHMARK_REPORT.md). The [non-commercial showcase](../../showcase/NOTICE.md) requires separately prepared inputs.
+
 ```bash
-./target/release/voxlet check showcase/packs/deepseek-whale/pack.json
-./target/release/voxlet check showcase/scenes/deepseek-whale-stage/scene.json
-./target/release/voxlet build showcase/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc
-./target/release/voxlet inspect target/qingming.vxc --json
-./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 180 --width 1920 --height 1080 --upscale 2
-./target/release/voxlet batch showcase/factory/.cache/manifest.json --out showcase/factory/out --render-qa --qa-size 480 --bench-frames 60 --upscale 1
+./target/debug/voxlet check examples/scenes/voxbot-3d-stage/scene.json
+./target/debug/voxlet bench examples/scenes/voxbot-3d-stage/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
 ```
 
 See [`references/cli-reference.md`](./references/cli-reference.md) for all subcommands and flags.
@@ -123,5 +121,5 @@ pnpm run check   # clippy -D warnings + cargo test --workspace + pnpm run build:
 
 ## Reference Files
 
-- [`references/cli-reference.md`](./references/cli-reference.md) — Complete flag reference for all 18 `voxlet` CLI subcommands (`schema`, `--out-vxc`, `--json`, `inspect --summary`)
+- [`references/cli-reference.md`](./references/cli-reference.md) — Command examples, output options and launcher management. Use `voxlet <command> --help` for the installed version.
 - [`references/host-integration.md`](./references/host-integration.md) — React Native, Web, iOS, Android, `HostPacket`/`MediaPacket` commands, and `VoxletLimits` integration guide

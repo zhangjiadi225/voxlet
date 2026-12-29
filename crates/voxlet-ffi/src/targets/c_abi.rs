@@ -93,9 +93,9 @@ pub unsafe extern "C" fn voxlet_runtime_attach_metal_layer(
         return -1;
     }
     let rt = &mut *handle;
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let surface_res = instance.create_surface_unsafe(
         wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(ca_metal_layer),

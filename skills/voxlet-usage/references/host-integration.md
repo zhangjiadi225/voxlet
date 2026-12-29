@@ -200,9 +200,9 @@ export function AvatarWidget({ uri, posterUri, rev, state }: { uri: string; post
 
 Available on-device compiler functions (`@voxlet/react-native`):
 - `isVoxletNativeAvailable()` — true only when the Expo module AND Rust native library are loaded (false in Expo Go or unsupported 32-bit Android ABIs)
-- `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` v6 + optional CPU transparent `poster.png`
-- `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` v6 + optional `poster.png`
-- `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc` v6
+- `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` + optional CPU transparent `poster.png`
+- `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` + optional `poster.png`
+- `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc`
 - `inspectVxcBundle(vxcPath)` & `validateVxcBundle(vxcPath, strictSpatial?)` — offline metadata & structural/spatial validation
 - `VOXLET_AGENT_TOOLS`, `VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT` (from `@voxlet/protocol`) & `createVoxletNativeToolExecutor({ outputDir, onPacket })` (from `@voxlet/react-native`) — plug-and-play LLM Function Calling tool schemas + sandboxed executor for mobile/embedded agents with no shell or stdio MCP subprocess
 
@@ -233,13 +233,13 @@ export function WebStage() {
 ## 5. Sandbox Guardrails (`VoxletLimits`)
 
 Defaults in `crates/voxlet-format/src/lib.rs`:
-- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` v6 as well)
+- `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` as well)
 - `max_chunks`: `4096`
 - `max_bricks`: `2048`
 - `max_actors`: `8192`
 - `max_instances_per_frame`: `65,536`
 - `max_surfels`: `1024` / `max_surfel_points_per_asset`: `1,000,000` / `max_surfel_points_per_frame`: `1,500,000` (enforced before decoding Surfel LOD tiers)
-- `max_morph_targets`: `64` / `max_morph_deltas_per_surfel`: `8` / `max_morph_total_deltas`: `2,000,000` / `max_drivers_per_rig`: `256` (`.vxc` v6 extension guardrails)
+- `max_morph_targets`: `64` / `max_morph_deltas_per_surfel`: `8` / `max_morph_total_deltas`: `2,000,000` / `max_drivers_per_rig`: `256` (`.vxc` extension guardrails)
 
 ## 6. Cross-Platform Packaging (`xtask` + `scripts/npm-publish.mjs`)
 
@@ -267,7 +267,7 @@ Both native packaging commands use the release-derived Cargo `mobile` profile. T
 
 The mobile profile optimizes for size and aborts on a Rust panic. Ordinary request errors still use the existing return values. Android keeps frame pointers but omits optional unwind tables, which can shorten native crash traces. When available, the NDK or Rust linker groups similar code and data for better download compression. The size report printed by `xtask` measures the uncompressed library, before app packaging.
 
-The tagged release workflow requires every platform build. Local dry runs may omit unavailable targets. `target/npm-pack/release/` contains the non-npm downloads and `SHA256SUMS`. The packer checks compressed install totals and native slice sizes against the measured 1.1.0 budgets. The release job verifies uploaded checksums before publishing the same seven inspected npm tarballs. Use `pnpm run pack:engine` for only the six SDK packages and native libraries.
+The tagged release workflow requires every platform build. Local dry runs may omit unavailable targets. `target/npm-pack/release/` contains the non-npm downloads and `SHA256SUMS`. The packer checks compressed install totals and native slice sizes against the [size budgets](../../../scripts/release-assets.mjs). The release job verifies uploaded checksums before publishing the same seven inspected npm tarballs. Use `pnpm run pack:engine` for only the six SDK packages and native libraries.
 
 ### Native distribution
 
@@ -283,4 +283,4 @@ Choose a single version and mode across the app. On [GitHub Releases](https://gi
 - Expo and bare React Native projects with Expo modules use the same CocoaPods and Gradle hooks. The npm package pins the file and content hashes. Install Node.js, curl and tar with XZ support on the build machine. Gradle follows `android.injected.build.abi` or `reactNativeArchitectures`, defaulting to both supported ABIs. For a device-only build use `-PreactNativeArchitectures=arm64-v8a`.
 - The first native build needs network access to the matching release. To prepare an offline builder, cache the contents of `$XDG_CACHE_HOME/voxlet` (default `~/.cache/voxlet`) after preparing the same platform and version. A cache hit verifies the extracted files. A missing download or wrong digest stops the build. No networking or extraction code runs inside the app.
 
-The 1.1.0 release uses its original platform npm dependencies. Existing pinned apps keep that distribution. Remove explicit legacy native package dependencies when upgrading to the new React Native bridge.
+Install a single React Native bridge. It resolves the matching native libraries without separate platform npm packages.

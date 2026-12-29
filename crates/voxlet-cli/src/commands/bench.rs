@@ -161,6 +161,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -176,19 +177,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let snap = sim.step(16.667);
         let _ = renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height);
     }
-    renderer.device.poll(wgpu::Maintain::Wait);
+    renderer
+        .device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| e.to_string())?;
 
     let mut sim_times_ms = Vec::with_capacity(frames);
     let mut total_frame_times_ms = Vec::with_capacity(frames);
     let mut last_stats = None;
 
-    // Pass 1: Sustained pipelined GPU throughput (no per-frame Maintain::Wait pipeline flush).
+    // Pass 1: Sustained pipelined GPU throughput (one wait at the end).
     let t_pipe = Instant::now();
     for _ in 0..frames {
         let snap = sim.step(16.667);
         last_stats = Some(renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height));
     }
-    renderer.device.poll(wgpu::Maintain::Wait);
+    renderer
+        .device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| e.to_string())?;
     let pipelined_avg_ms = (t_pipe.elapsed().as_secs_f64() * 1000.0) / frames.max(1) as f64;
     let pipelined_fps = 1000.0 / pipelined_avg_ms.max(0.001);
 
@@ -199,7 +206,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let sim_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let stats = renderer.render_to_view(&sim.bundle, &snap, &out_view, width, height);
-        renderer.device.poll(wgpu::Maintain::Wait);
+        renderer
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| e.to_string())?;
         let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         sim_times_ms.push(sim_ms);
@@ -246,6 +256,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "adapter_device_type": adapter_device_type,
                 "width": width,
                 "height": height,
+                "virtual_width": st.virtual_width,
+                "virtual_height": st.virtual_height,
                 "upscale": upscale,
                 "frames": frames,
                 "actors": sim.bundle.actors.len(),
@@ -274,28 +286,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         );
     } else {
         println!(
-            "=== Voxlet Scale Benchmark ({width}x{height}, {} rigged actors, {} dynamic OBB bricks/frame, {} surfel instances / {} active surfels) ===\n  \
+            "=== Voxlet Offscreen Benchmark ({} actors, {frames} frames per pass) ===\n  \
              GPU Adapter                : {} ({} / {})\n  \
+             Last frame size            : {}x{} internal -> {width}x{height} output\n  \
              Simulation + IK + Crowd AI : p50 = {:.3} ms | p95 = {:.3} ms\n  \
-             GPU Pipelined Throughput   : avg = {:.3} ms ({:.0} FPS)\n  \
-             Total Sim + GPU Sync Frame : p50 = {:.3} ms ({:.0} FPS) | p95 = {:.3} ms ({:.0} FPS)\n  \
+             Pipelined throughput       : avg = {:.3} ms ({:.0} offscreen frames/s)\n  \
+             Total Sim + GPU Sync Frame : p50 = {:.3} ms | p95 = {:.3} ms\n  \
              GPU Draw Batching          : {} visible chunks, {} bricks, {} cards, {} surfel instances ({} surfels)\n  \
              Last frame                 : surfel_compute={}, compute_dispatches={}, ewa_draws={}, point_draws={}, voxel_pool_mib={:.3}",
             sim.bundle.actors.len(),
-            st.brick_instances,
-            st.surfel_instances,
-            st.active_surfels,
             adapter_name,
             adapter_backend,
             adapter_device_type,
+            st.virtual_width,
+            st.virtual_height,
             p50_sim,
             p95_sim,
             pipelined_avg_ms,
             pipelined_fps,
             p50_tot,
-            1000.0 / p50_tot.max(0.01),
             p95_tot,
-            1000.0 / p95_tot.max(0.01),
             st.visible_chunks,
             st.brick_instances,
             st.card_instances,

@@ -4,7 +4,7 @@ An action has a local clock that advances even when the camera culls the actor o
 
 ## Linked actors and scene time
 
-Use an exact `sync_group` name on each stationary cast member that should scrub together. Membership travels with the compiled actor in a v6 scene (capability `CAP_SYNC_GROUPS`). Each actor keeps its own clip and can lead by `phase_ms`, from zero through the authored clip duration. A duet might use the following cast fragment.
+Use an exact `sync_group` name on each stationary cast member that should scrub together. Membership travels with the compiled actor in a scene (capability `CAP_SYNC_GROUPS`). Each actor keeps its own clip and can lead by `phase_ms`, from zero through the authored clip duration. A duet might use the following cast fragment.
 
 ```json
 {

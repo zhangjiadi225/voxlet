@@ -59,6 +59,7 @@ impl PixelGbufferTargets {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
             (tex, view)
@@ -82,6 +83,7 @@ impl PixelGbufferTargets {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let zeros = vec![0u8; (vw as usize) * (vh as usize) * 4];
         queue.write_texture(
@@ -118,6 +120,7 @@ impl PixelGbufferTargets {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -202,6 +205,7 @@ impl PixelGbufferTargets {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 tex.create_view(&wgpu::TextureViewDescriptor::default())
             };

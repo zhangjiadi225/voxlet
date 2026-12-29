@@ -79,7 +79,9 @@ fn time_four_actor_replay_to_four_seconds() {
     let mut run = |skip: bool| {
         let mut sim = performance::stage(&world);
         gpu.apply_effect_command(&sim.bundle, effects()).unwrap();
-        gpu.device.poll(wgpu::Maintain::Wait);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let start = Instant::now();
         // 160 original input steps and one final zero-time presentation.
         for i in 0..=160 {
@@ -95,7 +97,9 @@ fn time_four_actor_replay_to_four_seconds() {
                 gpu.render_to_view(&sim.bundle, &sample.frame, &view, N, N);
             }
         }
-        gpu.device.poll(wgpu::Maintain::Wait);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let ms = start.elapsed().as_secs_f64() * 1000.;
         assert_eq!(sim.time_ms, 4000);
         let rgba = readback_texture_rgba8(&gpu.device, &gpu.queue, &target, N, N).unwrap();

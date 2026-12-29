@@ -1,6 +1,36 @@
 //! 256-byte row-aligned headless GPU texture-to-RGBA8 readback for visual QA & video export.
 
 use crate::types::GpuError;
+use std::sync::mpsc;
+
+// A blocking read must have a waitable copy. Browser WebGPU never supplies
+// a submission index, and a failed native submission can omit it too.
+fn submit_copy(
+    queue: &wgpu::Queue,
+    encoder: wgpu::CommandEncoder,
+) -> Result<wgpu::SubmissionIndex, GpuError> {
+    queue
+        .submit([encoder.finish()])
+        .ok_or_else(|| GpuError::BufferMap("GPU copy did not return a waitable submission".into()))
+}
+
+fn wait_for_map(
+    device: &wgpu::Device,
+    submission: wgpu::SubmissionIndex,
+    ready: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+) -> Result<(), GpuError> {
+    // Later frames in the export queue can remain in flight.
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: None,
+        })
+        .map_err(|e| GpuError::BufferMap(e.to_string()))?;
+    ready
+        .recv()
+        .map_err(|e| GpuError::BufferMap(e.to_string()))?
+        .map_err(|e| GpuError::BufferMap(e.to_string()))
+}
 
 pub(crate) fn readback_texture_rgba8(
     device: &wgpu::Device,
@@ -44,19 +74,18 @@ pub(crate) fn readback_texture_rgba8(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit(std::iter::once(encoder.finish()));
+    let submission = submit_copy(queue, encoder)?;
 
     let slice = readback_buf.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, ready) = mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    device.poll(wgpu::Maintain::Wait);
-    rx.recv()
-        .map_err(|e| GpuError::BufferMap(e.to_string()))?
-        .map_err(|e| GpuError::BufferMap(e.to_string()))?;
+    wait_for_map(device, submission, ready)?;
 
-    let mapped = slice.get_mapped_range();
+    let mapped = slice
+        .get_mapped_range()
+        .map_err(|e| GpuError::BufferMap(e.to_string()))?;
     let mut rgba = Vec::with_capacity((unpadded_bytes_per_row * height) as usize);
     for row in 0..height {
         let start = (row * padded_bytes_per_row) as usize;
@@ -75,8 +104,8 @@ pub use ring::MAX_FRAMES_IN_FLIGHT;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ring {
-    use super::GpuError;
-    use std::{collections::VecDeque, sync::mpsc};
+    use super::{mpsc, submit_copy, wait_for_map, GpuError};
+    use std::collections::VecDeque;
 
     pub const MAX_FRAMES_IN_FLIGHT: usize = 3;
 
@@ -176,7 +205,7 @@ mod ring {
                 texture.size(),
             );
             let (tx, ready) = mpsc::channel();
-            let submission = queue.submit([encoder.finish()]);
+            let submission = submit_copy(queue, encoder)?;
             slot.buffer
                 .slice(..)
                 .map_async(wgpu::MapMode::Read, move |result| {
@@ -201,15 +230,13 @@ mod ring {
                 .pending
                 .pop_front()
                 .ok_or_else(|| GpuError::BufferMap("no pending frame".into()))?;
-            // Wait only for this copy, never for submissions behind it in the FIFO.
-            device.poll(wgpu::Maintain::WaitForSubmissionIndex(submission));
-            ready
-                .recv()
-                .map_err(|e| GpuError::BufferMap(e.to_string()))?
-                .map_err(|e| GpuError::BufferMap(e.to_string()))?;
-
+            wait_for_map(device, submission, ready)?;
             let rgba = unpack_rows(
-                &slot.buffer.slice(..).get_mapped_range(),
+                &slot
+                    .buffer
+                    .slice(..)
+                    .get_mapped_range()
+                    .map_err(|e| GpuError::BufferMap(e.to_string()))?,
                 slot.size[0],
                 slot.pitch,
             );

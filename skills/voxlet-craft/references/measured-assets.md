@@ -31,7 +31,7 @@ Start with the [wrist query](../../../examples/authoring/inspector/check-wrist.j
 
 ## Measure and sample a patch
 
-Use an existing box, plane, cylinder or revolution profile when it describes the part. For an irregular strip or shell with measured sections, [loft.mjs](../scripts/loft.mjs) interpolates between corresponding landmarks and emits a v5 `shape` with named points. It needs Node.js only. The section coordinates are local to the patch. This small roof strip illustrates the file format.
+Use an existing box, plane, cylinder or revolution profile when it describes the part. For an irregular strip or shell with measured sections, [loft.mjs](../scripts/loft.mjs) interpolates between corresponding landmarks and emits a `shape` with named points. It needs Node.js only. The section coordinates are local to the patch. This small roof strip illustrates the file format.
 
 ```json
 {

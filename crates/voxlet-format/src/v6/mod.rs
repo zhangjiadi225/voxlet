@@ -181,7 +181,7 @@ pub fn encode_with_cache(
     }
     let total_count = core_count + ext_entries.len();
     if total_count > limits.max_chunks {
-        return Err(FormatError::LimitExceeded("too many v6 chunks".into()));
+        return Err(FormatError::LimitExceeded("too many scene chunks".into()));
     }
     let new_dir_len = total_count * ENTRY_SIZE;
     let delta_offset = (ext_entries.len() * ENTRY_SIZE) as u64;
@@ -258,7 +258,7 @@ fn split_v6(
     let caps = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
     if caps == 0 || (caps & !KNOWN_CAPABILITIES) != 0 {
         return Err(FormatError::Codec(format!(
-            "unsupported v6 capability bits: {caps:#x}"
+            "unsupported scene capability bits: {caps:#x}"
         )));
     }
     // Inventory readers do not decode the table that owns the mask column.
@@ -269,15 +269,15 @@ fn split_v6(
     }
     let count = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
     if count > limits.max_chunks {
-        return Err(FormatError::LimitExceeded("too many v6 chunks".into()));
+        return Err(FormatError::LimitExceeded("too many scene chunks".into()));
     }
     let dir_checksum = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
     let dir_len = count
         .checked_mul(ENTRY_SIZE)
-        .ok_or_else(|| FormatError::LimitExceeded("v6 directory overflow".into()))?;
+        .ok_or_else(|| FormatError::LimitExceeded("scene directory overflow".into()))?;
     let dir_bytes = bytes
         .get(HEADER_SIZE..HEADER_SIZE + dir_len)
-        .ok_or_else(|| FormatError::Codec("truncated v6 directory".into()))?;
+        .ok_or_else(|| FormatError::Codec("truncated scene directory".into()))?;
     let actual_dir_checksum = fnv1a_64(dir_bytes);
     if actual_dir_checksum != dir_checksum {
         return Err(FormatError::ChecksumMismatch {
@@ -299,7 +299,7 @@ fn split_v6(
         let codec = e[2];
         let flags = e[3];
         if flags != 0 {
-            return Err(FormatError::Codec("unsupported v6 chunk flags".into()));
+            return Err(FormatError::Codec("unsupported scene chunk flags".into()));
         }
         let asset_idx = u32::from_le_bytes(e[4..8].try_into().unwrap());
         let sub_idx = u32::from_le_bytes(e[8..12].try_into().unwrap());
@@ -312,20 +312,20 @@ fn split_v6(
                 .checked_add(comp_len as u64)
                 .is_none_or(|end| end > bytes.len() as u64)
         {
-            return Err(FormatError::Codec("v6 chunk outside payload".into()));
+            return Err(FormatError::Codec("scene chunk outside payload".into()));
         }
         if !entries.insert((kind, asset_idx, sub_idx))
             || (kind >= 7 && sub_idx != 0)
             || (kind >= VxcChunkKind::LiveLayers as u16 && asset_idx != 0)
         {
             return Err(FormatError::Codec(
-                "duplicate or invalid v6 directory index".into(),
+                "duplicate or invalid scene directory index".into(),
             ));
         }
         ranges.push((offset, offset + u64::from(comp_len)));
         remaining = remaining
             .checked_sub(uncomp_len as usize)
-            .ok_or_else(|| FormatError::LimitExceeded("v6 uncompressed byte budget".into()))?;
+            .ok_or_else(|| FormatError::LimitExceeded("scene uncompressed byte budget".into()))?;
         if kind <= 6 {
             base_entries_raw.push(e.to_vec());
         } else if matches!(kind, 7..=12) {
@@ -333,7 +333,9 @@ fn split_v6(
                 kind, codec, asset_idx, sub_idx, offset, comp_len, uncomp_len, checksum,
             ));
         } else {
-            return Err(FormatError::Codec(format!("unknown v6 chunk kind {kind}")));
+            return Err(FormatError::Codec(format!(
+                "unknown scene chunk kind {kind}"
+            )));
         }
     }
 
@@ -356,7 +358,7 @@ fn split_v6(
     }
     ranges.sort_unstable();
     if ranges.windows(2).any(|p| p[0].1 > p[1].0) {
-        return Err(FormatError::Codec("overlapping v6 chunks".into()));
+        return Err(FormatError::Codec("overlapping scene chunks".into()));
     }
     // Reconstruct a temporary valid core slice to reuse the audited core decoder.
     let core_count = base_entries_raw.len();
@@ -367,7 +369,7 @@ fn split_v6(
         let off = u64::from_le_bytes(e[12..20].try_into().unwrap());
         let new_off = off
             .checked_sub(shift)
-            .ok_or_else(|| FormatError::Codec("v6 base offset underflow".into()))?;
+            .ok_or_else(|| FormatError::Codec("scene base offset underflow".into()))?;
         e[12..20].copy_from_slice(&new_off.to_le_bytes());
         core_dir.extend_from_slice(&e);
     }
@@ -410,7 +412,7 @@ fn apply_v6_extensions(
         let raw = match codec {
             0 => {
                 if comp_len != uncomp_len {
-                    return Err(FormatError::Codec("v6 raw chunk length mismatch".into()));
+                    return Err(FormatError::Codec("scene raw chunk length mismatch".into()));
                 }
                 slice.to_vec()
             }
@@ -419,11 +421,11 @@ fn apply_v6_extensions(
                 let len = lz4_flex::block::decompress_into(slice, &mut buf)
                     .map_err(|e| FormatError::Decompress(e.to_string()))?;
                 if len != buf.len() {
-                    return Err(FormatError::Codec("v6 LZ4 length mismatch".into()));
+                    return Err(FormatError::Codec("scene LZ4 length mismatch".into()));
                 }
                 buf
             }
-            _ => return Err(FormatError::Codec("unknown v6 chunk codec".into())),
+            _ => return Err(FormatError::Codec("unknown scene chunk codec".into())),
         };
         let actual_cs = fnv1a_64(&raw);
         if actual_cs != checksum {
@@ -529,7 +531,7 @@ fn apply_v6_extensions(
         || ((caps & CAP_DISCRETE_APPEARANCE) != 0 && !saw_appearance)
     {
         return Err(FormatError::Codec(
-            "missing required v6 capability chunk".into(),
+            "missing required scene capability chunk".into(),
         ));
     }
     bundle.validate_limits(limits)
@@ -558,7 +560,7 @@ fn check_core_manifest(bundle: &VoxletWorldBundle) -> Result<(), FormatError> {
         .any(|actor| actor.behavior.sync_group().is_some())
     {
         return Err(FormatError::Codec(
-            "missing v6 sync-group capability".into(),
+            "missing scene sync-group capability".into(),
         ));
     }
     Ok(())

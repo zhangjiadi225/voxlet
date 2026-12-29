@@ -83,7 +83,9 @@ pub const SURFACE_BLOCK_WORDS: usize = SUBBLOCK_VOXELS * 2; // 512 voxels * (RGB
 pub enum FormatError {
     #[error("invalid .vxc magic header")]
     InvalidMagic,
-    #[error("unsupported Voxlet binary schema version {0} (expected {VXC_SCHEMA_VERSION})")]
+    #[error(
+        "unsupported Voxlet binary format (file header {0}). Open with a compatible Voxlet release"
+    )]
     UnsupportedVersion(u16),
     #[error(
         "checksum mismatch in .vxc payload (expected {expected:#018x}, actual {actual:#018x})"

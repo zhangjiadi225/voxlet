@@ -52,7 +52,9 @@ fn plain_playback(pick: fn(&VoxletSimulation, &VoxletGpuRenderer, u64, &str) -> 
     let mut gpu = VoxletGpuRenderer::new_headless(1).unwrap();
     let view = output_view(&gpu);
     gpu.try_upload_bundle(&sim.bundle).unwrap();
-    gpu.device.poll(wgpu::Maintain::Wait);
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
     let setup_ms = start.elapsed().as_secs_f64() * 1000.;
     let mut frames = Vec::with_capacity(120);
     let mut phases = [
@@ -68,7 +70,9 @@ fn plain_playback(pick: fn(&VoxletSimulation, &VoxletGpuRenderer, u64, &str) -> 
         let simulated = Instant::now();
         let stats = gpu.render_to_view(&sim.bundle, &sample.frame, &view, SIDE, SIDE);
         let submitted = Instant::now();
-        gpu.device.poll(wgpu::Maintain::Wait);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let complete = Instant::now();
         let ms = (complete - start).as_secs_f64() * 1000.;
         assert_eq!(stats.card_instances, n);
@@ -171,7 +175,9 @@ fn time_live_layer_controls_and_cursor_regions() {
                 frame.frame_id += 1;
                 let start = Instant::now();
                 gpu.render_to_view(&bundle, &frame, &view, SIDE, SIDE);
-                gpu.device.poll(wgpu::Maintain::Wait);
+                gpu.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
                 let draw_ms = start.elapsed().as_secs_f64() * 1000.;
                 let start = Instant::now();
                 assert!(gpu

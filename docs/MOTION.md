@@ -1,6 +1,6 @@
 # Editing motion in Voxlet
 
-An entity v5 source owns the poses and the path between them. A cast owns the starting action, the time relationship between actors, and [lighting, backdrops and particle reveals](STAGING.md). The player owns the current clock. Keep the source and cast for later edits. The VXC contains the sampled performance.
+An entity source owns the poses and the path between them. A cast owns the starting action, the time relationship between actors, and [lighting, backdrops and particle reveals](STAGING.md). The player owns the current clock. Keep the source and cast for later edits. The VXC contains the sampled performance.
 
 ## Try a change without replacing the artwork
 
@@ -28,7 +28,7 @@ In `actions.<action>.representation_tracks.<rep>.<part>` a transform track uses 
 - Controls belong on the **destination** key. Omit them for a linear interval. Both angle and transform keys accept `ease_in`, `ease_out`, `ease_in_out` or a cubic Bézier tuple `[x1,y1,x2,y2]` in the unit square. X is elapsed time and Y is the fraction of the transition. This remaps translation, shortest-arc rotation and scale together.
 - `path.controls` contains two positions in the same space as translation. With `orient`, the tangent rotation precedes the authored quaternion. Shared endpoints have one pose. Align adjacent tangents for smooth joins and avoid stationary tangents. Keep live drawings in XY with rotation around Z. For exact contact at a specific time add a pose there.
 - Use the existing parent hierarchy to follow an object. For a delayed gesture on its child, move the child's interior keys and hold its endpoints. A cast's `phase_ms` instead starts the selected action farther into its cycle. Independently keyed tracks leave the drawing beats intact.
-- The compiler subdivides only shaped intervals, up to 64 slices per interval at integral milliseconds. It validates the resulting samples and writes ordinary v6 motion. This is an approximation. Subdivide unusually sharp paths at the turns. A source change participates in the same revision and representation reuse checks as a pose change.
+- The compiler subdivides only shaped intervals, up to 64 slices per interval at integral milliseconds. It validates the resulting samples and writes ordinary motion tracks. This is an approximation. Subdivide unusually sharp paths at the turns. A source change participates in the same revision and representation reuse checks as a pose change.
 
 ## Sample an ensemble
 

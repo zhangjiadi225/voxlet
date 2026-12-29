@@ -27,7 +27,7 @@ Voxlet shares those rules through Rust and `wgpu` across the browser, native dev
 | L3 | Free camera movement | Bake a mesh into micro-voxels or oriented surface particles |
 | L4 | Interactive scenes and films | Combine verified assets using actions, cameras and timed cues |
 
-These are independent choices. A simple sprite can be a finished product.
+L0–L3 describe ways to represent an asset. L4 describes how to combine assets in a scene. A finished sprite can go straight into a scene alongside a baked mesh. Add layers or depth only when the work needs them.
 
 ## Product boundaries
 

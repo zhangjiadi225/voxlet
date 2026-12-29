@@ -134,7 +134,7 @@ export interface VoxletConvertMeshOptions {
 }
 
 /**
- * Compiles a zero-image L0 pixel-grid recipe offline on device into a `.vxc` v6 bundle
+ * Compiles a zero-image L0 pixel-grid recipe offline on device into a `.vxc` bundle
  * (and optional transparent `poster.png` thumbnail) in milliseconds with zero network/GPU setup.
  */
 export async function craftPixelToVxc(
@@ -152,7 +152,7 @@ export async function craftPixelToVxc(
 }
 
 /**
- * Converts a local PNG/JPEG/WebP image or multi-frame spritesheet offline on device into a `.vxc` v6
+ * Converts a local PNG/JPEG/WebP image or multi-frame spritesheet offline on device into a `.vxc`
  * bundle (and optional transparent `poster.png` thumbnail).
  */
 export async function convertImageToVxc(
@@ -181,7 +181,7 @@ export async function convertImageToVxc(
 }
 
 /**
- * Converts a local `.glb`, `.vrm`, or `.obj` 3D mesh offline on device into a `.vxc` v6 bundle.
+ * Converts a local `.glb`, `.vrm`, or `.obj` 3D mesh offline on device into a `.vxc` bundle.
  */
 export async function convertMeshToVxc(
   inputPath: string,

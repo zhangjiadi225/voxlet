@@ -137,19 +137,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
 fn write_summary<W: Write>(out: &mut W, val: &serde_json::Value) -> io::Result<()> {
     writeln!(
         out,
-        "Voxlet Summary: '{}' (schema v{}, {} bytes)",
+        "Voxlet Summary: '{}' ({} bytes)",
         val["bundle_id"].as_str().unwrap_or(""),
-        val["schema_version"]
-            .as_u64()
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "recipe".into()),
         val["file_bytes"].as_u64().unwrap_or(0)
     )?;
     let c = &val["counts"];
     writeln!(
         out,
         "  Counts: chunks={}, bricks={}, cards={} ({} frames), surfels={} ({} pts), actors={}",
-        c["chunks"], c["bricks"], c["cards"], c["card_frames"], c["surfels"], c["surfel_points"], c["actors"]
+        c["chunks"],
+        c["bricks"],
+        c["cards"],
+        c["card_frames"],
+        c["surfels"],
+        c["surfel_points"],
+        c["actors"]
     )?;
     if let Some(actors) = val["actors"].as_array() {
         writeln!(out, "  Actors ({}):", actors.len())?;
