@@ -13,6 +13,21 @@ Start with the [approved design](../../voxlet-reference/SKILL.md#carry-a-design-
 | A finished sheet | Review the grid and anchors first. Use `dissect-sprite` for uniform timing, [fixed-canvas proofing](../../../docs/AUTHORING.md#proofing-a-hand-drawn-sprite) for exact hand drawings or [reviewed regions](#keep-uneven-holds) for editable pixel animation. |
 | Independent hand-drawn parts | Preserve each part's source PNG, canvas origin, pivot, anchors and paint order in [live 2D drawings](../../../docs/AUTHORING.md#live-2d-drawings). Use separate views for live drawings and baked palette layers. |
 
+## Prepare art for a performance
+
+Start with the moment that asks the most of this design. A turn can expose a hidden side, an expression can change the cheek outline, a mechanical latch can open a gap. Compare that pose with the approved art at the actual viewing size. A small silhouette change can do the whole job. Reserve alternate views, part drawings and close detail for changes the audience will see.
+
+| What changes on screen | What to prepare |
+|---|---|
+| A rigid shape moves, all attachments stay visible | Try the existing drawing and pivot. Track the point of contact in the moving part's space. |
+| The outline changes, two parts trade depth or a hidden area appears | Draw the new silhouette, including the exposed backing. A single combined pose may be clearer than splitting every digit or link. For a moving camera check the required viewing arc before choosing flat art. |
+| One detail changes while a pose holds | Reuse the approved pose. If independent control matters, keep a replacement drawing registered to its parent, such as a folded ear against a still head. Otherwise use a single revised cell. |
+| A close view reveals detail absent from the wide drawing | Work from the highest-detail approved art. Carry the spacing of landmarks, the color masses and the pose through the cut. Supply a matched closer drawing when enlargement leaves the expression unreadable. |
+
+When commissioning art, translate the desired effect into **visible differences between neighbours**. State which reference wins when views disagree. For example, “Keep the clasp on the wearer's left shoulder. As the far arm passes behind the collar, let the elbow disappear. We see the cuff again above the collar in the next drawing.” Leave the artist room to solve the remaining shapes. If a prop stays in one hand, name what the other hand can do. A sheet that restages the same gesture in different crops still needs the missing poses.
+
+For a revision, give the artist the last good pose and the next required result. Describe the missing shape by a landmark the artist can place, such as “the cuff clears the jaw and comes to rest below the collarbone.” Preserve the approved crop, scale and light. Keep a new drawing only for the occurrence that needs it. Retain the accepted drawings, their placement and the action keys together in the editable source.
+
 ## Prepare a request and read the result
 
 Use [the native drawing workflow](../../../docs/SPRITE_PLAN.md#guide-and-repair-a-drawing) for an executable strip, mask and patch example. A guide with `cells:[0,null,1]` places an empty slot between two approved poses. Add temporary color marks only on the copy shown to the painter. Apply the returned cell through the reviewed mask on a clean copy. Reuse the current sheet for [standalone playback](../../../docs/SPRITE_PLAN.md#share-selected-drawings) when the user just wants the animation.

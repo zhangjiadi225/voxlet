@@ -1,6 +1,6 @@
 ---
 name: voxlet-visual-qa
-description: Review moving Voxlet assets and scenes with engine checks, GPU frames, playback and matched comparisons. Use for grip errors, sliding feet, jitter, loop seams, local repairs, fidelity reports and review before acceptance or delivery.
+description: Review moving Voxlet assets and scenes with engine checks, GPU frames, playback and matched comparisons. Use for character consistency, unclear acting, grip errors, sliding feet, jitter, loop seams, local repairs, fidelity reports and review before acceptance or delivery.
 ---
 
 # Review the performance
@@ -14,6 +14,22 @@ Record the exact source revision, cast, clip, camera, dimensions, sampling setti
 - Step through first visibility, contact, maximum velocity, impact, light changes and release. Check both sides of each. Look for sudden size changes, sliding contact, occlusion errors, accidental holes, clipping and unstable highlights. Move the camera for scenes intended for free inspection. Move foreground parts aside in a trial to check inferred backing art.
 - Play through the wrap and compare the final sample, the first sample and the neighbours on both sides. For synchronized motion, jump to a late event, pause, reverse if supported, then resume. Compare background, pose, particle coverage and camera with forward playback at that time. For stateful simulation use a controlled restart.
 - If a defect appears, isolate one layer or one track. Change one cause and rerun the affected interval plus the original wide view. Preserve accepted elements.
+
+## Read a character performance
+
+Watch the first pass without the pose notes. At delivery size, what did the character notice or decide, and when could you tell? Compare that reading with the brief. If an expression is intentionally ambiguous, preserve the ambiguity. With drawings alone, describe the visible progression and leave speed, transitions and playback unverified.
+
+Follow the relevant symptom back to the first mismatch. Use only the checks that suit the subject and the requested views.
+
+| Symptom | Compare | Try first |
+|---|---|---|
+| Looks like a different character after a turn or cut | Match a similar head angle to the master. Trace the hairline or casing, a color boundary and a one-sided attachment through the occlusion. Allow perspective, expression and deliberate exaggeration. | Restore the displaced landmark or missing side view. Keep detail appropriate to each distance. |
+| Poses look good but the reaction gets lost | Watch the approach, the instant the intent reads and the departure. Check the silhouette and the space around the leading feature with distractions reduced. | Open a gap or move the gesture away from the face. If a clear pose flashes past, adjust its hold. |
+| Two intended beats read as one | Cover the notes. Compare the last moving landmark with the first one to settle. Check whether the difference survives at display size. | If a distinct release is missing, revise its shape against the peak. For an intentional pause, reuse the accepted drawing and remove accidental drift. |
+| Material sparkles or looks pasted on | Track the same patch in adjacent like views. Does a seam stay on the form? Does a highlight change with the surface and light? Check the drawing, sampling and composite in turn. | Repair wandering color clusters in the source or isolate the first rendering stage that loses them. Preserve intentional glints. |
+| Everything moves together or never settles | Watch what happens at a reversal. Compare the support, the attachment and the tip before and after the body stops. | Restore an intended still interval, adjust the end of a trailing arc or remove a competing movement. Keep rigid parts together. |
+
+When comparing alternative performances, hold the brief, source and viewing conditions fixed. Point to the drawings or times that improved and any identity, contact or clarity that was lost. Inspect a protected detail separately. A more elaborate drawing can still tell the wrong story.
 
 ## Compare a local revision
 

@@ -20,7 +20,7 @@ For a personal agent, a returning resident or an expanding setting, follow [the 
 
 Use [reference analysis](../voxlet-reference/SKILL.md) when the user supplies a target, [motion design](../voxlet-motion/SKILL.md) for timed action and [dynamic visual QA](../voxlet-visual-qa/SKILL.md) before accepting an animated result. These workflows apply across styles. A reference or an established direction takes precedence over presets.
 
-For a new action from a still or video, a set of views, or a correction to one drawing, use [drawing production and repair](references/drawing-sheets.md). Start at the first missing step. Keep the accepted art untouched and draw only what existing poses, transforms or timing cannot convey.
+For a new action from a still or video, a set of views, or a correction to one drawing, use [drawing production and repair](references/drawing-sheets.md). For a character performance, [choose the art the action needs](references/drawing-sheets.md#prepare-art-for-a-performance) at the intended size. Start at the first missing step. Keep the accepted art untouched and draw only what existing poses, transforms or timing cannot convey.
 
 For [image layers and inpainting](../../docs/MODEL_PLANES.md), reuse the user's masks or layers when available. Mark each part's missing area in `targets`. Check the requested, applied and discarded pixel counts. Move the occluder in a trial and inspect the exposed area. Keep inferred backing separate from observed pixels. With only a flattened image, review the segmenter's boundaries before relying on the result.
 

@@ -1,11 +1,13 @@
 ---
 name: voxlet-style-anime
-description: "Optional Voxlet preset for anime pixel (日系精细像素). Carry a performance through pose, expression and secondary motion. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
+description: "Optional Voxlet preset for anime pixel (日系精细像素). Develop character silhouettes, facial acting, material detail and expressive motion across shots. Use only on explicit preset selection or when the user delegates an undecided look. Do not infer selection from subject keywords, supplied art or an existing scene."
 ---
 
 # Anime pixel · 日系精细像素
 
 Carry a performance through pose, expression and secondary motion. Keep any user constraints. If the work already has a direction, follow it unless the user asks for a change.
+
+For a detailed figure, a gesture near the face or a change of view, use [character art and acting](references/character-performance.md). Follow the parts that matter to the shot. A spare graphic face, a long figure and a tiny round character can all carry a performance.
 
 ## Shape and light
 
@@ -17,7 +19,7 @@ Separate contact, intent and follow-through. Establish a stable support first. L
 
 ## Production and review
 
-Start from drawn poses or cutouts. Put pivots at the joints and order near and far parts explicitly. Compare the most open pose with the most compressed one. Check foot drift, eye spacing, broken wrists and the first frame after a loop.
+Work from the approved drawings, cutouts or model. Put pivots at the joints and order near and far parts explicitly. Compare the most open pose with the most compressed one. Check foot drift, eye spacing, broken wrists and the first frame after a loop.
 
 ## Check the performance
 

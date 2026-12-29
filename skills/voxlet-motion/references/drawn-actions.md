@@ -11,6 +11,18 @@ Start with the approved pose and the event the audience must see. For a revision
 
 For a video reference, isolate one useful take. Keep source timestamps on the chosen extremes and on either side of fast contact. Remove camera travel from the pose study. Draw over those roughs in the approved character's proportions. Retain intentional differences in stride, weight and silhouette. A source frame number alone cannot specify a hold after retiming.
 
+## Stage a reaction
+
+Find the pose where the viewer can tell that something has changed. Try it beside the preceding pose with the effects and camera motion set aside. Decide how much of the change belongs to timing, how much to a new shape and how much to where the actor looks or points. A deliberate pause can be the strongest action.
+
+- **Give the movement a cause.** A sound might interrupt a reach before the actor turns. A deliberate signal might start with a change of support. A startle can move the whole body together. Choose the order that expresses this character. For a figure without a face, aim its most directional shape or interrupt a familiar rhythm.
+- **Make the gesture readable.** Follow the leading edge through its arc. When a hand approaches a face, check the gap just before it overlaps and the expression that remains visible. A hand can open while the gaze holds. If two accents compete, try moving one earlier or keeping it quiet. Let an established grip or brace constrain what the rest of the body can do.
+- **Play through the end.** Mark where the main effort stops. Decide whether the actor holds, relaxes or carries that momentum into the next action. Watch the last moving detail return to support or pass into the next beat. For a loop, give the return its own intent when a reversal would undo the acting.
+
+For example, a proud archer pretending to ignore a miss could leave the bow extended, drop the eyes briefly, then lower the bow with exaggerated care. A brash archer might already be reaching for another arrow. Neither needs a prescribed number of beats. Fit the available drawings and holds to the chosen reading.
+
+For a **turn in place**, distinguish the passing pose from the landing. On a toe pivot the heel can travel while the toe stays in contact. The head may already face the target while the chest is still oblique and the free foot is crossing. A loose hem can keep travelling after the body faces front. Check the narrowest side view and the first newly exposed shape. If the shot cuts here, carry the unfinished part of the action into the next view. A fully settled pose on both sides can erase the turn.
+
 ## Choose the smallest useful drawing request
 
 Use only the rows needed for the action. The six labels follow [Agent Sprite Forge's painted motion workflow](https://github.com/0x0funky/agent-sprite-forge/blob/6b4e565a14712af701d94acd13cdbbeb1633d14a/skills/generate2dsprite/references/painted-motion.md). They describe requests to an artist or an available drawing tool. Voxlet imports the resulting art.
