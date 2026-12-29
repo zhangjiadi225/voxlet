@@ -81,7 +81,7 @@ export async function handle(
           edit: grant.edit,
           methods: grant.edit ? ['source', 'frame', 'withdraw'] : [],
           description:
-            'Use act with op compose. Supply editable v5 sources, unrestricted direction, and named 3D instances. Omit resident to keep the current companion, including the built-in dragon. Use look to tint her coat, braids or wings. First place is home. Reuse asset IDs to update all uses. One object row replaces that instance. Omitted instances stay.',
+            'Use act with op compose. Supply editable entity sources, unrestricted direction, and named 3D instances. Omit resident to keep the current companion, including the built-in dragon. Use look to tint her coat, braids or wings. First place is home. Reuse asset IDs to update all uses. One object row replaces that instance. Omitted instances stay.',
         },
         commandSpec,
       };

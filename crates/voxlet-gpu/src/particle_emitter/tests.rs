@@ -21,9 +21,9 @@ impl Emitter {
         let slice = dst.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
-        device.poll(wgpu::Maintain::Wait);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         rx.recv().unwrap().unwrap();
-        let mapped = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range().unwrap();
         (
             bytemuck::pod_read_unaligned(&mapped[..16]),
             bytemuck::pod_read_unaligned(&mapped[16..]),

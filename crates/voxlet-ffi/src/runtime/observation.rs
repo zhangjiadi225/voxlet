@@ -271,7 +271,7 @@ impl VoxletEngineRuntime {
             gpu.renderer
                 .preview_to_view(&sim.bundle, frame, actors, &target, size)
                 .map_err(|error| error.to_string())?;
-            output.present();
+            gpu.renderer.queue.present(output);
             // The speculative ID can be reused by the next real step. Never
             // allow pending input to hit the previous drawing behind this preview.
             self.observed = None;

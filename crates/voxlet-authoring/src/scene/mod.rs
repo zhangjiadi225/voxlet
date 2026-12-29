@@ -228,7 +228,7 @@ impl Cast {
                 || !bundle.placed_cards.is_empty()
                 || !bundle.bricks.is_empty()
             {
-                return Err(format!("{key}: expected a single v5 preview"));
+                return Err(format!("{key}: expected a single editable entity preview"));
             }
             let mut template = bundle.actors.remove(0);
             // Namespace rebasing touches asset IDs only. Part, socket and clip

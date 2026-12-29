@@ -4,7 +4,7 @@ These checks exercise editing and rendering through the public CLI. They create 
 
 ## Run from a checkout
 
-Use development builds with the same Rust toolchain and settings. Set `BASE` to another development CLI that accepts the **same source version** as the candidate. The current inspector uses entity v5. Record both revisions and use separate Cargo target directories. Each current trace records the case, source and executable SHA-256 digests when given file paths. Identical executables can only measure repeatability. The reference pair below takes v2 input. The coverage and clearance scripts need only the current CLI. The coverage script also uses a local GPU and `ffmpeg` on the path for lossless PNG decoding.
+Use development builds with the same Rust toolchain and settings. Set `BASE` to another development CLI that accepts the **same source version** as the candidate. Record both revisions and use separate Cargo target directories. Each current trace records the case, source and executable SHA-256 digests when given file paths. Identical executables can only measure repeatability. The reference pair below takes v2 input. The coverage and clearance scripts need only the current CLI. The coverage script also uses a local GPU and `ffmpeg` on the path for lossless PNG decoding.
 
 ```sh
 cargo build -p voxlet-cli

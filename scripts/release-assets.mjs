@@ -22,7 +22,7 @@ const wasm = { web: 2100714, 'web-full': 6720912, compiler: 5421027 };
 
 function checkSize(label, size, limit) {
   if (!Number.isFinite(size) || !limit) throw new Error('Missing size or budget for ' + label);
-  if (size > limit) throw new Error(`${label} exceeds v1.1.0 by ${size - limit} bytes (${size} > ${limit})`);
+  if (size > limit) throw new Error(`${label} exceeds the size budget by ${size - limit} bytes (${size} > ${limit})`);
 }
 
 export function checkInstallSize(name, packed, assets, files = []) {

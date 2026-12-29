@@ -104,9 +104,9 @@ function settings(s: Record<string, unknown>) {
 
 function checkSource(bytes: Uint8Array, drawing?: Source['drawing']) {
   if (bytes[0] !== 86 || bytes[1] !== 88 || bytes[2] !== 67 || bytes[3] !== 49 ||
-    bytes[4] !== 6 || bytes[5] !== 0) throw Error('Expected a VXC v6 scene');
+    bytes[4] !== 6 || bytes[5] !== 0) throw Error('Unsupported scene format. Choose a compatible .vxc file.');
   if (drawing && Object.values(drawing.documents).some(doc => doc.source?.schema_version !== 5))
-    throw Error('Expected v5 editable sources');
+    throw Error('Unsupported editable source format.');
 }
 
 function archiveScene(scene: SceneState) {
@@ -158,7 +158,7 @@ export async function packProject(project: StudioProject, mode: 'local' | 'share
       files[path] = source.bytes;
     }
     const { label, notice, upscale, localOnly } = source;
-    // Studio v3 encodes the sprite's parallax capability in the source tag.
+    // Studio encodes the sprite's parallax capability in the source tag.
     const category = source.category === '2d-sprite' && source.hasParallax ? '2.5d-layer' : source.category;
     let drawing;
     if (source.drawing) {
@@ -208,7 +208,7 @@ export async function unpackProject(blob: Blob): Promise<StudioProject> {
   if (!files[MANIFEST] || !files[BOARD]) throw Error('Incomplete Voxlet project');
   const manifest = record(decode(files[MANIFEST]), MANIFEST);
   if (manifest.kind !== 'voxlet-studio' || manifest.version !== PROJECT_VERSION)
-    throw Error('Unsupported project version. Expected Studio v3.');
+    throw Error('Unsupported project version. Open this project with a compatible Voxlet release.');
   if (manifest.storyboardSha256 !== await digest(files[BOARD])) throw Error('Storyboard checksum mismatch');
   if (!Array.isArray(manifest.sources) || !manifest.sources.length) throw Error('Missing sources');
 

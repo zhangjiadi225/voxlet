@@ -38,7 +38,7 @@ impl VoxletGpuRenderer {
     ) -> Result<VoxelPoolUpload, GpuError> {
         let limit = limits
             .max_buffer_size
-            .min(u64::from(limits.max_storage_buffer_binding_size));
+            .min(limits.max_storage_buffer_binding_size);
         let check_size = |bytes: u64| {
             if bytes > limit {
                 Err(GpuError::PoolTooLarge { bytes, limit })
@@ -282,7 +282,7 @@ impl VoxletGpuRenderer {
         let limits = self.device.limits();
         let limit = limits
             .max_buffer_size
-            .min(u64::from(limits.max_storage_buffer_binding_size));
+            .min(limits.max_storage_buffer_binding_size);
         for asset in &bundle.surfels {
             let points = asset.points.len() as u64;
             let morph = asset.morph_table.as_ref().map_or(0, |table| {

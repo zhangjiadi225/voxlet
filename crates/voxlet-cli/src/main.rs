@@ -9,6 +9,10 @@ fn main() {
         commands::print_usage();
         process::exit(1);
     };
+    if matches!(cmd.as_str(), "-V" | "--version") {
+        println!("Voxlet {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if matches!(cmd.as_str(), "-h" | "--help" | "help") {
         if let Some(target) = args.get(1) {
             if let Err(err) = commands::print_command_help(target) {

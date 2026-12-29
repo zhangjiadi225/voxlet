@@ -590,7 +590,7 @@ fn ring_reuses_slots_preserves_submission_order_and_survives_resize() {
     .unwrap();
     let device = gpu.device.clone();
     drop(gpu);
-    device.poll(wgpu::Maintain::Wait);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 }
 
 #[test]

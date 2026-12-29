@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { packProject, unpackProject } from '../src/features/projects/archive.ts';
@@ -74,6 +75,45 @@ test('standalone exports bind the selected actor until the morph, preserving exp
   assert.deepEqual(portable.map(c => c.event.actor_id), ['second', '*', 'first', undefined, '']);
   assert.equal(events[0].event.actor_id, '');
   assert.equal(eventPacket(portable[4].event, 'destination').actor_id, 'destination');
+});
+
+// Freeze the baseline archive layout independently of packProject and current
+// defaults. This exercises the archive reader. The CLI separately decodes real VXC bytes.
+test('opens the baseline project layout and preserves the selected actor and drawing', async () => {
+  const json = value => strToU8(JSON.stringify(value));
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const asset = new Uint8Array([86, 88, 67, 49, 6, 0]);
+  const board = json({ id: 'idle', title: 'Idle', fps: 30, duration_ms: 2400, aspect: 'square1x1',
+    transparent_bg: false, events: [] });
+  const drawing = json({ cast: { id: 'duet' }, documents: { base: { source: { schema_version: 5 }, policy: {} } } });
+  const manifest = {
+    kind: 'voxlet-studio', version: 3, title: 'Couriers', storyboardSha256: hash(board),
+    sources: [{ id: 'source-0', path: 'assets/0.vxc', sha256: hash(asset),
+      drawing: { path: 'sources/0.json', sha256: hash(drawing) },
+      label: 'Letter', category: '2.5d-layer', notice: 'MIT', upscale: 1, localOnly: false }],
+    scene: {
+      actor: 'pip', actors: {
+        alba: { clip: 'idle', time: 120, params: {}, layers: {}, equipment: {} },
+        pip: { clip: 'express', time: 40, params: {}, layers: {}, equipment: { hat: null } },
+      },
+      camera: { target: [1, 0, 16], pitch_rad: 0, yaw_rad: 0, ortho_height_voxels: 40 },
+      night: 0, upscale: 1, secondary: false, fitFrame: false,
+      transition: { p1x: 0, p1y: 0, p2x: 1, p2y: 1, duration_ms: 480, subframe_smooth: false, clip_morph: false, arc_strength: 0.5 },
+      style: { transparent_bg: false, sprite_lighting: 0.6, dof_strength: 0, parallax_strength: 0 },
+      surface: { outline: null, lod_bias: 1, use_compute_skin: false },
+    },
+  };
+  const archive = zipSync({
+    'project.json': json(manifest), 'storyboard.json': board,
+    'assets/0.vxc': asset, 'sources/0.json': drawing,
+  }, { level: 0 });
+  const opened = await unpackProject(new Blob([archive]));
+  assert.equal(opened.scene.actor, 'pip');
+  assert.equal(opened.scene.clip, 'express');
+  assert.equal(opened.scene.equipment.hat, null);
+  assert.equal(opened.scene.actors.alba.time, 120);
+  assert.equal(opened.primary.hasParallax, true);
+  assert.deepEqual(opened.primary.drawing, JSON.parse(strFromU8(drawing)));
 });
 
 test('a single-actor project can gain a second actor without overwriting the original or accepting partial casts', async () => {
@@ -368,7 +408,7 @@ test('self-contained project keeps explicit empty slots and only unique binaries
   assert.equal(input.board.events[0].event.target_bundle_path, target.id);
 });
 
-test('Studio v3 reopens both sprite types as 2D while preserving parallax and scene settings', async () => {
+test('Studio reopens both sprite types as 2D while preserving parallax and scene settings', async () => {
   const input = structuredClone(project);
   input.primary = sourceOf({ ...primary, category: '2d-sprite', hasParallax: true }, primary.bytes);
   input.targets[0].category = '2d-sprite';
@@ -737,8 +777,8 @@ test('editable source documents are pinned separately from shared binaries and c
     await assert.rejects(unpackProject(new Blob([zipSync(altered, { level: 0 })])), /checksum|Unexpected|Unsupported project version/);
   }
   copy.primary.drawing.documents.base.source.schema_version = 4;
-  await assert.rejects(packProject(copy, 'share'), /v5 editable/);
+  await assert.rejects(packProject(copy, 'share'), /Unsupported editable source/);
   const oldScene = structuredClone(project);
   oldScene.primary.bytes[4] = 5;
-  await assert.rejects(packProject(oldScene, 'share'), /VXC v6/);
+  await assert.rejects(packProject(oldScene, 'share'), /Unsupported scene format/);
 });

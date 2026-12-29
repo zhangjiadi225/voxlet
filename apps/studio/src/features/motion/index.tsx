@@ -31,8 +31,8 @@ export function MotionPanel({ controls, drawing }: {
     try {
       const data: Input = chosen ? { sources: { base: JSON.parse(await chosen.text()) } } : await loadMotionExample();
       if (!channels(data.sources.base, data.cast?.assets.base.rep).length) {
-        controls.report(tr('Choose a v5 source with an unlocked surface or live layer track.',
-          '请选择含有可编辑立体或实时图层轨道的 v5 源稿。'));
+        controls.report(tr('Choose a source with an unlocked surface or live layer track.',
+          '请选择含有可编辑立体或实时图层轨道的源稿。'));
         return;
       }
       setInput(data);

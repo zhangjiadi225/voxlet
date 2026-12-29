@@ -3,7 +3,7 @@ name = "voxlet-ffi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "NSH-inspired cross-platform host FFI for Voxlet (C-ABI for iOS CAMetalLayer, JNI for Android ANativeWindow/TextureView, and wasm-bindgen for WebGPU/WebGL2)"
+description = "Voxlet host bindings for iOS CAMetalLayer, Android ANativeWindow and browser WebGPU"
 
 [lib]
 crate-type = ["lib", "staticlib", "cdylib"]

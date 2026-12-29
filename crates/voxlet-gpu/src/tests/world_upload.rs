@@ -105,7 +105,10 @@ fn measure_single_point_upload() {
     for editable in [false, true] {
         renderer.try_upload_editable_report(&world).unwrap();
         renderer.queue.submit([]);
-        renderer.device.poll(wgpu::Maintain::Wait);
+        renderer
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let start = std::time::Instant::now();
         for _ in 0..20 {
             world.surfels[0].points[150_000][2] ^= 1;
@@ -116,7 +119,10 @@ fn measure_single_point_upload() {
                 renderer.try_upload_bundle(&world).unwrap();
             }
             renderer.queue.submit([]);
-            renderer.device.poll(wgpu::Maintain::Wait);
+            renderer
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
         }
         eprintln!("editable={editable} 300000 points, 20 uploads + queue waits, point bytes/op={}, mean={:?}", if editable {16} else {300_000*16}, start.elapsed()/20);
     }

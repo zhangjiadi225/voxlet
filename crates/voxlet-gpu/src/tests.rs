@@ -1616,7 +1616,7 @@ fn headless_gpu_surfel_morph_handles_unequal_skinned_endpoints_in_both_direction
         return;
     };
     for (src_count, dst_count) in [(16, 96), (96, 16)] {
-        renderer
+        let scope = renderer
             .device
             .push_error_scope(wgpu::ErrorFilter::Validation);
         let mut src = VoxletSimulation::new(make_surfel_bundle(skinned_sphere(src_count)));
@@ -1635,7 +1635,7 @@ fn headless_gpu_surfel_morph_handles_unequal_skinned_endpoints_in_both_direction
         let (rgba, stats) = renderer
             .render_rgba8_frame(&dst.bundle, &dst_snap, 192, 192)
             .unwrap();
-        let error = pollster::block_on(renderer.device.pop_error_scope());
+        let error = pollster::block_on(scope.pop());
         assert!(error.is_none(), "{src_count} -> {dst_count}: {error:?}");
         assert_eq!(stats.surfel_instances, 1);
         assert_eq!(stats.active_surfels, 96);

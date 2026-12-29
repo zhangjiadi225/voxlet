@@ -1,11 +1,9 @@
-# Voxlet CLI Complete Reference
+# Voxlet CLI reference
 
-Binary: `target/release/voxlet` (built via `cargo build --release -p voxlet-cli`, or `npx -y @voxlet/cli`).
-Authoritative command registry: [`crates/voxlet-cli/src/commands/mod.rs`](../../../crates/voxlet-cli/src/commands/mod.rs) (`COMMANDS`).
-Check `voxlet <command> --help` for supported output flags and examples.
+Use `npx voxlet` after installing `@voxlet/cli` in the project, or use a local binary such as `target/debug/voxlet`. Only [launcher management](#npm-launcher-management) requires the npm launcher. In a build from this branch, `voxlet --version` prints the workspace release. Check `voxlet <command> --help` for the installed version's flags and examples from the [command registry](../../../crates/voxlet-cli/src/commands/mod.rs).
 
 ## 0. `voxlet schema`
-Prints JSON Schema and minimal copy-pasteable valid JSON examples (validated by Rust unit tests) for `pixel-grid`, `scene`, `pack`, `entity`, `entity-v5`, `entity-query`, `entity-edit`, `storyboard`, `host-packet`, and `batch-manifest`.
+Use `--list` for available schemas, `--example` for a starter input and `--schema` for its structure.
 ```bash
 voxlet schema --list
 voxlet schema pixel-grid --example > sprite.json
@@ -22,7 +20,8 @@ voxlet craft-pixel <recipe.json> [--out-pack <dir> --out-scene <dir> --out-vxc <
 Converts 2D spritesheets, `.vxasset` folders, community manifest-driven sheets (`hunmer/aboutme-pets`, `aldegad/sprite-gen`), or multi-state transparent folders into RGBA8 or 256-color Indexed-Delta `PixelCardAsset` packs + optional stage scenes.
 ```bash
 voxlet dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --from-dir <dir>> \
-  --out-pack <dir> [--out-scene <dir> --id <name> --grid CxR|--auto-slice \
+  [--out-vxc <scene.vxc> | --out-pack <dir> --out-scene <dir>] \
+  [--id <name> --grid CxR|--auto-slice \
   --clips idle:0-3,... --target-height 160 --world-height 28 --fps 6 --output-fps <F> \
   --stride 1 --max-frames <N> --align auto|union|per-frame --bg-tolerance 38 \
   --pixelize-mode contrast|lanczos|nearest|center --outline-expand 0.55 \
@@ -34,7 +33,8 @@ voxlet dissect-sprite <image|dir.vxasset | --action clip:src[:manifest] ... | --
 Extracts high-FPS video/GIF frames via external `ffmpeg` subprocess into 256-color Indexed-Delta `StepHold` Asset Packs (with optional `--auto-loop` seamless cycle detection).
 ```bash
 voxlet dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> \
-  --out-pack <dir> [--out-scene <dir> --id <name> --fps 24 --max-frames 240 \
+  [--out-vxc <scene.vxc> | --out-pack <dir> --out-scene <dir>] \
+  [--id <name> --fps 24 --max-frames 240 \
   --auto-loop --min-loop-frames <N> --max-loop-frames <N> --target-height 160 \
   --world-height 28 --pixelize-mode contrast --outline-expand 0.55 \
   --palette-colors <K> --palette-ref <anchor.png|dir.vxasset> --bg-tolerance 38 \
@@ -45,27 +45,29 @@ voxlet dissect-video <video.mp4|webm|gif | --action clip:video.mp4 ...> \
 Manages and builds canonical `entity.json` manifests unifying L0–L4 representations (`anchor.vxasset`, shared palette/height/origin, per-rep `.vxc` outputs, and `@rep_key` storyboard resolution).
 ```bash
 voxlet entity <init | build | inspect> ...
-voxlet schema entity-v5 --example > source.json
+voxlet schema entity-source --example > source.json
 voxlet entity build source.json --out <dir> [--only <rep> | --checks <policy.json>]
 voxlet entity query <dir-or-source> [--request <JSON-or-file>] [--draft <operation_id>]
 voxlet entity edit <dir> --request <JSON-or-file>
 ```
 
-See the [authoring workflow](../../../docs/AUTHORING.md) for v5 sources (independent joint keys, drivers/morphs/appearance, v5 live layers, multi-view calibration, policy, review, and reuse). `init` creates a file-based v5 recipe. For named segments, CPU composition previews and incremental scene editing see [particle worlds](../../../docs/PARTICLE_WORLDS.md).
+See the [authoring workflow](../../../docs/AUTHORING.md) for editable sources (independent joint keys, drivers/morphs/appearance, live layers, multi-view calibration, policy, review, and reuse). `init` creates a file-based recipe. For named segments, CPU composition previews and incremental scene editing see [particle worlds](../../../docs/PARTICLE_WORLDS.md).
 
 ## 5. `voxlet dissect-layers`
 Builds a 2.5D animated scene from individual cutouts or a single image with optional depth information.
 ```bash
 voxlet dissect-layers <--layer <name:path:y:z:h[:sway]> ... \
   | --from-image <img.png> [--auto-layers 3 --depth-cmd <cmd>]> \
-  --out-pack <dir> --out-scene <dir> [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]
+  [--out-vxc <scene.vxc> | --out-pack <dir> --out-scene <dir>] \
+  [--id <name> --bg-tolerance 38 --matting-cmd <cmd> --export-normal-map]
 ```
 
 ## 6. `voxlet bake-mesh`
 Bakes textured `.glb`, `.vrm`, or `.obj` meshes into either a 2-level `8×8×8` `SparseSurfaceVolume` PBR shell (up to `384³`) or a hollow 4-bone skinned 3D `SurfelAsset` shell, with optional preset/clip retargeting and modular sockets.
 ```bash
-voxlet bake-mesh <model.glb|model.vrm|model.obj> --out-pack <pack.vxpack> \
-  [--out-scene <scene.vxc> --id <name> --resolution 320 \
+voxlet bake-mesh <model.glb|model.vrm|model.obj> \
+  [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] \
+  [--id <name> --resolution 128 \
   --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> \
   --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> \
   --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]
@@ -94,7 +96,7 @@ voxlet pack-build <pack.json | pack_dir> --out <pack.vxpack>
 ```
 
 ## 8. `voxlet build`
-Compiles and validates a scene recipe into a compressed, addressable **`.vxc` v6** bundle with declared capability flags.
+Compiles and validates a scene recipe into a compressed, addressable **`.vxc`** bundle with declared capability flags.
 ```bash
 voxlet build <scene.json> --out <bundle.vxc>
 ```
@@ -116,13 +118,13 @@ voxlet image dissect <image.png|jpg|webp> --out <dir.vxasset> \
 ```
 
 ## 11. `voxlet check`
-Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc` (v6), and native media artifacts.
+Validates schema integrity, references, spatial QA, and `VoxletLimits` across packs, scenes, `.vxc`, and native media artifacts.
 ```bash
 voxlet check <pack.json | pack.vxpack | scene.json | bundle.vxc | .vxvideo | .vxasset | .vxlib> [--strict-spatial]
 ```
 
 ## 12. `voxlet inspect`
-Exports semantic 3D scene graph, spatial relations, issues, and camera framing report — or pass `--summary` for a 3-second host-integration manifest (`actor_id`, `clip_id`, `socket_id`, `camera_presets`, `quick_embed`).
+Exports the 3D scene graph, spatial relations, issues and camera framing. Pass `--summary --json` to list actors, clips, sockets, `camera_presets` and a `quick_embed` example.
 ```bash
 voxlet inspect <scene.json | bundle.vxc> [--summary] [--json]
 ```
@@ -152,25 +154,34 @@ voxlet render-video <bundle.vxc | scene.json> --out <path> \
 Use `--clock exact` to evaluate events at their authored times, including between frames. The default `legacy` mode preserves older exports. See [sampling and event order](../../../docs/ANIMATION.md#export-at-exact-event-times).
 
 ## 16. `voxlet bench`
-Runs strict synchronous GPU frame-time benchmarking (`Maintain::Wait`) with ground-truth draw-path and VRAM pool telemetry (`compute_dispatches`, `ewa_draws`, `point_draws`, `voxel_pool_mib`).
+Measures [offscreen rendering](../../../docs/BENCHMARK_REPORT.md) in two passes. Compare `pipelined_avg_ms` for throughput and `total_p95_ms` for per-frame latency including the GPU wait. The reciprocal fields do not measure screen presentation. Record the output and internal size, actual actor count, adapter and backend. A missed `--target-fps` budget produces a warning.
 ```bash
 voxlet bench <bundle.vxc | scene.json> \
   [--actors 820 --frames 180 --width 1920 --height 1080 --upscale 2 \
-  --surfel-compute --surfel-lod-bias 1.0 --surfel-outline]
+  --surfel-compute --surfel-lod-bias 1.0 --surfel-outline --target-fps 60 --json]
 ```
 
 ## 17. `voxlet batch`
 Runs a heterogeneous multi-core asset factory manifest through `voxlet_compiler::pipelines::PIPELINE_REGISTRY` (`sprite_actions`, `sprite_dir`, `sprite_sheet`, `pixel_grid`, `layers`, `mesh`, `surface`, `image_hd`, `video_hd`), validates every bundle, optionally renders a QA contact sheet, and runs synchronous GPU benchmarks.
 ```bash
 voxlet batch <manifest.json> --out <dir> \
-  [--jobs <N> --render-qa --qa-size 360 --bench-frames 60 --upscale 1]
+  [--jobs <N> --render-qa --qa-size 360 --bench-frames 60 --upscale 2]
 ```
 Outputs `bundles/*.vxc`, `qa/*.png`, `factory-contact-sheet.png`, `factory-report.json`, and `factory-report.md`.
 
 ## npm launcher management
 
-- `npx -y @voxlet/cli setup` installs a persistent global CLI, links all versioned skills and configures a local MCP server for detected clients. Pass `--agent codex`, `--agent claude-code` or `--agent cursor` to limit the change. Requires Node.js 18+, npm, curl, tar and a writable global npm prefix.
-- `voxlet update` upgrades the global npm package and runs setup from the new version. Repeat the client selector to limit the update.
-- `voxlet uninstall` removes managed links, unmodified server entries and the global npm launcher. Cached assets and downloaded skill sources remain in the user profile.
+Asset commands and manual `voxlet mcp` work without setup. The npm launcher caches its platform binary under `$XDG_CACHE_HOME/voxlet` or `~/.cache/voxlet`. The [resolver](../../../packages/distribution/release.cjs) checks downloaded files and extracted contents against hashes pinned in the npm package. The [npm build record](https://registry.npmjs.org/-/npm/v1/attestations/@voxlet%2fcli@1.2.0) identifies the publishing workflow for the baseline package. It does not independently sign native binaries.
 
-Setup checks for collisions before making client changes. Resolve conflicting `voxlet` server names or independently installed skill directories before retrying. Restart clients after setup. Manual `voxlet mcp` still works without setup.
+**Optional persistent installation.** For example, `npx voxlet setup --agent codex` installs the CLI globally, stores the release's skills under `~/.voxlet`, links them into the selected client's skills directory and registers the `voxlet` MCP server. Without `--agent`, setup targets every detected client. Setup has no dry run. It requires Node.js 18+, npm, curl, tar and a writable global npm prefix.
+
+| `--agent` | Default configuration file | Default skill links |
+| --- | --- | --- |
+| `codex` | `~/.codex/config.toml` | `~/.agents/skills/voxlet-*` |
+| `claude-code` | `~/.claude.json` | `~/.claude/skills/voxlet-*` |
+| `cursor` | `~/.cursor/mcp.json` | `~/.cursor/skills/voxlet-*` |
+
+The [installer](../../../packages/cli/scripts/agents.mjs) uses `CODEX_HOME` for Codex configuration. With `CLAUDE_CONFIG_DIR` set, Claude Code uses `.claude.json` and `skills/` under that directory. Setup checks for conflicts before editing client files. Restart the selected clients after setup.
+
+- `voxlet update` upgrades the global npm package to the latest version and runs setup again. Repeat the client selector to limit the update.
+- `voxlet uninstall` removes managed links, unmodified server entries and the global npm launcher. Cached assets and downloaded skill sources remain in the user profile.

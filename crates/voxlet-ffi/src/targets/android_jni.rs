@@ -87,15 +87,15 @@ pub unsafe extern "system" fn Java_com_voxlet_VoxletNativeBridge_nativeAttachSur
         return -2;
     };
     let rt = &mut *(handle as *mut VoxletEngineRuntime);
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let raw_handle = wgpu::rwh::AndroidNdkWindowHandle::new(nn_win);
     let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: wgpu::rwh::RawDisplayHandle::Android(
+        raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Android(
             wgpu::rwh::AndroidDisplayHandle::new(),
-        ),
+        )),
         raw_window_handle: wgpu::rwh::RawWindowHandle::AndroidNdk(raw_handle),
     };
     let Ok(surface) = instance.create_surface_unsafe(target) else {

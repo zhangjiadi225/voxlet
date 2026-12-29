@@ -305,7 +305,9 @@ fn measure_live_world() {
     let sync = |s: &McpSession| {
         let gpu = s.renderer.as_ref().unwrap();
         gpu.queue.submit([]);
-        gpu.device.poll(wgpu::Maintain::Wait);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
     };
     sync(&s);
     let mut enqueue = Duration::ZERO;

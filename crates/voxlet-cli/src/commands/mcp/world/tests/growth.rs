@@ -151,7 +151,9 @@ fn point_revision_reaches_only_its_bound_actor_and_buffer() {
 fn wait(session: &McpSession) {
     let gpu = session.renderer.as_ref().unwrap();
     gpu.queue.submit([]);
-    gpu.device.poll(wgpu::Maintain::Wait);
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
 }
 
 #[test]

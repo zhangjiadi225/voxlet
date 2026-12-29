@@ -25,8 +25,6 @@ export interface MeshBudgetEstimate {
   estimatedVoxels: number;
   estimatedVramKb: number;
   estimatedVxcKb: number;
-  tierLabel: string;
-  tierColor: string;
 }
 
 const BAYER_4X4: readonly (readonly number[])[] = [
@@ -472,78 +470,12 @@ export function estimateMeshBudget(
     const estimatedSurfels = Math.max(1200, Math.min(180000, Math.round(n * n * 1.6)));
     const estimatedVramKb = Math.max(24, Math.round((estimatedSurfels * 24) / 1024));
     const estimatedVxcKb = Math.max(16, Math.round((estimatedSurfels * 10.5 + 8192) / 1024));
-    if (n <= 96) {
-      return {
-        estimatedVoxels: estimatedSurfels,
-        estimatedVramKb,
-        estimatedVxcKb,
-        tierLabel: 'Mobile · 120 FPS',
-        tierColor: '#4ade80',
-      };
-    }
-    if (n <= 192) {
-      return {
-        estimatedVoxels: estimatedSurfels,
-        estimatedVramKb,
-        estimatedVxcKb,
-        tierLabel: 'Hero · 60-120 FPS',
-        tierColor: '#38bdf8',
-      };
-    }
-    if (n <= 256) {
-      return {
-        estimatedVoxels: estimatedSurfels,
-        estimatedVramKb,
-        estimatedVxcKb,
-        tierLabel: 'High · Studio PBR',
-        tierColor: '#fbbf24',
-      };
-    }
-    return {
-      estimatedVoxels: estimatedSurfels,
-      estimatedVramKb,
-      estimatedVxcKb,
-      tierLabel: 'Ultra · Progressive LOD',
-      tierColor: '#f87171',
-    };
+    return { estimatedVoxels: estimatedSurfels, estimatedVramKb, estimatedVxcKb };
   }
 
   const estimatedVoxels = Math.max(100, Math.round(n * n * 3.8));
   const estimatedVramKb = Math.max(16, Math.round((estimatedVoxels * 8) / 1024));
   const estimatedVxcKb = Math.max(8, Math.round((estimatedVoxels * 1.05 + 12288) / 1024));
 
-  if (n <= 64) {
-    return {
-      estimatedVoxels,
-      estimatedVramKb,
-      estimatedVxcKb,
-      tierLabel: 'Light · Instant',
-      tierColor: '#4ade80',
-    };
-  }
-  if (n <= 128) {
-    return {
-      estimatedVoxels,
-      estimatedVramKb,
-      estimatedVxcKb,
-      tierLabel: 'Balanced · 60 FPS',
-      tierColor: '#38bdf8',
-    };
-  }
-  if (n <= 256) {
-    return {
-      estimatedVoxels,
-      estimatedVramKb,
-      estimatedVxcKb,
-      tierLabel: 'High · Hero Detail',
-      tierColor: '#fbbf24',
-    };
-  }
-  return {
-    estimatedVoxels,
-    estimatedVramKb,
-    estimatedVxcKb,
-    tierLabel: 'Ultra · Desktop GPU',
-    tierColor: '#f87171',
-  };
+  return { estimatedVoxels, estimatedVramKb, estimatedVxcKb };
 }

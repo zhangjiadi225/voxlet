@@ -50,9 +50,9 @@ impl WasmVoxletEngine {
     ) -> Result<WasmVoxletEngine, JsValue> {
         let width = canvas.width().max(16);
         let height = canvas.height().max(16);
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::BROWSER_WEBGPU,
-            ..Default::default()
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let surface = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
@@ -62,21 +62,19 @@ impl WasmVoxletEngine {
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
+                ..Default::default()
             })
             .await
-            .ok_or_else(|| JsValue::from_str("No WebGPU adapter available"))?;
+            .map_err(|e| JsValue::from_str(&format!("No WebGPU adapter available: {e}")))?;
 
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("voxlet-web-device"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-                    memory_hints: wgpu::MemoryHints::Performance,
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("voxlet-web-device"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                memory_hints: wgpu::MemoryHints::Performance,
+                ..Default::default()
+            })
             .await
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
@@ -85,7 +83,7 @@ impl WasmVoxletEngine {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .or_else(|| caps.formats.first().copied())
             .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
 
@@ -94,9 +92,8 @@ impl WasmVoxletEngine {
             format,
             width,
             height,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             present_mode: wgpu::PresentMode::Fifo,
-            // This target exclusively uses BROWSER_WEBGPU. wgpu 24 advertises
-            // only Opaque here, but maps PreMultiplied to GPUCanvasAlphaMode.
             // Preserve transparent pixels and composited effects over page content.
             alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
             view_formats: vec![],

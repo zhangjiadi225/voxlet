@@ -7,6 +7,7 @@ pub(crate) mod authoring;
 mod planes;
 pub(crate) use authoring::{edit_schema, query_schema};
 use serde_json::{json, Value};
+use voxlet_compiler::entity::ENTITY_SCHEMA_VERSION;
 
 pub struct SchemaDoc {
     pub kind: &'static str,
@@ -40,7 +41,7 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
     },
     SchemaDoc {
         kind: "entity",
-        summary: "Canonical L0-L4 multi-representation entity manifest with shared anchor & @rep_key",
+        summary: "File-based entity recipe with a shared anchor and @rep_key references",
         used_by: "voxlet entity build <entity.json> --out out_dir",
         schema: entity_schema,
         example: entity_example,
@@ -74,6 +75,14 @@ pub(crate) const SCHEMA_KINDS: &[SchemaDoc] = &[
 
 pub(crate) fn lookup(kind: &str) -> Option<&'static SchemaDoc> {
     let norm = kind.trim().to_ascii_lowercase().replace('_', "-");
+    // Preserve the response kind for scripts and MCP clients using the original URI.
+    if norm == "entity-v5" {
+        const ORIGINAL: SchemaDoc = SchemaDoc {
+            kind: "entity-v5",
+            ..authoring::LIVE_SOURCE
+        };
+        return Some(&ORIGINAL);
+    }
     SCHEMA_KINDS.iter().find(|s| s.kind == norm)
 }
 
@@ -354,7 +363,7 @@ fn entity_schema() -> Value {
         "type": "object",
         "required": ["schema_version", "entity_id", "representations"],
         "properties": {
-            "schema_version": { "const": 5 },
+            "schema_version": { "const": ENTITY_SCHEMA_VERSION },
             "entity_id": { "type": "string" },
             "display_name": { "type": "string" },
             "license": { "type": "string", "default": "MIT" },
@@ -377,7 +386,7 @@ fn entity_schema() -> Value {
 
 fn entity_example() -> Value {
     json!({
-        "schema_version": 5,
+        "schema_version": ENTITY_SCHEMA_VERSION,
         "entity_id": "star_buddy",
         "display_name": "Star Buddy",
         "license": "MIT",
@@ -767,6 +776,12 @@ mod tests {
             );
         }
         assert!(batch_manifest_example()["jobs"].as_array().unwrap().len() >= 2);
+
+        let source = lookup("entity-source").unwrap();
+        let original = lookup("entity-v5").unwrap();
+        assert_eq!(original.kind, "entity-v5");
+        assert_eq!((original.example)(), (source.example)());
+        assert_eq!((original.schema)(), (source.schema)());
 
         for doc in SCHEMA_KINDS {
             assert!(lookup(doc.kind).is_some());

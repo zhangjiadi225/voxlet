@@ -1,6 +1,7 @@
 // The variants share the SDK sources, but each archive owns one engine per target.
 // Staging under target/ keeps generated manifests out of the workspace and never
 // changes the dependencies or binaries of an installed SDK.
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -94,6 +95,20 @@ export const CLI_PACKAGE = {
 
 function manifest(dir) {
   return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+}
+
+// The published CLI, native frameworks and SDKs must resolve the same release.
+export function releaseVersion(root) {
+  const { version } = manifest(root);
+  const cargo = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked'],
+    { cwd: root, encoding: 'utf8' }));
+  const dirs = new Set([...SDK_PACKAGES, CLI_PACKAGE].map(pkg => pkg.dir));
+  for (const pkg of [...cargo.packages, ...Array.from(dirs, dir => manifest(join(root, dir)))]) {
+    if (pkg.version !== version) {
+      throw new Error(pkg.name + ' has version ' + pkg.version + ', expected Voxlet ' + version);
+    }
+  }
+  return version;
 }
 
 export function stagePackage(root, pkg, assets) {

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import zopfli from '@gfx/zopfli';
 import { minify_sync } from 'terser';
-import { SDK_PACKAGES, CLI_PACKAGE, inspectEngine, stagePackage } from './engine-packages.mjs';
+import { SDK_PACKAGES, CLI_PACKAGE, inspectEngine, releaseVersion, stagePackage } from './engine-packages.mjs';
 import { checkInstallSize, prepareReleaseAssets } from './release-assets.mjs';
 import { publishReleaseAssets } from './upload-assets.mjs';
 
@@ -19,7 +19,10 @@ const dryRun = args.includes('--dry-run');
 const engineOnly = args.includes('--engine-only');
 const PACK_OUT_DIR = join(REPO_ROOT, 'target', engineOnly ? 'engine-pack' : 'npm-pack');
 const assetsDir = join(PACK_OUT_DIR, 'release');
-const version = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+const version = releaseVersion(REPO_ROOT);
+if (!dryRun && process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== 'v' + version) {
+  throw new Error('The release tag must match v' + version);
+}
 const requireAll = !dryRun || args.includes('--require-all');
 if (engineOnly && !dryRun) throw new Error('Use --engine-only for local packing only');
 const provenance = args.includes('--provenance');

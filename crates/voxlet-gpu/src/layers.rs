@@ -153,7 +153,7 @@ impl Compositor {
             module,
             controlled: None,
             canvas: None,
-            srgb: format.is_srgb(),
+            srgb: format.has_srgb_suffix(),
         }
     }
 
@@ -211,6 +211,7 @@ impl Compositor {
                 label: Some("layers"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),

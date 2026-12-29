@@ -1104,20 +1104,17 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {(meshRepresentation === 'surfel'
-                  ? [
-                      [tr('Est. Surface Particles', '预估表层粒子数'), meshBudget.estimatedVoxels.toLocaleString()],
-                      [tr('Est. Resident VRAM', '预估常驻显存'), `~${meshBudget.estimatedVramKb} KB`],
-                      [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
-                      [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
-                    ]
-                  : [
-                      [tr('Grid Size', '体素网格尺寸'), `${meshResolution} × ${meshResolution} × ${meshResolution}`],
-                      [tr('Est. Surface Voxels', '预估表层体素数'), meshBudget.estimatedVoxels.toLocaleString()],
-                      [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
-                      [tr('Performance Tier', '性能档位'), meshBudget.tierLabel],
-                    ]
-                ).map(([label, val], idx) => (
+                {[
+                  [tr('Bake Resolution', '烘焙分辨率'), `${meshResolution}³`],
+                  [
+                    meshRepresentation === 'surfel'
+                      ? tr('Est. Surface Particles', '预估表层粒子数')
+                      : tr('Est. Surface Voxels', '预估表层体素数'),
+                    meshBudget.estimatedVoxels.toLocaleString(),
+                  ],
+                  [tr('Est. .vxc Size', '预估 .vxc 体积'), `~${meshBudget.estimatedVxcKb} KB`],
+                  [tr('Est. Geometry VRAM', '预估几何数据显存'), `~${meshBudget.estimatedVramKb} KB`],
+                ].map(([label, val]) => (
                   <div
                     key={label}
                     style={{
@@ -1133,7 +1130,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                       style={{
                         fontSize: 13,
                         marginTop: 3,
-                        color: idx === 3 ? meshBudget.tierColor : COLORS.textPrimary,
+                        color: COLORS.textPrimary,
                         fontWeight: 600,
                       }}
                     >

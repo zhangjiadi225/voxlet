@@ -41,13 +41,15 @@
 3. **播放效果。** 可编辑演出由 `storyboard.json` 的有序事件决定。宿主推进到事件边界，按文件顺序提交同刻指令，模拟和渲染各自管理动作及效果的后续寿命。重播从新状态开始，详见[时钟规则](ANIMATION.md#export-at-exact-event-times)。实时输入、指令订阅和未结束的拖尾不会自动变成分镜。
 4. **修改和恢复。** 两名演员可共享源稿。只改一名演员时，其引用转到独立源稿，另一名仍引用原稿。恢复时验证源稿、修订、规则和编译结果，再替换当前作品。参见[工程说明](studio/export.md)。
 
-## 版本由各格式独立决定
+## 兼容性约定
 
-| 对象 | 来源及用途 |
-|---|---|
-| `entity.json` | [源稿版本](../crates/voxlet-compiler/src/entity.rs) 仅 v5，支持实时分层绘制 |
-| `.vxc` | [播放场景](../crates/voxlet-format/src/lib.rs)仅 v6，按所需能力校验扩展 |
-| `.vxpack` | [资产包](../crates/voxlet-format/src/pack.rs)仅 v6，含实时图层表 |
-| `.voxlet.zip` | [Studio 工程](../apps/studio/src/features/projects/archive.ts) 仅 v3，按角色标识保存初值，携带播放素材、分镜和可选的源稿与规则 |
+**Voxlet 1.2.0** 是兼容起点。命令行工具、开发包和原生库按同一个项目版本发布。[根清单](../package.json)决定发布版本，[Rust 工作区](../Cargo.toml)与各发布包必须与它一致。项目版本用于选择工具，源稿修订用于确定一次编辑的内容，两者分别管理。
 
-[环境](../crates/voxlet-format/src/environment.rs)、[骨架](../crates/voxlet-format/src/rig.rs)和[场景](../crates/voxlet-format/src/scene.rs)的类型仍从 `voxlet_format` 导出。加载时以实际文件头、必需能力和运行时返回的兼容性为准。从实体源稿版本无法推断工程包版本。新增题材优先复用已有配方、镜头和事件。历史格式不会自动迁移。详见[粒子世界的保存与恢复](PARTICLE_WORLDS.md)。
+同一主版本内，每个新发行版都必须保留从兼容起点到上一版的公开调用方式和既有文件的读取能力。
+
+- [编译器](../crates/voxlet-compiler/src/entity.rs)继续接受原有的实体源稿与配方。新增可选字段缺省时保留旧行为。
+- [场景](../crates/voxlet-format/src/lib.rs)和[资产包](../crates/voxlet-format/src/pack.rs)由新读取器直接解码，无需找回源稿重编。扩展按实际使用的能力声明。例如只有用到图层蒙版的作品才要求播放器支持蒙版。旧播放器缺少必需能力时应明确拒绝加载。
+- [Studio](../apps/studio/src/features/projects/archive.ts)继续打开已有工程，恢复角色初值、素材、分镜和随包保存的源稿。保留文件摘要、引用、读取预算和源稿校验。更新编译器时，带源稿的旧工程也要覆盖到，不能仅检查空白工程。
+- [宿主协议](../packages/protocol/src/index.ts)保留旧指令、参数含义与回执。命令行和开发包的公开字段不能在次版本中删除或改义。
+
+文件头和源稿内的标识由工具写入、读取器校验，不需要用户选择或手改。新增能力时保留旧样本，并补充覆盖新能力的样本。[兼容检查](../.github/workflows/ci.yml)用基线发行版生成场景、资产包和源稿，交给开发版读回。[Studio 归档用例](../apps/studio/tests/studio-projects.mjs)独立构造基线工程结构，检查角色初值、视差和源稿引用。确实需要中断兼容时，必须升主版本并先提供迁移步骤和可验证的转换路径。

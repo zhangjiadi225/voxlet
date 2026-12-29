@@ -10,30 +10,31 @@ use voxlet_sim::SimFrameSnapshot;
 
 pub(super) async fn headless_device(
 ) -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
-            force_fallback_adapter: false,
+            ..Default::default()
         })
         .await
-        .ok_or(GpuError::NoAdapter)?;
+        .map_err(|error| match error {
+            wgpu::RequestAdapterError::NotFound { .. } => GpuError::NoAdapter,
+            other => GpuError::RequestDevice(other.to_string()),
+        })?;
     let info = adapter.get_info();
 
     let (device, queue) = adapter
-        .request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("voxlet-gpu-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::Performance,
-            },
-            None,
-        )
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("voxlet-gpu-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            ..Default::default()
+        })
         .await
         .map_err(|e| GpuError::RequestDevice(e.to_string()))?;
 
@@ -76,6 +77,7 @@ impl VoxletGpuRenderer {
             format: self.surface_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.render_to_view(bundle, snapshot, &view, 32, 32)
@@ -114,6 +116,7 @@ impl VoxletGpuRenderer {
             format: self.surface_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let stats = self.draw_view(bundle, snapshot, &out_view, width, height, pass);
@@ -163,6 +166,7 @@ impl HeadlessFramePipeliner {
                     format: renderer.surface_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
                 (tex, view)

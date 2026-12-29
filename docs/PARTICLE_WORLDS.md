@@ -2,7 +2,7 @@
 
 A library holds independently versioned entity projects and composed scenes. The editable source owns part names, hierarchy, poses, brush history and raw point IDs. The scene owns instance placement and pins exact entity revisions. The running MCP session has its own camera and playback clock. Accepting a source change leaves the scene unchanged until its pin is updated. Publishing a scene leaves the running session unchanged until an explicit load.
 
-This branch reads and writes **entity v5, Studio project v3, VXC v6 and VXPACK v6 only**. Other versions are rejected. There is no automatic migration. Retain the original files and a matching toolchain for older work. Media catalogs, calibration records and storyboard events have their own version contracts.
+Choose one Voxlet release for the tools and player. Keep the project directory for editing. Newer tools in the same major release must reopen existing work under the [compatibility policy](ARCHITECTURE.md#兼容性约定).
 
 ## From external segmentation to particles
 

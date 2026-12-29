@@ -100,7 +100,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "bake-mesh",
         category: "craft",
-        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 192 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]",
+        usage: "bake-mesh <model.glb|model.vrm|model.obj> [--out-vxc <scene.vxc> | --out-pack <pack.vxpack> --out-scene <scene.vxc>] [--id <name> --resolution 128 --representation sparse-voxel|surfel --surfel-outline --max-surfels <N> --anim-mode auto|static|parts|frames --retarget-presets --retarget-clip <anim.glb> --attach-modular-sockets --auto-rig-cmd <cmd> --editable-out <project> --json]",
         summary: "Bake textured 3D meshes into 2-level sparse PBR micro-voxel shells or hollow 4-bone skinned Surfel shells",
         examples: &[
             "voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc target/hero.vxc --json",
@@ -125,9 +125,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "build",
         category: "compose",
         usage: "build <scene.json> --out <bundle.vxc> [--json]",
-        summary: "Compile and validate a scene recipe into a compressed .vxc v6 bundle",
+        summary: "Compile and validate a scene recipe into a compressed .vxc bundle",
         examples: &[
-            "voxlet build showcase/scenes/qingming-rainbow-bridge/scene.json --out target/qingming.vxc --json",
+            "voxlet build examples/scenes/voxbot-3d-stage/scene.json --out target/voxbot.vxc --json",
         ],
         run: build::run,
     },
@@ -144,7 +144,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "batch",
         category: "compose",
-        usage: "batch <manifest.json> --out <dir> [--jobs <N>] [--render-qa] [--qa-size 360] [--bench-frames 60] [--upscale 1]",
+        usage: "batch <manifest.json> --out <dir> [--jobs <N>] [--render-qa] [--qa-size 360] [--bench-frames 60] [--upscale 2]",
         summary: "Run multi-core heterogeneous asset factory via PipelineRegistry",
         examples: &[
             "voxlet schema batch-manifest --example > manifest.json",
@@ -176,11 +176,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|entity-v5|entity-query|entity-edit|planes|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-source|entity-query|entity-edit|planes|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",
-            "voxlet schema entity-v5 --example > entity.json",
+            "voxlet schema entity-source --example > entity.json",
             "voxlet schema pixel-grid --example > sprite.json",
             "voxlet schema storyboard --example > reel.json",
         ],
@@ -204,7 +204,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "Validate pack/scene schema integrity, references, spatial QA, and VoxletLimits",
         examples: &[
             "voxlet check target/pet.vxc --json",
-            "voxlet check showcase/scenes/qingming-rainbow-bridge/scene.json --strict-spatial",
+            "voxlet check examples/scenes/voxbot-3d-stage/scene.json --strict-spatial",
         ],
         run: check::run,
     },
@@ -225,10 +225,10 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "bench",
         category: "inspect",
         usage: "bench <bundle.vxc | scene.json> [--actors 820 --frames 180 --target-fps 60 --width 1920 --height 1080 --upscale 2 --surfel-compute --surfel-lod-bias 1.0 --surfel-outline --json]",
-        summary: "Run strict synchronous GPU frame-time benchmarking (Maintain::Wait) with draw-path & VRAM telemetry",
+        summary: "Measure offscreen pipelined throughput and per-frame sync latency with draw and memory statistics",
         examples: &[
             "voxlet bench target/pet.vxc --frames 60 --json",
-            "voxlet bench showcase/scenes/qingming-rainbow-bridge/scene.json --actors 820 --frames 60",
+            "voxlet bench examples/scenes/voxbot-3d-stage/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json",
         ],
         run: bench::run,
     },
@@ -247,8 +247,8 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "setup",
         category: "export",
         usage: "setup [--agent codex|claude-code|cursor]",
-        summary: "Install the npm CLI, Voxlet skills and a user-scoped MCP server for detected clients",
-        examples: &["npx -y @voxlet/cli setup", "voxlet setup --agent codex"],
+        summary: "Install the global CLI, link skills and register MCP for detected clients",
+        examples: &["npx @voxlet/cli setup --agent codex", "voxlet setup --agent cursor"],
         run: |args| setup::run("setup", args),
     },
     CommandSpec {
@@ -282,8 +282,8 @@ pub const COMMANDS: &[CommandSpec] = &[
 
 pub fn print_usage() {
     eprintln!(
-        "Voxlet CLI v{} — Domain-Agnostic Rust + wgpu Hybrid Pixel Engine Toolchain\n\
-         Tip: Run `voxlet <command> --help` for examples, or `voxlet schema <kind> --example` for JSON templates.",
+        "Voxlet {} — Compile, inspect and render pixel and voxel assets\n\
+         Use `voxlet --version` for the release, `voxlet <command> --help` for examples and `voxlet schema <kind> --example` for JSON templates.",
         env!("CARGO_PKG_VERSION")
     );
     for (cat_id, title) in CATEGORIES {
@@ -293,7 +293,7 @@ pub fn print_usage() {
         }
     }
     eprintln!("\nQuick Decision Tree:");
-    eprintln!("  Editable 2D / particles -> voxlet schema entity-v5 --example > entity.json && voxlet entity build entity.json --out project");
+    eprintln!("  Editable 2D / particles -> voxlet schema entity-source --example > entity.json && voxlet entity build entity.json --out project");
     eprintln!("  Zero-image pixel sprite -> voxlet schema pixel-grid --example > pet.json && voxlet craft-pixel pet.json --out-vxc pet.vxc");
     eprintln!("  2D spritesheet / video  -> voxlet dissect-sprite ... --out-vxc pet.vxc  |  voxlet dissect-video ... --auto-loop --out-vxc pet.vxc");
     eprintln!("  3D .glb / .vrm / .obj   -> voxlet bake-mesh hero.glb --representation surfel --retarget-presets --out-vxc hero.vxc");
@@ -374,7 +374,7 @@ impl Drop for TempWorkDir {
     }
 }
 
-/// Compiles `<scene_dir>/scene.json`, validates limits, and writes a `.vxc` v6 bundle to `out_vxc`.
+/// Compiles `<scene_dir>/scene.json`, validates limits, and writes a `.vxc` bundle to `out_vxc`.
 pub(crate) fn compile_scene_dir_to_vxc(
     scene_dir: &Path,
     out_vxc: &Path,

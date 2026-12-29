@@ -57,9 +57,9 @@ Use `voxlet <command> --help` for output flags and `voxlet schema <kind> --examp
 
 For a measured character, building, plant or articulated object, use [construction and handoff](references/measured-assets.md). It covers source ownership, editable mesh import, stable point sampling and the next local edit. Use it selectively. A palette correction on an existing sprite needs only the original layer and its keys.
 
-Start with `voxlet schema entity-v5 --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
+Start with `voxlet schema entity-source --example` or [the complete project](../../docs/AUTHORING.md). Define stable part IDs, actor-relative side, parent links, locks and local anchors. Build `pixels` from ordered layers, `surface` from oriented patch samples. Use the compiler output for clip availability and pixel/particle provenance. Keep the directory for later edits.
 
-For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded v5 surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
+For continuous control, first read project `history` and `describe`. Match the installed capabilities to the source version, existing drivers, part locks and axis. Follow [one guarded surface edit](./references/driver-edits.md) to reuse a parameter or trial a new one, then compare the same pose at half, full, zero and after clearing the override.
 
 For a request like “move just the needle”, follow the [particle editing walkthrough](./references/particle-editing.md). Identify what must move and what must stay fixed. Choose membership, pivot, corrections, timing and checks from the artwork and user intent. Voxlet applies the edits and plays the resulting tracks. Inspect both moving and fixed samples before accepting.
 
@@ -98,7 +98,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 ## Standard Production Loop
 
-1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-v5|storyboard|host-packet> --example`.
+1. **Discover exact flags & JSON templates** (never guess): run `voxlet <cmd> --help` or `voxlet schema <pixel-grid|scene|pack|entity|entity-source|storyboard|host-packet> --example`.
 2. **Build from the chosen source.** For an editable entity use `voxlet entity build` and take the representation's `.vxc` path from `entity-build.json`. For direct asset conversion follow the [pipeline recipes](./references/pipeline-recipes.md) with `--out-vxc target/<name>.vxc --json` or `--out-pack` + `--out-scene` for reusable packs.
 3. **Validate & inspect IDs**:
    ```bash
@@ -114,7 +114,7 @@ For unknown sprite sheets run the read-only [sprite planner](../../docs/SPRITE_P
 
 ## Reference Files
 
-- [`references/driver-edits.md`](./references/driver-edits.md) — Continuous v5 surface parameter/driver, morph, and discrete appearance edits
+- [`references/driver-edits.md`](./references/driver-edits.md) — Continuous surface parameter/driver, morph, and discrete appearance edits
 - [`references/particle-editing.md`](./references/particle-editing.md) — Particle part splitting, painting, animation, and draft review walkthrough
 - [`references/pipeline-recipes.md`](./references/pipeline-recipes.md) — Exact copy-paste SOPs for Pipelines L0, A, B, C, D, and E
 - [`references/visual-qa-checklist.md`](./references/visual-qa-checklist.md) — Visual defect diagnosis table, alignment/alpha tuning, and license compliance checklist

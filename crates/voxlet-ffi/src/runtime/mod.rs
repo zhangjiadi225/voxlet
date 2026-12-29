@@ -48,19 +48,17 @@ impl EmbeddedSurfaceState {
     }
 
     fn acquire_output(&mut self) -> Result<Option<wgpu::SurfaceTexture>, String> {
+        use wgpu::CurrentSurfaceTexture as Frame;
+
         match self.surface.get_current_texture() {
-            Ok(f) => Ok(Some(f)),
-            Err(wgpu::SurfaceError::Timeout) => Ok(None),
-            Err(error) => {
-                if matches!(
-                    error,
-                    wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
-                ) {
-                    self.surface.configure(&self.renderer.device, &self.config);
-                    return Ok(None);
-                }
-                Err(format!("surface acquire failed: {error}"))
+            Frame::Success(frame) | Frame::Suboptimal(frame) => Ok(Some(frame)),
+            Frame::Timeout | Frame::Occluded => Ok(None),
+            Frame::Outdated => {
+                self.surface.configure(&self.renderer.device, &self.config);
+                Ok(None)
             }
+            Frame::Lost => Err("surface lost, reattach the rendering surface".into()),
+            Frame::Validation => Err("surface acquisition failed validation".into()),
         }
     }
 
@@ -92,7 +90,7 @@ impl EmbeddedSurfaceState {
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.renderer
             .render_to_view(bundle, snap, &view, self.config.width, self.config.height);
-        frame.present();
+        self.renderer.queue.present(frame);
         Ok(Some(output))
     }
 }
@@ -986,19 +984,17 @@ impl VoxletEngineRuntime {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
+            ..Default::default()
         }))
-        .ok_or_else(|| "no compatible GPU adapter for surface".to_string())?;
+        .map_err(|e| format!("no compatible GPU adapter for surface: {e}"))?;
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("voxlet-embedded-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::Performance,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("voxlet-embedded-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            ..Default::default()
+        }))
         .map_err(|e| e.to_string())?;
 
         let caps = surface.get_capabilities(&adapter);
@@ -1006,7 +1002,7 @@ impl VoxletEngineRuntime {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .or_else(|| caps.formats.first().copied())
             .unwrap_or(wgpu::TextureFormat::Bgra8Unorm);
 
@@ -1023,6 +1019,7 @@ impl VoxletEngineRuntime {
             format,
             width: width.max(16),
             height: height.max(16),
+            color_space: wgpu::SurfaceColorSpace::Auto,
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode,
             view_formats: vec![],

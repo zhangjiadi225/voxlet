@@ -218,7 +218,7 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "voxlet_convert_asset",
-            "description": "Convert an image, spritesheet or .glb/.vrm/.obj mesh to .vxc v6. For a mesh, inspect_editable checks the original without writing. On conversion, editable_out also requests a separate editable project. Check editable.editable and editable.out before claiming a source was saved.",
+            "description": "Convert an image, spritesheet or .glb/.vrm/.obj mesh to .vxc. For a mesh, inspect_editable checks the original without writing. On conversion, editable_out also requests a separate editable project. Check editable.editable and editable.out before claiming a source was saved.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

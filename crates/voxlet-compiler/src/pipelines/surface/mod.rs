@@ -256,7 +256,7 @@ pub(super) fn run_job(
         .ok_or("surface missing representation")?;
     let doc = load_document(&src)
         .map_err(|e| e.to_string())?
-        .ok_or("expected entity v5")?;
+        .ok_or("expected an editable entity source")?;
     if !matches!(
         doc.representations.get(key),
         Some(Representation::Surface(_))
