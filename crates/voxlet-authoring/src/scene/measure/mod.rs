@@ -26,6 +26,13 @@ pub struct Subject {
     pub patch: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneMarker {
+    pub actor: String,
+    pub marker: Marker,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Probe {
@@ -50,6 +57,10 @@ pub enum Probe {
     Span {
         subject: Subject,
         axis: [f32; 3],
+    },
+    Distance {
+        first: SceneMarker,
+        second: SceneMarker,
     },
     Separation {
         first: Subject,
@@ -355,6 +366,22 @@ impl<'a> Frame<'a> {
                     json!({"method":"projected_disc_span","units":"world","axis":axis.to_array(),"detail":self.detail,
                     "opening":free,"width":hi-lo,"gaps":gap,"required_margin":margin,"shortfall":(need-free).max(0.),
                     "fits_here":gap[0]>=margin&&gap[1]>=margin,"feasible":feasible,"translation_range":feasible.then_some(shifts),"suggested_shift":delta}),
+                )
+            }
+            Probe::Distance { first, second } => {
+                if first == second {
+                    return Err("distance requires two distinct scene markers".into());
+                }
+                let a = self.world_point(&first.actor, Some(&first.marker))?;
+                let b = self.world_point(&second.actor, Some(&second.marker))?;
+                let delta = b - a;
+                let distance = delta.length();
+                if !distance.is_finite() {
+                    return Err("non-finite marker distance".into());
+                }
+                Ok(
+                    json!({"units":"world","distance":distance,"delta":delta.to_array(),
+                    "first":a.to_array(),"second":b.to_array()}),
                 )
             }
             Probe::Support {

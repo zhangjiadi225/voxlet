@@ -83,6 +83,8 @@ For a source that must remain editable, query the installed MCP server's `tools/
 
 The first call only classifies the input. The second saves playback and requests a separate source. Use a fresh playback path outside the project, or retry with identical bytes. Check `editable.editable`, `editable.out`, `editable.revision` and `editable.source_content_id`. Compare the IDs with the probe if the input may have changed. A rejection lists `editable.reasons`. A previous model project returns `existing_project_preserved` with a topology comparison. Preserve the existing version. Playback representation, outline, preset retargeting and added sockets apply to the playback bundle. Retain the original model alongside the complete project.
 
+On reimport, read `existing_revision`, `same_source` and `same_point_addresses` alongside `topology`. The addresses combine part, patch and point in `solid`. A different material slot can change the patch even with identical faces and joints. Matching addresses alone do not verify positions, attachments or intent. Query the preserved project before transferring edits to a new one.
+
 The command-line equivalent for the second request is `voxlet bake-mesh model.glb --id model --resolution 128 --representation surfel --out-vxc take.vxc --editable-out model-project --json`.
 
 ## 7. `voxlet pack-build`

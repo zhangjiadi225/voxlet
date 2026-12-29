@@ -9,7 +9,7 @@ fn payload(value: Value) -> Value {
 }
 
 // One triangle on one rest joint, entirely inline. No external model or GPU.
-fn triangle() -> Vec<u8> {
+fn triangle(material: Option<&str>) -> Vec<u8> {
     let mut bin = Vec::new();
     for p in [0f32, 0., 0., 1., 0., 0., 0., 1., 0.] {
         bin.extend(p.to_le_bytes());
@@ -30,7 +30,12 @@ fn triangle() -> Vec<u8> {
         "accessors":[{"bufferView":0,"count":3,"componentType":5126,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
             {"bufferView":1,"count":3,"componentType":5121,"type":"VEC4"},
             {"bufferView":2,"count":3,"componentType":5126,"type":"VEC4"}]
-    }).to_string().into_bytes();
+    });
+    if let Some(name) = material {
+        body["materials"] = json!([{"name":name}]);
+        body["meshes"][0]["primitives"][0]["material"] = json!(0);
+    }
+    let mut body = body.to_string().into_bytes();
     body.resize(body.len().next_multiple_of(4), b' ');
     let mut file = b"glTF".to_vec();
     file.extend(2u32.to_le_bytes());
@@ -50,7 +55,7 @@ fn inspect_then_reopen_mesh_and_preserve_prior_project() {
     let input = tmp.0.join("flag.glb");
     let output = tmp.0.join("flag.vxc");
     let dir = tmp.0.join("source");
-    fs::write(&input, triangle()).unwrap();
+    fs::write(&input, triangle(None)).unwrap();
     let mut session = McpSession::default();
     let probe = json!({"input_path":input,"inspect_editable":true,"resolution":24});
     let inspected = payload(call_convert_asset(&mut session, &probe));
@@ -78,6 +83,23 @@ fn inspect_then_reopen_mesh_and_preserve_prior_project() {
     request["out_vxc_path"] = json!(tmp.0.join("second.vxc"));
     let again = payload(call_convert_asset(&mut session, &request));
     assert_eq!(again["editable"]["existing_project_preserved"], true);
+    assert_eq!(again["editable"]["same_source"], true);
+    assert_eq!(again["editable"]["same_point_addresses"], true);
+    assert_eq!(
+        again["editable"]["existing_revision"],
+        first["editable"]["revision"]
+    );
+    assert_eq!(prior, fs::read(dir.join("entity-build.json")).unwrap());
+
+    // The skeleton, triangles and sampled positions can all be identical
+    // while the patch and hence the address of every saved stroke changes.
+    fs::write(&input, triangle(Some("canvas"))).unwrap();
+    request["out_vxc_path"] = json!(tmp.0.join("third.vxc"));
+    let revised = payload(call_convert_asset(&mut session, &request));
+    assert_eq!(revised["editable"]["topology"]["same_topology"], true);
+    assert_eq!(revised["editable"]["same_source"], false);
+    assert_eq!(revised["editable"]["same_point_addresses"], false);
+    assert_eq!(revised["editable"]["existing_project_preserved"], true);
     assert_eq!(prior, fs::read(dir.join("entity-build.json")).unwrap());
 }
 

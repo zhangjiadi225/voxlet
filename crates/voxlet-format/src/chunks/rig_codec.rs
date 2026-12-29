@@ -1,5 +1,5 @@
 //! Clip-local timestamps and channel masks. Default channels have no payload,
-//! constants have one value, and only animated rotations are quantized.
+//! constants have one value, and animated rotations can use a precision escape.
 use super::{bad, charge, deserialize, narrow, serialize, Reader, Result};
 use crate::{BoneKeyframe, BoneTrack, LoopMode, MotionClip3D};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,13 @@ fn same_time(a: f32, b: f32) -> bool {
     a.to_bits() == b.to_bits()
 }
 
-pub fn encode(clip: &MotionClip3D) -> Result<Vec<u8>> {
+#[derive(Clone, Copy)]
+pub(super) enum Rotations {
+    Compact,
+    Exact,
+}
+
+pub(super) fn encode(clip: &MotionClip3D, rotations: Rotations) -> Result<Vec<u8>> {
     let mut unique_times: Vec<_> = clip
         .tracks
         .iter()
@@ -85,7 +91,7 @@ pub fn encode(clip: &MotionClip3D) -> Result<Vec<u8>> {
                 track.present |= 2;
                 track.animated |= 2;
                 for k in keys {
-                    write_rotation(&mut track.values, k.rotation_quat);
+                    write_rotation(&mut track.values, k.rotation_quat, rotations);
                 }
             } else if first.rotation_quat != default.rotation_quat {
                 track.present |= 2;
@@ -206,7 +212,7 @@ fn dot(a: [f32; 4], b: [f32; 4]) -> f32 {
     a.into_iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn write_rotation(out: &mut Vec<u8>, q: [f32; 4]) {
+fn write_rotation(out: &mut Vec<u8>, q: [f32; 4], rotations: Rotations) {
     let len = dot(q, q).sqrt();
     if (len - 1.).abs() <= 1e-3 {
         let largest = (0..4)
@@ -223,8 +229,14 @@ fn write_rotation(out: &mut Vec<u8>, q: [f32; 4]) {
         // Component rounding can exceed the angular bound near four equal components.
         // Bound the chord (2 sin(angle/4)) before accepting the 32-bit representation.
         if let Ok(decoded) = unpack(code) {
-            let diff = std::array::from_fn(|k| unit[k] - decoded[k]);
-            if dot(diff, diff) < 9.98e-7 {
+            let fits = match rotations {
+                Rotations::Compact => {
+                    let diff = std::array::from_fn(|k| unit[k] - decoded[k]);
+                    dot(diff, diff) < 9.98e-7
+                }
+                Rotations::Exact => decoded == q || decoded == q.map(|v| -v),
+            };
+            if fits {
                 out.extend(code.to_le_bytes());
                 return;
             }
@@ -294,7 +306,7 @@ mod tests {
             art_tick_hz: 0,
             tracks,
         };
-        let wire: Clip = deserialize(&encode(&src).unwrap()).unwrap();
+        let wire: Clip = deserialize(&encode(&src, Rotations::Compact).unwrap()).unwrap();
         assert_eq!(wire.uses_all_times, [7]);
         assert_eq!(wire.unique_times.len(), 64);
         assert_eq!(wire.tracks[0].present, 0);

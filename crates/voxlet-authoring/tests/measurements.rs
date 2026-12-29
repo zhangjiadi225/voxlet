@@ -42,6 +42,83 @@ fn same_color_cards_have_separate_ownership_and_occlusion_reverses_with_view() {
     assert_eq!(b["lamp"]["visible_in_scene"], 16);
     assert_eq!(b["foot"]["supported"], true);
     assert_eq!(b["unknown"]["status"], "unknown");
+    let gap = scene
+        .inspect(
+            &serde_json::from_value(json!({
+                "probes":{"gap":{"kind":"distance",
+                    "first":{"actor":"a","marker":{"part":"signal","anchor":"foot"}},
+                    "second":{"actor":"b","marker":{"part":"signal","anchor":"foot"}}}},
+                "expect":{"gap":{"kind":"within","tolerance":8}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(gap["acceptance"]["passed"], true);
+    for s in gap["samples"].as_array().unwrap() {
+        assert_eq!(s["probes"]["gap"]["delta"], json!([0., 8., 0.]));
+    }
+}
+
+#[test]
+fn contact_summary_checks_decoded_rigid_levers_at_impact_and_between_keys() {
+    let angle = 31.3f32.to_radians();
+    let tip = [40. * angle.cos(), 40. * angle.sin(), 0.];
+    let doc = serde_json::from_value(json!({
+        "schema_version":5,"entity_id":"fixture",
+        "parts":{"base":{"role":"support"},"arm":{"parent":"base","role":"lever","limits_deg":[0,60]}},
+        "actions":{"turn":{"beats_ms":[0,500,1000],"angles_deg":{"arm":[0,31.3,0]}}},
+        "representations":{"s":{"kind":"surface","spacing":0.5,"nodes":{
+            "base":{"anchors":{"stop":tip}},
+            "arm":{"axis":[0,0,1],"anchors":{"tip":[40,0,0]},
+                "patches":{"bar":{"center":[20,0,0],"material":{"rgb":[1,2,3]},
+                    "shape":{"kind":"box","size":[40,1,1]}}}}
+        }}}
+    })).unwrap();
+    let scene = assemble(
+        doc,
+        "s",
+        json!({"a":{"asset":"item","action":"turn","position":[3,2,1]}}),
+    );
+    let inspect = |req: &Value| scene.inspect(&serde_json::from_value(req.clone()).unwrap());
+    let mut req = json!({
+        "summary_only":true,"times_ms":[500],
+        "probes":{"stop":{"kind":"distance",
+            "first":{"actor":"a","marker":{"part":"arm","anchor":"tip"}},
+            "second":{"actor":"a","marker":{"part":"base","anchor":"stop"}}}},
+        "expect":{"stop":{"kind":"within","tolerance":0.001}}
+    });
+    let impact = inspect(&req).unwrap();
+    assert!(impact.get("samples").is_none());
+    assert_eq!(impact["acceptance"]["passed"], true, "{impact}");
+    req["times_ms"] = json!([250, 500]);
+    let result = inspect(&req).unwrap();
+    assert_eq!(result["acceptance"]["passed"], false);
+    let stop = &result["acceptance"]["checks"]["stop"];
+    assert_eq!(stop["pass"], 2);
+    assert_eq!(stop["fail"], 2);
+    assert_eq!(stop["peak"]["time_ms"], 250);
+    assert_eq!(stop["first_issue"]["status"], "fail");
+    req["summary_only"] = json!(false);
+    let full = inspect(&req).unwrap();
+    assert_eq!(full["acceptance"]["passed"], result["acceptance"]["passed"]);
+    assert_eq!(
+        full["samples"][0]["probes"]["stop"]["distance"],
+        stop["peak"]["distance"]
+    );
+    req["summary_only"] = json!(true);
+    req["probes"]["stop"]["second"]["marker"]["anchor"] = json!("absent");
+    let missing = inspect(&req).unwrap();
+    let stop = &missing["acceptance"]["checks"]["stop"];
+    assert_eq!(stop["unknown"], 4);
+    assert!(stop["first_issue"]["reason"].is_string());
+    assert!(stop.get("peak").is_none());
+    req["probes"]["stop"]["second"] = req["probes"]["stop"]["first"].clone();
+    assert_eq!(
+        inspect(&req).unwrap()["acceptance"]["checks"]["stop"]["unknown"],
+        4
+    );
+    req["expect"] = json!({});
+    assert!(inspect(&req).is_err());
 }
 
 fn gate(offset: f32) -> Scene {
@@ -181,4 +258,35 @@ fn world_rays_include_off_camera_actors() {
             work["ray_disc_tests"].as_u64().unwrap() < work["particles_posed"].as_u64().unwrap()
         );
     }
+}
+
+#[test]
+fn card_visibility_does_not_certify_a_scene_with_live_drawings() {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
+    let doc: Document = serde_json::from_value(json!({
+        "schema_version":5,"entity_id":"plate","parts":{"signal":{"role":"lamp"}},
+        "representations":{
+            "card":{"kind":"pixels","canvas":[1,1],"palette":{"x":"#00ffaa"},
+                "layers":[{"part":"signal","offset":[0,0],"frames":[["x"]]}]},
+            "live":{"kind":"pixels","canvas":[1,1],
+                "live":{"tiles":{"mask":{"png":png}},"layers":[{"part":"signal","pivot":[0,0],"frames":["mask"]}]}}
+        }
+    })).unwrap();
+    let cast: Cast = serde_json::from_value(json!({
+        "id":"overlap","actors":{"front":{"asset":"a","position":[0,-1,0]},"rear":{"asset":"b","position":[0,1,0]}},
+        "assets":{"a":{"directory":"item","rep":"live"},"b":{"directory":"item","rep":"card"}},
+        "cameras":[{"id":"south","name":"South","target":[0,0,0.5],"yaw_rad":0,"pitch_rad":0,"ortho_height_voxels":32}]
+    })).unwrap();
+    let scene = cast
+        .compile_sources(&[("item".into(), doc)].into())
+        .unwrap();
+    let request = serde_json::from_value(json!({"probes":{
+        "lamp":{"kind":"visibility","actor":"rear","part":"signal"}
+    }}))
+    .unwrap();
+    let result = scene.inspect(&request).unwrap();
+    let probe = &result["samples"][0]["probes"]["lamp"];
+    assert_eq!(probe["status"], "unknown", "{probe}");
+    assert!(probe["reason"].as_str().unwrap().contains("live layers"));
+    assert!(probe.get("visible_in_scene").is_none());
 }

@@ -19,6 +19,7 @@ use voxlet_compiler::{
 pub fn capabilities() -> Value {
     json!({
         "source_versions": [AUTHORING_VERSION],
+        "appearance_ops": ["edit_drawing", "recolor_patch"],
         "key_ops": [
             "insert_key",
             "update_key",

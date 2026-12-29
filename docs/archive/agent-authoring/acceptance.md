@@ -10,12 +10,20 @@
 
 ### 分开准备原版和改动版
 
-从同一份演练素材出发，准备主线 `d64f4ba` 和当前分支的两个开发版命令行程序。以下为授权运行时的入口，程序和输出目录分别传入。第一次和第二次执行使用同一份脚本，结果分别落入新的独立目录。
+本次历史对照使用第 2 版机器人源稿。基线为 `d64f4ba`，可复核的合入快照为 `36e99a9`。两边的源稿、检查规则和双人场景相同。原始各轮使用过不同的开发快照，重跑合入快照要另记结果。当前目录的同名源稿已升至第 5 版，旧程序会拒绝它。
+
+在仓库根目录执行，分别将 `BASELINE_VOXLET` 和 `MERGED_VOXLET` 指向上述两个提交的开发版程序。两个提交分别指定独立的 `--target-dir` 构建，核对程序摘要，避免共用构建缓存导致测到同一个程序。将历史脚本和它相对读取的素材一起提取到新目录，原工作区保持不变。浅克隆需先备好相应提交。
 
 ```sh
-node examples/authoring/inspector/agent-inputs.mjs "$BASELINE_VOXLET" "$OUTPUT/baseline"
-node examples/authoring/inspector/agent-inputs.mjs "$CURRENT_VOXLET" "$OUTPUT/current"
+OUTPUT=$(mktemp -d)
+git archive 36e99a96b282cf874c4c4a5281e033d30b7823d7 examples/authoring/inspector > "$OUTPUT/inputs.tar"
+tar -xf "$OUTPUT/inputs.tar" -C "$OUTPUT"
+D="$OUTPUT/examples/authoring/inspector"
+node "$D/agent-inputs.mjs" "$BASELINE_VOXLET" "$OUTPUT/baseline"
+node "$D/agent-inputs.mjs" "$MERGED_VOXLET" "$OUTPUT/merged"
 ```
+
+检查现行程序时用本工作区的 `examples/authoring/inspector/agent-inputs.mjs` 和现行源稿，输出到另一目录。新版[创作与交接基准](../../AGENT_BENCHMARK.md)另记预算、输入和失败。
 
 每组的 `inputs.json` 只给评估者。E1 分配空目录。E2 给两份同名源和用户指向的前臂。E3 给原场景、指定视角下的位置和过期引用。E4 给原件和待查件，另用一次临时骨骼预览检查现场保护。E5 只给双人库和文字目标。E6 只复制上一步真实交付的文件，每轮单独开新会话。禁止在盲测上下文中放入诊断脚本、评分标准、开发分支差异和此前对话。
 
@@ -23,7 +31,7 @@ node examples/authoring/inspector/agent-inputs.mjs "$CURRENT_VOXLET" "$OUTPUT/cu
 
 本轮共记录 24 份独立委托、4 份二次反馈和 2 份单次播放补测。详见[逐轮记录](results.md#逐轮记录)。首次可见的工具输出与最终验收结论分开记录，缺少逐版审图依据时不估算首次达标率。
 
-完成独立委托后，改动版可用 `node examples/authoring/inspector/preview.mjs "$CURRENT_VOXLET" "$OUTPUT/diagnostic" --render` 定位 E5。检查 `rejected.json`、`before.json`、`after.json`、`result.json` 和两组原图。去掉 `--render` 时只检查动作、场景和命令结果，缺少画面。两种方式都保留待审状态。
+完成独立委托后，改动版可用 `node "$D/preview.mjs" "$MERGED_VOXLET" "$OUTPUT/diagnostic" --render` 定位 E5。检查 `rejected.json`、`before.json`、`after.json`、`result.json` 和两组原图。去掉 `--render` 时只检查动作、场景和命令结果，缺少画面。两种方式都保留待审状态。
 
 ### E1　从空目录完成一次创作
 

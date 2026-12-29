@@ -108,11 +108,25 @@ impl Document {
             &self.license,
             &self.tags,
             &self.parts,
-            actions,
+            &actions,
             key,
             rep,
         ))
         .map_err(|e| e.to_string())?;
+        // Rotation precision affects the compiled preview, so include the
+        // encoding policy in the cache key for animated rigid surfaces.
+        if let Representation::Surface(model) = rep {
+            if model.nodes.values().any(|node| {
+                matches!(node.binding, crate::pipelines::surface::JointBinding::Rigid)
+                    && !node.patches.is_empty()
+            }) && actions.values().any(|action| {
+                !action.angles_deg.is_empty()
+                    || !action.tracks.is_empty()
+                    || !action.motion_links.is_empty()
+            }) {
+                bytes.extend_from_slice(b"rigid-surface-rotations-v1");
+            }
+        }
         if !self.sockets.is_empty() {
             serde_json::to_writer(&mut bytes, &self.sockets).map_err(|e| e.to_string())?;
         }

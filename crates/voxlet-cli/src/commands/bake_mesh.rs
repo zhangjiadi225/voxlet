@@ -4,26 +4,51 @@ use std::process::Command;
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use voxlet_compiler::entity::{Document, Representation};
 use voxlet_compiler::pipelines::mesh::{
-    bake_mesh_file_with_anim_options, classify_editable_glb_at, detect_topology_change,
-    BakeAnimMode, BakeAnimOptions, EditableImportClassification, LoadedAnimatedGlb,
-    MeshRepresentation,
+    bake_mesh_file_with_anim_options, detect_topology_change, AuthoringMesh, BakeAnimMode,
+    BakeAnimOptions, EditableImportClassification, MeshRepresentation,
 };
+use voxlet_compiler::pipelines::surface::Shape;
 
 use super::TempWorkDir;
+
+// Reassigning materials can move a sample to another patch without changing
+// faces or bones. Compare the addresses used by actual edits, in source order.
+fn point_addresses(doc: &Document) -> impl Iterator<Item = (&str, &str, &str)> {
+    let surface = match doc.representations.get("solid") {
+        Some(Representation::Surface(model)) => Some(model),
+        _ => None,
+    };
+    surface.into_iter().flat_map(|model| {
+        model.nodes.iter().flat_map(|(part, node)| {
+            node.patches.iter().flat_map(move |(patch, data)| {
+                let points = match &data.shape {
+                    Shape::Points { points } => Some(points),
+                    _ => None,
+                };
+                points.into_iter().flat_map(move |points| {
+                    points
+                        .keys()
+                        .map(move |point| (part.as_str(), patch.as_str(), point.as_str()))
+                })
+            })
+        })
+    })
+}
 
 /// Inspect the original mesh, before playback-only rig or material changes.
 /// Without a destination this only classifies the input and never writes a project.
 pub(super) fn editable_report(
     id: &str,
-    loaded: &LoadedAnimatedGlb,
+    loaded: &AuthoringMesh,
     resolution: u16,
     max_surfels: Option<usize>,
     destination: Option<&Path>,
 ) -> Result<Value, String> {
     use voxlet_authoring::repository::Index;
 
-    match classify_editable_glb_at(id, loaded, 0.5, resolution, max_surfels) {
+    match loaded.classify(id, 0.5, resolution, max_surfels) {
         EditableImportClassification::PlaybackOnly { reasons } => {
             Ok(json!({"editable":false,"reasons":reasons}))
         }
@@ -37,7 +62,8 @@ pub(super) fn editable_report(
             });
             if let Some(dir) = destination {
                 if dir.join("entity-build.json").exists() {
-                    let old = Index::open(dir)?.current(dir)?.source(dir)?;
+                    let active = Index::open(dir)?.current(dir)?;
+                    let old = active.source(dir)?;
                     let prior = old
                         .model_provenance
                         .as_ref()
@@ -45,7 +71,10 @@ pub(super) fn editable_report(
                     let diff = detect_topology_change(prior, &provenance);
                     return Ok(json!({
                         "editable":false,"existing_project_preserved":true,"topology":diff,
-                        "reason":"reimport requires a new project directory or explicit rebinding"
+                        "existing_revision":active.report.revision,
+                        "same_source":prior.source_content_id == provenance.source_content_id,
+                        "same_point_addresses":point_addresses(&old).eq(point_addresses(&document)),
+                        "reason":"Output already contains an editable project. Use a new directory for this import."
                     }));
                 }
                 Index::create(dir, &document, Default::default())?;
@@ -257,9 +286,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     .map_err(|e| e.to_string());
 
     let editable = if res.is_ok() && editable_out.is_some() {
-        Some(voxlet_compiler::pipelines::mesh::load_animated_glb_file(
-            &effective_input,
-        ))
+        Some(AuthoringMesh::from_file(&effective_input))
     } else {
         None
     };

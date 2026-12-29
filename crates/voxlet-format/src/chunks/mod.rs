@@ -25,16 +25,17 @@ pub use card_blocks::CARD_GOP_SIZE;
 pub use directory::{
     VxcChunkCodec, VxcChunkEntry, VxcChunkKind, VxcCoreArchive, ENTRY_SIZE, HEADER_SIZE,
 };
+use rig_codec::Rotations;
 use serde::{Deserialize, Serialize};
 pub use surfel_cache::SurfelCache;
 use VxcChunkKind::*;
 
 type Result<T> = std::result::Result<T, FormatError>;
 
-/// Measure the pose after the same quantization used in a stored rig clip.
+/// Measure the compact rotation encoding used by the skinned mesh sampler.
 pub fn roundtrip_rig_clip(clip: &MotionClip3D) -> Result<MotionClip3D> {
     let mut budget = crate::VoxletLimits::default().max_uncompressed_bytes;
-    rig_codec::decode(&rig_codec::encode(clip)?, &mut budget)
+    rig_codec::decode(&rig_codec::encode(clip, Rotations::Compact)?, &mut budget)
 }
 
 fn bad(reason: &str) -> FormatError {
@@ -246,9 +247,22 @@ fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Resul
             out.push(CardGop, i, j, &card_blocks::encode(card, j, &mut prev)?)?;
         }
     }
+    // A small angular error at any ancestor moves a rigid attachment's contact
+    // point. Preserve the whole chain, including when rebuilding a cached scene.
+    let rigid: std::collections::HashSet<_> = bundle
+        .surfel_bindings
+        .iter()
+        .filter(|binding| binding.inverse_bind_matrices.is_empty())
+        .map(|binding| binding.rig_id.as_str())
+        .collect();
     for (i, rig) in bundle.rigs.iter().enumerate() {
+        let rotations = if rigid.contains(rig.id.as_str()) {
+            Rotations::Exact
+        } else {
+            Rotations::Compact
+        };
         for (j, clip) in rig.clips.iter().enumerate() {
-            out.push(RigClip, i, j, &rig_codec::encode(clip)?)?;
+            out.push(RigClip, i, j, &rig_codec::encode(clip, rotations)?)?;
         }
     }
     for (i, asset) in bundle.surfels.iter().enumerate() {

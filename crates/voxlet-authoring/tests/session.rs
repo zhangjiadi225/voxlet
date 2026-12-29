@@ -148,6 +148,7 @@ fn off_beat_updates_match_full_replay_and_reopen_without_replacing_the_pixel_ass
         opened["capabilities"],
         json!({
             "source_versions":[5],
+            "appearance_ops":["edit_drawing","recolor_patch"],
             "key_ops":["insert_key","update_key","remove_key","upsert_param","upsert_driver",
                 "remove_driver","upsert_morph_target","remove_morph_target","set_appearance_track"],
             "runtime_capabilities":{"rig_drivers":true,"sparse_morph":true,"discrete_appearance":true,

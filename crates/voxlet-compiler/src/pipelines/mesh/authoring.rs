@@ -7,10 +7,11 @@
 //! Multi-weight skinning (>2 influences or non-parent-child pairs), morph-weight
 //! channels, or non-uniform/non-identity rest transforms are returned as
 //! `PlaybackOnly` with explicit reasons — never silently downgraded to rigid.
-use super::types::{GlbAnimInterpolation, LoadedAnimatedGlb, ModelProvenance};
+use super::types::{GlbAnimInterpolation, LoadedAnimatedGlb, ModelProvenance, TriangleProvenance};
 use crate::entity::{
     Action, Document, JointTrack, Part, Representation, TrsKey, AUTHORING_VERSION,
 };
+use crate::pack::CompileError;
 use crate::pipelines::surface::{
     JointBinding, Material, Node, OrientedPoint, Patch, Shape, SurfaceModel,
 };
@@ -61,6 +62,79 @@ pub enum EditableImportClassification {
     },
 }
 
+// Keep the material table out of the public playback types and topology digest.
+// A sampled color cannot identify a material, especially on a textured surface.
+#[derive(Default)]
+pub(super) struct MaterialPatches {
+    indices: BTreeMap<(usize, usize), usize>,
+    names: BTreeMap<usize, String>,
+}
+
+impl MaterialPatches {
+    pub(super) fn record(
+        &mut self,
+        mesh: usize,
+        primitive: usize,
+        index: usize,
+        name: Option<&str>,
+    ) {
+        self.indices.insert((mesh, primitive), index);
+        self.names.entry(index).or_insert_with(|| {
+            // glTF names are optional, need not be unique and may contain path separators.
+            let mut id = format!("material_{index}");
+            if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+                id.push('.');
+                id.push_str(&name.replace(['/', '\\', ':', '\0'], "_"));
+            }
+            id
+        });
+    }
+
+    fn patch(&self, tri: &TriangleProvenance) -> &str {
+        self.indices
+            .get(&(tri.mesh_idx, tri.primitive_idx))
+            .map_or("surface", |i| self.names[i].as_str())
+    }
+}
+
+/// Import from original bytes when editable patches should retain material identities.
+/// The ordinary playback loaders and programmatically assembled meshes stay unchanged.
+pub struct AuthoringMesh {
+    glb: LoadedAnimatedGlb,
+    patches: MaterialPatches,
+}
+
+impl AuthoringMesh {
+    pub fn from_bytes(bytes: &[u8], label: &str) -> Result<Self, CompileError> {
+        let mut patches = MaterialPatches::default();
+        let glb = super::glb::parse_animated_glb(bytes, label, Some(&mut patches))?;
+        Ok(Self { glb, patches })
+    }
+
+    pub fn from_file(path: &std::path::Path) -> Result<Self, CompileError> {
+        let mut patches = MaterialPatches::default();
+        let glb = super::glb::parse_animated_file(path, Some(&mut patches))?;
+        Ok(Self { glb, patches })
+    }
+
+    pub fn classify(
+        &self,
+        id: &str,
+        spacing: f32,
+        resolution: u16,
+        max_surfels: Option<usize>,
+    ) -> EditableImportClassification {
+        classify(
+            id,
+            &self.glb,
+            spacing,
+            resolution,
+            max_surfels,
+            &self.patches,
+        )
+    }
+}
+
 /// Convenience import at the same default resolution as bake-mesh.
 pub fn classify_editable_glb(
     id: &str,
@@ -77,7 +151,25 @@ pub fn classify_editable_glb_at(
     resolution: u16,
     max_surfels: Option<usize>,
 ) -> EditableImportClassification {
-    match import(id, glb, spacing, resolution, max_surfels) {
+    classify(
+        id,
+        glb,
+        spacing,
+        resolution,
+        max_surfels,
+        &MaterialPatches::default(),
+    )
+}
+
+fn classify(
+    id: &str,
+    glb: &LoadedAnimatedGlb,
+    spacing: f32,
+    resolution: u16,
+    max_surfels: Option<usize>,
+    patches: &MaterialPatches,
+) -> EditableImportClassification {
+    match import(id, glb, spacing, resolution, max_surfels, patches) {
         Ok(document) => EditableImportClassification::Editable {
             provenance: document
                 .model_provenance
@@ -103,6 +195,7 @@ fn import(
     spacing: f32,
     resolution: u16,
     max_surfels: Option<usize>,
+    patches: &MaterialPatches,
 ) -> Result<Document, EditableRejectionReason> {
     use EditableRejectionReason::*;
     if glb.joints.is_empty() {
@@ -291,7 +384,7 @@ fn import(
         };
         let patch = node
             .patches
-            .entry("surface".into())
+            .entry(patches.patch(&sample.tri).into())
             .or_insert_with(|| Patch {
                 center: [0.; 3],
                 rotation_deg: [0.; 3],
@@ -457,3 +550,6 @@ fn actions(
     }
     Ok(actions)
 }
+
+#[cfg(test)]
+mod tests;

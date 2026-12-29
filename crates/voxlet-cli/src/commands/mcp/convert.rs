@@ -7,7 +7,7 @@ use crate::commands::{
     bake_mesh::editable_report, load_or_compile_world, render_qa::evaluate_sprite_qa, write_once,
 };
 use serde_json::{json, Value};
-use voxlet_compiler::pipelines::mesh::{load_animated_glb_bytes, load_animated_glb_file};
+use voxlet_compiler::pipelines::mesh::AuthoringMesh;
 use voxlet_compiler::{
     bake_mesh_assets, convert_glb_bytes_to_vxc_with_representation, convert_image_bytes_to_vxc,
     craft_pixel_grid_to_vxc, dissect_spritesheet_to_pack, parse_clip_specs, BakeAnimOptions,
@@ -85,9 +85,9 @@ pub(super) fn call_convert_asset(session: &mut McpSession, args: &Value) -> Valu
         .clamp(16, 384) as u16;
     let classify = |dir: Option<&Path>| -> Result<Value, String> {
         let loaded = if ext == "obj" {
-            load_animated_glb_file(input_path)
+            AuthoringMesh::from_file(input_path)
         } else {
-            load_animated_glb_bytes(&bytes, &input_path.display().to_string())
+            AuthoringMesh::from_bytes(&bytes, &input_path.display().to_string())
         }
         .map_err(|e| e.to_string())?;
         editable_report(&id, &loaded, resolution, None, dir)

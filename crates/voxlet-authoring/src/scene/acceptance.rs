@@ -3,7 +3,7 @@
 use super::{Inspection, Scene};
 use crate::guard::Status;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +25,9 @@ pub enum Expect {
     Separated,
     Fits,
     Supported,
+    Within {
+        tolerance: f32,
+    },
     Clip {
         actor: String,
         action: String,
@@ -66,6 +69,12 @@ impl Expect {
             }
             Self::Fits => value["fits_here"].as_bool(),
             Self::Supported => value["supported"].as_bool(),
+            Self::Within { tolerance } => {
+                if !tolerance.is_finite() || *tolerance < 0. {
+                    return None;
+                }
+                Some(value["distance"].as_f64()? <= f64::from(*tolerance))
+            }
             Self::Clip { actor, action } => {
                 let pose = sample["actors"]
                     .as_array()?
@@ -96,6 +105,54 @@ pub(crate) struct Assessment {
 }
 
 impl Inspection {
+    /// Condense the same verdicts as the full report. Never count missing
+    /// markers as zero distance or discard an inconclusive observation.
+    pub(super) fn summary(&self, samples: &[Value], assessment: &Assessment) -> Value {
+        let mut checks = BTreeMap::new();
+        for (name, expect) in &self.expect {
+            let mut pass = 0;
+            let mut fail = 0;
+            let mut unknown = 0;
+            let mut issue = None;
+            let mut peak = None;
+            let mut maximum = None;
+            for (sample, verdict) in samples.iter().zip(&assessment.samples) {
+                let status = verdict.checks[name];
+                let evidence = &sample["probes"][name];
+                match status {
+                    Status::Pass => pass += 1,
+                    Status::Fail => fail += 1,
+                    Status::Unknown => unknown += 1,
+                }
+                if status != Status::Pass && issue.is_none() {
+                    let mut first = json!({"camera":verdict.camera,"time_ms":verdict.time_ms,
+                        "status":status,"expected":expect});
+                    if let Some(reason) = evidence.get("reason") {
+                        first["reason"] = reason.clone();
+                    }
+                    if matches!(expect, Expect::Within { .. }) {
+                        first["distance"] = evidence["distance"].clone();
+                    }
+                    issue = Some(first);
+                }
+                if let (Expect::Within { .. }, Some(d)) = (expect, evidence["distance"].as_f64()) {
+                    if maximum.is_none_or(|prior| d > prior) {
+                        maximum = Some(d);
+                        peak = Some(json!({"camera":verdict.camera,"time_ms":verdict.time_ms,
+                            "distance":d,"delta":evidence["delta"]}));
+                    }
+                }
+            }
+            let mut check = json!({"pass":pass,"fail":fail,"unknown":unknown,"first_issue":issue});
+            if let Some(peak) = peak {
+                check["peak"] = peak;
+            }
+            checks.insert(name, check);
+        }
+        json!({"configured":assessment.configured,"passed":assessment.passed,
+            "sample_count":samples.len(),"checks":checks})
+    }
+
     pub(super) fn assess(&self, samples: &[Value]) -> Assessment {
         let configured = !self.expect.is_empty();
         let mut passed = configured && !samples.is_empty();

@@ -2,6 +2,8 @@
 
 **English** · **[简体中文](./BENCHMARK_REPORT.zh-CN.md)** · **[Back to README](../README.md)**
 
+> **Historical measurements.** The table includes a v2 scene. The current player reads v6. Per-row revisions were not recorded. Keep the original results tied to their workloads and hardware. Record revision, build profile, assets, device and resolution for new runs. See the [agent benchmark](AGENT_BENCHMARK.md) for creation and handoff costs.
+
 > **Executive Summary**: Measured on Apple Silicon (`Apple M4`, `macOS 26.6.2`, `rustc 1.100.1 --release`, native Metal backend, strict synchronous `wgpu::Maintain::Wait` every frame):
 > - **DeepSeek Whale-Girl True-Color 64-Frame RGBA8 Sprite** (`deepseek-whale-stage.vxc`, native `upscale = 1`, fetched via `fetch-and-build.sh`): **`613 FPS`** (`1.631 ms`/frame p50, `1.673 ms` / `598 FPS` p95, **`0.002 ms`** CPU);
 > - **`128³` 2-Level Sparse Micro-Voxel Surface Shell (`66,156` RGB8 surface voxels + smooth octahedral normals + empty-space-skipping 3D-DDA)**: **`318 FPS`** (`3.145 ms`/frame, baked in `45.8 ms`);
@@ -65,7 +67,26 @@ Replacing intra-clip discrete 11k-quad morphing with GPU premultiplied-alpha dua
 
 ---
 
-## 4. Reproduce Locally
+## 4. Collect new measurements
+
+These two local scenes use the bundled 2D and 3D assets. Record development numbers separately. The third-party assets, planet and Qingming scenes above require separate preparation and a compatible rebuild.
+
+```sh
+cargo build -p voxlet-cli
+for scene in voxbot-turntable-stage voxbot-3d-stage; do
+  target/debug/voxlet bench "examples/scenes/$scene/scene.json" --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
+done
+```
+
+On 2026-12-29 the commands above ran once per scene at `9a7009a` in the development profile, on Apple M4, macOS 26.6.2 and Metal. Times are milliseconds. These workloads use different assets and draw paths, so the numbers cannot rank 2D against 3D.
+
+| Scene | Simulation p50 / p95 | Total frame p50 / p95 |
+|---|---:|---:|
+| `voxbot-turntable-stage` | 0.045 / 0.071 | 1.614 / 1.866 |
+| `voxbot-3d-stage` | 0.067 / 0.087 | 1.653 / 1.879 |
+
+<details>
+<summary>Historical commands, requiring the original assets and build environment</summary>
 
 ```bash
 cargo build --release -p voxlet-cli
@@ -76,3 +97,5 @@ cargo build --release -p voxlet-cli
 ./target/release/voxlet bench target/qingming.vxc --actors 68 --frames 150 --width 1920 --height 1080 --upscale 2
 ./target/release/voxlet bench target/qingming.vxc --actors 820 --frames 150 --width 1920 --height 1080 --upscale 2
 ```
+
+</details>

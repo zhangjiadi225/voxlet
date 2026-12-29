@@ -1,4 +1,7 @@
 //! Typed, copy-on-write edits. All target IDs are relative to a validated source revision.
+mod drawing;
+pub use drawing::{DrawingChange, DrawingEdit};
+
 use super::{
     Action, Document, DriverInputSpec, DriverSpec, JointEdit, Lock, PoseKey, Representation,
     SourceMap, REST,
@@ -30,6 +33,8 @@ fn check_driver_owner(driver: &DriverSpec, rep: &str, part: &str) -> Result<(), 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
+    /// Replace or recolor one held drawing on a live layer.
+    EditDrawing(DrawingEdit),
     /// Visible canvas coordinates. Only this action beat receives a new source frame.
     PaintPixel {
         action: String,
@@ -169,6 +174,14 @@ pub enum Change {
     },
     /// Extract named points or a connected neighborhood and complete the exposed surface.
     Split(SurfaceSplit),
+    /// Set the base color of an entire patch, preserving metallic, emission
+    /// and explicit paint strokes. Roughness changes only when supplied.
+    RecolorPatch {
+        patch: String,
+        rgb: [u8; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        roughness: Option<f32>,
+    },
     MovePatch {
         patch: String,
         delta: [f32; 3],
@@ -211,7 +224,9 @@ impl Change {
 
     pub fn field(&self) -> Lock {
         match self {
-            Self::PaintPixel { .. }
+            Self::EditDrawing(_)
+            | Self::RecolorPatch { .. }
+            | Self::PaintPixel { .. }
             | Self::RecolorVisible { .. }
             | Self::Draw {
                 stroke:
@@ -725,6 +740,7 @@ impl Document {
                 }
                 *track.get_mut(*beat).ok_or("unknown beat")? = *degrees;
             }
+            Change::EditDrawing(change) => change.apply(self, key, part)?,
             Change::PaintPixel {
                 action,
                 beat,
@@ -870,6 +886,28 @@ impl Document {
                     }
                     Change::RemovePatch { patch } => {
                         patches.remove(patch).ok_or("unknown patch")?;
+                    }
+                    Change::RecolorPatch {
+                        patch,
+                        rgb,
+                        roughness,
+                    } => {
+                        let target = patches.get_mut(patch).ok_or("unknown patch")?;
+                        let apply = |material: &mut crate::pipelines::surface::Material| {
+                            material.rgb = *rgb;
+                            if let Some(value) = roughness {
+                                material.roughness = *value;
+                            }
+                        };
+                        apply(&mut target.material);
+                        target.material.validate()?;
+                        if let Shape::Points { points } = &mut target.shape {
+                            for point in points.values_mut() {
+                                if let Some(material) = &mut point.material {
+                                    apply(material);
+                                }
+                            }
+                        }
                     }
                     Change::MovePatch { patch, delta } => {
                         let target = patches.get_mut(patch).ok_or("unknown patch")?;
