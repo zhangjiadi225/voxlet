@@ -1,6 +1,6 @@
 ---
 name: voxlet-motion
-description: Design and revise Voxlet motion, from a still or video to key poses, in-betweens, timed holds, directional walks and loops. Use for contact, follow-through, coordinated actors, camera beats, progressive particle effects or playback that feels abrupt or mistimed.
+description: Design and revise Voxlet motion, from a still or video to character acting, key poses, in-betweens, timed holds, directional walks and loops. Use for contact, follow-through, coordinated actors, camera beats, progressive particle effects or playback that feels abrupt or mistimed.
 ---
 
 # Direct the action
@@ -10,6 +10,8 @@ State the main visual event in a sentence. Use the brief, approved poses and [re
 ## Choose what needs to move
 
 Try the existing drawings, joints and clocks first. A held expression can follow a rotating head. Turning a hand edge-on may require a new drawing. For a late impact, try shortening the preceding hold before changing the art.
+
+For a character performance, [stage the change of intent](references/drawn-actions.md#stage-a-reaction) in the poses or joint tracks. Decide what the audience notices first, what holds their attention and what can stay still. Judge the gesture at playback size before spending drawings on secondary detail.
 
 For drawn action, use [key poses, selective in-betweens and timing](references/drawn-actions.md) to block a move from a still, adapt a performance clip or repair a stride. Pass the ordered poses, holds, support intervals, contact cues and protected details to [drawing production](../voxlet-craft/references/drawing-sheets.md). For an existing rig or effect, continue with its tracks below.
 
@@ -31,6 +33,6 @@ For independent actors, use [scene interactions](../../docs/MOTION_LINKS.md). Pi
 
 For a localized timing request, write down the beats that must survive and which track owns the change. In [Flight of light](../../examples/styles/README.md#compare-an-edit), the scalar `pulse` assembles the butterfly. The opposing `west` and `east` angles fold the wings. Lengthen the glide during the assembled interval by changing those angles together. Keep the point addresses, morph deltas, formation curve and wrap. Check the two extremes, the crossing, and the transition back into dispersal.
 
-For secondary motion, mark when the parent changes direction, where the tip should trail, and when it settles. Keep the root attached. Check overlap with the face or a carried prop from a second angle. For a fixed action, try a short independent child track before considering a runtime response to arbitrary forces.
+For secondary motion, mark the parent's change of speed or direction, the tip's path and its last visible response. Keep the root attached. A stiff piece can stop with the parent while a loose end travels past it, reverses and loses amplitude. Reuse a held drawing where the movement falls below the visible scale. Check the face or carried prop from another angle when available. For a fixed action, try a short independent child track before considering a runtime response to arbitrary forces.
 
 Review the whole motion before refining details. If a contact slips, isolate the parent transform, pivot, path, camera and progress in that order. For a loop compare the approach and departure velocities as well as the endpoint pose. For reversible action check both directions and a direct seek. Save the editable source and cast, then run [dynamic visual QA](../voxlet-visual-qa/SKILL.md).

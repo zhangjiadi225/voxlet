@@ -1,6 +1,6 @@
 ---
 name: voxlet-reference
-description: Analyze a supplied Voxlet brief, character still, sprite sheet or clip before creating or revising an asset or scene. Use to preserve identity, grip, scale, framing, timing, material response or a specific moment across drawings and views.
+description: Analyze a supplied Voxlet brief, character still, sprite sheet or clip before creating or revising an asset or scene. Separate design from performance and camera motion. Preserve identity, grip, scale, timing and material response across drawings and views.
 ---
 
 # Read the reference
@@ -24,7 +24,17 @@ For a calibrated project, inspect `calibration_deviation` at the same revision, 
 
 ## Carry a design across drawings
 
-When extending an approved design, keep the original at its native size alongside the working copy. Identify the source revision, view, canvas, intended display height and fixed reference points. An explicit target takes precedence over a style preset. Use the approved art for appearance and a separate performance clip for movement when the brief assigns those roles.
+Give each reference the job the user assigned it. A portrait can establish the design, a different performer the weight shift and the existing scene the light. Borrow only the requested qualities. If two poses disagree, use the nominated view for the disputed detail. An explicit target takes precedence over a style preset. Keep the original at native size, with its revision, view, canvas, intended display height and fixed reference points.
+
+For character work, pick the few comparisons most likely to expose a change of identity or acting.
+
+- **What stays recognizable?** Compare the simplest outline at the smallest intended size and a distinctive relationship at the closest view, such as where a fringe breaks over a brow. Follow a one-sided feature from its attachment through a turn. Record which side of the actor carries it and when it goes out of sight. A close crop may hide a hand that still has a job.
+- **What gives the surface its character?** Find a patch of light and shade that describes the form. Compare a nearby material under the same light. Look for differences in edge softness, the width of a reflection or the way a color group turns around a fold. Separate painted marks from changing light where the evidence permits. Ignore compression speckles.
+- **What makes the moment work?** Compare the instant before the audience can tell what the actor intends, the first readable pose and what continues afterwards. Notice what stays still while something else changes. Carry that relationship into the new performance even if the anatomy, framing or duration changes. With a still, treat the new timing as a proposal.
+
+For example, when adapting a confident salute to a shy character, the user might want only the crisp stop at the peak. Keep that stop, leave the reach and expression open, and pass the protected design details to [drawing production](../voxlet-craft/references/drawing-sheets.md#prepare-art-for-a-performance).
+
+## Trace a change of view
 
 - **Read the silhouette twice.** At delivery size, find the gesture and the gaps that make it legible. Enlarge pixel art with nearest sampling and follow each hand to its shoulder and each foot to its hip. Record actor left/right separately from screen side and near/far. Trace a held object end to end, including where it disappears behind the body. Note grip order, attachment points and which limb passes in front.
 - **Choose useful comparisons.** Pick a stable feature such as a helmet rim to compare scale in like views. Record a proportion, a distinct color boundary and any asymmetric detail that could switch sides. Use another landmark if the first turns away. Crouching changes visible height. Foreshortening changes apparent handle length. A shadow or trailing coat can sit below the foot.
