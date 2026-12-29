@@ -2,12 +2,95 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Voxlet Studio — GPU Pixel &amp; Voxel Workstation</title>
-    <script type="module" crossorigin src="/voxlet/assets/index-Bk17J1_o.js"></script>
-    <link rel="stylesheet" crossorigin href="/voxlet/assets/index-JA5mvzos.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#071730" />
+    <meta name="description" content="Voxlet is an open-source pixel engine for interactive 2D characters, particle animation and 3D voxel worlds. Meet a little dragon and watch a world grow from one pixel." />
+    <link rel="icon" href="/voxlet/mark.svg" type="image/svg+xml" />
+    <title>Voxlet — Worlds that live.</title>
+    <script type="module" crossorigin src="/voxlet/assets/main-CRW7AXcO.js"></script>
+    <link rel="modulepreload" crossorigin href="/voxlet/assets/preload-helper-Cou6Z6As.js">
+    <link rel="modulepreload" crossorigin href="/voxlet/assets/light-Cq5vePHF.js">
+    <link rel="modulepreload" crossorigin href="/voxlet/assets/index-tEJbLrCh.js">
+    <link rel="stylesheet" crossorigin href="/voxlet/assets/main-CC28Mw8x.css">
   </head>
   <body>
-    <div id="root"></div>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v19M3 12l9 9 9-9"/></symbol>
+      <symbol id="again" viewBox="0 0 24 24"><path d="M3.5 4v6h6M4 10a8.5 8.5 0 1 1 .8 6"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    </svg>
+    <header class="masthead">
+      <a class="wordmark" href="#harbor" aria-label="Voxlet home">
+        <svg viewBox="0 0 30 30" fill="currentColor" aria-hidden="true"><path d="M0 20h10v10H0zm10-10h10v10H10zM20 0h10v10H20z"/></svg>
+        Voxlet
+      </a>
+      <nav aria-label="Main navigation">
+        <a id="about-link" href="https://github.com/zhangjiadi225/voxlet#overview" aria-haspopup="dialog">Engine</a>
+        <a href="./playground/#gallery">Playground</a>
+        <a href="https://github.com/zhangjiadi225/voxlet/tree/main/docs">Docs</a>
+        <a href="https://github.com/zhangjiadi225/voxlet" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      </nav>
+    </header>
+    <main id="stage" data-scene="harbor">
+      <canvas id="street" hidden aria-hidden="true"></canvas>
+      <canvas id="set" aria-hidden="true"></canvas>
+      <canvas id="dissolve" hidden aria-hidden="true"></canvas>
+      <canvas id="light" aria-hidden="true"></canvas>
+      <div class="shade"></div>
+      <section class="headline">
+        <h1>Worlds<br />that live.</h1>
+        <p>An open-source pixel engine.</p>
+      </section>
+      <button id="visit" aria-label="Meet the dragon" hidden></button>
+      <section class="closing" inert hidden>
+        <button id="turn-pixel" aria-label="Light up the islands" title="Light up the islands">
+          <svg class="cube" viewBox="0 0 32 36" aria-hidden="true">
+            <path fill="#fff2a2" d="M0 9 16 0l16 9-16 9z"/>
+            <path fill="#ffbd34" d="M0 9l16 9v18L0 27z"/>
+            <path fill="#f8851a" d="M16 18l16-9v18l-16 9z"/>
+          </svg>
+        </button>
+        <h2>Build your <span>world.</span></h2>
+        <div class="links">
+          <a class="primary" href="./playground/#gallery">Open Playground <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+          <a href="https://github.com/zhangjiadi225/voxlet/tree/main/docs">Read the docs <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+      </section>
+      <div class="controls">
+        <a id="enter" class="control" href="./playground/#gallery" aria-label="Open Playground"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+        <div id="transport" hidden>
+          <button class="control" id="play" aria-label="Play story">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none">
+              <path class="play" d="m6 3 15 9L6 21z"/><path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
+            </svg>
+          </button>
+          <div id="chapters" role="group" aria-label="Story chapters"></div>
+          <button id="next" class="control" aria-label="Next chapter"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+        </div>
+        <button id="replay" hidden><svg class="icon" aria-hidden="true"><use href="#again"/></svg>Replay</button>
+      </div>
+      <button id="outside" hidden aria-label="Follow her outside"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+      <button id="sound" class="control" aria-label="Sound" aria-pressed="false" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 9h4l5-4v14l-5-4H2z"/>
+          <path class="muted" d="m16 10 5 5m0-5-5 5"/>
+          <path class="audible" d="M15 8.5q3.5 3.5 0 7m3-10q6.5 6.5 0 13"/>
+        </svg>
+      </button>
+      <p id="narration" class="sr" role="status"></p>
+    </main>
+    <dialog id="about" aria-labelledby="engine-title">
+      <form method="dialog"><button class="control" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></form>
+      <p class="eyebrow">Voxlet Engine</p>
+      <h2 id="engine-title">Give a drawing<br />a life of its own.</h2>
+      <p>Turn a drawing into movable parts, animate particles or build a 3D voxel world. One open-source Rust engine plays your work on the web, iOS and Android.</p>
+      <h3>Beyond the window</h3>
+      <p>Scroll once to meet her. When she waves, scroll again to follow her outside. Watch one pixel become a bridge, a railway and a sky full of islands. Look for the window where you first met.</p>
+      <div class="links">
+        <button class="primary" id="workshop">Visit the window <svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+        <a href="./playground/#gallery">Open Playground <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+    </dialog>
   </body>
 </html>

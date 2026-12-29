@@ -47,8 +47,8 @@ export const wasmvoxletengine_setViewEffects: (a: number, b: number, c: number) 
 export const wasmvoxletengine_stepAndRender: (a: number, b: number) => [number, number, number, number];
 export const wasmvoxletengine_stepDeterministic: (a: number, b: number) => [number, number, number, number];
 export const wasmvoxletengine_stepObserved: (a: number, b: number, c: number) => [number, number, number, number];
-export const wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined___js_sys_e6c6e47914942663___Function_fn_wasm_bindgen_ebeed6771fa8826e___JsValue_____wasm_bindgen_ebeed6771fa8826e___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-export const wasm_bindgen_ebeed6771fa8826e___convert__closures_____invoke___wasm_bindgen_ebeed6771fa8826e___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_ebeed6771fa8826e___JsError___true_: (a: number, b: number, c: any) => [number, number];
+export const wasm_bindgen_bb21364a3ce8b4b3___convert__closures_____invoke___js_sys_9d1d42665ee315e8___Function_fn_wasm_bindgen_bb21364a3ce8b4b3___JsValue_____wasm_bindgen_bb21364a3ce8b4b3___sys__Undefined___js_sys_9d1d42665ee315e8___Function_fn_wasm_bindgen_bb21364a3ce8b4b3___JsValue_____wasm_bindgen_bb21364a3ce8b4b3___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+export const wasm_bindgen_bb21364a3ce8b4b3___convert__closures_____invoke___wasm_bindgen_bb21364a3ce8b4b3___JsValue__core_37adf5fa73ae8b92___result__Result_____wasm_bindgen_bb21364a3ce8b4b3___JsError___true_: (a: number, b: number, c: any) => [number, number];
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;
