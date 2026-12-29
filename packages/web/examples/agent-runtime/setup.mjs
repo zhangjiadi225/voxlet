@@ -11,7 +11,7 @@ export function relaySetup(actors) {
   const template = actors[0];
   if (actors.length !== 1 || template.id !== left || !template.controllable ||
       !template.clips?.includes(TURN) || !template.bones?.includes('sprite_body')) {
-    throw Error('Expected the original VoxBot relay sprite');
+    throw Error('Expected the original relay sprite');
   }
   // Hold each authored drawing through the cut. Placement still eases over 480 ms.
   return [

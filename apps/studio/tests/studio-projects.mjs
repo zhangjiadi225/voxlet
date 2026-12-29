@@ -17,15 +17,20 @@ import { appendEffect, effectDefaults, lookbookChoices, makeEffect, supportsRole
 import { canExportTrack, frameAlpha, outsideParticleLifetime, transparentPass } from '../src/features/projects/sequence.ts';
 import { framing } from '../src/playback/framing.ts';
 import { hiddenLayerFrame, validateProject } from '../src/features/projects/performance.ts';
-import { BOT_FINISHES, BOT_LOOKS, EFFECTS } from '../src/registries/showcaseRegistry.ts';
+import { COSTUME_LOOKS, EFFECTS } from '../src/registries/showcaseRegistry.ts';
 
+const palettes = [
+  [[1, 6], [2, 7], [3, 8], [4, 9]],
+  [[1, 12], [2, 9], [3, 10], [4, 5]],
+  [[2, 11], [3, 12], [6, 13], [7, 14]],
+];
 const camera = { target: [1, 0, 16], pitch_rad: 0, yaw_rad: 0, ortho_height_voxels: 40 };
 const meta = {
   camera, bundleId: 'demo', loadGeneration: 3, actorId: 'robot',
-  clips: BOT_LOOKS.map((look, i) => ({ id: look.clip, durationMs: [1200, 1100, 1800][i] })),
+  clips: COSTUME_LOOKS.map((look, i) => ({ id: look.clip, durationMs: [1200, 1100, 1800][i] })),
   sockets: ['head_top', 'hand_r', 'back'].map(id => ({
     id, activePartId: id === 'head_top' ? 'crown' : null, explicit: false,
-    options: BOT_LOOKS.flatMap(look => look.equipment[id] ? [{ id: look.equipment[id] }] : []),
+    options: COSTUME_LOOKS.flatMap(look => look.equipment[id] ? [{ id: look.equipment[id] }] : []),
   })),
   sceneStats: { bricks: 1 }, resolvedParams: [
     { id: 'a', source: 'host_override', value: 0.25 },
@@ -157,8 +162,8 @@ test('material changes preserve authored pairs, reject invalid slots and confirm
   assert.deepEqual(changePair({ ...palette, overrides: changed }, 1, 3), []);
   assert.deepEqual(changePair(palette, 2, 2), [[1, 3], [2, 2]]);
   assert.equal(samePalette(changed, [[1, 18], [2, 4]]), true);
-  for (const { remap } of BOT_FINISHES) checkPalette(slots, remap);
-  for (const invalid of [[[18, 1]], [[1, 20]], [[1, 1], [1, 2]], [...BOT_FINISHES[0].remap, [5, 6]]])
+  for (const remap of palettes) checkPalette(slots, remap);
+  for (const invalid of [[[18, 1]], [[1, 20]], [[1, 1], [1, 2]], [...palettes[0], [5, 6]]])
     assert.throws(() => checkPalette(slots, invalid));
   const subject = { ...meta, materialPalette: palette };
   let current = subject;
@@ -177,7 +182,7 @@ test('material changes preserve authored pairs, reject invalid slots and confirm
 
 test('project reopens four material pairs, validates the asset and still accepts an older uncolored project', async () => {
   const slots = Array.from({ length: 18 }, (_, i) => ({ index: i + 1, used: true }));
-  const overrides = BOT_FINISHES[0].remap;
+  const overrides = palettes[0];
   const colored = { ...meta, materialPalette: { slots, defaults: [], overrides } };
   const captured = captureScene({
     getInspectionMeta: () => colored, getLiveLayers: () => [],
@@ -221,12 +226,12 @@ test('unknown bindings fail before writes, partial responses roll back and stale
   assert.throws(() => replaceEquipment(stage, meta, { head_top: 'unsupported' }), /unsupported/);
   assert.throws(() => replaceEquipment(stage, { ...meta, loadGeneration: 1 }, {}), /changed/);
   assert.equal(writes.length, 0);
-  assert.throws(() => replaceEquipment(stage, meta, BOT_LOOKS[1].equipment), /not applied/);
+  assert.throws(() => replaceEquipment(stage, meta, COSTUME_LOOKS[1].equipment), /not applied/);
   assert.equal(writes.length, 2);
   assert.equal(writes[1][0].cmd, 'clearSocketPart');
   state = meta;
   stage.sendPackets = packets => { writes.push(packets); state = { ...state, actorId: 'other' }; };
-  assert.throws(() => replaceEquipment(stage, meta, BOT_LOOKS[0].equipment), /changed/);
+  assert.throws(() => replaceEquipment(stage, meta, COSTUME_LOOKS[0].equipment), /changed/);
   assert.equal(writes.length, 3);
 });
 
@@ -487,7 +492,7 @@ test('a saved effect fills the example controls without regenerating its edited 
     effect: 'evolve', color: '#070809', duration: 3200, target: target.id,
   });
   assert.deepEqual(board, saved);
-  assert.equal(effectDefaults(EMPTY_STORYBOARD, 'voxbot-3d-stage').effect, 'roles');
+  assert.equal(effectDefaults(effect('roles'), 'imported').effect, 'roles');
   assert.throws(() => makeEffect({ effect: 'reform', color: '#ff80ff', duration: 500 }, meta, board), /2800/);
 });
 
@@ -522,13 +527,13 @@ test('track sources never pass as explicit numeric overrides and f32 round-trips
 });
 
 test('the lookbook uses registered options and can address all 27 outfits without touching the actor', () => {
-  const looks = lookbookChoices(BOT_LOOKS);
+  const looks = lookbookChoices(COSTUME_LOOKS);
   assert.equal(looks.length, 27);
   assert.equal(new Set(looks.map(x => JSON.stringify(x))).size, 27);
   assert.deepEqual(looks[0], { head_top: null, hand_r: null, back: null });
-  assert.deepEqual(lookbookChoices(BOT_LOOKS.slice(1)), []);
+  assert.deepEqual(lookbookChoices(COSTUME_LOOKS.slice(1)), []);
   for (const look of looks) assert.equal(equipmentPackets(meta, look).length, 3);
-  for (const look of BOT_LOOKS) assert.ok(looks.some(row => JSON.stringify(row) === JSON.stringify(look.equipment)));
+  for (const look of COSTUME_LOOKS) assert.ok(looks.some(row => JSON.stringify(row) === JSON.stringify(look.equipment)));
   assert.deepEqual(readEquipment(meta), {});
   assert.throws(() => equipmentPackets(meta, { missing: null }), error =>
     problemText(error, 'zh').includes('没有挂点「missing」'));

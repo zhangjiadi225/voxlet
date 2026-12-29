@@ -72,8 +72,8 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
   const until = Math.min(board.duration_ms, end ?? board.duration_ms);
   const targets = assets.filter(a => a.id !== asset.id && (a.bundleBytes || a.bundleUrl) && !a.hasLiveLayers);
   const to = targets.find(a => a.id === target) ?? targets.find(a => a.id === 'shanhai-jiuwei') ?? targets[0];
-  const bot = assets.find(a => a.id === 'voxbot-3d-stage');
-  const wrongRig = effect === 'roles' && meta && !supportsRoles(meta);
+  const canDress = !!meta?.sockets?.length && supportsRoles(meta);
+  const availableEffects = EFFECTS.filter(e => e.id !== 'roles' || canDress || e.id === effect);
   const layered = meta?.actors?.some(a => a.layerCanvas);
   const disabled = !!busy || !meta;
   const noMorph = effect === 'evolve' && (layered || !to);
@@ -121,10 +121,12 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
           const next = EFFECTS.find(x => x.id === e.target.value)!;
           setOptions({ ...options, effect: next.id, color: next.color, duration: next.duration });
         }}>
-        {EFFECTS.map(e => <option key={e.id} value={e.id}>{tr(e.en, e.zh)}</option>)}
+        {availableEffects.map(e => <option key={e.id} value={e.id}>{tr(e.en, e.zh)}</option>)}
       </select>
-      {wrongRig && bot ? <button type="button" className="vx-btn" onClick={() => select(bot)}>
-        {tr('Use VoxBot 3D for these outfits', '切换到三维机器人试装')}</button> : <>
+      {effect === 'roles' && !canDress ? <p style={muted}>{tr(
+        'This preset needs compatible head, hand and back accessories and three actions.',
+        '这个预设需要可匹配的头部、手部和背部配件，以及对应的三个动作。'
+      )}</p> : <>
         {noMorph && <div style={muted}>{layered
           ? tr('Morphs need a flat sprite or a 3D subject. Layers can still use particles.', '变形需要平面精灵或三维素材。分层素材可使用粒子效果。')
           : tr('Import another asset to morph into.', '请先导入另一份素材作为变形目标。')}</div>}

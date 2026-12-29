@@ -575,7 +575,6 @@ export const App: React.FC = () => {
         'factory-kimi_pet',
         'factory-glm_pet',
         'factory-grok_pet',
-        'voxbot-turntable-stage',
       ];
       const rankOf = (id: string) => {
         const idx = featuredOrder.indexOf(id);

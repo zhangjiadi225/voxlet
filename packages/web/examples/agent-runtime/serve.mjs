@@ -33,8 +33,8 @@ for (const name of ['voxlet_ffi.js', 'voxlet_ffi_bg.wasm']) {
   files.set('/wasm/' + name, new URL('target/wasm-compiler/' + name, root));
 }
 for (let i = 0; i < 4; i++) {
-  const name = 'voxbot_dir4_f' + i + '.png';
-  files.set('/cards/' + name, new URL('examples/packs/voxbot-turntable/cards/' + name, root));
+  const name = 'shanhai_jiuwei_f0' + i + '.png';
+  files.set('/cards/' + name, new URL('examples/packs/shanhai-dex/creatures/jiuwei/cards/' + name, root));
 }
 await Promise.all([...new Set(files.values())].map(async url => {
   try {

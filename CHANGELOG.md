@@ -4,6 +4,7 @@
 
 - Add eight particle motions per actor, layered motion, part picking and session replay. Support scoped drawing and material edits and saved contact checks.
 - Studio shows sampled render-loop rates and distinguishes pre-rendered video from live playback. Replacing a video clears the example’s recorded measurements.
+- Retire the VoxBot demos. Mesh import uses Juniper, the relay uses Jiuwei and existing projects retain their embedded scenes.
 - Include a dedicated README in each of the seven npm packages. Start with the [examples](examples/README.md), [host integration guide](docs/INTEGRATION.md) or [CLI reference](docs/CLI.md).
 
 - Upgrade the renderer to wgpu 31.0.1. Benchmark output distinguishes internal scene size from output size. Published timings predate this upgrade.

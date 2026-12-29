@@ -1,6 +1,6 @@
 # Voxlet Host Integration & Cross-Platform Packaging
 
-Start with a [two-frame star](../README.md#quick-start) or a [compiled VoxBot scene](../examples/README.md). Pass the `.vxc` to the [web player](#web-playback) or [React Native view](#react-native-and-expo). Use a `.vxpack` as [compiler input](CLI.md#7-voxlet-pack-build) when building another scene.
+Start with a [two-frame star](../README.md#quick-start) or a [compiled Jiuwei scene](../examples/README.md). Pass the `.vxc` to the [web player](#web-playback) or [React Native view](#react-native-and-expo). Use a `.vxpack` as [compiler input](CLI.md#7-voxlet-pack-build) when building another scene.
 
 For Swift and Kotlin, see [native distribution](#native-distribution). Review the [platform checks](../README.md#platform-evidence) before choosing a target. The examples below use the development branch. The [1.2.0 release](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0) predates [per-actor particle motions](EFFECTS.md#particle-animation-on-a-single-actor).
 

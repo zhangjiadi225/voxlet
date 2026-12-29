@@ -73,7 +73,7 @@ jq -e '.candidate' result.json > entity.json
 
 Check `actions.hammer.beats_ms` against the intended boundaries. For N cells supply N starts from zero and one exclusive end. Times increase strictly and total duration is at least 16 ms. A loop returns to the first drawing at its end. A one-shot can hold the last drawing. A change to the image, grid or grouping invalidates the assignments. Replan from the changed sheet.
 
-Keep the candidate separate from existing projects. Follow [the editable import example](../../../docs/SPRITE_PLAN.md#try-it-with-voxbot) for compilation and [review the action](../../voxlet-visual-qa/SKILL.md#review-drawn-action). A flat sheet carries no automatic mapping onto an existing character's joints.
+Keep the candidate separate from existing projects. Follow [the editable import example](../../../docs/SPRITE_PLAN.md#try-it-with-jiuwei) for compilation and [review the action](../../voxlet-visual-qa/SKILL.md#review-drawn-action). A flat sheet carries no automatic mapping onto an existing character's joints.
 
 ## Repair one occurrence
 

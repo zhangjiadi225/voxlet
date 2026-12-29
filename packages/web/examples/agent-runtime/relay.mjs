@@ -7,14 +7,14 @@ import { ARRIVE, RELAY_ACTORS, RELAY_PREFIX, RELEASE, TURN, relaySetup } from '.
 export const PERIOD = 1600;
 const COLORS = [0x52deff, 0xffba61];
 
-// The MIT pack names four views. Read the original pixels exactly once.
+// The MIT pack names four idle frames. Read the original pixels exactly once.
 // This canvas only assembles the input sheet. The scene itself is drawn by Voxlet.
 async function buildSource(module) {
   const sheet = document.createElement('canvas');
   let ctx;
   for (let i = 0; i < 4; i++) {
-    const response = await fetch('./cards/voxbot_dir4_f' + i + '.png');
-    if (!response.ok) throw new Error('Missing VoxBot view ' + i);
+    const response = await fetch('./cards/shanhai_jiuwei_f0' + i + '.png');
+    if (!response.ok) throw new Error('Missing Jiuwei frame ' + i);
     const image = await createImageBitmap(await response.blob());
     try {
       if (i === 0) {
@@ -22,7 +22,7 @@ async function buildSource(module) {
         sheet.height = image.height;
         ctx = sheet.getContext('2d');
       }
-      if (image.width * 4 !== sheet.width || image.height !== sheet.height) throw new Error('Mismatched view sizes');
+      if (image.width * 4 !== sheet.width || image.height !== sheet.height) throw new Error('Mismatched frame sizes');
       ctx.drawImage(image, i * image.width, 0);
     } finally {
       image.close();
@@ -40,10 +40,10 @@ export function compileRelay(module, pixels) {
   // The source pack establishes the order, rights and one complete drawing per cell.
   // For an unknown sheet return this plan for review before confirming any assignments.
   if (plan.cells.length !== 4 || plan.cells.some(cell => !cell.silhouette) || !plan.region_options) {
-    throw new Error('Expected four visible VoxBot views');
+    throw new Error('Expected four visible Jiuwei frames');
   }
   const options = structuredClone(plan.region_options);
-  options.confirm.entity_id = 'voxbot-relay';
+  options.confirm.entity_id = 'jiuwei-relay';
   options.confirm.license = 'MIT';
   options.confirm.clip.action = TURN;
   const source = authorEntity(module, { op: 'regions', ...pixels, options }).result.candidate;

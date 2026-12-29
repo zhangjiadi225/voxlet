@@ -44,7 +44,7 @@ export const SHOWCASE_ITEMS: readonly {
 ];
 
 /** Example choices belong to Studio. A look is usable only if every binding resolves. */
-export const BOT_LOOKS = [
+export const COSTUME_LOOKS = [
   { id: 'repair', en: 'Mechanic', zh: '维修师', clip: 'working',
     equipment: { head_top: null, hand_r: 'wrench', back: 'jetpack' } },
   { id: 'guard', en: 'Royal guard', zh: '王城卫士', clip: 'celebrate',
@@ -71,21 +71,13 @@ export const EFFECT_TINTS = [
   { color: '#ad80ff', en: 'Lilac', zh: '丁香紫' },
 ] as const;
 
-/** Source slots are defined by the official VoxBot 3D pack. */
-export const BOT_FINISHES = [
-  { id: 'ember', en: 'Ember', zh: '熔橘', remap: [[1, 6], [2, 7], [3, 8], [4, 9]] },
-  { id: 'graphite', en: 'Graphite', zh: '石墨', remap: [[1, 12], [2, 9], [3, 10], [4, 5]] },
-  { id: 'arctic', en: 'Glacier', zh: '冰川', remap: [[2, 11], [3, 12], [6, 13], [7, 14]] },
-] satisfies { id: string; en: string; zh: string; remap: [number, number][] }[];
-
 export interface StudioExample {
   effect: EffectId;
   en: string;
   zh: string;
   subject: string;
   target?: string;
-  look?: (typeof BOT_LOOKS)[number]['id'];
-  finish?: (typeof BOT_FINISHES)[number]['id'];
+  cover?: string;
   tint?: string;
   clip?: string;
 }
@@ -94,11 +86,9 @@ export interface StudioExample {
 // editor expand the same effect definitions, including their timing.
 export const STUDIO_EXAMPLES: StudioExample[] = [
   { effect: 'orbit', en: 'Nine tails, two stars', zh: '九尾 · 双星加冕', subject: 'shanhai-jiuwei' },
-  { effect: 'roles', en: 'Three jobs, one robot', zh: '熔橘机甲 · 三职业', subject: 'voxbot-3d-stage',
-    look: 'repair', finish: 'ember' },
   { effect: 'evolve', en: 'From fox to dragon', zh: '九尾化应龙', subject: 'shanhai-jiuwei', target: 'shanhai-yinglong' },
   { effect: 'reform', en: 'Rise from the ashes', zh: '毕方 · 浴火重生', subject: 'shanhai-bifang', tint: '#ff8a4b' },
   { effect: 'fountain', en: 'A sea of fireflies', zh: '北冥鲲 · 追萤', subject: 'shanhai-kun' },
-  { effect: 'sparks', en: 'Fireworks for the guard', zh: '王城卫士 · 花火', subject: 'voxbot-3d-stage',
-    look: 'guard', finish: 'graphite', tint: '#ff4c87', clip: 'celebrate' },
+  { effect: 'sparks', en: 'Phoenix fireworks', zh: '丹凤 · 花火', subject: 'shanhai-danfeng',
+    cover: 'shanhai-media/danfeng-day.png', tint: '#ff4c87', clip: 'celebrate' },
 ];

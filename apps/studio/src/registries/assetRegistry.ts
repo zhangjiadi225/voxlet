@@ -182,49 +182,22 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   };
 }
 
-const VOXBOT_3D_ASSET: StudioAsset = {
-  id: 'voxbot-3d-stage',
-  label: 'VoxBot 3D · Wardrobe',
+const JUNIPER_ASSET: StudioAsset = {
+  id: 'juniper-stage',
+  label: 'Juniper · 3D turntable',
+  labelZh: '杜松狐 · 三维转台',
   category: '3d-voxel',
-  specBadge: '3D · 3 sockets · 6 accessories',
-  bundleUrl: assetUrl('voxbot-3d-stage.vxc'),
+  specBadge: 'GLB · surfels',
+  bundleUrl: assetUrl('juniper-stage.vxc'),
   upscale: 1,
-  actorId: 'voxbot_hero',
-  defaultPreset: 'hero_three_quarter',
-  cameraPresets: [
-    { id: 'hero_three_quarter', label: '3/4 Hero' },
-    { id: 'front_portrait', label: 'Front' },
-    { id: 'side_profile', label: 'Side' },
-    { id: 'rear_battery', label: 'Back' },
-  ],
-  dayImage: assetUrl('media/voxbot-3d-day.png'),
-  nightImage: assetUrl('media/voxbot-3d-night.png'),
-  // Skeletal animation timing comes from the inspected rig, not an image strip.
+  actorId: 'baked_mesh',
+  defaultPreset: 'surface_overview',
+  cameraPresets: SHOWROOM_3D_PRESETS,
+  dayImage: assetUrl('media/juniper-day.png'),
+  nightImage: assetUrl('media/juniper-night.png'),
+  startClip: 'turntable',
   clips: [],
-  notice: 'MIT Official · VoxBot 3D · Modular accessories',
-};
-
-const VOXBOT_TURNTABLE_ASSET: StudioAsset = {
-  id: 'voxbot-turntable-stage',
-  label: 'VoxBot 4-Dir · Turntable',
-  category: '2d-sprite',
-  specBadge: '4-Dir (_dir4) · Auto-Turn',
-  bundleUrl: assetUrl('voxbot-turntable-stage.vxc'),
-  upscale: 2,
-  actorId: 'hero_sprite',
-  defaultPreset: 'sprite_overview',
-  defaultDragMode: 'orbit',
-  dayImage: assetUrl('media/voxbot-turntable-day.png'),
-  nightImage: assetUrl('media/voxbot-turntable-night.png'),
-  clips: [
-    {
-      id: 'idle',
-      label: 'idle · Orbit to Switch Angles',
-      frames: 4,
-      previewGif: assetUrl('media/voxbot-turntable-day.png'),
-    },
-  ],
-  notice: 'MIT Official · VoxBot 4-Direction Turntable (_dir4 camera-relative sprite)',
+  notice: 'MIT · Juniper from the voxel art study',
 };
 
 const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
@@ -243,8 +216,8 @@ const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
   },
 };
 
-// Storyboards and the cross-form demo resolve these sources without listing them as standalone works.
-export const DEMO_ASSETS = [VOXBOT_3D_ASSET];
+// The morph demo needs a mesh that can play as soon as its bundle loads.
+export const DEMO_ASSETS = [JUNIPER_ASSET];
 
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
@@ -269,7 +242,6 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
   },
   ...STYLE_ASSETS,
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
-  VOXBOT_TURNTABLE_ASSET,
   VIDEO_PARTICLE_COMPARE_ASSET,
 ];
 

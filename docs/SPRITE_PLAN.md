@@ -2,38 +2,38 @@
 
 `sprite_plan` reads an RGBA sheet without writing a project. It proposes cuts, visible supports and an optional point track. A caller can review the evidence, change the grid, labels or timing, and use the existing [regions confirmation](AUTHORING.md#turning-a-drawing-into-editable-parts) to obtain editable pixels.
 
-## Try it with VoxBot
+## Try it with Jiuwei
 
-The four [MIT VoxBot views](../examples/packs/voxbot-turntable/NOTICE.md) are separate PNGs. This example uses FFmpeg to arrange them into one row and jq to select fields. Set `V` to the CLI built from this source. Run from the repository root.
+The first four idle frames of [Jiuwei](../examples/packs/shanhai-dex/creatures/jiuwei/cards/) are separate PNGs. This example uses FFmpeg to arrange them into one row and jq to select fields. Set `V` to the CLI built from this source. Run from the repository root.
 
 ```sh
 V=target/debug/voxlet
 D=$(mktemp -d)
-ffmpeg -loglevel error -i 'examples/packs/voxbot-turntable/cards/voxbot_dir4_f%d.png' \
+ffmpeg -loglevel error -i 'examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f%02d.png' \
   -vf 'format=rgba,tile=4x1' -frames:v 1 "$D/sheet.png"
 "$V" entity query "$D/sheet.png" --request '{"op":"sprite_plan"}' \
   | jq '{grid_candidates,grid,clips,cells}'
 
-# The original pack establishes four cells. Choose 100 ms per view for a preview.
+# The selected four drawings occupy four cells. Choose 100 ms per frame for a preview.
 "$V" entity query "$D/sheet.png" \
   --request '{"op":"sprite_plan","options":{"grid":[4,1],"frame_ms":100}}' > "$D/plan.json"
 jq '{source_id,cells,clips,region_options}' "$D/plan.json"
 ```
 
-For the quick preview, pass the reviewed ranges to the normal sprite pipeline. The range syntax uses inclusive ends. This example chooses a looping turn through four views. The importer normalizes sprite sizes. Its union crop uses an alpha threshold of 128, so a faint halo can be clipped and an entirely translucent sheet below this threshold can become blank. Use the confirmed regions path below to retain every nonzero-alpha pixel.
+For the quick preview, pass the reviewed ranges to the normal sprite pipeline. The range syntax uses inclusive ends. This example chooses an idle loop with four frames. The importer normalizes sprite sizes. Its union crop uses an alpha threshold of 128, so a faint halo can be clipped and an entirely translucent sheet below this threshold can become blank. Use the confirmed regions path below to retain every nonzero-alpha pixel.
 
 ```sh
 "$V" dissect-sprite "$D/sheet.png" --grid "$(jq -r '.grid|join("x")' "$D/plan.json")" \
   --clips "$(jq -er '.clips' "$D/plan.json")" --fps 10 --align union --bg-tolerance 0 \
-  --id turn --out-vxc "$D/turn.vxc"
-"$V" check "$D/turn.vxc" --json
-"$V" render-qa "$D/turn.vxc" --out "$D/qa" --sprite-qa
+  --id idle --out-vxc "$D/idle.vxc"
+"$V" check "$D/idle.vxc" --json
+"$V" render-qa "$D/idle.vxc" --out "$D/qa" --sprite-qa
 ```
 
-Inspect the rendered images before shipping. For an editable source that keeps every cell and its margins, review the single drawing assignment and replace the example identity and license with the source's actual values. The following applies to VoxBot.
+Inspect the rendered images before shipping. For an editable source that keeps every cell and its margins, review the single drawing assignment and replace the example identity and license with the source's actual values. The following uses the [MIT license of the example](../examples/packs/shanhai-dex/NOTICE.md).
 
 ```sh
-jq -e '.region_options | select(. != null) | .confirm.entity_id="turn" |
+jq -e '.region_options | select(. != null) | .confirm.entity_id="idle" |
   .confirm.license="MIT" | {op:"regions",options:.}' "$D/plan.json" > "$D/review.json"
 "$V" entity query "$D/sheet.png" --request "$D/review.json" \
   | jq -e '.candidate' > "$D/entity.json"

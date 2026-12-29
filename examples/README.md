@@ -7,13 +7,13 @@ These examples use the repository’s [MIT license](../LICENSE). The [community 
 | Goal · 目标 | Start here · 从这里开始 |
 | --- | --- |
 | Play a first sprite or import a sprite sheet · 播放像素角色或导入精灵表 | [React quick start](../README.md#quick-start) · [中文示例](../README.zh-CN.md#快速开始) |
-| Build a scene from a reusable pack · 从素材包制作场景 | [VoxBot scene](scenes/voxbot-3d-stage/scene.json) · [Pack](packs/voxbot-3d/pack.json) |
-| Change the camera angle · 切换角色观察方向 | [VoxBot turntable](scenes/voxbot-turntable-stage/scene.json) |
+| Build a scene from a reusable pack · 从素材包制作场景 | [Jiuwei · 九尾](packs/shanhai-dex/creatures/jiuwei/scene.json) · [Pack](packs/shanhai-dex/creatures/jiuwei/pack.json) |
+| Convert a mesh · 导入三维模型 | [Juniper · 杜松狐](../apps/studio/public/samples/juniper.glb) · [Mesh conversion](../docs/CLI.md#6-voxlet-bake-mesh) |
 | Recolor two actors independently · 两个角色共用画稿并独立改色 | [Airmail · 云端邮差](authoring/airmail/README.md) |
 | Try guarded edits · 按约束修改源稿 | [Inspector](authoring/inspector/) · [Walkthrough · 操作步骤](../docs/AUTHORING.md#first-run) |
 | Browse art styles and layered characters · 查看风格和分层角色 | [Style studies · 风格示例](styles/README.md) · [山海经](packs/shanhai-dex/) |
 
-## Build VoxBot · 编译机器人
+## Build Jiuwei · 编译九尾
 
 From the repository root with Rust installed, run the following commands. The last command needs a GPU. Inspect the day and night images before sharing.
 
@@ -21,10 +21,10 @@ From the repository root with Rust installed, run the following commands. The la
 
 ```sh
 cargo build --locked -p voxlet-cli
-target/debug/voxlet build examples/scenes/voxbot-3d-stage/scene.json --out target/voxbot.vxc
-target/debug/voxlet check target/voxbot.vxc
-target/debug/voxlet inspect target/voxbot.vxc --summary --json
-target/debug/voxlet render-qa target/voxbot.vxc --out target/voxbot-qa
+target/debug/voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc
+target/debug/voxlet check target/jiuwei.vxc
+target/debug/voxlet inspect target/jiuwei.vxc --summary --json
+target/debug/voxlet render-qa target/jiuwei.vxc --out target/jiuwei-qa
 ```
 
 Use the actor and clip IDs from `inspect` in [playback commands](../docs/INTEGRATION.md). 在应用中使用 `inspect` 返回的角色和动作标识。[命令参考](../docs/CLI.md)

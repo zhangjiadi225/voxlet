@@ -1,6 +1,6 @@
 import { useState, type RefObject } from 'react';
 import type { VoxletInspectionMeta, VoxletStageHandle } from '@voxlet/web';
-import { BOT_LOOKS } from '../../registries';
+import { COSTUME_LOOKS } from '../../registries';
 import { readEquipment, replaceEquipment, sameEquipment, sameTarget, type Equipment } from '../../playback';
 
 export function useWardrobe(
@@ -12,7 +12,7 @@ export function useWardrobe(
   const [undo, setUndo] = useState<{ target: VoxletInspectionMeta; before: Equipment; after: Equipment }>();
   const choices = meta && readEquipment(meta);
   const canUndo = !!(undo && choices && sameTarget(meta, undo.target) && sameEquipment(choices, undo.after));
-  const looks = BOT_LOOKS.filter(look => Object.entries(look.equipment).every(([id, part]) =>
+  const looks = COSTUME_LOOKS.filter(look => Object.entries(look.equipment).every(([id, part]) =>
     meta?.sockets?.some(s => s.id === id && (part === null || s.options.some(o => o.id === part)))
   ));
 

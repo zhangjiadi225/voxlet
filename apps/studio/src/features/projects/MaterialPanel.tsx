@@ -1,8 +1,7 @@
 import React, { useState, type RefObject } from 'react';
 import type { VoxletInspectionMeta as Meta, VoxletStageHandle } from '@voxlet/web';
-import { BOT_FINISHES } from '../../registries';
 import { cardTitleStyle, COLORS, IconReset, useI18n } from '../../shared';
-import { changePair, checkPalette, replacePalette, samePalette, type Palette } from '../../playback';
+import { changePair, replacePalette, samePalette, type Palette } from '../../playback';
 import { problemText } from '../../shared/problem';
 
 const line: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
@@ -22,12 +21,6 @@ export function MaterialPanel({ stage, meta, refresh }: {
   const pairs = overrides.length ? overrides : defaults;
   const from = sources.find(s => s.index === index)?.index ?? sources[0].index;
   const into = (id: number) => pairs.find(([source]) => source === id)?.[1] ?? id;
-  const compatible = meta.actors?.find(a => a.id === meta.actorId)?.rigId === 'voxbot_3d_rig';
-  const looks = compatible ? BOT_FINISHES.filter(look => {
-    try { checkPalette(slots, look.remap); return true; }
-    catch { return false; }
-  }) : [];
-
   const apply = (next: Palette, reverting = false) => {
     if (!stage.current || samePalette(next, overrides)) return;
     try {
@@ -69,14 +62,6 @@ export function MaterialPanel({ stage, meta, refresh }: {
       <button className="vx-btn" type="button" disabled={!overrides.length} onClick={() => apply([])}
         aria-label={tr('Reset materials', '还原配色')} title={tr('Reset materials', '还原配色')}><IconReset size={12} /></button>
     </div>
-    {looks.length > 0 && <div style={line}>
-      {looks.map(look => <button className="vx-btn" key={look.id} type="button" style={{ flex: 1, fontSize: 11 }}
-        aria-pressed={samePalette(pairs, look.remap)} onClick={() => apply(look.remap)}>
-        <span style={{ width: 10, height: 10, borderRadius: '50%',
-          background: `rgb(${slots.find(s => s.index === look.remap[1][1])!.rgba.slice(0, 3).join(',')})` }} />
-        {tr(look.en, look.zh)}
-      </button>)}
-    </div>}
     <details>
       <summary style={{ cursor: 'pointer', color: COLORS.textSecondary }}>
         {tr('Custom palette', '自定义配色')} · #{from} → #{into(from)}

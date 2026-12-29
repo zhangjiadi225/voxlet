@@ -145,12 +145,12 @@ This example imports a single plane, then selects and animates a region in one t
 ```sh
 V=target/debug/voxlet
 P=target/library/split-example
-"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png"]}}'
+"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png"]}}'
 REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).active_revision')
 "$V" entity edit "$P" --request '{
   "mode":"trial","operation_id":"rotate","base_revision":"'"$REV"'",
   "changes":[{"rep":"dots","ops":[
-    {"op":"split","part":"layer0","patch":"ink","seed":"p45_44"},
+    {"op":"split","part":"layer0","patch":"ink","seed":"p68_44"},
     {"op":"animate","part":"target","action":"rotate","beats_ms":[0,400,800],"angles_deg":[0,30,0]}
   ]}]}'
 "$V" entity query "$P" --draft rotate --request '{"op":"render","action":"rotate","times_ms":[0,400],"detail":"full"}'
@@ -332,11 +332,11 @@ Start from a PNG or a row-major sheet. A numbered map is optional. It writes sid
 
 ```sh
 mkdir -p target/regions
-cp examples/packs/voxbot-turntable/cards/voxbot_dir4_f0.png target/regions/unit.png
-"$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[35,36,45,46,48]}}'
+cp examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png target/regions/unit.png
+"$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[768,935,1095,1096,1189]}}'
 ```
 
-The example has two eyes with the same color and area. Inspect the map and the runs before assigning either. `alpha` (default) groups all four-connected pixels with positive alpha. `rgba` also splits changes of exact color or opacity. Set `grid` to `[columns,rows]` for a sheet. Frames start at zero, region numbers at one. Each run is `[row,start,end_exclusive]` in frame coordinates. `unlabeled` lists numbers that could not fit on the overlay. `previous.kind = unique_translation` requires a unique match of all translated pixel positions and colors in the adjacent frames. Duplicate shapes remain ambiguous and changed or occluded regions can be unknown.
+The selected regions have similar shades of cream. Check the numbered map and pixel runs before assigning them to parts. `alpha` (default) groups all four-connected pixels with positive alpha. `rgba` also splits changes of exact color or opacity. Set `grid` to `[columns,rows]` for a sheet. Frames start at zero, region numbers at one. Each run is `[row,start,end_exclusive]` in frame coordinates. `unlabeled` lists numbers that could not fit on the overlay. `previous.kind = unique_translation` requires a unique match of all translated pixel positions and colors in the adjacent frames. Duplicate shapes remain ambiguous and changed or occluded regions can be unknown.
 
 Repeat the same query with `options.confirm`. Supply `source_id` from the scan, `entity_id`, `rep` and a back-to-front `parts` array. Each entry needs a `part` ID, `role` and `regions` (one list of numbers per frame). For example `{"part":"eye.a","role":"eye","parent":"unit","regions":[[35]],"pivots":[[46,45]]}` describes one eye in the image above. Each visible region must be assigned exactly once. An empty frame list for a part leaves its hidden pixels unknown. Specify `side` only with evidence. Optional `pivots` are canvas positions for every frame. For a sheet, also supply `confirm.clip` with `action`, `looped` and `edges_ms` (start of each frame from zero and an exclusive end).
 
@@ -628,9 +628,9 @@ if (exported) {
 
 ## Upgraded asset catalog
 
-Character and mascot asset families also ship editable sources (`entity.json` + frozen `checks.json`) under `examples/authoring/`, keeping legacy `examples/packs/` and `examples/scenes/` backward-compatible:
+Keep the editable source (`entity.json`) together with its acceptance rules (`checks.json`). The catalog verifier uses these sources.
 
-- `examples/authoring/voxbot/` (MIT): unified dual-representation VoxBot (`front` pixels derived from `voxbot-turntable` + `solid` 3D PBR oriented-particle surface with flexible neck/plasma blend joints and named poses/actions).
+- [Inspector](../examples/authoring/inspector/) (MIT) exercises a shared rig across pixel and surface representations.
 - `examples/authoring/shanhai/{baize,bifang,danfeng,dijiang,feifei,feiyi,huodou,jiuwei,kun,yinglong}/` (MIT): all 10 ShanHai VoxDex creatures upgraded with `regions`-confirmed body frames, independent orbiting emissive `aura.a`/`aura.b` layers, named poses, and 5 actions each.
 - `showcase/authoring/deepseek-whale/` (CC-BY-NC-SA-4.0, see `NOTICE.md`): `regions`-confirmed 4-clip (`idle`, `coding`, `eat_rice`, `pout`) editable mascot with named poses.
 

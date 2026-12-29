@@ -35,7 +35,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo build -p voxlet-cli
 ./target/debug/voxlet --help
 ./target/debug/voxlet schema --list
-./target/debug/voxlet inspect examples/scenes/voxbot-3d-stage/scene.json --summary --json
+./target/debug/voxlet inspect examples/packs/shanhai-dex/creatures/jiuwei/scene.json --summary --json
 ```
 
 ### Optional global CLI, skills and MCP registration
@@ -72,8 +72,8 @@ Embedded apps use `voxlet_author_entity` or `authorEntity` from a compiler-enabl
 Use the [MIT examples](../../examples/) for [offscreen benchmarks](../../docs/BENCHMARK_REPORT.md). The [non-commercial showcase](../../showcase/NOTICE.md) requires separately prepared inputs.
 
 ```bash
-./target/debug/voxlet check examples/scenes/voxbot-3d-stage/scene.json
-./target/debug/voxlet bench examples/scenes/voxbot-3d-stage/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
+./target/debug/voxlet check examples/packs/shanhai-dex/creatures/jiuwei/scene.json
+./target/debug/voxlet bench examples/packs/shanhai-dex/creatures/jiuwei/scene.json --actors 1 --frames 150 --width 520 --height 520 --upscale 1 --json
 ```
 
 See [CLI reference](../../docs/CLI.md) for all subcommands and flags.
@@ -101,7 +101,7 @@ pnpm --filter @voxlet/studio run deploy:pages
 ## 3. Embed in React Native / Web / Native Apps
 
 - **React Native / Expo**: `pnpm add @voxlet/react-native` (downloads the pinned platform library at build time) → `<VoxletView bundleUri="..." reloadKey={version} pixelUpscale={2} packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'coding' }} transparent fallback={<Image source={{ uri: posterUri }} />} />` PLUS on-device generation APIs (`craftPixelToVxc`, `convertImageToVxc`, `convertMeshToVxc`, `inspectVxcBundle`, `validateVxcBundle`, `isVoxletNativeAvailable`) with optional CPU transparent `poster.png` export for list items that do not need a live renderer.
-- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (includes `voxlet_ffi_bg.wasm` for playback) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'voxbot_hero', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
+- **Web (WASM + WebGPU)**: `pnpm add @voxlet/web` (includes `voxlet_ffi_bg.wasm` for playback) → `<VoxletStage bundleUrl="/scene.vxc" packet={{ cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'idle' }} pixelUpscale={2} transparent fallback={<img src="/poster.png" />} />` (supports declarative `packet`/`packets`, imperative `ref.sendPacket`/`sendPackets` with automatic pre-ready queuing, and automatic HTML Unicode/CJK speech bubbles).
 - **CLI (no Rust needed)**: `npx @voxlet/cli --help` (caches one matching platform binary on first use).
 
 See [Host integration](../../docs/INTEGRATION.md) for `VoxletHostPacket` commands including `setBonePreview` for temporary joint rotation, native `VoxletMediaPacket` commands, `VoxletEngineEvent` schemas, `VoxletLimits`, and `cargo xtask package-{ios,android,web,cli,npm}` commands.

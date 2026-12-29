@@ -4,7 +4,7 @@
 
 ## Boundary
 
-- **MIT-licensed core & examples**: `crates/`, `packages/`, `native/`, `xtask/`, `apps/`, and `examples/` (`voxbot-*`, `shanhai-dex`, `authoring/{inspector,flex,vessel,voxbot,shanhai}`).
+- **MIT-licensed core & examples**: `crates/`, `packages/`, `native/`, `xtask/`, `apps/`, and `examples/` (`shanhai-dex`, `authoring/{inspector,flex,vessel,shanhai}`).
 - **Non-commercial showcase (this directory)**:
   - [`showcase/scenes/qingming-living-scroll/`](./scenes/qingming-living-scroll/) — Bian River animation and editable particle studies. See the [source and reuse notice](./scenes/qingming-living-scroll/NOTICE.md).
   - `showcase/packs/song-bianjing/` & `showcase/scenes/qingming-rainbow-bridge/` — **CC BY-NC-SA 4.0** (see [`packs/song-bianjing/NOTICE.md`](./packs/song-bianjing/NOTICE.md)).
