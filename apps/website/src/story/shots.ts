@@ -45,7 +45,7 @@ export const shots=[
   {name:'Hello',ms:hello,text:'She smiles and waves. Scroll to follow her.'},
   {name:'Departure',ms:departure,text:'She shares one pixel. With her first steps, a world begins to grow.'},
   {name:'Islands',ms:overlook+4100,text:'Across the islands, her window lights up again.'},
-  {name:'Pixel',ms:end,text:'Build your world. Open Studio or read the docs.'},
+  {name:'Pixel',ms:end,text:'Build your world. Open Playground or read the docs.'},
 ];
 
 export function dolly(a:View,b:View,t:number):View{

@@ -86,3 +86,12 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 - [跑姿预览](http://127.0.0.1:5174/character.html?motion)支持慢放和收步。[角色对照](http://127.0.0.1:5174/character.html?study&compare)用于检查造型。步态参考 [Hinoe 的作画示范](https://www.palmie.jp/lessons/166) 和 [Jason Martinsen 的跑步循环教程](https://www.animationmentor.com/blog/animating-dynamic-run-cycles/)。
 
 官网使用 `@voxlet/web-full` 1.2.0。`VOXLET_WASM_DIR` 可指向已有的同版本本地引擎文件夹。静态资源使用相对路径，可通过 `VITE_BASE_PATH` 指定子目录。
+
+## GitHub Pages 发布
+
+[官网](https://zhangjiadi225.github.io/voxlet/) 位于项目根路径。[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery) 直接打开演示库，关闭后留在 [Studio 工作台](https://zhangjiadi225.github.io/voxlet/playground/)。开发时单独启动官网也可以通过导航访问线上演示库。
+
+从仓库根目录按 [Studio 指南](../../docs/studio/README.md) 准备带编译功能的引擎和演示素材。发布脚本会分别构建两套页面，按各自的路径加载静态资源。可选的工厂示例需要提前准备 `showcase/factory/out`。
+
+- `bash apps/studio/scripts/deploy-pages.sh --build-only` 把两个站点放到 `apps/website/dist/`，其中 `playground/` 存放 Studio。预览时将该目录挂载到 `/voxlet/`。
+- `pnpm --filter @voxlet/studio run deploy:pages` 构建并发布到 `gh-pages` 分支。仅推送 `main` 不会更新线上站点。

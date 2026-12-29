@@ -1,6 +1,6 @@
 /**
  * Resolves a public/static asset path against Vite's `BASE_URL` so the exact same build
- * works at `/` locally and at `/voxlet/` on GitHub Pages.
+ * works at `/` locally and at `/voxlet/playground/` on GitHub Pages.
  */
 export function assetUrl(path: string): string {
   const rawBase = import.meta.env.BASE_URL || '/';

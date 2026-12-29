@@ -177,10 +177,15 @@ h1 { font-size: min(7.95vw, 15vh); font-weight: 680; letter-spacing: -.073em; li
 @media (max-width: 620px) {
   :root { --gutter: 20px }
   .wordmark { font-size: clamp(20px, 5.6vw, 26px) }
-  nav { font-size: clamp(13px,3.6vw,16px); gap: 4vw }
+  nav { font-size: clamp(13px,3.6vw,16px); gap: 3vw }
   #chapters button { width: clamp(22px,7vw,38px) }
   #sound { right: 4px }
   .links .primary { padding-inline: 1em }
+}
+@media (max-width: 420px) {
+  :root { --gutter: 4vw }
+  nav { gap: 2.5vw }
+  nav .icon { display: none }
 }
 @media (max-height: 550px) {
   :root { --bottom: max(2px, env(safe-area-inset-bottom)) }

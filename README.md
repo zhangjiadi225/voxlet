@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native-Expo_%2F_Fabric-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
 
-**English** · **[简体中文](./README.zh-CN.md)** · **[Vision](./docs/VISION.md)** · **[Authoring Guide](./docs/AUTHORING.md)** · **[Benchmarks](./docs/BENCHMARK_REPORT.md)** · **[Live Studio](https://zhangjiadi225.github.io/voxlet/)**
+**English** · **[简体中文](./README.zh-CN.md)** · **[Vision](./docs/VISION.md)** · **[Authoring Guide](./docs/AUTHORING.md)** · **[Benchmarks](./docs/BENCHMARK_REPORT.md)** · **[Website](https://zhangjiadi225.github.io/voxlet/)** · **[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery)**
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## Overview
 
-Create in [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/) or work with an AI agent. Turn a [picture into editable parts](docs/MODEL_PLANES.md), [link a brushstroke to a moving tip](docs/MOTION_LINKS.md) or [try changes in a running world](docs/LIVE_WORLD_EDITS.md) before publishing. Web, iOS, Android and offline exports share the same Rust playback engine.
+Create in [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/) or work with an AI agent. Turn a [picture into editable parts](docs/MODEL_PLANES.md), [link a brushstroke to a moving tip](docs/MOTION_LINKS.md) or [try changes in a running world](docs/LIVE_WORLD_EDITS.md) before publishing. Web, iOS, Android and offline exports share the same Rust playback engine.
 
 - **Try the engine.** Open the [Studio playground](docs/studio/README.md), [try a scene](docs/studio/showcases.md) and transfer the fox's star crown to the robot. [Save a project or extract a particle effect](docs/studio/export.md).
 - **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows two actors sharing a drawing with independent color changes. Keep `entity.json` and its checks for part-level edits. Use [particle world authoring](docs/PARTICLE_WORLDS.md) to import named planes, preview without a GPU and publish scene revisions. Only v5 sources, Studio v3 projects, v6 scenes and v6 packs are supported.

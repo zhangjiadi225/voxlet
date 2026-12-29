@@ -5,17 +5,28 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STUDIO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$STUDIO_DIR/../.." && pwd)"
 DIST_DIR="$STUDIO_DIR/dist"
+SITE_DIR="$REPO_ROOT/apps/website/dist"
 BASE_PATH="${VITE_BASE_PATH:-/voxlet/}"
-REMOTE_URL="$(git -C "$REPO_ROOT" remote get-url origin)"
-SHORT_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+BASE_PATH="${BASE_PATH%/}/"
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--build-only" ) ]]; then
+  echo "Usage: $0 [--build-only]" >&2
+  exit 1
+fi
 
-echo "=== [1/4] Building Voxlet Studio with VITE_BASE_PATH=$BASE_PATH ==="
+echo "=== [1/4] Building the homepage and Playground under $BASE_PATH ==="
 cd "$REPO_ROOT"
-VITE_BASE_PATH="$BASE_PATH" pnpm -r --filter '@voxlet/protocol' --filter '@voxlet/web' --filter '@voxlet/studio' build
+VITE_BASE_PATH="$BASE_PATH" pnpm --filter '@voxlet/website' run build
+VITE_BASE_PATH="${BASE_PATH}playground/" pnpm -r --filter '@voxlet/protocol' --filter '@voxlet/web' --filter '@voxlet/studio' build
 
 echo "=== [2/4] Verifying required GitHub Pages artifacts ==="
 for required in \
+  "$SITE_DIR/index.html" \
+  "$SITE_DIR/art/welcome.vxc" \
+  "$SITE_DIR/art/after-rain.vxc" \
+  "$SITE_DIR/art/landscape.vxc" \
+  "$SITE_DIR/art/stride.webp" \
   "$DIST_DIR/index.html" \
+  "$DIST_DIR/playground/index.json" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
@@ -65,37 +76,44 @@ for asset in voxbot-3d-stage.vxc voxbot-turntable-stage.vxc media/voxbot-3d-day.
   fi
 done
 
-STAGE_DIR="$(mktemp -d)"
-trap 'rm -rf "$STAGE_DIR"' EXIT
-
-echo "=== [3/4] Staging static site -> $STAGE_DIR (trimming duplicate bundles) ==="
-cp -R "$DIST_DIR/." "$STAGE_DIR/"
+echo "=== [3/4] Staging the combined site in $SITE_DIR ==="
+PLAYGROUND_DIR="$SITE_DIR/playground"
+mkdir "$PLAYGROUND_DIR"
+cp -R "$DIST_DIR/." "$PLAYGROUND_DIR/"
 # A direct deploy can copy a stale public bundle without running prepare-playground.sh.
-rm -f "$STAGE_DIR/voxbot-stack-stage.vxc"
-rm -rf "$STAGE_DIR/wasm" "$STAGE_DIR/voxlet-wasm/voxlet_ffi.wasm" "$STAGE_DIR/factory/bundles/deepseek_whale.vxc" "$STAGE_DIR/video-showcase"
-touch "$STAGE_DIR/.nojekyll"
-du -sh "$STAGE_DIR"
-
-echo "=== [4/4] Publishing to origin/gh-pages ==="
-if git ls-remote --exit-code --heads "$REMOTE_URL" gh-pages >/dev/null 2>&1; then
-  WORK_GIT="$(mktemp -d)"
-  trap 'rm -rf "$STAGE_DIR" "$WORK_GIT"' EXIT
-  git clone --depth 1 --branch gh-pages "$REMOTE_URL" "$WORK_GIT"
-  find "$WORK_GIT" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-  cp -R "$STAGE_DIR/." "$WORK_GIT/"
-  cd "$WORK_GIT"
-else
-  cd "$STAGE_DIR"
-  git init -b gh-pages
-  git remote add origin "$REMOTE_URL"
+rm -f "$PLAYGROUND_DIR/voxbot-stack-stage.vxc"
+rm -rf "$PLAYGROUND_DIR/wasm" "$PLAYGROUND_DIR/voxlet-wasm/voxlet_ffi.wasm" "$PLAYGROUND_DIR/factory/bundles/deepseek_whale.vxc" "$PLAYGROUND_DIR/video-showcase"
+# Only local builds include offline video clips. Keep the public library lookup valid.
+mkdir "$PLAYGROUND_DIR/video-showcase"
+printf '{"items":[]}\n' > "$PLAYGROUND_DIR/video-showcase/manifest.json"
+cp "$REPO_ROOT/LICENSE" "$SITE_DIR/"
+touch "$SITE_DIR/.nojekyll"
+du -sh "$SITE_DIR"
+if [[ "${1:-}" == "--build-only" ]]; then
+  exit 0
 fi
 
+echo "=== [4/4] Publishing to origin/gh-pages ==="
+REMOTE_URL="$(git remote get-url origin)"
+SHORT_SHA="$(git rev-parse --short HEAD)"
+WORK_GIT="$(mktemp -d)"
+trap 'rm -rf "$WORK_GIT"' EXIT
+if git ls-remote --exit-code --heads "$REMOTE_URL" gh-pages >/dev/null 2>&1; then
+  git clone --depth 1 --branch gh-pages "$REMOTE_URL" "$WORK_GIT"
+  find "$WORK_GIT" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+else
+  git -C "$WORK_GIT" init -b gh-pages
+  git -C "$WORK_GIT" remote add origin "$REMOTE_URL"
+fi
+
+cp -R "$SITE_DIR/." "$WORK_GIT/"
+cd "$WORK_GIT"
 git add -A
 if git diff --cached --quiet; then
   echo "No changes to publish on gh-pages."
   exit 0
 fi
 
-git commit -m "deploy: publish Voxlet Studio to GitHub Pages ($SHORT_SHA)"
+git commit -m "deploy: publish Voxlet website and Playground ($SHORT_SHA)"
 git push -u origin gh-pages
-echo "Published Voxlet Studio -> https://zhangjiadi225.github.io/voxlet/"
+echo "Published Voxlet at $BASE_PATH and Playground at ${BASE_PATH}playground/"

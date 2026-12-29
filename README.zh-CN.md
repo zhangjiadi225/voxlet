@@ -10,7 +10,7 @@
 [![React Native](https://img.shields.io/badge/React_Native-Expo_%2F_Fabric-61DAFB?logo=react&logoColor=black)](./packages/react-native)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
 
-**[English](./README.md)** · **简体中文** · **[项目愿景](./docs/VISION.zh-CN.md)** · **[创作工作流](./docs/AUTHORING.md)** · **[性能报告](./docs/BENCHMARK_REPORT.zh-CN.md)** · **[在线 Studio](https://zhangjiadi225.github.io/voxlet/)**
+**[English](./README.md)** · **简体中文** · **[项目愿景](./docs/VISION.zh-CN.md)** · **[创作工作流](./docs/AUTHORING.md)** · **[性能报告](./docs/BENCHMARK_REPORT.zh-CN.md)** · **[官网](https://zhangjiadi225.github.io/voxlet/)** · **[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery)**
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## 项目简介
 
-你可以在 [Voxlet Studio 创作台](https://zhangjiadi225.github.io/voxlet/) 里动手，也可以让智能体协助创作。把[图片拆成可编辑部件](docs/MODEL_PLANES.md)，让[笔触跟着笔尖显现](docs/MOTION_LINKS.md)，或在[运行中的世界里试改](docs/LIVE_WORLD_EDITS.md)，看过效果再发布。网页、iOS、Android 和离线导出共用同一套播放引擎。
+你可以在 [Voxlet Studio 创作台](https://zhangjiadi225.github.io/voxlet/playground/) 里动手，也可以让智能体协助创作。把[图片拆成可编辑部件](docs/MODEL_PLANES.md)，让[笔触跟着笔尖显现](docs/MOTION_LINKS.md)，或在[运行中的世界里试改](docs/LIVE_WORLD_EDITS.md)，看过效果再发布。网页、iOS、Android 和离线导出共用同一套播放引擎。
 
 - **看效果。** 在 [Studio](docs/studio/README.md) 试播[官方案例](docs/studio/showcases.md)，把九尾的星冠套到机器人上。可以[保存工程或提取粒子](docs/studio/export.md)。
 - **改素材。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份源稿并独立改色。保留 `entity.json` 和检查规则才能继续做部件级编辑。[粒子世界工作流](docs/PARTICLE_WORLDS.md)支持命名分层、无显卡预览和场景版本管理。仅支持 v5 源稿、v3 工作台工程、v6 播放场景和 v6 资产包。

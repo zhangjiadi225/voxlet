@@ -31,14 +31,20 @@ type Props = {
 };
 
 export function ExampleGallery(props: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => window.location.hash === '#gallery');
   const { tr } = useI18n();
+  function close() {
+    setOpen(false);
+    if (window.location.hash === '#gallery') {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+  }
   return <>
     <button type="button" className="vx-btn vx-examples-toggle" aria-haspopup="dialog"
       disabled={!!props.controls.busy} onClick={() => { props.begin(); setOpen(true); }}>
       <IconGrid3 size={13} />{tr('Playground', '演示库')}
     </button>
-    {open && createPortal(<GalleryDialog {...props} close={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<GalleryDialog {...props} close={close} />, document.body)}
   </>;
 }
 
