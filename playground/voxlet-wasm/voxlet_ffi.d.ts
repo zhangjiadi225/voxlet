@@ -28,6 +28,8 @@ export class WasmVoxletEngine {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    advanceSession(dt_ms: number): string;
+    checkEffectCommand(json: string): void;
     /**
      * Inspect and validate scene bindings without replacing a visible canvas.
      */
@@ -49,10 +51,14 @@ export class WasmVoxletEngine {
     loadVxc(bytes: Uint8Array | number[]): void;
     morphToVxc(bytes: Uint8Array | number[], duration_ms: number, style: number): void;
     pickActorAt(ndc_x: number, ndc_y: number, aspect: number): string | undefined;
+    pickLiveLayerAtJson(ndc_x: number, ndc_y: number): string;
+    pickNonLayeredActorAt(ndc_x: number, ndc_y: number, aspect: number): string | undefined;
+    previewObserved(dt_ms: number): string;
     resetPoseComparison(): void;
     resize(width: number, height: number): void;
     sendEffectCommand(json: string): void;
     sendPacket(json_packet: string): void;
+    sessionRevision(): number;
     setCardUvProjection(card_id: string, coefficients: Float32Array | number[]): void;
     setInspectActor(actor_id: string): void;
     setLayerOverrideJson(actor_id: string, part: string, edit_json: string): void;
@@ -109,6 +115,8 @@ export interface InitOutput {
     readonly wasmauthoringoutput_resultJson: (a: number) => [number, number];
     readonly wasmauthoringoutput_takeFile: (a: number, b: number, c: number) => [number, number];
     readonly wasmauthoringsession_execute: (a: number, b: number, c: number) => [number, number, number];
+    readonly wasmvoxletengine_advanceSession: (a: number, b: number) => [number, number, number, number];
+    readonly wasmvoxletengine_checkEffectCommand: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_createHeadless: () => number;
     readonly wasmvoxletengine_createOnCanvas: (a: any, b: number) => any;
     readonly wasmvoxletengine_getActorOverridesJson: (a: number) => [number, number];
@@ -127,10 +135,14 @@ export interface InitOutput {
     readonly wasmvoxletengine_loadVxc: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_morphToVxc: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly wasmvoxletengine_pickActorAt: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly wasmvoxletengine_pickLiveLayerAtJson: (a: number, b: number, c: number) => [number, number];
+    readonly wasmvoxletengine_pickNonLayeredActorAt: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly wasmvoxletengine_previewObserved: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_resetPoseComparison: (a: number) => void;
     readonly wasmvoxletengine_resize: (a: number, b: number, c: number) => void;
     readonly wasmvoxletengine_sendEffectCommand: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_sendPacket: (a: number, b: number, c: number) => [number, number];
+    readonly wasmvoxletengine_sessionRevision: (a: number) => number;
     readonly wasmvoxletengine_setCardUvProjection: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly wasmvoxletengine_setInspectActor: (a: number, b: number, c: number) => void;
     readonly wasmvoxletengine_setLayerOverrideJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -141,8 +153,11 @@ export interface InitOutput {
     readonly wasmvoxletengine_stepAndRender: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_stepDeterministic: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_stepObserved: (a: number, b: number, c: number) => [number, number, number, number];
-    readonly wasm_bindgen_bb21364a3ce8b4b3___convert__closures_____invoke___js_sys_9d1d42665ee315e8___Function_fn_wasm_bindgen_bb21364a3ce8b4b3___JsValue_____wasm_bindgen_bb21364a3ce8b4b3___sys__Undefined___js_sys_9d1d42665ee315e8___Function_fn_wasm_bindgen_bb21364a3ce8b4b3___JsValue_____wasm_bindgen_bb21364a3ce8b4b3___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_bb21364a3ce8b4b3___convert__closures_____invoke___wasm_bindgen_bb21364a3ce8b4b3___JsValue__core_37adf5fa73ae8b92___result__Result_____wasm_bindgen_bb21364a3ce8b4b3___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___js_sys_b2f4d58575a10383___Function_fn_wasm_bindgen_61747b7ef14349a8___JsValue_____wasm_bindgen_61747b7ef14349a8___sys__Undefined___js_sys_b2f4d58575a10383___Function_fn_wasm_bindgen_61747b7ef14349a8___JsValue_____wasm_bindgen_61747b7ef14349a8___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___sys__JsNullable_wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___sys__JsNullable_wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true__53: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuDevice__GpuDevice__core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
