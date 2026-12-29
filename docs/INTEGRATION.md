@@ -1,133 +1,25 @@
 # Voxlet Host Integration & Cross-Platform Packaging
 
-Single source of truth for TS message types: [`packages/protocol/src/index.ts`](../../../packages/protocol/src/index.ts).
-Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crates/voxlet-sim/src/packet.rs).
+Start with a [two-frame star](../README.md#quick-start) or a [compiled VoxBot scene](../examples/README.md). Pass the `.vxc` to the [web player](#web-playback) or [React Native view](#react-native-and-expo). Use a `.vxpack` as [compiler input](CLI.md#7-voxlet-pack-build) when building another scene.
 
-## 1. `VoxletHostPacket` & Native `VoxletMediaPacket`
+For Swift and Kotlin, see [native distribution](#native-distribution). Review the [platform checks](../README.md#platform-evidence) before choosing a target. The examples below use the development branch. The [1.2.0 release](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0) predates [per-actor particle motions](EFFECTS.md#particle-animation-on-a-single-actor).
 
-Send lightweight JSON `VoxletHostPacket` commands from JS/Swift/Kotlin to the Rust `wgpu` renderer (`VoxletStage` / `VoxletView` / MCP `voxlet_send_packet`). The 5 `VoxletMediaPacket` commands target the native `.vxasset`/`.vxvideo` media runtime:
+## Commands and events
+
+Use the types exported by the installed `@voxlet/protocol` package. The [TypeScript definitions](../packages/protocol/src/index.ts) describe the current branch and the [simulation](../crates/voxlet-sim/src/packet.rs) handles actor commands.
+
+- `VoxletHostPacket` controls scene playback. The web and React Native components accept a single `packet` or a `packets` array. In an MCP session use `voxlet_send_packet` for that session’s scene.
+- `VoxletMediaPacket` controls the native `.vxasset` and `.vxvideo` media runtime, including frame seeking, layer transforms and reconstruction.
+- `VoxletEngineEvent` describes the events delivered to `onEvents`. Check the `event` field before reading a payload.
+
+Run `npx voxlet inspect public/actor.vxc --summary --json` to find the actor and clip IDs. For the star, the following command selects its idle animation.
 
 ```ts
-export type VoxletParticleMotion = 'eclipse' | 'transit' | 'ripple' | 'wind' | 'sand' | 'levitate' | 'scan' | 'breathe';
+import type { VoxletHostPacket } from '@voxlet/protocol';
 
-export interface VoxletParticleParams {
-  origin: [number, number, number];
-  speed: number;
-  spread: number;
-  lifetime_sec: number;
-  gravity: number;
-  size: number;
-  color_rgba: [number, number, number, number];
-  end_color_rgba: [number, number, number, number];
-  emissive: number;
-  drag: number;
-  bounce: number;
-}
-
-export type VoxletHostPacket =
-  | { cmd: 'setNightBlend'; value: number }
-  | {
-      cmd: 'setCamera';
-      target: [number, number, number];
-      yaw_rad: number;
-      pitch_rad: number;
-      ortho_height_voxels: number;
-    }
-  | { cmd: 'panCamera'; dx: number; dy: number }
-  | { cmd: 'zoomCamera'; factor: number }
-  | { cmd: 'orbitCamera'; dyaw: number; dpitch: number }
-  | { cmd: 'selectPreset'; id: string }
-  | { cmd: 'setTourPlaying'; playing: boolean }
-  | { cmd: 'setPaused'; paused: boolean }
-  | { cmd: 'setTimeScale'; scale: number }
-  | { cmd: 'seekTimeMs'; time_ms: number }
-  | { cmd: 'seekActorTimeMs'; actor_id: string; clip_id: string; time_ms: number }
-  | { cmd: 'playActorClip'; actor_id: string; clip_id: string }
-  | {
-      cmd: 'seekActorClip';
-      actor_id: string;
-      clip_id: string;
-      progress: number;
-      frame_index?: number | null;
-    }
-  | {
-      cmd: 'setBonePreview';
-      actor_id: string;
-      bone_id: string;
-      rotation_quat: [number, number, number, number] | null;
-    }
-  | {
-      cmd: 'setViewRotationPreview';
-      actor_id: string;
-      driver_id: string;
-      input_deg: number;
-      rotation_quat: [number, number, number, number] | null;
-    }
-  | ({ cmd: 'setParticleEmitter'; enabled: boolean; rate: number } & VoxletParticleParams)
-  | ({ cmd: 'spawnParticleBurst'; count: number } & VoxletParticleParams)
-  | { cmd: 'setShatter'; amount: number }
-  | { cmd: 'triggerShatter' }
-  | { cmd: 'setImplode'; amount: number }
-  | { cmd: 'triggerImplode' }
-  | { cmd: 'playActorParticles'; actor_id: string; motion: VoxletParticleMotion; duration_ms: number }
-  | { cmd: 'setActorParticles'; actor_id: string; motion: VoxletParticleMotion; progress: number }
-  | { cmd: 'setPixelUpscale'; upscale: number }
-  | {
-      cmd: 'setTransitionConfig';
-      p1x: number;
-      p1y: number;
-      p2x: number;
-      p2y: number;
-      duration_ms: number;
-      subframe_smooth: boolean;
-      clip_morph: boolean;
-      arc_strength: number;
-    }
-  | { cmd: 'setAgentState'; actor_id: string; state: VoxletAgentState }
-  | { cmd: 'setLookAt'; actor_id: string; x: number; y: number }
-  | { cmd: 'setAudioLevel'; actor_id: string; level: number }
-  | {
-      cmd: 'setSpeechBubble';
-      actor_id: string;
-      text: string;
-      emoji?: string | null;
-      duration_ms: number;
-    }
-  | {
-      cmd: 'setRenderStyle';
-      transparent_bg: boolean;
-      parallax_strength: number;
-      dof_strength: number;
-      sprite_lighting: number;
-    }
-  | { cmd: 'setSecondaryMotion'; enabled: boolean; breathing_amp: number; sway_amp: number }
-  | { cmd: 'pointerInteract'; actor_id: string; dx: number; dy: number; impulse: boolean }
-  | { cmd: 'setAgentStateMachine'; spec: VoxletAgentStateMachineSpec }
-  | { cmd: 'setEmotion'; actor_id: string; emotion: string; intensity: number }
-  | { cmd: 'setAgentParam'; actor_id: string; name: string; value: number }
-  | { cmd: 'clearAgentParam'; actor_id: string; name: string }
-  | { cmd: 'setSocketPart'; actor_id: string; socket_id: string; part_id: string | null }
-  | {
-      cmd: 'setSurfelStyle';
-      outline?: boolean | null;
-      lod_bias: number;
-      use_compute_skin: boolean;
-    };
-
-export type VoxletMediaPacket =
-  | { cmd: 'seekMediaFrame'; frame_id: number }
-  | {
-      cmd: 'setLayerTransform';
-      layer_id: string;
-      transform_2d: [number, number, number, number, number, number];
-      opacity: number;
-    }
-  | { cmd: 'setLayerVisible'; layer_id: string; visible: boolean }
-  | { cmd: 'setParticleField'; field: VoxletParticleFieldState }
-  | {
-      cmd: 'restoreReconstruction';
-      mode?: 'layers_linear' | 'source_reference' | 'dense_particle_field';
-    };
+const idle: VoxletHostPacket = {
+  cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'idle',
+};
 ```
 
 ### Preview a joint while dragging
@@ -154,31 +46,14 @@ For an independent replay, use `time_ms` or `timestamps_ms` (2 to 8 times in dis
 
 Older clients that relied on rendering to move the playhead or change the lighting must now use `voxlet_send_packet`. For example, `{"packet":{"cmd":"seekTimeMs","time_ms":300}}` resets playback and clears previews. Use `{"packet":{"cmd":"setNightBlend","value":0.6}}` for a lasting lighting change.
 
-## 2. `VoxletEngineEvent` Callbacks
+## React Native and Expo
 
-```ts
-export type VoxletEngineEvent =
-  | { event: 'ready'; bundle_id: string; chunks: number; bricks: number; actors: number }
-  | { event: 'directorCueChanged'; cue_id: string; active: boolean }
-  | { event: 'presetReached'; id: string };
-```
-
-## 3. React Native / Expo (`@voxlet/react-native`)
-
-Uses native `CAMetalLayer` (`CADisplayLink` on iOS) and `TextureView` + Vulkan/GLES (`Choreographer` on Android) with pre-bundle packet queuing, `onEvents` event delivery, `packets[]` batching, `reloadKey` in-place hot reload, `pixelUpscale`, `transparent` overlay, and safe 32-bit Android ABI fallback (`isVoxletNativeAvailable()`).
+Install one [native package](#native-distribution) and rebuild your app with Expo modules. Pass a local scene URI and a poster URI to this component. The example expects an actor named `hero_sprite`. Use a static image in lists to avoid starting a live renderer for each row.
 
 ```tsx
-import { VoxletView, craftPixelToVxc, convertImageToVxc, isVoxletNativeAvailable } from '@voxlet/react-native';
+import { Image } from 'react-native';
+import { VoxletView } from '@voxlet/react-native';
 
-// 1) Pure-Rust on-device generation (zero Python/ffmpeg/server/GPU): outputs `.vxc` + transparent `poster.png`
-if (isVoxletNativeAvailable()) {
-  await craftPixelToVxc(recipe, `${cacheDir}/avatar.vxc`, {
-    posterPngPath: `${cacheDir}/avatar_poster.png`,
-    posterSize: 160,
-  });
-}
-
-// 2) Live single-instance GPU view (list screens can render static `avatar_poster.png` with zero VRAM)
 export function AvatarWidget({ uri, posterUri, rev, state }: { uri: string; posterUri: string; rev: number; state: string }) {
   return (
     <VoxletView
@@ -198,26 +73,28 @@ export function AvatarWidget({ uri, posterUri, rev, state }: { uri: string; post
 }
 ```
 
-Available on-device compiler functions (`@voxlet/react-native`):
+To generate scenes in the app, use [the combined package](../packages/react-native/README.md). Its compiler functions include the following.
+
 - `isVoxletNativeAvailable()` — true only when the Expo module AND Rust native library are loaded (false in Expo Go or unsupported 32-bit Android ABIs)
 - `craftPixelToVxc(recipe, outVxcPath, { posterPngPath?, posterSize? })` — L0 zero-image pixel grid → `.vxc` + optional CPU transparent `poster.png`
 - `convertImageToVxc(inputPath, outVxcPath, { posterPngPath?, posterSize?, targetHeight?, mode?, paletteColors?, grid?, autoSlice?, clips?, fps?, ... })` — single PNG/JPEG/WebP or spritesheet → `.vxc` + optional `poster.png`
 - `convertMeshToVxc(inputPath, outVxcPath, { resolution?, representation?, surfelOutline?, retargetPresets?, attachModularSockets? })` — `.glb`/`.vrm`/`.obj` → `.vxc`
 - `inspectVxcBundle(vxcPath)` & `validateVxcBundle(vxcPath, strictSpatial?)` — offline metadata & structural/spatial validation
-- `VOXLET_AGENT_TOOLS`, `VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT` (from `@voxlet/protocol`) & `createVoxletNativeToolExecutor({ outputDir, onPacket })` (from `@voxlet/react-native`) — plug-and-play LLM Function Calling tool schemas + sandboxed executor for mobile/embedded agents with no shell or stdio MCP subprocess
+- `VOXLET_AGENT_TOOLS`, `VOXLET_MOBILE_AVATAR_SYSTEM_PROMPT` (from `@voxlet/protocol`) & `createVoxletNativeToolExecutor({ outputDir, onPacket })` (from `@voxlet/react-native`) — tool definitions and an executor for agents running in the app
 
-## 4. Web (`@voxlet/web` — Zero-Config Bundled Slim WASM + WebGPU)
+## Web playback
+
+Install `@voxlet/web` in a React project. Serve `public/actor.vxc` at the root URL and make sure the browser supports WebGPU and the bundler serves WebAssembly files.
 
 ```tsx
-import { useRef } from 'react';
-import { VoxletStage, type VoxletStageHandle } from '@voxlet/web';
+import { VoxletStage } from '@voxlet/web';
 
 export function WebStage() {
-  const ref = useRef<VoxletStageHandle | null>(null);
   return (
     <VoxletStage
-      ref={ref}
-      bundleUrl="/deepseek-whale-stage.vxc"
+      bundleUrl="/actor.vxc"
+      style={{ width: 240, height: 240 }}
+      fallback={<span>Scene unavailable</span>}
       pixelUpscale={2}
       defaultDragMode="pan"
       interactive
@@ -230,7 +107,7 @@ export function WebStage() {
 > `wasmModuleLoader` and `wasmBinaryUrl` are optional — omit them to load the bundled slim render-only `@voxlet/web/wasm` module automatically. Pass them explicitly only when serving `voxlet_ffi.js` / `voxlet_ffi_bg.wasm` from a custom CDN/subpath (as `apps/studio` does via `assetUrl(...)` using `pnpm --filter @voxlet/studio run build:wasm`).
 > `VoxletStage` automatically reloads when `bundleUrl` or `bundleBytes` changes.
 
-## 5. Sandbox Guardrails (`VoxletLimits`)
+## Resource limits (`VoxletLimits`)
 
 Defaults in `crates/voxlet-format/src/lib.rs`:
 - `max_uncompressed_bytes`: `256 MB` (WASM runtime also configured to `256 MB`; enforced before payload expansion in `.vxc` as well)
@@ -241,7 +118,7 @@ Defaults in `crates/voxlet-format/src/lib.rs`:
 - `max_surfels`: `1024` / `max_surfel_points_per_asset`: `1,000,000` / `max_surfel_points_per_frame`: `1,500,000` (enforced before decoding Surfel LOD tiers)
 - `max_morph_targets`: `64` / `max_morph_deltas_per_surfel`: `8` / `max_morph_total_deltas`: `2,000,000` / `max_drivers_per_rig`: `256` (`.vxc` extension guardrails)
 
-## 6. Cross-Platform Packaging (`xtask` + `scripts/npm-publish.mjs`)
+## Cross-platform packaging (`xtask` + `scripts/npm-publish.mjs`)
 
 Choose one SDK for each host. The Web player is `@voxlet/web`. For local generation and playback, import the stage from `@voxlet/web-full` and the compiler bindings from `@voxlet/web-full/wasm`. Both imports resolve to the same module. Generation alone uses `@voxlet/compiler` with the raw wasm-bindgen API. React Native uses `@voxlet/react-native-player` for playback or `@voxlet/react-native` for local generation and playback. Both register the same Expo module, so install only one. Check the target release for availability.
 
@@ -267,7 +144,7 @@ Both native packaging commands use the release-derived Cargo `mobile` profile. T
 
 The mobile profile optimizes for size and aborts on a Rust panic. Ordinary request errors still use the existing return values. Android keeps frame pointers but omits optional unwind tables, which can shorten native crash traces. When available, the NDK or Rust linker groups similar code and data for better download compression. The size report printed by `xtask` measures the uncompressed library, before app packaging.
 
-The tagged release workflow requires every platform build. Local dry runs may omit unavailable targets. `target/npm-pack/release/` contains the non-npm downloads and `SHA256SUMS`. The packer checks compressed install totals and native slice sizes against the [size budgets](../../../scripts/release-assets.mjs). The release job verifies uploaded checksums before publishing the same seven inspected npm tarballs. Use `pnpm run pack:engine` for only the six SDK packages and native libraries.
+The tagged release workflow requires every platform build. Local dry runs may omit unavailable targets. `target/npm-pack/release/` contains the non-npm downloads and `SHA256SUMS`. The packer checks compressed install totals and native slice sizes against the [size budgets](../scripts/release-assets.mjs). The release job verifies uploaded checksums before publishing the same seven inspected npm tarballs. Use `pnpm run pack:engine` for only the six SDK packages and native libraries.
 
 ### Native distribution
 

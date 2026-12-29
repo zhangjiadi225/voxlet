@@ -87,7 +87,7 @@ function inspectTarball(tgzPath, pkg) {
   const problems = [];
   if (archive.name !== pkg.name) problems.push(`unexpected package ${archive.name}`);
   const executables = pkg.requiredExecutables ?? [];
-  for (const path of ['LICENSE', ...(pkg.requiredEntries ?? []), ...executables]) {
+  for (const path of ['LICENSE', 'README.md', ...(pkg.requiredEntries ?? []), ...executables]) {
     if (!modes.has(path)) problems.push(`missing ${path}`);
     else if (executables.includes(path) && (modes.get(path) & 0o111) !== 0o111) {
       problems.push(`missing execute permission on ${path}`);
@@ -95,6 +95,9 @@ function inspectTarball(tgzPath, pkg) {
   }
   const readEntry = path => execFileSync('tar', ['-xOf', tgzPath, 'package/' + path], { encoding: 'utf8' });
   const meta = JSON.parse(readEntry('package.json'));
+  if (modes.has('README.md') && readEntry('README.md').split('\n', 1)[0] !== '# ' + pkg.name) {
+    problems.push('README belongs to a different package');
+  }
   if (meta.private || meta.version !== version) problems.push('wrong package version or private package');
   if (!isDeepStrictEqual(meta.voxletAssets ?? {}, pins[pkg.name] ?? {})) {
     problems.push('release asset pins do not match the verified downloads');

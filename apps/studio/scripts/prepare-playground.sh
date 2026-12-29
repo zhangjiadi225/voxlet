@@ -34,10 +34,10 @@ rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
 rm -rf "$PUB_DIR/wasm"
 
 if [[ -s "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" ]]; then
-  echo "Using full 480f Indexed-Delta deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
+  echo "Using factory bundle deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
   cp "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" "$PUB_DIR/deepseek-whale-stage.vxc"
 else
-  echo "Compiling deepseek-whale-stage.vxc (128f Indexed-Delta) -> $PUB_DIR/ ..."
+  echo "Compiling deepseek-whale-stage.vxc from the checked-in pack -> $PUB_DIR/ ..."
   "$BIN" build "$REPO_ROOT/showcase/scenes/deepseek-whale-stage/scene.json" \
     --out "$PUB_DIR/deepseek-whale-stage.vxc"
 fi

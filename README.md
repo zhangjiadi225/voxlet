@@ -2,7 +2,11 @@
 
 **Compile sprite sheets, pixel art and 3D meshes into playable scenes.** Load a `.vxc` file in your app and control the actors from your own code. The Rust engine uses `wgpu` for drawing. Keep the original artwork and recipes for future edits.
 
-**English** · [简体中文](README.zh-CN.md) · [Examples](examples/) · [Documentation](docs/README.md) · [Benchmarks](docs/BENCHMARK_REPORT.md) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery)
+**English** · [简体中文](README.zh-CN.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Benchmarks](docs/BENCHMARK_REPORT.md) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery)
+
+Use Voxlet to bring a sprite sheet into an app, script an actor’s movements and costume changes, or turn a mesh into an interactive voxel scene. Scripts and optional AI tools can generate, edit and check assets in batches.
+
+For drawing pixels by hand, consider Aseprite. For building an entire game, consider Godot. For general-purpose 3D graphics in a browser, consider Three.js.
 
 ## Quick Start
 
@@ -54,13 +58,23 @@ Choose one column per host. The combined packages let the app generate assets lo
 | React on the web | `@voxlet/web` | `@voxlet/web-full` |
 | React Native with Expo modules | `@voxlet/react-native-player` | `@voxlet/react-native` |
 
-For web generation alone, use `@voxlet/compiler`. For React Native, pass a local file URI to `<VoxletView bundleUri={uri} style={{ width: 240, height: 240 }} />`. Native builds fetch the matching libraries from [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases) and check them against hashes in the npm package. See [native integration and caching](skills/voxlet-usage/references/host-integration.md#native-distribution) for Swift, Kotlin and offline builds.
+For web generation alone, use `@voxlet/compiler`. For React Native, pass a local file URI to `<VoxletView bundleUri={uri} style={{ width: 240, height: 240 }} />`. Native builds fetch the matching libraries from [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases) and check them against hashes in the npm package. See [native integration and caching](docs/INTEGRATION.md#native-distribution) for Swift, Kotlin and offline builds.
+
+## Files to keep
+
+| File | What it is for |
+| --- | --- |
+| `entity.json` | Edit the actor’s parts, drawings and motion. |
+| `checks.json` | Keep edit constraints and acceptance checks with the source. |
+| `.vxpack` | Reuse assets as compiler input when building other scenes. |
+| `.vxc` | Load a compiled scene directly in the player. |
+| `.voxlet.zip` | Reopen a Studio project with its assets, edits and storyboard. |
 
 ## Compatibility
 
-**Voxlet 1.2.0** is the compatibility baseline. Use the same Voxlet release for the CLI, player and SDK. Within this major release, newer tools must open existing editable sources and Studio projects, and newer players must load existing scenes (`.vxc`) and asset packs (`.vxpack`) without rebuilding them.
+[Voxlet 1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0) is the published compatibility baseline. The quick start works with that release. This branch is preparing [1.3.0](CHANGELOG.md), including wgpu 31, `voxlet --version`, `schema entity-source` and per-actor particle motions. These additions are unavailable in the 1.2.0 packages.
 
-A scene that uses a new feature may need a newer player. Breaking changes require a new major release and a documented migration path. See the [compatibility policy](docs/ARCHITECTURE.md#兼容性约定).
+Use matching CLI, player and SDK releases. Within the same major release, newer tools must open existing sources and Studio projects, compilers must read existing packs and players must load existing scenes. A scene using new capabilities may require a newer player. Breaking changes require a new major release and a [migration path](docs/ARCHITECTURE.md#兼容性约定).
 
 ## Platform evidence
 
@@ -74,14 +88,14 @@ The [baseline release jobs](https://github.com/zhangjiadi225/voxlet/actions/runs
 
 ## Authoring and optional tools
 
-- **Bring your own artwork.** [Plan a sprite sheet](docs/SPRITE_PLAN.md), [split a picture into parts](docs/MODEL_PLANES.md) or convert a mesh with `npx voxlet bake-mesh model.glb --representation surfel --out-vxc public/model.vxc`. See the [CLI reference](skills/voxlet-usage/references/cli-reference.md) for video and export.
+- **Bring your own artwork.** [Plan a sprite sheet](docs/SPRITE_PLAN.md), [split a picture into parts](docs/MODEL_PLANES.md) or convert a mesh with `npx voxlet bake-mesh model.glb --representation surfel --out-vxc public/model.vxc`. See the [CLI reference](docs/CLI.md) for video and export.
 - **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows how two actors share one drawing and change colors independently. Keep `entity.json` and `checks.json` with the [editable project](docs/AUTHORING.md).
 - **Try Studio.** Open [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/), [try a scene](docs/studio/showcases.md) and [save or export the project](docs/studio/export.md).
 - **Control actors from source.** The [two-seat example](packages/web/examples/agent-runtime/) uses a local compiler-enabled web build. See [agent control](docs/AGENT_RUNTIME.md), [timing](docs/ANIMATION.md) and [particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor). Source features can differ from published packages.
 
 ### Agent setup is optional
 
-To start a local Model Context Protocol (MCP) server, run `npx voxlet mcp` from the project. [Automatic setup](skills/voxlet-usage/references/cli-reference.md#npm-launcher-management) installs a **global** CLI, links skills and writes MCP server entries to detected Codex, Claude Code and Cursor configurations. Review the file paths and use `--agent` to select a single client. Playback and asset conversion work without setup.
+To start a local Model Context Protocol (MCP) server, run `npx voxlet mcp` from the project. [Automatic setup](docs/CLI.md#npm-launcher-management) installs a **global** CLI, links skills and writes MCP server entries to detected Codex, Claude Code and Cursor configurations. Review the file paths and use `--agent` to select a single client. Playback and asset conversion work without setup.
 
 In the [December 29 handoff trials](docs/AGENT_BENCHMARK.md), three of six stages timed out, both recolor attempts needed intervention and some 3D motion checks failed. Later fixture replays did not repeat the autonomous trials.
 

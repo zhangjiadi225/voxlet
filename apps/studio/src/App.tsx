@@ -154,7 +154,7 @@ export const App: React.FC = () => {
   // Engine & viewport state
   const [viewMode, setViewMode] = useState<ViewMode>('live');
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
-  const [fps, setFps] = useState(60);
+  const [fps, setFps] = useState<number | null>(null);
   const readPerformance = useRef<(() => void) | null>(null);
   const [paused, setPaused] = useState(false);
   const [nightBlend, setNightBlend] = useState(0);
@@ -220,6 +220,9 @@ export const App: React.FC = () => {
     meta: inspectionMeta, telemetry, frameParticles, cacheEpoch, surfaceView,
     sync: syncTelemetry, clear: clearInspection, refresh: refreshInspection,
   } = inspection;
+  React.useLayoutEffect(() => {
+    setFps(null);
+  }, [selectedAssetId, selectedAsset.bundleUrl, selectedAsset.bundleBytes, viewMode, inspectionMeta?.loadGeneration]);
   const layerView = useLayerPreview(inspectionMeta);
   const [layerPart, setLayerPart] = useState<LayerPartSelection>();
   const wardrobe = useWardrobe(stageRef, inspectionMeta, refreshInspection, setStatusText);
@@ -1203,7 +1206,7 @@ export const App: React.FC = () => {
     return selectedAsset.clips.map((c) => ({
       id: c.id,
       label: localizeClipFriendly(c.id, c.label, lang),
-      lengthLabel: `${c.frames}f`,
+      lengthLabel: c.frames == null ? '' : `${c.frames}f`,
     }));
   }, [inspectionMeta, surfaceView, lang, selectedAsset.clips]);
 
@@ -1372,8 +1375,8 @@ export const App: React.FC = () => {
         />
 
         <InspectorPanel
-          performance={viewMode === 'live' && (
-            <PerformanceCard stage={stageRef} cacheBytes={cacheBytes} assetId={selectedAssetId} read={readPerformance} />
+          performance={viewMode === 'live' && selectedAsset.category !== 'video-particle' && (
+            <PerformanceCard stage={stageRef} cacheBytes={cacheBytes} sampled={fps !== null} read={readPerformance} />
           )}
           creationStatus={<ProjectStatus controls={projects} />}
           creation={<ProjectPanel key={selectedAsset.id} controls={projects} asset={selectedAsset}

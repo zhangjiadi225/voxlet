@@ -9,18 +9,25 @@ const variants = {
   '@voxlet/web': [
     {
       name: '@voxlet/web-full',
+      readme: 'README.web-full.md',
       description: 'Voxlet playback and on-device generation in a single WebAssembly module',
       wasm: 'target/wasm-compiler',
     },
     {
       name: '@voxlet/compiler',
+      readme: 'README.compiler.md',
       description: 'Standalone Voxlet WebAssembly compiler and authoring bindings without a renderer',
       wasm: 'target/wasm-compiler-only',
       compilerOnly: true,
     },
   ],
   '@voxlet/react-native': [
-    { name: '@voxlet/react-native-player', player: true, description: 'Voxlet playback for React Native and Expo' },
+    {
+      name: '@voxlet/react-native-player',
+      readme: 'README.player.md',
+      player: true,
+      description: 'Voxlet playback for React Native and Expo',
+    },
   ],
 };
 
@@ -133,6 +140,7 @@ export function stagePackage(root, pkg, assets) {
   delete meta.devDependencies;
   delete meta.scripts;
   copy('LICENSE');
+  copy('README.md', join(source, variant?.readme ?? 'README.md'));
 
   if (pkg.dir === 'packages/protocol') {
     copy('dist');

@@ -135,7 +135,7 @@ export interface VoxletConvertMeshOptions {
 
 /**
  * Compiles a zero-image L0 pixel-grid recipe offline on device into a `.vxc` bundle
- * (and optional transparent `poster.png` thumbnail) in milliseconds with zero network/GPU setup.
+ * and optionally renders a transparent `poster.png` thumbnail on the CPU.
  */
 export async function craftPixelToVxc(
   recipe: VoxletPixelGridRecipe,

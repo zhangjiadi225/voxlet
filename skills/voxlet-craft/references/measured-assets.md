@@ -5,7 +5,7 @@ Start with the existing source when one exists. Name the smallest thing the user
 ## Establish the editable source
 
 - For a sprite, read the named layer, palette, pivots, frames and action keys. A shared swatch can color both clothing and the face. Allocate a fresh key for the affected layer or use a guarded recolor. Preserve transparent cells and unchanged frame references.
-- For a complex model, use the supplied artwork, reviewed planes or real mesh. [Inspect the mesh](../../voxlet-usage/references/cli-reference.md#6-voxlet-bake-mesh) before promising later part edits. A static mesh can play with no editable joints. A skinned mesh can exceed the editable influence model. Keep the original and state the returned reason. Changing skin weights, flattening the art or dropping animation needs a separate decision.
+- For a complex model, use the supplied artwork, reviewed planes or real mesh. [Inspect the mesh](../../../docs/CLI.md#6-voxlet-bake-mesh) before promising later part edits. A static mesh can play with no editable joints. A skinned mesh can exceed the editable influence model. Keep the original and state the returned reason. Changing skin weights, flattening the art or dropping animation needs a separate decision.
 - For a saved world, read the current publication with `world_history` at the scene directory. Resolve actor → asset alias → pinned directory, revision and representation. Other actors can share the alias. Work from that revision even if the library directory has a newer head. Preview one actor before proposing shared changes. See [world editing](../../../docs/PARTICLE_WORLDS.md).
 
 ## Pick construction boundaries

@@ -25,6 +25,20 @@ test('Rust, the CLI and all SDKs use the workspace release', () => {
   assert.equal(releaseVersion(root), JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version);
 });
 
+test('each package ships its own installation and usage guide', t => {
+  const root = fixture(t);
+  for (const pkg of [...SDK_PACKAGES, CLI_PACKAGE]) {
+    const source = join(root, pkg.dir);
+    cpSync(join(pkg.dir, 'package.json'), join(source, 'package.json'));
+    const guide = pkg.variant?.readme ?? 'README.md';
+    cpSync(join(pkg.dir, guide), join(source, guide));
+    const staged = stagePackage(root, pkg);
+    const readme = readFileSync(join(staged, 'README.md'), 'utf8');
+    assert.equal(readme.split('\n', 1)[0], '# ' + pkg.name);
+    assert.ok(readme.includes('npm install') && readme.includes('https://github.com/zhangjiadi225/voxlet/'));
+  }
+});
+
 test('only seven npm packages, with separate player and combined archives', t => {
   assert.deepEqual([...SDK_PACKAGES, CLI_PACKAGE].map(p => p.name), [
     '@voxlet/protocol', '@voxlet/web', '@voxlet/web-full', '@voxlet/compiler',
