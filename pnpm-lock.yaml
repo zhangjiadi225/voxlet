@@ -193,6 +193,22 @@ importers:
         specifier: ^6.1.0
         version: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
 
+  apps/website:
+    dependencies:
+      '@fontsource-variable/dm-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@voxlet/web-full':
+        specifier: 1.2.0
+        version: 1.2.0(react@19.3.1)
+    devDependencies:
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vite:
+        specifier: ^6.1.0
+        version: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
+
   packages/cli: {}
 
   packages/protocol:
@@ -987,6 +1003,9 @@ packages:
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
 
+  '@fontsource-variable/dm-sans@5.3.1':
+    resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
+
   '@gfx/zopfli@1.0.15':
     resolution: {integrity: sha512-7mBgpi7UD82fsff5ThQKet0uBTl4BYerQuc+/qA1ELTwWEiIedRTcD3JgiUu9wwZ2kytW8JOb165rSdAt8PfcQ==}
     engines: {node: '>= 8'}
@@ -1454,6 +1473,14 @@ packages:
     engines: {node: ^14.18.0 || >=16.0.0}
     peerDependencies:
       vite: ^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
+
+  '@voxlet/protocol@1.2.0':
+    resolution: {integrity: sha512-zUmoB1YGvrOuphz6AsizDzcAYIeBSZlvvu/u4p0WBlP/yTER3pYIDeqtt4FpxnrzCoFluGYJ5gbAPsu9mkgVpw==}
+
+  '@voxlet/web-full@1.2.0':
+    resolution: {integrity: sha512-hVlcbyz20C3Enlanm3UsCTeZBfzmv13gnls+8EwOebqiREf+tvlRSI4GRt8rJF8z1PpcqRMTYh0jGR4ByJfIPA==}
+    peerDependencies:
+      react: '>=18.0.0'
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -3752,6 +3779,8 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.3
 
+  '@fontsource-variable/dm-sans@5.3.1': {}
+
   '@gfx/zopfli@1.0.15':
     dependencies:
       base64-js: 1.5.1
@@ -4141,6 +4170,13 @@ snapshots:
       vite: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(terser@5.51.4)
     transitivePeerDependencies:
       - supports-color
+
+  '@voxlet/protocol@1.2.0': {}
+
+  '@voxlet/web-full@1.2.0(react@19.3.1)':
+    dependencies:
+      '@voxlet/protocol': 1.2.0
+      react: 19.3.1
 
   '@xmldom/xmldom@0.8.15': {}
 

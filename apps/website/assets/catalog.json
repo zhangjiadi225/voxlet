@@ -1,0 +1,1409 @@
+[
+  {
+    "scene": "welcome",
+    "id": "twilight",
+    "path": "objects/stage/twilight.json",
+    "entity": "twilight",
+    "title": "天光",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "dusk",
+    "path": "objects/stage/dusk.json",
+    "entity": "dusk",
+    "title": "暮色天空",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "clouds",
+    "path": "objects/stage/clouds.json",
+    "entity": "clouds",
+    "title": "港湾云层",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "sail",
+    "path": "objects/stage/sail.json",
+    "entity": "sail",
+    "title": "天空中的红帆",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "shore",
+    "path": "objects/stage/shore.json",
+    "entity": "shore",
+    "title": "远山和港口",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "terraces",
+    "path": "objects/stage/terraces.json",
+    "entity": "terraces",
+    "title": "港湾西街",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "lower_town",
+    "path": "objects/stage/lower_town.json",
+    "entity": "lower_town",
+    "title": "海边街区",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "viaduct",
+    "path": "objects/stage/viaduct.json",
+    "entity": "viaduct",
+    "title": "跨海铁路",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "city_train",
+    "path": "objects/stage/city_train.json",
+    "entity": "city_train",
+    "title": "港湾列车",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "tower",
+    "path": "objects/stage/tower.json",
+    "entity": "tower",
+    "title": "外墙与屋顶",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "antenna",
+    "path": "objects/stage/antenna.json",
+    "entity": "antenna",
+    "title": "天线",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "eaves",
+    "path": "objects/stage/eaves.json",
+    "entity": "eaves",
+    "title": "金色遮雨檐",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "balcony",
+    "path": "objects/stage/balcony.json",
+    "entity": "balcony",
+    "title": "阳台栏杆",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "roof",
+    "path": "objects/stage/roof.json",
+    "entity": "roof",
+    "title": "湿瓦",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "bough",
+    "path": "objects/stage/bough.json",
+    "entity": "bough",
+    "title": "前景枝叶",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "house",
+    "path": "objects/stage/house.json",
+    "entity": "house",
+    "title": "窗边 · 墙体",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "interior",
+    "path": "objects/stage/interior.json",
+    "entity": "interior",
+    "title": "木质内墙",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "bookcase",
+    "path": "objects/stage/bookcase.json",
+    "entity": "bookcase",
+    "title": "书柜",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "books",
+    "path": "objects/stage/books.json",
+    "entity": "books",
+    "title": "书架与藏书",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "light",
+    "path": "objects/stage/light.json",
+    "entity": "light",
+    "title": "吊灯",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "vine",
+    "path": "objects/stage/vine.json",
+    "entity": "vine",
+    "title": "室内垂藤",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "panes",
+    "path": "objects/stage/panes.json",
+    "entity": "panes",
+    "title": "左侧玻璃窗",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "shutter",
+    "path": "objects/stage/shutter.json",
+    "entity": "shutter",
+    "title": "打开的窗扇",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "flowers",
+    "path": "objects/stage/flowers.json",
+    "entity": "flowers",
+    "title": "窗台红花",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "ledge",
+    "path": "objects/stage/ledge.json",
+    "entity": "ledge",
+    "title": "木窗台",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "rail",
+    "path": "objects/stage/rail.json",
+    "entity": "rail",
+    "title": "铁艺栏杆",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "awning",
+    "path": "objects/stage/awning.json",
+    "entity": "awning",
+    "title": "窗檐",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "window_tail",
+    "path": "objects/stage/window_tail.json",
+    "entity": "window_tail",
+    "title": "窗后龙尾",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "girl",
+    "path": "objects/stage/girl.json",
+    "entity": "girl",
+    "title": "躯干与背带裙",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "rest_arm",
+    "path": "objects/stage/rest_arm.json",
+    "entity": "rest_arm",
+    "title": "搭在窗台的左手臂",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "face",
+    "path": "objects/stage/face.json",
+    "entity": "face",
+    "title": "头部与龙角",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "horn_left",
+    "path": "objects/stage/horn_left.json",
+    "entity": "horn_left",
+    "title": "近侧龙角",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "horn_right",
+    "path": "objects/stage/horn_right.json",
+    "entity": "horn_right",
+    "title": "远侧龙角",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "ear",
+    "path": "objects/stage/ear.json",
+    "entity": "ear",
+    "title": "左耳鳍",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "lock",
+    "path": "objects/stage/lock.json",
+    "entity": "lock",
+    "title": "鬓发",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "ribbon",
+    "path": "objects/stage/ribbon.json",
+    "entity": "ribbon",
+    "title": "红发带",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "eye_0",
+    "path": "objects/stage/eye_0.json",
+    "entity": "eye_0",
+    "title": "左眼视线",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "lid_0",
+    "path": "objects/stage/lid_0.json",
+    "entity": "lid_0",
+    "title": "左眼睑",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "brow_0",
+    "path": "objects/stage/brow_0.json",
+    "entity": "brow_0",
+    "title": "左眉",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "eye_1",
+    "path": "objects/stage/eye_1.json",
+    "entity": "eye_1",
+    "title": "右眼视线",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "lid_1",
+    "path": "objects/stage/lid_1.json",
+    "entity": "lid_1",
+    "title": "右眼睑",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "brow_1",
+    "path": "objects/stage/brow_1.json",
+    "entity": "brow_1",
+    "title": "右眉",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "smile",
+    "path": "objects/stage/smile.json",
+    "entity": "smile",
+    "title": "嘴角与微笑",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "sleeve",
+    "path": "objects/stage/sleeve.json",
+    "entity": "sleeve",
+    "title": "右上臂",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "cuff",
+    "path": "objects/stage/cuff.json",
+    "entity": "cuff",
+    "title": "前臂与袖口",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "chin_hand",
+    "path": "objects/stage/chin_hand.json",
+    "entity": "chin_hand",
+    "title": "搭在窗台的右手",
+    "parts": 1,
+    "actions": [
+      "directed",
+      "harbor"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "digit_pinky",
+    "path": "objects/stage/digit_pinky.json",
+    "entity": "digit_pinky",
+    "title": "小指",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "digit_ring",
+    "path": "objects/stage/digit_ring.json",
+    "entity": "digit_ring",
+    "title": "无名指",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "digit_middle",
+    "path": "objects/stage/digit_middle.json",
+    "entity": "digit_middle",
+    "title": "中指",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "digit_index",
+    "path": "objects/stage/digit_index.json",
+    "entity": "digit_index",
+    "title": "食指",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "digit_thumb",
+    "path": "objects/stage/digit_thumb.json",
+    "entity": "digit_thumb",
+    "title": "拇指",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "wave",
+    "path": "objects/stage/wave.json",
+    "entity": "wave",
+    "title": "招呼的手掌",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "offer",
+    "path": "objects/stage/offer.json",
+    "entity": "offer",
+    "title": "向上托光的手掌",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "seed",
+    "path": "objects/stage/seed.json",
+    "entity": "seed",
+    "title": "第一颗像素",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "night",
+    "path": "objects/stage/night.json",
+    "entity": "night",
+    "title": "夜幕",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "haze",
+    "path": "objects/stage/haze.json",
+    "entity": "haze",
+    "title": "薄雾",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "dawn",
+    "path": "objects/stage/dawn.json",
+    "entity": "dawn",
+    "title": "天边霞光",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "shade",
+    "path": "objects/stage/shade.json",
+    "entity": "shade",
+    "title": "人物背光",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "stars",
+    "path": "objects/stage/stars.json",
+    "entity": "stars",
+    "title": "星群",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "arrival",
+    "path": "objects/stage/arrival.json",
+    "entity": "arrival",
+    "title": "自下而上 · 显现遮罩",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "post",
+    "path": "objects/stage/post.json",
+    "entity": "post",
+    "title": "花灯",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "sprig",
+    "path": "objects/stage/sprig.json",
+    "entity": "sprig",
+    "title": "花草 0",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "stone",
+    "path": "objects/stage/stone.json",
+    "entity": "stone",
+    "title": "桥面 0",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "hand_light",
+    "path": "objects/stage/hand_light.json",
+    "entity": "hand_light",
+    "title": "手提星灯",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "braid_right",
+    "path": "objects/stage/braid_right.json",
+    "entity": "braid_right",
+    "title": "发辫 · 右",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "braid_left",
+    "path": "objects/stage/braid_left.json",
+    "entity": "braid_left",
+    "title": "发辫 · 左",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "silk_low",
+    "path": "objects/stage/silk_low.json",
+    "entity": "silk_low",
+    "title": "围巾 · 下",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "silk_high",
+    "path": "objects/stage/silk_high.json",
+    "entity": "silk_high",
+    "title": "围巾 · 上",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "tail_back",
+    "path": "objects/stage/tail_back.json",
+    "entity": "tail_back",
+    "title": "尾巴",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "back",
+    "path": "objects/stage/back.json",
+    "entity": "back",
+    "title": "龙女孩 · 斜后方",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "pillar",
+    "path": "objects/stage/pillar.json",
+    "entity": "pillar",
+    "title": "观景台 · 近景铜管",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "welcome",
+    "id": "horizon",
+    "path": "objects/stage/horizon.json",
+    "entity": "horizon",
+    "title": "地平线",
+    "parts": 1,
+    "actions": [
+      "directed"
+    ]
+  },
+  {
+    "scene": "landscape",
+    "id": "sunset",
+    "path": "objects/islands/sunset.json",
+    "entity": "sunset",
+    "title": "晚霞",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "cloud_sea",
+    "path": "objects/islands/cloud_sea.json",
+    "entity": "cloud_sea",
+    "title": "云海",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "east_cloud",
+    "path": "objects/islands/east_cloud.json",
+    "entity": "east_cloud",
+    "title": "东侧云带",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "river",
+    "path": "objects/islands/river.json",
+    "entity": "river",
+    "title": "星河",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "boat",
+    "path": "objects/islands/boat.json",
+    "entity": "boat",
+    "title": "帆船",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "town",
+    "path": "objects/islands/town.json",
+    "entity": "town",
+    "title": "灯城 · 整岛",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "ridge",
+    "path": "objects/islands/ridge.json",
+    "entity": "ridge",
+    "title": "山脊屋群",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "shop",
+    "path": "objects/islands/shop.json",
+    "entity": "shop",
+    "title": "山顶的家",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "dome_isle",
+    "path": "objects/islands/dome_isle.json",
+    "entity": "dome_isle",
+    "title": "天文台 · 整岛",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "dome",
+    "path": "objects/islands/dome.json",
+    "entity": "dome",
+    "title": "观星圆顶",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "grove",
+    "path": "objects/islands/grove.json",
+    "entity": "grove",
+    "title": "花园 · 整岛",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "oak",
+    "path": "objects/islands/oak.json",
+    "entity": "oak",
+    "title": "金叶古树",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arches",
+    "path": "objects/islands/arches.json",
+    "entity": "arches",
+    "title": "拱门遗迹",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "sapling",
+    "path": "objects/islands/sapling.json",
+    "entity": "sapling",
+    "title": "溪畔小树",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "falls",
+    "path": "objects/islands/falls.json",
+    "entity": "falls",
+    "title": "瀑布",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "summit",
+    "path": "objects/islands/summit.json",
+    "entity": "summit",
+    "title": "岭上白屋",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "summit_east",
+    "path": "objects/islands/summit_east.json",
+    "entity": "summit_east",
+    "title": "岭东塔楼",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_stairs",
+    "path": "objects/islands/west_stairs.json",
+    "entity": "west_stairs",
+    "title": "西阶一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_roof",
+    "path": "objects/islands/west_roof.json",
+    "entity": "west_roof",
+    "title": "西阶二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_house",
+    "path": "objects/islands/west_house.json",
+    "entity": "west_house",
+    "title": "西阶三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_attic",
+    "path": "objects/islands/west_attic.json",
+    "entity": "west_attic",
+    "title": "西阶四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_bell",
+    "path": "objects/islands/west_bell.json",
+    "entity": "west_bell",
+    "title": "钟楼",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_inn",
+    "path": "objects/islands/west_inn.json",
+    "entity": "west_inn",
+    "title": "西门旅馆",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "inn_roof",
+    "path": "objects/islands/inn_roof.json",
+    "entity": "inn_roof",
+    "title": "旅馆阁楼",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "west_balcony",
+    "path": "objects/islands/west_balcony.json",
+    "entity": "west_balcony",
+    "title": "阳台小楼",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "upstairs",
+    "path": "objects/islands/upstairs.json",
+    "entity": "upstairs",
+    "title": "坡上小屋",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_a",
+    "path": "objects/islands/terrace_a.json",
+    "entity": "terrace_a",
+    "title": "石阶一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_b",
+    "path": "objects/islands/terrace_b.json",
+    "entity": "terrace_b",
+    "title": "石阶二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_c",
+    "path": "objects/islands/terrace_c.json",
+    "entity": "terrace_c",
+    "title": "石阶三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_d",
+    "path": "objects/islands/terrace_d.json",
+    "entity": "terrace_d",
+    "title": "石阶四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_e",
+    "path": "objects/islands/terrace_e.json",
+    "entity": "terrace_e",
+    "title": "石阶五号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "lane_a",
+    "path": "objects/islands/lane_a.json",
+    "entity": "lane_a",
+    "title": "灯街一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "lane_b",
+    "path": "objects/islands/lane_b.json",
+    "entity": "lane_b",
+    "title": "灯街二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "lane_c",
+    "path": "objects/islands/lane_c.json",
+    "entity": "lane_c",
+    "title": "灯街三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "lane_d",
+    "path": "objects/islands/lane_d.json",
+    "entity": "lane_d",
+    "title": "灯街四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "lane_e",
+    "path": "objects/islands/lane_e.json",
+    "entity": "lane_e",
+    "title": "灯街五号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "market_a",
+    "path": "objects/islands/market_a.json",
+    "entity": "market_a",
+    "title": "市集一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "market_b",
+    "path": "objects/islands/market_b.json",
+    "entity": "market_b",
+    "title": "市集二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "market_c",
+    "path": "objects/islands/market_c.json",
+    "entity": "market_c",
+    "title": "市集三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "market_d",
+    "path": "objects/islands/market_d.json",
+    "entity": "market_d",
+    "title": "市集四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "market_e",
+    "path": "objects/islands/market_e.json",
+    "entity": "market_e",
+    "title": "市集五号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_a",
+    "path": "objects/islands/arcade_a.json",
+    "entity": "arcade_a",
+    "title": "长廊一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_b",
+    "path": "objects/islands/arcade_b.json",
+    "entity": "arcade_b",
+    "title": "长廊二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_c",
+    "path": "objects/islands/arcade_c.json",
+    "entity": "arcade_c",
+    "title": "长廊三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_d",
+    "path": "objects/islands/arcade_d.json",
+    "entity": "arcade_d",
+    "title": "长廊四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_e",
+    "path": "objects/islands/arcade_e.json",
+    "entity": "arcade_e",
+    "title": "长廊五号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "arcade_f",
+    "path": "objects/islands/arcade_f.json",
+    "entity": "arcade_f",
+    "title": "长廊六号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "terrace_f",
+    "path": "objects/islands/terrace_f.json",
+    "entity": "terrace_f",
+    "title": "石阶六号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_a",
+    "path": "objects/islands/port_a.json",
+    "entity": "port_a",
+    "title": "岸边一号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_b",
+    "path": "objects/islands/port_b.json",
+    "entity": "port_b",
+    "title": "岸边二号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_c",
+    "path": "objects/islands/port_c.json",
+    "entity": "port_c",
+    "title": "岸边三号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_d",
+    "path": "objects/islands/port_d.json",
+    "entity": "port_d",
+    "title": "岸边四号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_e",
+    "path": "objects/islands/port_e.json",
+    "entity": "port_e",
+    "title": "岸边五号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_f",
+    "path": "objects/islands/port_f.json",
+    "entity": "port_f",
+    "title": "岸边六号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "port_g",
+    "path": "objects/islands/port_g.json",
+    "entity": "port_g",
+    "title": "岸边七号",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "gate",
+    "path": "objects/islands/gate.json",
+    "entity": "gate",
+    "title": "西城门",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "station",
+    "path": "objects/islands/station.json",
+    "entity": "station",
+    "title": "双拱车站",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "track",
+    "path": "objects/islands/track.json",
+    "entity": "track",
+    "title": "环岛铁路",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "landscape",
+    "id": "train",
+    "path": "objects/islands/train.json",
+    "entity": "train",
+    "title": "夜班列车",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "after-rain",
+    "id": "ember",
+    "path": "objects/actors/ember.json",
+    "entity": "ember",
+    "title": "ember",
+    "parts": 1,
+    "actions": []
+  },
+  {
+    "scene": "after-rain",
+    "id": "walker",
+    "path": "objects/actors/walker.json",
+    "entity": "courier_runner",
+    "title": "walker",
+    "parts": 38,
+    "actions": [
+      "rest",
+      "start",
+      "run",
+      "stop",
+      "land",
+      "probe",
+      "glance"
+    ]
+  },
+  {
+    "scene": "greeting",
+    "id": "greeting",
+    "path": "objects/actors/greeting.json",
+    "entity": "greeting",
+    "title": "窗边的龙女孩",
+    "parts": 27,
+    "actions": [
+      "notice",
+      "wave",
+      "offer",
+      "greet"
+    ]
+  }
+]

@@ -1,0 +1,116 @@
+// Synchronize one export from the dev-only director. No browser, renderer or
+// previous source archive is needed once the exported files are on disk.
+import { deepStrictEqual } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (process.argv.length !== 3) throw Error('Usage: pnpm sync:assets <export-directory>');
+const input = resolve(process.argv[2]);
+const site = fileURLToPath(new URL('../', import.meta.url));
+const json = name => JSON.parse(readFileSync(join(input, name + '.json'), 'utf8'));
+const outputs = new Map();
+const catalog = [];
+const ids = new Set();
+
+function unchanged(path, bytes) {
+  const dest = join(site, path);
+  return existsSync(dest) && bytes.equals(readFileSync(dest));
+}
+
+function sceneFile(folder, name) {
+  const file = name + '.vxc';
+  const bytes = readFileSync(join(input, file));
+  if (bytes.toString('ascii', 0, 4) !== 'VXC1') throw Error('Invalid scene ' + file);
+  outputs.set(folder + '/' + file, bytes);
+}
+
+const welcome = json('welcome');
+const landscape = json('landscape');
+const street = json('after-rain');
+const performance = json('performance');
+if (!performance.frames?.length) throw Error('Missing performance frames');
+deepStrictEqual(performance.direction, street.direction, 'Mismatched film settings');
+deepStrictEqual(performance.islands, landscape.layout, 'Mismatched island layout');
+for (const [path, data] of [
+  ['story/direction', street.direction], ['stage/placement', welcome.placement], ['landscape/layout', landscape.layout],
+]) {
+  deepStrictEqual(data, JSON.parse(readFileSync(join(site, 'src', path + '.json'), 'utf8')), 'Stale export for ' + path);
+}
+
+const temp = mkdtempSync(join(tmpdir(), 'voxlet-website-'));
+const files = [];
+const archiveTime = new Date('2000-01-01T00:00:00Z');
+function add(path, data) {
+  const dest = join(temp, path);
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, data);
+  // Keep an unchanged snapshot byte-stable across export dates.
+  utimesSync(dest, archiveTime, archiveTime);
+  files.push(path);
+}
+function save(path, data, indent) {
+  if (data === undefined) throw Error('Missing data for ' + path);
+  add(path, JSON.stringify(data, null, indent) + '\n');
+}
+function entities(scene, folder, sources) {
+  for (const [id, source] of Object.entries(sources)) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids.has(id)) throw Error('Invalid or duplicate entity ' + id);
+    ids.add(id);
+    const path = `objects/${folder}/${id}.json`;
+    save(path, source);
+    catalog.push({
+      scene, id, path, entity: source.entity_id, title: source.display_name ?? id,
+      parts: Object.keys(source.parts).length, actions: Object.keys(source.actions ?? {}),
+    });
+  }
+}
+
+try {
+  for (const [name, folder, { scene }] of [
+    ['welcome', 'stage', welcome], ['landscape', 'islands', landscape], ['after-rain', 'actors', street],
+  ]) {
+    sceneFile('public/art', name);
+    entities(name, folder, scene.sources);
+    save('scenes/' + name + '.cast.json', scene.cast);
+  }
+  sceneFile('assets', 'greeting');
+  entities('greeting', 'actors', { greeting: json('greeting') });
+
+  // Re-encoding unchanged poses can introduce small WebP color variations.
+  const runner = 'public/art/after-rain.vxc';
+  const sheetPath = 'public/art/stride.webp';
+  const stride = join(input, 'stride.webp');
+  if (existsSync(stride) || !existsSync(join(site, sheetPath)) || !unchanged(runner, outputs.get(runner))) {
+    const sheet = readFileSync(stride);
+    if (sheet.toString('ascii', 8, 12) !== 'WEBP') throw Error('Invalid stride.webp');
+    outputs.set(sheetPath, sheet);
+  }
+  save('settings/direction.json', street.direction, 2);
+  save('settings/layout.json', landscape.layout);
+  save('settings/placement.json', welcome.placement);
+  save('settings/instances.json', welcome.instances);
+  save('tracks/performance.json', performance);
+  save('tracks/footsteps.json', performance.effects);
+  save('catalog.json', catalog, 2);
+  add('PROMPTS.md', readFileSync(join(site, 'assets/PROMPTS.md')));
+  add('LICENSE', readFileSync(join(site, '../../LICENSE')));
+  execFileSync('zip', ['-qX', 'sources.zip', ...files.sort()], {
+    cwd: temp, env: { ...process.env, TZ: 'UTC' },
+  });
+  outputs.set('assets/catalog.json', readFileSync(join(temp, 'catalog.json')));
+  outputs.set('assets/first-light-sources.zip', readFileSync(join(temp, 'sources.zip')));
+
+  for (const [path, data] of outputs) {
+    if (unchanged(path, data)) continue;
+    writeFileSync(join(site, path), data);
+    console.log('Updated', path);
+  }
+  console.log(catalog.length, 'entities,', performance.frames.length, 'frames');
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

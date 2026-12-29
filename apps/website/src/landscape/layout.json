@@ -1,0 +1,30 @@
+{
+  "town": {
+    "x": -92,
+    "y": -32,
+    "scale": 0.84,
+    "delay": 0,
+    "hidden": false
+  },
+  "river": {
+    "x": -105,
+    "y": -54,
+    "scale": 1.2,
+    "delay": 0,
+    "hidden": false
+  },
+  "grove": {
+    "x": 9,
+    "y": 21,
+    "scale": 1.1,
+    "delay": 0,
+    "hidden": false
+  },
+  "dome_isle": {
+    "x": -52,
+    "y": 30,
+    "scale": 1,
+    "delay": 0,
+    "hidden": false
+  }
+}
