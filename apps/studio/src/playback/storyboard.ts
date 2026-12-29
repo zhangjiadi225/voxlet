@@ -2,6 +2,7 @@ import type {
   VoxletCamera, VoxletHostPacket, VoxletParticleParams,
   VoxletStoryboardEventKind as Event, VoxletStoryboardSequence as Storyboard,
 } from '@voxlet/web';
+import { MOTION_IDS } from '../registries/particleMotions.ts';
 import { framing } from './framing.ts';
 
 export const AGENT_STATES = ['idle', 'thinking', 'coding', 'talking', 'celebrate', 'error', 'sleeping'] as const;
@@ -89,6 +90,10 @@ function parseEvent(value: unknown): Event {
     };
     case 'trigger_shatter':
     case 'trigger_implode': return { kind };
+    case 'play_actor_particles': return {
+      kind, actor_id: actor(), motion: choice(e.motion, MOTION_IDS, 'motion'),
+      duration_ms: integer(e.duration_ms, 'duration_ms', 1),
+    };
     case 'set_shatter': return { kind, amount: scalar(e.amount, 'amount', 0, 1) };
     case 'cross_form_morph': return {
       kind, target_bundle_path: name(e.target_bundle_path, 'target_bundle_path').trim(),
@@ -159,6 +164,7 @@ export function eventPacket(e: Exclude<Event, { kind: 'cross_form_morph' }>, act
     case 'speech_bubble': return { cmd: 'setSpeechBubble', actor_id, text: e.text, emoji: e.emoji, duration_ms: e.duration_ms };
     case 'trigger_shatter': return { cmd: 'triggerShatter' };
     case 'trigger_implode': return { cmd: 'triggerImplode' };
+    case 'play_actor_particles': return { cmd: 'playActorParticles', actor_id, motion: e.motion, duration_ms: e.duration_ms };
     case 'set_shatter': return { cmd: 'setShatter', amount: e.amount };
     case 'set_socket_part': return { cmd: 'setSocketPart', actor_id, socket_id: e.socket_id, part_id: e.part_id ?? null };
     case 'spawn_particle_burst': {

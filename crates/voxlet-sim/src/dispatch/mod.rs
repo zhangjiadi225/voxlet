@@ -285,6 +285,29 @@ impl VoxletSimulation {
                     }
                 });
             }
+            HostPacket::PlayActorParticles {
+                actor_id,
+                motion,
+                duration_ms,
+            } => {
+                let clock = crate::actor_particles::Clock::Scene {
+                    start: self.time_ms,
+                    duration: duration_ms,
+                };
+                self.set_particle_motion(&actor_id, motion, clock, &mut report)?;
+            }
+            HostPacket::SetActorParticles {
+                actor_id,
+                motion,
+                progress,
+            } => {
+                self.set_particle_motion(
+                    &actor_id,
+                    motion,
+                    crate::actor_particles::Clock::Manual(progress),
+                    &mut report,
+                )?;
+            }
             HostPacket::SetShatter { amount } => {
                 self.shatter_mode = 0;
                 self.shatter_pulse_ms = None;

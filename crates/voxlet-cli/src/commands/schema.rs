@@ -421,7 +421,7 @@ fn storyboard_schema() -> Value {
                                     "enum": [
                                         "play_clip", "camera_preset", "night_blend", "pixel_upscale",
                                         "agent_state", "speech_bubble", "trigger_shatter",
-                                        "trigger_implode", "set_shatter", "cross_form_morph",
+                                        "trigger_implode", "set_shatter", "cross_form_morph", "play_actor_particles",
                                         "set_socket_part", "spawn_particle_burst",
                                         "set_particle_emitter", "set_render_style", "set_emotion"
                                     ]
@@ -570,6 +570,14 @@ fn host_packet_schema() -> Value {
         ("triggerShatter", json!({})),
         ("setImplode", json!({ "amount": "number 0..1" })),
         ("triggerImplode", json!({})),
+        (
+            "playActorParticles",
+            json!({ "actor_id": "ID or *", "motion": "eclipse | transit | ripple | wind | sand | levitate | scan | breathe", "duration_ms": "positive u32" }),
+        ),
+        (
+            "setActorParticles",
+            json!({ "actor_id": "ID or *", "motion": "same as playActorParticles", "progress": "0..1, endpoints clear" }),
+        ),
         ("setPixelUpscale", json!({ "upscale": "integer 1..8" })),
         (
             "setTransitionConfig",

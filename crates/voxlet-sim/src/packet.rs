@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use voxlet_format::media::{ParticleFieldState, ReconstructionMode};
-use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec};
+use voxlet_format::{AgentBehaviorState, AgentStateMachineSpec, ParticleMotion};
 
 /// One host-owned local transform override. The actor's clock drives both clips.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -181,6 +181,18 @@ pub enum HostPacket {
     SetImplode { amount: f32 },
     /// Trigger a deterministic 2.8s vortex collapse to a single glowing center point -> restore pulse.
     TriggerImplode,
+    /// Play one cycle against scene time on one actor or "*".
+    PlayActorParticles {
+        actor_id: String,
+        motion: ParticleMotion,
+        duration_ms: u32,
+    },
+    /// Hold one normalized sample. Either endpoint clears the actor's cue.
+    SetActorParticles {
+        actor_id: String,
+        motion: ParticleMotion,
+        progress: f32,
+    },
     /// Configure Cubic-Bezier animation curve, sub-frame pixel flow, and cross-clip pixel morphing.
     SetTransitionConfig {
         p1x: f32,
@@ -528,6 +540,22 @@ mod tests {
             (HostPacket::TriggerShatter, "triggerShatter"),
             (HostPacket::SetImplode { amount: 0.2 }, "setImplode"),
             (HostPacket::TriggerImplode, "triggerImplode"),
+            (
+                HostPacket::PlayActorParticles {
+                    actor_id: "a".into(),
+                    motion: ParticleMotion::Eclipse,
+                    duration_ms: 9000,
+                },
+                "playActorParticles",
+            ),
+            (
+                HostPacket::SetActorParticles {
+                    actor_id: "a".into(),
+                    motion: ParticleMotion::Transit,
+                    progress: 0.5,
+                },
+                "setActorParticles",
+            ),
             (
                 HostPacket::SetTransitionConfig {
                     p1x: 0.22,

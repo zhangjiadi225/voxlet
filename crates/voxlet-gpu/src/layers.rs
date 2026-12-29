@@ -26,6 +26,7 @@ pub(super) struct Batch {
 impl Batch {
     pub fn prepare(
         frame: &SimFrameSnapshot,
+        hidden: &[bool],
         cards: &[CardPoolMeta],
         output: [u32; 2],
         pass: &DrawPass<'_>,
@@ -40,6 +41,9 @@ impl Batch {
         let mut quads = Vec::with_capacity(frame.layer_instances.len());
         let mut height = output[1] as f32;
         for (i, draw) in frame.layer_instances.iter().enumerate() {
+            if hidden.get(i) == Some(&true) {
+                continue;
+            }
             if matches!(pass, DrawPass::Reference{actor, part:None,..} if actor.layers.contains(&i))
             {
                 continue;

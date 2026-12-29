@@ -12,6 +12,7 @@
 
 mod camera_uniform;
 pub mod effects;
+use effects::actor_particles;
 pub use effects::{EffectCommand, STRIDE as VIEW_EFFECT_STRIDE};
 mod gbuffer;
 mod hand_drawn;
@@ -336,6 +337,7 @@ pub struct VoxletGpuRenderer {
     raw_surfel_color: bool,
     persistent: Option<Box<particle_emitter::Emitter>>,
     view_effects: Option<effects::ViewEffects>,
+    actor_particles: Option<actor_particles::Renderer>,
     timeline: effects::EffectTimeline,
 
     brick_inst_buf: wgpu::Buffer,
@@ -642,6 +644,7 @@ impl VoxletGpuRenderer {
             cross_form_morph: None,
             persistent: None,
             view_effects: None,
+            actor_particles: None,
             timeline: effects::EffectTimeline::default(),
             brick_shatter_cache: None,
             chunk_meshes: Vec::new(),
@@ -787,8 +790,37 @@ impl VoxletGpuRenderer {
             self.pixel_upscale
         };
         let (vw, vh) = Self::view_size(upscale, output_w, output_h);
+        let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        // Whole-scene transitions own the source geometry. Paired measurement
+        // passes also need the unmodified draws on both sides of the comparison.
+        let actor_fx = if !snapshot.actor_particles.is_empty()
+            && snapshot.shatter_amount <= 0.001
+            && self.cross_form_morph.is_none()
+            && self.surfel_state.surfel_morph.is_none()
+            && !matches!(&pass, DrawPass::Capture(_) | DrawPass::Reference { .. })
+        {
+            let renderer = self.actor_particles.get_or_insert_with(|| {
+                actor_particles::Renderer::new(&self.device, &self.scene_bgl)
+            });
+            renderer.prepare(
+                &self.device,
+                &self.queue,
+                actor_particles::Sources {
+                    bundle,
+                    snapshot,
+                    bricks: &self.brick_frame_offsets,
+                    cards: &mut self.card_frame_offsets,
+                    live: show_live_effects,
+                    frustum: &frustum,
+                },
+            )
+        } else {
+            None
+        };
+        let hidden = actor_fx.as_ref();
         let layers = layers::Batch::prepare(
             snapshot,
+            hidden.map_or(&[][..], |h| h.layers.as_slice()),
             &self.card_frame_offsets,
             [output_w, output_h],
             &pass,
@@ -796,7 +828,6 @@ impl VoxletGpuRenderer {
         );
         self.ensure_gbuffer(vw, vh);
 
-        let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
         let mut cross_form_draw_count: u32 = 0;
         let mut brick_shatter_draw_count: u32 = 0;
         let mut card_effects = Vec::new();
@@ -884,7 +915,10 @@ impl VoxletGpuRenderer {
             if brick_shatter_draw_count == 0 {
                 gpu_bricks.reserve(snapshot.brick_instances.len());
                 let clip_from_world = Mat4::from_cols_array_2d(&frustum.uniform.view_proj);
-                for inst in &snapshot.brick_instances {
+                for (i, inst) in snapshot.brick_instances.iter().enumerate() {
+                    if hidden.is_some_and(|h| h.bricks[i]) {
+                        continue;
+                    }
                     let pad = if inst.twist_yaw.abs() > 0.01 {
                         (inst.dims[0].max(inst.dims[1]) as f32) * 0.25
                     } else {
@@ -967,6 +1001,9 @@ impl VoxletGpuRenderer {
 
             gpu_cards.reserve(snapshot.card_instances.len());
             for (i, ci) in snapshot.card_instances.iter().enumerate() {
+                if hidden.is_some_and(|h| h.cards[i]) {
+                    continue;
+                }
                 if matches!(&pass,DrawPass::Reference{actor,part:None,..} if actor.cards.contains(&i))
                 {
                     continue;
@@ -1176,6 +1213,7 @@ impl VoxletGpuRenderer {
                 &self.surfel_compute_bgl,
                 &self.surfel_pre_bgl,
                 snapshot,
+                hidden.map_or(&[][..], |h| h.surfels.as_slice()),
                 &frustum,
                 pass,
             );
@@ -1577,7 +1615,7 @@ impl VoxletGpuRenderer {
             .view_effects
             .as_ref()
             .filter(|fx| show_live_effects && fx.visible(&frustum.uniform.view_proj));
-        if particles.is_some() || view_effects.is_some() {
+        if particles.is_some() || view_effects.is_some() || actor_fx.is_some() {
             let mut ppass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-particles-and-effects-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1599,6 +1637,9 @@ impl VoxletGpuRenderer {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            if let Some(renderer) = self.actor_particles.as_ref().filter(|_| actor_fx.is_some()) {
+                renderer.draw(&mut ppass, &self.scene_bg);
+            }
             if let Some(particles) = particles {
                 particles.draw(&mut ppass);
             }

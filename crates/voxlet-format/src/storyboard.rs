@@ -40,6 +40,20 @@ impl AspectPreset {
     }
 }
 
+/// Reversible actor-space effects, independent of the representation and rig.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleMotion {
+    Eclipse,
+    Transit,
+    Ripple,
+    Wind,
+    Sand,
+    Levitate,
+    Scan,
+    Breathe,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StoryboardEventKind {
@@ -69,6 +83,11 @@ pub enum StoryboardEventKind {
     },
     TriggerShatter,
     TriggerImplode,
+    PlayActorParticles {
+        actor_id: String,
+        motion: ParticleMotion,
+        duration_ms: u32,
+    },
     SetShatter {
         amount: f32,
     },

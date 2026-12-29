@@ -7,6 +7,7 @@ use voxlet_sim::{packet::HostPacket, PacketEffect, VoxletSimulation};
 
 pub(super) fn apply(sim: &mut VoxletSimulation, mut packet: HostPacket) -> Result<(), String> {
     if let HostPacket::PlayActorClip { actor_id, .. }
+    | HostPacket::PlayActorParticles { actor_id, .. }
     | HostPacket::SetAgentState { actor_id, .. }
     | HostPacket::SetSpeechBubble { actor_id, .. }
     | HostPacket::SetSocketPart { actor_id, .. }

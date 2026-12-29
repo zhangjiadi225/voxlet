@@ -1695,6 +1695,7 @@ fn headless_gpu_crowd_compacts_once_per_pass_reuses_bindings_and_budgets_visible
             &renderer.surfel_compute_bgl,
             &renderer.surfel_pre_bgl,
             snap,
+            &[],
             &frustum,
             crate::DrawPass::Playback,
         )

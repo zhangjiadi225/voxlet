@@ -8,6 +8,8 @@ Contract-tested against Rust: [`crates/voxlet-sim/src/packet.rs`](../../../crate
 Send lightweight JSON `VoxletHostPacket` commands from JS/Swift/Kotlin to the Rust `wgpu` renderer (`VoxletStage` / `VoxletView` / MCP `voxlet_send_packet`). The 5 `VoxletMediaPacket` commands target the native `.vxasset`/`.vxvideo` media runtime:
 
 ```ts
+export type VoxletParticleMotion = 'eclipse' | 'transit' | 'ripple' | 'wind' | 'sand' | 'levitate' | 'scan' | 'breathe';
+
 export interface VoxletParticleParams {
   origin: [number, number, number];
   speed: number;
@@ -67,6 +69,8 @@ export type VoxletHostPacket =
   | { cmd: 'triggerShatter' }
   | { cmd: 'setImplode'; amount: number }
   | { cmd: 'triggerImplode' }
+  | { cmd: 'playActorParticles'; actor_id: string; motion: VoxletParticleMotion; duration_ms: number }
+  | { cmd: 'setActorParticles'; actor_id: string; motion: VoxletParticleMotion; progress: number }
   | { cmd: 'setPixelUpscale'; upscale: number }
   | {
       cmd: 'setTransitionConfig';

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { VoxletInspectionMeta, VoxletStoryboardEventKind as Cue } from '@voxlet/web';
+import { MOTION_IDS, PARTICLE_MOTIONS } from '../../registries';
 import { COLORS, localizeEquipment, useI18n } from '../../shared';
 
 type Color = [number, number, number, number];
@@ -120,6 +121,19 @@ export function EventFields({ cue, meta, update }: {
           </select>
         </label>
         {number(tr('Intensity', '强度'), cue.intensity, intensity => patch({ intensity }), 0.05, 0, 1)}
+      </>;
+    case 'play_actor_particles':
+      return <>
+        <label style={row}>{tr('Motion', '粒子动画')}
+          <select className="vx-input" value={cue.motion}
+            onChange={e => patch({ motion: e.target.value as typeof cue.motion })}>
+            {MOTION_IDS.map(id => <option key={id} value={id}>
+              {tr(PARTICLE_MOTIONS[id].label, PARTICLE_MOTIONS[id].labelZh)}
+            </option>)}
+          </select>
+        </label>
+        {number(tr('Duration (ms)', '时长（毫秒）'), cue.duration_ms,
+          duration_ms => patch({ duration_ms }), 1, 1, 0xffffffff)}
       </>;
     case 'set_shatter':
       return number(tr('Shatter', '碎裂程度'), cue.amount, amount => patch({ amount }), 0.05, 0, 1);

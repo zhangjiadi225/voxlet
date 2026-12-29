@@ -30,6 +30,12 @@ Create in [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/) or
 
 The [agent runtime guide](docs/AGENT_RUNTIME.md) connects the [two-seat VoxBot example](packages/web/examples/agent-runtime/) to live actor commands, [animation timing](docs/ANIMATION.md), [native effects](docs/EFFECTS.md) and [sprite sheet planning](docs/SPRITE_PLAN.md). It uses a compiler-enabled local web build.
 
+Every actor in a source build can play [eight built-in particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor) without additional asset tracks. In Studio, select an actor and open **Motion → Particle VFX**. From a mounted stage, play Eclipse on `hero` or replace its ID with `"*"` to animate every current actor independently.
+
+```ts
+stage.sendPacket({ cmd: 'playActorParticles', actor_id: 'hero', motion: 'eclipse', duration_ms: 9000 });
+```
+
 ## Quick Start
 
 ### Choose an integration

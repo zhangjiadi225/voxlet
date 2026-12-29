@@ -794,6 +794,7 @@ impl VoxletEngineRuntime {
             "timeScale": pb.time_scale,
             "shatterAmount": pb.shatter_amount,
             "shatterMode": pb.shatter_mode,
+            "actorParticles": pb.actor_particles,
             "particles": null,
         })
         .to_string()

@@ -11,6 +11,8 @@
 //! - [`spline`]   — Arc-length parameterized 3D navigation splines and multi-layer elevation sampling.
 
 pub mod actor_edits;
+mod actor_particles;
+pub use actor_particles::{ActorParticleFrame, ActorParticleSample};
 mod actor_runtime;
 pub mod agent_rt;
 mod animation;
@@ -113,6 +115,7 @@ pub struct SimFrameSnapshot {
     pub dt_sec: f32,
     pub particle_emitter: Option<ParticleEmitter>,
     pub particle_bursts: Vec<ParticleBurst>,
+    pub actor_particles: Vec<ActorParticleFrame>,
     pub time_ms: u64,
     pub staging: Option<staging::StagedFrame>,
     pub camera: CameraState,
@@ -175,11 +178,13 @@ pub struct ActorPlaybackState {
     pub time_scale: f32,
     pub shatter_amount: f32,
     pub shatter_mode: u8,
+    pub actor_particles: Option<ActorParticleSample>,
 }
 
 #[derive(Debug, Clone, Default)]
 struct ActorRuntime {
     agent: ActorAgentState,
+    particle_motion: Option<(voxlet_format::ParticleMotion, actor_particles::Clock)>,
     socket_parts: Vec<Option<usize>>,
     socket_explicit: Vec<bool>,
     layer_overrides: layers::Edits,
@@ -958,6 +963,7 @@ impl VoxletSimulation {
             time_scale: self.time_scale,
             shatter_amount: self.current_shatter_amount(),
             shatter_mode: self.shatter_mode,
+            actor_particles: st.particle_sample(self.time_ms),
         })
     }
 
@@ -1292,6 +1298,7 @@ impl VoxletSimulation {
         contact: &mut dyn FnMut(usize, bool),
     ) -> SimFrameSnapshot {
         let mut layer_instances = Vec::new();
+        let mut actor_particles = Vec::new();
         let mut brick_instances = Vec::with_capacity(self.actors.len() * 8);
         let mut card_instances =
             Vec::with_capacity(self.bundle.placed_cards.len() + self.actors.len());
@@ -1425,7 +1432,11 @@ impl VoxletSimulation {
                 .staging
                 .as_ref()
                 .and_then(|stage| stage.projection(&spec.id));
+            let particles = st
+                .particle_sample(self.time_ms)
+                .filter(|p| p.progress > 0. && p.progress < 1.);
             if cull_visuals
+                && particles.is_none()
                 && pass.is_none()
                 && backdrop.is_none()
                 && st
@@ -1447,6 +1458,9 @@ impl VoxletSimulation {
                 }
             }
             let cards_before = card_instances.len();
+            let bricks_before = brick_instances.len();
+            let surfels_before = surfel_instances.len();
+            let layers_before = layer_instances.len();
             let mut probe = pass.map(|_| interactions::Probe::default());
             evaluate_compiled_actor_skeleton(
                 actor_idx,
@@ -1535,6 +1549,17 @@ impl VoxletSimulation {
                     card.backdrop = backdrop;
                 }
             }
+            if let Some(particles) = particles {
+                actor_particles.push(ActorParticleFrame {
+                    actor_index: actor_idx,
+                    motion: particles.motion,
+                    progress: particles.progress,
+                    cards: cards_before..card_instances.len(),
+                    bricks: bricks_before..brick_instances.len(),
+                    surfels: surfels_before..surfel_instances.len(),
+                    layers: layers_before..layer_instances.len(),
+                });
+            }
             if !has_cross_fade {
                 skeleton::finish_cards(&mut card_instances[cards_before..], self.subframe_smooth);
             }
@@ -1569,6 +1594,7 @@ impl VoxletSimulation {
             dt_sec: 0.0,
             particle_emitter: self.particle_emitter,
             particle_bursts,
+            actor_particles,
             time_ms: self.time_ms,
             camera: self.camera,
             night_blend: staging

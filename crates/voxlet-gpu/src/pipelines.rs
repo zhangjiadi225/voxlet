@@ -44,6 +44,12 @@ pub(super) const VIEW_EFFECTS_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/view_effects.wgsl"),
 );
 
+pub(super) const ACTOR_PARTICLES_WGSL_SOURCE: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    "\n",
+    include_str!("shaders/actor_particles.wgsl"),
+);
+
 pub(super) const PARTICLE_EMITTER_WGSL_SOURCE: &str = concat!(
     include_str!("shaders/common.wgsl"),
     "\n",

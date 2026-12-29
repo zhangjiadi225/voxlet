@@ -24,6 +24,8 @@ export interface VoxletAgentStateMachineSpec {
   secondary_motion: VoxletSecondaryMotionSpec;
 }
 
+export type VoxletParticleMotion = 'eclipse' | 'transit' | 'ripple' | 'wind' | 'sand' | 'levitate' | 'scan' | 'breathe';
+
 /** World units, seconds, signed Z gravity, and a cone half-angle in radians. */
 export interface VoxletParticleParams {
   origin: [number, number, number];
@@ -116,6 +118,8 @@ export type VoxletHostPacket =
   | { cmd: 'triggerShatter' }
   | { cmd: 'setImplode'; amount: number }
   | { cmd: 'triggerImplode' }
+  | { cmd: 'playActorParticles'; actor_id: string; motion: VoxletParticleMotion; duration_ms: number }
+  | { cmd: 'setActorParticles'; actor_id: string; motion: VoxletParticleMotion; progress: number }
   | { cmd: 'setPixelUpscale'; upscale: number }
   | {
       cmd: 'setTransitionConfig';
@@ -342,6 +346,7 @@ export type VoxletStoryboardEventKind =
     }
   | { kind: 'trigger_shatter' }
   | { kind: 'trigger_implode' }
+  | { kind: 'play_actor_particles'; actor_id: string; motion: VoxletParticleMotion; duration_ms: number }
   | { kind: 'set_shatter'; amount: number }
   | {
       kind: 'cross_form_morph';
@@ -526,6 +531,7 @@ export interface VoxletPlaybackTelemetry {
   timeScale: number;
   shatterAmount: number;
   shatterMode: number;
+  actorParticles?: { motion: VoxletParticleMotion; progress: number; held: boolean } | null;
   particles: VoxletFrameParticles | null;
 }
 

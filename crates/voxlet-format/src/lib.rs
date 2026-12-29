@@ -54,7 +54,9 @@ pub use scene_graph::{
     CameraFramingReport, SceneGraphNode, SceneNodeKind, SemanticSceneGraph, SpatialEdge,
     SpatialInspectReport, SpatialIssue, SpatialIssueSeverity, SpatialRelationKind, WorldAabb,
 };
-pub use storyboard::{AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence};
+pub use storyboard::{
+    AspectPreset, ParticleMotion, StoryboardEvent, StoryboardEventKind, StoryboardSequence,
+};
 pub use surfel::{
     SurfelAsset, SurfelLodLevel, SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget,
     SurfelPoints, SurfelRigBinding, SurfelSkinStream, UnpackedSurfel, UnpackedSurfelSkin,

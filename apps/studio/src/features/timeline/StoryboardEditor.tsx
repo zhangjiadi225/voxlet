@@ -22,6 +22,7 @@ import {
   useI18n,
 } from '../../shared';
 
+import { PARTICLE_MOTIONS } from '../../registries';
 import { PARTICLE_EFFECT, reuseParticleEffect } from '../projects';
 import { AGENT_STATES, parseStoryboard, sparkParams, standaloneEvents } from '../../playback';
 import { EventFields } from './EventFields';
@@ -63,6 +64,7 @@ const ADDABLE_KINDS: readonly { value: AddableEventKind; label: string; labelZh:
   { value: 'speech_bubble', label: 'Speech', labelZh: '对话气泡', color: '#FF375F' },
   { value: 'trigger_shatter', label: 'Shatter', labelZh: '粒子炸开', color: '#FF9F0A' },
   { value: 'trigger_implode', label: 'Implode', labelZh: '粒子聚拢', color: '#64D2FF' },
+  { value: 'play_actor_particles', label: 'Actor particles', labelZh: '角色粒子动画', color: '#64D2FF' },
   { value: 'set_shatter', label: 'Shatter amount', labelZh: '碎裂程度', color: '#FF9F0A' },
   { value: 'set_socket_part', label: 'Accessory', labelZh: '更换配件', color: '#30D158' },
   { value: 'spawn_particle_burst', label: 'Particle burst', labelZh: '瞬发粒子', color: '#FFD60A' },
@@ -99,6 +101,7 @@ function laneForKind(kind: VoxletStoryboardEventKind['kind']): NleLaneId {
     case 'pixel_upscale':
     case 'trigger_shatter':
     case 'trigger_implode':
+    case 'play_actor_particles':
     case 'set_shatter':
     case 'spawn_particle_burst':
     case 'set_particle_emitter':
@@ -157,6 +160,8 @@ function buildDefaultEvent(
       return { kind: 'trigger_shatter' };
     case 'trigger_implode':
       return { kind: 'trigger_implode' };
+    case 'play_actor_particles':
+      return { kind, actor_id: actorId, motion: 'eclipse', duration_ms: PARTICLE_MOTIONS.eclipse.ms };
     case 'set_shatter':
       return { kind, amount: 0.5 };
     case 'set_socket_part': {
@@ -226,6 +231,10 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
       case 'pixel_upscale': return label + ' · ' + event.upscale + '×';
       case 'agent_state': return label + ' · ' + event.state;
       case 'speech_bubble': return label + ' · ' + event.text.slice(0, 14);
+      case 'play_actor_particles': {
+        const preset = PARTICLE_MOTIONS[event.motion];
+        return tr(preset.label, preset.labelZh) + ' · ' + (event.duration_ms / 1000) + 's';
+      }
       case 'set_shatter': return label + ' · ' + Math.round(event.amount * 100) + '%';
       case 'cross_form_morph': {
         const target = availableAssets.find(a => a.id === event.target_bundle_path || a.bundleUrl === event.target_bundle_path);
@@ -294,6 +303,9 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
         meta,
       ),
     };
+    if (nextEv.event.kind === 'play_actor_particles') {
+      nextEv.event.duration_ms = Math.min(nextEv.event.duration_ms, safeDuration - timeMs);
+    }
     const nextList = sortEvents([...sorted, nextEv]);
     const idx = nextList.indexOf(nextEv);
     onChange({ ...sequence, events: nextList });
