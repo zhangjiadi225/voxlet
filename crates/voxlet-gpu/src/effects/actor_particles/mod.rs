@@ -199,18 +199,15 @@ mod tests {
             .unwrap();
         let ring = render(&mut sim);
         assert_ne!(original, ring);
-        let right = |frame: &[u8]| {
+        fn right(frame: &[u8]) -> impl Iterator<Item = &[u8]> {
             frame
-                .chunks_exact(192 * 4)
-                .flat_map(|row| row[100 * 4..].iter().copied())
-                .collect::<Vec<_>>()
-        };
-        assert!(right(&original)
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|px| px[3] != 0));
-        assert_eq!(right(&ring), right(&original));
+                .as_chunks::<{ 192 * 4 }>()
+                .0
+                .iter()
+                .map(|row| &row[100 * 4..])
+        }
+        assert!(right(&original).any(|row| row.as_chunks::<4>().0.iter().any(|px| px[3] != 0)));
+        assert!(right(&ring).eq(right(&original)));
         sim.try_apply_packet(hold(ParticleMotion::Transit, 0.29))
             .unwrap();
         assert_ne!(render(&mut sim), ring);
