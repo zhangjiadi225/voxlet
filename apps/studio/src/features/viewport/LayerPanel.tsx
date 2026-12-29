@@ -2,8 +2,11 @@ import React, { useEffect, useState } from 'react';
 import type {
   VoxletInspectionMeta, VoxletLayerInfo, VoxletLayerOverride, VoxletPlaybackTelemetry, VoxletStageHandle,
 } from '@voxlet/web';
+import { isMaskSource, mergeLayerOverride } from '../../playback';
 import { LAYER_PREVIEW_HEIGHTS } from '../../registries';
 import { COLORS, SegmentedControl, Slider, cardTitleStyle, useI18n } from '../../shared';
+import { ProjectProblem, problemText } from '../../shared/problem';
+import type { LayerPartSelection } from './layerPick';
 
 export interface LayerPreview {
   size: [number, number];
@@ -35,6 +38,8 @@ interface LayerPanelProps {
   meta: VoxletInspectionMeta;
   telemetry: VoxletPlaybackTelemetry | null;
   view: ReturnType<typeof useLayerPreview>;
+  selectedPart?: LayerPartSelection;
+  onSelectPart: (selection: LayerPartSelection) => void;
   onSelectActor: (id: string) => void;
   sync: () => void;
 }
@@ -44,35 +49,51 @@ const row: React.CSSProperties = {
 };
 const inline: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 };
 
-export function LayerPanel({ stage, meta, telemetry, view, onSelectActor, sync }: LayerPanelProps) {
-  const { tr } = useI18n();
+export function LayerPanel({
+  stage, meta, telemetry, view, selectedPart, onSelectPart, onSelectActor, sync,
+}: LayerPanelProps) {
+  const { lang, tr } = useI18n();
   const [layers, setLayers] = useState<VoxletLayerInfo[]>([]);
-  const [part, setPart] = useState('');
   const [error, setError] = useState('');
   const { actorId } = meta;
+  const part = selectedPart?.source === meta ? selectedPart.part : undefined;
   const layer = layers.find(l => l.part === part) ?? layers[0];
+  const canBend = stage.current?.getRuntimeCapabilities?.().layerBend === true;
+  const maskSource = Boolean(layer && isMaskSource(layers, layer.part));
+  const bend = layer?.bend;
+  const bendX = bend?.[0] ?? 0;
+  const bendY = bend?.[1] ?? 0;
+  const bendMaxX = view ? Math.max(1, Math.ceil(view.canvas[0] / 4), Math.ceil(Math.abs(bendX))) : 1;
+  const bendMaxY = view ? Math.max(1, Math.ceil(view.canvas[1] / 4), Math.ceil(Math.abs(bendY))) : 1;
 
   useEffect(() => {
     setLayers(stage.current?.getLiveLayers(actorId) ?? []);
   }, [stage, actorId, telemetry?.sampledTimeMs, telemetry?.resolvedClipId]);
 
-  const edit = (patch: VoxletLayerOverride | null, id = layer.part) => {
+  useEffect(() => {
+    setError('');
+  }, [actorId, layer?.part]);
+
+  const edit = (patch: VoxletLayerOverride | null, id = layer?.part) => {
     const engine = stage.current;
-    if (!engine) return;
+    if (!engine || !layer || !id) return;
     try {
-      const { dx, dy, angle, scale, frameOverride, hiddenOverride } = layer;
-      engine.setLayerOverride(actorId, id, patch && {
-        dx, dy, angle, scale,
-        // Leave animated channels unpinned when editing a different property.
-        frame: frameOverride ?? undefined, hidden: hiddenOverride ?? undefined,
-        ...patch,
-      });
+      const next = patch ? mergeLayerOverride(layer, patch, layers) : null;
+      engine.setLayerOverride(actorId, id, next);
       engine.stepDeterministic(0);
       setLayers(engine.getLiveLayers(actorId));
       sync();
       setError('');
     } catch (reason) {
-      setError(String(reason));
+      if (reason instanceof ProjectProblem) {
+        setError(problemText(reason, lang));
+      } else {
+        const text = problemText(reason, lang);
+        setError(/invalid bend|mask source/i.test(text)
+          ? tr(`Bend rejected — offset folds the tile mesh or targets a mask source (${text}).`,
+            `局部弯曲被拒绝：偏移会折叠图块网格或目标为遮罩源（${text}）。`)
+          : text);
+      }
     }
   };
 
@@ -84,6 +105,18 @@ export function LayerPanel({ stage, meta, telemetry, view, onSelectActor, sync }
       <span className="vx-num" style={{ textAlign: 'right' }}>{Number(layer[key].toFixed(2))}{unit}</span>
     </div>
   );
+
+  const bendControl = (label: string, axis: 0 | 1, max: number) => {
+    const value = axis === 0 ? bendX : bendY;
+    return (
+      <div style={{ ...row, gridTemplateColumns: '58px minmax(0, 1fr) 52px' }}>
+        <span>{label}</span>
+        <Slider ariaLabel={label} min={-max} max={max} step={0.5} value={value}
+          onChange={v => edit({ bend: axis === 0 ? [v, bendY] : [bendX, v] })} />
+        <span className="vx-num" style={{ textAlign: 'right' }}>{Number(value.toFixed(2))} px</span>
+      </div>
+    );
+  };
 
   const follow = tr('Auto', '跟随动作');
   return (
@@ -104,14 +137,31 @@ export function LayerPanel({ stage, meta, telemetry, view, onSelectActor, sync }
       {layer && view && <>
         <label style={row}>
           {tr('Part', '部件')}
-          <select className="vx-input" value={layer.part} onChange={e => setPart(e.target.value)}>
-            {layers.map((l, i) => <option key={l.part} value={l.part}>{i + 1} · {l.part}</option>)}
+          <select className="vx-input" value={layer.part}
+            onChange={e => onSelectPart({ source: meta, part: e.target.value })}>
+            {layers.map((l, i) => {
+              const tags = [
+                l.maskOnly && tr('mask only', '仅遮罩'),
+                !l.maskOnly && isMaskSource(layers, l.part) && tr('mask source', '遮罩源'),
+                l.mask && tr('masked', '已遮罩'),
+              ].filter(Boolean);
+              return <option key={l.part} value={l.part}>
+                {i + 1} · {l.part}{tags.length ? ` · ${tags.join(' / ')}` : ''}
+              </option>;
+            })}
           </select>
         </label>
         <div style={{ ...inline, overflowWrap: 'anywhere' }}>
           <span>{tr('Parent', '父级')} {layer.parent ?? '—'}</span>
           <span>{tr('Pivot', '支点')} {layer.pivot.join(', ')}</span>
         </div>
+        {(layer.mask || layer.maskOnly || maskSource) && (
+          <div style={{ ...inline, flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
+            {layer.mask && <span>{tr('Mask', '遮罩')} {layer.mask}</span>}
+            {maskSource && <span>{tr('Mask source', '遮罩源')}</span>}
+            {layer.maskOnly && <span>{tr('Mask only', '仅作遮罩')}</span>}
+          </div>
+        )}
         {control(tr('Offset X', '水平位移'), 'dx', Math.ceil(view.canvas[0] / 4), ' px')}
         {control(tr('Offset Y', '垂直位移'), 'dy', Math.ceil(view.canvas[1] / 4), ' px')}
         {control(tr('Rotation', '旋转'), 'angle', 180, '°')}
@@ -137,6 +187,35 @@ export function LayerPanel({ stage, meta, telemetry, view, onSelectActor, sync }
             {tr('Reset part', '还原部件')}
           </button>
         </div>
+        {canBend && (
+          <details>
+            <summary style={{ cursor: 'pointer', color: COLORS.textSecondary }}>
+              {tr('Local bend', '局部弯曲')} · {maskSource
+                ? tr('Mask source', '遮罩源')
+                : bend
+                  ? `${Number(bendX.toFixed(2))}, ${Number(bendY.toFixed(2))} px`
+                  : tr('Off', '未启用')}
+            </summary>
+            <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+              {maskSource ? (
+                <span>{tr(
+                  'This part masks another layer and cannot be bent.',
+                  '此部件被其他图层用作遮罩源，不能进行局部弯曲。',
+                )}</span>
+              ) : <>
+                {bendControl(tr('Bend X', '水平弯曲'), 0, bendMaxX)}
+                {bendControl(tr('Bend Y', '垂直弯曲'), 1, bendMaxY)}
+                <div style={inline}>
+                  <span>{tr('Center offset (+right, +down)', '图块中心偏移（正右正下）')}</span>
+                  <button type="button" className="vx-btn" disabled={!bend}
+                    onClick={() => edit({ bend: undefined })}>
+                    {tr('Clear bend', '清除弯曲')}
+                  </button>
+                </div>
+              </>}
+            </div>
+          </details>
+        )}
         <LayerSize view={view} />
         <span>{tr('Save a copy in Create to keep part edits. Canvas height is preview only.', '在「创作」中另存副本保留部件调整。画布高度仅影响预览。')}</span>
       </>}

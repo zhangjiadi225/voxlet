@@ -3,7 +3,9 @@
 mod crossings;
 pub(super) use crossings::can_emit;
 mod layer;
-pub(crate) use layer::BoundPoseLayer;
+mod spring;
+pub(crate) use layer::BoundPoseLayers;
+pub(crate) use spring::BoundJointSprings;
 #[cfg(test)]
 mod tests;
 

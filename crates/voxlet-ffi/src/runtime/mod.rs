@@ -5,6 +5,7 @@ mod media;
 mod observation;
 mod particles;
 mod pose;
+mod session;
 mod take;
 
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,7 @@ use voxlet_sim::packet::HostPacket;
 use voxlet_sim::{observation::ObservedFrame, skeleton::card_keys};
 use voxlet_sim::{SimFrameSnapshot, VoxletSimulation};
 
+use self::observation::{Presentation, Step};
 use self::particles::{compute_frame_particles, compute_surfel_particles, count_frame_pixel_delta};
 use self::pose::{PoseCacheKey, PoseComparison, SurfaceCatalog};
 
@@ -45,16 +47,11 @@ impl EmbeddedSurfaceState {
         self.with_surface(bundle, snap, |_| Ok(())).map(|_| ())
     }
 
-    fn with_surface<T>(
-        &mut self,
-        bundle: &VoxletWorldBundle,
-        snap: &SimFrameSnapshot,
-        prepare: impl FnOnce(&mut Self) -> Result<T, String>,
-    ) -> Result<Option<T>, String> {
-        let frame = match self.surface.get_current_texture() {
-            Ok(f) => f,
+    fn acquire_output(&mut self) -> Result<Option<wgpu::SurfaceTexture>, String> {
+        match self.surface.get_current_texture() {
+            Ok(f) => Ok(Some(f)),
+            Err(wgpu::SurfaceError::Timeout) => Ok(None),
             Err(error) => {
-                self.renderer.set_view_effects(&[])?;
                 if matches!(
                     error,
                     wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
@@ -62,7 +59,24 @@ impl EmbeddedSurfaceState {
                     self.surface.configure(&self.renderer.device, &self.config);
                     return Ok(None);
                 }
-                return Err(format!("surface acquire failed: {error}"));
+                Err(format!("surface acquire failed: {error}"))
+            }
+        }
+    }
+
+    fn with_surface<T>(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snap: &SimFrameSnapshot,
+        prepare: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        // Only a committed step can spend a one-shot host batch. A failed
+        // speculative preview must leave the next real submission untouched.
+        let frame = match self.acquire_output() {
+            Ok(Some(frame)) => frame,
+            missed => {
+                self.renderer.set_view_effects(&[])?;
+                return missed.map(|_| None);
             }
         };
         let output = match prepare(self) {
@@ -89,14 +103,19 @@ pub struct VoxletEngineRuntime {
     media: Option<voxlet_sim::media::MediaSessionSim>,
     pub gpu: Option<EmbeddedSurfaceState>,
     pub pixel_upscale: u32,
+    headless_size: Option<[u32; 2]>,
     pub last_error: Option<String>,
     card_accessor: Mutex<Option<IndexedDeltaAccessor>>,
     frame_deltas: Vec<u32>,
     particle_cache: HashMap<u32, Value>,
     load_generation: u64,
     control_epoch: u64,
+    // Zero-time presentations and effect changes can consume history without
+    // spending an actor decision. Recorders need to detect both.
+    pub(crate) session_revision: u32,
     surfaces: SurfaceCatalog,
     observed: Option<ObservedFrame>,
+    main_submission: Option<u64>,
     // Invalidate inspection without removing actors from the last presented
     // frame. Cross-asset morphs still need its complete set of draw ranges.
     invalidated_actors: HashSet<String>,
@@ -144,14 +163,17 @@ impl VoxletEngineRuntime {
             media: None,
             gpu: None,
             pixel_upscale: pixel_upscale.max(1),
+            headless_size: None,
             last_error: None,
             card_accessor: Mutex::new(None),
             frame_deltas: Vec::new(),
             particle_cache: HashMap::new(),
             load_generation: 0,
             control_epoch: 0,
+            session_revision: 0,
             surfaces: SurfaceCatalog::default(),
             observed: None,
+            main_submission: None,
             invalidated_actors: HashSet::new(),
             comparison: HashMap::new(),
             last_bundle_bytes: 0,
@@ -297,6 +319,7 @@ impl VoxletEngineRuntime {
         self.control_epoch = NEXT_CONTROL_EPOCH.fetch_add(1, Ordering::Relaxed) as u64;
         self.surfaces = SurfaceCatalog::new(&bundle);
         self.observed = None;
+        self.main_submission = None;
         self.invalidated_actors.clear();
         self.last_bundle_bytes = bytes.len();
         if self
@@ -819,6 +842,8 @@ impl VoxletEngineRuntime {
                     | HostPacket::SetClipMarkers { .. }
                     | HostPacket::PlayActorSequence { .. }
                     | HostPacket::SetActorPoseLayer { .. }
+                    | HostPacket::SetActorPoseLayers { .. }
+                    | HostPacket::SetActorJointSprings { .. }
             ) {
                 return Err("runtime commands require a loaded scene".into());
             }
@@ -865,6 +890,8 @@ impl VoxletEngineRuntime {
             | HostPacket::PlayActorClip { actor_id, .. }
             | HostPacket::PlayActorSequence { actor_id, .. }
             | HostPacket::SetActorPoseLayer { actor_id, .. }
+            | HostPacket::SetActorPoseLayers { actor_id, .. }
+            | HostPacket::SetActorJointSprings { actor_id, .. }
             | HostPacket::SetBonePreview { actor_id, .. }
             | HostPacket::SetViewRotationPreview { actor_id, .. }
             | HostPacket::SetAgentState { actor_id, .. }
@@ -901,6 +928,7 @@ impl VoxletEngineRuntime {
             // Draw ranges index the old actor array. Never inspect them after a removal.
             self.surfaces = SurfaceCatalog::new(&sim.bundle);
             self.observed = None;
+            self.main_submission = None;
             self.invalidated_actors.clear();
             self.comparison.clear();
             if removed {
@@ -931,16 +959,21 @@ impl VoxletEngineRuntime {
     }
 
     fn invalidate_actor_sample(&mut self, target: String) {
+        if self.observed.is_none() && self.comparison.is_empty() {
+            return;
+        }
         if target == "*" {
             self.reset_pose_comparison();
-        } else {
-            self.comparison.retain(|k, _| k.actor_id != target);
+            if self.observed.is_some() {
+                self.invalidated_actors.insert(target);
+            }
+            return;
         }
-        if self.observed.as_ref().is_some_and(|sample| {
-            target == "*" || sample.actors.iter().any(|p| p.actor_id == target)
-        }) {
-            self.invalidated_actors.insert(target);
+        if let Some(sim) = &self.sim {
+            sim.include_interaction_dependents(target, &mut self.invalidated_actors);
         }
+        self.comparison
+            .retain(|k, _| !self.invalidated_actors.contains(&k.actor_id));
     }
 
     pub fn attach_surface(
@@ -1019,32 +1052,42 @@ impl VoxletEngineRuntime {
             let w = width.max(16);
             let h = height.max(16);
             if gpu.config.width != w || gpu.config.height != h {
+                gpu.renderer.invalidate_live_layer_frame();
                 gpu.config.width = w;
                 gpu.config.height = h;
                 gpu.surface.configure(&gpu.renderer.device, &gpu.config);
             }
+        } else {
+            self.headless_size = Some([width.max(16), height.max(16)]);
         }
     }
 
     pub fn step_and_render(&mut self, dt_ms: f32) -> Result<(), String> {
-        self.render_step(dt_ms, false, None).map(|_| ())
+        self.render_step(dt_ms, Step::Automatic).map(|_| ())
     }
 
     pub fn step_deterministic(&mut self, dt_ms: f32) -> Result<String, String> {
-        self.render_step(dt_ms, true, None)?;
+        self.render_step(dt_ms, Step::Manual)?;
         Ok(self.drain_events_json().unwrap_or_else(|| "[]".to_string()))
     }
 
-    fn render_step(
-        &mut self,
-        dt_ms: f32,
-        manual: bool,
-        observe: Option<&mut observation::Compose<'_>>,
-    ) -> Result<Option<Value>, String> {
-        use observation::Presentation;
+    /// Advance one intermediate step on a dedicated replay engine. A renderer
+    /// that needs an actual draw to preserve history still presents normally.
+    pub fn advance_session(&mut self, dt_ms: f32) -> Result<String, String> {
+        if !dt_ms.is_finite() || dt_ms < 0. {
+            return Err("session step requires finite non-negative milliseconds".into());
+        }
+        self.render_step(dt_ms, Step::Session)?;
+        let events = self.sim.as_mut().ok_or("noScene")?.drain_events();
+        serde_json::to_string(&events).map_err(|e| e.to_string())
+    }
+
+    fn render_step(&mut self, dt_ms: f32, step: Step<'_>) -> Result<Option<Value>, String> {
         let Some(sim) = &mut self.sim else {
             return Ok(None);
         };
+        let manual = !matches!(step, Step::Automatic);
+        self.session_revision = self.session_revision.wrapping_add(1);
         let sample = if !manual {
             sim.step_rendered(dt_ms)
         } else if dt_ms > 0.0 {
@@ -1066,10 +1109,19 @@ impl VoxletEngineRuntime {
                     sim.morph_arc_strength,
                 );
             }
-            gpu.present_sample(sim, &sample, self.load_generation, observe)
+            gpu.present_sample(sim, &sample, self.load_generation, step)
         } else {
-            // Headless inspection deliberately treats the CPU sample as final.
-            Ok(Presentation::Submitted(None))
+            // Only an explicit observation pays for the CPU pose and projection.
+            let frame = matches!(step, Step::Observed(_)).then(|| {
+                observation::headless_frame(
+                    sim,
+                    &sample,
+                    self.load_generation,
+                    self.headless_size,
+                    self.pixel_upscale,
+                )
+            });
+            Ok(Presentation::Submitted(frame))
         };
         self.finish_rendered(sample, result)
     }
@@ -1077,12 +1129,16 @@ impl VoxletEngineRuntime {
     fn finish_rendered(
         &mut self,
         sample: ObservedFrame,
-        result: Result<observation::Presentation, String>,
+        result: Result<Presentation, String>,
     ) -> Result<Option<Value>, String> {
-        if let Ok(observation::Presentation::Submitted(frame)) = result {
-            self.invalidated_actors.clear();
-            self.observed = Some(sample);
-            return Ok(frame);
+        match result {
+            Ok(Presentation::Submitted(frame)) => {
+                self.record_submission(sample);
+                return Ok(frame);
+            }
+            // Keep the previous submission and avoid processing this interval twice.
+            Ok(Presentation::Advanced) => return Ok(None),
+            Ok(Presentation::Skipped) | Err(_) => {}
         }
         // Keep the last submitted pose and its invalidations. The clock has
         // advanced, so compute still owns this interval even without a drawable.

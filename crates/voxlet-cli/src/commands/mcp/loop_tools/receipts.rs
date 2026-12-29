@@ -150,6 +150,8 @@ pub(super) fn dispatch(
             packet,
             HostPacket::PlayActorClip { .. }
                 | HostPacket::SetActorPoseLayer { .. }
+                | HostPacket::SetActorPoseLayers { .. }
+                | HostPacket::SetActorJointSprings { .. }
                 | HostPacket::SetClipMarkers { .. }
                 | HostPacket::PlayActorSequence { .. }
                 | HostPacket::SetActorTransform { .. }

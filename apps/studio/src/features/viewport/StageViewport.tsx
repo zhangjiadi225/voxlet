@@ -28,6 +28,7 @@ import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
 import { loadStudioWasm } from '../../shared/studioWasm';
 import type { LayerPreview } from './LayerPanel';
+import { beginLayerPickGesture, finishLayerPick, withinClick, type LayerPickBinding, type LayerPickGesture } from './layerPick';
 import { CalibrationOverlay, type CalibrationViewEntry } from './calibration';
 
 const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
@@ -90,6 +91,7 @@ export interface StageViewportProps {
   onLookAt?: (x: number, y: number) => void;
   calibrationView?: CalibrationViewEntry | null;
   layerPreview?: LayerPreview;
+  layerPick?: LayerPickBinding;
   showCalibrationOverlay?: boolean;
   onMoveCalibrationAnchor?: (anchorId: string, canvasPx: { x: number; y: number }) => void;
 }
@@ -137,10 +139,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onLookAt,
   calibrationView = null,
   layerPreview,
+  layerPick,
   showCalibrationOverlay,
   onMoveCalibrationAnchor,
 }) => {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const pickGestureRef = React.useRef<LayerPickGesture | null>(null);
+  const picking = viewMode === 'live' && !clipPickerOpen && !activeShowcase && !calibrationView &&
+    !showCalibrationOverlay && !performancePreview ? layerPick : undefined;
+  React.useEffect(() => {
+    pickGestureRef.current = null;
+  }, [picking?.meta]);
   const renderSize = calibrationView?.camera.size ?? layerPreview?.size;
   const frame = renderSize ?? selectedAsset.frame;
   // Keep drawings and wide compositions above the toolbar without changing
@@ -188,6 +197,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     >
       <div
         ref={stageContainerRef}
+        onPointerDown={e => {
+          pickGestureRef.current = picking && e.target === stageRef.current?.getCanvasElement()
+            ? beginLayerPickGesture(e, picking.meta) : null;
+        }}
+        onPointerMoveCapture={e => {
+          const start = pickGestureRef.current;
+          if (!start || e.pointerId !== start.pointerId) return;
+          if (e.buttons === 1 && withinClick(start, e)) e.stopPropagation();
+          else pickGestureRef.current = null;
+        }}
         onPointerMove={(e) => {
           if (!onLookAt || e.buttons !== 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -199,6 +218,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             Math.max(-1, Math.min(1, ny * 0.65))
           );
         }}
+        onPointerUp={e => {
+          const start = pickGestureRef.current;
+          if (!start || start.pointerId !== e.pointerId) return;
+          pickGestureRef.current = null;
+          const stage = stageRef.current;
+          const canvas = stage?.getCanvasElement();
+          if (stage && canvas && picking && e.target === canvas && canvas.width && canvas.height) {
+            finishLayerPick(start, e, canvas.getBoundingClientRect(), stage, picking);
+          }
+        }}
+        onPointerCancel={() => { pickGestureRef.current = null; }}
+        onLostPointerCapture={() => { pickGestureRef.current = null; }}
+        onWheel={() => { pickGestureRef.current = null; }}
         onPointerLeave={() => {
           onLookAt?.(0, 0);
         }}

@@ -24,6 +24,51 @@ fn spawn(id: &str, x: f32) -> Value {
 }
 
 #[test]
+fn an_edit_invalidates_only_downstream_follow_and_contact_samples() {
+    let mut bundle = build_two_actor_bundle();
+    for id in ["ink", "unrelated"] {
+        let mut actor = bundle.actors[1].clone();
+        actor.id = id.into();
+        bundle.actors.push(actor);
+    }
+    bundle.environment.interactions = serde_json::from_value(json!({
+        "follows": [{"source":{"actor":"actor_a","part":"body_a"},"target":{"actor":"actor_b"}}],
+        "contacts": [{"source":{"actor":"actor_b"},"target":{"actor":"ink"},"radius":2,
+            "response":{"actor":"ink","action":"dance_b"}}]
+    }))
+    .unwrap();
+    let mut rt = VoxletEngineRuntime::new(64, 1);
+    rt.load_vxc_bytes(&bundle.encode_vxc().unwrap()).unwrap();
+    rt.step_deterministic(0.).unwrap();
+    for id in ["actor_a", "actor_b", "ink", "unrelated"] {
+        assert!(rt.actor_sample(id).is_some());
+    }
+    rt.receive_packet(
+        r#"{"cmd":"setActorTransform","actor_id":"actor_a","position":[12,0,0],"yaw":0}"#,
+    )
+    .unwrap();
+    for id in ["actor_a", "actor_b", "ink"] {
+        assert!(rt.actor_sample(id).is_none(), "stale pose for {id}");
+        assert_eq!(
+            inspect(
+                &mut rt,
+                json!({"op":"actorPose","actorId":id,"surfaceId":""})
+            )["ok"],
+            false
+        );
+    }
+    assert!(rt.actor_sample("unrelated").is_some());
+    rt.step_deterministic(0.).unwrap();
+    assert!(rt.actor_sample("actor_b").is_some());
+    assert!(rt.actor_sample("ink").is_some());
+    rt.receive_packet(r#"{"cmd":"playActorClip","actor_id":"ink","clip_id":"dance_b"}"#)
+        .unwrap();
+    assert!(rt.actor_sample("ink").is_none());
+    assert!(rt.actor_sample("actor_b").is_some());
+    assert!(rt.actor_sample("actor_a").is_some());
+}
+
+#[test]
 fn observation_is_selective_and_never_ticks_or_requires_a_frame() {
     let mut rt = VoxletEngineRuntime::new(64, 1);
     assert_eq!(observe(&mut rt)["reason"], "noScene");
@@ -689,4 +734,188 @@ fn observed_empty_socket_includes_rotated_and_scaled_world_axes() {
     assert_eq!(socket["id"], "tip");
     assert_eq!(socket["position"], socket["logicalPosition"]);
     assert_eq!(socket["worldFromSocket"], json!(t.to_cols_array()));
+}
+
+#[test]
+fn session_host_commands_use_one_actor_one_cursor_and_confirm_resolved_inputs() {
+    let mut rt = loaded();
+    rt.step_deterministic(125.).unwrap();
+    let before = observe(&mut rt);
+    let joint = json!({"bone_id":"body_a","axis":[0,0,2],"initial_deg":10,"rest_deg":0,
+        "max_deg":15,"frequency_hz":3,"damping_ratio":0.5});
+    let edit = json!({"cmd":"setActorJointSprings","joints":[joint]});
+    let request = |op: &str, id: &str, change: &Value| {
+        json!({
+            "op":op,"cursor":before["cursor"],"actorId":id,"edit":change,
+        })
+    };
+    for change in [
+        json!({"cmd":"setLayerFrame","part":"body_a"}),
+        json!({"cmd":"setLayerFrame","part":"*","frame":null}),
+        json!({"cmd":"despawnActor","actor_id":"actor_b"}),
+        json!({"cmd":"setActorJointSprings","joints":[joint],"actor_id":"actor_b"}),
+        json!({"cmd":"setActorJointSprings","joints":[joint,joint]}),
+        json!({"cmd":"setActorPoseLayers","layers":[],"actorId":"actor_b"}),
+        json!({"cmd":"setActorPoseLayers","layers":[{"root_bone_id":"body_b","clip_id":"idle_a","weight":1}]}),
+    ] {
+        for op in ["checkSessionEdit", "applySessionEdit"] {
+            assert_eq!(
+                inspect(&mut rt, request(op, "actor_a", &change))["ok"],
+                false,
+                "{change}"
+            );
+        }
+    }
+    for id in ["*", "", "actor_b", "unknown"] {
+        assert_eq!(
+            inspect(&mut rt, request("applySessionEdit", id, &edit))["ok"],
+            false
+        );
+    }
+    let mut packet = edit.clone();
+    packet["actor_id"] = json!("actor_a");
+    assert_eq!(act(&mut rt, &before, json!([packet]))["ok"], false);
+    let check = inspect(&mut rt, request("checkSessionEdit", "actor_a", &edit));
+    assert_eq!(check, json!({"ok":true,"cursor":before["cursor"]}));
+    assert_eq!(observe(&mut rt), before);
+    let applied = inspect(&mut rt, request("applySessionEdit", "actor_a", &edit));
+    assert_eq!(applied["ok"], true, "{applied}");
+    assert_eq!(applied["actorId"], "actor_a");
+    assert_eq!(applied["timeMs"], 125);
+    assert_eq!(applied["edit"]["joints"][0]["start_ms"], 125);
+    assert_eq!(applied["edit"]["joints"][0]["velocity_deg_s"], 0.);
+    assert_ne!(applied["cursor"], before["cursor"]);
+    assert!(rt.actor_sample("actor_a").is_none());
+    assert!(rt.actor_sample("actor_b").is_some());
+    assert_eq!(
+        inspect(&mut rt, request("applySessionEdit", "actor_a", &edit))["reason"],
+        "staleState"
+    );
+    let clear = inspect(
+        &mut rt,
+        json!({"op":"applySessionEdit","cursor":applied["cursor"],
+        "actorId":"actor_a","edit":{"cmd":"setActorPoseLayers","layers":[]}}),
+    );
+    assert_eq!(
+        clear["edit"],
+        json!({"cmd":"setActorPoseLayers","layers":[]})
+    );
+}
+
+#[test]
+fn advance_session_matches_manual_steps_and_drains_exactly_one_event_batch() {
+    let mut replay = loaded();
+    let mut normal = loaded();
+    for rt in [&mut replay, &mut normal] {
+        rt.receive_packet(r#"{"cmd":"setPaused","paused":true}"#)
+            .unwrap();
+        rt.receive_packet(r#"{"cmd":"setClipMarkers","actor_id":"actor_a","clip_id":"idle_a","markers":[{"name":"beat","time_ms":100}]}"#).unwrap();
+    }
+    let mut beats = 0;
+    for dt in [0., 25.25, 75., 0., 12.5] {
+        let cursor = observe(&mut replay)["cursor"].clone();
+        let revision = replay.session_revision;
+        let events = replay.advance_session(dt).unwrap();
+        assert_eq!(events, normal.step_deterministic(dt).unwrap());
+        let batch: Vec<Value> = serde_json::from_str(&events).unwrap();
+        beats += batch.iter().filter(|e| e["event"] == "clipMarker").count();
+        assert_eq!(replay.drain_events_json(), None);
+        assert_eq!(replay.session_revision, revision + 1);
+        assert_eq!(observe(&mut replay)["cursor"] != cursor, dt > 0.);
+        let sim = replay.sim.as_ref().unwrap();
+        assert!(sim.paused);
+        assert_eq!(
+            sim.control_cursor(1),
+            normal.sim.as_ref().unwrap().control_cursor(1)
+        );
+        let current = &replay.observed.as_ref().unwrap().frame;
+        let expected = &normal.observed.as_ref().unwrap().frame;
+        assert_eq!(
+            (current.frame_id, current.time_ms),
+            (expected.frame_id, expected.time_ms)
+        );
+    }
+    assert_eq!(beats, 1);
+    assert_eq!(replay.advance_session(0.).unwrap(), "[]");
+    assert_eq!(
+        inspect(
+            &mut replay,
+            json!({"op":"pickLiveLayerAt","ndcX":0,"ndcY":0})
+        )["reason"],
+        "noFrame"
+    );
+}
+
+#[test]
+fn advance_session_rejects_missing_scenes_and_bad_time_before_consuming_a_step() {
+    let mut empty = VoxletEngineRuntime::new(64, 1);
+    assert_eq!(empty.advance_session(0.).unwrap_err(), "noScene");
+    assert_eq!(empty.session_revision, 0);
+    let mut rt = loaded();
+    let before = observe(&mut rt);
+    let revision = rt.session_revision;
+    for dt in [-1., f32::NAN, f32::INFINITY] {
+        assert!(rt.advance_session(dt).is_err());
+        assert_eq!(rt.session_revision, revision);
+        assert_eq!(observe(&mut rt), before);
+        assert!(rt.observed.is_none());
+    }
+    // A rejected step cannot swallow the initial ready notification.
+    assert_eq!(
+        rt.advance_session(0.).unwrap(),
+        loaded().step_deterministic(0.).unwrap()
+    );
+}
+
+#[test]
+fn native_live_layer_queries_require_the_submitted_view() {
+    let mut rt = loaded();
+    rt.step_deterministic(10.).unwrap();
+    for op in ["pickLiveLayerAt", "liveLayerHitRegions"] {
+        let ask = |x: f32| json!({"op":op,"ndcX":x,"ndcY":0.});
+        assert_eq!(inspect(&mut rt, ask(0.))["reason"], "noFrame");
+        assert_eq!(inspect(&mut rt, ask(1.5))["reason"], "invalidPoint");
+    }
+}
+
+#[test]
+fn isolated_previews_retain_the_playhead_and_never_authorize_a_pick() {
+    let mut rt = loaded();
+    rt.resize(640, 360);
+    let before = observe(&mut rt);
+    let sample = |engine: &mut VoxletEngineRuntime, delta| -> Value {
+        serde_json::from_str(&engine.preview_observed_json(delta).unwrap()).unwrap()
+    };
+    let preview = sample(&mut rt, 125.);
+    assert_eq!(preview["frame"]["timeMs"], 125);
+    assert_eq!(preview["frame"]["preview"], true);
+    assert_eq!(preview["frame"]["headless"], true);
+    assert!(preview.get("events").is_none());
+    assert_eq!(sample(&mut rt, 125.), preview);
+    assert_eq!(observe(&mut rt), before);
+    assert!(rt.preview_observed_json(-1.).is_err());
+    assert!(rt.preview_observed_json(f32::NAN).is_err());
+    let actual: Value = serde_json::from_str(
+        &rt.step_observed_json(125., |_, _| panic!("headless compose"))
+            .unwrap(),
+    )
+    .unwrap();
+    for field in [
+        "actors",
+        "timeMs",
+        "projection",
+        "inverseProjection",
+        "frameId",
+    ] {
+        assert_eq!(preview["frame"][field], actual["frame"][field]);
+    }
+    let state = observe(&mut rt);
+    let previous = rt.observed.as_ref().unwrap().frame.frame_id;
+    let _ = sample(&mut rt, 44.);
+    assert_eq!(rt.observed.as_ref().unwrap().frame.frame_id, previous);
+    assert_eq!(observe(&mut rt), state);
+    assert_eq!(
+        inspect(&mut rt, json!({"op":"pickLiveLayerAt","ndcX":0,"ndcY":0}))["reason"],
+        "noFrame"
+    );
 }

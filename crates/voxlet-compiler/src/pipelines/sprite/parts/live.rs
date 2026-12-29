@@ -50,6 +50,11 @@ pub struct LayerSource {
     pub keys: BTreeMap<String, Vec<DrawingKey>>,
     #[serde(default = "linear")]
     pub sampling: LayerSampling,
+    /// Sample the named part's alpha in its own animated canvas transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask_only: bool,
 }
 
 fn linear() -> LayerSampling {
@@ -95,6 +100,7 @@ impl LiveArt {
                 .ok_or("inline PNGs exceed byte budget")?;
         }
         let mut seen = BTreeSet::new();
+        let mut masks = BTreeSet::new();
         for layer in &self.layers {
             let part = &layer.part;
             if part == "*" {
@@ -102,6 +108,12 @@ impl LiveArt {
             }
             if !doc.parts.contains_key(part) || !seen.insert(part) {
                 return Err(format!("unknown or duplicate live layer {part}"));
+            }
+            if let Some(mask) = &layer.mask {
+                if layer.mask_only || part == mask || !doc.parts.contains_key(mask) {
+                    return Err(format!("{part}: invalid live mask '{mask}'"));
+                }
+                masks.insert(mask);
             }
             if !(0.0..=w as f32).contains(&layer.pivot[0])
                 || !(0.0..=h as f32).contains(&layer.pivot[1])
@@ -127,6 +139,14 @@ impl LiveArt {
                 {
                     return Err(format!("{part}/{action}: invalid local drawing keys"));
                 }
+            }
+        }
+        for layer in &self.layers {
+            if masks.contains(&layer.part) && layer.mask.is_some() {
+                return Err(format!("{}: nested or circular live mask", layer.part));
+            }
+            if layer.mask_only && !masks.contains(&layer.part) {
+                return Err(format!("{}: unused mask-only layer", layer.part));
             }
         }
         Ok(())
@@ -224,6 +244,8 @@ impl LiveArt {
                 pivot: l.pivot,
                 anchors: l.anchors.clone(),
                 sampling: l.sampling,
+                mask_bone: l.mask.as_deref().map(|part| indices[part]),
+                mask_only: l.mask_only,
                 frames: l.frames.iter().map(|name| tiles[name].clone()).collect(),
             })
             .collect();

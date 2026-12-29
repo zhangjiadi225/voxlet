@@ -30,16 +30,51 @@ fn texel(tile: vec4u, xy: vec2i) -> vec4f {
     return premul(unpack4x8unorm(pool[tile.x + u32(xy.y)*tile.y + u32(xy.x)]));
 }
 
-@fragment fn paint(v: Vertex) -> @location(0) vec4f {
-    let uv = v.pixel - 0.5;
+fn sample_tile(tile: vec4u, pixel: vec2f) -> vec4f {
+    let uv = pixel - 0.5;
     let center = round(uv);
-    if v.tile.w == 0u || all(abs(uv-center) < vec2f(0.001)) {
-        return texel(v.tile, vec2i(floor(v.pixel)));
+    if tile.w == 0u || all(abs(uv-center) < vec2f(0.001)) {
+        return texel(tile, vec2i(floor(pixel)));
     }
     let a = vec2i(floor(uv));
     let f = fract(uv);
-    return mix(mix(texel(v.tile, a), texel(v.tile, a+vec2i(1,0)), f.x),
-               mix(texel(v.tile, a+vec2i(0,1)), texel(v.tile, a+vec2i(1,1)), f.x), f.y);
+    return mix(mix(texel(tile, a), texel(tile, a+vec2i(1,0)), f.x),
+               mix(texel(tile, a+vec2i(0,1)), texel(tile, a+vec2i(1,1)), f.x), f.y);
+}
+
+@fragment fn paint(v: Vertex) -> @location(0) vec4f {
+    return sample_tile(v.tile, v.pixel);
+}
+
+struct Control {
+    mask: Quad,
+    bend: vec2f,
+    mask_card: u32,
+    padding: u32,
+}
+@group(0) @binding(6) var<storage, read> controls: array<Control>;
+
+@fragment fn paint_controlled(v: Vertex) -> @location(0) vec4f {
+    let slot = v.tile.w >> 1u;
+    if slot == 0u { return sample_tile(v.tile, v.pixel); }
+    let control = controls[slot - 1u];
+    var opacity = 1.0;
+    let mask = control.mask;
+    if mask.tile.y != 0u {
+        // Masks stay in their own pose. Transform the displayed point before
+        // pulling the consumer's pixel back through its local control mesh.
+        let p = vec3f(v.pixel, 1.0);
+        let m = vec2f(dot(mask.x.xyz, p), dot(mask.y.xyz, p));
+        if any(m <= vec2f(-0.5)) || any(m >= vec2f(mask.tile.yz) + 0.5) { return vec4f(0); }
+        opacity = sample_tile(mask.tile, m).a;
+        if opacity == 0.0 { return vec4f(0); }
+    }
+    // Barycentric centre weight, shared by all eight triangles. See coverage.rs.
+    let size = vec2f(v.tile.yz);
+    let center = size * 0.5 + control.bend;
+    let w = min(v.pixel / center, (size - v.pixel) / (size - center));
+    let source = v.pixel - control.bend * saturate(min(w.x, w.y));
+    return sample_tile(vec4u(v.tile.xyz, v.tile.w & 1u), source) * opacity;
 }
 
 @group(0) @binding(2) var canvas: texture_2d<f32>;

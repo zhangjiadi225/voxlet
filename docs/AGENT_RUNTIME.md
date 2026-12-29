@@ -26,6 +26,120 @@ The [relay code](../packages/web/examples/agent-runtime/relay.mjs) is a worked e
 3. Voxlet advances the movement over 480 ms, emits the sender's markers at 400 and 640 ms and renders the native effect tracks. The visual times and the marker subscriptions share the same constants. The event log never schedules the effect again. The relay keeps each of the four pixel drawings crisp by disabling cross-clip morphing and subframe interpolation for this example. Timed placement remains smooth. The relay has no combat rules.
 4. A full turn lasts 1,600 ms of simulation time. The scene uses the native renderer. The page owns instructions, scheduling, labels and the event log. Saving source exports the character definition, not a recording of the live session.
 
+## Record and replay a round
+
+Choose **从头录制** to start a fresh match. Change the next sender or press **蓝方轻晃** for a host-controlled spring, then choose **结束录制**. **重播场次** plays the confirmed turns on a new engine and stops at the end. Save both **导出记录** (`voxbot-relay.session.json`) and **导出场景 .vxc** (`voxbot-relay.vxc`). In [Studio](studio/README.md#检视二维分层录一段互动) choose **创作 → 互动记录 → 录制或打开 → 打开文件** and select the pair. **导出角色源文件** saves the editable drawing separately.
+
+For a standalone host, load two independent engines from the same bytes, apply the same actor setup, clock, camera and marker subscriptions, and disable automatic stepping. The relay binds its exact ordered packet strings and a version prefix in [mountRelay](../packages/web/examples/agent-runtime/relay.mjs). Studio accepts a plain bundle or the [trusted relay setup](../packages/web/examples/agent-runtime/setup.mjs) shared with the example. A custom host must reproduce its own setup. A source ID checks for a matching input and grants no authority to run setup commands from a file.
+
+To try a single actor, serve the exported `voxbot-relay.vxc` beside your own app page on localhost or HTTPS. The relay's development server serves only its own files. Run this module with the matching web package. It uses the bundle's original actor without the relay setup and logs two observations without opening a canvas.
+
+```ts
+import {
+  loadBundledVoxletWasm, recordVoxletSession, replayVoxletSession, voxletSessionSourceId,
+} from '@voxlet/web/runtime';
+
+const response = await fetch('./voxbot-relay.vxc');
+if (!response.ok) throw Error('Missing voxbot-relay.vxc');
+const bytes = new Uint8Array(await response.arrayBuffer());
+const sourceId = await voxletSessionSourceId(bytes, []);
+const wasm = await loadBundledVoxletWasm();
+await wasm.default?.();
+const create = wasm.WasmVoxletEngine.createHeadless;
+if (!create) throw Error('Update the web runtime for headless playback');
+
+const live = create();
+let recording;
+try {
+  live.loadVxc(bytes);
+  const session = recordVoxletSession(live, sourceId);
+  const before = session.controller.observeActors();
+  if (!before.ok) throw Error(before.reason);
+  const result = session.controller.act(before.cursor, [
+    { cmd: 'playActorClip', actor_id: 'hero_sprite', clip_id: 'turn' },
+  ]);
+  if (!result.ok) throw Error(result.reason);
+  if (!result.complete) throw Error('Unconfirmed turn');
+  session.stepObserved(120);
+  session.stepObserved(360);
+  recording = session.finish();
+} finally {
+  live.free?.();
+}
+
+const fresh = create();
+try {
+  fresh.loadVxc(bytes);
+  for (const { frame, events, batches } of replayVoxletSession(fresh, sourceId, recording)) {
+    console.log(frame?.timeMs, events, batches);
+  }
+} finally {
+  fresh.free?.();
+}
+```
+
+To try storyboard conversion in Studio, save `JSON.stringify(recording)` as `single.session.json`. First load `voxbot-relay.vxc` on the main stage. Then open the JSON in **互动记录 → 录制或打开 → 打开文件**. Studio checks the main stage's source before replacing its storyboard. The clip starts at 0 ms and the recording lasts 480 ms.
+
+- Give the recorder exclusive control from scene time zero. Use its `controller` for turns, `sendEffectCommand` for native effect tracks and `stepObserved` for every step. The recorder keeps fully accepted batches, each target's status, effect commands and ordered step sizes, including zero and skipped presentations. A missing frame still consumes the elapsed time.
+- The JSON contains the source ID, initial cast and ordered inputs. Version 1 covers turns, effects and steps. The first confirmed host edit selects version 2 at finish. Both omit unsubmitted decisions, seat tokens and control cursors. Use trusted host records only. Review actor data before sharing. A rejected read-only check can be corrected. Discard an interrupted recording after a partial or uncertain write.
+- Replay checks the source, cast, order, permissions and available bindings before dispatch. A matching engine also checks effect bindings without a renderer. Active clip IDs, combined budgets and device limits still depend on the actual execution. Consume the iterator to completion, including any commands after the final step. Discard the replay engine if validation or receipts diverge. Keep model calls, payments, notifications and other external actions out of the replay loop.
+- Use the same runtime version. Actor cursors guard logical writes. Current browser builds additionally detect out-of-band steps, including zero-time draws, and effect timeline changes with `sessionRevision()`. Neither mechanism captures arbitrary host state, input devices, view-only decorations, or a bundle swap. A [take](ANIMATION.md) captures one actor pose. It cannot reconstruct a full performance.
+
+### Record a confirmed hit
+
+For a separate recording on a canvas, use [live drawing picking](AUTHORING.md#picking-a-live-drawing) after a submitted frame to identify one actor and part. Check the generation and frame before issuing a host edit. Save the resolved identity and desired parameters. Replay never fires another pointer event.
+
+```ts
+// Inside the recording, after a successful pick on a multi-frame drawing.
+const receipt = session.edit(hit.actorId, { cmd: 'setLayerFrame', part: hit.part, frame: 1 });
+if (!receipt.ok) throw Error(receipt.reason);
+session.stepObserved(0);
+```
+
+The host allowlist contains `setLayerFrame` (zero-based index, explicit `null` to release), [`setActorPoseLayers`](ANIMATION.md#independent-gestures-on-separate-branches) and `setActorJointSprings`. Pass the actor separately. The engine confirms what actually took effect, including resolved origins and scene time. This input uses the current actor cursor even if the same drawing was already pinned. Check `sessionEdits` on older engines. A seat has no access to this method.
+
+### Seek, edit a copy and export
+
+The recording clock is the sum of input deltas. The actor clocks can differ. Seek applies every entry up to and including that boundary in its original order. Forward seeks return events since the previous sample. Backward seeks reload and replay the prefix. A preview between steps samples a temporary state. Persistent emitters, active particle bursts and cross-form morphs can require a disposable replay. Use a dedicated engine and release it on completion, error or cancellation.
+
+During a seek or a recut the player consumes every recorded step, including zero-length steps. On matching engines, `advanceSession` lets intermediate steps omit pose serialization and, for eligible 2D scenes, drawing. Native trails and events still advance once. The renderer falls back to a full draw when history depends on it. A normal `replayVoxletSession` iterator still requests a picture at every step. See the [comparison and limits](plans/live-performance/results.md#网页无画布重播).
+
+Continue the single-actor module above in a WebGPU browser. Replace its first input with a timed move and sample the copy on a separate canvas.
+
+```ts
+import { createVoxletSessionPlayer, editVoxletSession, voxletSessionFrames } from '@voxlet/web/runtime';
+
+const signal = new AbortController().signal;
+const canvas = document.createElement('canvas');
+const copyEngine = await wasm.WasmVoxletEngine.createOnCanvas(canvas, 1);
+const reset = () => { copyEngine.loadVxc(bytes); return copyEngine; };
+try {
+  const cut = await editVoxletSession(reset(), sourceId, recording, 0, {
+    op: 'act',
+    packets: [{ cmd: 'setActorTransform', actor_id: 'hero_sprite', position: [3, 0, 0], yaw: 0, duration_ms: 350 }],
+  }, signal);
+  const player = createVoxletSessionPlayer(reset, sourceId, cut);
+  for (const { time, duration } of voxletSessionFrames(cut, 30)) {
+    signal.throwIfAborted();
+    const frame = player.seek(time).frame ?? player.seek(time).frame;
+    if (!frame) throw Error('Frame unavailable');
+    console.log(time, duration, frame.actors[0]?.position);
+    // Copy the canvas before awaiting encoding. Pass the exact duration to the encoder.
+  }
+  player.seek(player.durationMs); // Check the tail without emitting an extra frame.
+} finally {
+  copyEngine.free?.();
+}
+```
+
+Choose an existing non-step entry by its `seq`. For example, replace a drawing input with `{ op: 'host', actorId, edit: { cmd: 'setLayerFrame', part, frame: 0 } }`. Editing keeps the operation class and actor scope, validates the original prefix and recomputes the suffix on a detached copy. Keep the original until the new cut succeeds. Repeating `seek(t)` reuses the delivered sample. Use `seek(t, true)` to request another presentation at the same time without re-emitting events.
+
+A host edit keeps its command. An effect keeps its operation and ID, when present. Replacement tracks can use only actor IDs already referenced by the original tracks or beam endpoints. They can change bones, sockets and offsets on those actors. World points are allowed only if the original command used a world point, and their coordinates may change.
+
+`voxletSessionFrames` uses the same integer frame boundaries as storyboards. It accepts a whole frame rate of 1–60 fps and a duration of 1–60,000 whole milliseconds. The [Studio recording panel](../apps/studio/src/features/projects/session/index.tsx) exports at 30 fps using the storyboard's aspect ratio. A 12-second recording produces 360 PNGs and an `animation.json` timing manifest. A failed or cancelled export discards the temporary renderer.
+
+`voxletSessionStoryboard(recording, actorIds)` copies only representable clip and agent state cues. Examine `issues` for the original entry number, time and reason before accepting a partial conversion. Queues, layer changes, springs and procedural effects stay in the recording.
+
 ## Decide from one observation
 
 The mounted `VoxletStageHandle` implements `VoxletController`. The standalone [runtime entry point](../packages/web/src/runtime.ts) works without importing React. For a raw WebAssembly engine call `createVoxletController(engine)` after loading the bundle. Check `actorControl`, `animationEvents` and `effectTimeline` on older engine builds.
@@ -119,7 +233,7 @@ A host can issue the following commands through `sendPacket` on a stage. Use act
 
 ### Timing, attachment and effects
 
-Use [action markers and priorities](ANIMATION.md) to report crossings and [native effect tracks](EFFECTS.md) to follow an actor, bone, socket or world point. One optional weighted bone subtree can overlay the base clip. A single flat drawing cannot separate its limbs. Shadow tracks draw soft projected ellipses. A host can also submit its own one-frame primitives.
+Use [action markers and priorities](ANIMATION.md) to report crossings and [native effect tracks](EFFECTS.md) to follow an actor, bone, socket or world point. A host can overlay a weighted bone subtree or [independent gestures on separate branches](ANIMATION.md#independent-gestures-on-separate-branches). A single flat drawing cannot separate its limbs. Shadow tracks draw soft projected ellipses. A host can also submit its own one-frame primitives.
 
 Decide each trigger and cancellation once in the host. Let the renderer own the lifetime of a scheduled clip. If the host overrides the effect clock, keep one authority for that clock. For a detached prop, sample at the event boundary before hiding its socket and retain the returned `worldFromSocket` transform in the host. Follow `logicalPosition` for contact and `position` for the visible attachment. A later frame's attachment is not evidence of the earlier pose. Frame observations include culled actors only if evaluated. A general attachment handoff or throw simulation is outside this API.
 
@@ -160,7 +274,7 @@ cargo test -p voxlet-ffi live_control
 cargo test -p voxlet-gpu effects
 cargo test -p voxlet-cli control_tests
 cargo test -p voxlet-compiler --test sprite_plan
-node --test packages/web/tests/control.mjs packages/web/tests/effects.mjs packages/web/tests/stage.mjs
+node --test packages/web/tests/control.mjs packages/web/tests/effects.mjs packages/web/tests/stage.mjs packages/web/tests/recording.mjs
 pnpm --filter @voxlet/react-native build
 node --test packages/react-native/tests/runtime.mjs
 ```

@@ -6,6 +6,8 @@ use voxlet_format::{
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::VoxletSimulation;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod picking_3d;
 mod staging;
 mod surface_drivers;
 
@@ -775,7 +777,7 @@ fn dense_shatter_and_morph_use_the_same_non_recursive_material_pairs_as_the_acto
     assert_eq!(bundle.bricks[0].frames[0].voxels, [1, 2, 3, 4, 5]);
 }
 
-fn sparse_test_bundle(cells: Vec<u32>, blocks: Vec<Vec<u32>>) -> VoxletWorldBundle {
+pub(super) fn sparse_test_bundle(cells: Vec<u32>, blocks: Vec<Vec<u32>>) -> VoxletWorldBundle {
     use voxlet_format::{SparseSurfaceVolume, VoxelBrickAsset, VoxelBrickFrame};
     let mut bundle = make_card_test_bundle();
     bundle.cards.clear();
@@ -1428,7 +1430,7 @@ fn indexed_delta_card_renders_exact_true_color_pixels_blend_shatter_and_morph() 
     );
 }
 
-fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
+pub(super) fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
     use voxlet_format::{SurfelAsset, SurfelLodLevel, SurfelSkinStream, UnpackedSurfel};
 
     let bmin = [-10.0, -10.0, 0.0];
@@ -1491,7 +1493,7 @@ fn skinned_sphere(count: usize) -> voxlet_format::SurfelAsset {
 
 mod world_upload;
 
-fn make_surfel_bundle(asset: voxlet_format::SurfelAsset) -> VoxletWorldBundle {
+pub(super) fn make_surfel_bundle(asset: voxlet_format::SurfelAsset) -> VoxletWorldBundle {
     use voxlet_format::SurfelRigBinding;
     let mut env = EnvironmentSpec {
         silk_bg_day_rgba: [22, 26, 36, 255],

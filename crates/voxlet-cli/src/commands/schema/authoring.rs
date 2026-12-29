@@ -148,6 +148,8 @@ fn live_source_schema() -> Value {
     let layer = json!({"type":"object","required":["part","pivot","frames"],"additionalProperties":false,
         "properties":{"part":{"type":"string"},"pivot":xy,"anchors":{"type":"object","additionalProperties":xy},
         "sampling":{"enum":["linear","nearest"]},"frames":{"type":"array","minItems":1,"items":{"type":"string"}},
+        "mask":{"type":"string","description":"ID of an unmasked part whose animated alpha clips this layer."},
+        "mask_only":{"type":"boolean","description":"Draw this part only as a mask for other layers."},
         "keys":{"type":"object","additionalProperties":{"type":"array","items":key}}}});
     let views = &mut props["representations"]["additionalProperties"]["oneOf"];
     views[0]["not"] = json!({"required":["live"]});

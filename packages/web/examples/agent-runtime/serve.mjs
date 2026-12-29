@@ -1,38 +1,32 @@
 // A development host for the example. Only explicitly listed build products
 // and sample inputs are served. There is no command endpoint or file upload.
 import { createServer } from 'node:http';
-import { readFile, access, readdir } from 'node:fs/promises';
+import { readFile, access } from 'node:fs/promises';
 import { extname } from 'node:path';
 
 const root = new URL('../../../../', import.meta.url);
 const files = new Map();
-for (const item of ['index.html', 'screen.css', 'main.mjs', 'relay.mjs']) {
+for (const item of ['index.html', 'screen.css', 'main.mjs', 'relay.mjs', 'setup.mjs']) {
   files.set('/' + item, new URL(item, import.meta.url));
 }
 files.set('/', files.get('/index.html'));
 // Check the runtime graph as well as its entry points. A stale dist/ can
 // contain index.js without any of the newer controller or effect modules.
 const required = {
-  web: ['runtime', 'wasmLoader', 'authoring', 'frame', 'control', 'turnTools', 'effects'],
-  protocol: ['index', 'tools', 'control', 'effects', 'authoring', 'authoringSession'],
+  web: [
+    'runtime', 'wasmLoader', 'authoring', 'frame', 'gestures', 'control', 'turnTools', 'effects',
+    'recording/index', 'recording/session', 'recording/edits', 'recording/inputs', 'recording/format',
+    'recording/replay', 'recording/clock', 'recording/storyboard',
+  ],
+  protocol: ['index', 'tools', 'control', 'effects', 'livePicking', 'authoring', 'authoringSession'],
 };
 const missing = [];
 for (const [pkg, modules] of Object.entries(required)) {
   const path = 'packages/' + pkg + '/dist/';
   const dir = new URL(path, root);
-  let entries;
-  try {
-    entries = await readdir(dir);
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-    missing.push(path);
-    continue;
-  }
-  for (const name of entries) {
-    if (name.endsWith('.js')) files.set('/' + pkg + '/' + name, new URL(name, dir));
-  }
   for (const module of modules) {
-    if (!entries.includes(module + '.js')) missing.push(path + module + '.js');
+    const name = module + '.js';
+    files.set('/' + pkg + '/' + name, new URL(name, dir));
   }
 }
 for (const name of ['voxlet_ffi.js', 'voxlet_ffi_bg.wasm']) {

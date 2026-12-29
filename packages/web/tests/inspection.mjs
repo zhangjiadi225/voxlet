@@ -2,7 +2,69 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { supportsVoxletExport } from '@voxlet/protocol';
-import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerOverride } from '../dist/inspection.js';
+import { liveLayerHitRegions, getLiveLayers, inspectTake, inspectView, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from '../dist/inspection.js';
+
+test('coarse picks skip live candidates before depth selection and verify legacy results', () => {
+  const options = { excludeLiveLayers: true };
+  const legacy = {
+    pickActorAt: () => 'front',
+    getInspectionMetaJson: () => JSON.stringify({
+      actors: [{ id: 'front', layerCanvas: [16, 16] }, { id: 'card', layerCanvas: null }],
+    }),
+  };
+  const current = {
+    ...legacy,
+    pickNonLayeredActorAt(...args) {
+      assert.deepEqual(args, [-0.5, 1, 2]);
+      return 'card';
+    },
+  };
+  const pick = engine => pickActorAt(engine, -0.5, 1, 2, options);
+  assert.equal(pickActorAt(current, -0.5, 1, 2), 'front');
+  assert.equal(pick(current), 'card');
+  assert.equal(pick(legacy), null);
+  legacy.pickActorAt = () => 'card';
+  assert.equal(pick(legacy), 'card');
+  assert.equal(pick({ ...legacy, pickNonLayeredActorAt: () => undefined }), null);
+  assert.equal(pick({ ...legacy, getInspectionMetaJson: undefined }), null);
+  assert.equal(pickActorAt({ pickActorAt: () => 'card' }, 0, 0, 1), 'card');
+});
+
+test('live picks distinguish visible parts, transparent pixels and unavailable samples', () => {
+  const hit = { actorId: 'left', part: 'hat', frame: 0, local: [11.75, 24] };
+  const picked = { ok: true, loadGeneration: 2, frameId: 37, hasLiveLayers: true, hit };
+  const call = value => pickLiveLayerAt({
+    pickLiveLayerAtJson(x, y) {
+      assert.deepEqual([x, y], [-0.5, 1]);
+      return JSON.stringify(value);
+    },
+  }, -0.5, 1);
+  for (const response of [picked, { ...picked, hit: null }, { ...picked, hit: null, hasLiveLayers: false },
+    { ok: false, reason: 'staleSample' }, { ok: false, reason: 'noFrame' }]) {
+    assert.deepEqual(call(response), response);
+  }
+  for (const invalid of [{ ...picked, frameId: -1 }, { ...picked, hasLiveLayers: false },
+    { ...picked, hit: { ...hit, actorId: '*' } }, { ...picked, hit: { ...hit, local: [NaN, 0] } }]) {
+    assert.equal(call(invalid).reason, 'invalidResponse');
+  }
+  assert.equal(pickLiveLayerAt(null, 0, 0).reason, 'noScene');
+  assert.equal(pickLiveLayerAt({}, 0, 0).reason, 'unavailable');
+  const engine = { pickLiveLayerAtJson: () => '{' };
+  for (const y of [NaN, Infinity, null, '0']) {
+    assert.equal(pickLiveLayerAt(engine, 0, y).reason, 'invalidPoint');
+  }
+  assert.equal(pickLiveLayerAt(engine, 1.1, 0).reason, 'invalidPoint');
+  assert.equal(pickLiveLayerAt(engine, 0, 0).reason, 'invalidResponse');
+});
+
+test('timed subtrees and layer picks require independent playback support', () => {
+  const legacy = { getRuntimeCapabilitiesJson: () => '{}' };
+  assert.equal(runtimeCapabilities(legacy, null).actorPoseLayers, false);
+  assert.equal(runtimeCapabilities(legacy, null).liveLayerPicking, false);
+  const current = { getRuntimeCapabilitiesJson: () => '{"actorPoseLayers":true}', pickLiveLayerAtJson() {} };
+  assert.equal(runtimeCapabilities(current, null).actorPoseLayers, true);
+  assert.equal(runtimeCapabilities(current, null).liveLayerPicking, true);
+});
 
 test('live edits preserve explicit pins and never queue across scene boundaries', () => {
   const writes = [];
@@ -79,4 +141,20 @@ test('main camera reads cannot silently fall back to a supplied view or another 
   const legacy = { getActorPoseForViewJson: () => JSON.stringify(pose) };
   assert.equal(inspectView(legacy, 'hero', 'face').reason, 'unsupported');
   assert.equal(inspectTake(legacy, 'hero', 'face').reason, 'unsupported');
+});
+
+test('cursor spans reject malformed regions without broadening the hit area', () => {
+  const expected = { ok: true, loadGeneration: 9, frameId: 2, hasLiveLayers: true, regions: [[0, 0.1, 1, 0.7]] };
+  const ask = result => liveLayerHitRegions({
+    inspectJson(payload) {
+      assert.deepEqual(JSON.parse(payload), { op: 'liveLayerHitRegions', ndcX: -1, ndcY: 0.5 });
+      return JSON.stringify(result);
+    },
+  }, -1, 0.5);
+  assert.deepEqual(ask(expected), expected);
+  for (const regions of [null, [null], [[0, 0, 1]], [[0, -0.01, 1, 1]], [[0, 0.5, 0.2, 0.5]]]) {
+    assert.equal(ask({ ...expected, regions }).reason, 'invalidResponse');
+  }
+  assert.equal(ask({ ...expected, hasLiveLayers: false }).reason, 'invalidResponse');
+  assert.equal(ask({ ok: false, reason: 'staleSample' }).reason, 'staleSample');
 });

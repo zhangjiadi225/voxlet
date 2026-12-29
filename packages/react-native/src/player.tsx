@@ -8,7 +8,7 @@ import {
   type VoxletHostPacket,
 } from '@voxlet/protocol';
 
-import { isVoxletNativeAvailable } from './native.js';
+import { getRuntimeCapabilities, isVoxletNativeAvailable } from './native.js';
 import { createViewHandle, type NativeInspectionView, type VoxletViewHandle } from './runtime.js';
 
 export type { VoxletEngineEvent, VoxletHostPacket } from '@voxlet/protocol';
@@ -93,8 +93,9 @@ export const VoxletView = React.forwardRef<VoxletViewHandle, VoxletViewProps>(fu
   const serializedReloadKey = reloadKey !== undefined ? String(reloadKey) : '';
   // A different ref object detaches old requests even if React reuses the native view.
   const selection = useMemo(() => React.createRef<NativeInspectionView>(), [bundleUri, serializedReloadKey]);
-  React.useImperativeHandle(ref, () => createViewHandle(selection, bundleUri, serializedReloadKey),
-    [selection, bundleUri, serializedReloadKey]);
+  React.useImperativeHandle(ref, () => createViewHandle(selection, bundleUri, serializedReloadKey,
+    NativeComponent ? getRuntimeCapabilities() : { liveLayerPicking: false }),
+    [selection, bundleUri, serializedReloadKey, NativeComponent]);
 
   if (!NativeComponent || !isVoxletNativeAvailable()) {
     return <>{fallback}</>;

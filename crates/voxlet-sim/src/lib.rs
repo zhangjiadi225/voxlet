@@ -205,7 +205,8 @@ struct ActorRuntime {
     override_clip_id: Option<String>,
     clip_clock_ms: f64,
     animation: Option<Box<animation::ActorAnimation>>,
-    pose_layer: Option<std::sync::Arc<animation::BoundPoseLayer>>,
+    pose_layers: Option<std::sync::Arc<animation::BoundPoseLayers>>,
+    joint_springs: Option<std::sync::Arc<animation::BoundJointSprings>>,
     stop_hold_remaining_ms: f32,
     last_stop_idx: Option<usize>,
     transition_from_clip_id: Option<String>,
@@ -609,10 +610,24 @@ impl VoxletSimulation {
 
     /// Picks the closest actor hit in normalized device coordinates (`ndc_x, ndc_y` in `[-1, 1]`).
     pub fn pick_actor_at_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
+        self.pick_actor_if(ndc_x, ndc_y, aspect, |_| true)
+    }
+
+    fn pick_actor_if(
+        &self,
+        ndc_x: f32,
+        ndc_y: f32,
+        aspect: f32,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         let (target, right, up, forward, half_w, half_h) = self.camera.ortho_basis(aspect);
         let mut best: Option<(f32, f32, &str)> = None;
         let frame = self.interaction_poses();
         for (idx, st) in self.actors.iter().enumerate() {
+            let id = &self.bundle.actors[idx].id;
+            if !eligible(id) {
+                continue;
+            }
             let (actor_hw, actor_h) = self.actor_visual_bounds(idx);
             let spring = Vec3::from_array(st.agent.spring_pos);
             let root = frame
@@ -639,7 +654,7 @@ impl VoxletSimulation {
                     }
                 };
                 if replace {
-                    best = Some((depth, dist2, self.bundle.actors[idx].id.as_str()));
+                    best = Some((depth, dist2, id));
                 }
             }
         }
@@ -1440,9 +1455,9 @@ impl VoxletSimulation {
                 && pass.is_none()
                 && backdrop.is_none()
                 && st
-                    .pose_layer
+                    .pose_layers
                     .as_ref()
-                    .is_none_or(|layer| layer.spec.weight == 0.)
+                    .is_none_or(|layers| !layers.active_at(self.time_ms))
                 && rig.extensions.is_none()
                 && agent.emotion_burst_remaining_ms <= 0.0
                 && !self.speech_bubbles.iter().any(|b| b.actor_id == spec.id)
@@ -1477,7 +1492,9 @@ impl VoxletSimulation {
                 scale_mul,
                 effective_clip_id,
                 clip_clock_ms,
-                st.pose_layer.as_ref(),
+                st.pose_layers.as_ref(),
+                st.joint_springs.as_ref(),
+                self.time_ms,
                 self.camera.yaw_rad,
                 deform,
                 &agent.param_overrides,
@@ -1535,6 +1552,7 @@ impl VoxletSimulation {
                 .and_then(|list| list.last_mut())
                 .filter(|p| p.actor_index == actor_idx)
             {
+                pose.frame_remainder_ms = self.clock_remainder_ms;
                 if spec.behavior.is_stationary() {
                     pose.placement = Some(observation::TakePlacement {
                         position: (st.position + shift).to_array(),

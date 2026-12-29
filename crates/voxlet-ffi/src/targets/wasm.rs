@@ -197,6 +197,13 @@ impl WasmVoxletEngine {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    #[wasm_bindgen(js_name = advanceSession)]
+    pub fn advance_session(&mut self, dt_ms: f32) -> Result<String, JsValue> {
+        self.runtime
+            .advance_session(dt_ms)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
     #[wasm_bindgen(js_name = getPerformanceJson)]
     pub fn get_performance_json(&self) -> String {
         self.runtime.performance_json()
@@ -226,6 +233,13 @@ impl WasmVoxletEngine {
     ) -> Result<(), JsValue> {
         self.runtime
             .set_layer_override_json(actor_id, part, edit_json)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = previewObserved)]
+    pub fn preview_observed(&mut self, dt_ms: f32) -> Result<String, JsValue> {
+        self.runtime
+            .preview_observed_json(dt_ms)
             .map_err(|e| JsValue::from_str(&e))
     }
 
@@ -271,6 +285,18 @@ impl WasmVoxletEngine {
             .ok_or_else(|| JsValue::from_str("card projection requires a rendering surface"))?;
         gpu.renderer
             .set_card_uv_projection(card_id, coefficients)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    #[wasm_bindgen(js_name = sessionRevision)]
+    pub fn session_revision(&self) -> u32 {
+        self.runtime.session_revision
+    }
+
+    #[wasm_bindgen(js_name = checkEffectCommand)]
+    pub fn check_effect_command(&self, json: &str) -> Result<(), JsValue> {
+        self.runtime
+            .check_effect_command(json)
             .map_err(|e| JsValue::from_str(&e))
     }
 
@@ -347,6 +373,19 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = pickActorAt)]
     pub fn pick_actor_at(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
         self.runtime.pick_actor_at_ndc(ndc_x, ndc_y, aspect)
+    }
+
+    #[wasm_bindgen(js_name = pickNonLayeredActorAt)]
+    pub fn pick_non_layered_actor_at(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<String> {
+        self.runtime
+            .sim
+            .as_ref()?
+            .pick_non_layered_actor_at_ndc(ndc_x, ndc_y, aspect)
+    }
+
+    #[wasm_bindgen(js_name = pickLiveLayerAtJson)]
+    pub fn pick_live_layer_at_json(&self, ndc_x: f32, ndc_y: f32) -> String {
+        self.runtime.pick_live_layer_at_json(ndc_x, ndc_y)
     }
 
     #[wasm_bindgen(js_name = getSpeechBubblesJson)]

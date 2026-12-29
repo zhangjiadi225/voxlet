@@ -1,0 +1,138 @@
+{
+  "schema_version": 5,
+  "entity_id": "lantern_fox",
+  "display_name": "Lantern · Wide Gaze Target",
+  "license": "MIT",
+  "tags": ["original", "pixel", "gaze", "a5"],
+  "parts": {
+    "cranium": { "role": "head" },
+    "sclera": { "role": "eye_socket", "parent": "cranium" },
+    "iris": { "role": "pupil", "parent": "sclera" },
+    "lid": { "role": "eyelid", "parent": "sclera" }
+  },
+  "actions": {},
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [40, 32],
+      "world_height": 64,
+      "palette": {
+        "k": "#23172b",
+        "o": "#d96c3b",
+        "c": "#f5cba0",
+        "w": "#fffaf0",
+        "e": "#2c6e58",
+        "g": "#f7ffe0",
+        "n": "#8f3834"
+      },
+      "layers": [
+        {
+          "part": "cranium",
+          "offset": [20, 16],
+          "pivot": [12, 9],
+          "anchors": { "center": [12, 9] },
+          "frames": [
+            [
+              "..kk................kk..",
+              ".kook..............kook.",
+              ".konok............konok.",
+              "koonook..........koonook",
+              "kooookkkkkkkkkkkkkkooook",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kccooooooooccoooooooocck",
+              "kcccooooooonnoooooooccck",
+              ".kccccooooonnooooocccck.",
+              ".kccccccccckkccccccccck.",
+              "..kcccccccccccccccccck..",
+              "...kkcccccccccccccckk...",
+              ".....kkkkkkkkkkkkkk....."
+            ]
+          ]
+        },
+        {
+          "part": "sclera",
+          "offset": [0, 0],
+          "pivot": [9, 2],
+          "anchors": { "center": [9, 2] },
+          "frames": [
+            [
+              "wwwwwww....wwwwwww",
+              "wwwwwww....wwwwwww",
+              "wwwwwww....wwwwwww",
+              "wwwwwww....wwwwwww",
+              "wwwwwww....wwwwwww"
+            ]
+          ]
+        },
+        {
+          "part": "iris",
+          "offset": [0, 0],
+          "pivot": [7, 1],
+          "anchors": { "center": [7, 1] },
+          "frames": [
+            [
+              "gee........gee",
+              "eke........eke",
+              "eee........eee"
+            ]
+          ],
+          "poses": {
+            "gaze_center": {},
+            "gaze_left": { "shift": [-2, 0] },
+            "gaze_right": { "shift": [2, 0] },
+            "gaze_up": { "shift": [0, -1] },
+            "gaze_down": { "shift": [0, 1] },
+            "gaze_up_left": { "shift": [-2, -1] },
+            "gaze_up_right": { "shift": [2, -1] },
+            "gaze_down_left": { "shift": [-2, 1] },
+            "gaze_down_right": { "shift": [2, 1] }
+          }
+        },
+        {
+          "part": "lid",
+          "offset": [0, 0],
+          "pivot": [9, 3],
+          "frames": [
+            [
+              "kkkkkkk....kkkkkkk",
+              "..................",
+              "..................",
+              "..................",
+              "..................",
+              "..................",
+              ".................."
+            ],
+            [
+              "ooooooo....ooooooo",
+              "ooooooo....ooooooo",
+              "kkkkkkk....kkkkkkk",
+              "..................",
+              "..................",
+              "..................",
+              ".................."
+            ],
+            [
+              "ooooooo....ooooooo",
+              "ooooooo....ooooooo",
+              "ooooooo....ooooooo",
+              "ooooooo....ooooooo",
+              "kkkkkkk....kkkkkkk",
+              "ooooooo....ooooooo",
+              ".................."
+            ]
+          ],
+          "poses": {
+            "lid_open": { "frame": 0 },
+            "lid_half": { "frame": 1 },
+            "lid_closed": { "frame": 2 }
+          }
+        }
+      ]
+    }
+  }
+}

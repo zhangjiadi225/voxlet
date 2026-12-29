@@ -1,7 +1,9 @@
 import {
   supportsVoxletExport,
   decodeVoxletControl,
+  decodeVoxletLiveLayerPick,
   encodeVoxletCommand,
+  validVoxletPickPoint,
   type VoxletEffectCommand,
   type VoxletEffectRequest,
   type VoxletEffectResult,
@@ -12,6 +14,8 @@ import {
   type VoxletObservation,
   type VoxletObservationOptions,
   type VoxletInspectionRequest,
+  type VoxletLiveLayerPick,
+  type VoxletLiveLayerPickRequest,
   type VoxletPoseResult,
   type VoxletRuntimeCapabilities,
   type VoxletTake,
@@ -22,6 +26,8 @@ import {
 /** Methods resolve against this mounted renderer, never a global "last active" view. */
 export interface VoxletViewHandle {
   getRuntimeCapabilities(): Promise<VoxletRuntimeCapabilities>;
+  /** Submitted live drawing at the time of native inspection. Top left is (-1, +1). */
+  pickLiveLayerAt(ndcX: number, ndcY: number): Promise<VoxletLiveLayerPick>;
   sendEffectCommand(command: VoxletEffectCommand): Promise<VoxletEffectResult>;
   observeActors(options?: VoxletObservationOptions): Promise<VoxletObservation>;
   checkActions(cursor: string, packets: VoxletAgentPacket[]): Promise<VoxletActionCheck>;
@@ -48,6 +54,12 @@ export function readCapabilities(raw?: string): VoxletRuntimeCapabilities {
   return {
     runtimeActors: caps?.runtimeActors === true,
     actorControl: caps?.actorControl === true,
+    actorPoseLayers: caps?.actorPoseLayers === true,
+    actorJointSprings: caps?.actorJointSprings === true,
+    sessionEdits: caps?.sessionEdits === true,
+    layerMasks: caps?.layerMasks === true,
+    layerBend: caps?.layerBend === true,
+    liveLayerPicking: caps?.liveLayerPicking === true,
     animationEvents: caps?.animationEvents === true,
     effectTimeline: caps?.effectTimeline === true,
     rigDrivers: caps?.rigDrivers === true,
@@ -66,8 +78,10 @@ export function readCapabilities(raw?: string): VoxletRuntimeCapabilities {
 type Selection = { readonly current: NativeInspectionView | null };
 type Inspection = Exclude<VoxletInspectionRequest, { op: 'capabilities' }>;
 
-export function createViewHandle(selection: Selection, uri: string, key: string): VoxletViewHandle {
-  const send = async (request: VoxletInspectionRequest | VoxletControlRequest | VoxletEffectRequest) => {
+export function createViewHandle(
+  selection: Selection, uri: string, key: string, installed?: Pick<VoxletRuntimeCapabilities, 'liveLayerPicking'>
+): VoxletViewHandle {
+  const send = async (request: VoxletInspectionRequest | VoxletControlRequest | VoxletEffectRequest | VoxletLiveLayerPickRequest) => {
     const view = selection.current;
     if (!view) return { reason: 'noScene' } as const;
     if (!view.inspectJson) return { reason: 'unsupported' } as const;
@@ -115,6 +129,16 @@ export function createViewHandle(selection: Selection, uri: string, key: string)
   };
 
   return {
+    async pickLiveLayerAt(ndcX, ndcY) {
+      if (installed && !installed.liveLayerPicking) return { ok: false, reason: 'unavailable' };
+      const view = selection.current;
+      if (!view) return { ok: false, reason: 'noScene' };
+      if (!validVoxletPickPoint(ndcX, ndcY)) return { ok: false, reason: 'invalidPoint' };
+      const { raw, reason } = await send({ op: 'pickLiveLayerAt', ndcX, ndcY });
+      if (selection.current !== view) return { ok: false, reason: 'staleSample' };
+      if (reason) return { ok: false, reason: reason === 'unsupported' ? 'unavailable' : reason };
+      return decodeVoxletLiveLayerPick(raw);
+    },
     async sendEffectCommand(command) {
       const { raw, reason } = await send({ op: 'effect', command });
       if (reason) return { ok: false, reason };

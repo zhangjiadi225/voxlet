@@ -76,6 +76,12 @@ pub(super) fn live_layer(
     let mut data = json!({"kind":"pixels","canvas":art.canvas,"layer_index":index,"live":true,
         "pivot":layer.pivot,"anchors":layer.anchors,"sampling":layer.sampling,
         "keys":layer.keys,"frame_count":layer.frames.len(),"first_frame":frame.unwrap_or(0),"frames":frames});
+    if let Some(mask) = &layer.mask {
+        data["mask"] = json!(mask);
+    }
+    if layer.mask_only {
+        data["mask_only"] = json!(true);
+    }
     if include_tiles {
         for name in frames {
             data["tiles"][name] = json!(live.tiles.get(name).ok_or("missing tile")?);

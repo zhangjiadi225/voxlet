@@ -99,8 +99,8 @@ pub(crate) fn pack_morph_table(point_count: usize, table: &SurfelMorphTable) -> 
     out
 }
 
-#[derive(Default)]
-struct ViewLodHistory {
+#[derive(Clone, Default)]
+pub(super) struct ViewLodHistory {
     frame_id: u64,
     roster_revision: u64,
     version: u64,
@@ -193,7 +193,7 @@ pub(crate) struct SurfelRendererState {
     pub max_points_per_frame: u32,
     fixed_detail: Option<SurfelDetail>,
     cached_pre_bg: Option<Arc<wgpu::BindGroup>>,
-    view_lods: HashMap<String, ViewLodHistory>,
+    pub(super) view_lods: HashMap<String, ViewLodHistory>,
     has_view_drivers: bool,
     pub dummy_u32_buf: wgpu::Buffer,
     pub morph_weights_buf: wgpu::Buffer,

@@ -165,7 +165,13 @@ impl VoxletSimulation {
                 self.play_actor_clip(&actor_id, &clip_id, &mut report);
             }
             HostPacket::SetActorPoseLayer { actor_id, layer } => {
-                self.set_actor_pose_layer(&actor_id, layer.as_ref(), &mut report)?;
+                self.set_actor_pose_layers(&actor_id, layer.as_ref(), None, &mut report)?;
+            }
+            HostPacket::SetActorPoseLayers { actor_id, layers } => {
+                self.set_actor_pose_layers(&actor_id, None, Some(&layers), &mut report)?;
+            }
+            HostPacket::SetActorJointSprings { actor_id, joints } => {
+                self.set_actor_joint_springs(&actor_id, &joints, &mut report)?;
             }
             HostPacket::SetClipMarkers {
                 actor_id,

@@ -23,7 +23,7 @@ import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features
 import { TimelineDock, useActorInspection, type DockMode } from './features/timeline';
 import {
   StageViewport,
-  LayerPanel, useLayerPreview,
+  LayerPanel, useLayerPreview, type LayerPartSelection,
   useCalibration, captureTake, renderTake, takeAt, type Take,
 } from './features/viewport';
 import {
@@ -221,6 +221,7 @@ export const App: React.FC = () => {
     sync: syncTelemetry, clear: clearInspection, refresh: refreshInspection,
   } = inspection;
   const layerView = useLayerPreview(inspectionMeta);
+  const [layerPart, setLayerPart] = useState<LayerPartSelection>();
   const wardrobe = useWardrobe(stageRef, inspectionMeta, refreshInspection, setStatusText);
 
   // Storyboard director sequence state
@@ -635,7 +636,7 @@ export const App: React.FC = () => {
     stopShowcase();
     setPrevClipId('');
     setActiveClipId('');
-    refreshInspection(actorId);
+    return refreshInspection(actorId);
   }, [refreshInspection, stopShowcase, stopStoryboard]);
 
   const triggerAssetClip = useCallback(
@@ -782,7 +783,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (importerOpen || exporterOpen || mcpModalOpen) return;
+      // A native modal makes the editor inert, but its keys still reach window.
+      if (importerOpen || exporterOpen || mcpModalOpen || document.querySelector('dialog[open]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (calibration.view?.locked && ['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyR'].includes(e.code)) return;
@@ -1223,6 +1225,11 @@ export const App: React.FC = () => {
       })),
     [projectAssets, selectedAsset.id, lang]
   );
+  const layerMeta = inspectionMeta?.actors?.some(actor => actor.layerCanvas) ? inspectionMeta : null;
+  const layerPick = inspectorTab === 'motion' && layerMeta && !calibrating &&
+    !importerOpen && !exporterOpen && !mcpModalOpen
+    ? { meta: layerMeta, onSelectActor: handleSelectInspectActor, onSelectPart: setLayerPart }
+    : undefined;
   const defaultActorId = inspectionMeta?.actorId || selectedAsset.actorId;
   return (
     <div
@@ -1314,6 +1321,7 @@ export const App: React.FC = () => {
           telemetry={telemetry}
           surfaceView={surfaceView && inspectionMeta !== null && !layerView}
           layerPreview={layerView?.preview}
+          layerPick={layerPick}
           clips={clipList}
           clipPickerOpen={clipPickerOpen}
           activeShowcase={activeShowcase}
@@ -1370,13 +1378,19 @@ export const App: React.FC = () => {
           creationStatus={<ProjectStatus controls={projects} />}
           creation={<ProjectPanel key={selectedAsset.id} controls={projects} asset={selectedAsset}
             assets={projectAssets} meta={calibrating ? null : inspectionMeta} board={storyboard} clip={activeClipId}
+            beginSession={() => {
+              selectionRequestRef.current += 1;
+              stopShowcase();
+              stopStoryboard();
+            }}
             select={handleUserSelectAsset} inspectActor={handleSelectInspectActor} fit={setFitFrame} change={changeBoard}
             undo={previousBoard} />}
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}
-          layers={inspectionMeta?.actors?.some(actor => actor.layerCanvas) && (
-            <LayerPanel key={cacheEpoch} stage={stageRef} meta={inspectionMeta} telemetry={telemetry}
-              view={layerView} onSelectActor={handleSelectInspectActor} sync={syncTelemetry} />
+          layers={layerMeta && (
+            <LayerPanel key={cacheEpoch} stage={stageRef} meta={layerMeta} telemetry={telemetry}
+              view={layerView} selectedPart={layerPart} onSelectPart={setLayerPart}
+              onSelectActor={handleSelectInspectActor} sync={syncTelemetry} />
           )}
           selectedAsset={{ ...selectedAsset, cameraPresets }}
           nightBlend={nightBlend}

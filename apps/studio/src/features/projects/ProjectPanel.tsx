@@ -6,6 +6,7 @@ import {
   IconTrash, IconUpload, localizeAssetLabel, shortClipLabel, useI18n,
 } from '../../shared';
 import { ColorPanel } from './ColorPanel';
+import { SessionPanel } from './session';
 import { MotionPanel } from '../motion';
 import { canExportTrack, frameSize } from './sequence';
 import { effectDefaults, supportsRoles } from './templates';
@@ -26,6 +27,7 @@ type Props = {
   clip?: string;
   fit: (value: boolean) => void;
   change: (board: Board, undo?: boolean) => void;
+  beginSession: () => void;
   undo?: Board;
   select: (asset: StudioAsset) => void;
   inspectActor: (actor: string) => void;
@@ -44,7 +46,7 @@ export function ProjectStatus({ controls }: Pick<Props, 'controls'>) {
   </div>;
 }
 
-export function ProjectPanel({ controls, asset, assets, meta, board, clip, change, undo, fit, select, inspectActor }: Props) {
+export function ProjectPanel({ controls, asset, assets, meta, board, clip, change, undo, fit, select, inspectActor, beginSession }: Props) {
   const { tr, lang } = useI18n();
   const { works, busy, preview } = controls;
   const file = useRef<HTMLInputElement>(null);
@@ -104,6 +106,7 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
       'Save this project in Calibrate. Open another asset or project to edit cues.',
       '请在「校准」保存此工程。打开其他素材或工程即可编辑分镜。')}</div>}
 
+    {!controls.calibration && <SessionPanel controls={controls} meta={meta} board={board} change={change} begin={beginSession} />}
     {!controls.calibration && <MotionPanel controls={controls} drawing={asset.drawing} />}
     {!controls.calibration && <ColorPanel controls={controls} asset={asset} assets={assets}
       meta={meta} select={select} inspectActor={inspectActor} />}

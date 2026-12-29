@@ -96,7 +96,7 @@ impl AssetPackWire {
         for (rig, ext) in rigs.iter_mut().zip(self.rig_extensions) {
             rig.extensions = ext;
         }
-        crate::live_layers::apply_table(&mut rigs, layers)?;
+        crate::live_layers::apply_table(&mut rigs, layers, self.required_capabilities)?;
         let mut surfels = Vec::with_capacity(self.surfels.len());
         for (ws, mt) in self.surfels.into_iter().zip(self.morph_tables) {
             let mut asset = ws.into_asset()?;
@@ -118,7 +118,7 @@ impl AssetPackWire {
         if self.required_capabilities != pack.required_capabilities() {
             return Err(FormatError::Codec("vxpack capability mismatch".into()));
         }
-        crate::drivers::validate_extensions(&pack.rigs, &pack.surfels, &pack.cards, limits)?;
+        pack.validate_extensions(limits)?;
         Ok(pack)
     }
 }
@@ -128,14 +128,14 @@ impl VoxletAssetPack {
         crate::v6::required_capabilities(&self.rigs, &self.surfels)
     }
 
+    /// Check cross-asset extension references and budgets before serialization.
+    pub fn validate_extensions(&self, limits: &VoxletLimits) -> Result<(), FormatError> {
+        crate::drivers::validate_extensions(&self.rigs, &self.surfels, &self.cards, limits)
+    }
+
     pub fn encode_vxpack(&self) -> Result<Vec<u8>, FormatError> {
         let caps = self.required_capabilities();
-        crate::drivers::validate_extensions(
-            &self.rigs,
-            &self.surfels,
-            &self.cards,
-            &VoxletLimits::default(),
-        )?;
+        self.validate_extensions(&VoxletLimits::default())?;
         let wire_surfels: Vec<WireSurfelAsset> = self
             .surfels
             .iter()

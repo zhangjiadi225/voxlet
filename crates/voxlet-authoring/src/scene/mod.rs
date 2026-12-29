@@ -358,7 +358,12 @@ impl Cast {
             });
         }
         bind_equipment(&mut world, &choices)?;
-        self.bind_interactions(&mut world.environment.interactions, &fittings, &sources)?;
+        let stage = Stage {
+            cast: self,
+            sources,
+            fittings: fittings.actors,
+        };
+        stage.bind_interactions(&mut world, &fittings.maps)?;
         let mut report = validate_world_bundle(&world, &limits);
         report
             .errors
@@ -367,11 +372,7 @@ impl Cast {
             return Err(report.errors.join(", "));
         }
         let mut scene = Scene {
-            stage: Stage {
-                cast: self,
-                sources,
-                fittings: fittings.actors,
-            },
+            stage,
             world,
             maps: fittings.maps,
         };

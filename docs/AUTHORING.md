@@ -233,6 +233,71 @@ The scene carries a required live-layer capability in VXC v6. The standalone ass
 
 In Studio, import the resulting `.vxc`, pause, and open **2D layers**. Try drawing 1 on `eye`, move or hide `bangs`, or rotate `forearm`. **Reset actor** resamples the current clip at its current time. These adjustments are temporary and local to the selected actor. Export a transparent PNG at the preview size to capture them. To see the authored gesture, reset the actor, select **wave**, and seek to 720 ms.
 
+### Binding live anchors in a cast
+
+Name the point in the layer's `anchors`, then use its actor, part and anchor IDs in `cast.environment.interactions`. In the [writing example](../crates/voxlet-authoring/tests/live_interactions.rs), the left hand has `"pivot": [40, 200]` and `"anchors": {"nib": [20, 200]}`. The fragment below attaches a marker near the nib and drives the desk's `ink` parameter as the nib approaches a mark on the paper.
+
+```json
+{
+  "follows": [{
+    "source": {"actor": "writer", "part": "hand.l", "anchor": "nib", "offset": [2, 0, 0]},
+    "target": {"actor": "token", "part": "body", "anchor": "pin"}
+  }],
+  "contacts": [{
+    "source": {"actor": "writer", "part": "hand.l", "anchor": "nib"},
+    "target": {"actor": "desk", "part": "paper", "anchor": "mark"},
+    "radius": 1, "falloff": 4, "response": {"actor": "desk", "param": "ink"}
+  }]
+}
+```
+
+Composition subtracts the pivot from the absolute canvas point and adds the optional part-local `offset`. The follow source becomes `[-18, 0, 0]` in source pixels. Keep the tile origin and transparent crop out of this calculation. The evaluated bone applies the hierarchy, canvas scale and actor transform once. At rest, a 320-pixel-tall canvas with `world_height: 160` and unit actor scale maps two canvas pixels to one world unit. Contact radius and falloff use world units.
+
+Named interaction anchors require live 2D layers or surfaces, including mixed pairs. Baked pixel frames support separate image probes. Keep the editable cast to resolve names again after a revision. A missing named point blocks composition.
+
+To check a stroke, trace the nib, the paper mark and the supporting foot throughout the action, then repeat with just the `head` entry from the [gesture example](ANIMATION.md#independent-gestures-on-separate-branches). Set `start_ms` to 0 and `weight` to 1 for the writer's one-second stroke. A contact measures the target before its response. A reaction that moves the paper can change the drawn position afterward. Visibility, alpha masks and tile bending leave these physical points in place.
+
+### Clipping a drawing with another layer
+
+Use `mask` on a live layer to name another part on the same actor. For an eye with existing parts `aperture` and `pupil` and matching tiles, these two entries in `live.layers` clip the pupil to a moving opening.
+
+```json
+[
+  {"part": "aperture", "pivot": [12, 10], "frames": ["opening"], "mask_only": true},
+  {"part": "pupil", "pivot": [12, 10], "frames": ["dot"], "mask": "aperture"}
+]
+```
+
+The renderer multiplies the two alpha samples before reducing the image to its output size. Each layer keeps its own pose, drawing and sampling mode. Either can appear first in the list. A regular mask source remains visible and selectable in its own place in the paint order. Set `mask_only: true` to supply alpha alone. Hiding the source removes coverage from every drawing that uses it.
+
+Several drawings can share an unmasked source. Self references, nested masks, missing sources and unused mask-only parts fail validation. Saving a mask requires `CAP_LAYER_MASKS` (`0x80`) alongside `CAP_LIVE_LAYERS` (`0x08`) in both v6 scenes and packs. A player that lacks the mask capability rejects them. Unmasked drawings retain the previous encoding. On the web, check `stage.getRuntimeCapabilities().layerMasks` before choosing a masked asset. Read `mask` and `maskOnly` from `stage.getLiveLayers(actorId)`.
+
+### Bending one drawing
+
+For a moving seam, first check the pivots and try a little overlap between separate parts. To keep one continuous drawing, a web host can move the center of a 3 × 3 grid while its boundary stays fixed. For a `sleeve` with a single 16 × 8 cropped tile, move the center three source pixels down on a mounted stage.
+
+```js
+if (stage.getRuntimeCapabilities().layerBend) {
+  stage.setLayerOverride(actorId, 'sleeve', { bend: [0, 3] })
+}
+```
+
+The displacement is relative to each cropped tile's center, with positive X right and positive Y down. Its absolute components must be strictly smaller than half the width and height of **every** drawing on that part, including drawings currently off screen. The example rejects a vertical offset of 4. A masked drawing can bend. A layer supplying a mask cannot bend. This change affects the drawing alone. Children and anchors keep following the joint.
+
+Each call replaces the entire temporary override for that part. Resend any `dx`, `dy`, `angle`, `scale`, `frame` or `hidden` settings to keep them. Omit `bend` or use `[0, 0]` to release just the bend while resending the other settings. Pass `null` as the third argument to clear the part, or call `stage.setLayerOverride(actorId, '*', null)` to clear all parts on that actor. These adjustments stay on the instance across seeks. They do not update source or compiled assets. Clear them and draw again before [capturing a take](ANIMATION.md#restore-gestures-and-joint-releases).
+
+### Picking a live drawing
+
+With **2D layers** open, click the visible part on the Studio canvas. Use the list to select a hidden part. The selection itself leaves the source unchanged.
+
+On the web, call `stage.pickLiveLayerAt(x, y)` on the mounted stage. Map the actual canvas bounds to normalized coordinates with the upper left at `(-1, 1)` and the lower right at `(1, -1)`. A successful sample carries `loadGeneration`, `frameId`, `hasLiveLayers` and `hit`. Check the generation before applying a delayed result. A hit identifies the frontmost contributing live layer by `actorId`, `part`, drawing `frame` and `local` coordinates on the original top-left canvas, including the crop offset. The renderer uses the last submitted projection, paint order, visibility and alpha coverage. A skipped presentation keeps the previous sample at the same output size.
+
+Picking follows mirrored and rotated parts, the selected `nearest` or `linear` sampling mode, masks and bends. On a bent drawing, `local` maps back through the grid to the original drawing. A hole or clipped edge lets the next contributing layer receive the hit, even on a different actor. At small output sizes the decision uses the samples contributing to one output pixel. With linear filtering, a partially covered edge can return coordinates just outside the tile. A narrow strand of hair can win over the face behind it. The host decides which parts should trigger a response.
+
+Each candidate must contribute at least 0.5/255 alpha at the output pixel on its own. Several individually fainter edge samples can collectively be visible without producing a hit. An empty pixel gives `{ ok: true, hit: null, … }`. A missing frame, stale sample or unsupported engine gives `ok: false`. Both should leave the existing layer selection unchanged. This query covers live drawings only. It excludes particle replacements, speech and native window hit regions.
+
+In a mixed scene, after a successful empty layer pick, call `stage.pickActorAt(x, y, canvasWidth / canvasHeight, { excludeLiveLayers: true })` to check other actors by their projected bounds. This removes live drawings before comparing depths, so an invisible foreground actor cannot block a card behind it. Older engines can only check whether their first candidate is a regular actor and may return `null` at overlaps. The three-argument call keeps all actors eligible. Never turn an empty result into a wildcard pointer command.
+
 ## Turning a drawing into editable parts
 
 Start from a PNG or a row-major sheet. A numbered map is optional. It writes side-by-side evidence under `reviews/` beside the input, so copy read-only inputs to a workspace first.
@@ -292,6 +357,18 @@ This [example](../examples/authoring/inspector/transfer.mjs) moves a wave with t
 2. Query the donor with `{"op":"action","action":"wave.r"}`. Pass the returned `evidence.pattern` as `pattern` in an action query on a target without that clip. Inspect `evidence.binding`, `pixel_only_parts` and `changes`. Each part in `pixel_only_parts` has named drawings with no direct hinge track. It can inherit a parent's movement. To test a moving 3D grip, give the fingers their own joints and measure the gap. A pattern made only of pixel poses cannot drive a surface.
 3. Send the ordered `changes` together in one `trial`. The shared angles are written once. Each pixel view resolves its own drawing keys. An ambiguous match, missing pose, incompatible axis, lock or angle outside the target's limits blocks the proposal. Check `candidate_revision` against the planned revision and replay the result.
 4. In the target policy, `join` checks two markers at a required zero-based `beat`. An optional `search` such as `[{"part":"digit.inner","deltas_deg":[30]}]` permits that adjustment to the existing angle at that beat. Use `separation` with a specific `beat` to check the following open pose. Omitting it checks every authored beat. These distances use canvas pixels or model units and do not prove contact between samples.
+
+### Transferring gaze across canvas sizes
+
+The [gaze example](../examples/authoring/gaze/README.md) transfers the 12 beats of `gaze_sweep` from a 24 × 24 owl to a 40 × 32 fox using named poses on baked pixel layers. The target maps `dot` to `iris` and `shutter` to `lid`. It keeps its own drawings and offsets. Run from the repository root with a development CLI.
+
+```sh
+node examples/authoring/gaze/verify.mjs ./target/debug/voxlet target/gaze-check
+```
+
+The script tries the mapping in a draft and checks nine gaze directions with open, half-closed and closed lids on each source. It compares the pupil's `center` anchor to the eye white's `center`. Horizontal travel is ±1 pixel on the owl and ±2 on the fox. Both move ±1 vertically. The compiled ownership tables must show the eye white and pupil fully covered when closed.
+
+Restore missing poses such as `lid_half` and check that `lid_closed` names an available drawing before retrying. A pupil can leave the white while still inside the canvas, so check both boundaries. Correct an isolated wrong beat in its action key. For a repeated error, fix the local named pose, drawing or pivot. Inspect the blink timing separately before accepting the draft.
 
 ### Carrying goals across assets
 

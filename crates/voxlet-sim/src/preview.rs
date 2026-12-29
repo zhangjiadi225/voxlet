@@ -93,7 +93,13 @@ impl VoxletSimulation {
                 normalized_rotation(*rotation_quat)?;
             }
             HostPacket::SetActorPoseLayer { actor_id, layer } => {
-                self.pose_layer_target(actor_id, layer.as_ref())?;
+                self.pose_layers_target(actor_id, layer.as_ref(), None)?;
+            }
+            HostPacket::SetActorPoseLayers { actor_id, layers } => {
+                self.pose_layers_target(actor_id, None, Some(layers))?;
+            }
+            HostPacket::SetActorJointSprings { actor_id, joints } => {
+                self.joint_springs_target(actor_id, joints)?;
             }
             HostPacket::SetClipMarkers {
                 actor_id,

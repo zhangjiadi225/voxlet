@@ -21,10 +21,22 @@ function send(engine: Engine, packet: Packet) {
   else engine.sendPacket(JSON.stringify(packet));
 }
 
+function liveLayers(engine: Engine, actor: string): VoxletLayerInfo[] {
+  try {
+    const layers = JSON.parse(engine.getLiveLayersJson?.(actor) ?? '[]');
+    if (Array.isArray(layers) && layers.every(layer => layer && typeof layer === 'object')) return layers;
+  } catch {
+    // Unavailable inspection cannot confirm a bend or suppress an export warning.
+  }
+  return [];
+}
+
 function initialize(engine: Engine, scene: SceneState) {
   return applyScene({
     setInspectActor: id => engine.setInspectActor?.(id),
     getInspectionMeta: () => inspect(engine),
+    getRuntimeCapabilities: () => JSON.parse(engine.getRuntimeCapabilitiesJson?.() ?? '{}'),
+    getLiveLayers: engine.getLiveLayersJson ? id => liveLayers(engine, id) : undefined,
     sendPackets: packets => packets.forEach(packet => send(engine, packet)),
     setLayerOverride(id, part, edit) {
       if (!engine.setLayerOverrideJson) throw Error('Layer controls unavailable');
@@ -135,8 +147,20 @@ export function hiddenLayerFrame(engine: Engine, meta: Meta) {
       stats.actors !== meta.actors?.length || !engine.getLiveLayersJson) return false;
   return meta.actors.every(actor => {
     if (!actor.layerCanvas) return false;
-    const layers: VoxletLayerInfo[] = JSON.parse(engine.getLiveLayersJson!(actor.id));
-    return layers.length > 0 && layers.every(layer => layer.hidden === true);
+    const layers = liveLayers(engine, actor.id);
+    if (!layers.length) return false;
+    if (!layers.some(l => l.mask != null || l.maskOnly)) return layers.every(l => l.hidden === true);
+    // A mask-only drawing contributes alpha but has no visible pixels of its
+    // own. A valid mask always names an unmasked layer on the same actor.
+    const byPart = new Map(layers.map(l => [l.part, l]));
+    const used = new Set(layers.map(l => l.mask));
+    return byPart.size === layers.length && layers.every(layer => {
+      if (!layer.part || typeof layer.part !== 'string' || typeof layer.hidden !== 'boolean') return false;
+      if (layer.maskOnly) return layer.maskOnly === true && layer.mask == null && used.has(layer.part);
+      if (layer.mask == null) return layer.hidden;
+      const source = byPart.get(layer.mask);
+      return !!source && source.mask == null && (layer.hidden || source.hidden);
+    });
   });
 }
 
@@ -148,12 +172,21 @@ export type Performance = {
 };
 export type FrameSize = { width: number; height: number };
 
-async function openRenderer(mod: WasmVoxletModule, size: FrameSize, upscale: number, signal: AbortSignal) {
+export async function openRenderer(
+  mod: WasmVoxletModule, size: FrameSize, upscale: number, signal: AbortSignal,
+  step: 'stepDeterministic' | 'stepObserved' = 'stepDeterministic',
+) {
   signal.throwIfAborted();
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;
-  const engine = await mod.WasmVoxletEngine.createOnCanvas(canvas, upscale);
+  let engine: Engine;
+  try {
+    engine = await mod.WasmVoxletEngine.createOnCanvas(canvas, upscale);
+  } catch (error) {
+    canvas.remove();
+    throw error;
+  }
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -161,7 +194,7 @@ async function openRenderer(mod: WasmVoxletModule, size: FrameSize, upscale: num
     canvas.remove();
     engine.free?.();
   };
-  if (signal.aborted || !engine.stepDeterministic) {
+  if (signal.aborted || !engine[step]) {
     close();
     signal.throwIfAborted();
     throw Error('Frame stepping unavailable');
@@ -257,12 +290,13 @@ export async function renderLookbook(
     initialize(engine, {
       ...scene, style: { ...scene.style, transparent_bg: true },
     });
+    const bent = Object.values(scene.layers).some(edit => edit.bend !== undefined);
     for (const [i, look] of choices.entries()) {
       await new Promise<void>(r => requestAnimationFrame(() => r()));
       signal.throwIfAborted();
       const equipment = { ...scene.equipment, ...look };
       for (const packet of equipmentPackets(inspect(engine), equipment)) send(engine, packet);
-      assertApplied({ ...scene, equipment }, inspect(engine));
+      assertApplied({ ...scene, equipment }, inspect(engine), bent ? liveLayers(engine, scene.actor) : undefined);
       for (const [view, yaw_rad] of views.entries()) {
         send(engine, { cmd: 'setCamera', ...scene.camera, yaw_rad });
         engine.stepDeterministic!(0);

@@ -5,22 +5,40 @@ use glam::Vec2;
 use wgpu::util::DeviceExt;
 use wgpu::{TextureFormat, TextureUsages};
 
+mod coverage;
+mod picking;
+pub(crate) use coverage::{Control, Projection};
+pub use picking::LiveLayerHit;
+
 const LINEAR: TextureFormat = TextureFormat::Rgba16Float;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Quad {
+pub(crate) struct Quad {
     // Tile-to-clip transform. Top-left origin, positive Y down.
     x: [f32; 4],
     y: [f32; 4],
+    // Pool offset, width, height, then sampling bit and one-based control index.
     tile: [u32; 4],
 }
 
 pub(super) struct Batch {
     quads: Vec<Quad>,
+    controls: Vec<Control>,
+    sources: Vec<Source>,
+    frame_id: u64,
     size: [u32; 2],
     output: [u32; 2],
     premultiply: bool,
+}
+
+// Retain the identity of each submitted quad, without cloning the view,
+// its matrices or the source pixels. The shader needs only the quad itself.
+struct Source {
+    actor: usize,
+    bone: usize,
+    card: usize,
+    frame: u16,
 }
 
 impl Batch {
@@ -31,14 +49,21 @@ impl Batch {
         output: [u32; 2],
         pass: &DrawPass<'_>,
         limit: u32,
+        previous: Option<Self>,
     ) -> Self {
         let aspect = output[0] as f32 / output[1] as f32;
-        let (target, right, up, _, _, _) = frame.camera.ortho_basis(aspect);
-        // A small drawing can author a camera below the 3D world's 16-unit
-        // navigation minimum. Its exact height still maps to the viewport.
-        let half_h = frame.camera.ortho_height_voxels * 0.5;
-        let half_w = half_h * aspect;
-        let mut quads = Vec::with_capacity(frame.layer_instances.len());
+        let mut projection = Projection::new(frame.camera, aspect, &frame.layer_instances, hidden);
+        let (mut quads, mut controls, mut sources) = previous
+            .map(|batch| (batch.quads, batch.controls, batch.sources))
+            .unwrap_or_default();
+        quads.clear();
+        controls.clear();
+        sources.clear();
+        quads.reserve(frame.layer_instances.len());
+        let playback = matches!(pass, DrawPass::Playback);
+        if playback {
+            sources.reserve(frame.layer_instances.len());
+        }
         let mut height = output[1] as f32;
         for (i, draw) in frame.layer_instances.iter().enumerate() {
             if hidden.get(i) == Some(&true) {
@@ -48,32 +73,25 @@ impl Batch {
             {
                 continue;
             }
-            let Some(card) = cards.get(draw.card_index) else {
+            let Some((mut quad, control)) = projection.project(draw, cards) else {
                 continue;
             };
-            let Some(&offset) = card.frame_offsets.first() else {
-                continue;
-            };
-            let mat = draw.tile_to_world;
-            let row = |axis: glam::Vec3| {
-                [
-                    mat.x_axis.truncate().dot(axis),
-                    mat.y_axis.truncate().dot(axis),
-                    (mat.w_axis.truncate() - target).dot(axis),
-                    0.,
-                ]
-            };
-            let x = row(right / half_w);
-            let y = row(up / half_h);
-            let linear = draw.sampling == voxlet_format::LayerSampling::Linear;
-            if linear {
-                height = height.max(half_h * 2. * draw.pixels_per_voxel);
+            if quad.tile[3] != 0 || control.is_some_and(|c| c.linear_mask()) {
+                height = height.max(frame.camera.ortho_height_voxels * draw.pixels_per_voxel);
             }
-            quads.push(Quad {
-                x,
-                y,
-                tile: [offset, card.width, card.height, u32::from(linear)],
-            });
+            if let Some(control) = control {
+                controls.push(control);
+                quad.tile[3] |= (controls.len() as u32) << 1;
+            }
+            quads.push(quad);
+            if playback {
+                sources.push(Source {
+                    actor: draw.actor_index,
+                    bone: draw.bone_index,
+                    card: draw.card_index,
+                    frame: draw.frame,
+                });
+            }
         }
         // Compose at source density before reduction. Otherwise adjacent cuts
         // would each lose coverage where they meet inside a desktop pixel.
@@ -86,9 +104,12 @@ impl Batch {
             .to_array();
         Self {
             quads,
+            controls,
+            sources,
+            frame_id: frame.frame_id,
             size,
             output,
-            premultiply: matches!(pass, DrawPass::Playback),
+            premultiply: playback,
         }
     }
 
@@ -98,7 +119,9 @@ impl Batch {
 }
 
 pub(super) struct Compositor {
+    module: wgpu::ShaderModule,
     paint: wgpu::RenderPipeline,
+    controlled: Option<wgpu::RenderPipeline>,
     resolve: wgpu::RenderPipeline,
     canvas: Option<([u32; 2], wgpu::TextureView)>,
     srgb: bool,
@@ -127,6 +150,8 @@ impl Compositor {
                 Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ),
             resolve: pipelines::flat_pipeline(device, &module, "full", "resolve", format, None),
+            module,
+            controlled: None,
             canvas: None,
             srgb: format.is_srgb(),
         }
@@ -168,7 +193,9 @@ impl Compositor {
             contents: bytemuck::cast_slice(&params),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let binding = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        fn binding(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry { binding, resource }
+        }
         let texture = wgpu::BindingResource::TextureView;
         let mut draw = |pipeline: &wgpu::RenderPipeline,
                         view,
@@ -196,16 +223,35 @@ impl Compositor {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..vertices, 0..instances);
         };
-        draw(
-            &self.paint,
-            canvas,
-            6,
-            batch.len() as u32,
-            &[
-                binding(0, buffer.as_entire_binding()),
-                binding(1, pool.as_entire_binding()),
-            ],
-        );
+        let instances = batch.len() as u32;
+        let quads = binding(0, buffer.as_entire_binding());
+        let tiles = binding(1, pool.as_entire_binding());
+        if batch.controls.is_empty() {
+            draw(&self.paint, canvas, 6, instances, &[quads, tiles]);
+        } else {
+            let pipeline = self.controlled.get_or_insert_with(|| {
+                pipelines::flat_pipeline(
+                    device,
+                    &self.module,
+                    "quad",
+                    "paint_controlled",
+                    LINEAR,
+                    Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                )
+            });
+            let controls = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-controls"),
+                contents: bytemuck::cast_slice(&batch.controls),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+            draw(
+                pipeline,
+                canvas,
+                6,
+                instances,
+                &[quads, tiles, binding(6, controls.as_entire_binding())],
+            );
+        }
         draw(
             &self.resolve,
             output,

@@ -12,6 +12,8 @@ import {
   type VoxletInspectionMeta,
   type VoxletLayerInfo,
   type VoxletLayerOverride,
+  type VoxletLiveLayerPick,
+  type VoxletLiveLayerRegions,
   type VoxletObservedFrame,
   type VoxletPlaybackTelemetry,
   type VoxletPoseResult,
@@ -24,7 +26,7 @@ import {
   type WasmVoxletModule,
 } from '@voxlet/protocol';
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
-import { getLiveLayers, inspectTake, inspectView, runtimeCapabilities, setLayerOverride } from './inspection.js';
+import { getLiveLayers, inspectionMeta, inspectTake, inspectView, liveLayerHitRegions, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 import { stepObserved, type VoxletComposeEffects } from './frame.js';
 import { createVoxletController } from './control.js';
@@ -85,7 +87,12 @@ export interface VoxletStageHandle extends VoxletController {
   getFrameRgba: (frameIndex: number) => Uint8Array | null;
   getFrameParticles: (frameIndex: number) => VoxletFrameParticles | null;
   setInspectActor: (actorId: string) => void;
-  pickActorAt: (ndcX: number, ndcY: number, aspect: number) => string | null;
+  /** Coarse actor bounds. Exclude live layers when falling back after a transparent pixel. */
+  pickActorAt: (ndcX: number, ndcY: number, aspect: number, options?: { excludeLiveLayers?: boolean }) => string | null;
+  /** Topmost visible live layer under normalized device coordinates (left/top = -1/+1). */
+  pickLiveLayerAt: (ndcX: number, ndcY: number) => VoxletLiveLayerPick;
+  /** Exact visible spans around a cursor, normalized to the full canvas. */
+  liveLayerHitRegions: (ndcX: number, ndcY: number) => VoxletLiveLayerRegions;
   getSpeechBubbles: () => VoxletSpeechBubble[];
   getCanvasElement: () => HTMLCanvasElement | null;
   /** While paused for export, render into the output pixel bounds, preserving the view aspect. */
@@ -288,7 +295,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       if (!declarative && (
         pkt.cmd === 'spawnActor' || pkt.cmd === 'despawnActor' || pkt.cmd === 'setActorTransform' ||
         pkt.cmd === 'resetActorTransform' || pkt.cmd === 'playActorSequence' ||
-        pkt.cmd === 'setActorPoseLayer' || pkt.cmd === 'setClipMarkers'
+        pkt.cmd === 'setActorPoseLayer' || pkt.cmd === 'setActorPoseLayers' ||
+        pkt.cmd === 'setActorJointSprings' || pkt.cmd === 'setClipMarkers'
       )) {
         onErrorRef.current?.('Runtime commands require a loaded scene');
         return;
@@ -302,15 +310,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
       }
     };
 
-    const getInspectionMeta = (): VoxletInspectionMeta | null => {
-      const raw = loaded()?.getInspectionMetaJson?.();
-      if (!raw || raw === '{}') return null;
-      try {
-        return JSON.parse(raw) as VoxletInspectionMeta;
-      } catch {
-        return null;
-      }
-    };
+    const getInspectionMeta = () => inspectionMeta(loaded());
 
     const sendPacket = (pkt: VoxletHostPacket) => routePacket(pkt, false);
     const sendPackets = (batch: VoxletHostPacket[]) => {
@@ -533,13 +533,9 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           onError?.(engineMessage(err));
         }
       },
-      pickActorAt: (ndcX: number, ndcY: number, aspect: number) => {
-        try {
-          return loaded()?.pickActorAt?.(ndcX, ndcY, aspect) ?? null;
-        } catch {
-          return null;
-        }
-      },
+      pickLiveLayerAt: (ndcX, ndcY) => pickLiveLayerAt(loaded(), ndcX, ndcY),
+      liveLayerHitRegions: (ndcX, ndcY) => liveLayerHitRegions(loaded(), ndcX, ndcY),
+      pickActorAt: (ndcX, ndcY, aspect, options) => pickActorAt(loaded(), ndcX, ndcY, aspect, options),
       getSpeechBubbles: () => readSpeechBubbles(loaded()),
       getCanvasElement: () => canvasRef.current,
       setRenderLoopPaused: (nextPaused, output) => {
@@ -768,6 +764,8 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           onPointerUp={() => {
             draggingRef.current.active = false;
           }}
+          onPointerCancel={() => { draggingRef.current.active = false; }}
+          onLostPointerCapture={() => { draggingRef.current.active = false; }}
           onWheel={(e) => {
             if (!interactive) return;
             e.preventDefault();

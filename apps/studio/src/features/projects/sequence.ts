@@ -97,6 +97,7 @@ export async function exportFrames(
     for (const [i, frame] of frames.entries()) {
       signal.throwIfAborted();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      signal.throwIfAborted();
       player.render(frame.time_ms);
       // WebGPU presents at the end of this task. Copy before any asynchronous encoding.
       ctx.clearRect(0, 0, width, height);
@@ -106,7 +107,9 @@ export async function exportFrames(
       if (alpha !== 'visible') review[alpha].push(i);
       const png = await new Promise<Blob>((resolve, reject) =>
         copy.toBlob(blob => blob ? resolve(blob) : reject(Error(`PNG · ${i}`)), 'image/png'));
-      add(frame.file, new Uint8Array(await png.arrayBuffer()));
+      const buffer = await png.arrayBuffer();
+      signal.throwIfAborted();
+      add(frame.file, new Uint8Array(buffer));
       progress(i + 1, frames.length);
     }
     signal.throwIfAborted();

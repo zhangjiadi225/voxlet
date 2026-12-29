@@ -6,6 +6,22 @@ use voxlet_sim::{CameraState, SimFrameSnapshot};
 
 use crate::types::{rgba8_to_f32, CameraUniformGpu};
 
+impl crate::VoxletGpuRenderer {
+    /// The same texel snapping as a draw, without allocating a device or output.
+    /// Lighting affects shading only, never the projection matrix.
+    pub fn sample_projection(
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        [width, height]: [u32; 2],
+        pixel_upscale: u32,
+    ) -> Mat4 {
+        let scale = snapshot.pixel_upscale_override.unwrap_or(pixel_upscale);
+        let (vw, vh) = Self::view_size(scale, width, height);
+        let frustum = compute_camera_frustum(bundle, snapshot, vw, vh, 0);
+        Mat4::from_cols_array_2d(&frustum.uniform.view_proj)
+    }
+}
+
 /// Projects a world-space point into normalized `[0..1]^2` viewport coordinates (`(0,0)` top-left),
 /// matching the exact camera projection used by the pixel overlay pass.
 pub fn project_world_to_screen_uv(

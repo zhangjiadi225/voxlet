@@ -115,6 +115,16 @@ impl ViewEffects {
             super::pipelines::VIEW_EFFECTS_WGSL_SOURCE,
             "voxlet-view-effects",
         );
+        Self::empty(pipeline)
+    }
+
+    /// Share the compiled pipeline. A preview must not write into submitted
+    /// vertex buffers or consume host primitives queued for the next draw.
+    pub(super) fn for_preview(&self) -> Self {
+        Self::empty(self.pipeline.clone())
+    }
+
+    fn empty(pipeline: RenderPipeline) -> Self {
         Self {
             pipeline,
             submitted_projection: None,
@@ -166,6 +176,23 @@ fn instance_budget(device: &Device) -> usize {
     VoxletLimits::default()
         .max_instances_per_frame
         .min((device.limits().max_buffer_size / size_of::<[f32; STRIDE]>() as u64) as usize)
+}
+
+impl EffectCommand {
+    /// Preflight one command without installing a timeline or requiring a GPU.
+    /// Concurrent clips and device limits are checked again on actual playback.
+    pub fn check_bindings(self, bundle: &VoxletWorldBundle) -> Result<(), String> {
+        // Cancel depends on a previous play. Only the live timeline knows
+        // whether that clip is still active at the point of dispatch.
+        if !matches!(self, Self::Play { .. }) {
+            return Ok(());
+        }
+        EffectTimeline::default().apply(
+            bundle,
+            self,
+            VoxletLimits::default().max_instances_per_frame,
+        )
+    }
 }
 
 impl VoxletGpuRenderer {
@@ -244,6 +271,19 @@ impl VoxletGpuRenderer {
 
     pub fn has_effects(&self) -> bool {
         !self.timeline.is_empty()
+    }
+
+    pub(super) fn has_pending_view_effects(&self) -> bool {
+        !self.timeline.quads.is_empty()
+            || self
+                .view_effects
+                .as_ref()
+                .is_some_and(|fx| !fx.pending_host.is_empty())
+    }
+
+    /// Retire tracks and record trail positions without queuing an unsubmitted draw.
+    pub fn advance_unpresented_effects(&mut self, scene_ms: u64, actors: &[ActorPose]) {
+        self.timeline.advance(scene_ms, actors, None);
     }
 
     /// Supply the exact evaluated view that will be drawn. Offscreen actors

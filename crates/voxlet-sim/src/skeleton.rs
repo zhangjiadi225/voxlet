@@ -426,6 +426,8 @@ pub fn evaluate_actor_skeleton(
         clip_id,
         clip_clock_ms,
         None,
+        None,
+        0,
         camera_yaw,
         deform,
         &empty_overrides,
@@ -484,7 +486,9 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
     actor_scale_mul: Vec3,
     clip_id: &str,
     clip_clock_ms: f64,
-    pose_layer: Option<&std::sync::Arc<crate::animation::BoundPoseLayer>>,
+    pose_layers: Option<&std::sync::Arc<crate::animation::BoundPoseLayers>>,
+    joint_springs: Option<&std::sync::Arc<crate::animation::BoundJointSprings>>,
+    scene_ms: u64,
     camera_yaw: f32,
     deform: CardDeformContext,
     param_overrides: &HashMap<String, f32>,
@@ -547,15 +551,8 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         variant_basis = Some(basis);
     }
     let time = sampled.map_or(0., |sample| sample.progress);
-    // The layer selects a concrete clip independent of camera direction.
-    // Its own cadence and loop mode use the same unwrapped actor clock.
-    let layer_sample = pose_layer
-        .filter(|layer| layer.spec.weight > 0.)
-        .and_then(|layer| {
-            let clip = rig.clips.get(layer.clip)?;
-            (clip.id == layer.spec.clip_id)
-                .then(|| (layer, clip_time(clip, clip_clock_ms).progress))
-        });
+    // Pose layers select concrete clips independently of camera direction.
+    let mut layer_sample = pose_layers.map(|layers| layers.sampler(rig, scene_ms, clip_clock_ms));
     let prev_clip = cross_fade.as_ref().map(|cf| {
         let (index, sample, _, _, variant) = resolve(cf.prev_clip_id, cf.prev_clock_ms);
         (index, sample.map_or(0., |t| t.progress), variant.is_some())
@@ -722,14 +719,17 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 cur_sample
             };
 
-        if let Some((layer, t)) = layer_sample.filter(|(l, _)| l.affected.get(bi) == Some(&true)) {
-            let overlay = sample_pose(key_interval(keys(layer.clip, bi), t), t);
+        if let Some((clip, t, weight)) = layer_sample.as_mut().and_then(|sample| sample(bi)) {
+            let overlay = sample_pose(key_interval(keys(clip, bi), t), t);
             (sample.translation, sample.rotation_quat, sample.scale) =
-                blended_local_trs(&sample, &overlay, layer.spec.weight);
+                blended_local_trs(&sample, &overlay, weight);
         }
 
         let rest_rot = Quat::from_array(bone.rest_rotation_quat).normalize();
         let mut local_rot = (rest_rot * Quat::from_array(sample.rotation_quat)).normalize();
+        if let Some(offset) = joint_springs.and_then(|joints| joints.rotation_at(bi, scene_ms)) {
+            local_rot = (local_rot * offset).normalize();
+        }
         let mut local_pos =
             Vec3::from_array(bone.rest_offset) + Vec3::from_array(sample.translation);
         let mut local_scale = Vec3::from_array(bone.rest_scale) * Vec3::from_array(sample.scale);
@@ -1013,6 +1013,11 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
                 card_index,
                 frame,
                 sampling: layer.sampling,
+                mask_bone: layer.mask_bone,
+                mask_only: layer.mask_only,
+                bend: edits
+                    .and_then(|values| values.get(&bi))
+                    .and_then(|edit| edit.bend),
                 pixels_per_voxel: f32::from(live.canvas[1])
                     / (live.world_height * spec.scale.abs()),
                 tile_to_world: bone_world_mats[bi] * Mat4::from_translation(offset),
@@ -1349,8 +1354,10 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         });
         poses.push(crate::observation::ActorPose {
             view_input,
-            pose_layer: pose_layer.cloned(),
+            pose_layers: pose_layers.cloned(),
+            joint_springs: joint_springs.cloned(),
             placement: None,
+            frame_remainder_ms: 0.,
             effective_yaw,
             actor_index: actor_idx,
             actor_id: spec.id.clone(),
