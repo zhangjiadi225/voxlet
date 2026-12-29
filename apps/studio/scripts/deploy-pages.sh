@@ -21,6 +21,7 @@ VITE_BASE_PATH="${BASE_PATH}playground/" pnpm -r --filter '@voxlet/protocol' --f
 echo "=== [2/4] Verifying required GitHub Pages artifacts ==="
 for required in \
   "$SITE_DIR/index.html" \
+  "$SITE_DIR/mark.svg" \
   "$SITE_DIR/art/welcome.vxc" \
   "$SITE_DIR/art/after-rain.vxc" \
   "$SITE_DIR/art/landscape.vxc" \
@@ -80,6 +81,10 @@ echo "=== [3/4] Staging the combined site in $SITE_DIR ==="
 PLAYGROUND_DIR="$SITE_DIR/playground"
 mkdir "$PLAYGROUND_DIR"
 cp -R "$DIST_DIR/." "$PLAYGROUND_DIR/"
+# Only the combined Pages site shares the homepage's tab icon.
+sed '/<\/head>/i\
+    <link rel="icon" href="../mark.svg" />
+' "$DIST_DIR/index.html" > "$PLAYGROUND_DIR/index.html"
 # A direct deploy can copy a stale public bundle without running prepare-playground.sh.
 rm -f "$PLAYGROUND_DIR/voxbot-stack-stage.vxc"
 rm -rf "$PLAYGROUND_DIR/wasm" "$PLAYGROUND_DIR/voxlet-wasm/voxlet_ffi.wasm" "$PLAYGROUND_DIR/factory/bundles/deepseek_whale.vxc" "$PLAYGROUND_DIR/video-showcase"
