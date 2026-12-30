@@ -1,21 +1,41 @@
 # Voxlet
 
-**Build interactive worlds with pixels, voxels and particles.** Animate characters in Studio, then control their poses, effects and cameras from your web or mobile app. Voxlet runs on Rust and `wgpu`.
+**Voxlet turns sprite sheets and 3D models into interactive characters and worlds.** Direct the same character from an app or an AI agent on the web, iOS, Android and desktop. The engine renders pixels, voxels and particles in real time with Rust and `wgpu`.
 
-[**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=style-particle) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
+[**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=style-particle) · [**Desktop app**](apps/desktop-pet/README.md#start-locally) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![A barge approaches Rainbow Bridge as crowds gather along the Bian River](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
 **[Qingming · The Bian River][qingming]** · 40-second real-time tour · Requires WebGPU · [Non-commercial artwork](showcase/scenes/qingming-living-scroll/NOTICE.md)
 
 [qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingming
-[flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=particle
+[flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=particle
 [spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingqiu&spirit=lake
 [city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=isometric
 
+## What you can build
+
+- **Interactive artwork.** Pan from Rainbow Bridge to the wharf and switch to night. The [Qingming scene](showcase/scenes/qingming-living-scroll/README.md) has 103 people. As the boatmen lower the mast, spectators lean over the bridge and travelers pass the stalls.
+- **Characters and scenes for your app.** Use [Studio](docs/studio/README.md) to track a passing train as in [Vertical city][city]. Make a moving character scatter and reassemble with one of [eight particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor).
+- **A desktop companion.** [Voxlet Desktop Pet](apps/desktop-pet/README.md) gives the courier a transparent, always-on-top window. She watches the pointer, greets you on tap and wanders across the desktop. Furnish her room or [pair an AI assistant](apps/desktop-pet/README.md#create-an-original-world) to design it. Preview and approve the design before saving it locally.
+
+## When to choose Voxlet
+
+**Reuse a character and change what drives it.** Press **Lantern** in the [Star courier demo](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=anime) and she raises her lantern. Desktop Pet loads the [same character file](apps/studio/art/featured/README.md) and chooses actions based on the pointer and her daily routine. Keep parts and actions in the [editable source](docs/AUTHORING.md). Each app loads the `.vxc` scene and sends commands to individual actors.
+
+| Project | When to start there | How Voxlet differs |
+| --- | --- | --- |
+| [Agent Sprite Forge](https://github.com/0x0funky/agent-sprite-forge#what-it-makes) | Generate 2D moves, gear and maps from a prompt or reference. Export Godot assets or a [playable HTML game](https://github.com/0x0funky/agent-sprite-forge/blob/main/docs/playable-games.md). | Bring detailed art from an artist or external model. You can [import a uniform sprite sheet](docs/CLI.md#2-voxlet-dissect-sprite) from Forge for playback. Give the lantern its own part and attachment point to control it separately. |
+| [Three.js](https://github.com/mrdoob/three.js) | Load [glTF models](https://threejs.org/docs/pages/GLTFLoader.html) directly, customize materials and lighting, or support [WebGL 2 browsers](https://threejs.org/docs/pages/WebGPURenderer.html). | [Bake the model into voxels or surface particles](docs/CLI.md#6-voxlet-bake-mesh) and mix it with 2D sprites. Web playback requires WebGPU. |
+| [Babylon.js](https://www.babylonjs.com/) | Build a 3D game with [physics plugins](https://doc.babylonjs.com/features/featuresDeepDive/physics/) for collisions and an inspector for debugging levels. | Your app decides the game rules. Voxlet handles actor motion, equipment, cameras and [timed effects](docs/EFFECTS.md). |
+
+**Agents can edit a character and direct it live.** Use the [Voxlet Craft skill](skills/voxlet-craft/SKILL.md) to revise a saved character, or [connect an agent](docs/AGENT_RUNTIME.md) to a running scene. In the [two-seat example](packages/web/examples/agent-runtime/), each agent inspects its actor, chooses an action and checks the result. Record a round and replay it in Studio.
+
+**One model can perform many actions.** When [Nine Tails](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=qingqiu) spreads her tails, [joints move the existing particles](docs/ARCHITECTURE.md#粒子原型与动作). Local deformations store offsets for the affected points only. Scenes can also share identical data. Across 12 scenes including [Starfall Lake][spirits], sharing cut [file storage by 19.9%](docs/BENCHMARK_REPORT.md#shared-scene-storage), from 46.59 to 37.31 MiB.
+
 ## Quick Start
 
-Make a two-frame star in a React 18+ project that serves `public/` at the site root. Use Node.js 18+, npm and curl. The first CLI command downloads and caches the matching desktop binary.
+Make a two-frame star in a React 18+ project that serves `public/` at the site root. Use Node.js 18+, npm and curl. The first command that runs `voxlet` downloads and caches the matching command-line tool.
 
 ```sh
 npm install --save-exact @voxlet/web
@@ -25,7 +45,9 @@ npx voxlet craft-pixel star.json --out-vxc public/actor.vxc
 npx voxlet check public/actor.vxc
 ```
 
-Mount the component in a WebGPU browser. Edit the palette in `star.json`, repeat the last two commands and reload to see your changes.
+**Try the star on desktop.** Drag `public/actor.vxc` into [Desktop Pet](apps/desktop-pet/README.md#imported-bundles-and-compatibility) to play it without replacing your saved companion. File playback requires the Voxlet WebAssembly player and WebGPU.
+
+**Embed it on the web.** Mount the component in a WebGPU browser. Edit the palette in `star.json`, repeat the last two commands and reload to see your changes.
 
 ```tsx
 import { VoxletStage } from '@voxlet/web';
@@ -51,7 +73,7 @@ const eclipse = {
 } as const;
 ```
 
-For your own scene, find the actor ID with `npx voxlet inspect public/actor.vxc --summary --json`. [See the eight particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor).
+For your own scene, find the actor ID with `npx voxlet inspect public/actor.vxc --summary --json`. Try [Flight of light][flight], choose **Eclipse** and drag the slider to 42% to see particles from the butterfly form a disk.
 
 <details>
 <summary>Start with a sprite sheet instead</summary>
@@ -67,15 +89,6 @@ npx voxlet render-qa public/actor.vxc --out qa --sprite-qa
 Review the rendered frames before sharing. Keep the artwork and [editable sources](docs/AUTHORING.md) for later changes.
 
 </details>
-
-## Engine features
-
-- **Mix 2D and 3D.** Put a pixel sprite, a voxel world and a [mesh sampled as surface particles](docs/CLI.md#6-voxlet-bake-mesh) in the same scene.
-- **Direct particle motion.** In [Flight of light][flight], choose Eclipse and scrub to 42% to see the disk. The renderer samples the character's current pose.
-- **Animate parts.** In [Nine Tails](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=qingqiu), the tails unfurl in sequence. Joints carry motion down the chain. Local deformations store only the points that move.
-- **Reuse geometry.** [Starfall Lake][spirits] and the individual creatures share asset chunks. The [renderer](docs/ARCHITECTURE.md#粒子原型与动作) skips unchanged pose parameters.
-- **Choreograph a scene.** [Vertical city][city] times sparks to wheel contact. Sync weather and joint-bound [effects](docs/EFFECTS.md) to a camera move.
-- **Work with agents.** Use the [CLI](docs/CLI.md) or a Model Context Protocol (MCP) server to inspect an actor, try an edit and check the result. The [two-seat example](packages/web/examples/agent-runtime/) lets two agents control separate actors.
 
 ## Performance
 

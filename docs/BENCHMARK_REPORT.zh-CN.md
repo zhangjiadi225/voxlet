@@ -31,6 +31,17 @@ for run in 1 2 3; do
 done
 ```
 
+### 场景共享存储
+
+[Studio 在 `b7727b0` 的场景库](https://github.com/zhangjiadi225/voxlet/tree/b7727b0f755aec837631cac921f3d665a6c58dec/apps/studio/art/featured/shared)包含十个神兽单独场景、万灵泽和灵狐换装。逐一还原 12 个场景，文件摘要校验全部通过。两种存储方式对应的播放文件逐字节一致。
+
+| 存储方式 | 字节数 | MiB |
+| --- | ---: | ---: |
+| 12 个独立的 `.vxc` 文件 | 48,851,789 | 46.59 |
+| 52 个去重后的数据文件和 12 份清单 | 39,125,314 | 37.31 |
+
+复算时，将 12 份 `.vxc.json` 清单的 `size` 字段相加，得到独立存放的总量。共享存放时，`parts/` 下每个文件只计一次（39,096,548 字节），再加清单本身（28,766 字节）。[加载器](../packages/web/src/bundle.ts)会在播放前还原完整场景。**19.9%** 只表示这组文件节省的存储空间，运行内存和网络流量还取决于播放器和缓存。
+
 ## 可复用的 MIT 示例
 
 使用 [九尾](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json)和[杜松狐](../apps/studio/public/samples/juniper.glb)分别测量二维精灵和三维表面粒子。在有图形设备的机器上，从仓库根目录运行以下命令。下方的历史数据采自升级 wgpu 前的其他场景，不能用作这两个示例的对照值。

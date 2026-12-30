@@ -1,21 +1,41 @@
 # Voxlet
 
-**用像素、体素和粒子搭建实时互动的场景。** 在 Studio（创作台）里编排角色动作，再从网页或移动应用中控制姿态、特效和镜头。引擎用 Rust 编写，通过 `wgpu`（跨平台图形库）绘制画面。
+**Voxlet 把精灵表和三维模型变成可交互的角色与场景。** 在网页、iOS、Android 和桌面上，应用或智能体都能控制同一个角色。引擎用 Rust 编写，通过 `wgpu`（跨平台图形库）实时绘制像素、体素和粒子。
 
-[**试玩作品**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh) · [**编辑场景**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&studio=style-particle) · [**快速接入**](#快速开始) · [官网](https://zhangjiadi225.github.io/voxlet/) · [文档](docs/README.md) · [English](README.md)
+[**试玩作品**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh) · [**编辑场景**](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&studio=style-particle) · [**桌面应用**](apps/desktop-pet/README.md#start-locally) · [**快速接入**](#快速开始) · [官网](https://zhangjiadi225.github.io/voxlet/) · [文档](docs/README.md) · [English](README.md)
 
 [![汴河两岸商铺林立，漕船正驶向人群熙攘的虹桥](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
 **[清明上河图 · 汴河行旅][qingming]** · 40 秒实时巡游 · 需支持 WebGPU（网页图形接口） · [素材仅限非商用](showcase/scenes/qingming-living-scroll/NOTICE.md)
 
 [qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=qingming
-[flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=particle
+[flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&work=particle
 [spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=qingqiu&spirit=lake
 [city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&show=isometric
 
+## 用 Voxlet 能做什么
+
+- **互动长卷。** 从虹桥逛到码头，再切到夜景。[《清明上河图》](showcase/scenes/qingming-living-scroll/README.md)里有 103 个人物。船工降桅时，桥上有人探身观望，岸边有人赶路。
+- **应用里的角色与场景。** 在 [Studio（创作台）](docs/studio/README.md)里编排[垂直都市][city]的列车跟拍镜头。应用还可以让正在运动的角色散成粒子，再聚回原形。引擎提供[八种角色粒子动画](docs/EFFECTS.md#particle-animation-on-a-single-actor)。
+- **桌面伙伴。** [Voxlet Desktop Pet](apps/desktop-pet/README.md) 让星桥信使住在透明置顶窗口里。她会看向鼠标、回应轻点、在桌面散步。你可以自己布置房间，也可以[让外部智能体设计](apps/desktop-pet/README.md#create-an-original-world)，预览并确认后再存到本机。
+
+## 什么时候选 Voxlet
+
+**想让同一个角色在不同应用里有不同反应时，选 Voxlet。** 点网页版[星桥信使](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&work=anime)的「提灯」，她就举起灯笼。桌面应用加载[同一份角色文件](apps/studio/art/featured/README.md)，根据鼠标位置和她的作息安排动作。[源稿](docs/AUTHORING.md)保留部件和动作，各端加载 `.vxc` 场景文件，按角色发送指令。
+
+| 项目 | 什么时候优先选它 | 选 Voxlet 有什么取舍 |
+| --- | --- | --- |
+| [Agent Sprite Forge](https://github.com/0x0funky/agent-sprite-forge/blob/main/README.zh-CN.md) | 从提示词或参考图生成成套的二维动作、装备和地图，导出 Godot 素材或[可玩的单页游戏](https://github.com/0x0funky/agent-sprite-forge/blob/main/docs/playable-games.md)。 | 精细原画由画师或外部模型提供。可以[导入 Forge 的等格精灵表](docs/CLI.md#2-voxlet-dissect-sprite)播放动作。要独立控制灯笼，还需拆出部件、设置挂点。 |
+| [Three.js](https://github.com/mrdoob/three.js) | 直接加载 [glTF 三维模型](https://threejs.org/docs/pages/GLTFLoader.html)，自定义材质和光照，或需要[兼顾 WebGL 2 浏览器](https://threejs.org/docs/pages/WebGPURenderer.html)。 | 先把模型[转换成体素或表面粒子](docs/CLI.md#6-voxlet-bake-mesh)，再与二维角色同场播放。网页端需要 WebGPU。 |
+| [Babylon.js](https://www.babylonjs.com/) | 开发三维游戏，需要[物理插件](https://doc.babylonjs.com/features/featuresDeepDive/physics/)处理碰撞、用场景检查器调试关卡。 | 游戏规则由应用决定。Voxlet 接收指令，处理角色动作、装备、镜头和[特效时间线](docs/EFFECTS.md)。 |
+
+**智能体能接手改稿，也能现场指挥。** 用 [Voxlet Craft（角色与场景创作技能）](skills/voxlet-craft/SKILL.md)修改已有角色，或让[智能体接入正在运行的场景](docs/AGENT_RUNTIME.md)。在[双席接力示例](packages/web/examples/agent-runtime/)里，两个智能体各自操控一个角色，查询动作、发出指令，再检查结果。你可以录下一局，回到 Studio 重放。
+
+**一套造型可以承载多个动作。** [青丘九尾](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&work=qingqiu)开尾时，[关节带动原有粒子](docs/ARCHITECTURE.md#粒子原型与动作)，局部形变只记录受影响的粒子及其偏移。不同场景也能共享相同的数据块。包括[万灵泽][spirits]在内的 12 个场景从 46.59 MiB 降到 37.31 MiB，[节省 19.9% 的文件存储空间](docs/BENCHMARK_REPORT.zh-CN.md#场景共享存储)。
+
 ## 快速开始
 
-在 React 18 及以上版本的项目里制作一颗两帧动画的小星星。确保网站根路径能访问 `public/` 里的文件，并准备好 Node.js 18 及以上版本、npm 和 curl。首次运行 CLI（命令行工具）时会下载并缓存匹配的桌面程序。
+在 React 18 及以上版本的项目里制作一颗两帧动画的小星星。确保网站根路径能访问 `public/` 里的文件，并准备好 Node.js 18 及以上版本、npm 和 curl。首次运行 `voxlet` 时会下载并缓存对应版本的命令行工具。
 
 ```sh
 npm install --save-exact @voxlet/web
@@ -25,7 +45,9 @@ npx voxlet craft-pixel star.json --out-vxc public/actor.vxc
 npx voxlet check public/actor.vxc
 ```
 
-把下面的组件放进页面，用支持 WebGPU 的浏览器打开。试着修改 `star.json` 里的调色板，再执行最后两条命令并刷新页面。
+**在桌面上试播。** 把 `public/actor.vxc` 拖进[桌面伙伴](apps/desktop-pet/README.md#imported-bundles-and-compatibility)，就能看到星星，原来的伙伴和存档会保留。播放文件需要 Voxlet 的 WebAssembly（网页运行模块）播放器和 WebGPU。
+
+**嵌入网页。** 把下面的组件放进页面，用支持 WebGPU 的浏览器打开。试着修改 `star.json` 里的调色板，再执行最后两条命令并刷新页面。
 
 ```tsx
 import { VoxletStage } from '@voxlet/web';
@@ -51,7 +73,7 @@ const eclipse = {
 } as const;
 ```
 
-换用自己的场景时，运行 `npx voxlet inspect public/actor.vxc --summary --json` 查找角色标识。[查看八种粒子动画](docs/EFFECTS.md#particle-animation-on-a-single-actor)。
+换用自己的场景时，运行 `npx voxlet inspect public/actor.vxc --summary --json` 查找角色标识。也可以打开[流光蝶][flight]，选「日蚀」，把进度拖到 42%，看蝶翼上的粒子汇成吸积盘。
 
 <details>
 <summary>已有精灵表时怎样接入</summary>
@@ -67,15 +89,6 @@ npx voxlet render-qa public/actor.vxc --out qa --sprite-qa
 分享场景前请检查实际渲染的画面。保留原画和[可编辑源稿](docs/AUTHORING.md)，方便日后修改。
 
 </details>
-
-## 引擎能力
-
-- **混合渲染。** 把二维像素角色、体素世界和[三维网格采样出的表面粒子](docs/CLI.md#6-voxlet-bake-mesh)放在同一场景。
-- **粒子动画。** 在[流光蝶][flight]里选择「日蚀」，把进度拖到 42% 看吸积盘。渲染器按角色当前姿态采样。
-- **分层与关节。** [青丘九尾](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&work=qingqiu)的尾巴依次展开。尾根带动尾尖，局部形变只记录发生位移的点。
-- **复用与增量更新。** [万灵泽][spirits]和单只神兽的场景共用素材分块。[渲染器](docs/ARCHITECTURE.md#粒子原型与动作)会跳过未变化的姿态参数。
-- **演出编排。** [垂直都市][city]里的火星随车轮触轨迸出。用[特效轨道](docs/EFFECTS.md)把天气和挂在关节上的特效与镜头同步。
-- **智能体协作。** 通过[命令行](docs/CLI.md)或 MCP（智能体调用工具的协议）检查角色、试改并核对结果。[双席接力示例](packages/web/examples/agent-runtime/)展示两个智能体怎样分别控制角色。
 
 ## 性能
 

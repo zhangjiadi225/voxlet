@@ -31,6 +31,17 @@ for run in 1 2 3; do
 done
 ```
 
+### Shared scene storage
+
+The [Studio library at `b7727b0`](https://github.com/zhangjiadi225/voxlet/tree/b7727b0f755aec837631cac921f3d665a6c58dec/apps/studio/art/featured/shared) contains ten solo creatures, Starfall Lake and the fox wardrobe. All 12 scenes were reconstructed and passed their checksum checks. Each comparison uses those same scene bytes.
+
+| Storage layout | Bytes | MiB |
+| --- | ---: | ---: |
+| 12 standalone `.vxc` files | 48,851,789 | 46.59 |
+| 52 distinct data files and 12 manifests | 39,125,314 | 37.31 |
+
+To reproduce, sum the `size` fields in the 12 `.vxc.json` manifests for the standalone total. For the shared total, count each file under `parts/` once (39,096,548 bytes) and add the manifests (28,766 bytes). The [loader](../packages/web/src/bundle.ts) restores the original scene bytes before playback. The **19.9%** saving measures stored files only. Runtime memory and network traffic depend on the player and cache.
+
 ## Reusable MIT examples
 
 Measure a sprite and a particle surface using [Jiuwei](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json) and [Juniper](../apps/studio/public/samples/juniper.glb). Run the commands below from the repository root with a supported GPU. Historical timings used different scenes before the wgpu upgrade. Compare each input only against the same input and settings.
