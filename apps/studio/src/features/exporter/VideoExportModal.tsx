@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
+import { lakeCanvas } from './lake';
 import type { FrameSize, Performance } from '../projects';
 import {
   BORDER,
@@ -38,6 +39,7 @@ export interface VideoExportModalProps {
   storyboard: VoxletStoryboardSequence;
   bundleName: string;
   transparentBg: boolean;
+  lakeNight?: number;
   onTransparentBgChange: (next: boolean) => void;
   createPerformance?: (sequence: VoxletStoryboardSequence, size: FrameSize, signal: AbortSignal) => Promise<Performance>;
   renderFrameAt?: (timeMs: number) => Promise<void>;
@@ -73,6 +75,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   storyboard,
   bundleName,
   transparentBg,
+  lakeNight,
   onTransparentBgChange,
   createPerformance,
   renderFrameAt,
@@ -186,11 +189,13 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     const snapshot = format === 'png';
     let began = false;
     try {
+      const lake = snapshot && !transparentBg && lakeNight !== undefined ? await lakeCanvas(dims) : undefined;
       if (snapshot) {
         onBeginDeterministicExport?.(dims, true);
         began = true;
       }
       canvas = renderSourceCanvas(snapshot);
+      if (canvas && lake) canvas = lake.draw(canvas, lakeNight);
     } catch (error) {
       if (began) onEndDeterministicExport?.();
       setErrorMsg(String(error));

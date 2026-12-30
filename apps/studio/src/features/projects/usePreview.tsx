@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence as Board } from '@voxlet/web';
 import { IconStop, useI18n } from '../../shared';
 import { sampleTimes } from '../../playback';
@@ -22,7 +22,6 @@ export function usePreview(onError: (reason: unknown) => void) {
 
   const play = async (
     board: Board, create: (size: FrameSize, signal: AbortSignal) => Promise<Performance>,
-    still?: { ms: number; canvas: React.RefObject<HTMLCanvasElement | null> },
   ) => {
     stop();
     const task = new AbortController();
@@ -54,17 +53,6 @@ export function usePreview(onError: (reason: unknown) => void) {
           while (index < samples.length && samples[index].time <= elapsed) {
             const time = samples[index++].time;
             performance.render(time);
-            // Capture the same logical sample in both versions before the
-            // next step or renderer disposal. No extra render or GPU session.
-            if (still && time === still.ms && still.canvas.current) {
-              const poster = still.canvas.current;
-              const ctx = poster.getContext('2d');
-              if (ctx) {
-                ctx.clearRect(0, 0, poster.width, poster.height);
-                ctx.drawImage(performance.canvas, 0, 0, poster.width, poster.height);
-                poster.dataset.captured = 'true';
-              }
-            }
           }
           setPlayhead(samples[index - 1].time);
           frame = requestAnimationFrame(draw);
@@ -78,7 +66,7 @@ export function usePreview(onError: (reason: unknown) => void) {
     }
   };
 
-  const overlay = playing ? <div style={{ position: 'absolute', inset: 0, zIndex: 16, background: 'var(--vx-preview-bg, #101216)' }}>
+  const overlay = playing ? <div style={{ position: 'absolute', inset: 0, zIndex: 16, background: '#101216' }}>
     <div ref={surface} style={{ position: 'absolute', inset: 0 }} />
     <button type="button" className="vx-btn" onClick={stop}
       style={{ position: 'absolute', left: 12, top: 12, fontVariantNumeric: 'tabular-nums' }}>

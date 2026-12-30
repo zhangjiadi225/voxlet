@@ -1,7 +1,6 @@
 import { Moon, Sun, X } from 'lucide-react';
 import type { Exhibit } from '../../registries/featured';
 import { spirits, spiritOf } from '../../registries/featured/bestiary';
-import { island } from '../../registries/featured/island';
 import { useI18n } from '../../shared/i18n';
 import { Choice, IconButton, Motions, Scrub } from './controls';
 import type { Player } from './usePerformance';
@@ -76,23 +75,6 @@ export function WorkControls({ work, player: p, chooseSpirit }: { work: Exhibit;
           <button onClick={p.changeSpeed} aria-pressed={p.fast} title={tr('Playback speed', '播放速度')}>{p.fast ? '1.6×' : '1×'}</button>
         </div>
       </>;
-    }
-    case 'shanhai': {
-      const pet = island.find(item => item.id === p.selected);
-      const all = p.adults.size === island.length;
-      return <div className="pg-actions">
-        <Choice label={pet ? tr(pet.en, pet.zh) : tr('Pick a pet', '选萌宠')} value={p.selected}
-          select={p.selectPet}>
-          <option value="">{tr('All pets', '全景')}</option>
-          {island.map(item => <option key={item.id} value={item.id}>
-            {tr(item.en, item.zh)}{p.adults.has(item.id) ? ' ✦' : ''}
-          </option>)}
-        </Choice>
-        {pet && <button onClick={() => p.evolve(pet.id)}>
-          {p.adults.has(pet.id) ? tr('Baby', '变幼崽') : tr('Evolve', '进化')}
-        </button>}
-        <button onClick={p.evolveAll}>{all ? tr('All babies', '全体还原') : tr('Evolve all', '全体进化')}</button>
-      </div>;
     }
     default: return p.asset.category === '3d-voxel' ? <div className="pg-actions">{daylight}</div> : null;
   }

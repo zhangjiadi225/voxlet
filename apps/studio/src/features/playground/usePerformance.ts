@@ -5,10 +5,9 @@ import type {
 import { BESTIARY, type Exhibit } from '../../registries/featured';
 import { useActorEffects, type Effect } from './useActorEffects';
 import { PARTICLE_MOTIONS } from '../../registries/particleMotions';
-import { island, islandPoint, islandScale } from '../../registries/featured/island';
-import { prepareStage, petAt, foxAt, foxViews, type FoxView, viewBetween, awaken } from './stage';
+import { prepareStage, foxAt, foxViews, type FoxView, viewBetween } from './stage';
 import { rail } from '../../registries/featured/nightport';
-import { dispatch, dragonFlight, gathering, petView, transformation } from './direction/world';
+import { dispatch } from './direction/world';
 import { disperse, groupPose, spiritAt, ageAt } from './direction/metamorphosis';
 import { portrait, spiritOf, spirits } from '../../registries/featured/bestiary';
 import { portAt } from './direction/port';
@@ -88,7 +87,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   }
 
   function parameter(name: string, value: number) {
-    send({ cmd: 'setAgentParam', actor_id: id==='shanhai'?name:actor.current, name, value });
+    send({ cmd: 'setAgentParam', actor_id: actor.current, name, value });
   }
 
   function portLight(value: number) {
@@ -150,7 +149,6 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
       setTake(n => n + 1);
       if (camera.current) send({ cmd: 'setCamera', ...camera.current });
     }
-    tracking.current='';
     setPosition(0);
     if (!initial) effects.stop();
     if (id === 'particle') {
@@ -172,18 +170,12 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
       }
       // Both ages and the water share one scene clock.
       send({ cmd: 'seekTimeMs', time_ms: 0 });
-    } else if (id === 'anime' || id === 'isometric' || id === 'shanhai') {
+    } else if (id === 'anime' || id === 'isometric') {
       clip('idle');
       if (!initial) {
         stopChannels();
         if (id === 'anime') send({ cmd: 'resetActorTransform', actor_id: actor.current });
-        if (id === 'shanhai') {
-          send({cmd:'seekTimeMs', time_ms:0});
-          send({cmd:'resetActorTransform',actor_id:'yinglong'});
-          for (const pet of island) parameter(pet.id, 0);
-          setSelected('');
-          setAdults(new Set());
-        } else if (id === 'isometric') {
+        if (id === 'isometric') {
           send({cmd:'seekTimeMs',time_ms:0});
           dispatch(stage.current!, actor.current, 0);
           portLight(1);
@@ -259,19 +251,10 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
     ease('view', 1, 680, t => send({ cmd: 'setCamera', ...viewBetween(current, target, t) }));
   }
 
-  const tracking = useRef('');
   function releaseCamera() {
     cancelAnimationFrame(channels.current.get('view')?.frame ?? 0);
     channels.current.delete('view');
     setFollow(undefined);
-    tracking.current='';
-  }
-
-  function selectPet(pet: string) {
-    releaseCamera();
-    setSelected(pet);
-    tracking.current=pet;
-    if (camera.current) flyTo(!pet&&adults.has('kun')?gathering:petView(pet,camera.current,channels.current.get(pet)?.value ?? 0));
   }
 
   const swap=useRef<AbortController|null>(null);
@@ -313,23 +296,8 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   function grow(pet: string, adult: boolean, delay=0) {
     const was=channels.current.get(pet)?.value ?? 0;
     const target=adult?1:0;
-    if (book) {
-      const s=spiritOf(pet);
-      ease(pet,target,Math.max(1,Math.abs(target-was)*1870),f=>groupPose(stage.current!,s,f),{timed:true,delay});
-      return;
-    }
-    let light = adult && !reduced() && was<.8;
-    ease(pet,target,Math.max(1,Math.abs(target-was)*transformation*1000),value=>{
-      parameter(pet,value);
-      if(pet==='yinglong') send({cmd:'setActorTransform',actor_id:pet,position:islandPoint(...dragonFlight(value)),scale:islandScale,yaw:0,duration_ms:0});
-      if (tracking.current===pet && camera.current && !channels.current.has('view')) {
-        send({cmd:'setCamera',...petView(pet,camera.current,value)});
-      }
-      if (light && value>=.8 && camera.current && stage.current) {
-        light=false;
-        awaken(stage.current,pet,camera.current);
-      }
-    },{timed:true,delay});
+    const s=spiritOf(pet);
+    ease(pet,target,Math.max(1,Math.abs(target-was)*1870),f=>groupPose(stage.current!,s,f),{timed:true,delay});
   }
 
   function evolve(pet: string) {
@@ -342,13 +310,13 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   }
 
   function evolveAll() {
-    const full = adults.size === island.length;
+    const full = adults.size === spirits.length;
     releaseCamera();
     setSelected('');
-    if(camera.current) flyTo(full||book?camera.current:gathering);
+    if(camera.current) flyTo(camera.current);
     setPaused(false);
-    island.forEach((pet,i)=>grow(pet.id,!full,i*238));
-    setAdults(new Set(full ? [] : island.map(p => p.id)));
+    spirits.forEach((pet,i)=>grow(pet.id,!full,i*238));
+    setAdults(new Set(full ? [] : spirits.map(p => p.id)));
   }
 
   function stopFollow() {
@@ -400,12 +368,6 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
         setDetail(true);
         flyTo(hit.view);
       } else runTrain();
-    } else if (stage.current) {
-      const hit=petAt(stage.current,x,y);
-      if (hit) {
-        selectPet(hit);
-        evolve(hit);
-      }
     }
   }
 
@@ -454,13 +416,6 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
           channels.current.set(key,{frame:0,value:1});
           groupPose(engine,spiritOf(key),1);
         }
-      } else if (id === 'shanhai') {
-        setSelected('');
-        if(adults.has('kun')) send({cmd:'setCamera',...gathering});
-        for (const key of adults) {
-          channels.current.set(key, { frame: 0, value: 1 });
-          parameter(key, 1);
-        }
       } else if (id === 'isometric') {
         channels.current.set('light',{frame:0,value:Number(night)});
         portLight(Number(night));
@@ -473,7 +428,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   return { switchSpirit, spirit, book, stage, camera, channels, take, holdEffect, asset, source, ready, error, setError, onLoad, paused, showing, perform, endPerformance, reducedMotion: reduced(),
     toggle: () => setPaused(!paused), freeze: () => setPaused(true), shot,
     restart: () => start(false), pulse, changeShape, act, night, changeLight, departing, runTrain, detail, follow, stopFollow, releaseCamera,
-    fast, changeSpeed, effects, playMotion, position, seek, duration, selected, selectPet, adults, evolve, evolveAll, explore, frameScroll, frameFox };
+    fast, changeSpeed, effects, playMotion, position, seek, duration, selected, adults, evolve, evolveAll, explore, frameScroll, frameFox };
 }
 
 export type Player = ReturnType<typeof usePerformance>;

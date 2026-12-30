@@ -1,3 +1,4 @@
+import { featuredPresentation } from '../../registries/featured/presentation';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Grid2X2, Maximize, Minimize, Rotate3D, Sparkles } from 'lucide-react';
 import { VoxletStage, type VoxletCamera } from '@voxlet/web';
@@ -163,10 +164,10 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
   const fox = work.id === 'qingqiu';
   const city=work.id==='isometric';
   const framed=fox||city;
-  const scene = framed || work.id === 'shanhai' || work.id === 'anime';
+  const presentation = featuredPresentation(work.asset.id);
+  const scene = framed || work.id === 'anime';
   const hint = work.spirit==='lake' ? tr('Tap to evolve · Drag to turn', '点神兽进化 · 拖动转动视角')
     : fox ? tr('Tap to focus · Drag to turn', '点神兽看近景 · 拖动转动视角')
-    : work.id === 'shanhai' ? tr('Tap a pet to evolve · Drag to orbit', '点萌宠进化 · 拖动环视')
     : work.id === 'isometric' ? tr('Tap to visit · Scroll to zoom', '点店铺近看 · 滚轮缩放')
     : work.id === 'anime' ? tr('Tap to play · Drag to orbit', '点她互动 · 拖动环视')
     : tr('Drag to rotate', '拖动旋转');
@@ -229,8 +230,8 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
           bundleBytes={source?.bytes} onSourceLoaded={player.onLoad} onError={player.setError}
           transparent={!asset.isMacroScene} pixelUpscale={asset.upscale} interactive={!framed && !showing && !lunar && (orbit || !!asset.isMacroScene)}
           defaultDragMode={orbit ? 'orbit' : 'pan'} paused={player.paused || covered}
-          surfelSampling={fox || work.id === 'isometric' || work.id === 'shanhai' ? {detail:'full',particleBudget:1500000} : undefined}
-          rawSurfelColor={framed || work.id === 'anime'}
+          surfelSampling={presentation?.sampling}
+          rawSurfelColor={presentation?.raw}
           className="pg-live" style={{ imageRendering: asset.category === '2d-sprite' && !asset.hasLiveLayers ? 'pixelated' : 'auto' }} />}
         {showing && <canvas className="pg-lights" aria-hidden="true" ref={lights} />}
         {lunar && <EclipseLight player={player} />}

@@ -1,25 +1,17 @@
 import React from 'react';
 import type { VoxletInspectionMeta } from '@voxlet/web';
-import { SHOWCASE_ITEMS, type LiveShowcase, type ShowcaseId, type StudioAsset } from '../../registries';
+import type { StudioAsset } from '../../registries';
 import {
   BORDER,
   COLORS,
-  IconBot,
   IconBrandVoxel,
-  IconFilm,
-  IconMoon,
-  IconShuffle,
   IconDownload,
   IconGlobe,
-  IconSliders,
-  IconStop,
   IconTerminal,
   SANS,
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
-
-const icons = { actions: IconFilm, morph: IconShuffle, agent: IconBot, hd2d: IconMoon };
 
 export type ViewMode = 'live' | 'preview';
 
@@ -28,10 +20,6 @@ export interface TopBarProps {
   inspectionMeta: VoxletInspectionMeta | null;
   viewMode: ViewMode;
   fps: number | null;
-  activeShowcase: LiveShowcase | null;
-  examples: React.ReactNode;
-  onRunShowcase: (id: ShowcaseId) => void;
-  onStopShowcase: () => void;
   onChangeViewMode: (mode: ViewMode) => void;
   onOpenExporter: () => void;
   onOpenMcpModal: () => void;
@@ -42,10 +30,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   inspectionMeta,
   viewMode,
   fps,
-  activeShowcase,
-  examples,
-  onRunShowcase,
-  onStopShowcase,
   onChangeViewMode,
   onOpenExporter,
   onOpenMcpModal,
@@ -66,7 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       style={{
         height: 46,
         display: 'grid',
-        gridTemplateColumns: 'minmax(150px, 1fr) auto minmax(360px, 1fr)',
+        gridTemplateColumns: 'minmax(0, 1fr) auto',
         alignItems: 'center',
         gap: 10,
         padding: '0 14px',
@@ -146,64 +130,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Center: Segmented 4-Demo Strip + Stop */}
-      <div
-        role="toolbar"
-        aria-label={tr('Showcase presets', '演示预设')}
-        style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}
-      >
-        {examples}
-        <div className="vx-seg" style={{ padding: 3, borderRadius: 9 }}>
-          {SHOWCASE_ITEMS.map(({ id, label, labelZh, title, titleZh }) => {
-            const Icon = icons[id];
-            const running = activeShowcase === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                title={lang === 'zh' ? titleZh : title}
-                data-accent={running ? 'true' : 'false'}
-                className="vx-seg-item"
-                onClick={() => onRunShowcase(id)}
-                style={{ padding: '4px 10px', fontSize: 11.5, gap: 5 }}
-              >
-                <Icon size={13} />
-                <span>{lang === 'zh' ? labelZh : label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {activeShowcase !== null && (
-          <button
-            type="button"
-            className="vx-btn vx-btn-danger"
-            onClick={onStopShowcase}
-            title={tr('Stop active showcase', '停止当前演示')}
-            style={{ padding: '5px 9px', fontSize: 11.5, borderRadius: 8 }}
-          >
-            <IconStop size={12} />
-            <span>{tr('Stop', '停止')}</span>
-          </button>
-        )}
-      </div>
-
-      {/* Right: Pixel Lab, MCP, Renderer Status Pill, Export Primary CTA, Language Toggle */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
-        <button
-          type="button"
-          className="vx-btn"
-          onClick={() => onRunShowcase('density')}
-          title={tr(
-            'Pixel Lab · Try PixelOE pixel density studio and asset importer with built-in samples',
-            '像素工坊 · 打开 PixelOE 动态像素密度工坊与素材导入（内置示例）'
-          )}
-          style={{ padding: '5px 9px', fontSize: 11.5 }}
-        >
-          <IconSliders size={13} color={COLORS.textSecondary} />
-          <span>{tr('Pixel Lab', '像素工坊')}</span>
-        </button>
-
         <button
           type="button"
           className="vx-btn"

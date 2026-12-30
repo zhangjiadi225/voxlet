@@ -1,47 +1,8 @@
-export type LiveShowcase = 'actions' | 'morph' | 'agent' | 'hd2d';
-export type ShowcaseId = LiveShowcase | 'density' | 'mesh';
-
-export const SHOWCASE_ITEMS: readonly {
-  id: LiveShowcase;
-  label: string;
-  labelZh: string;
-  title: string;
-  titleZh: string;
-  cover: string;
-}[] = [
-  {
-    id: 'actions',
-    label: 'Action Chain',
-    labelZh: '动作连播',
-    title: 'Preview smooth multi-action Bezier chaining and universal particle VFX',
-    titleZh: '演示多动作平滑衔接与通用粒子炸开/聚拢特效',
-    cover: 'deepseek-whale-stage',
-  },
-  {
-    id: 'morph',
-    label: 'Morph',
-    labelZh: '跨形态变形',
-    title: 'Cross-asset Oklab particle morph between 2D and 3D (Flow / Vortex / Reform)',
-    titleZh: '跨素材 Oklab 粒子变形过渡（流散 / 旋涡 / 重构，2D ↔ 3D）',
-    cover: 'shanhai-yinglong',
-  },
-  {
-    id: 'agent',
-    label: 'Agent',
-    labelZh: '智能体交互',
-    title: 'Interactive agent state machine, emotion bursts, and lip-sync speech bubbles',
-    titleZh: '演示像素智能体状态机、情绪爆发与口型同步气泡',
-    cover: 'shanhai-jiuwei',
-  },
-  {
-    id: 'hd2d',
-    label: 'HD-2D Night',
-    labelZh: 'HD-2D 夜景',
-    title: 'HD-2D sprite lighting, depth parallax, and day-to-night tour',
-    titleZh: 'HD-2D 精灵光照、景深视差与昼夜光影巡航',
-    cover: 'shanhai-kun',
-  },
-];
+export const REGALIA = [
+  { en: 'Phoenix', zh: '赤金', value: 0 },
+  { en: 'Lotus', zh: '碧荷', value: .5 },
+  { en: 'Moon', zh: '星月', value: 1 },
+] as const;
 
 /** Example choices belong to Studio. A look is usable only if every binding resolves. */
 export const COSTUME_LOOKS = [
@@ -72,23 +33,36 @@ export const EFFECT_TINTS = [
 ] as const;
 
 export interface StudioExample {
-  effect: EffectId;
+  id: 'foxfire' | 'tide' | 'lamplight' | 'corona' | 'stardust';
   en: string;
   zh: string;
+  duration: number;
   subject: string;
-  target?: string;
-  cover?: string;
-  tint?: string;
+  actor?: string;
   clip?: string;
+  target?: string;
 }
 
-// Only official bundles prepared by prepare-playground.sh. The gallery and the
-// editor expand the same effect definitions, including their timing.
+// These are complete scenes. The independent effects above remain reusable presets.
 export const STUDIO_EXAMPLES: StudioExample[] = [
-  { effect: 'orbit', en: 'Nine tails, two stars', zh: '九尾 · 双星加冕', subject: 'shanhai-jiuwei' },
-  { effect: 'evolve', en: 'From fox to dragon', zh: '九尾化应龙', subject: 'shanhai-jiuwei', target: 'shanhai-yinglong' },
-  { effect: 'reform', en: 'Rise from the ashes', zh: '毕方 · 浴火重生', subject: 'shanhai-bifang', tint: '#ff8a4b' },
-  { effect: 'fountain', en: 'A sea of fireflies', zh: '北冥鲲 · 追萤', subject: 'shanhai-kun' },
-  { effect: 'sparks', en: 'Phoenix fireworks', zh: '丹凤 · 花火', subject: 'shanhai-danfeng',
-    cover: 'shanhai-media/danfeng-day.png', tint: '#ff4c87', clip: 'celebrate' },
+  {
+    id: 'foxfire', en: 'A gift of foxfire', zh: '青丘借火', duration: 6800,
+    subject: 'featured-qingqiu', actor: 'cub',
+  },
+  {
+    id: 'tide', en: 'Neon current', zh: '夜港逆流', duration: 7200,
+    subject: 'featured-isometric', actor: 'koi',
+  },
+  {
+    id: 'lamplight', en: 'The last lantern', zh: '掌灯人', duration: 6600,
+    subject: 'featured-anime', clip: 'lantern',
+  },
+  {
+    id: 'corona', en: 'Wings of the eclipse', zh: '蚀日之翼', duration: 9000,
+    subject: 'featured-particle', clip: 'lunar',
+  },
+  {
+    id: 'stardust', en: 'Gilded in stardust', zh: '鎏金星夜', duration: 5200,
+    subject: 'featured-hibit-3d',
+  },
 ];

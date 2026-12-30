@@ -51,8 +51,6 @@ export interface AssetImporterModalProps {
     outlineEnabled: boolean,
     retargetPresets?: boolean
   ) => Uint8Array | null;
-  autoLoadSample?: 'image' | 'glb' | null;
-  onAutoLoadConsumed?: () => void;
 }
 
 type ImporterMode = 'empty' | 'image' | 'mesh';
@@ -83,8 +81,6 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   convertImageToVxc,
   convertMeshToVxc,
   convertMeshToSurfelVxc,
-  autoLoadSample = null,
-  onAutoLoadConsumed,
 }) => {
   const { lang, tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -272,12 +268,6 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     },
     [handleFile]
   );
-
-  useEffect(() => {
-    if (!open || !autoLoadSample) return;
-    onAutoLoadConsumed?.();
-    void loadBuiltInSample(autoLoadSample);
-  }, [open, autoLoadSample, loadBuiltInSample, onAutoLoadConsumed]);
 
   if (!open) return null;
 

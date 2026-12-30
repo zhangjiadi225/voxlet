@@ -3,30 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { yardRig } from '../scripts/featured/models/night/rail.mjs';
 import { sculpture } from '../scripts/featured/models/surface.mjs';
-import { railCue, flights, transformation, dragonFlight, positionOf, gathering } from '../src/features/playground/direction/world.ts';
+import { railCue } from '../src/features/playground/direction/world.ts';
 import { trainAt, rail } from '../src/registries/featured/nightport.ts';
-import { island, islandCamera, islandPoint } from '../src/registries/featured/island.ts';
 import { morpho } from '../scripts/featured/morpho.mjs';
 import { enamel } from '../scripts/featured/nocturne.mjs';
-import { framing } from '../src/playback/framing.ts';
 import { actorPhase, chamber, ECLIPSE_SECONDS, wingExposure } from '../src/features/playground/direction/eclipse/timing.ts';
 
 const read = (work, file = 'entity') => JSON.parse(readFileSync(
   new URL('../../../examples/styles/' + work + '/' + file + '.json', import.meta.url)));
-
-test('the ten original pets share one camera and remain individually addressable', () => {
-  assert.equal(new Set(island.map(pet=>pet.id)).size,10);
-  const project = framing(islandCamera).project;
-  const positions = island.map(pet=>{
-    const [x,y,z] = pet.at;
-    const [u,v] = project(islandPoint(x,y,z+2));
-    assert.ok(Math.abs(u)<.75 && Math.abs(v)<.4);
-    return [u,v];
-  });
-  for (const [i,[u,v]] of positions.entries()) {
-    for (const [x,y] of positions.slice(0,i)) assert.ok(Math.hypot(x-u,y-v)>.14);
-  }
-});
 
 test('each coach follows the same elevated track and retracts inside the termini', () => {
   const scene=sculpture('yard','yard',{},rail.duration);
@@ -60,19 +44,6 @@ test('the market stays clear while any part of the train is on the elevated trac
   }
   assert.ok(crossing);
   assert.deepEqual(railCue(18),{lift:0,unlock:0,train:1});
-});
-
-test('the final view fits the ten creatures after the dragon returns and the whale ascends',()=>{
-  const {project}=framing(gathering);
-  assert.deepEqual(Object.keys(flights).sort(),island.map(p=>p.id).sort());
-  assert.ok(Math.max(...Object.values(flights))+transformation<=23);
-  for(const {id} of island){
-    const [u,v]=project(islandPoint(...positionOf(id,1)));
-    assert.ok(Math.abs(u)<.72 && Math.abs(v)<.42,id);
-  }
-  for(const t of [0,1]) assert.ok(dragonFlight(t).every(n=>n===0));
-  const [x,y,z]=positionOf('kun',1);
-  assert.ok(project(islandPoint(x,y,z+3.25))[1]<.5);
 });
 
 test('the eclipse can be sampled in either direction without advancing a simulation', () => {

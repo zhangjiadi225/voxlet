@@ -198,7 +198,8 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
             { value: 'all', label: tr('All', '全部'), count: assetCounts.all },
             { value: '2d-sprite', label: '2D', count: assetCounts['2d-sprite'] },
             { value: '3d-voxel', label: '3D', count: assetCounts['3d-voxel'] },
-            { value: 'video-particle', label: tr('Video', '视频'), count: assetCounts['video-particle'] },
+            ...(assetCounts['video-particle'] ? [{ value: 'video-particle' as const,
+              label: tr('Video', '视频'), count: assetCounts['video-particle'] }] : []),
           ]}
         />
       </div>

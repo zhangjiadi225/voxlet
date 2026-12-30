@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as wasm from '../../wasm/voxlet_ffi.js';
 import { prepareStudy } from '../../src/features/recolor/drawing.ts';
-import { island } from '../../src/registries/featured/island.ts';
-import { sanctuary } from '../../scripts/featured/models/island.mjs';
 import { yardRig } from '../../scripts/featured/models/night/rail.mjs';
 import { winch, skyTraffic } from '../../scripts/featured/models/night/winch.mjs';
 import { sculpture } from '../../scripts/featured/models/surface.mjs';
@@ -48,33 +46,6 @@ function markers(source) {
   return source;
 }
 const joint = (p,name) => p.bones.find(b=>b.id===name).world;
-test('each evolution is reversible on a shared stage and preserves every neighbour', async () => {
-  const {source,cast,extra}=sanctuary();
-  const sources={base:markers(source)};
-  for (const {id} of island) {
-    const pet=extra[id]();
-    assert.equal(pet.params[id].default_value,0);
-    sources[id]=markers(pet);
-  }
-  const {bytes}=await prepareStudy(wasm,sources,cast);
-  await play(bytes,'idle',(engine,send)=>{
-    const head=id=>joint(JSON.parse(engine.getActorPoseJson(id,'')),id+'_head');
-    engine.stepDeterministic(2400);
-    const base=island.map(p=>head(p.id));
-    for (const [index,{id}] of island.entries()) {
-      const set=value=>{
-        send({cmd:'setAgentParam',actor_id:id,name:id,value});
-        engine.stepDeterministic(0);
-      };
-      set(1);
-      assert.ok(head(id)[2]>base[index][2]+1,id);
-      island.forEach((p,i)=>{if(i!==index)assert.deepEqual(head(p.id),base[i]);});
-      set(0);
-      assert.deepEqual(head(id),base[index]);
-    }
-  });
-});
-
 test('the lift moves counterweights in opposition while the train and taxis remain independent', async () => {
   const base=sculpture('city','city',portCamera,rail.duration);
   const yard=sculpture('yard','yard',portCamera,rail.duration);

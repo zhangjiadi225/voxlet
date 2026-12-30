@@ -1,16 +1,12 @@
 import type { VoxletCamera, VoxletStageHandle } from '@voxlet/web';
 import { ECLIPSE_SECONDS } from './eclipse/timing';
-import { island } from '../../../registries/featured/island';
-import { awaken } from '../stage';
 import { ease, flare, gold, pulse, ramp, type Pen } from './light';
 import { scaleShot } from '../../../registries/featured/nightport';
 import { spiritOf } from '../../../registries/featured/bestiary';
 import { encounter, encounterSeconds, gatheringScene } from './qingqiu';
 import { starfield } from './sky';
-import { dispatch, flights, transformation } from './world';
+import { dispatch } from './world';
 import { nightTrain, neon } from './port';
-import { awakening, forest, halo, weather } from './realm';
-import { aura, foxFire, playInGrass, procession, wake } from './spirits';
 import { bridge, lift, stride } from './bridge';
 
 interface Score { name: [string, string]; duration: number }
@@ -20,7 +16,6 @@ export const scores: Record<string, Score> = {
   isometric: { name: ['2:17 AM', '凌晨两点十七分'], duration: 18 },
   'hibit-3d': { name: ['Star forge', '繁星落墨'], duration: 8.7 },
   qingqiu: { name: ['Nine tails', '三尾化九'], duration: encounterSeconds },
-  shanhai: { name: ['Awakening', '万灵初醒'], duration: 25 },
 };
 
 export function featureScore(id:string, spirit?:string):Score {
@@ -80,24 +75,5 @@ export function direct(id: string, stage: Stage, c: Pen, previous: number, t: nu
   } else if (id === 'qingqiu') {
     if(stage.spirit==='lake') gatheringScene(c,player,previous,t);
     else encounter(c,player,previous,t,spiritOf(stage.spirit??''));
-  } else if (id === 'shanhai') {
-    const view=awakening(t);
-    setView(view);
-    const form=(id:string)=>ramp(t,flights[id],flights[id]+transformation);
-    procession(player,t);
-    playInGrass(player,t,form);
-    forest(c,view,t);
-    wake(c,view,t);
-    foxFire(c,player,view,form('jiuwei'),t);
-    weather(c,t);
-    island.forEach((pet,i)=>{
-      const start=flights[pet.id];
-      if (t < start || previous >= start+transformation) return;
-      const progress=ramp(t,start,start+transformation);
-      player.sendPacket({cmd:'setAgentParam',actor_id:pet.id,name:pet.id,value:progress});
-      halo(c,view,i,progress);
-      aura(c,view,i,progress,t);
-      if (hit(start+(i===0?4.2:4.036))) awaken(player,pet.id,view);
-    });
   }
 }

@@ -4,10 +4,7 @@ import { beginLights, resizeLights } from './light';
 import { neon } from './port';
 import { ember, lakeLight } from './metamorphosis';
 import { foxLight } from './qingqiu';
-import { forest, halo } from './realm';
 import { trafficAt, rail, portScale } from '../../../registries/featured/nightport';
-import { island } from '../../../registries/featured/island';
-import { aura, foxFire, playInGrass } from './spirits';
 import { bridge, lift } from './bridge';
 
 export function Ambience({ player, id }: { player: Player; id: string }) {
@@ -38,17 +35,6 @@ export function Ambience({ player, id }: { player: Player; id: string }) {
         if(player.book) lakeLight(c,view,t,hidden);
         else if(player.spirit.id==='jiuwei') foxLight(c,engine,view,t,1-hidden('cub'),1-hidden('guardian'));
         else for(const age of ['cub','guardian'] as const)ember(c,engine,view,player.spirit,age,t,1-hidden(age));
-      }
-      if (id === 'shanhai') {
-        forest(c,view,t);
-        const form=(id:string)=>channels.current.get(id)?.value ?? 0;
-        playInGrass(engine,t,form);
-        foxFire(c,engine,view,form('jiuwei'),t);
-        island.forEach((pet,i)=>{
-          const f=form(pet.id);
-          aura(c,view,i,f,t);
-          halo(c,view,i,f);
-        });
       }
       if (id === 'anime') {
         const elapsed = clock.clipClockMs / 1000;

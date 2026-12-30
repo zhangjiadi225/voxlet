@@ -29,7 +29,8 @@ fi
 mkdir -p "$PUB_DIR"
 
 # Remove obsolete scene bundles and any legacy public/wasm copy (Vite serves /voxlet-wasm directly).
-rm -f "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
+rm -f "$PUB_DIR/juniper-stage.vxc" "$PUB_DIR/playground/featured-shanhai.vxc" "$PUB_DIR/playground/featured-shanhai.png" \
+  "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
   "$PUB_DIR/voxbot-stack-stage.vxc" "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-turntable-stage.vxc"
 rm -rf "$PUB_DIR/wasm"
 
@@ -52,51 +53,12 @@ if [[ -s "$REPO_ROOT/showcase/factory/out/factory-report.json" ]]; then
 fi
 
 echo "Compiling 10 ShanHai VoxDex official MIT creatures -> $PUB_DIR/ ..."
-for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei baize; do
-  "$BIN" build "$REPO_ROOT/examples/packs/shanhai-dex/creatures/$creature/scene.json" \
-    --out "$PUB_DIR/shanhai-${creature}.vxc"
-done
-
-echo "Baking the Juniper mesh sample -> $PUB_DIR/juniper-stage.vxc ..."
-"$BIN" bake-mesh "$PUB_DIR/samples/juniper.glb" --id juniper --representation surfel --resolution 96 \
-  --out-vxc "$PUB_DIR/juniper-stage.vxc"
+VOXLET_BIN="$BIN" node --experimental-strip-types "$SCRIPT_DIR/bestiary/index.mjs"
 
 VOXLET_BIN="$BIN" node "$SCRIPT_DIR/prepare-gallery.mjs"
 VOXLET_BIN="$BIN" node --experimental-strip-types "$SCRIPT_DIR/featured/index.mjs"
 
-VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
-VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"
-VIDEO_RELEASE_BASE="https://github.com/zhangjiadi225/voxlet/releases/download/${VIDEO_RELEASE_TAG}"
-VIDEO_FILES=(
-  "manifest.json"
-  "thumb_20s_60fps.png"
-  "source_20s_1080p60.mp4"
-  "particle_reconstructed_20s_1080p60.mp4"
-)
-missing_video=0
-for vf in "${VIDEO_FILES[@]}"; do
-  if [[ ! -s "$VIDEO_SHOWCASE_DIR/$vf" ]]; then
-    missing_video=1
-    break
-  fi
-done
-if [[ "$missing_video" -eq 1 ]]; then
-  echo "Fetching Studio video-showcase assets from GitHub Release '${VIDEO_RELEASE_TAG}' -> $VIDEO_SHOWCASE_DIR/ ..."
-  mkdir -p "$VIDEO_SHOWCASE_DIR"
-  for vf in "${VIDEO_FILES[@]}"; do
-    dst="$VIDEO_SHOWCASE_DIR/$vf"
-    if [[ -s "$dst" ]]; then
-      continue
-    fi
-    tmp="${dst}.tmp"
-    if curl -fsSL "${VIDEO_RELEASE_BASE}/${vf}" -o "$tmp"; then
-      mv "$tmp" "$dst"
-    else
-      rm -f "$tmp"
-      echo "Warning: failed to download ${VIDEO_RELEASE_BASE}/${vf} (skipping offline video showcase asset)." >&2
-    fi
-  done
-fi
+VOXLET_BIN="$BIN" node "$SCRIPT_DIR/prepare-video-showcase.mjs"
 
 if [[ ! -f "$STUDIO_DIR/wasm/voxlet_ffi.js" && ! -f "$REPO_ROOT/packages/web/wasm/voxlet_ffi.js" ]]; then
   echo "Note: Studio WASM not found. Run 'pnpm --filter @voxlet/studio run build:wasm' for live browser WebGPU + Pixel Lab (or 'pnpm run build:wasm' for slim render-only)."

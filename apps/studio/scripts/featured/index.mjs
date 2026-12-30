@@ -8,7 +8,7 @@ import { ffmpeg, plate } from './images.mjs';
 import { morpho } from './morpho.mjs';
 import { spirits } from '../../src/registries/featured/bestiary.ts';
 import { qingqiu } from './models/qingqiu/index.mjs';
-import { sanctuary } from './models/island.mjs';
+import { regalia } from './models/qingqiu/regalia.mjs';
 import { backdrop, enamel } from './nocturne.mjs';
 import { nightPort } from './models/night/index.mjs';
 
@@ -25,7 +25,7 @@ const entries = {
   qingqiu: () => qingqiu(),
   ...Object.fromEntries([...spirits.map(s => s.id).filter(id => id !== 'jiuwei'), 'lake']
     .map(id => ['qingqiu-' + id, () => qingqiu(id)])),
-  shanhai: () => ({ ...sanctuary(), ms: 490 }),
+  regalia: () => ({ ...regalia(), ms: 720 }),
   anime: () => ({ bundle: join(root, 'apps/desktop-pet/src/art/visitor/starbridge.vxc'), ms: 1200 }),
   particle: () => ({ source: morpho(study('particle', 'entity'), plate('morpho')), cast: study('particle', 'cast'), ms: 3120 }),
 };
@@ -49,19 +49,19 @@ async function prepare(id) {
   run('check', file);
   const qa = join(dir, 'qa');
   const compare=[];
-  const raw=id.startsWith('qingqiu')||id==='isometric';
-  if(raw||id==='shanhai') {
+  const raw=id.startsWith('qingqiu')||id==='isometric'||id==='regalia';
+  if(raw) {
     const camera=cast.cameras[0];
     const config=join(dir,'cover.json');
     writeFileSync(config,JSON.stringify({
       frozen_camera:{projection:'orthographic',target:camera.target,yaw_deg:camera.yaw_rad*180/Math.PI,
         pitch_deg:camera.pitch_rad*180/Math.PI,ortho_height:camera.ortho_height_voxels,size:[960,540],parallax:0},
-      frozen_render:{shading:raw?'raw':'anime',detail:'full',outline:false,lod_bias:1,particle_budget:1500000,
+      frozen_render:{shading:'raw',detail:'full',outline:false,lod_bias:1,particle_budget:1500000,
         secondary_motion:false,auto_tour:false},
       views:[{view_id:'full',time_ms:ms,role:'fit'}],
     }));
     compare.push('--calibration-compare',config);
-    if(raw) compare.push('--shading','raw');
+    compare.push('--shading','raw');
   }
   run('render-qa', file, '--out', qa, '--width', '960', '--height', '540', '--upscale', '1', '--transparent',
     '--gif-frames', '0', ...(cast ? ['--preset', cast.cameras[0].id] : []), '--clip', 'idle', '--seek-ms', String(ms), ...compare);

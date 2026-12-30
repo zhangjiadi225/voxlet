@@ -1,9 +1,9 @@
 import type { VoxletInspectionMeta, WasmVoxletModule } from '@voxlet/web';
-import { EFFECTS, type StudioExample } from '../../registries/showcaseRegistry.ts';
+import type { StudioExample } from '../../registries/showcaseRegistry.ts';
 import { inspectSource, validateProject } from './performance.ts';
 import type { Source, StudioProject } from './sources.ts';
 import { EMPTY_STORYBOARD, type SceneState } from '../../playback/index.ts';
-import { makeEffect } from './templates.ts';
+import { makeBoard } from './boards.ts';
 import { hasPixelLayers, type Drawing } from '../../shared/drawing.ts';
 
 /** The gallery builds an independent, editable work from its official sources.
@@ -14,13 +14,9 @@ export function exampleProject(
 ): StudioProject {
   if (primary.id !== spec.subject || target?.id !== spec.target || primary.localOnly || target?.localOnly)
     throw Error('Unexpected example source');
-  const meta = inspectSource(mod, primary.bytes);
-  const scene = initialScene(primary, meta, spec.clip ?? 'idle');
-  const { id, duration, color } = EFFECTS.find(item => item.id === spec.effect)!;
-  const board = makeEffect({
-    effect: id, duration, color: spec.tint ?? color, target: target?.id,
-    destination: target && inspectSource(mod, target.bytes),
-  }, meta, { ...EMPTY_STORYBOARD, fps: 20 });
+  const meta = inspectSource(mod, primary.bytes, spec.actor);
+  if (spec.actor && meta.actorId !== spec.actor) throw Error('Missing actor · ' + spec.actor);
+  const { scene, board } = makeBoard(spec, title, initialScene(primary, meta, spec.clip ?? 'idle'));
   const project = { scene, board, title, primary, targets: target ? [target] : [] };
   validateProject(mod, project);
   return project;

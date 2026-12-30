@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { filterItems, playgroundItems, preparedAssets } from '../src/registries/playground.ts';
-import { SHOWCASE_ITEMS, STUDIO_EXAMPLES } from '../src/registries/showcaseRegistry.ts';
-import { STYLE_ASSETS } from '../src/registries/styleStudies.ts';
+import { matchesAsset, preparedAssets } from '../src/registries/playground.ts';
+import { activeStudies, STYLE_ASSETS } from '../src/registries/styleStudies.ts';
+import { resolveAsset } from '../src/features/projects/sources.ts';
 
 const url = path => '/voxlet/' + path;
-const airmail = { en: 'Airmail', zh: '云端邮差', image: 'airmail.png' };
-const browse = (assets, prepared = true) =>
-  playgroundItems(assets, url, a => a.labelZh ?? a.label, airmail, prepared);
+const search = (assets, text) => assets.filter(asset => matchesAsset(asset, text));
 
-test('gallery variations are reproducible local edits of the existing three studies', () => {
+test('style variations are reproducible local edits of the existing three studies', () => {
   const studies = STYLE_ASSETS.map(a => a.study).filter(s => s.variation);
   assert.deepEqual(studies.map(s => s.id), ['anime', 'isometric', 'particle']);
   for (const { id, variation } of studies) {
@@ -72,13 +70,15 @@ test('prepared entries retain the camera, authoring restrictions and the origina
   assert.equal(river.defaultPreset, 'scroll');
   assert.deepEqual(river.frame, [1220, 502]);
   assert.equal(river.localOnly, true);
+  assert.equal(resolveAsset([river, study], river.bundleUrl), river);
+  assert.equal(resolveAsset([river, study], study.label), study);
   assert.equal(study.category, '2d-sprite');
   assert.equal(study.notice, 'Non-commercial demonstration only');
   assert.equal(study.startClip, 'wave');
-  const items = browse([river, study]);
-  assert.equal(filterItems(items, ' 清明上河图   RIVER ')[0].action.asset, river);
-  assert.equal(filterItems(items, '樱桃 CHERRY')[0].action.asset, study);
-  assert.deepEqual(filterItems(items, '樱桃 清明上河图'), []);
+  const items = [river, study];
+  assert.deepEqual(search(items, ' 清明上河图   RIVER '), [river]);
+  assert.deepEqual(search(items, '樱桃 CHERRY'), [study]);
+  assert.deepEqual(search(items, '樱桃 清明上河图'), []);
 });
 
 test('an older local index cannot restore removed scenes, loose parts or studies', () => {
@@ -92,64 +92,31 @@ test('an older local index cannot restore removed scenes, loose parts or studies
   ].map(row => ({ ...row, en: row.id, zh: row.id, spec: 'preview', bytes: 1024 }));
   const assets = preparedAssets(records, url);
   assert.deepEqual(assets.map(a => a.id), ['bianhe-particles', 'study-cherry-companion-front']);
-  const items = browse(assets);
-  assert.deepEqual(filterItems(items, '清明上河图').map(item => item.key), ['bianhe-particles']);
-  assert.deepEqual(filterItems(items, '虹桥'), []);
+  assert.deepEqual(search(assets, '清明上河图').map(item => item.id), ['bianhe-particles']);
+  assert.deepEqual(search(assets, '虹桥'), []);
 });
 
-test('editable drawings use their own preview and action even when the playback title matches', () => {
-  const fox = { id: 'shanhai-jiuwei', label: 'Fox', dayImage: 'sprite.png', bundleUrl: 'fox.vxc',
-    specBadge: '20f', shanhaiDrawing: 'jiuwei' };
-  const items = browse([fox, { id: 'imported', bundleBytes: new Uint8Array(1) }]);
-  assert.ok(!items.some(item => item.key === 'imported'));
-  const [sprite, source] = filterItems(items, 'fox');
-  assert.equal(sprite.action.asset, fox);
-  assert.equal(source.image, '/voxlet/playground/source-jiuwei.png');
-  assert.deepEqual(source.action, { type: 'drawing', source: 'jiuwei' });
-  assert.equal(filterItems(browse([fox], false), 'fox recolor')[0].image, fox.dayImage);
-  assert.deepEqual(filterItems(items, '云端邮差')[0].action, { type: 'drawing' });
-});
-
-test('registered storyboards, live controls and the video viewer stay available without generated bundles', () => {
-  const covers = [...new Set(SHOWCASE_ITEMS.map(demo => demo.cover))];
-  const video = { id: 'video', label: 'Comparison', specBadge: '60fps', videoCompare: {} };
-  const items = browse([...covers.map(id => ({ id, label: id, specBadge: '', bundleUrl: id + '.vxc' })), video], false);
-  assert.deepEqual(items.filter(i => i.group === 'storyboards').map(i => i.action.example), STUDIO_EXAMPLES);
-  assert.deepEqual(items.filter(i => i.group === 'live').map(i => i.action.id),
-    [...SHOWCASE_ITEMS.map(d => d.id), 'density', 'mesh']);
-  assert.equal(filterItems(items, '视频对比')[0].action.asset, video);
-  assert.equal(new Set(items.map(i => i.key)).size, items.length);
-});
-
-test('library styles share previews with the gallery and loading a scene does not duplicate a card', () => {
+test('archived studies remain addressable without duplicating the featured art in Materials', () => {
   assert.equal(STYLE_ASSETS.length, 10);
-  assert.deepEqual(STYLE_ASSETS.filter(a => a.category === '3d-voxel').map(a => a.study.id),
-    ['hibit-3d', 'isometric', 'particle', 'voxel']);
-  const gallery = browse(STYLE_ASSETS.map(a => ({ ...a, bundleBytes: new Uint8Array(1) })), false);
+  assert.deepEqual(STYLE_ASSETS.filter(a => !activeStudies.includes(a)).map(a => a.id),
+    ['style-hibit-3d', 'style-isometric', 'style-particle', 'style-voxel']);
   for (const asset of STYLE_ASSETS) {
     assert.equal(asset.bundleBytes, undefined);
-    const matches = gallery.filter(item => item.key === asset.id);
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].image, asset.dayImage);
-    assert.equal(matches[0].action.study, asset.study);
+    assert.equal(resolveAsset(STYLE_ASSETS, asset.id), asset);
+    assert.ok(asset.dayImage.endsWith('/' + asset.study.id + '/preview.png'));
+    assert.ok(existsSync(new URL(asset.dayImage)));
   }
-  assert.deepEqual(filterItems(gallery, 'cod 检视').map(i => i.key), ['style-hibit-3d']);
-  assert.deepEqual(filterItems(gallery, '粒子动画').map(i => i.key), ['style-particle']);
-  assert.deepEqual(filterItems(gallery, '展翅滑翔').map(i => i.key), ['style-particle']);
-  assert.deepEqual(filterItems(gallery, 'jade ribbons').map(i => i.key), ['style-anime']);
 });
 
-test('style choices have independent previews, bilingual discovery and no automatic application', () => {
-  const styles = browse([], false).filter(i => i.group === 'styles');
-  assert.equal(styles.length, 10);
-  for (const item of styles) {
-    assert.equal(item.action.type, 'style');
-    assert.ok(item.image.endsWith('/' + item.action.study.id + '/preview.png'));
-    assert.ok(existsSync(new URL(item.image)));
-    assert.ok(item.action.study.interests.length);
-    for (const name of item.title) assert.ok(filterItems(styles, name).includes(item));
+test('the single asset search supports Chinese, English and multiword keywords', () => {
+  for (const asset of activeStudies) {
+    for (const name of [...asset.study.title, ...asset.study.caption]) assert.ok(search(activeStudies, name).includes(asset));
   }
-  assert.deepEqual(filterItems(styles, '粒子 动效').map(i => i.key), ['style-particle']);
-  assert.deepEqual(filterItems(styles, 'places cozy').map(i => i.key), ['style-cozy']);
-  assert.deepEqual(filterItems(styles, '清明上河图'), []);
+  assert.deepEqual(search(activeStudies, '角色 动效').map(i => i.id), ['style-anime']);
+  assert.deepEqual(search(activeStudies, 'places cozy').map(i => i.id), ['style-cozy']);
+  assert.deepEqual(search(activeStudies, '清明上河图'), []);
+  assert.deepEqual(search(activeStudies, '展翅滑翔'), []);
+  assert.ok(matchesAsset({id: 'shanhai-jiuwei', shanhaiDrawing: 'jiuwei'}, '山海经 九尾', '九尾小灵狐'));
+  assert.ok(matchesAsset({id: 'featured-hibit-3d'}, '枪 检视'));
+  assert.ok(matchesAsset({id: 'featured-particle'}, '蝴蝶 黑洞'));
 });

@@ -57,3 +57,6 @@ export const STYLE_ASSETS = STYLE_STUDIES.map(study => {
     frame: [16, 9], upscale: 1, actorId: '*', clips: [], notice: 'MIT',
   } satisfies StudioAsset;
 });
+
+// Keep archived studies addressable by existing links and saved projects.
+export const activeStudies = STYLE_ASSETS.filter(a => !['voxel', 'isometric', 'particle', 'hibit-3d'].includes(a.study.id));

@@ -4,6 +4,7 @@ import {
   compactAssetSpec,
   type StudioAsset,
 } from '../../registries';
+import { lakeThumbnail } from '../../registries/featured/lake';
 import { COLORS, SANS, localizeAssetLabel, useI18n } from '../../shared';
 
 export type AssetViewMode = 'grid2' | 'grid3' | 'list';
@@ -51,7 +52,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             height: 34,
             borderRadius: 6,
             overflow: 'hidden',
-            background: asset.category === '3d-voxel' ? '#171920' : '#111216',
+            background: asset.shanhaiDrawing ? lakeThumbnail : asset.category === '3d-voxel' ? '#171920' : '#111216',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -146,7 +147,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({
           aspectRatio: '1 / 1',
           borderRadius: dense ? 5 : 6,
           overflow: 'hidden',
-          background: asset.category === '3d-voxel' ? '#171a21' : '#121317',
+          background: asset.shanhaiDrawing ? lakeThumbnail : asset.category === '3d-voxel' ? '#171a21' : '#121317',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',

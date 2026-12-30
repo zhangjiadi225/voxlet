@@ -1,7 +1,7 @@
 // Stage only runtime bundles and QA frames. The full editable scroll library
 // stays outside public/ and is never included in an SDK or project archive.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,18 +75,6 @@ function stage(file, entry, ms = 0) {
 
 try {
   prepareScroll();
-  // The editable ShanHai drawings and the baked creatures are separate works.
-  const drawings = join(root, 'examples/authoring/shanhai');
-  for (const name of readdirSync(drawings)) {
-    const input = join(drawings, name, 'entity.json');
-    if (!existsSync(input)) continue;
-    const out = join(work, 'source-' + name);
-    run('entity', 'build', input, '--out', out);
-    const front = read(join(out, 'entity-build.json')).representations.front;
-    const file = join(out, front.vxc_path);
-    run('check', file);
-    render(file, 'source-' + name, [420, 256], '--clip', 'idle', '--transparent');
-  }
   for (const [owner, name, title] of sources.studies) {
     const dir = join(root, owner, 'authoring', name);
     const input = join(dir, 'entity.json');

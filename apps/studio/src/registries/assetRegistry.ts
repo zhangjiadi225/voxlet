@@ -1,3 +1,4 @@
+import { BESTIARY_FRAME_COUNT, bestiaryClips } from './bestiaryMotion';
 import { assetUrl } from '../shared';
 import type { Drawing } from '../shared/drawing';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
@@ -137,87 +138,40 @@ interface ShanhaiSpec {
   enName: string;
   element: string;
   source: string;
-  vxcKb: number;
 }
 
 const SHANHAI_DEX_SPECS: ShanhaiSpec[] = [
-  { dexNo: '#01', id: 'jiuwei', enName: 'Jiuwei Spirit Fox', element: 'Flame', source: 'Classic of Mountains & Seas · Qingqiu', vxcKb: 459.3 },
-  { dexNo: '#02', id: 'bifang', enName: 'Bifang Flame Crane', element: 'Flame', source: 'Classic of Mountains & Seas · Zhang-e', vxcKb: 254.2 },
-  { dexNo: '#03', id: 'danfeng', enName: 'Danfeng Phoenix', element: 'Flame', source: 'Classic of Mountains & Seas · Danxue', vxcKb: 381.5 },
-  { dexNo: '#04', id: 'feiyi', enName: 'Feiyi Twin Serpent', element: 'Flame', source: 'Classic of Mountains & Seas · Taihua', vxcKb: 428.4 },
-  { dexNo: '#05', id: 'huodou', enName: 'Huodou Ember Hound', element: 'Flame', source: 'Classic of Mountains & Seas · Yanhuo', vxcKb: 374.5 },
-  { dexNo: '#06', id: 'yinglong', enName: 'Yinglong Cloud Dragon', element: 'Storm', source: 'Classic of Mountains & Seas · Winged Dragon', vxcKb: 531.8 },
-  { dexNo: '#08', id: 'dijiang', enName: 'Dijiang Melody Puff', element: 'Storm', source: 'Classic of Mountains & Seas · Tianshan', vxcKb: 354.7 },
-  { dexNo: '#12', id: 'kun', enName: 'Beihai Spirit Kun', element: 'Aqua', source: 'Zhuangzi · Northern Ocean Spirit', vxcKb: 415.5 },
-  { dexNo: '#20', id: 'feifei', enName: 'Feifei Forest Cat', element: 'Flora', source: 'Classic of Mountains & Seas · Huoshan', vxcKb: 487.3 },
-  { dexNo: '#29', id: 'baize', enName: 'Baize Jade Beast', element: 'Gold', source: 'Mythic Sage Beast · Omniscient Guardian', vxcKb: 336.7 },
+  { dexNo: '#01', id: 'jiuwei', enName: 'Jiuwei Spirit Fox', element: 'Flame', source: 'Classic of Mountains & Seas · Qingqiu' },
+  { dexNo: '#02', id: 'bifang', enName: 'Bifang Flame Crane', element: 'Flame', source: 'Classic of Mountains & Seas · Zhang-e' },
+  { dexNo: '#03', id: 'danfeng', enName: 'Danfeng Phoenix', element: 'Flame', source: 'Classic of Mountains & Seas · Danxue' },
+  { dexNo: '#04', id: 'feiyi', enName: 'Feiyi Twin Serpent', element: 'Flame', source: 'Classic of Mountains & Seas · Taihua' },
+  { dexNo: '#05', id: 'huodou', enName: 'Huodou Ember Hound', element: 'Flame', source: 'Classic of Mountains & Seas · Yanhuo' },
+  { dexNo: '#06', id: 'yinglong', enName: 'Yinglong Cloud Dragon', element: 'Storm', source: 'Classic of Mountains & Seas · Winged Dragon' },
+  { dexNo: '#08', id: 'dijiang', enName: 'Dijiang Melody Puff', element: 'Storm', source: 'Classic of Mountains & Seas · Tianshan' },
+  { dexNo: '#12', id: 'kun', enName: 'Beihai Spirit Kun', element: 'Aqua', source: 'Zhuangzi · Northern Ocean Spirit' },
+  { dexNo: '#20', id: 'feifei', enName: 'Feifei Forest Cat', element: 'Flora', source: 'Classic of Mountains & Seas · Huoshan' },
+  { dexNo: '#29', id: 'baize', enName: 'Baize Jade Beast', element: 'Gold', source: 'Mythic Sage Beast · Omniscient Guardian' },
 ];
 
 function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
-  const dayImg = assetUrl(`shanhai-media/${spec.id}-day.png`);
-  const nightImg = assetUrl(`shanhai-media/${spec.id}-night.png`);
+  const dayImg = assetUrl(`playground/shanhai-${spec.id}.png`);
+  const nightImg = assetUrl(`playground/shanhai-${spec.id}.night.png`);
   return {
     id: `shanhai-${spec.id}`, shanhaiDrawing: spec.id,
     label: `${spec.dexNo} ${spec.enName}`,
     category: '2d-sprite',
     hasParallax: true,
-    specBadge: `20f · ${spec.element} 2D`,
+    specBadge: `${BESTIARY_FRAME_COUNT}f · ${spec.element} 2D`,
     bundleUrl: assetUrl(`shanhai-${spec.id}.vxc`),
     upscale: 1,
     actorId: 'hero_sprite',
     dayImage: dayImg,
     nightImage: nightImg,
-    clips: [
-      { id: 'idle', label: 'idle · Idle', frames: 4, previewGif: dayImg },
-      { id: 'thinking', label: 'thinking · Thinking', frames: 4, previewGif: dayImg },
-      { id: 'working', label: 'working · Working', frames: 4, previewGif: dayImg },
-      { id: 'talking', label: 'talking · Talking', frames: 4, previewGif: dayImg },
-      { id: 'celebrate', label: 'celebrate · Celebrate', frames: 4, previewGif: dayImg },
-      { id: 'error', label: 'error · Alert', frames: 4, previewGif: dayImg },
-      { id: 'sleep', label: 'sleep · Sleep', frames: 4, previewGif: nightImg },
-    ],
+    clips: bestiaryClips(dayImg, nightImg),
     notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · 2D Sprites`,
-    vxcKb: spec.vxcKb,
     defaultPreset: 'sprite_overview',
   };
 }
-
-const JUNIPER_ASSET: StudioAsset = {
-  id: 'juniper-stage',
-  label: 'Juniper · 3D turntable',
-  labelZh: '杜松狐 · 三维转台',
-  category: '3d-voxel',
-  specBadge: 'GLB · surfels',
-  bundleUrl: assetUrl('juniper-stage.vxc'),
-  upscale: 1,
-  actorId: 'baked_mesh',
-  defaultPreset: 'surface_overview',
-  cameraPresets: SHOWROOM_3D_PRESETS,
-  dayImage: assetUrl('media/juniper-day.png'),
-  nightImage: assetUrl('media/juniper-night.png'),
-  startClip: 'turntable',
-  clips: [],
-  notice: 'MIT · Juniper from the voxel art study',
-};
-
-const VIDEO_PARTICLE_COMPARE_ASSET: StudioAsset = {
-  id: 'video-particle-compare',
-  label: 'Video · Particle Compare',
-  category: 'video-particle',
-  specBadge: 'Source ↔ Video',
-  upscale: 1,
-  actorId: 'video_stage',
-  dayImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
-  nightImage: VIDEO_PARTICLE_PLACEHOLDER_SVG,
-  clips: [],
-  notice: 'Compare a source clip or embedded player with a pre-rendered video.',
-  videoCompare: {
-    preferEmbedPlayer: true,
-  },
-};
-
-// The morph demo needs a mesh that can play as soon as its bundle loads.
-export const DEMO_ASSETS = [JUNIPER_ASSET];
 
 export const BUILTIN_ASSETS: StudioAsset[] = [
   {
@@ -242,7 +196,6 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
   },
   ...STYLE_ASSETS,
   ...SHANHAI_DEX_SPECS.map(createShanhaiAsset),
-  VIDEO_PARTICLE_COMPARE_ASSET,
 ];
 
 interface FactoryReportJob {
@@ -408,7 +361,8 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
     }
     const data = (await resp.json()) as { items?: VideoShowcaseEntry[] };
     if (!Array.isArray(data.items)) return [];
-    return data.items.map((item) => {
+    return data.items.filter(item => (item.sourceUrl || item.embedSourceUrl) &&
+      (item.reconstructedUrl || item.particleUrl)).map((item) => {
       const thumb = resolveShowcasePath(item.thumbnail) ?? VIDEO_PARTICLE_PLACEHOLDER_SVG;
       return {
         id: `video-showcase-${item.id}`,

@@ -1,7 +1,7 @@
 import type { StudioAsset } from '../assetRegistry';
 import { assetUrl } from '../../shared/assetUrl';
 import { preparedAssets } from '../playground';
-import { STYLE_ASSETS } from '../styleStudies';
+import { STYLE_ASSETS, activeStudies } from '../styleStudies';
 
 import { spirits } from './bestiary';
 
@@ -33,9 +33,9 @@ function featured(id: string, title: Title, actorId = 'subject'): Exhibit {
 }
 
 export const BESTIARY: Exhibit[] = [
-  { ...featured('qingqiu-lake', ['Starfall Lake','万灵泽']), id:'qingqiu', spirit:'lake' },
+  { ...featured('qingqiu-lake', ['Starfall Lake','万灵泽'], 'baize_cub'), id:'qingqiu', spirit:'lake' },
   ...spirits.map(s=>({
-    ...featured(s.id==='jiuwei'?'qingqiu':'qingqiu-'+s.id,s.id==='jiuwei'?['Qingqiu · Nine Tails','青丘九尾']:s.name),
+    ...featured(s.id==='jiuwei'?'qingqiu':'qingqiu-'+s.id,s.id==='jiuwei'?['Qingqiu · Nine Tails','青丘九尾']:s.name, 'cub'),
     id:'qingqiu',spirit:s.id,
   })),
 ];
@@ -43,15 +43,15 @@ export const BESTIARY: Exhibit[] = [
 export const FEATURED = [
   featured('particle', study('particle').title),
   featured('anime', ['Star courier', '星桥信使'], 'baked_mesh'),
-  featured('isometric', ['Vertical city', '垂直都市']),
+  featured('isometric', ['Vertical city', '垂直都市'], 'courier'),
   featured('hibit-3d', study('hibit-3d').title),
   BESTIARY.find(work => work.spirit === 'jiuwei')!,
 ];
-const stageWorks = [...FEATURED, featured('shanhai', ['Ten Spirits', '山海经'])];
+const stageWorks = [...FEATURED, featured('regalia', ['Fox outfits', '灵狐换装'])];
 export const STAGE_ASSETS = [...stageWorks, ...BESTIARY.filter(work => !stageWorks.includes(work))].map(work => work.asset);
 export const COLLECTION = [
-  ...stageWorks,
-  ...STYLE_ASSETS.filter(a => !stageWorks.some(item => item.id === a.study.id)).map(a => study(a.study.id)),
+  ...FEATURED,
+  ...activeStudies.filter(a => !stageWorks.some(item => item.id === a.study.id)).map(a => study(a.study.id)),
 ];
 
 // The separately prepared, non-commercial scene stays outside the MIT gallery.

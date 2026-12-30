@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type {
   VoxletAgentState,
   VoxletPlaybackTelemetry,
@@ -91,12 +91,12 @@ export interface InspectorPanelProps {
   clips: ClipPickerItem[];
   sockets?: VoxletSocketMeta[];
   wardrobe?: React.ReactNode;
+  costumes?: React.ReactNode;
   actorParticles?: React.ReactNode;
   materials?: React.ReactNode;
   onSetSocketPart?: (socketId: string, partId: string | null) => void;
   telemetry: VoxletPlaybackTelemetry | null;
-  actionsShowcaseActive: boolean;
-  agentShowcaseActive?: boolean;
+  chaining: boolean;
   cameraLocked?: boolean;
   onSetNightBlend: (v: number) => void;
   onSelectPreset: (presetId: string) => void;
@@ -117,7 +117,7 @@ export interface InspectorPanelProps {
   onCurveChange: (c: CubicBezierCurve) => void;
   onReplayMorph: () => void;
   onSelectClip: (clipId: string) => void;
-  onToggleActionsShowcase: () => void;
+  onToggleChain: () => void;
   transparentBg: boolean;
   spriteLighting: number;
   parallaxStrength: number;
@@ -192,12 +192,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   clips,
   sockets = [],
   wardrobe,
+  costumes,
   actorParticles,
   materials,
   onSetSocketPart,
   telemetry,
-  actionsShowcaseActive,
-  agentShowcaseActive = false,
+  chaining,
   cameraLocked = false,
   onSetNightBlend,
   onSelectPreset,
@@ -218,7 +218,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onCurveChange,
   onReplayMorph,
   onSelectClip,
-  onToggleActionsShowcase,
+  onToggleChain,
   transparentBg,
   spriteLighting,
   parallaxStrength,
@@ -257,10 +257,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const { lang, tr } = useI18n();
   const [bubbleDraft, setBubbleDraft] = useState('');
   const [agentOpen, setAgentOpen] = useState(false);
+  const cards = React.useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (agentShowcaseActive) setAgentOpen(true);
-  }, [agentShowcaseActive]);
+  React.useLayoutEffect(() => {
+    if (cards.current) cards.current.scrollTop = 0;
+  }, [selectedAsset.id, activeTab]);
 
   const transition = telemetry?.transition;
   const isMorphBlending = Boolean(transition ?? telemetry?.morphActive);
@@ -309,7 +310,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       {creationStatus}
 
       {/* Scrollable Blender-style Property Cards */}
-      <div
+      <div ref={cards}
         style={{
           flex: 1,
           minHeight: 0,
@@ -324,6 +325,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {performance}
         {activeTab === 'motion' && (
           <>
+            {costumes}
             {layers}
             {/* Card 1: Actions & Chaining */}
             <section className="vx-card">
@@ -331,14 +333,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <span style={cardTitleStyle}>{tr('Actions & Chaining', '动作与平滑衔接')}</span>
                 <button
                   type="button"
-                  className={actionsShowcaseActive ? 'vx-btn vx-btn-danger' : 'vx-btn'}
-                  onClick={onToggleActionsShowcase}
+                  className={chaining ? 'vx-btn vx-btn-danger' : 'vx-btn'}
+                  onClick={onToggleChain}
+                  disabled={!chaining && clips.length < 2}
                   title={
-                    actionsShowcaseActive
-                      ? tr('Stop action chaining showcase', '停止动作连播演示')
-                      : clips.length >= 2
-                        ? tr('Chain through actions with smooth transitions and particle VFX', '按顺序连播多段动作并展示粒子炸开/聚拢特效')
-                        : tr('Switch to a multi-clip character and preview action chaining', '自动切换至多动作角色并演示连播衔接')
+                    chaining
+                      ? tr('Stop action chain', '停止连播')
+                      : tr('Chain the current actor’s clips', '连播当前角色的动作')
                   }
                   style={{
                     padding: '3px 8px',
@@ -346,7 +347,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     borderRadius: 6,
                   }}
                 >
-                  {actionsShowcaseActive ? (
+                  {chaining ? (
                     <>
                       <IconStop size={11} />
                       <span>{tr('Stop', '停止')}</span>
@@ -803,7 +804,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </section>
 
             {/* Card 4: Agent Interaction — collapsible, collapsed by default */}
-            <section id="voxlet-pixel-agent-section" className="vx-card" style={{ gap: agentOpen ? 10 : 0 }}>
+            <section className="vx-card" style={{ gap: agentOpen ? 10 : 0 }}>
               <button
                 type="button"
                 aria-expanded={agentOpen}

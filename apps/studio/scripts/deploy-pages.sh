@@ -31,10 +31,11 @@ for required in \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/juniper-stage.vxc" \
+  "$DIST_DIR/playground/featured-regalia.vxc" \
   "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/juniper.glb" \
-  "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
+  "$DIST_DIR/playground/shanhai-jiuwei.png" \
+  "$DIST_DIR/playground/shanhai-jiuwei.night.png"; do
   if [[ ! -s "$required" ]]; then
     echo "error: missing required build output: $required" >&2
     exit 1

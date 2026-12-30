@@ -1,4 +1,4 @@
-// Small modelling tools for the two orbitable exhibits. Authored contours
+// Small modelling tools for the port and the lake. Authored contours
 // are sampled directly into editable, joint-local Voxlet surface patches.
 export const tau = 2 * Math.PI;
 const round = n => Math.round(n * 10000) / 10000;
@@ -96,13 +96,7 @@ function sample(joint, path, color, spacing, frame) {
   }
 }
 
-// Section order is height, half-width, half-depth, centre Y, centre X.
-export function loft(joint, rows, color, spacing = .065) {
-  sample(joint, rows.map(([z,w,d,y=0,x=0]) => [z,w,d,y,x]), color,spacing,
-    ([z,w,d,y,x]) => [[x,y,z],[1,0,0],[0,1,0],Math.max(.002,w),Math.max(.002,d)]);
-}
-
-// Tufts, horns, tails and leaf vanes follow their own centreline.
+// Sweep a tapering cross-section along a curved stem or branch.
 export function sweep(joint, path, color, spacing=.067, axis=[0,1,0]) {
   sample(joint,path.map(([x,y,z,w,d=w])=>[x,y,z,w,d]),color,spacing,
     ([x,y,z,w,d],delta) => {
@@ -110,9 +104,4 @@ export function sweep(joint, path, color, spacing=.067, axis=[0,1,0]) {
       const right = unit(cross(axis,normal));
       return [[x,y,z],right,unit(cross(normal,right)),Math.max(.001,w),Math.max(.001,d)];
     });
-}
-
-export function bead(joint, pos, r, color, light = 0) {
-  joint.lathe(pos, [[.02,-1],[.69,-.74],[.97,-.28],[1,.15],[.8,.65],[.35,.95],[.02,1]]
-    .map(pair=>pair.map(v=>v*r)), color, r*.46, light);
 }

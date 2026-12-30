@@ -22,7 +22,7 @@ import {
 import type { SessionDocument } from './session/document';
 import { verifySessionSource } from './sessionPerformance';
 import { usePreview } from './usePreview';
-import { changeDestination, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
+import { changeDestination, galleryEffects, particleSegment, reuseBoard, reuseParticleEffect } from './reuse';
 import { problemText } from '../../shared/problem';
 import { appendEffect, makeEffect, type EffectOptions } from './templates';
 import { LibraryCache } from './libraryCache';
@@ -36,7 +36,7 @@ interface Options {
   settings: SceneSettings;
   board: Board;
   calibration: boolean;
-  stopDemo: () => void;
+  stopActions: () => void;
   status: (text: string) => void;
   open: (assets: StudioAsset[], board: Board, scene: SceneState) => void;
   addTargets: (assets: StudioAsset[]) => void;
@@ -62,7 +62,7 @@ function restoreAssets(project: StudioProject, keepSubject = false) {
 /** Only the studio's loaded asset can supply download permissions. */
 export type SessionSource = Pick<Source, 'bytes' | 'label' | 'notice' | 'localOnly'>;
 
-export function useStudioProjects({ stage, asset, assets, meta, board, settings, calibration, stopDemo, status, open, addTargets }: Options) {
+export function useStudioProjects({ stage, asset, assets, meta, board, settings, calibration, stopActions, status, open, addTargets }: Options) {
   const { tr, lang } = useI18n();
   const [titles, setTitles] = useState<Record<string, string>>({});
   const title = titles[asset.id] ?? asset.label;
@@ -159,7 +159,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   };
 
   const create = async (sequence: Board, size: FrameSize, signal: AbortSignal) => {
-    stopDemo();
+    stopActions();
     const project = await collect(sequence, signal);
     return createPerformance(await loadStudioWasm(), project, size, signal);
   };
@@ -284,7 +284,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   const openCopy = (project: StudioProject) => {
     const restored = restoreAssets(project);
-    stopDemo();
+    stopActions();
     open(restored.assets, restored.board, project.scene);
   };
 
@@ -314,7 +314,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   const colorBase = () => {
     cancel();
-    stopDemo();
+    stopActions();
     const src = loaded.current;
     if (!meta || !asset.drawing || !stage.current || src?.id !== asset.id || src.generation !== meta.loadGeneration)
       throw Error(tr('Wait for the scene to load', '请等待素材加载完毕'));
@@ -357,12 +357,18 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
     openCopy(project);
   });
 
-  const reuse = (input: File | string | StudioProject, done: (copy: Board) => void, at?: number) =>
+  const openOriginal = (spec: StudioExample) => run(tr('Opening storyboard…', '打开分镜中…'), async signal => {
+    const project = await example(spec, signal);
+    signal.throwIfAborted();
+    openCopy(project);
+  });
+
+  const reuse = (input: File | string | StudioExample, done: (copy: Board) => void, at?: number) =>
     run(tr('Checking cues…', '检查分镜中…'), async signal => {
       if (input instanceof File && input.size > MAX_PROJECT_BYTES) throw Error('File exceeds 256 MiB');
       const segment = input instanceof File && /\.json$/i.test(input.name);
       const work = segment ? undefined : typeof input === 'string' ? await openWork(input)
-        : input instanceof File ? await unpackProject(input) : input;
+        : input instanceof File ? await unpackProject(input) : await example(input, signal);
       const particles = segment ? JSON.parse(await input.text()) : undefined;
       const current = await collect(at == null ? { ...board, events: [] } : board, signal);
       const mod = await loadStudioWasm();
@@ -377,7 +383,11 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
         signal.throwIfAborted();
         const restored = restoreAssets(work, true);
         incoming = restored.assets;
-        effect = reuseBoard({ ...work, board: restored.board }, current, binding && {
+        // Built-in stories lend their particle cues. Saved and imported projects
+        // retain all their camera, action and morph cues.
+        const cues = typeof input === 'string' || input instanceof File
+          ? restored.board : galleryEffects(work, validateProject(mod, work).particleCameras);
+        effect = reuseBoard({ ...work, board: cues }, current, binding && {
           id: binding.id, actor: binding.meta.actorId, camera: binding.camera,
         });
       } else {
@@ -400,7 +410,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   const lookbook = async (choices: Equipment[], signal: AbortSignal, progress: (count: number) => void) => {
     cancel();
-    stopDemo();
+    stopActions();
     const project = await collect(EMPTY_STORYBOARD, signal);
     return renderLookbook(await loadStudioWasm(), project, choices, signal, progress);
   };
@@ -416,7 +426,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
   });
 
   const frames = (burstIndex?: ParticleSelection) => run(tr('Preparing…', '准备中…'), async signal => {
-    stopDemo();
+    stopActions();
     const source = await collect(board, signal);
     const mod = await loadStudioWasm();
     signal.throwIfAborted();
@@ -446,7 +456,7 @@ export function useStudioProjects({ stage, asset, assets, meta, board, settings,
 
   return {
     cache, downloadCount, title, setTitle, works, busy, message, report, dismiss: () => setMessage(''), save, reopen, reuse, remove, extract, frames,
-    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, example, study, loadLibraryStudy, openCopy,
+    preview, cancel, onSourceLoaded, inspectBinding, retarget, create, make, lookbook, openOriginal, loadLibraryStudy, openCopy,
     session, setSession, pendingSession, setPendingSession, sessionSource, validateSessionBoard, stage,
     calibration, draft, fitFrame: settings.fitFrame, openDrawing, colorBase, applyColor,
   };
