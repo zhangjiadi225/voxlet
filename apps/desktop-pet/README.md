@@ -4,7 +4,7 @@ This Tauri v2 app opens as a transparent desktop companion. Use your preferred e
 
 ## Start locally
 
-Install the workspace dependencies with `pnpm install`. From the repository root choose one of the following commands.
+Install the workspace dependencies with `pnpm install` and have a current stable Rust toolchain available to build the icons. From the repository root choose one of the following commands.
 
 | Command | What opens |
 | --- | --- |
@@ -13,7 +13,7 @@ Install the workspace dependencies with `pnpm install`. From the repository root
 
 Native development requires the Tauri toolchain. A fresh checkout can use the CPU drawing path without a prebuilt player. For free creation, install the Rust wasm32-unknown-unknown target and the matching wasm-bindgen CLI, then prepare the desktop-specific module with `pnpm --filter @voxlet/desktop-pet build:wasm` before starting Vite. This uses the existing compiler-enabled Voxlet packaging command. The regular workspace app build expects the core SDK declarations from `pnpm run build:ts`. The Tauri packaging command includes the full desktop module. A player-only installation can still open existing playback bundles. Free creation needs the combined compiler/player and a WebGPU-capable webview. Check **作品** or `capabilities.creation.unavailable` for missing prerequisites.
 
-Running the companion requires no source artwork or artwork directory. The browser uses the existing ICO favicon. The native build extracts the three PNG sizes Tauri needs from `src-tauri/icons/icon.icns` into the ignored `src-tauri/gen/icons/` directory.
+Running the companion requires no source artwork or artwork directory. The [icon pack](src-tauri/icons/app.vxpack) holds nine lossless RGBA cards from 16 to 1024 pixels. Vite reads these through the [icon generator](src-tauri/icons/src/lib.rs) for the browser favicon. The native build uses the same cards for Windows ICO, macOS ICNS and the three PNG sizes Tauri needs. Generated files stay under the ignored `src-tauri/gen/icons/` directory. The browser preview can build its icon without Tauri or a WebAssembly player.
 
 ## Living on the desktop
 

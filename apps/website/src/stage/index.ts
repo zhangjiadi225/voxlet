@@ -19,9 +19,10 @@ async function windowArt(cast:Cast,editing:boolean){
       overlook:()=>overlookAssets(cast,girl,room),
     };
   }
-  const files:{section:string;source:VoxletEntitySource}[]=await entities(
-    import.meta.env.DEV&&editing?'__edit/window.json':'art/window.json');
-  const parts=await Promise.all(files.map(async ({section,source})=>({section,part:await native.readEntity(source)})));
+  const [bytes,files]=await Promise.all([
+    sceneFile('welcome'),entities(import.meta.env.DEV&&editing?'__edit/window.json':'art/window.json'),
+  ]);
+  const parts=await native.windowParts(bytes,files);
   function add(overlook:boolean){
     for(const {section,part} of parts){
       if((section==='望向远方')!==overlook)continue;
@@ -29,7 +30,7 @@ async function windowArt(cast:Cast,editing:boolean){
       cast.add(part.id,part.title,part.tiles,part.pivot);
     }
   }
-  return {room:()=>add(false),overlook:()=>editing?add(true):reserveOverlook(cast)};
+  return {bytes:editing?undefined:bytes,room:()=>add(false),overlook:()=>editing?add(true):reserveOverlook(cast)};
 }
 
 export function layout(cast:Cast,f:Frame){
@@ -66,6 +67,7 @@ export class Stage {
     const horizon=image('horizon');
     opening(this.cast,city);
     const windows=await art;
+    this.bytes=windows.bytes;
     windows.room();
     preview(city,roomPreview(this.cast));
     returnWindow(this.cast);
@@ -91,7 +93,9 @@ export class Stage {
     return native.source(first);
   }
   async mount(editing:boolean){
-    const bytes=editing?native.compose(this.source()):await sceneFile('welcome');
+    const bytes=editing?native.compose(this.source()):this.bytes;
+    if(!bytes)throw Error('缺少窗口场景');
+    if(!editing)this.bytes=undefined;
     const next=await native.open(bytes);
     if(this.closed){next.close();return;}
     if(editing)this.bytes=bytes;
@@ -105,6 +109,7 @@ export class Stage {
   fallbackMode(e:unknown){
     this.renderer?.close();
     this.renderer=undefined;
+    this.bytes=undefined;
     this.status='舞台兼容模式 · '+String(e);
   }
   close(){this.closed=true;this.renderer?.close();}

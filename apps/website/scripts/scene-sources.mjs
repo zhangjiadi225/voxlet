@@ -26,18 +26,25 @@ export function windowSources(editing = false) {
   return cast.map(actor => ({ section: actor.section, source: JSON.parse(read(file(actor))) }));
 }
 
+function windowIndex(editing) {
+  return JSON.stringify(windowSources(editing).map(({ section, source }) => {
+    const { canvas, live } = source.representations.stage;
+    return { section, actor: live.actor, id: source.entity_id, title: source.display_name, canvas };
+  }));
+}
+
 const cels = 'art/window.json';
 export function sceneSources(artwork) {
   return {
     name: 'first-light-sources',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: cels, source: JSON.stringify(windowSources()) });
+      this.emitFile({ type: 'asset', fileName: cels, source: windowIndex(false) });
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const path = req.url.split('?')[0];
         if (path.endsWith('/' + cels) || path.endsWith('/__edit/window.json')) {
-          const data = JSON.stringify(windowSources(path.endsWith('/__edit/window.json')));
+          const data = windowIndex(path.endsWith('/__edit/window.json'));
           res.setHeader('Content-Type', 'application/json');
           if (!req.headers['accept-encoding']?.includes('gzip')) return res.end(data);
           res.setHeader('Content-Encoding', 'gzip');

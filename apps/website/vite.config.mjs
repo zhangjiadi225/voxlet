@@ -3,13 +3,14 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { sceneSources } from './scripts/scene-sources.mjs';
+import { canvasPlates } from './scripts/plates.mjs';
 
 export default defineConfig(({ command, isPreview }) => {
   const local = process.env.VOXLET_WASM_DIR || fileURLToPath(new URL('./wasm/', import.meta.url));
   const artwork = command === 'serve' && !isPreview && process.env.VOXLET_ARTWORK_DIR;
   return {
     base: process.env.VITE_BASE_PATH || './',
-    plugins: [sceneSources(artwork), omitUnusedPlayer()],
+    plugins: [canvasPlates(local), sceneSources(artwork), omitUnusedPlayer()],
     // The standalone dev server only serves the story. Pages hosts both apps.
     define: {
       'import.meta.env.LOCAL_ARTWORK': JSON.stringify(!!artwork),

@@ -1,5 +1,7 @@
 import { omitUnusedPlayer } from '../vite/wasm.mjs';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -10,7 +12,20 @@ const desktopWasm = path.resolve(__dirname, 'wasm');
 const wasmDir = fs.existsSync(path.join(desktopWasm, 'voxlet_ffi.js'))
   ? desktopWasm
   : path.resolve(__dirname, '../../packages/web/wasm');
-const mediaDir = path.resolve(__dirname, '../../docs/media');
+
+function favicon(): Plugin {
+  return {
+    name: 'voxlet-pet-favicon',
+    buildStart() {
+      const cargoBin = path.join(process.env.CARGO_HOME || path.join(homedir(), '.cargo'), 'bin');
+      execFileSync('cargo', ['run', '--locked', '--quiet', '--manifest-path', 'src-tauri/icons/Cargo.toml'], {
+        cwd: __dirname,
+        env: { ...process.env, PATH: [process.env.PATH, cargoBin].join(path.delimiter) },
+        stdio: 'inherit',
+      });
+    },
+  };
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   '.js': 'application/javascript; charset=utf-8',
@@ -58,7 +73,6 @@ function voxletWasmAssetsPlugin(): Plugin {
     },
     configureServer(server) {
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
-      mountStaticDir(server, '/media', mediaDir);
     },
   };
 }
@@ -72,7 +86,7 @@ const hasAuthoring =
 
 export default defineConfig({
   define: { __DESKTOP_AUTHORING__: JSON.stringify(hasAuthoring) },
-  plugins: [react(), voxletWasmAssetsPlugin(), omitUnusedPlayer()],
+  plugins: [react(), favicon(), voxletWasmAssetsPlugin(), omitUnusedPlayer()],
   worker: { format: 'es', plugins: () => [voxletWasmAssetsPlugin()] },
   // A fresh workspace can open the offline companion without prebuilding SDK distributions.
   resolve: {

@@ -262,7 +262,14 @@ fn world_rays_include_off_camera_actors() {
 
 #[test]
 fn card_visibility_does_not_certify_a_scene_with_live_drawings() {
-    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
+    let png = voxlet_compiler::pipelines::sprite::parts::PngTile::from_rgba(
+        1,
+        1,
+        &[30, 60, 90, 255],
+        [0, 0],
+    )
+    .expect("one-pixel drawing")
+    .png;
     let doc: Document = serde_json::from_value(json!({
         "schema_version":5,"entity_id":"plate","parts":{"signal":{"role":"lamp"}},
         "representations":{

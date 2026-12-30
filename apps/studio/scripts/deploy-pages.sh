@@ -29,7 +29,11 @@ for required in \
   "$SITE_DIR/art/welcome.vxc" \
   "$SITE_DIR/art/after-rain.vxc" \
   "$SITE_DIR/art/landscape.vxc" \
-  "$SITE_DIR/art/stride.webp" \
+  "$SITE_DIR/art/window.json" \
+  "$SITE_DIR/art/harbor.png" \
+  "$SITE_DIR/art/islands.png" \
+  "$SITE_DIR/art/horizon.png" \
+  "$SITE_DIR/art/stride.png" \
   "$DIST_DIR/index.html" \
   "$DIST_DIR/playground/index.json" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \

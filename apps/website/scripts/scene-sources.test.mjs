@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { restoreSource } from '../../../scripts/authoring/layer-source.mjs';
 import { authorEntity } from '@voxlet/web/runtime';
 import { sceneSources, windowSources } from './scene-sources.mjs';
 
@@ -20,7 +21,8 @@ function scene(t, name) {
 }
 
 test('the website compiler rebuilds an archived window layer without original artwork', t => {
-  const { source } = windowSources().find(part => part.source.entity_id === 'ledge');
+  const { source: manifest } = windowSources().find(part => part.source.entity_id === 'ledge');
+  const source = restoreSource(scene(t, 'welcome').engine, manifest);
   const { files } = authorEntity(wasm, {
     op: 'scene', sources: { ledge: source },
     cast: {
@@ -53,7 +55,10 @@ test('visitor cels and director-only reverse angle match the live scene', t => {
   const visible = JSON.parse(files[0].source);
   assert.equal(visible.length, 39);
   assert.equal(all.length, 47);
-  assert.deepEqual(visible, all.filter(part => part.section !== '望向远方'));
+  assert.deepEqual(visible, all.filter(part => part.section !== '望向远方').map(({ section, source }) => ({
+    id: source.entity_id, section, title: source.display_name, canvas: source.representations.stage.canvas,
+    actor: source.representations.stage.live.actor,
+  })));
   let previous = -1;
   for (const { source } of all) {
     const i = actors.findIndex(actor => actor.id.slice(6) === source.entity_id);
@@ -64,7 +69,13 @@ test('visitor cels and director-only reverse angle match the live scene', t => {
     assert.deepEqual(actors[i].layerCanvas, rep.canvas);
     assert.deepEqual(layer.pivot, rep.live.layers[0].pivot);
     assert.equal(layer.frames, rep.live.layers[0].frames.length);
-    for (const key of rep.live.layers[0].frames) assert.ok(rep.live.tiles[key].png);
+    assert.equal(rep.live.actor, actors[i].id);
+    for (const [index, key] of rep.live.layers[0].frames.entries()) {
+      assert.deepEqual(rep.live.tiles[key], { size: rep.canvas });
+      const pixels = engine.getLayerFrameRgba(rep.live.actor, layer.part, index);
+      assert.equal(pixels.length, rep.canvas[0] * rep.canvas[1] * 4);
+    }
+    assert.equal(engine.getLayerFrameRgba(rep.live.actor, layer.part, layer.frames).length, 0);
   }
 });
 

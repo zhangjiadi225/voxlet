@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Grid2X2, Maximize, Minimize, R
 import { VoxletStage, type VoxletCamera } from '@voxlet/web';
 import { BESTIARY, COLLECTION, FEATURED, loadScroll, type Exhibit } from '../../registries/featured';
 import { portScale, scaleShot } from '../../registries/featured/nightport';
+import { STAR_FIELD } from '../../shared/assetUrl';
 import { useI18n } from '../../shared/i18n';
 import { loadStudioWasm } from '../../shared/studioWasm';
 import { LibraryCache } from '../projects/libraryCache';
@@ -71,7 +72,8 @@ export function Playground({ show, autoplay }: { show: string | null; autoplay: 
     {missing && <a href={'?lang=' + lang}>{tr('Back', '返回')}</a>}
   </main>;
 
-  return <main className="pg" data-work={work.id} data-spirit={work.spirit} data-focus={focus}>
+  return <main className="pg" data-work={work.id} data-spirit={work.spirit} data-focus={focus}
+    style={{ '--star-field': STAR_FIELD } as CSSProperties}>
     <header className="pg-head">
       <div className="pg-brand"><svg viewBox="0 0 27 27" aria-hidden="true">
         <path fill="currentColor" d="M0 18h9v9H0zm9-9h9v9H9z" /><path fill="var(--sun)" d="M18 0h9v9h-9z" />

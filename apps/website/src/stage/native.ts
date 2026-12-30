@@ -1,4 +1,5 @@
 import * as wasm from '#voxlet-engine';
+import binary from '#voxlet-binary?url';
 import { authorEntity, stepObserved, type VoxletHostPacket, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web/runtime';
 import type { Cast, Actor, Pose, Source } from './parts';
 import { canvas } from './parts';
@@ -13,6 +14,27 @@ export function entity(part:Source):VoxletEntitySource{
     representations:{stage:{kind:'pixels',canvas:[tiles[0].width,tiles[0].height],
       live:{tiles:Object.fromEntries(tiles.map((tile,i)=>[names[i],{png:tile.toDataURL('image/png').split(',')[1]}])),
         layers:[{part:'art',pivot,sampling:'linear',frames:names}]}}}};
+}
+
+// Canvas compositing and native playback share the same VXC drawings.
+// A headless decoder also works without a WebGPU adapter.
+type WindowLayer={section:string;actor:string;id:string;title:string;canvas:[number,number]};
+export async function windowParts(bytes:Uint8Array,files:WindowLayer[]){
+  await wasm.default({module_or_path:binary});
+  const engine=wasm.WasmVoxletEngine.createHeadless();
+  try{
+    engine.loadVxc(bytes);
+    return files.map(({section,actor,id,title,canvas:[w,h]})=>{
+      const [layer]=JSON.parse(engine.getLiveLayersJson(actor));
+      if(layer?.part!=='art'||!layer.frames)throw Error('缺少窗口分件 · '+id);
+      const tiles=Array.from({length:layer.frames},(_,i)=>{
+        const rgba=engine.getLayerFrameRgba(actor,layer.part,i);
+        const image=new ImageData(new Uint8ClampedArray(rgba),w,h);
+        return canvas(w,h,c=>c.putImageData(image,0,0));
+      });
+      return {section,part:{id,title,pivot:layer.pivot,tiles} satisfies Source};
+    });
+  }finally{engine.free();}
 }
 
 export async function readEntity(data:VoxletEntitySource,base?:Source):Promise<Source>{

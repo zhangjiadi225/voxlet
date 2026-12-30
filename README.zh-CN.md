@@ -112,4 +112,4 @@ pnpm run build:apps   # 构建独立应用
 
 引擎源码（`crates/`、`packages/`、`native/`、`apps/`、`xtask/`）与 `examples/` 采用 **[MIT 协议](./LICENSE)**。
 
-[`showcase/`](./showcase/NOTICE.md) 中的第三方/社区展示素材（以及 `docs/media/deepseek-whale-*`、`docs/media/qingming-*` 渲染预览图）**严格仅限非商用**，不包含在 MIT 协议授权范围内。
+[`showcase/`](./showcase/NOTICE.md) 中的第三方/社区展示素材（含[鲸鱼和清明上河图的动画预览](./showcase/previews/README.md)）**严格仅限非商用**，不包含在 MIT 协议授权范围内。

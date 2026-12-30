@@ -31,6 +31,21 @@ function duet(sync_group, withTip = false) {
   return authorEntity(mod, { op: 'scene', sources: { base }, cast }).files.get('scene.vxc');
 }
 
+test('recover every drawing at its own canvas origin without changing the live frame', t => {
+  const engine = mod.WasmVoxletEngine.createHeadless();
+  t.after(() => engine.free());
+  engine.loadVxc(duet(undefined, true));
+  const before = engine.getLiveLayersJson('left');
+  for (const [frame, x] of [3, 6].entries()) {
+    const expected = new Uint8Array(8 * 8 * 4);
+    expected.set([30, 60, 90, 255], (3 * 8 + x) * 4);
+    assert.deepEqual(engine.getLayerFrameRgba('left', 'tip', frame), expected);
+  }
+  assert.equal(engine.getLayerFrameRgba('left', 'tip', 2).length, 0);
+  assert.equal(engine.getLayerFrameRgba('right', 'unknown', 0).length, 0);
+  assert.equal(engine.getLiveLayersJson('left'), before);
+});
+
 function headlessStage(engine) {
   return {
     getInspectionMeta: () => JSON.parse(engine.getInspectionMetaJson()),

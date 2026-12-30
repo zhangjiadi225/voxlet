@@ -32,7 +32,7 @@ import {
   BUILTIN_ASSETS,
   activeStudies, matchesAsset,
   pickActionsSequence,
-  VOXEL_3D_PLACEHOLDER_SVG,
+  VOXEL_3D_PLACEHOLDER,
   createConvertedAsset,
   createImportedVxcAsset,
   defaultInspectorTabForCategory,
@@ -1044,7 +1044,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
         category: '3d-voxel',
         specBadge: vxcBytes ? specBadge : `${specBadge} (placeholder)`,
         bundleBytes: vxcBytes ?? undefined,
-        previewUrl: VOXEL_3D_PLACEHOLDER_SVG,
+        previewUrl: VOXEL_3D_PLACEHOLDER,
         notice: vxcBytes
           ? `Baked 3D mesh in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`
           : `CLI required · Run: ${cliCmd}`,

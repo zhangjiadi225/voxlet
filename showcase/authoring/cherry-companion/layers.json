@@ -1,0 +1,644 @@
+{
+  "schema_version": 5,
+  "entity_id": "cherry_companion",
+  "display_name": "Cherry Companion",
+  "license": "Non-commercial demonstration only",
+  "parts": {
+    "body": {
+      "role": "body"
+    },
+    "arm": {
+      "role": "arm",
+      "parent": "body"
+    },
+    "forearm": {
+      "role": "forearm",
+      "parent": "arm"
+    },
+    "hand": {
+      "role": "hand",
+      "parent": "forearm"
+    },
+    "head": {
+      "role": "head",
+      "parent": "body"
+    },
+    "eye": {
+      "role": "eye",
+      "parent": "head"
+    },
+    "bangs": {
+      "role": "bangs",
+      "parent": "head"
+    },
+    "clip": {
+      "role": "clip",
+      "parent": "bangs"
+    }
+  },
+  "actions": {
+    "wave": {
+      "beats_ms": [
+        0,
+        200,
+        350,
+        460,
+        560,
+        720,
+        910,
+        1100,
+        1300,
+        1500,
+        1640,
+        1780,
+        1970,
+        2140,
+        2400
+      ],
+      "looped": true,
+      "tracks": {
+        "arm": {
+          "kind": "angle",
+          "keys": [
+            {
+              "ms": 0,
+              "deg": 0
+            },
+            {
+              "ms": 200,
+              "deg": 1
+            },
+            {
+              "ms": 350,
+              "deg": -10
+            },
+            {
+              "ms": 460,
+              "deg": -26
+            },
+            {
+              "ms": 560,
+              "deg": -41
+            },
+            {
+              "ms": 720,
+              "deg": -48
+            },
+            {
+              "ms": 910,
+              "deg": -44
+            },
+            {
+              "ms": 1100,
+              "deg": -49
+            },
+            {
+              "ms": 1300,
+              "deg": -46
+            },
+            {
+              "ms": 1500,
+              "deg": -47
+            },
+            {
+              "ms": 1640,
+              "deg": -33
+            },
+            {
+              "ms": 1780,
+              "deg": -19
+            },
+            {
+              "ms": 1970,
+              "deg": -6
+            },
+            {
+              "ms": 2140,
+              "deg": 0
+            },
+            {
+              "ms": 2400,
+              "deg": 0
+            }
+          ]
+        },
+        "forearm": {
+          "kind": "angle",
+          "keys": [
+            {
+              "ms": 0,
+              "deg": 0
+            },
+            {
+              "ms": 200,
+              "deg": 2
+            },
+            {
+              "ms": 350,
+              "deg": -10
+            },
+            {
+              "ms": 460,
+              "deg": -30
+            },
+            {
+              "ms": 560,
+              "deg": -58
+            },
+            {
+              "ms": 720,
+              "deg": -79
+            },
+            {
+              "ms": 910,
+              "deg": -64
+            },
+            {
+              "ms": 1100,
+              "deg": -84
+            },
+            {
+              "ms": 1300,
+              "deg": -66
+            },
+            {
+              "ms": 1500,
+              "deg": -74
+            },
+            {
+              "ms": 1640,
+              "deg": -56
+            },
+            {
+              "ms": 1780,
+              "deg": -27
+            },
+            {
+              "ms": 1970,
+              "deg": -4
+            },
+            {
+              "ms": 2140,
+              "deg": 0
+            },
+            {
+              "ms": 2400,
+              "deg": 0
+            }
+          ]
+        },
+        "hand": {
+          "kind": "angle",
+          "keys": [
+            {
+              "ms": 0,
+              "deg": 0
+            },
+            {
+              "ms": 200,
+              "deg": -5
+            },
+            {
+              "ms": 350,
+              "deg": 0
+            },
+            {
+              "ms": 460,
+              "deg": 4
+            },
+            {
+              "ms": 560,
+              "deg": -6
+            },
+            {
+              "ms": 720,
+              "deg": -10
+            },
+            {
+              "ms": 910,
+              "deg": 12
+            },
+            {
+              "ms": 1100,
+              "deg": -8
+            },
+            {
+              "ms": 1300,
+              "deg": 12
+            },
+            {
+              "ms": 1500,
+              "deg": -7
+            },
+            {
+              "ms": 1640,
+              "deg": 1
+            },
+            {
+              "ms": 1780,
+              "deg": 5
+            },
+            {
+              "ms": 1970,
+              "deg": -2
+            },
+            {
+              "ms": 2140,
+              "deg": 0
+            },
+            {
+              "ms": 2400,
+              "deg": 0
+            }
+          ]
+        },
+        "bangs": {
+          "kind": "angle",
+          "keys": [
+            {
+              "ms": 0,
+              "deg": 0
+            },
+            {
+              "ms": 200,
+              "deg": 0
+            },
+            {
+              "ms": 350,
+              "deg": 1.2
+            },
+            {
+              "ms": 460,
+              "deg": 2.7
+            },
+            {
+              "ms": 560,
+              "deg": 2
+            },
+            {
+              "ms": 720,
+              "deg": 0
+            },
+            {
+              "ms": 910,
+              "deg": -1.4
+            },
+            {
+              "ms": 1100,
+              "deg": 1.6
+            },
+            {
+              "ms": 1300,
+              "deg": -0.9
+            },
+            {
+              "ms": 1500,
+              "deg": 0.8
+            },
+            {
+              "ms": 1640,
+              "deg": -1.2
+            },
+            {
+              "ms": 1780,
+              "deg": -2.3
+            },
+            {
+              "ms": 1970,
+              "deg": 0.5
+            },
+            {
+              "ms": 2140,
+              "deg": 0
+            },
+            {
+              "ms": 2400,
+              "deg": 0
+            }
+          ]
+        }
+      }
+    }
+  },
+  "representations": {
+    "front": {
+      "kind": "pixels",
+      "canvas": [
+        1254,
+        1254
+      ],
+      "world_height": 24,
+      "live": {
+        "tiles": {
+          "body": {
+            "origin": [
+              2,
+              432
+            ],
+            "size": [
+              1228,
+              822
+            ]
+          },
+          "arm": {
+            "origin": [
+              712,
+              532
+            ],
+            "size": [
+              131,
+              212
+            ]
+          },
+          "forearm": {
+            "origin": [
+              717,
+              621
+            ],
+            "size": [
+              132,
+              200
+            ]
+          },
+          "hand": {
+            "origin": [
+              786,
+              790
+            ],
+            "size": [
+              125,
+              84
+            ]
+          },
+          "head": {
+            "origin": [
+              0,
+              0
+            ],
+            "size": [
+              1208,
+              492
+            ]
+          },
+          "eye": {
+            "origin": [
+              474,
+              341
+            ],
+            "size": [
+              126,
+              88
+            ]
+          },
+          "bangs": {
+            "origin": [
+              543,
+              152
+            ],
+            "size": [
+              277,
+              241
+            ]
+          },
+          "clip": {
+            "origin": [
+              688,
+              208
+            ],
+            "size": [
+              105,
+              96
+            ]
+          },
+          "wink": {
+            "origin": [
+              474,
+              341
+            ],
+            "size": [
+              126,
+              88
+            ]
+          },
+          "palm": {
+            "origin": [
+              794,
+              783
+            ],
+            "size": [
+              96,
+              116
+            ]
+          }
+        },
+        "layers": [
+          {
+            "part": "body",
+            "pivot": [
+              607,
+              976
+            ],
+            "anchors": {
+              "foot": [
+                460,
+                1245
+              ]
+            },
+            "frames": [
+              "body"
+            ]
+          },
+          {
+            "part": "arm",
+            "pivot": [
+              716,
+              558
+            ],
+            "anchors": {
+              "elbow": [
+                778,
+                684
+              ]
+            },
+            "frames": [
+              "arm"
+            ]
+          },
+          {
+            "part": "forearm",
+            "pivot": [
+              778,
+              684
+            ],
+            "anchors": {
+              "wrist": [
+                811,
+                804
+              ]
+            },
+            "frames": [
+              "forearm"
+            ]
+          },
+          {
+            "part": "hand",
+            "pivot": [
+              811,
+              804
+            ],
+            "anchors": {
+              "palm": [
+                842,
+                830
+              ]
+            },
+            "frames": [
+              "hand",
+              "palm"
+            ],
+            "keys": {
+              "wave": [
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                }
+              ]
+            }
+          },
+          {
+            "part": "head",
+            "pivot": [
+              628,
+              482
+            ],
+            "frames": [
+              "head"
+            ]
+          },
+          {
+            "part": "eye",
+            "pivot": [
+              553,
+              388
+            ],
+            "frames": [
+              "eye",
+              "wink"
+            ],
+            "keys": {
+              "wave": [
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 1
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                },
+                {
+                  "frame": 0
+                }
+              ]
+            }
+          },
+          {
+            "part": "bangs",
+            "pivot": [
+              621,
+              169
+            ],
+            "frames": [
+              "bangs"
+            ]
+          },
+          {
+            "part": "clip",
+            "pivot": [
+              741,
+              259
+            ],
+            "frames": [
+              "clip"
+            ]
+          }
+        ],
+        "actor": "hero_sprite"
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
+import { rgbaPng } from '../../../../../scripts/authoring/rgba-png.mjs';
 export function hinge(withTip = false) {
   // Same one-pixel tile as the CLI live drawing example. Both actors share this rig.
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==';
+  const png = rgbaPng(1, 1, [30, 60, 90, 255]).toString('base64');
   const base = {
     schema_version: 5, entity_id: 'hinge', parts: { bar: { role: 'joint' } },
     actions: { swing: { beats_ms: [0, 150, 300], tracks: {

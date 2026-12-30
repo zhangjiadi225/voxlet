@@ -152,6 +152,44 @@ impl VoxletSimulation {
         self.pick_actor_if(ndc_x, ndc_y, aspect, |id| self.layer_rig(id).is_none())
     }
 
+    /// Recover an authored drawing on its original transparent canvas. The
+    /// requested frame is independent of the current clip, masks and edits.
+    pub fn layer_frame_rgba(&self, actor: &str, part: &str, frame: usize) -> Option<Vec<u8>> {
+        let (_, rig, live) = self.layer_rig(actor)?;
+        let layer = live.layers.iter().find(|layer| {
+            rig.bones
+                .get(usize::from(layer.bone_index))
+                .is_some_and(|bone| bone.id == part)
+        })?;
+        let tile = layer.frames.get(frame)?;
+        let card = self
+            .bundle
+            .cards
+            .get(*self.card_lookup.get(&tile.card_id)?)?;
+        let [w, h] = live.canvas.map(usize::from);
+        let [x, y] = tile.origin.map(usize::from);
+        let (cw, ch) = (usize::from(card.width), usize::from(card.height));
+        let size = w.checked_mul(h)?.checked_mul(4)?;
+        if x + cw > w
+            || y + ch > h
+            || size > voxlet_format::VoxletLimits::default().max_uncompressed_bytes
+        {
+            return None;
+        }
+        let pixels = card.decode_true_color_frame_rgba(0)?;
+        if (cw, ch) == (w, h) {
+            return Some(pixels);
+        }
+        let mut canvas = vec![0; size];
+        for (row, bytes) in pixels.chunks_exact(cw * 4).enumerate() {
+            let start = ((y + row) * w + x) * 4;
+            canvas
+                .get_mut(start..start + bytes.len())?
+                .copy_from_slice(bytes);
+        }
+        Some(canvas)
+    }
+
     pub fn live_layers(&self, actor: &str) -> Vec<LayerInfo> {
         self.live_layers_at(actor, None)
     }

@@ -3557,6 +3557,7 @@ dependencies = [
  "ureq",
  "uuid",
  "voxlet-format",
+ "voxlet-pet-icons",
 ]
 
 [[package]]
@@ -3568,6 +3569,14 @@ dependencies = [
  "lz4_flex",
  "serde",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "voxlet-pet-icons"
+version = "0.1.0"
+dependencies = [
+ "ico",
+ "voxlet-format",
 ]
 
 [[package]]

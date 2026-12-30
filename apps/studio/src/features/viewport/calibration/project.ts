@@ -1,5 +1,5 @@
 import { authorEntity, withAuthoringSession, type VoxletCamera, type VoxletTake, type VoxletEntitySource } from '@voxlet/web';
-import { VOXEL_3D_PLACEHOLDER_SVG, type StudioAsset } from '../../../registries';
+import { VOXEL_3D_PLACEHOLDER, type StudioAsset } from '../../../registries';
 import { loadStudioWasm } from '../../../shared/studioWasm';
 import { fnv1a64Hex } from './math';
 import type { CalibrationViewEntry, ReferenceImageRef } from './types';
@@ -192,7 +192,7 @@ export async function compileProject(p: Project): Promise<StudioAsset> {
       const bundleBytes = files.get(path);
       if (!bundleBytes) throw Error('Compiler returned no playable scene');
       const front = p.views.find(v => v.yawDeg === 0)?.reference;
-      const cover = front?.previewUrl || VOXEL_3D_PLACEHOLDER_SVG;
+      const cover = front?.previewUrl || VOXEL_3D_PLACEHOLDER;
       return {
         id: 'calibration-' + revision, category: '3d-voxel', actorId: p.source.entity_id,
         label: p.source.display_name ?? p.source.entity_id, specBadge: '3D · ' + p.views.length + ' views',

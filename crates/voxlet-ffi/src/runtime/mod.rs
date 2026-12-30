@@ -644,6 +644,13 @@ impl VoxletEngineRuntime {
         json!({ "loadGeneration": self.load_generation, "actors": sim.actor_edits() }).to_string()
     }
 
+    pub fn layer_frame_rgba(&self, actor: &str, part: &str, frame: u32) -> Vec<u8> {
+        self.sim
+            .as_ref()
+            .and_then(|sim| sim.layer_frame_rgba(actor, part, frame as usize))
+            .unwrap_or_default()
+    }
+
     pub fn live_layers_json(&self, actor_id: &str) -> String {
         let Some(sim) = &self.sim else {
             return "[]".into();

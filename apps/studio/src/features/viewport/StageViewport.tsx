@@ -19,6 +19,7 @@ import {
   IconStop,
   IconSun,
   SANS,
+  STAR_FIELD,
   useI18n,
 } from '../../shared';
 import type { ViewMode } from '../header';
@@ -39,8 +40,6 @@ const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
 
 const DAY_STAGE_BG = 'radial-gradient(circle at 50% 42%, #f4f6fa 0%, #e7ebf2 100%)';
 const NIGHT_STAGE_BG = 'radial-gradient(circle at 50% 42%, #171a22 0%, #0d0f14 100%)';
-const STARS = new URL('../playground/stars.svg', import.meta.url).href;
-
 
 export interface StageViewportProps {
   stageRef: React.RefObject<VoxletStageHandle | null>;
@@ -225,7 +224,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           background: dusk,
         }} />}
         {!transparentBg && presentation?.stars && <div aria-hidden="true" style={{
-          position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: `url("${STARS}")`,
+          position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: STAR_FIELD,
           maskImage: 'linear-gradient(#0004, black 32%, #000a 68%, transparent)',
         }} />}
         {viewMode === 'live' ? (

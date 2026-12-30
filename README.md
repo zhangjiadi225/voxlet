@@ -112,4 +112,4 @@ pnpm run build:apps   # Independent applications
 
 Engine code (`crates/`, `packages/`, `native/`, `apps/`, `xtask/`) and `examples/` are licensed under the **[MIT License](./LICENSE)**.
 
-Third-party/community demonstration assets under [`showcase/`](./showcase/NOTICE.md) (and rendered previews under `docs/media/deepseek-whale-*`, `docs/media/qingming-*`) are **strictly non-commercial** and are not covered by the MIT license.
+Third-party/community demonstration assets under [`showcase/`](./showcase/NOTICE.md), including the [Whale and Qingming preview loops](./showcase/previews/README.md), are **strictly non-commercial** and are not covered by the MIT license.

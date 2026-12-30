@@ -239,13 +239,15 @@ Compare the source against the decoded pixels first. Then compare visible color 
 
 ## Live 2D drawings
 
-Use an entity with a `pixels` representation and an explicit `live` object for independently posed drawings. Existing baked sprites keep their original path. See the [eight-part companion](../showcase/authoring/cherry-companion/entity.json) and its [usage notice](../showcase/authoring/cherry-companion/NOTICE.md). To see a smaller source example and build the companion, run the following from the repository root.
+Use an entity with a `pixels` representation and an explicit `live` object for independently posed drawings. Existing baked sprites keep their original path. See the [eight-part companion](../showcase/authoring/cherry-companion/layers.json) and its [usage notice](../showcase/authoring/cherry-companion/NOTICE.md). Studio loads `front.vxc` directly. To edit the companion, use the matching WebAssembly bindings to recover its ten drawings from the scene. The temporary v5 source stays under `target/`. From the repository root, after preparing the Studio bindings, run
 
 ```sh
 V=target/debug/voxlet
 OUT=target/cherry-demo
 "$V" schema entity-source --example
-"$V" entity build showcase/authoring/cherry-companion/entity.json --out "$OUT"
+DIR=showcase/authoring/cherry-companion
+VOXLET_WASM_DIR=apps/studio/wasm node scripts/authoring/layer-source.mjs "$DIR/front.vxc" "$DIR/layers.json" target/cherry-source.json
+"$V" entity build target/cherry-source.json --out "$OUT"
 REL=$(node -p "require('./$OUT/entity-build.json').representations.front.vxc_path")
 SCENE="$OUT/$REL"
 "$V" check "$SCENE"

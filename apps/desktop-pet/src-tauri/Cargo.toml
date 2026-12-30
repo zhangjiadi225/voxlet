@@ -6,6 +6,7 @@ license = "MIT"
 description = "Standalone transparent always-on-top Tauri v2 desktop companion host for Voxlet"
 
 [build-dependencies]
+voxlet-pet-icons = { path = "icons" }
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -31,3 +32,4 @@ opt-level = 2
 opt-level = 2
 
 [workspace]
+members = ["icons"]

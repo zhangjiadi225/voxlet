@@ -828,6 +828,8 @@ export interface WasmVoxletEngineInstance {
   setCardUvProjection?(cardId: string, coefficients: Float32Array): void;
   getInspectionMetaJson?(): string;
   getActorOverridesJson?(): string;
+  /** Original, unposed layer cel in straight RGBA8 at layerCanvas size. Empty on a missing frame. */
+  getLayerFrameRgba?(actorId: string, part: string, frame: number): Uint8Array;
   getLiveLayersJson?(actorId: string): string;
   setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
   getPlaybackTelemetryJson?(): string;

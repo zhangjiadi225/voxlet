@@ -119,7 +119,14 @@ fn driver_source_schema() -> Value {
 
 fn live_source_example() -> Value {
     // A one-pixel straight RGBA8 drawing shared by two articulated parts.
-    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
+    let png = voxlet_compiler::pipelines::sprite::parts::PngTile::from_rgba(
+        1,
+        1,
+        &[30, 60, 90, 255],
+        [0, 0],
+    )
+    .expect("one-pixel drawing")
+    .png;
     json!({"schema_version":ENTITY_SCHEMA_VERSION,"entity_id":"hinge",
         "parts":{"bar":{"role":"joint"},"tip":{"role":"tip","parent":"bar"}},
         "actions":{"swing":{"beats_ms":[0,150,300],"tracks":{"bar":{"kind":"angle","keys":[
