@@ -146,7 +146,7 @@ export function prepareReleaseAssets(root, out, { engineOnly, requireAll, versio
         if (dir) stage('@voxlet/cli', 'voxlet-' + platform + '.br', dir, [binary], [[binary]]);
       }
       const skills = execFileSync('git', ['ls-files', '-z', 'skills/'], { cwd: root, encoding: 'utf8' })
-        .split('\0').filter(file => /^skills\/voxlet-[\w-]+\/(?:.+\.(md|json)|scripts\/[\w-]+\.mjs)$/.test(file));
+        .split('\0').filter(file => /^skills\/voxlet-[\w-]+\/(?:.+\.(md|json)|scripts\/(?:[\w-]+\/)*[\w-]+\.mjs)$/.test(file));
       if (!skills.includes('skills/voxlet-usage/SKILL.md') || !skills.includes('skills/voxlet-craft/SKILL.md')) {
         throw new Error('Missing core Voxlet skills');
       }
