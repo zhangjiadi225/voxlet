@@ -4,6 +4,33 @@
 
 `voxlet bench` 把画面画进纹理，测量离屏吞吐量，以及从模拟开始到等待绘制完成的单帧耗时。整个过程没有把画面提交给显示器。下列数据无法说明手机或浏览器的实际显示帧率，也未覆盖持续运行时的温度和降频。
 
+## Voxlet 1.3.0
+
+2026 年 12 月 30 日，在 macOS 26.6.2、Apple M4、Metal 图形后端上，用 [`205d230`](https://github.com/zhangjiadi225/voxlet/commit/205d230) 的本地优化版命令行工具和官网部署的场景复测。保留场景默认镜头，内部与输出尺寸均为 1280×720。没有运行试玩页的镜头脚本和额外特效。
+
+| 场景 | 文件字节数 | 角色数 | 末帧活跃表面粒子数 | 三轮同步 p50（毫秒） | 三轮同步 p95（毫秒） |
+| --- | ---: | ---: | ---: | --- | --- |
+| `featured-particle.vxc` | 1,298,689 | 1 | 49,838 | 1.472 / 1.476 / 1.482 | 1.854 / 1.834 / 1.649 |
+| `featured-isometric.vxc` | 6,281,223 | 7 | 650,000 | 7.419 / 7.445 / 7.465 | 8.347 / 8.326 / 8.165 |
+
+每项依次列出三轮结果，首页分别取各列中位数。每轮先预热 8 帧，再连续提交 150 帧，最后逐帧等待 150 帧。耗时取最后一段。流光蝶与垂直都市交替运行，六次均成功。垂直都市通过场景检查，检查器提示部分角色包围体重叠，测量时保留原有布局。
+
+以下命令使用已安装的 `voxlet` 1.3.0 和固定版本的场景文件。下文说明计时口径。
+
+```sh
+base=https://raw.githubusercontent.com/zhangjiadi225/voxlet/d66c0fc1a7669dd0cf899756340af45c1e4f1621/playground/playground
+mkdir -p target
+for name in particle isometric; do
+  curl -fsSL "$base/featured-$name.vxc" -o "target/featured-$name.vxc" || exit 1
+done
+for run in 1 2 3; do
+  for name in particle isometric; do
+    voxlet bench "target/featured-$name.vxc" --actors 1 --frames 150 \
+      --width 1280 --height 720 --upscale 1 --json
+  done
+done
+```
+
 ## 可复用的 MIT 示例
 
 使用 [九尾](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json)和[杜松狐](../apps/studio/public/samples/juniper.glb)分别测量二维精灵和三维表面粒子。在有图形设备的机器上，从仓库根目录运行以下命令。下方的历史数据采自升级 wgpu 前的其他场景，不能用作这两个示例的对照值。

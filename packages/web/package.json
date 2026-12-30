@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "description": "React component for playing Voxlet scenes with WebGPU and bundled WebAssembly",
+  "description": "Play interactive Voxlet pixel, voxel and particle scenes in React with WebGPU and WebAssembly",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhangjiadi225/voxlet.git",

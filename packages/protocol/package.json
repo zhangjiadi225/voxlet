@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "description": "TypeScript types and JSON helpers for Voxlet commands and events on web and React Native",
+  "description": "TypeScript types and JSON helpers for Voxlet scene commands, particle effects and player events",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhangjiadi225/voxlet.git",

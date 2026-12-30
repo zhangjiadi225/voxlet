@@ -10,13 +10,13 @@ const variants = {
     {
       name: '@voxlet/web-full',
       readme: 'README.web-full.md',
-      description: 'Voxlet playback and on-device generation in a single WebAssembly module',
+      description: 'Compile and play Voxlet scenes in React with WebGPU and a single WebAssembly module',
       wasm: 'target/wasm-compiler',
     },
     {
       name: '@voxlet/compiler',
       readme: 'README.compiler.md',
-      description: 'Standalone Voxlet WebAssembly compiler and authoring bindings without a renderer',
+      description: 'Create and edit Voxlet assets and compile scenes in the browser with WebAssembly',
       wasm: 'target/wasm-compiler-only',
       compilerOnly: true,
     },
@@ -26,7 +26,7 @@ const variants = {
       name: '@voxlet/react-native-player',
       readme: 'README.player.md',
       player: true,
-      description: 'Voxlet playback for React Native and Expo',
+      description: 'Play compiled Voxlet scenes on iOS and Android with React Native and Expo modules',
     },
   ],
 };
