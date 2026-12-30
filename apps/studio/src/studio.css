@@ -43,6 +43,22 @@
   box-sizing: border-box;
 }
 
+.vx-stage-notice {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.vx-stage-notice[role="status"] { pointer-events: none; }
+.vx-stage-notice .vx-btn { padding: 7px 16px; border: var(--border-strong); border-radius: 20px; }
+
 html, body, #root {
   margin: 0;
   padding: 0;

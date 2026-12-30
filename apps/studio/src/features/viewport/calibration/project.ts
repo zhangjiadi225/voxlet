@@ -196,7 +196,7 @@ export async function compileProject(p: Project): Promise<StudioAsset> {
       return {
         id: 'calibration-' + revision, category: '3d-voxel', actorId: p.source.entity_id,
         label: p.source.display_name ?? p.source.entity_id, specBadge: '3D · ' + p.views.length + ' views',
-        dayImage: cover, nightImage: cover, bundleBytes, clips: [], upscale: 1,
+        dayImage: cover, bundleBytes, clips: [], upscale: 1,
         coverScale: front?.previewUrl ? front.naturalWidth / front.crop.width : 1,
         defaultPreset: 'overview', defaultDragMode: 'orbit', notice: 'Local calibration project',
       };

@@ -6,7 +6,6 @@ import type {
   VoxletPlaybackTelemetry,
   VoxletPoseResult,
   VoxletRuntimeCapabilities,
-  VoxletSpeechBubble,
   VoxletStageHandle,
   VoxletViewPoseRequest,
 } from '@voxlet/web';
@@ -17,7 +16,6 @@ interface InspectionOptions {
   paused: boolean;
   timelineVisible: boolean;
   onClip: (clipId: string) => void;
-  onBubble: (bubble: VoxletSpeechBubble | null) => void;
 }
 
 interface Sample {
@@ -44,7 +42,6 @@ export function useActorInspection(options: InspectionOptions) {
 
   const clear = useCallback(() => {
     current.current.meta = null;
-    current.current.onBubble(null);
     cardCache.current.clear();
     setSample(null);
     setRuntimeCaps(null);
@@ -68,7 +65,7 @@ export function useActorInspection(options: InspectionOptions) {
   }, [clear]);
 
   const sync = useCallback(() => {
-    const { stage, live, meta, surfaceView, timelineVisible, poseScope, onClip, onBubble } = current.current;
+    const { stage, live, meta, surfaceView, timelineVisible, poseScope, onClip } = current.current;
     if (!live || !meta) return;
     const engine = stage.current;
     const t = engine?.getPlaybackTelemetry();
@@ -76,7 +73,6 @@ export function useActorInspection(options: InspectionOptions) {
       setSample(null);
       return;
     }
-    onBubble(engine.getSpeechBubbles()[0] ?? null);
     const clipId = t.clockClipId ?? (t.resolvedClipId === undefined ? t.clipId : t.resolvedClipId);
     if (clipId && meta.clips.some((clip) => clip.id === clipId)) onClip(clipId);
 

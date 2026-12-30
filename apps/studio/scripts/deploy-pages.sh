@@ -29,11 +29,8 @@ for required in \
   "$SITE_DIR/art/welcome.vxc" \
   "$SITE_DIR/art/after-rain.vxc" \
   "$SITE_DIR/art/landscape.vxc" \
-  "$SITE_DIR/art/window.json" \
-  "$SITE_DIR/art/harbor.png" \
-  "$SITE_DIR/art/islands.png" \
-  "$SITE_DIR/art/horizon.png" \
-  "$SITE_DIR/art/stride.png" \
+  "$SITE_DIR/art/instances.json" \
+  "$SITE_DIR/art/fragments.json" \
   "$DIST_DIR/index.html" \
   "$DIST_DIR/playground/index.json" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
@@ -41,8 +38,7 @@ for required in \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
   "$DIST_DIR/playground/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/juniper.glb" \
-  "$DIST_DIR/playground/shanhai-jiuwei.png" \
-  "$DIST_DIR/playground/shanhai-jiuwei.night.png"; do
+  "$DIST_DIR/playground/shanhai-jiuwei.png"; do
   if [[ ! -s "$required" ]]; then
     echo "error: missing required build output: $required" >&2
     exit 1
@@ -83,7 +79,7 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
   fi
 done
 
-for asset in playground/featured-lake.png playground/airmail.png playground/deepseek-whale{,.night}.png \
+for asset in playground/featured-lake.png playground/airmail.png playground/deepseek-whale.png \
   playground/styles/{anime,cinematic,classic,cozy,hibit-3d,illustration,isometric,particle,retro,voxel}.png; do
   if [[ ! -s "$DIST_DIR/$asset" ]]; then
     echo "error: missing required build output: $DIST_DIR/$asset" >&2

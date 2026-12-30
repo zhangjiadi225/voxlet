@@ -1,39 +1,22 @@
 import { fileURLToPath } from 'node:url';
 import { readPreview } from '../../../scripts/authoring/preview-card.mjs';
-import { rgbaAnimation, rgbaPng } from '../../../scripts/authoring/rgba-png.mjs';
+import { rgbaPng } from '../../../scripts/authoring/rgba-png.mjs';
 import { cardPreviews } from '../../vite/card-previews.mjs';
 
-// The interface belongs to Studio. Community previews stay in showcase/
-// and are only exposed to the browser as non-commercial previews.
-const files = new Map();
-function include(directory, names) {
-  for (const name of names) {
-    files.set('media/' + name + '.png', fileURLToPath(new URL(directory + name + '.vxc.br', import.meta.url)));
-  }
-}
-include('../art/interface/', ['stars', 'placeholder-video-particle', 'placeholder-voxel-3d', 'placeholder-vxc-bundle']);
-include('../../../showcase/previews/', [
-  'deepseek-whale-coding', 'deepseek-whale-eat-rice', 'deepseek-whale-idle', 'deepseek-whale-pout',
-  'qingming-living-scroll',
-]);
+// Only the interface uses decoded cards. The main viewport always plays a scene.
+const names = ['stars', 'placeholder-video-particle', 'placeholder-voxel-3d', 'placeholder-vxc-bundle'];
+const files = new Map(names.map(name => [
+  'media/' + name + '.png', fileURLToPath(new URL('../art/interface/' + name + '.vxc.br', import.meta.url)),
+]));
 
-// Extract the unlit samples before the renderer applies any camera or lighting.
-// Keep the native key order and hold times, including the last hold of the loop.
 function renderPreview(Engine, file) {
   const engine = Engine.createHeadless();
   try {
     engine.loadVxc(readPreview(file));
-    const { cardWidth: width, cardHeight: height, cardCodec, totalFrames, clips } =
+    const { cardWidth: width, cardHeight: height, cardCodec, totalFrames } =
       JSON.parse(engine.getInspectionMetaJson());
-    if (cardCodec !== 'rgba8') throw Error('Expected a full-colour card in ' + file);
-    if (totalFrames === 1) return rgbaPng(width, height, engine.getFrameRgba(0));
-    const [clip] = clips;
-    if (clips.length !== 1 || clip.loopMode !== 'Loop' || clip.keyframeTimesMs[0] !== 0) {
-      throw Error('Expected one looping preview in ' + file);
-    }
-    const times = clip.keyframeTimesMs;
-    const delays = times.map((time, i) => (times[i + 1] ?? clip.durationMs) - time);
-    return rgbaAnimation(width, height, delays, i => engine.getFrameRgba(clip.keyframeIndices[i]));
+    if (cardCodec !== 'rgba8' || totalFrames !== 1) throw Error('Expected one full-colour interface card in ' + file);
+    return rgbaPng(width, height, engine.getFrameRgba(0));
   } finally {
     engine.free();
   }

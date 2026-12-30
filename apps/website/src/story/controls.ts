@@ -66,7 +66,6 @@ export function createControls(transport: Transport, replay: () => void, turn: (
   const skip=byId('skip');
   skip.onclick=skipAhead;
   const line=byId('line'),period=byId('period'),stop=byId('full-stop');
-  const standIn=period.querySelector('span')!;
   closing.hidden=false;
   closing.style.visibility='hidden';
   function measure(){
@@ -189,13 +188,5 @@ export function createControls(transport: Transport, replay: () => void, turn: (
     play.classList.toggle('playing', running);
     play.ariaLabel = running ? 'Pause story' : 'Play story';
   }
-  function showPeriod(f:Frame, native:boolean){
-    const visible=!!f.intro&&!native;
-    period.style.visibility=visible?'visible':'hidden';
-    if(!visible)return;
-    const dx=f.cubeX-metrics.dot[0],dy=f.cubeY-metrics.dot[1];
-    standIn.style.transform='translate('+dx+'px,'+dy+'px) scale('+f.cubeSize/metrics.dotSize+')';
-    standIn.style.setProperty('--yaw',f.yaw+'rad');
-  }
-  return { showPeriod, prepare, display, dialog, stage, pixel, close:()=>observer.disconnect() };
+  return { prepare, display, dialog, stage, close:()=>observer.disconnect() };
 }

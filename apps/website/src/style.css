@@ -81,6 +81,7 @@ nav a::after {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
 }
 #light { opacity: 0 }
+#unavailable { position: fixed; inset: 50% var(--gutter) auto; text-align: center; font-size: clamp(17px, 1.8vw, 26px) }
 .shade {
   background: linear-gradient(180deg, rgb(3 12 34 / var(--top-shade, .24)), transparent 17%, transparent 79%, rgb(2 10 28 / var(--low-shade, .12)));
 }
@@ -121,8 +122,6 @@ h1 { font-size: min(7.95vw, 15vh); font-weight: 680; letter-spacing: -.073em; li
   position: absolute; left: 50%; translate: -50% -50%;
   width: max(48px, var(--size)); height: max(48px, var(--size));
 }
-.cube { width: calc(.9 * var(--size)); height: var(--size); transition: transform .45s cubic-bezier(.22,1,.36,1) }
-.live-cube .cube { opacity: 0 }
 .closing h2 {
   font-size: min(7.48vw,12.4vh); letter-spacing: -.071em; word-spacing: .025em; font-weight: 650; line-height: 1;
   opacity: var(--title);
@@ -167,7 +166,6 @@ h1 { font-size: min(7.95vw, 15vh); font-weight: 680; letter-spacing: -.073em; li
   nav a:hover::after { transform: scaleX(1) }
   :is(.closing,#about) .links .primary:hover { transform: translateY(-2px); background: #ffdda2 }
   #enter:hover .icon { transform: translateY(4px) }
-  #turn-pixel:hover .cube { transform: rotate(14deg) }
 }
 @media (max-aspect-ratio: 1/1) {
   .headline { top: 16.5%; left: 6.4vw }
@@ -220,18 +218,9 @@ body.in-passage :is(.masthead,.controls,#skip,#sound):not(:has(:focus-visible),:
 body.in-passage .masthead:not(:has(:focus-visible)) a { pointer-events:none }
 #period, #full-stop { display:inline-block; width:.12em; height:.12em; margin-left:.066em; vertical-align:baseline }
 #period { position:relative; width:.22em; height:.22em; margin-left:.08em }
-#period > span { position:absolute; inset:0; transform-style:preserve-3d }
-#period b {
-  position:absolute; inset:19%; background:#ffbd34; transform:
-    rotateX(-31deg) rotateY(var(--yaw,.47rad)) rotateY(var(--face,0deg)) translateZ(.068em);
-}
-#period b:nth-child(2) { --face:-90deg; background:#f58519 }
-#period b:nth-child(3) { --face:90deg; background:#df4815 }
-#period b:nth-child(4) { --face:180deg; background:#ff932b }
-#period b:nth-child(5) { background:#fff2a2; transform:rotateX(-31deg) rotateY(var(--yaw,.47rad)) rotateX(90deg) translateZ(.068em) }
 #full-stop { width:.37em; height:.37em }
 #world { overflow:hidden; isolation:isolate; background:#000 }
-#light.crossing, .live-set.crossing { z-index:1; transform:scaleX(-1) }
+#light.crossing { z-index:1; transform:scaleX(-1) }
 .controls,#sound,#skip { z-index:2 }
 #skip {
   position:absolute; bottom:var(--bottom); left:var(--gutter); min-width:48px;

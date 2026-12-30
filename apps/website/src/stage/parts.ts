@@ -3,7 +3,7 @@ import defaults from './placement.json';
 
 export type Brush = CanvasRenderingContext2D;
 type Tile = HTMLCanvasElement;
-export type Source = { id:string; title:string; pivot:Point; tiles:Tile[] };
+export type Source = { id:string; title:string; pivot:Point; size:Point; tiles:Tile[] };
 export type Actor = { id:string; title:string; asset:string; section:string; depth:number };
 export type Pose = { x:number; y:number; scale:number; angle:number; frame:number; hidden:boolean };
 type Edit = Omit<Pose, 'frame'>;
@@ -54,7 +54,8 @@ export class Cast {
     return new Cast(this.sources,this.actors,this.edits);
   }
   add(id:string,title:string,tiles:Tile|Tile[],pivot:Point=[0,0]){
-    this.sources.set(id,{id,title,tiles:Array.isArray(tiles)?tiles:[tiles],pivot});
+    const frames=Array.isArray(tiles)?tiles:[tiles];
+    this.sources.set(id,{id,title,tiles:frames,pivot,size:[frames[0].width,frames[0].height]});
     this.instance(id,id,title);
   }
   instance(id:string,asset:string,title:string){
@@ -72,20 +73,6 @@ export class Cast {
     for(const [id,e] of Object.entries(values)){
       if(!this.actors.has(id)||typeof e?.hidden!=='boolean'||
         ![e.x,e.y,e.angle,e.scale].every(Number.isFinite)||e.scale<=0)throw Error('摆放参数无效 · '+id);
-    }
-  }
-  paint(c:Brush,skipSection?:string){
-    for(const {id,asset,section} of this.actors.values()){
-      if(section===skipSection)continue;
-      const p=this.poses.get(id);
-      if(!p)continue;
-      const {tiles,pivot}=this.sources.get(asset)!;
-      c.save();
-      c.translate(p.x,p.y);
-      c.rotate(p.angle*Math.PI/180);
-      c.scale(p.scale,p.scale);
-      c.drawImage(tiles[p.frame],-pivot[0],-pivot[1]);
-      c.restore();
     }
   }
 }

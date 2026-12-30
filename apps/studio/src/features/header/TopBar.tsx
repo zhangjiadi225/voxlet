@@ -13,14 +13,10 @@ import {
   useI18n,
 } from '../../shared';
 
-export type ViewMode = 'live' | 'preview';
-
 export interface TopBarProps {
   selectedAsset: StudioAsset;
   inspectionMeta: VoxletInspectionMeta | null;
-  viewMode: ViewMode;
   fps: number | null;
-  onChangeViewMode: (mode: ViewMode) => void;
   onOpenExporter: () => void;
   onOpenMcpModal: () => void;
 }
@@ -28,9 +24,7 @@ export interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   selectedAsset,
   inspectionMeta,
-  viewMode,
   fps,
-  onChangeViewMode,
   onOpenExporter,
   onOpenMcpModal,
 }) => {
@@ -155,47 +149,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
         </button>
 
-        <button
-          type="button"
-          className="vx-btn"
-          disabled={video}
-          onClick={() => onChangeViewMode(viewMode === 'live' ? 'preview' : 'live')}
-          title={
-            video ? tr('Pre-rendered video comparison', '预渲染视频对比')
-            : viewMode === 'live'
-              ? tr(
-                  'WebGPU render loop rate. Click for a preview.',
-                  'WebGPU 渲染循环的采样帧率，点击切换到预览'
-                )
-              : tr(
-                  'Preview. Click for live WebGPU rendering.',
-                  '预览中，点击切换回 WebGPU 实时渲染'
-                )
-          }
+        <span
+          title={video ? tr('Video comparison', '视频对比') : tr('WebGPU render loop rate', 'WebGPU 实时渲染帧率')}
           style={{
-            padding: '5px 8px',
-            fontSize: 11,
-            background: COLORS.bgTrough,
-            color: COLORS.textSecondary,
+            display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 8px', fontSize: 11,
+            borderRadius: 7, background: COLORS.bgTrough, color: COLORS.textPrimary,
           }}
         >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: !video && viewMode === 'live' && fps !== null ? COLORS.green : COLORS.amber,
-            }}
-          />
-          <span className="vx-num" style={{ color: COLORS.textPrimary }}>
-            {video
-              ? tr('Video comparison', '视频对比')
-              : viewMode === 'live'
-                ? `WebGPU · ${fps ?? '—'} FPS`
-                : tr('Preview', '预览')}
+          <span aria-hidden="true" style={{
+            width: 6, height: 6, borderRadius: '50%',
+            background: !video && fps !== null ? COLORS.green : COLORS.amber,
+          }} />
+          <span className="vx-num">
+            {video ? tr('Video comparison', '视频对比') : `WebGPU · ${fps ?? '—'} FPS`}
           </span>
-        </button>
+        </span>
 
         <button
           type="button"

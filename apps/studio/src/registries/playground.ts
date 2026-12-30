@@ -31,7 +31,7 @@ export function preparedAssets(records: PreparedAsset[], url: Url): StudioAsset[
       id: row.id, label: row.en, labelZh: row.zh, group: row.group,
       category: row.pixels ? '2d-sprite' : '3d-voxel',
       specBadge: row.spec, actorId: row.actor, startClip: row.startClip, clips: [],
-      dayImage: base + '.png', nightImage: base + '.night.png',
+      dayImage: base + '.png',
       bundleUrl: base + '.vxc', upscale: 1, vxcKb: row.bytes / 1024,
       defaultPreset: row.preset, defaultDragMode: row.group === 'studies' && !row.pixels ? 'orbit' : 'pan',
       isMacroScene: row.group === 'scenes', frame: row.frame,

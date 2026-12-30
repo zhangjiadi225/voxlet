@@ -87,7 +87,6 @@ function prepare(id, dir) {
     '--preset', 'sprite_overview', '--upscale', '1', '--clip', 'idle', '--seek-ms', '360',
     '--gif-frames', '0', '--transparent');
   copyFileSync(join(out, 'scroll-day.png'), join(previews, 'shanhai-' + id + '.png'));
-  copyFileSync(join(out, 'scroll-night.png'), join(previews, 'shanhai-' + id + '.night.png'));
   copyFileSync(file, join(studio, 'public/shanhai-' + id + '.vxc'));
   console.log('Checked', id, frames.length, 'drawings');
 }

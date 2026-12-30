@@ -40,33 +40,3 @@ function scanlines(width, height, rgba) {
 export function rgbaPng(width, height, rgba) {
   return Buffer.concat([...start(width, height), chunk('IDAT', scanlines(width, height, rgba)), chunk('IEND')]);
 }
-
-// Loop full-canvas APNG frames. Each replaces the previous frame, including
-// transparent samples. The first IDAT also works as an ordinary PNG poster.
-export function rgbaAnimation(width, height, delaysMs, readFrame) {
-  if (!delaysMs.length) throw Error('Missing animation frames');
-  const chunks = start(width, height);
-  const animation = Buffer.alloc(8);
-  animation.writeUInt32BE(delaysMs.length);
-  chunks.push(chunk('acTL', animation));
-  let sequence = 0;
-  for (const [i, ms] of delaysMs.entries()) {
-    if (!Number.isInteger(ms) || ms <= 0 || ms > 65535) throw Error('Invalid frame delay');
-    const control = Buffer.alloc(26);
-    control.writeUInt32BE(sequence++, 0);
-    control.writeUInt32BE(width, 4);
-    control.writeUInt32BE(height, 8);
-    control.writeUInt16BE(ms, 20);
-    control.writeUInt16BE(1000, 22);
-    chunks.push(chunk('fcTL', control));
-    const data = scanlines(width, height, readFrame(i));
-    if (i === 0) {
-      chunks.push(chunk('IDAT', data));
-    } else {
-      const index = Buffer.alloc(4);
-      index.writeUInt32BE(sequence++);
-      chunks.push(chunk('fdAT', Buffer.concat([index, data])));
-    }
-  }
-  return Buffer.concat([...chunks, chunk('IEND')]);
-}

@@ -43,26 +43,6 @@ function nod(b:Beat,step:number){
   return gaze+mix(-8,1.25,b.intensity)+1.8*b.intensity*Math.sin(step*2-.75)+1.15*b.breath+3.2*b.anticipate;
 }
 
-// The baked sheet has no live skeleton. Follow its sampled hinge angles
-// through the same pivots, in the drawing's own top-left coordinate system.
-export function wickOffset(beat:Beat){
-  const {roll,sleeve,cuff,palm,handle}=armPose(beat);
-  let x=beat.rootX-runner.origin[0],y=beat.rootY-runner.origin[1];
-  function link(id:string,angle:number){
-    const [ ,parent,u,v]=pivots.get(id)!;
-    const [ , ,a,b]=pivots.get(parent!)!;
-    const sin=Math.sin(rad*angle),cos=Math.cos(rad*angle);
-    x+=(u-a)*cos-(v-b)*sin;
-    y+=(u-a)*sin+(v-b)*cos;
-  }
-  link('sleeve',roll);
-  link('cuff',sleeve);
-  link('hand',cuff);
-  link('handle',palm);
-  link('wick',handle);
-  return [x/runner.unit,y/runner.unit] as const;
-}
-
 // Motion is laid out in screen-facing degrees. Store only parent-local
 // tracks in Voxlet. The parent transform carries each attached child.
 function sample(tracks:Tracks,b:Beat){

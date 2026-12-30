@@ -31,7 +31,7 @@ Studio 是 Voxlet 的引擎演示和试用入口。用户可以替换角色、�
 
 点右上角「工作台」打开当前作品。也可以直接用 `?studio=` 打开青丘九尾。在左侧素材库点选其他作品，舞台直接切换。工作台按作品选择镜头、色彩与背景，优先恢复工程里保存的机位和渲染参数。试玩时的临时动作、网页叠加的星空和光效不会写回原稿，也不会覆盖透明导出。
 
-素材库按「全部」「2D」「3D」筛选。有本地影片时还会出现「视频」。十只二维山海经幼兽各有 [180 张动画帧和七段循环](../../apps/studio/src/registries/bestiaryMotion.ts)，默认开启视差和自动取景。工作台用万灵泽的原画衬托幼兽，昼夜滑杆会同步改变湖面和角色的光色。左侧缩略图、加载画面、静态预览和工作台的不透明图片、视频都使用同一张湖景。启用透明导出后只保留角色与特效。时间轴还列出每段末尾指回第一张画面的回环关键帧。比如工作动作有 24 张画面，最后一个回环点使轨道上共有 25 个关键帧。教学源稿保留原有图层和可编辑动作。
+素材库按「全部」「2D」「3D」筛选。有本地影片时还会出现「视频」。十只二维山海经幼兽各有 [180 张动画帧和七段循环](../../apps/studio/src/registries/bestiaryMotion.ts)，默认开启视差和自动取景。工作台用万灵泽的原画衬托幼兽，昼夜滑杆会同步改变湖面和角色的光色。左侧缩略图、实时舞台和工作台导出的不透明图片与视频都使用同一张湖景。启用透明导出后只保留角色与特效。时间轴还列出每段末尾指回第一张画面的回环关键帧。比如工作动作有 24 张画面，最后一个回环点使轨道上共有 25 个关键帧。教学源稿保留原有图层和可编辑动作。
 
 [风格习作](../../examples/styles/README.md)保留值夜人、驭风信使、关山之外、疾风号、书店听雨和日落海岬。画出星夜只保留一张作品卡。重复的风格习作、旧版流光蝶、枫桥渡与杜松狐已从默认展示撤下，仍可用 `?studio=style-hibit-3d`、`?studio=style-particle`、`?studio=style-isometric` 和 `?studio=style-voxel` 读取原稿。旧的 `?studio=featured-shanhai` 现在打开万灵泽。
 
@@ -49,7 +49,7 @@ Studio 是 Voxlet 的引擎演示和试用入口。用户可以替换角色、�
 
 ## 查看性能
 
-实时模式下，顶部和右侧「性能」面板显示前台渲染循环的采样帧率。切换作品后，首次采样完成前显示「—」。平均循环间隔来自同一段约半秒的采样，无法据此判断屏幕实际呈现的帧数。
+顶部和右侧「性能」面板显示前台渲染循环的采样帧率。切换作品后，首次采样完成前显示「—」。平均循环间隔来自同一段约半秒的采样，无法据此判断屏幕实际呈现的帧数。
 
 「视频对比」播放预渲染视频。尺寸优先取自视频文件，帧率和画质数据来自示例记录，替换为本地文件后不再显示原记录。有帧率记录时，进度条用「≈」标出按时长折算的帧数，缺少帧率时显示秒数。
 
@@ -89,7 +89,7 @@ Studio 是 Voxlet 的引擎演示和试用入口。用户可以替换角色、�
 - 选「灵狐换装」后，右侧「动作 → 换装」可切换赤金、碧荷和星月三套冠饰与披风。
 - 选「万灵泽」或[清明上河图](../../showcase/scenes/qingming-living-scroll/README.md)后，用舞台底部的视角和昼夜控制查看场景。单角色粒子和跨素材变形集中在右侧「动作」。
 - 选择青丘九尾、垂直都市、流光蝶、星桥信使或画出星夜后，在「创作 → 作品」打开[原作分镜](showcases.md)，可以修改时间、镜头与粒子。打开的是独立副本。只需要粒子时可选择「套用原作粒子」。
-- 点左侧「导入」可导入自己的文件或试用九尾幼兽图片与[杜松狐模型](../../apps/studio/public/samples/juniper.glb)。要分别修改两个角色，可以在「创作 → 局部改色」打开[云端邮差](../../examples/authoring/airmail/README.md)。
+- 点左侧「导入」可导入自己的文件或试用九尾幼兽图片与[杜松狐模型](../../apps/studio/public/samples/juniper.glb)。在导入窗口确认原稿效果，转换成功后即可在舞台查看。若转换失败，可复制命令在本机转换，再导入生成的 `.vxc` 文件。要分别修改两个角色，可以在「创作 → 局部改色」打开[云端邮差](../../examples/authoring/airmail/README.md)。
 
 [场景与习作清单](../../apps/studio/src/registries/playgroundSources.json)控制可选素材。非商业场景与素材遵循 [Showcase 使用说明](../../showcase/NOTICE.md)，只允许本地保存的限制仍然生效。
 
@@ -111,8 +111,8 @@ wasm-bindgen --target web --out-dir apps/studio/wasm target/wasm32-unknown-unkno
 pnpm --filter @voxlet/studio run playground
 ```
 
-只查看[鲸鱼和清明上河图的动画预览](../../showcase/previews/README.md)时，执行完 `wasm-bindgen` 后直接运行 `pnpm --filter @voxlet/studio dev`。本地服务从引擎像素卡读取原始帧和停留时间，按需生成无损动画。星空背景和三个素材占位图也从独立的[界面像素卡](../../apps/studio/art/interface/)读取。
+[鲸鱼和清明上河图的历史动画](../../showcase/previews/README.md)仅以原生像素卡归档，可用 Voxlet 引擎读取。Studio 已停止提供这些动画的 PNG 预览。星空背景和三个素材占位图从独立的[界面像素卡](../../apps/studio/art/interface/)读取。
 
 完整流程的最后一条命令会准备示例并启动本地服务。需要 FFmpeg 和可运行 `voxlet render-qa` 的图形环境。默认使用仓库的开发版命令行工具，也可用 `VOXLET_BIN` 指定可执行文件的绝对路径。脚本读取已经装配好的长卷，检查播放包并渲染封面。它也会读取可选的 `showcase/factory/out` 产物，并在本地缺少视频时生成示例。
 
-只准备文件可用 `pnpm --filter @voxlet/studio run prepare:assets`。[精选作品脚本](../../apps/studio/scripts/featured/index.mjs)从[场景归档](../../apps/studio/art/featured/)解出原生播放文件。十只幼兽的动画从素材包解码，湖面背景、封面和导入样张在本地生成。普通播放和导出无需原图。后续可用 `pnpm --filter @voxlet/studio dev` 直接启动。[本地视频脚本](../../apps/studio/scripts/prepare-video-showcase.mjs)从流光蝶生成 4.92 秒的双轨无声样片。已有自定义视频清单时沿用清单。公开站点仍按原规则排除本地视频。开发页面需要 WebGPU（浏览器图形接口）进行实时绘制。静态预览只能用于看参考画面。需要检查源稿编辑时，请加载带 `web-compiler` 的版本。
+只准备文件可用 `pnpm --filter @voxlet/studio run prepare:assets`。[精选作品脚本](../../apps/studio/scripts/featured/index.mjs)从[场景归档](../../apps/studio/art/featured/)解出原生播放文件。十只幼兽的动画从素材包解码，湖面背景、封面和导入样张在本地生成。普通播放和导出无需原图。后续可用 `pnpm --filter @voxlet/studio dev` 直接启动。[本地视频脚本](../../apps/studio/scripts/prepare-video-showcase.mjs)从流光蝶生成 4.92 秒的双轨无声样片。已有自定义视频清单时沿用清单。公开站点仍按原规则排除本地视频。Playground 和工作台的主舞台仅显示引擎实时绘制的作品。场景准备期间显示加载提示，失败后可重试。WebGPU（浏览器图形接口）不可用时，页面会提示检查浏览器和硬件加速设置，作品库缩略图仍可浏览。需要检查源稿编辑时，请加载带 `web-compiler` 的版本。

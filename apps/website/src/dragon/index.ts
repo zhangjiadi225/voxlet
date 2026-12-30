@@ -5,7 +5,7 @@ import { runner } from './study/runner';
 import { locomotion } from './study/tracks';
 import { volume } from './study/volume';
 
-// The film, editable scene, model viewer and fallback exposures share this rig.
+// The film, editable scene, and model viewer share this rig.
 export async function dragon(): Promise<VoxletEntitySource> {
   const courier: VoxletEntitySource = localArtwork
     ? volume(new Atlas(await original('courier')), runner, 'street')

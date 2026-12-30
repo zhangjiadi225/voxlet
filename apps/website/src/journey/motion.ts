@@ -1,4 +1,3 @@
-import { exposureIndex, exposures } from '../dragon/frames';
 import { rhythm, travel as stride } from '../dragon/study/gait';
 import { duration, type Clip } from '../dragon/timing';
 import { runner } from '../dragon/study/runner';
@@ -6,7 +5,7 @@ import { arrival, bridgeStart, direction, clamp, ease, landing, mix, cycles, run
 
 // A contact is always time zero. Unfold the last swing in the air, then
 // meet the first running frame at exactly one millisecond per millisecond.
-function pace(age:number,native:boolean,breath:number){
+function pace(age:number,breath:number){
   const run=age*direction.strideRate;
   const lap=Math.floor(run/duration.run);
   const total=(cycles+.5)*stride;
@@ -23,17 +22,16 @@ function pace(age:number,native:boolean,breath:number){
   }else{
     clip='rest';time=(run-runMs+breath+duration.rest)%duration.rest;base=total;
   }
-  const exposure=exposureIndex(clip,time);
-  const clipTime=native?Math.min(duration[clip]-1,Math.round(time)):exposures[exposure].ms;
+  const clipTime=Math.min(duration[clip]-1,Math.round(time));
   const beat=rhythm(clip,clipTime);
   const distance=run<0?0:base+beat.distance;
-  return {clip,clipTime,exposure,travel:distance/runner.unit,progress:clamp(distance/total),
+  return {clip,clipTime,travel:distance/runner.unit,progress:clamp(distance/total),
     phase:beat.phase,intensity:beat.intensity,step:stride/runner.unit,run};
 }
 
-export function crossing(f:Frame,native:boolean,breath=0){
+export function crossing(f:Frame,breath=0){
   const {width:w,height:h,portrait,walkMs:age,finale:{wide,rise}}=f;
-  const walk=pace(age,native,breath);
+  const walk=pace(age,breath);
   const start=bridgeStart(f);
   const bloom=ease(-1140,-410,age);
   const pan=ease(0,1740,walk.run);

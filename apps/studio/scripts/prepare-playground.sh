@@ -32,6 +32,8 @@ mkdir -p "$PUB_DIR"
 rm -f "$PUB_DIR/juniper-stage.vxc" "$PUB_DIR/playground/featured-shanhai.vxc" "$PUB_DIR/playground/featured-shanhai.png" \
   "$PUB_DIR/waterside-tavern.vxc" "$PUB_DIR/qingming-rainbow-bridge.vxc" \
   "$PUB_DIR/voxbot-stack-stage.vxc" "$PUB_DIR/voxbot-3d-stage.vxc" "$PUB_DIR/voxbot-turntable-stage.vxc"
+# Old gallery builds also copied alternate lighting stills into the public tree.
+rm -f "$PUB_DIR/playground/"{deepseek-whale,shanhai-*,bianhe-particles,study-*}.night.png
 rm -rf "$PUB_DIR/wasm"
 
 if [[ -s "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" ]]; then

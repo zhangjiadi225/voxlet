@@ -203,7 +203,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
     }
     if (!canvas) {
       if (began) onEndDeterministicExport?.();
-      setErrorMsg('Switch to live WebGPU mode and wait for the selected asset to load before exporting.');
+      setErrorMsg(tr('Load a scene in WebGPU before exporting.', '请先在 WebGPU 舞台载入场景，再导出。'));
       return;
     }
     setErrorMsg(null);

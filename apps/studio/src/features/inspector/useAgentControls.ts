@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
-import type { VoxletAgentState, VoxletSpeechBubble, VoxletStageHandle } from '@voxlet/web';
+import type { VoxletAgentState, VoxletStageHandle } from '@voxlet/web';
 import { buildAgentStateMachineSpec, type AgentStateMachinePresetId, type StudioClip } from '../../registries';
 import { eventPacket } from '../../playback';
 
@@ -10,8 +10,6 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
   const [secondary, setSecondary] = useState(false);
   const [preset, setPreset] = useState<AgentStateMachinePresetId>('standard');
   const [active, setActive] = useState(false);
-  const [localBubble, setLocalBubble] = useState<{ bubble: VoxletSpeechBubble; expiresAt: number } | null>(null);
-  const [engineBubble, setEngineBubble] = useState<VoxletSpeechBubble | null>(null);
 
   function syncMotion() {
     stage.current?.sendPacket({
@@ -21,13 +19,6 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
     if (!secondary) stage.current?.sendPacket({ cmd: 'setLookAt', actor_id: '*', x: 0, y: 0 });
   }
   useEffect(syncMotion, [stage, secondary]);
-
-  useEffect(() => {
-    if (!localBubble) return;
-    const remain = Math.max(0, localBubble.expiresAt - Date.now());
-    const timer = window.setTimeout(() => setLocalBubble(null), remain);
-    return () => window.clearTimeout(timer);
-  }, [localBubble]);
 
   function install(next: AgentStateMachinePresetId, clips: string[], initial: VoxletAgentState) {
     const spec = buildAgentStateMachineSpec(next, clips, initial, secondary);
@@ -93,15 +84,10 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
     stage.current?.sendPacket(eventPacket({
       kind: 'speech_bubble', actor_id: actor, text, emoji, duration_ms: duration,
     }, actor));
-    setLocalBubble({
-      bubble: { actor_id: actor, text, emoji, remaining_ms: duration, world_pos: [0, 0, 0] },
-      expiresAt: Date.now() + duration,
-    });
   }
 
   return {
     state, audio, emotion, preset, active, secondary, setSecondary, setActive,
-    bubble: engineBubble ?? localBubble?.bubble ?? null, setEngineBubble,
     onReady, selectPreset, applyPreset, changeState, changeAudio, triggerEmotion, say,
   };
 }

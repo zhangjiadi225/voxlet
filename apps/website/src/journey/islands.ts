@@ -1,28 +1,27 @@
 import type { LightBrush } from '../engine/brush';
 import { clamp, direction, ease, mix, type View } from '../story/shots';
 import { growth, poses } from '../landscape/layout';
-import { noise, type Model } from '../landscape/geometry';
+import { fragmentStep, noise, type Fragment } from '../landscape/geometry';
+import { catalog } from '../landscape/catalog';
 
 const depth=.995;
-function fragments(model:Model){
-  const water=model.asset.id==='falls';
-  // Every flying piece finishes on a point of its own actor, at that
-  // point's reveal threshold. Replacing an actor also replaces its debris.
-  const pieces=[];
-  for(let i=0;i<model.dots.length;i+=model.asset.detail?19:7){
-    const p=model.dots[i];
-    const seed=noise(i+model.asset.pivot[0]);
-    const cool=water || p.patch==='shade' && seed<.76;
-    pieces.push({p,seed,ember:cool?0x93e4ff:seed>.65?0xffeec2:0xffbd64});
-  }
-  return pieces;
+export function flights(samples:Record<string,Fragment[]>) {
+  return catalog.map(asset=>{
+    const points=samples[asset.id];
+    if(!points?.length)throw Error('缺少远景粒子 · '+asset.id);
+    const pieces=points.map(([x,y,rgb,threshold,shade],i)=>{
+      const seed=noise(i*fragmentStep(asset)+asset.pivot[0]);
+      const cool=asset.id==='falls' || shade && seed<.76;
+      return {x,y,rgb,rank:threshold/255,seed,ember:cool?0x93e4ff:seed>.65?0xffeec2:0xffbd64};
+    });
+    return {id:asset.id,pieces};
+  });
 }
-const flights=new WeakMap<Model,ReturnType<typeof fragments>>();
 
-export function assemble(batch: LightBrush, view: View, progress: number, power: number, time: number, models: Model[]) {
-  for(const model of models){
-    const a=poses.get(model.asset.id)!;
-    const water=model.asset.id==='falls';
+export function assemble(batch: LightBrush, view: View, progress: number, power: number, time: number, models: ReturnType<typeof flights>) {
+  for(const {id,pieces} of models){
+    const a=poses.get(id)!;
+    const water=id==='falls';
     if(a.hidden || progress<a.begin-.132 || (!water && progress>a.end+.02)) continue;
     const x=view.x+a.x*view.scale, y=view.y+a.y*view.scale, scale=a.scale*view.scale;
     if(water && progress>a.begin) {
@@ -35,9 +34,8 @@ export function assemble(batch: LightBrush, view: View, progress: number, power:
       }
     }
     if(progress>=1 || progress>a.end+.02)continue;
-    let pieces=flights.get(model);
-    if(!pieces)flights.set(model,pieces=fragments(model));
-    for(const {p,seed,ember} of pieces){
+    for(const p of pieces){
+      const {seed,ember}=p;
       const at=mix(a.begin,a.end,p.rank);
       const remaining=at-progress;
       const flight=Math.min(at,.064+.068*seed);

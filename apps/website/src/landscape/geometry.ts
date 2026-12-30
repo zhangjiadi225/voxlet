@@ -1,12 +1,10 @@
 import type { VoxletEntitySource, VoxletSurfacePoint } from '@voxlet/web/runtime';
-import { clamp } from '../story/shots';
-import { catalog, type Asset } from './catalog';
+import type { Asset } from './catalog';
 
 export const width = 1672, height = 941;
 type Dot = { x: number; y: number; z: number; rgb: number; radius: number; patch: string; rank: number };
 export type Model = {
   asset: Asset; dots: Dot[]; mask: { kind: 'mask'; size: [number, number]; values: number[] };
-  bounds: [number, number, number, number];
 };
 export function noise(i: number) {
   return Math.abs(Math.sin(i * 91.03) * 54735.75) % 1;
@@ -30,17 +28,18 @@ function surface(asset: Asset, dots: Dot[]): Model {
     const wave = .044 * Math.sin(u * w * .032) + .034 * Math.cos(v * h * .056);
     const order = asset.along === 'down' ? v : asset.along === 'right' ? u
       : asset.id === 'town' ? .74 * (1-v) + .26 * u : 1-v;
-    return Math.round(255 * clamp(.06 + .88 * order + wave + (noise(i) - .5) * .19));
+    const level = .06 + .88 * order + wave + (noise(i) - .5) * .19;
+    return Math.round(255 * Math.min(1, Math.max(0, level)));
   });
   for (const p of dots) {
     const col = Math.min(cols-1,Math.floor(cols*(p.x-left)/w));
     const row = Math.min(rows-1,Math.floor(rows*(p.y-top)/h));
     p.rank = values[row*cols+col]/255;
   }
-  return { asset, dots, bounds: [left, top, w, h], mask: { kind: 'mask', size: [cols,rows], values } };
+  return { asset, dots, mask: { kind: 'mask', size: [cols,rows], values } };
 }
 
-export async function extract(image: HTMLImageElement) {
+export async function extract(image: HTMLImageElement, catalog: Asset[]) {
   // Prepare the islands alongside the harbor reveal. Yield between groups
   // of rows or assets, keeping the original traversal and point order.
   let deadline=performance.now()+5;
@@ -170,14 +169,20 @@ export async function extract(image: HTMLImageElement) {
     if(y%8===0 && performance.now()>=deadline)await nextFrame();
     scanRow(y);
   }
-  const edits=import.meta.glob<VoxletEntitySource>('./edits/*.json',{eager:true,import:'default'});
-  const models:Model[]=[];
-  for(const [i,item] of catalog.entries()){
-    if(performance.now()>=deadline)await nextFrame();
-    const custom=edits['./edits/'+item.id+'.json'];
-    models.push(custom?readEntity(item,custom):surface(item,sets[i]));
+  return catalog.map((item,i)=>surface(item,sets[i]));
+}
+
+// The visitor needs the launch points of the flying fragments, not a
+// second copy of the island surfaces already loaded by the renderer.
+export type Fragment = [x:number,y:number,rgb:number,threshold:number,shade:boolean];
+export const fragmentStep = (asset: Asset) => asset.detail ? 19 : 7;
+export function fragmentSamples(model: Model) {
+  const points: Fragment[] = [];
+  for (let i=0; i<model.dots.length; i+=fragmentStep(model.asset)) {
+    const p=model.dots[i];
+    points.push([p.x,p.y,p.rgb,Math.round(p.rank*255),p.patch==='shade']);
   }
-  return models;
+  return points;
 }
 
 export function entity(model: Model): VoxletEntitySource {
@@ -197,7 +202,7 @@ export function entity(model: Model): VoxletEntitySource {
   };
 }
 
-function readEntity(asset: Asset, value: VoxletEntitySource) {
+export function readEntity(asset: Asset, value: VoxletEntitySource) {
   const rep=value.representations?.relief;
   if(value.entity_id!==asset.id || rep?.kind!=='surface' || !rep.nodes?.body?.patches)
     throw Error('请选择同名的远景粒子资产');

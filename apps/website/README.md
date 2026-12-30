@@ -31,11 +31,10 @@ pnpm --filter @voxlet/website dev
 | `src/stage/`、`src/dragon/` | 舞台、窗前女孩、出窗上行轨迹和侧视角色的骨骼步态 |
 | `src/light/` | 画板、调色、撤销和下载。掌心、灯芯和片尾共用同一份像素和颜色 |
 | `src/journey/`、`src/landscape/` | 港湾消散、桥面生长、行进路线、远景实体生长、红帆归航与水面倒影 |
-| `src/engine/` | 官网与引擎之间的场景装载、投影、实时光效和兼容播放 |
+| `src/engine/` | 官网与引擎之间的场景装载、投影和实时光效 |
 | `public/art/` | 三个主线场景和两套独立姿势的粒子模型。地址由 `src/story/assets.ts` 管理 |
-| `assets/plates/` | 港湾、地平线、浮岛和兼容动作的无损像素卡片。`scripts/plates.mjs` 在开发请求或构建时读取卡片，生成浏览器画布所需的临时资源，并按比例绘制网站图标 |
 | `src/director.ts`、`scripts/sync-assets.mjs` | 仅在开发时从源码导出，按一批素材同步到对应目录 |
-| `assets/` | 原画记录、独立角色、实体目录和源稿快照。`scripts/scene-sources.mjs` 在开发和构建时从已有归档提取窗口分件，浏览器无需下载整个归档 |
+| `assets/` | 原画记录、独立角色、实体目录和源稿快照。`scripts/scene-sources.mjs` 在开发和构建时从已有归档提取实例清单与浮岛聚合粒子，浏览器无需下载整个归档 |
 
 ## 按改动找到源头
 
@@ -60,9 +59,11 @@ pnpm --filter @voxlet/website dev
 
 ## 预览和导出
 
-访客直接载入 `public/art` 中的三个场景。[跑步预览](http://127.0.0.1:5174/character.html)复用 `after-rain.vxc` 中的侧视骨架。港湾远景、窗台遮挡和兼容播放还需要在二维画布上合成画格，开发服务器和构建过程会从 `assets/first-light-sources.zip` 按舞台顺序读取 39 个分件，生成仅含分件顺序、尺寸和角色编号的 `art/window.json`。浏览器从同一份 `welcome.vxc` 还原画格和支点，二维画布和三维舞台共用场景文件。修改画稿后需成套同步场景和归档，检查两者是否一致可在官网目录运行 `node --test scripts/scene-sources.test.mjs`。
+官网需要 WebGPU（浏览器调用显卡渲染场景的接口）。访客载入 `public/art` 中的三个场景。港湾、窗边角色和地平线来自 `welcome.vxc`，浮岛来自 `landscape.vxc`，侧视骨架和立方体来自 `after-rain.vxc`。[跑步预览](http://127.0.0.1:5174/character.html)复用同一副骨架。浏览器无法使用 WebGPU 或场景加载失败时，页面会停止播放并显示提示。
 
-[源稿预览](http://127.0.0.1:5174/?director)默认从 `welcome.vxc` 读取全部窗口分件与反打镜头，结合归档中的侧视女孩和当前动作代码生成场景。归档中的分层清单只保存角色编号、画格名、裁切范围和动作。若要单独编辑，从仓库根目录执行 `VOXLET_WASM_DIR=apps/website/wasm node scripts/authoring/layer-source.mjs apps/website/assets/greeting.vxc /解压目录/objects/actors/greeting.json target/greeting.json`。需要从本机原画重新切件时，将 `VOXLET_ARTWORK_DIR` 设为保留仓库相对路径的备份根目录，再启动开发服务。服务只读取该目录下 `apps/website/public/art/` 内的 `home.png`、`greeting.png` 和 `courier.png`。启用原画时请使用默认的本机回环地址。原画不会被复制到构建产物。
+开发服务器和构建过程从 `assets/first-light-sources.zip` 生成两份数据。舞台按 `art/instances.json` 中的实例顺序和分组绑定引擎中的图层，画格尺寸和支点由引擎提供。`art/fragments.json` 只包含浮岛聚合特效采样的粒子，位置、颜色和出现顺序都由对应实体决定。修改画稿后需成套同步场景和归档，可在官网目录运行 `node --test scripts/scene-sources.test.mjs` 检查。
+
+[源稿预览](http://127.0.0.1:5174/?director)默认从 `welcome.vxc` 读取港湾、窗口、反打镜头和地平线，结合归档中的侧视女孩、浮岛实体和当前动作代码生成场景。归档中的分层清单只保存角色编号、画格名、裁切范围和动作。若要单独编辑，从仓库根目录执行 `VOXLET_WASM_DIR=apps/website/wasm node scripts/authoring/layer-source.mjs apps/website/assets/greeting.vxc /解压目录/objects/actors/greeting.json target/greeting.json`。需要从本机原画重新切件时，将 `VOXLET_ARTWORK_DIR` 设为保留仓库相对路径的备份根目录，再启动开发服务。在该目录下的 `apps/website/public/art/` 中，人物与房间使用 `home.png`、`greeting.png` 和 `courier.png`，布景使用 `harbor.webp`、`islands.webp` 和 `horizon.webp`。两组可独立提供，每组请放齐三个文件。启用原画时请使用默认的本机回环地址。原画不会被复制到构建产物。
 
 [独立姿势](http://127.0.0.1:5174/character.html?study&compare)按需载入 `courier-stand.vxc` 或 `courier-stride.vxc`。普通对照视图左侧固定模型正面，右侧可拖动。配置原画目录后打开[原画对照](http://127.0.0.1:5174/character.html?study&director&compare)，左侧显示本机画稿，右侧从原画重新生成。此页可分别调用 `await window.voxlet.file('courier-stand.vxc')` 和 `await window.voxlet.file('courier-stride.vxc')`，将两个结果按原名保存到单独的导出目录。按下面的步骤准备命令行工具后，从仓库根目录执行 `pnpm --filter @voxlet/website sync:assets /绝对路径/导出目录 --poses` 即可只更新两套姿势，主线归档保持不变。
 
@@ -81,11 +82,9 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 
 ### 同步一批素材
 
-港湾首屏会预加载由 `harbor.vxc.br` 生成的画面。即使浏览器没有 WebGPU，也能用二维画布显示布景和侧视动作。更换布景时，在仓库外准备原尺寸 1672×941 的标准色彩空间 RGBA8 图像（每个颜色通道和透明度各占 8 位）。例如，在仓库根目录运行 `target/debug/voxlet dissect-sprite /绝对路径/harbor.png --hand-drawn --id harbor --out-vxc target/harbor.vxc`，用 `target/debug/voxlet check target/harbor.vxc` 检查，再运行 `node scripts/authoring/preview-card.mjs target/harbor.vxc apps/website/assets/plates/harbor.vxc.br`。后缀 `.br` 表示离线卡片经过 Brotli 无损压缩。地平线和浮岛分别使用 `horizon` 和 `islands` 作为名称。原稿与临时图像保留在本机。
-
 在仓库根目录运行 `cargo build --locked -p voxlet-cli` 准备工作区命令行工具。同步脚本使用 `target/debug/voxlet`，也可用 `VOXLET_BIN` 指定同一版本的可执行文件。每个场景都会先在临时目录执行 `voxlet build 输入文件 --compact --out 输出文件` 进行无损压缩，再用 `voxlet check` 校验。本批次通过校验后才写入网站目录。
 
-1. 在同一次源稿预览中，按 `film.files` 逐个取回四个场景和五份 JSON（结构化源稿和轨道），用原文件名保存到同一空目录。若 `after-rain.vxc` 改变，同时保存临时的 `stride.png`。脚本按 13×13 的网格逐行导入，每格 384×384，保留全部透明边距。动作未变时可省略图集。
+1. 在同一次源稿预览中，按 `film.files` 逐个取回四个场景和五份 JSON（结构化源稿和轨道），用原文件名保存到同一空目录。
 2. 在仓库根目录运行 `pnpm --filter @voxlet/website sync:assets /绝对路径/导出目录`。脚本使用系统的 `zip` 命令，核对当前分镜设置、摆放和远景布局，再同步下表中的文件。它会从这批源稿生成 `assets/catalog.json` 和 `assets/first-light-sources.zip`，后者还包含动作轨道、脚步、`assets/PROMPTS.md` 和仓库许可。
 3. 确认差异只涉及预期文件。每个变动的场景交付前用 `voxlet check` 检查，并查看 `voxlet render-qa` 渲染结果。预设依次为 `harbor`、`portrait`、`street` / `ember` 和 `landscape`。用普通访客入口验收播放效果。
 
@@ -93,7 +92,7 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 | --- | --- | --- |
 | 舞台画稿、实例定义、港湾初始摆放 | `public/art/welcome.vxc`，72 份画稿、643 个实例 | `welcome.json` |
 | 窗前女孩的分件或表演 | `assets/greeting.vxc`，独立复用的 27 个关节和分件。画稿变化时同时更新舞台 | `greeting.json` |
-| 侧视女孩、动作、立方体 | `public/art/after-rain.vxc`，38 关节、7 段动作。兼容画格同步到 `assets/plates/stride.vxc.br` | `after-rain.json` |
+| 侧视女孩、动作、立方体 | `public/art/after-rain.vxc`，38 关节、7 段动作 | `after-rain.json` |
 | 远景实体 | `public/art/landscape.vxc`，59 个有局部坐标和生长遮罩的实体 | `landscape.json` |
 
 只改网页文字或样式，直接保存源码即可。镜头或节奏变化会影响每秒 30 次采样的 `performance.json`。交付时一并同步，避免轨道与播放效果脱节。当前目录共包含 134 个可复用实体。
@@ -116,7 +115,7 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 - 主线 17.95 秒，开场和访客停留时间另计。开场时滚动，显影与推镜重叠。挥手和出发时分别连续滚动，确认同向输入保持原速度。检查画板的笔画、反向回看后保留的图案和片尾下载。
 - 4.96 秒港湾从右侧开始解体。5.39 秒后每隔 320 毫秒交替落脚，6.99 秒踩上最后一块立方体。检查鞋底与踏板支撑，出画时看围巾和尾巴能否完全离开屏幕。
 - 7.75 秒进入黑暗，7.91 秒中央出现第一颗光，8.50 秒展开夜空，8.79 秒从左侧画外进入落桥轨迹。9.85 秒脚掌接触桥面，此时镜头水平速度与跑步速度相等。检查影子、落地缓冲、第一步、头发和提灯。
-- 13.69 秒开始减速，14.61 秒收步。此后继续拉远，观察红帆、倒影和手中光点。17.15 秒光点抵达标题，17.95 秒停在片尾。反向滚动和重播都沿用同一个分镜时钟。兼容播放使用同源分件、表面点和预先导出的动作画格。
+- 13.69 秒开始减速，14.61 秒收步。此后继续拉远，观察红帆、倒影和手中光点。17.15 秒光点抵达标题，17.95 秒停在片尾。反向滚动和重播都沿用同一个分镜时钟。
 - [跑姿预览](http://127.0.0.1:5174/character.html?motion)支持慢放和收步。[角色对照](http://127.0.0.1:5174/character.html?study&compare)用于检查造型。步态参考 [Hinoe 的作画示范](https://www.palmie.jp/lessons/166) 和 [Jason Martinsen 的跑步循环教程](https://www.animationmentor.com/blog/animating-dynamic-run-cycles/)。
 
 ## GitHub Pages 发布

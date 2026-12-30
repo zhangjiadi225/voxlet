@@ -14,7 +14,6 @@ import {
   localizeAssetLabel,
   useI18n,
 } from '../../shared';
-import type { ViewMode } from '../header';
 
 export interface McpSpatialModalProps {
   open: boolean;
@@ -22,7 +21,7 @@ export interface McpSpatialModalProps {
   selectedAsset: StudioAsset;
   inspectionMeta: VoxletInspectionMeta | null;
   activePresetId: string;
-  viewMode: ViewMode;
+  live: boolean;
 }
 
 const MCP_TOOLS: readonly string[] = [
@@ -54,7 +53,7 @@ export const McpSpatialModal: React.FC<McpSpatialModalProps> = ({
   selectedAsset,
   inspectionMeta,
   activePresetId,
-  viewMode,
+  live,
 }) => {
   const { lang, tr } = useI18n();
   const displayAssetLabel = localizeAssetLabel(selectedAsset, lang);
@@ -116,11 +115,11 @@ export function MyPixelAgentStage() {
       ? `${inspectionMeta.cardWidth}×${inspectionMeta.cardHeight} px`
       : selectedAsset.resolution ?? selectedAsset.specBadge;
   const framingStatus =
-    viewMode === 'live' && inspectionMeta
+    live && inspectionMeta
       ? `${tr('Live', '实时')} · ${activePresetId}`
-      : viewMode === 'live'
+      : live
         ? tr('Connecting WebGPU...', '连接 WebGPU 中...')
-        : `${tr('Reference Preview', '离线参考')} · ${activePresetId}`;
+        : tr('No active scene', '未连接实时场景');
 
   const copyText = async (key: 'mcp' | 'react', text: string) => {
     try {
@@ -222,7 +221,7 @@ export function MyPixelAgentStage() {
                 className="vx-num"
                 style={{
                   fontSize: 10.5,
-                  color: viewMode === 'live' && inspectionMeta ? COLORS.green : COLORS.amber,
+                  color: live && inspectionMeta ? COLORS.green : COLORS.amber,
                   background: COLORS.bgTrough,
                   border: BORDER,
                   borderRadius: 6,
