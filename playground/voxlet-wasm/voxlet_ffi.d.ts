@@ -24,6 +24,17 @@ export class WasmAuthoringSession {
     execute(request_json: string): WasmAuthoringOutput;
 }
 
+export class WasmVoxletCompositor {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    capture(id: number, canvas: HTMLCanvasElement): void;
+    static createOnCanvas(canvas: HTMLCanvasElement): Promise<WasmVoxletCompositor>;
+    draw(width: number, height: number, quads: Float32Array | number[]): boolean;
+    remove(id: number): void;
+    uploadGrid(id: number, width: number, height: number, data: Uint8Array | number[]): void;
+}
+
 export class WasmVoxletEngine {
     private constructor();
     free(): void;
@@ -35,12 +46,14 @@ export class WasmVoxletEngine {
      */
     static createHeadless(): WasmVoxletEngine;
     static createOnCanvas(canvas: HTMLCanvasElement, pixel_upscale: number): Promise<WasmVoxletEngine>;
+    getActorJointsJson(actor_id: string): string | undefined;
     getActorOverridesJson(): string;
     getActorPoseForViewJson(actor_id: string, surface_id: string, view_json: string): string;
     getActorPoseJson(actor_id: string, surface_id: string): string;
     getFrameParticlesJson(frame_index: number): string;
     getFrameRgba(frame_index: number): Uint8Array;
     getInspectionMetaJson(): string;
+    getLayerFrameRgba(actor: string, part: string, frame: number): Uint8Array;
     getLiveLayersJson(actor_id: string): string;
     getPerformanceJson(): string;
     getPlaybackTelemetryJson(): string;
@@ -103,6 +116,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_wasmauthoringoutput_free: (a: number, b: number) => void;
     readonly __wbg_wasmauthoringsession_free: (a: number, b: number) => void;
+    readonly __wbg_wasmvoxletcompositor_free: (a: number, b: number) => void;
     readonly __wbg_wasmvoxletengine_free: (a: number, b: number) => void;
     readonly authorEntity: (a: number, b: number) => [number, number, number];
     readonly convertImageToVxc: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -115,16 +129,23 @@ export interface InitOutput {
     readonly wasmauthoringoutput_resultJson: (a: number) => [number, number];
     readonly wasmauthoringoutput_takeFile: (a: number, b: number, c: number) => [number, number];
     readonly wasmauthoringsession_execute: (a: number, b: number, c: number) => [number, number, number];
+    readonly wasmvoxletcompositor_capture: (a: number, b: number, c: any) => [number, number];
+    readonly wasmvoxletcompositor_createOnCanvas: (a: any) => any;
+    readonly wasmvoxletcompositor_draw: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly wasmvoxletcompositor_remove: (a: number, b: number) => void;
+    readonly wasmvoxletcompositor_uploadGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly wasmvoxletengine_advanceSession: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_checkEffectCommand: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_createHeadless: () => number;
     readonly wasmvoxletengine_createOnCanvas: (a: any, b: number) => any;
+    readonly wasmvoxletengine_getActorJointsJson: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_getActorOverridesJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getActorPoseForViewJson: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly wasmvoxletengine_getActorPoseJson: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly wasmvoxletengine_getFrameParticlesJson: (a: number, b: number) => [number, number];
     readonly wasmvoxletengine_getFrameRgba: (a: number, b: number) => [number, number];
     readonly wasmvoxletengine_getInspectionMetaJson: (a: number) => [number, number];
+    readonly wasmvoxletengine_getLayerFrameRgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly wasmvoxletengine_getLiveLayersJson: (a: number, b: number, c: number) => [number, number];
     readonly wasmvoxletengine_getPerformanceJson: (a: number) => [number, number];
     readonly wasmvoxletengine_getPlaybackTelemetryJson: (a: number) => [number, number];
@@ -153,11 +174,12 @@ export interface InitOutput {
     readonly wasmvoxletengine_stepAndRender: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_stepDeterministic: (a: number, b: number) => [number, number, number, number];
     readonly wasmvoxletengine_stepObserved: (a: number, b: number, c: number) => [number, number, number, number];
-    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___js_sys_b2f4d58575a10383___Function_fn_wasm_bindgen_61747b7ef14349a8___JsValue_____wasm_bindgen_61747b7ef14349a8___sys__Undefined___js_sys_b2f4d58575a10383___Function_fn_wasm_bindgen_61747b7ef14349a8___JsValue_____wasm_bindgen_61747b7ef14349a8___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___sys__JsNullable_wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wasm_bindgen_61747b7ef14349a8___sys__JsNullable_wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true__53: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_61747b7ef14349a8___convert__closures_____invoke___wgpu_f6b9eae43eab73a9___backend__webgpu__webgpu_sys__gen_GpuDevice__GpuDevice__core_6a51abefd5362b2___result__Result_____wasm_bindgen_61747b7ef14349a8___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___js_sys_fb73700cc79ccb66___Function_fn_wasm_bindgen_3a89e5ad36bddfaf___JsValue_____wasm_bindgen_3a89e5ad36bddfaf___sys__Undefined___js_sys_fb73700cc79ccb66___Function_fn_wasm_bindgen_3a89e5ad36bddfaf___JsValue_____wasm_bindgen_3a89e5ad36bddfaf___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___wasm_bindgen_3a89e5ad36bddfaf___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_3a89e5ad36bddfaf___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___wasm_bindgen_3a89e5ad36bddfaf___sys__JsNullable_wgpu_28cfc03525c85c8___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_3a89e5ad36bddfaf___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___wasm_bindgen_3a89e5ad36bddfaf___sys__JsNullable_wgpu_28cfc03525c85c8___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_3a89e5ad36bddfaf___JsError___true__60: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___wasm_bindgen_3a89e5ad36bddfaf___sys__JsNullable_wgpu_28cfc03525c85c8___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_3a89e5ad36bddfaf___JsError___true__61: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_3a89e5ad36bddfaf___convert__closures_____invoke___wgpu_28cfc03525c85c8___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

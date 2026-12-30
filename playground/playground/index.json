@@ -8,7 +8,7 @@
     "localOnly": true,
     "actor": "dyer_0",
     "preset": "scroll",
-    "bytes": 6068766,
+    "bytes": 3395174,
     "frame": [
       1220,
       502
@@ -26,6 +26,6 @@
     "actor": "hero_sprite",
     "preset": "sprite_overview",
     "startClip": "wave",
-    "bytes": 2289885
+    "bytes": 2289798
   }
 ]
