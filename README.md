@@ -1,41 +1,34 @@
 # Voxlet
 
-**Voxlet turns sprite sheets and 3D models into interactive characters and worlds.** Direct the same character from an app or an AI agent on the web, iOS, Android and desktop. The engine renders pixels, voxels and particles in real time with Rust and `wgpu`.
+**Voxlet is an open-source engine for interactive characters and scenes.** Turn pixel art, a sprite sheet or a 3D model into a character you can reuse across web, mobile and desktop apps. Your app or an AI agent can direct the action, move the camera and trigger particle effects in real time.
 
-[**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=style-particle) · [**Desktop app**](apps/desktop-pet/README.md#start-locally) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
+[**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**][studio] · [**Desktop app**](apps/desktop-pet/README.md#start-locally) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![A barge approaches Rainbow Bridge as crowds gather along the Bian River](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
 **[Qingming · The Bian River][qingming]** · 40-second real-time tour · Requires WebGPU · [Non-commercial artwork](showcase/scenes/qingming-living-scroll/NOTICE.md)
 
+Click the image, pan to Rainbow Bridge and switch to night. Each of the [103 people in the scene](showcase/scenes/qingming-living-scroll/README.md) has an individual animation. As the crew lowers the mast, onlookers lean over the railing and travelers hurry past the stalls.
+
+[studio]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=featured-anime
 [qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingming
 [flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=particle
 [spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingqiu&spirit=lake
 [city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=isometric
 
-## What you can build
+## One character file, two apps
 
-- **Interactive artwork.** Pan from Rainbow Bridge to the wharf and switch to night. The [Qingming scene](showcase/scenes/qingming-living-scroll/README.md) has 103 people. As the boatmen lower the mast, spectators lean over the bridge and travelers pass the stalls.
-- **Characters and scenes for your app.** Use [Studio](docs/studio/README.md) to track a passing train as in [Vertical city][city]. Make a moving character scatter and reassemble with one of [eight particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor).
-- **A desktop companion.** [Voxlet Desktop Pet](apps/desktop-pet/README.md) gives the courier a transparent, always-on-top window. She watches the pointer, greets you on tap and wanders across the desktop. Furnish her room or [pair an AI assistant](apps/desktop-pet/README.md#create-an-original-world) to design it. Preview and approve the design before saving it locally.
+The people in the scroll follow a script. The [Star courier](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=anime) can respond to you, too. The web demo and desktop app load her model and animations from the same [`starbridge.vxc` file](apps/studio/art/featured/README.md). Each app decides what she does next.
 
-## When to choose Voxlet
+**Press Lantern in the web demo and she raises her lantern.** Want the sparks to appear half a second later? Open [Studio][studio] and choose **Create → Open original storyboard**. In [your copy of *The last lantern*](docs/studio/showcases.md), change the first event’s **Trigger Time (ms)** from `650` to `1150`, then press **Play**.
 
-**Reuse a character and change what drives it.** Press **Lantern** in the [Star courier demo](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=anime) and she raises her lantern. Desktop Pet loads the [same character file](apps/studio/art/featured/README.md) and chooses actions based on the pointer and her daily routine. Keep parts and actions in the [editable source](docs/AUTHORING.md). Each app loads the `.vxc` scene and sends commands to individual actors.
+**Tap her on your desktop and she greets you.** In [Voxlet Desktop Pet](apps/desktop-pet/README.md#living-on-the-desktop), the courier watches your pointer and takes walks and naps on her own schedule. Editing the storyboard in Studio leaves her daily routine untouched.
 
-| Project | When to start there | How Voxlet differs |
-| --- | --- | --- |
-| [Agent Sprite Forge](https://github.com/0x0funky/agent-sprite-forge#what-it-makes) | Generate 2D moves, gear and maps from a prompt or reference. Export Godot assets or a [playable HTML game](https://github.com/0x0funky/agent-sprite-forge/blob/main/docs/playable-games.md). | Bring detailed art from an artist or external model. You can [import a uniform sprite sheet](docs/CLI.md#2-voxlet-dissect-sprite) from Forge for playback. Give the lantern its own part and attachment point to control it separately. |
-| [Three.js](https://github.com/mrdoob/three.js) | Load [glTF models](https://threejs.org/docs/pages/GLTFLoader.html) directly, customize materials and lighting, or support [WebGL 2 browsers](https://threejs.org/docs/pages/WebGPURenderer.html). | [Bake the model into voxels or surface particles](docs/CLI.md#6-voxlet-bake-mesh) and mix it with 2D sprites. Web playback requires WebGPU. |
-| [Babylon.js](https://www.babylonjs.com/) | Build a 3D game with [physics plugins](https://doc.babylonjs.com/features/featuresDeepDive/physics/) for collisions and an inspector for debugging levels. | Your app decides the game rules. Voxlet handles actor motion, equipment, cameras and [timed effects](docs/EFFECTS.md). |
-
-**Agents can edit a character and direct it live.** Use the [Voxlet Craft skill](skills/voxlet-craft/SKILL.md) to revise a saved character, or [connect an agent](docs/AGENT_RUNTIME.md) to a running scene. In the [two-seat example](packages/web/examples/agent-runtime/), each agent inspects its actor, chooses an action and checks the result. Record a round and replay it in Studio.
-
-**One model can perform many actions.** When [Nine Tails](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=qingqiu) spreads her tails, [joints move the existing particles](docs/ARCHITECTURE.md#粒子原型与动作). Local deformations store offsets for the affected points only. Scenes can also share identical data. Across 12 scenes including [Starfall Lake][spirits], sharing cut [file storage by 19.9%](docs/BENCHMARK_REPORT.md#shared-scene-storage), from 46.59 to 37.31 MiB.
+You can also [pair your AI agent with Desktop Pet](apps/desktop-pet/README.md#pair-an-external-agent). Try “Build her a reading room with a bench by the window and a door to the garden.” Preview and approve the room on your desktop, then ask the agent to seat her by the window.
 
 ## Quick Start
 
-Make a two-frame star in a React 18+ project that serves `public/` at the site root. Use Node.js 18+, npm and curl. The first command that runs `voxlet` downloads and caches the matching command-line tool.
+Create a two-frame star and play the same file on your desktop and on the web. You’ll need Node.js 18+, npm, curl and a React 18+ project that serves `public/` at the site root. The first command that runs `voxlet` downloads and caches the matching command-line tool.
 
 ```sh
 npm install --save-exact @voxlet/web
@@ -64,7 +57,7 @@ export function Star() {
 }
 ```
 
-**Try a particle effect with Voxlet 1.3.0 or later.** Define this command outside `Star` and add `packet={eclipse}` to `<VoxletStage>`. When the scene loads, the star disperses and reforms over nine seconds.
+**Make the star scatter and reassemble.** Eclipse is one of [eight particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor) available since Voxlet 1.3.0. Define this command outside `Star` and add `packet={eclipse}` to `<VoxletStage>`. The effect starts when the scene loads and lasts nine seconds.
 
 ```ts
 const eclipse = {
@@ -90,14 +83,22 @@ Review the rendered frames before sharing. Keep the artwork and [editable source
 
 </details>
 
+## Direct characters with an agent
+
+An agent can use the [Voxlet Craft skill](skills/voxlet-craft/SKILL.md) to edit parts and actions in a character’s [source files](docs/AUTHORING.md). In a running scene, it can [inspect available actions, issue a command and check the result](docs/AGENT_RUNTIME.md). In the [relay example](packages/web/examples/agent-runtime/), two agents each control one character. Record a round and replay it in Studio.
+
 ## Performance
+
+Voxlet renders pixels, voxels and particles in real time with Rust and `wgpu`.
+
+When [Nine Tails](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=qingqiu) spreads her tails, [joints move the existing particles](docs/ARCHITECTURE.md#粒子原型与动作). Local deformations store offsets only for the affected points. Across 12 scenes including [Starfall Lake][spirits], sharing identical data cut [file storage by 19.9%](docs/BENCHMARK_REPORT.md#shared-scene-storage), from 46.59 to 37.31 MiB.
 
 Voxlet 1.3.0 on Apple M4 with Metal, 1280×720 at 1×. Each column of timings reports the median of three runs of 150 synchronous frames. These are **offscreen** scene timings, excluding the Playground show controls and browser presentation.
 
 | Scene | Scene file | Active surface points on the last frame | Median frame | 95th percentile |
 | --- | ---: | ---: | ---: | ---: |
-| Flight of light | 1.24 MiB | 49,838 | 1.48 ms | 1.83 ms |
-| Vertical city | 5.99 MiB | 650,000 | 7.45 ms | 8.33 ms |
+| [Flight of light][flight] | 1.24 MiB | 49,838 | 1.48 ms | 1.83 ms |
+| [Vertical city][city] | 5.99 MiB | 650,000 | 7.45 ms | 8.33 ms |
 
 [Reproduce the measurements](docs/BENCHMARK_REPORT.md#voxlet-130) · [Inspect live playback](docs/AGENT_RUNTIME.md#inspect-performance)
 
