@@ -1,6 +1,6 @@
-import init,* as wasm from '@voxlet/web-full/wasm';
-import binary from '@voxlet/web-full/wasm/voxlet_ffi_bg.wasm?url';
-import { authorEntity, projectWorld, stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import init,* as wasm from '#voxlet-engine';
+import binary from '#voxlet-binary?url';
+import { authorEntity, projectWorld, stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web/runtime';
 import { localArtwork, original, sceneFile } from '../../story/assets';
 import { lanternGlow } from '../light';
 import { Atlas } from '../atlas';

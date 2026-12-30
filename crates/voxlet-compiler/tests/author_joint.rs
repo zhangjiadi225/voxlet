@@ -201,3 +201,82 @@ fn cannot_move_an_ordinary_child_out_of_a_socket_option() {
         serde_json::from_value(json!({"part":"tip","op":"set_joint","parent":"base"})).unwrap();
     assert!(doc.edited("solid", &[edit]).unwrap_err().contains("socket"));
 }
+
+#[test]
+fn chain_keeps_one_surface_and_blends_only_adjacent_links_in_rest_space() {
+    let mut doc = lever();
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    let tip = model.nodes.get_mut("tip").unwrap();
+    let points: serde_json::Map<_, _> = (-2..=2)
+        .map(|i| {
+            (
+                i.to_string(),
+                json!({"pos":[i*2,0,0],"normal":[0,0,1],"radius":0.2}),
+            )
+        })
+        .collect();
+    tip.patches.get_mut("cap").unwrap().shape =
+        serde_json::from_value(json!({"kind":"points","points":points})).unwrap();
+    tip.binding = JointBinding::Chain {
+        start: [-4., 0., 0.],
+        end: [4., 0., 0.],
+    };
+    let built = doc.encode("solid").unwrap().decode().unwrap();
+    let world = &built.bundle;
+    let tip = world
+        .surfels
+        .iter()
+        .find(|a| a.id.ends_with(".tip"))
+        .unwrap();
+    let skin = tip.skin.as_ref().unwrap();
+    let names: Vec<_> = skin
+        .joint_palette
+        .iter()
+        .map(|i| world.rigs[0].bones[*i as usize].id.as_str())
+        .collect();
+    assert_eq!(names, ["base", "arm", "tip"]);
+    let binding = world
+        .surfel_bindings
+        .iter()
+        .find(|b| b.surfel_id == tip.id)
+        .unwrap();
+    let offsets: Vec<_> = binding
+        .inverse_bind_matrices
+        .iter()
+        .map(|m| m[12])
+        .collect();
+    assert_eq!(offsets, [9., 6., 0.]);
+    assert_eq!(tip.points.len(), 5);
+    for (i, &word) in tip.points.iter().enumerate() {
+        let x = tip.unpack_point(word).pos[0];
+        let p = tip.unpack_skin_influence(i).unwrap();
+        let mut weights = [0.; 3];
+        for (j, w) in p.joints.into_iter().zip(p.weights) {
+            weights[usize::from(j)] += w;
+        }
+        assert_eq!(weights[0] * weights[2], 0.);
+        assert!((weights[1] + 2. * weights[2] - (x + 4.) / 4.).abs() < 0.003);
+    }
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    model.nodes.get_mut("tip").unwrap().binding = JointBinding::Chain {
+        start: [0.; 3],
+        end: [12., 0., 0.],
+    };
+    assert!(doc
+        .encode("solid")
+        .err()
+        .unwrap()
+        .contains("no particles blend"));
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    model.nodes.get_mut("arm").unwrap().binding = JointBinding::Chain {
+        start: [0.; 3],
+        end: [4., 0., 0.],
+    };
+    assert!(doc.encode("solid").err().unwrap().contains("grandparent"));
+}

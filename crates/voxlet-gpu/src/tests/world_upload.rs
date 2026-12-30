@@ -1,6 +1,81 @@
 use super::{make_surfel_bundle, new_headless_or_skip, skinned_sphere, VoxletSimulation};
 
 #[test]
+fn playback_reuses_only_identical_points_and_keeps_edits_separate() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut world = make_surfel_bundle(skinned_sphere(2048));
+    let mut second = world.surfels[0].clone();
+    second.id.push_str("_other");
+    world.surfels.push(second);
+    gpu.try_upload_bundle(&world).unwrap();
+    let original = gpu.surfel_state.assets[0].points_buf.clone();
+    let replaced = gpu.surfel_state.assets[1].points_buf.clone();
+    // A fresh decode owns a different allocation. The same words can move
+    // slots or change their bounds without re-uploading point data.
+    world.surfels.reverse();
+    world.surfels[0].points[1024][2] ^= 0xff;
+    world.surfels[1].points = world.surfels[1].points.to_vec().into();
+    world.surfels[1].bounds_min[0] -= 0.25;
+    gpu.try_upload_bundle(&world).unwrap();
+    assert_ne!(gpu.surfel_state.assets[0].points_buf, replaced);
+    assert_eq!(gpu.surfel_state.assets[1].points_buf, original);
+    assert_eq!(
+        gpu.surfel_state.assets[1].bounds_min,
+        world.surfels[1].bounds_min
+    );
+    let stats = gpu.try_upload_editable_report(&world).unwrap();
+    assert_eq!(stats.allocated, 2);
+    assert_ne!(gpu.surfel_state.assets[1].points_buf, original);
+    assert_eq!(gpu.try_upload_editable(&world).unwrap(), 2);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn offscreen_submission_window_stays_bounded_across_uploads() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let world = make_surfel_bundle(skinned_sphere(2048));
+    let snap = VoxletSimulation::new(world.clone()).evaluate_snapshot();
+    let window = crate::readback::MAX_FRAMES_IN_FLIGHT;
+    for _ in 0..2 {
+        gpu.try_upload_bundle(&world).unwrap();
+        for _ in 0..window * 2 {
+            gpu.advance_headless_frame(&world, &snap);
+            assert!((1..=window).contains(&gpu.pending_frames.len()));
+        }
+    }
+}
+
+#[test]
+fn pose_delta_preserves_the_prototype_and_reverse_seek() {
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let world = make_surfel_bundle(skinned_sphere(8192));
+    gpu.try_upload_bundle(&world).unwrap();
+    let points = gpu.surfel_state.assets[0].points_buf.clone();
+    let mut snap = VoxletSimulation::new(world.clone()).evaluate_snapshot();
+    let rest = gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0;
+    let initial = snap.surfel_skin_matrices[1][0][3];
+    snap.surfel_skin_matrices[1][0][3] += 5.;
+    let posed = gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0;
+    assert_ne!(rest, posed);
+    assert_eq!(
+        gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0,
+        posed
+    );
+    snap.surfel_skin_matrices[1][0][3] = initial;
+    assert_eq!(
+        gpu.render_rgba8_frame(&world, &snap, 128, 128).unwrap().0,
+        rest
+    );
+    assert_eq!(gpu.surfel_state.assets[0].points_buf, points);
+}
+
+#[test]
 fn editable_gpu_ranges_match_full_frame_and_preserve_morph_endpoints() {
     let Some(mut renderer) = new_headless_or_skip(1) else {
         return;
@@ -220,4 +295,51 @@ fn same_resolution_card_releases_surface_targets_and_can_return_to_3d() {
         gpu.render_rgba8_frame(&world, &snap, 384, 384).unwrap().0,
         original
     );
+}
+
+#[test]
+fn sparse_expression_can_wake_and_return_without_replacing_its_skin_or_points() {
+    use voxlet_format::{SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget};
+    let Some(mut gpu) = new_headless_or_skip(1) else {
+        return;
+    };
+    let mut asset = skinned_sphere(4096);
+    asset.morph_table = Some(SurfelMorphTable {
+        max_influences_per_point: 1,
+        targets: vec![SurfelMorphTarget {
+            name: "crease".into(),
+            max_displacement: 4.,
+            deltas: (0..256)
+                .map(|point_index| SurfelMorphDelta {
+                    point_index,
+                    pos_delta: [4., 0., 0.],
+                    normal_delta: [0.; 3],
+                    radius_delta: 0.,
+                })
+                .collect(),
+        }],
+    });
+    let world = make_surfel_bundle(asset);
+    gpu.try_upload_bundle(&world).unwrap();
+    let resident = gpu.surfel_state.assets[0].clone();
+    let mut snap = VoxletSimulation::new(world.clone()).evaluate_snapshot();
+    assert_eq!(snap.surfel_morph_weights, [0.]);
+    for compute in [false, true] {
+        snap.surfel_use_compute = compute;
+        let mut render = |weight, shatter| {
+            snap.surfel_morph_weights[0] = weight;
+            snap.shatter_amount = shatter;
+            gpu.render_rgba8_frame(&world, &snap, 192, 192).unwrap().0
+        };
+        let rest = render(0., 0.);
+        let awake = render(1., 0.);
+        assert_ne!(awake, rest);
+        assert_ne!(render(1., 0.48), awake);
+        assert_eq!(render(1., 0.), awake);
+        assert_eq!(render(0., 0.), rest);
+    }
+    let current = &gpu.surfel_state.assets[0];
+    assert_eq!(resident.points_buf, current.points_buf);
+    assert_eq!(resident.skin_buf, current.skin_buf);
+    assert_eq!(resident.morph_data_buf, current.morph_data_buf);
 }

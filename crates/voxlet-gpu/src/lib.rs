@@ -293,6 +293,8 @@ pub struct VoxletGpuRenderer {
     surface_format: wgpu::TextureFormat,
     layers: Option<layers::Compositor>,
     submitted_layers: Option<(u64, layers::Batch)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_frames: std::collections::VecDeque<wgpu::SubmissionIndex>,
     pixel_upscale: u32,
 
     scene_bgl: wgpu::BindGroupLayout,
@@ -596,6 +598,8 @@ impl VoxletGpuRenderer {
             adapter_info: None,
             layers: None,
             submitted_layers: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            pending_frames: Default::default(),
             surface_format,
             pixel_upscale: pixel_upscale.max(1),
             scene_bgl,
@@ -778,6 +782,23 @@ impl VoxletGpuRenderer {
         output_h: u32,
         pass: DrawPass<'_>,
     ) -> RenderStats {
+        // Offscreen callers have no swapchain pacing. Wait for just the oldest
+        // frame before allocating another frame's uploads. Newer work can run
+        // concurrently, including the native video readback ring.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.pending_frames.len() == readback::MAX_FRAMES_IN_FLIGHT {
+            let oldest = self.pending_frames.pop_front();
+            // Some backends cannot wait. Pacing is best-effort on those devices.
+            if matches!(
+                self.device.poll(wgpu::PollType::Wait {
+                    submission_index: oldest,
+                    timeout: None,
+                }),
+                Ok(wgpu::PollStatus::QueueEmpty)
+            ) {
+                self.pending_frames.clear();
+            }
+        }
         let observing = matches!(pass, DrawPass::Observation { .. });
         let show_particles = !matches!(pass, DrawPass::Observation { live: false, .. });
         let show_live_effects =
@@ -1703,7 +1724,9 @@ impl VoxletGpuRenderer {
             bpass.draw(0..3, 0..1);
         }
 
-        self.queue.submit(std::iter::once(encoder.finish()));
+        let _submission = self.queue.submit(std::iter::once(encoder.finish()));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pending_frames.extend(_submission);
 
         let stats = RenderStats {
             #[cfg(not(target_arch = "wasm32"))]

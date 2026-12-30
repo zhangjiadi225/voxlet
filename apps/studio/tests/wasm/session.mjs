@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { rgbaPng } from '../../../../scripts/authoring/rgba-png.mjs';
 import { unzipSync } from 'fflate';
 import { authorEntity, recordVoxletSession, voxletSessionSourceId } from '@voxlet/web/runtime';
 import * as wasm from '../../wasm/voxlet_ffi.js';
@@ -11,7 +12,7 @@ import {
 import { EMPTY_STORYBOARD } from '../../src/playback/storyboard.ts';
 
 wasm.initSync({ module: readFileSync(new URL('../../wasm/voxlet_ffi_bg.wasm', import.meta.url)) });
-const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==';
+const png = rgbaPng(1, 1, [30, 60, 90, 255]).toString('base64');
 function build(masked) {
   const source = {
     schema_version: 5, entity_id: 'blink', license: 'MIT', parts: {

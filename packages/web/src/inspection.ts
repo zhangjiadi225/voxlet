@@ -2,6 +2,7 @@ import {
   supportsVoxletExport,
   decodeVoxletLiveLayerPick,
   validVoxletPickPoint,
+  type VoxletActorJoints,
   type VoxletInspectionMeta,
   type VoxletLayerInfo,
   type VoxletLayerOverride,
@@ -23,6 +24,20 @@ export function inspectionMeta(engine: Engine): VoxletInspectionMeta | null {
   if (!raw || raw === '{}') return null;
   try {
     return JSON.parse(raw) as VoxletInspectionMeta;
+  } catch {
+    return null;
+  }
+}
+
+/** Read existing transforms only. Older WASM modules expose them inside a full pose. */
+export function actorJoints(engine: Engine, actorId: string): VoxletActorJoints | null {
+  try {
+    const raw = engine?.getActorJointsJson
+      ? engine.getActorJointsJson(actorId)
+      : engine?.getActorPoseJson?.(actorId, '');
+    if (!raw) return null;
+    const sample = JSON.parse(raw) as VoxletActorJoints;
+    return sample.actorId === actorId && Array.isArray(sample.bones) ? sample : null;
   } catch {
     return null;
   }

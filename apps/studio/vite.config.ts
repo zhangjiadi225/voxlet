@@ -1,3 +1,5 @@
+import { omitUnusedPlayer } from '../vite/wasm.mjs';
+import { studioPreviews } from './scripts/previews.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,7 +7,6 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const docsMediaDir = path.resolve(__dirname, '../../docs/media');
 const studioWasmDir = path.resolve(__dirname, 'wasm');
 const webWasmDir = path.resolve(__dirname, '../../packages/web/wasm');
 const wasmDir = fs.existsSync(path.join(studioWasmDir, 'voxlet_ffi.js')) ? studioWasmDir : webWasmDir;
@@ -83,9 +84,8 @@ function copyDirFlat(srcDir: string, outDir: string) {
 }
 
 /**
- * Serves `../../docs/media/*` at `/media/*` and `../../packages/web/wasm/*` at `/voxlet-wasm/*`
- * during dev (bypassing Vite 6's public/ JS dynamic-import transform error) and copies both
- * into `dist/` on build.
+ * Serve the selected WASM bindings directly during dev, bypassing Vite's
+ * public/ JS transforms. Copy them into dist/ on build.
  */
 function voxletAssetsPlugin(): Plugin {
   return {
@@ -97,13 +97,11 @@ function voxletAssetsPlugin(): Plugin {
       }
     },
     configureServer(server) {
-      mountStaticDir(server, '/media', docsMediaDir);
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/factory', factoryOutDir);
       mountStaticDir(server, '/video-showcase', videoShowcaseDir);
     },
     closeBundle() {
-      copyDirFlat(docsMediaDir, path.resolve(__dirname, 'dist/media'));
       copyDirFlat(wasmDir, path.resolve(__dirname, 'dist/voxlet-wasm'));
       if (fs.existsSync(factoryOutDir)) {
         const outFactory = path.resolve(__dirname, 'dist/factory');
@@ -124,7 +122,7 @@ const external = ['../wasm/voxlet_ffi.js'];
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
-  plugins: [voxletAssetsPlugin(), react()],
+  plugins: [voxletAssetsPlugin(), studioPreviews(wasmDir), react(), omitUnusedPlayer()],
   optimizeDeps: {
     exclude: hasBundledWasm ? [] : ['@voxlet/web'],
   },

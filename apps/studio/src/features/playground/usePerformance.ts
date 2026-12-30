@@ -262,7 +262,17 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   function switchSpirit(name:string, select:(id:string)=>void) {
     const next=BESTIARY.find(w=>w.spirit===name);
     if(!next || !stage.current || next===work)return;
-    if(reduced()||paused||book) return select(name);
+    // Reset the outgoing take, but keep the canvas and its GPU device alive.
+    const change = () => {
+      stopChannels();
+      setPaused(reduced());
+      setSelected('');
+      setAdults(new Set());
+      setLoaded('');
+      setSource(undefined);
+      select(name);
+    };
+    if (reduced() || paused || book) return change();
     swap.current?.abort();
     const controller=swap.current=new AbortController();
     // Warm the next pack while the outgoing coat is still fully readable.
@@ -278,7 +288,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
       ease('switch',1,760,t=>{
         if(controller.signal.aborted)return;
         for(const age of ages)disperse(engine,age,'wind',t);
-        if(t>=1)select(name);
+        if (t >= 1) change();
       });
     });
   }

@@ -1,7 +1,7 @@
 //! Fixed-width little-endian wire records. No native struct layout or bincode here.
 use std::borrow::Cow;
 
-use super::{bad, limit, narrow, Reader, Result};
+use super::{bad, dense, limit, narrow, Reader, Result};
 use crate::{fnv1a_64, FormatError, VoxletLimits, VXC_MAGIC, VXC_SCHEMA_VERSION};
 
 pub const HEADER_SIZE: usize = 20;
@@ -50,7 +50,8 @@ impl VxcChunkEntry {
         (self.kind, self.asset_index, self.sub_index)
     }
 
-    fn read(input: &mut Reader<'_>) -> Result<Self> {
+    pub(crate) fn parse(bytes: &[u8; ENTRY_SIZE]) -> Result<Self> {
+        let input = &mut Reader(bytes);
         use VxcChunkKind::*;
         let kind = match input.u16()? {
             1 => Manifest,
@@ -59,6 +60,12 @@ impl VxcChunkEntry {
             4 => CardGop,
             5 => RigClip,
             6 => SurfelLodTier,
+            7 => RigDrivers,
+            8 => SurfelMorphTable,
+            9 => DiscreteAppearance,
+            10 => LiveLayers,
+            11 => SceneStaging,
+            12 => SceneInteractions,
             _ => return Err(bad("unknown chunk kind")),
         };
         let codec = match input.byte()? {
@@ -67,7 +74,9 @@ impl VxcChunkEntry {
             _ => return Err(bad("unknown chunk codec")),
         };
         let flags = input.byte()?;
-        if flags != 0 {
+        if flags != 0
+            && !(flags == dense::DENSE && codec == VxcChunkCodec::Raw && dense::supported(kind))
+        {
             return Err(bad("unsupported chunk flags"));
         }
         Ok(Self {
@@ -104,37 +113,103 @@ fn verify(bytes: &[u8], expected: u64) -> Result<()> {
 }
 
 pub(super) struct Writer {
+    #[cfg(feature = "compact")]
+    compact: bool,
     directory: Vec<u8>,
     file: Vec<u8>,
 }
 
 impl Writer {
-    pub fn new(count: usize) -> Result<Self> {
+    pub fn new(count: usize, caps: u16, _compact: bool) -> Result<Self> {
         let len = directory_len(count)?;
         let mut file = Vec::with_capacity(HEADER_SIZE + len);
         file.extend(VXC_MAGIC);
         file.extend(VXC_SCHEMA_VERSION.to_le_bytes());
-        file.extend(0u16.to_le_bytes());
+        file.extend(caps.to_le_bytes());
         file.extend(narrow(count)?.to_le_bytes());
         file.resize(HEADER_SIZE + len, 0);
         Ok(Self {
+            #[cfg(feature = "compact")]
+            compact: _compact,
             directory: Vec::with_capacity(len),
             file,
         })
     }
 
     pub fn push(&mut self, kind: VxcChunkKind, asset: usize, sub: usize, raw: &[u8]) -> Result<()> {
+        self.push_chunk(kind, asset, sub, raw, None, None)
+    }
+    pub fn push_tier(
+        &mut self,
+        asset: usize,
+        sub: usize,
+        tier: &super::surfel_codec::Tier<'_>,
+    ) -> Result<()> {
+        debug_assert!(tier.attributes + 8 * tier.points.len() <= tier.raw.len());
+        self.push_chunk(
+            VxcChunkKind::SurfelLodTier,
+            asset,
+            sub,
+            &tier.raw,
+            Some(tier),
+            None,
+        )
+    }
+    fn push_chunk(
+        &mut self,
+        kind: VxcChunkKind,
+        asset: usize,
+        sub: usize,
+        raw: &[u8],
+        _tier: Option<&super::surfel_codec::Tier<'_>>,
+        original: Option<(VxcChunkEntry, &[u8])>,
+    ) -> Result<()> {
         let uncompressed_len = narrow(raw.len())?;
         let packed = lz4_flex::compress(raw);
+        #[cfg(feature = "compact")]
+        let packed = if self.compact && kind == VxcChunkKind::SurfelLodTier {
+            // Independent blocks preserve random access. Never expand a tier
+            // that already compresses better with the regular encoder.
+            use lz4::block::{compress, CompressionMode};
+            let dense = compress(raw, Some(CompressionMode::HIGHCOMPRESSION(9)), false)
+                .map_err(|err| bad(&err.to_string()))?;
+            if dense.len() < packed.len() {
+                dense
+            } else {
+                packed
+            }
+        } else {
+            packed
+        };
         let (codec, payload) = if packed.len() < raw.len() {
             (VxcChunkCodec::Lz4, packed.as_slice())
         } else {
             (VxcChunkCodec::Raw, raw)
         };
+        let flags = 0;
+        #[cfg(feature = "compact")]
+        let dense;
+        #[cfg(feature = "compact")]
+        let (flags, codec, payload) = if self.compact && dense::supported(kind) && !raw.is_empty() {
+            dense = dense::pack(kind, narrow(sub)?, raw, _tier)?;
+            if dense.len() < payload.len() {
+                (dense::DENSE, VxcChunkCodec::Raw, dense.as_slice())
+            } else {
+                (flags, codec, payload)
+            }
+        } else {
+            (flags, codec, payload)
+        };
+        if let Some((entry, stored)) = original {
+            if stored.len() <= payload.len() {
+                self.append(entry, stored);
+                return Ok(());
+            }
+        }
         let entry = VxcChunkEntry {
             kind,
             codec,
-            flags: 0,
+            flags,
             asset_index: narrow(asset)?,
             sub_index: narrow(sub)?,
             offset: 0,
@@ -144,6 +219,47 @@ impl Writer {
         };
         self.append(entry, payload);
         Ok(())
+    }
+
+    #[cfg(feature = "compact")]
+    pub(super) fn repack(
+        &mut self,
+        entry: VxcChunkEntry,
+        stored: &[u8],
+        world: &crate::VoxletWorldBundle,
+    ) -> Result<()> {
+        // Already-compressed lanes and unrelated layers keep their original
+        // bytes. Only the outer coding of an eligible block can change.
+        if entry.flags == dense::DENSE || !dense::supported(entry.kind) {
+            self.append(entry, stored);
+            return Ok(());
+        }
+        let raw = entry.unpack(stored)?;
+        let asset = entry.asset_index as usize;
+        let sub = entry.sub_index as usize;
+        let tier = if entry.kind == VxcChunkKind::SurfelLodTier {
+            let source = world
+                .surfels
+                .get(asset)
+                .ok_or_else(|| bad("missing surface"))?;
+            let tier = super::surfel_codec::encode(source, sub)?;
+            // A valid historical tier may use a different block layout.
+            if tier.raw.as_slice() != raw.as_ref() {
+                self.append(entry, stored);
+                return Ok(());
+            }
+            Some(tier)
+        } else {
+            None
+        };
+        self.push_chunk(
+            entry.kind,
+            asset,
+            sub,
+            &raw,
+            tier.as_ref(),
+            Some((entry, stored)),
+        )
     }
 
     pub(super) fn append(&mut self, mut entry: VxcChunkEntry, payload: &[u8]) {
@@ -194,12 +310,29 @@ impl<'a> VxcCoreArchive<'a> {
         let checksum = header.u64()?;
         let dir = header.take(directory_len(count)?)?;
         verify(dir, checksum)?;
-        let mut input = Reader(dir);
-        let mut entries = Vec::with_capacity(count);
+        Self::from_directory(
+            bytes,
+            limits,
+            dir.as_chunks::<ENTRY_SIZE>().0.iter(),
+            (HEADER_SIZE + dir.len()) as u64,
+        )
+    }
+
+    // Both entry points have verified the full directory checksum and count.
+    // Retain absolute offsets even when extension records are interleaved.
+    pub(crate) fn from_directory(
+        bytes: &'a [u8],
+        limits: &VoxletLimits,
+        records: impl ExactSizeIterator<Item = &'a [u8; ENTRY_SIZE]>,
+        start: u64,
+    ) -> Result<Self> {
+        let mut entries = Vec::with_capacity(records.len());
         let mut remaining = limits.max_uncompressed_bytes;
-        let start = (HEADER_SIZE + dir.len()) as u64;
-        for _ in 0..count {
-            let e = VxcChunkEntry::read(&mut input)?;
+        for record in records {
+            let e = VxcChunkEntry::parse(record)?;
+            if e.kind > VxcChunkKind::SurfelLodTier {
+                return Err(bad("extension in core directory"));
+            }
             if (e.kind == VxcChunkKind::SurfelLodTier
                 && e.asset_index as usize >= limits.max_surfels)
                 || (e.kind == VxcChunkKind::BrickFrame
@@ -214,7 +347,10 @@ impl<'a> VxcCoreArchive<'a> {
             {
                 return Err(bad("chunk outside payload"));
             }
-            if e.codec == VxcChunkCodec::Raw && e.compressed_len != e.uncompressed_len {
+            if e.flags == 0
+                && e.codec == VxcChunkCodec::Raw
+                && e.compressed_len != e.uncompressed_len
+            {
                 return Err(bad("raw chunk length mismatch"));
             }
             remaining = remaining
@@ -269,8 +405,42 @@ impl<'a> VxcCoreArchive<'a> {
         sub: u32,
     ) -> Result<Cow<'a, [u8]>> {
         let (e, bytes) = self.stored(kind, asset, sub)?;
+        e.unpack(bytes)
+    }
+}
+
+impl VxcChunkEntry {
+    pub(crate) fn shareable_range(&self, bytes: &[u8]) -> Result<std::ops::Range<usize>> {
+        let mut start = self.offset as usize;
+        let end = start + self.compressed_len as usize;
+        if self.flags == dense::DENSE {
+            start += dense::prefix_len(self.kind, self.sub_index, &bytes[start..end])?;
+        }
+        Ok(start..end)
+    }
+
+    pub(crate) fn unpack<'a>(&self, bytes: &'a [u8]) -> Result<Cow<'a, [u8]>> {
+        self.unpack_with_positions(bytes, &mut None)
+    }
+
+    pub(super) fn unpack_with_positions<'a>(
+        &self,
+        bytes: &'a [u8],
+        positions: &mut Option<super::surfel_codec::Positions>,
+    ) -> Result<Cow<'a, [u8]>> {
+        let e = self;
         let raw = match e.codec {
-            VxcChunkCodec::Raw => Cow::Borrowed(bytes),
+            VxcChunkCodec::Raw if e.flags == dense::DENSE => Cow::Owned(dense::unpack(
+                e.kind,
+                e.sub_index,
+                bytes,
+                e.uncompressed_len as usize,
+                positions,
+            )?),
+            VxcChunkCodec::Raw if bytes.len() == e.uncompressed_len as usize => {
+                Cow::Borrowed(bytes)
+            }
+            VxcChunkCodec::Raw => return Err(bad("raw chunk length mismatch")),
             VxcChunkCodec::Lz4 => {
                 let mut buf = vec![0; e.uncompressed_len as usize];
                 let len = lz4_flex::block::decompress_into(bytes, &mut buf)

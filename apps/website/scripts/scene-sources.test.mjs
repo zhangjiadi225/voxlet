@@ -1,18 +1,50 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
-import { initSync, WasmVoxletEngine } from '@voxlet/web-full/wasm';
+import { pathToFileURL } from 'node:url';
+import { restoreSource } from '../../../scripts/authoring/layer-source.mjs';
+import { authorEntity } from '@voxlet/web/runtime';
 import { sceneSources, windowSources } from './scene-sources.mjs';
 
-const binary = new URL(import.meta.resolve('@voxlet/web-full/wasm/voxlet_ffi_bg.wasm'));
-initSync({ module: readFileSync(binary) });
+const local = process.env.VOXLET_WASM_DIR;
+const wasm = await import(local ? pathToFileURL(resolve(local, 'voxlet_ffi.js')).href : '#voxlet-engine');
+const binary = local ? resolve(local, 'voxlet_ffi_bg.wasm') : new URL(import.meta.resolve('#voxlet-binary'));
+wasm.initSync({ module: readFileSync(binary) });
 
 function scene(t, name) {
-  const engine = WasmVoxletEngine.createHeadless();
+  const engine = wasm.WasmVoxletEngine.createHeadless();
   t.after(() => engine.free());
-  engine.loadVxc(readFileSync(new URL('../public/art/' + name + '.vxc', import.meta.url)));
+  const folder = name === 'greeting' ? '../assets/' : '../public/art/';
+  engine.loadVxc(readFileSync(new URL(folder + name + '.vxc', import.meta.url)));
   return { engine, ...JSON.parse(engine.getInspectionMetaJson()) };
 }
+
+test('the website compiler rebuilds an archived window layer without original artwork', t => {
+  const { source: manifest } = windowSources().find(part => part.source.entity_id === 'ledge');
+  const source = restoreSource(scene(t, 'welcome').engine, manifest);
+  const { files } = authorEntity(wasm, {
+    op: 'scene', sources: { ledge: source },
+    cast: {
+      id: 'study', assets: { ledge: { directory: 'ledge', rep: 'stage' } },
+      actors: { ledge: { asset: 'ledge', action: 'directed' } },
+    },
+  });
+  const engine = wasm.WasmVoxletEngine.createHeadless();
+  t.after(() => engine.free());
+  engine.loadVxc(files.get('scene.vxc'));
+  assert.deepEqual(JSON.parse(engine.getInspectionMetaJson()).actors[0].layerCanvas,
+    source.representations.stage.canvas);
+});
+
+test('the independent greeting and the island set load with their original controls', t => {
+  const portrait = scene(t, 'greeting');
+  assert.equal(portrait.cameraPresets[0].id, 'portrait');
+  assert.ok(portrait.actors[0].clips.some(clip => clip.id === 'wave'));
+  const world = scene(t, 'landscape');
+  assert.equal(world.cameraPresets[0].id, 'landscape');
+  assert.equal(world.actors.length, 59);
+});
 
 test('visitor cels and director-only reverse angle match the live scene', t => {
   const { engine, actors } = scene(t, 'welcome');
@@ -23,7 +55,10 @@ test('visitor cels and director-only reverse angle match the live scene', t => {
   const visible = JSON.parse(files[0].source);
   assert.equal(visible.length, 39);
   assert.equal(all.length, 47);
-  assert.deepEqual(visible, all.filter(part => part.section !== '望向远方'));
+  assert.deepEqual(visible, all.filter(part => part.section !== '望向远方').map(({ section, source }) => ({
+    id: source.entity_id, section, title: source.display_name, canvas: source.representations.stage.canvas,
+    actor: source.representations.stage.live.actor,
+  })));
   let previous = -1;
   for (const { source } of all) {
     const i = actors.findIndex(actor => actor.id.slice(6) === source.entity_id);
@@ -34,7 +69,13 @@ test('visitor cels and director-only reverse angle match the live scene', t => {
     assert.deepEqual(actors[i].layerCanvas, rep.canvas);
     assert.deepEqual(layer.pivot, rep.live.layers[0].pivot);
     assert.equal(layer.frames, rep.live.layers[0].frames.length);
-    for (const key of rep.live.layers[0].frames) assert.ok(rep.live.tiles[key].png);
+    assert.equal(rep.live.actor, actors[i].id);
+    for (const [index, key] of rep.live.layers[0].frames.entries()) {
+      assert.deepEqual(rep.live.tiles[key], { size: rep.canvas });
+      const pixels = engine.getLayerFrameRgba(rep.live.actor, layer.part, index);
+      assert.equal(pixels.length, rep.canvas[0] * rep.canvas[1] * 4);
+    }
+    assert.equal(engine.getLayerFrameRgba(rep.live.actor, layer.part, layer.frames).length, 0);
   }
 });
 

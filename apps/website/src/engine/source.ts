@@ -1,5 +1,5 @@
-import { authorEntity, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web-full/runtime';
-import * as wasm from '@voxlet/web-full/wasm';
+import { authorEntity, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web/runtime';
+import * as wasm from '#voxlet-engine';
 import { duration } from '../dragon/timing';
 import { dragon } from '../dragon';
 

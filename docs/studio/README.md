@@ -111,6 +111,8 @@ wasm-bindgen --target web --out-dir apps/studio/wasm target/wasm32-unknown-unkno
 pnpm --filter @voxlet/studio run playground
 ```
 
-最后一条命令会准备示例并启动本地服务。需要 FFmpeg 和可运行 `voxlet render-qa` 的图形环境。默认使用仓库的开发版命令行工具，也可用 `VOXLET_BIN` 指定可执行文件的绝对路径。脚本读取已经装配好的长卷，检查播放包并渲染封面。它也会读取可选的 `showcase/factory/out` 产物，并在本地缺少视频时生成示例。
+只查看[鲸鱼和清明上河图的动画预览](../../showcase/previews/README.md)时，执行完 `wasm-bindgen` 后直接运行 `pnpm --filter @voxlet/studio dev`。本地服务从引擎像素卡读取原始帧和停留时间，按需生成无损动画。星空背景和三个素材占位图也从独立的[界面像素卡](../../apps/studio/art/interface/)读取。
+
+完整流程的最后一条命令会准备示例并启动本地服务。需要 FFmpeg 和可运行 `voxlet render-qa` 的图形环境。默认使用仓库的开发版命令行工具，也可用 `VOXLET_BIN` 指定可执行文件的绝对路径。脚本读取已经装配好的长卷，检查播放包并渲染封面。它也会读取可选的 `showcase/factory/out` 产物，并在本地缺少视频时生成示例。
 
 只准备文件可用 `pnpm --filter @voxlet/studio run prepare:assets`。[精选作品脚本](../../apps/studio/scripts/featured/index.mjs)从[场景归档](../../apps/studio/art/featured/)解出原生播放文件。十只幼兽的动画从素材包解码，湖面背景、封面和导入样张在本地生成。普通播放和导出无需原图。后续可用 `pnpm --filter @voxlet/studio dev` 直接启动。[本地视频脚本](../../apps/studio/scripts/prepare-video-showcase.mjs)从流光蝶生成 4.92 秒的双轨无声样片。已有自定义视频清单时沿用清单。公开站点仍按原规则排除本地视频。开发页面需要 WebGPU（浏览器图形接口）进行实时绘制。静态预览只能用于看参考画面。需要检查源稿编辑时，请加载带 `web-compiler` 的版本。

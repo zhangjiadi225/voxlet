@@ -707,6 +707,15 @@ export type VoxletInspectionRequest =
   | { op: 'actorPoseForView'; actorId: string; surfaceId?: string; view?: VoxletViewPoseRequest }
   | { op: 'replayTake'; actorId: string; surfaceId?: string; take: VoxletTake };
 
+/** World-space joints and controls from one completed frame, without geometry inspection. */
+export interface VoxletActorJoints {
+  actorId: string;
+  loadGeneration: number;
+  sampleId: number;
+  bones: Array<{ id: string; world: PosePosition }>;
+  resolvedParams?: VoxletResolvedParamValue[];
+}
+
 /** CPU observation of evaluated point centers, independent of camera occlusion. */
 export interface VoxletActorPose {
   ok: true;
@@ -819,10 +828,13 @@ export interface WasmVoxletEngineInstance {
   setCardUvProjection?(cardId: string, coefficients: Float32Array): void;
   getInspectionMetaJson?(): string;
   getActorOverridesJson?(): string;
+  /** Original, unposed layer cel in straight RGBA8 at layerCanvas size. Empty on a missing frame. */
+  getLayerFrameRgba?(actorId: string, part: string, frame: number): Uint8Array;
   getLiveLayersJson?(actorId: string): string;
   setLayerOverrideJson?(actorId: string, part: string, editJson: string): void;
   getPlaybackTelemetryJson?(): string;
   getPerformanceJson?(): string;
+  getActorJointsJson?(actorId: string): string | undefined;
   getActorPoseJson?(actorId: string, surfaceId: string): string;
   getActorPoseForViewJson?(actorId: string, surfaceId: string, viewJson: string): string;
   getRuntimeCapabilitiesJson?(): string;

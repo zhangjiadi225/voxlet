@@ -1,7 +1,5 @@
 //! Retain verified, independently compressed tiers across edits to a core world.
-use super::{
-    encode_with, narrow, surfel_codec, Result, SurfelLodTier, VxcChunkEntry, VxcCoreArchive,
-};
+use super::{narrow, surfel_codec, Result, SurfelLodTier, VxcChunkEntry, VxcCoreArchive};
 use crate::{SurfelAsset, VoxletWorldBundle};
 use std::{
     collections::BTreeMap,
@@ -56,11 +54,5 @@ impl SurfelCache {
 
     pub(super) fn get(&self, asset: &SurfelAsset) -> Result<Option<&[StoredTier]>> {
         Ok(self.tiers.get(&self.key(asset)?).map(Vec::as_slice))
-    }
-
-    /// Encode a new directory and motion tracks, preserving the stored tier
-    /// payloads of unchanged assets even if their indices moved.
-    pub(crate) fn encode(&self, world: &VoxletWorldBundle) -> Result<Vec<u8>> {
-        encode_with(world, Some(self))
     }
 }

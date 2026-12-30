@@ -78,7 +78,7 @@ function prepare(id, dir) {
     writeFileSync(join(dir, name + '.json'), JSON.stringify(object));
   }
   const file = join(dir, 'scene.vxc');
-  run('build', join(dir, 'scene.json'), '--out', file);
+  run('build', join(dir, 'scene.json'), '--compact', '--out', file);
   run('check', file);
   // Keep preview and stage on the same transparent artwork. The workbench
   // places both over its lake at the actual viewport aspect ratio.

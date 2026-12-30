@@ -3,9 +3,7 @@
 use super::{Document, Lock, Representation};
 use crate::media::storage::check_id;
 use crate::pipelines::sprite::parts::PngTile;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
-use std::io::Cursor;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,14 +48,7 @@ impl DrawingChange {
                 if !changed || from == to {
                     return Err("no matching drawing pixels changed".into());
                 }
-                let mut png = Cursor::new(Vec::new());
-                pixels
-                    .write_to(&mut png, image::ImageFormat::Png)
-                    .map_err(|e| e.to_string())?;
-                Ok(PngTile {
-                    png: STANDARD.encode(png.into_inner()),
-                    origin: old.origin,
-                })
+                PngTile::from_rgba(pixels.width(), pixels.height(), &pixels, old.origin)
             }
             Self::Replace { drawing } => {
                 let replacement = drawing.image(canvas)?;

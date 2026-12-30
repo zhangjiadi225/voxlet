@@ -7,3 +7,5 @@ export function assetUrl(path: string): string {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   return `${base}${path.replace(/^\/+/, '')}`;
 }
+
+export const STAR_FIELD = `url("${assetUrl('media/stars.png')}")`;

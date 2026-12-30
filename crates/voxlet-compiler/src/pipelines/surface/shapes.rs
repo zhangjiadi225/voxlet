@@ -5,7 +5,7 @@
 //! so Morton LOD reordering leaves every morph target invariant.
 use super::{PartMap, Shape, SurfaceModel};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use voxlet_format::{SurfelAsset, SurfelMorphDelta, SurfelMorphTable, SurfelMorphTarget};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,34 +114,52 @@ impl MorphTargetSpec {
         part_map: &PartMap,
         asset: &SurfelAsset,
     ) -> Result<(SurfelMorphTarget, MorphCompileReport), String> {
-        let resolve = |addr: &MorphPointAddress| -> Result<u32, String> {
-            for (idx, item) in part_map.points.iter().enumerate() {
-                let patch_name = part_map
-                    .patches
-                    .get(item.patch as usize)
-                    .map(String::as_str);
-                match addr {
-                    MorphPointAddress::Named { patch, point_id } => {
-                        if patch_name == Some(patch.as_str())
-                            && part_map.point_id(item) == Some(point_id.as_str())
-                        {
-                            return Ok(idx as u32);
-                        }
-                    }
-                    MorphPointAddress::Generated { patch, section, uv } => {
-                        if patch_name == Some(patch.as_str())
-                            && item.section == *section
-                            && item.uv[0].to_bits() == uv[0].to_bits()
-                            && item.uv[1].to_bits() == uv[1].to_bits()
-                        {
-                            return Ok(idx as u32);
-                        }
+        // A single eyelid can name thousands of samples. Index only the
+        // requested addresses while walking the reordered points once.
+        #[derive(PartialEq, Eq, Hash)]
+        enum Key<'a> {
+            Named(&'a str, &'a str),
+            Generated(&'a str, u32, [u32; 2]),
+        }
+        fn key(addr: &MorphPointAddress) -> Key<'_> {
+            match addr {
+                MorphPointAddress::Named { patch, point_id } => Key::Named(patch, point_id),
+                MorphPointAddress::Generated { patch, section, uv } => {
+                    Key::Generated(patch, *section, uv.map(f32::to_bits))
+                }
+            }
+        }
+        let mut wanted: HashMap<_, Option<u32>> = self
+            .deltas
+            .iter()
+            .map(|d| &d.address)
+            .chain(&self.critical_points)
+            .map(|addr| (key(addr), None))
+            .collect();
+        let named = wanted.keys().any(|k| matches!(k, Key::Named(..)));
+        let generated = wanted.keys().any(|k| matches!(k, Key::Generated(..)));
+        for (idx, item) in part_map.points.iter().enumerate() {
+            let Some(patch) = part_map.patches.get(item.patch as usize) else {
+                continue;
+            };
+            if named {
+                if let Some(id) = part_map.point_id(item) {
+                    if let Some(entry) = wanted.get_mut(&Key::Named(patch, id)) {
+                        entry.get_or_insert(idx as u32);
                     }
                 }
             }
-            Err(format!(
-                "{target_name}: unable to resolve point address after compilation"
-            ))
+            if generated {
+                let addr = Key::Generated(patch, item.section, item.uv.map(f32::to_bits));
+                if let Some(entry) = wanted.get_mut(&addr) {
+                    entry.get_or_insert(idx as u32);
+                }
+            }
+        }
+        let resolve = |addr: &MorphPointAddress| {
+            wanted[&key(addr)].ok_or_else(|| {
+                format!("{target_name}: unable to resolve point address after compilation")
+            })
         };
 
         let mut deltas = Vec::with_capacity(self.deltas.len());

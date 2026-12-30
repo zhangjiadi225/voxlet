@@ -239,13 +239,15 @@ Compare the source against the decoded pixels first. Then compare visible color 
 
 ## Live 2D drawings
 
-Use an entity with a `pixels` representation and an explicit `live` object for independently posed drawings. Existing baked sprites keep their original path. See the [eight-part companion](../showcase/authoring/cherry-companion/entity.json) and its [usage notice](../showcase/authoring/cherry-companion/NOTICE.md). To see a smaller source example and build the companion, run the following from the repository root.
+Use an entity with a `pixels` representation and an explicit `live` object for independently posed drawings. Existing baked sprites keep their original path. See the [eight-part companion](../showcase/authoring/cherry-companion/layers.json) and its [usage notice](../showcase/authoring/cherry-companion/NOTICE.md). Studio loads `front.vxc` directly. To edit the companion, use the matching WebAssembly bindings to recover its ten drawings from the scene. The temporary v5 source stays under `target/`. From the repository root, after preparing the Studio bindings, run
 
 ```sh
 V=target/debug/voxlet
 OUT=target/cherry-demo
 "$V" schema entity-source --example
-"$V" entity build showcase/authoring/cherry-companion/entity.json --out "$OUT"
+DIR=showcase/authoring/cherry-companion
+VOXLET_WASM_DIR=apps/studio/wasm node scripts/authoring/layer-source.mjs "$DIR/front.vxc" "$DIR/layers.json" target/cherry-source.json
+"$V" entity build target/cherry-source.json --out "$OUT"
 REL=$(node -p "require('./$OUT/entity-build.json').representations.front.vxc_path")
 SCENE="$OUT/$REL"
 "$V" check "$SCENE"
@@ -365,6 +367,8 @@ node examples/authoring/vessel/exercise.mjs target/debug/voxlet target/qa --rend
 ## Bending and following the surface
 
 A [flexible sleeve](../examples/authoring/flex/entity.json) uses two bones. Each node defaults to `{"kind":"rigid"}`. A child can specify `"binding":{"kind":"blend","start":[0,0,-10],"end":[0,0,10]}` in its own rest coordinates. The projected distance along this segment sets the child's smoothstep weight from zero to one. The parent takes the remainder. A `bind` edit replaces this rule under the part's motion lock. The compiler recalculates weights after drawing or resampling and rejects a segment without mixed particles. Joint limits are part of the target document.
+
+For one strip that bends twice, set `"binding":{"kind":"chain","start":[0,0,-10],"end":[0,0,10]}` on the last of three consecutive joints. Author the whole surface in that joint's rest space. The start follows its grandparent, the midpoint follows its parent and the end follows the joint itself. Each half interpolates between adjacent joints with smoothstep. Keep mixed samples on both halves even at the coarsest authoring density. If an overlapping part conceals the first half, move the start into the visible strip. The compiler emits the existing skinned surface format with three palette entries. Older authoring tools need the updated compiler for this source binding.
 
 ```sh
 S=examples/authoring/flex/entity.json

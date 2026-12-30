@@ -6,6 +6,9 @@ import { prepareStudy } from '../../src/features/recolor/drawing.ts';
 import { yardRig } from '../../scripts/featured/models/night/rail.mjs';
 import { winch, skyTraffic } from '../../scripts/featured/models/night/winch.mjs';
 import { sculpture } from '../../scripts/featured/models/surface.mjs';
+import { cub } from '../../scripts/featured/models/qingqiu/cub.mjs';
+import { guardian } from '../../scripts/featured/models/qingqiu/guardian.mjs';
+import { qingqiuCamera } from '../../src/registries/featured/qingqiu.ts';
 import { portCamera, rail } from '../../src/registries/featured/nightport.ts';
 import { dispatch } from '../../src/features/playground/direction/world.ts';
 import { morpho } from '../../scripts/featured/morpho.mjs';
@@ -123,5 +126,52 @@ test('the flight loop retains the shape and all eight particle phase overrides',
       assert.equal(effect.motion, motion);
       assert.ok(effect.held && Math.abs(effect.progress - .42) < .001);
     }
+  });
+});
+
+test('fox joint chains and local controls survive sampling, overlays and reverse seeks', async () => {
+  // Exercise the authoring path at lake density without depending on local artwork.
+  const plate = { width: 1774, height: 887, data: Buffer.alloc(1774 * 887 * 4, 210), stride: 6 };
+  const stage = sculpture('cub', 'Cub', qingqiuCamera);
+  const base = cub(stage, plate);
+  const adult = guardian(sculpture('guardian', 'Guardian', qingqiuCamera), plate);
+  const { cast } = stage;
+  cast.assets.guardian = { directory: 'guardian', rep: 'solid' };
+  cast.actors.guardian = { asset: 'guardian', action: 'idle' };
+  for (const [actor, count] of [[base, 3], [adult, 9]]) {
+    const { nodes } = actor.representations.solid;
+    for (let i = 0; i < count; i++) {
+      assert.equal(nodes['curl_' + i].binding.kind, 'chain');
+      assert.equal(actor.parts['tip_' + i].parent, 'curl_' + i);
+      assert.deepEqual(nodes['tip_' + i].patches, {});
+    }
+  }
+  const { bytes } = await prepareStudy(wasm, { base, guardian: adult }, cast);
+  await play(bytes, 'idle', (engine, send) => {
+    const sample = (time_ms, id = 'subject') => {
+      send({ cmd: 'seekTimeMs', time_ms });
+      engine.stepDeterministic(0);
+      const pose = JSON.parse(engine.getActorPoseJson(id, ''));
+      const joints = JSON.parse(engine.getActorJointsJson(id));
+      assert.equal(joints.sampleId, pose.sampleId);
+      assert.deepEqual(joints.resolvedParams, pose.resolvedParams);
+      assert.deepEqual(joints.bones, pose.bones.map(({ id, world }) => ({ id, world })));
+      return { bones: joints.bones, weights: Object.fromEntries(pose.morphWeights.map(m => [m.target, m.weight])) };
+    };
+    const rest = sample(0);
+    assert.equal(rest.weights.wrist_touch, 0);
+    const tap = sample(1820);
+    assert.ok(tap.weights.wrist_touch > .5);
+    assert.equal(tap.weights.flame_touch, tap.weights.wrist_touch);
+    assert.ok(joint(tap, 'pad')[2] > joint(rest, 'pad')[2] + 1);
+    assert.notDeepEqual(joint(tap, 'tip_0'), joint(rest, 'tip_0'));
+    assert.equal(sample(2450, 'guardian').weights.eye_0_blink, 1);
+    send({ cmd: 'setAgentParam', actor_id: 'subject', name: 'blink', value: 1 });
+    const held = sample(1820);
+    assert.deepEqual(held.bones, tap.bones);
+    assert.deepEqual(held.weights, { ...tap.weights, eye_0_blink: 1, eye_1_blink: 1 });
+    send({ cmd: 'clearAgentParam', actor_id: 'subject', name: 'blink' });
+    assert.deepEqual(sample(1820), tap);
+    assert.deepEqual(sample(8000), rest);
   });
 });

@@ -174,6 +174,39 @@ fn rig() -> RigTemplate {
     }
 }
 
+#[cfg(feature = "compact")]
+#[test]
+fn compact_tiers_keep_chunk_payloads_and_partial_reads() {
+    let mut scene = world();
+    scene.surfels.push(shell(16_387, true));
+    let fast = scene.encode_vxc().unwrap();
+    let compact = crate::v6::encode_compact(&scene).unwrap();
+    assert!(compact.len() < fast.len());
+    let limits = VoxletLimits::default();
+    let a = VxcCoreArchive::open(&fast, &limits).unwrap();
+    let b = VxcCoreArchive::open(&compact, &limits).unwrap();
+    assert_eq!(a.chunks().len(), b.chunks().len());
+    for (old, new) in a.chunks().iter().zip(b.chunks()) {
+        assert!(new.compressed_len <= old.compressed_len);
+        assert_eq!(new.checksum, old.checksum);
+        assert_eq!(new.uncompressed_len, old.uncompressed_len);
+        assert_eq!(
+            a.payload(old.kind, old.asset_index, old.sub_index).unwrap(),
+            b.payload(old.kind, old.asset_index, old.sub_index).unwrap(),
+        );
+    }
+    for tier in 0..3 {
+        assert_eq!(
+            a.decode_surfel_up_to_lod(0, tier).unwrap().points,
+            b.decode_surfel_up_to_lod(0, tier).unwrap().points
+        );
+    }
+    assert_eq!(
+        b.decode_full().unwrap().surfels[0].points,
+        scene.surfels[0].points
+    );
+}
+
 #[test]
 fn reject_old_scene_headers_on_all_read_paths() {
     let limits = VoxletLimits::default();
@@ -263,7 +296,10 @@ fn retained_surfel_tiers_follow_content_across_reorders_and_track_edits() {
     for s in &b.surfels {
         assert_eq!(cache.get(s).unwrap().unwrap().len(), 3);
     }
-    assert_eq!(cache.encode(&b).unwrap(), b.encode_vxc().unwrap());
+    assert_eq!(
+        crate::v6::encode_with_cache(&b, Some(&cache)).unwrap(),
+        b.encode_vxc().unwrap()
+    );
 
     for change in 0..4 {
         let mut edit = b.clone();
@@ -276,7 +312,10 @@ fn retained_surfel_tiers_follow_content_across_reorders_and_track_edits() {
         }
         assert!(cache.get(s).unwrap().is_none());
         assert!(cache.get(&edit.surfels[1]).unwrap().is_some());
-        assert_eq!(cache.encode(&edit).unwrap(), edit.encode_vxc().unwrap());
+        assert_eq!(
+            crate::v6::encode_with_cache(&edit, Some(&cache)).unwrap(),
+            edit.encode_vxc().unwrap()
+        );
     }
 }
 
@@ -635,3 +674,6 @@ fn shared_points_preserve_vector_encoding_and_isolate_edits() {
     a.points[4][2] ^= 1;
     assert_eq!(detached, a.points.as_ptr());
 }
+
+#[cfg(feature = "compact")]
+mod compact;

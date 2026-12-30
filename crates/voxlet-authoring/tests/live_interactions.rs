@@ -14,8 +14,11 @@ use voxlet_sim::{
 };
 
 // Opaque one-pixel tiles make the hand's drawing origin an independent nib probe.
-const DOT: &str =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQs4n6DwAC5AG0HngVlgAAAABJRU5ErkJggg==";
+fn dot() -> String {
+    voxlet_compiler::pipelines::sprite::parts::PngTile::from_rgba(1, 1, &[30, 60, 90, 255], [0, 0])
+        .expect("one-pixel drawing")
+        .png
+}
 
 fn writer(scale: u16, nib_x: u16) -> Document {
     let px = |x: u16, y: u16| [x * scale, y * scale];
@@ -39,7 +42,7 @@ fn writer(scale: u16, nib_x: u16) -> Document {
             "turn":{"beats_ms":[0,500,1000],"angles_deg":{"head":[0,45,0]}}
         },
         "representations":{"front":{"kind":"pixels","canvas":px(160,320),"world_height":160,
-            "live":{"tiles":{"body":{"png":DOT},"pen":{"png":DOT,"origin":px(20,200)}},
+            "live":{"tiles":{"body":{"png":dot()},"pen":{"png":dot(),"origin":px(20,200)}},
                 "layers":[
                 {"part":"torso","pivot":px(80,200),"frames":["body"]},
                 {"part":"foot.l","pivot":px(70,310),"frames":["body"],"anchors":{"sole":px(70,320)}},
@@ -58,7 +61,7 @@ fn writing_scene() -> (Cast, BTreeMap<String, Document>) {
         "schema_version":5,"entity_id":"desk","parts":{"paper":{"role":"surface"}},
         "params":{"ink":{"kind":"scalar","min":0,"max":1,"default_value":0,"allow_action":true,"allow_host":false}},
         "representations":{"front":{"kind":"pixels","canvas":[40,80],"world_height":40,
-            "live":{"tiles":{"dot":{"png":DOT}},"layers":[
+            "live":{"tiles":{"dot":{"png":dot()}},"layers":[
                 {"part":"paper","pivot":[20,40],"frames":["dot"],"anchors":{"mark":[25,30]}}
             ]}
         }}

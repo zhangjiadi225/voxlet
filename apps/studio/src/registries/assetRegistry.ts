@@ -80,57 +80,9 @@ export interface StudioAsset {
   videoCompare?: StudioVideoCompareConfig;
 }
 
-export const VIDEO_PARTICLE_PLACEHOLDER_SVG =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-      <defs>
-        <linearGradient id="vbg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#111528"/>
-          <stop offset="50%" stop-color="#221336"/>
-          <stop offset="100%" stop-color="#2c1020"/>
-        </linearGradient>
-      </defs>
-      <rect width="128" height="128" rx="8" fill="url(#vbg)"/>
-      <rect x="18" y="28" width="92" height="58" rx="7" fill="rgba(10,14,24,0.65)" stroke="#5ac8fa" stroke-width="2"/>
-      <polygon points="56,46 78,57 56,68" fill="#5ac8fa"/>
-      <circle cx="90" cy="40" r="3" fill="#ff6b9d"/>
-      <circle cx="98" cy="48" r="2" fill="#7dd3fc"/>
-      <circle cx="84" cy="49" r="1.8" fill="#c084fc"/>
-      <text x="64" y="106" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">VIDEO</text>
-    </svg>`
-  );
-
-export const VOXEL_3D_PLACEHOLDER_SVG =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-      <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#0c1729"/>
-          <stop offset="100%" stop-color="#132540"/>
-        </linearGradient>
-      </defs>
-      <rect width="128" height="128" rx="8" fill="url(#bg)"/>
-      <g stroke="#38bdf8" stroke-width="2" stroke-linejoin="round">
-        <polygon points="64,22 100,42 64,62 28,42" fill="#1d4d78"/>
-        <polygon points="28,42 64,62 64,102 28,82" fill="#0f2c4a"/>
-        <polygon points="100,42 64,62 64,102 100,82" fill="#153c63"/>
-      </g>
-      <text x="64" y="118" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" letter-spacing="1.5">3D VOXEL</text>
-    </svg>`
-  );
-
-export const VXC_BUNDLE_PLACEHOLDER_SVG =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-      <rect width="128" height="128" rx="8" fill="#0d1624"/>
-      <rect x="20" y="20" width="88" height="88" rx="6" fill="#132238" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4"/>
-      <text x="64" y="68" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="18" font-weight="700">.VXC</text>
-      <text x="64" y="88" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace,Menlo,monospace" font-size="10">BUNDLE</text>
-    </svg>`
-  );
+export const VIDEO_PARTICLE_PLACEHOLDER = assetUrl('media/placeholder-video-particle.png');
+export const VOXEL_3D_PLACEHOLDER = assetUrl('media/placeholder-voxel-3d.png');
+export const VXC_BUNDLE_PLACEHOLDER = assetUrl('media/placeholder-vxc-bundle.png');
 
 interface ShanhaiSpec {
   dexNo: string;
@@ -186,10 +138,10 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     dayImage: assetUrl('playground/deepseek-whale.png'),
     nightImage: assetUrl('playground/deepseek-whale.night.png'),
     clips: [
-      { id: 'idle', label: 'idle · Idle', previewGif: assetUrl('media/deepseek-whale-idle.gif') },
-      { id: 'coding', label: 'coding · Coding', previewGif: assetUrl('media/deepseek-whale-coding.gif') },
-      { id: 'eat_rice', label: 'eat_rice · Eating', previewGif: assetUrl('media/deepseek-whale-eat-rice.gif') },
-      { id: 'pout', label: 'pout · Pout', previewGif: assetUrl('media/deepseek-whale-pout.gif') },
+      { id: 'idle', label: 'idle · Idle', previewGif: assetUrl('media/deepseek-whale-idle.png') },
+      { id: 'coding', label: 'coding · Coding', previewGif: assetUrl('media/deepseek-whale-coding.png') },
+      { id: 'eat_rice', label: 'eat_rice · Eating', previewGif: assetUrl('media/deepseek-whale-eat-rice.png') },
+      { id: 'pout', label: 'pout · Pout', previewGif: assetUrl('media/deepseek-whale-pout.png') },
     ],
     notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale (Non-Commercial)',
     defaultPreset: 'sprite_overview',
@@ -289,8 +241,8 @@ export function createImportedVxcAsset(
     bundleBytes: bytes,
     upscale: 1,
     actorId: '*',
-    dayImage: VXC_BUNDLE_PLACEHOLDER_SVG,
-    nightImage: VXC_BUNDLE_PLACEHOLDER_SVG,
+    dayImage: VXC_BUNDLE_PLACEHOLDER,
+    nightImage: VXC_BUNDLE_PLACEHOLDER,
     clips: [],
     notice: `Imported local bundle: ${fileName}`,
   };
@@ -307,7 +259,7 @@ export function createConvertedAsset(opts: {
   resolution?: string;
 }): StudioAsset {
   const isMesh = opts.category === '3d-voxel';
-  const thumb = opts.previewUrl || (isMesh ? VOXEL_3D_PLACEHOLDER_SVG : VXC_BUNDLE_PLACEHOLDER_SVG);
+  const thumb = opts.previewUrl || (isMesh ? VOXEL_3D_PLACEHOLDER : VXC_BUNDLE_PLACEHOLDER);
   return {
     id: `converted-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     label: opts.label,
@@ -363,7 +315,7 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
     if (!Array.isArray(data.items)) return [];
     return data.items.filter(item => (item.sourceUrl || item.embedSourceUrl) &&
       (item.reconstructedUrl || item.particleUrl)).map((item) => {
-      const thumb = resolveShowcasePath(item.thumbnail) ?? VIDEO_PARTICLE_PLACEHOLDER_SVG;
+      const thumb = resolveShowcasePath(item.thumbnail) ?? VIDEO_PARTICLE_PLACEHOLDER;
       return {
         id: `video-showcase-${item.id}`,
         label: item.label,

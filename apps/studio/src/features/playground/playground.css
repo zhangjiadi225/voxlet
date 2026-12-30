@@ -30,7 +30,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background-image: url('./stars.svg');
+  background-image: var(--star-field);
   mask-image: linear-gradient(#0004, black 32%, #000a 68%, transparent);
   pointer-events: none;
 }

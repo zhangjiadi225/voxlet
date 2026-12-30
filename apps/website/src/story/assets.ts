@@ -22,13 +22,8 @@ export async function original(id:'home'|'greeting'|'courier'){
   return img;
 }
 
-const art = {
-  harbor:'harbor.webp',
-  islands:'islands.webp',horizon:'horizon.webp',stride:'stride.webp',
-};
-export const imageUrl=(id:keyof typeof art)=>import.meta.env.BASE_URL+'art/'+art[id];
-export function image(id:keyof typeof art){
+export function image(id:'harbor'|'islands'|'horizon'|'stride'){
   const img=new Image();
-  img.src=imageUrl(id);
+  img.src=import.meta.env.BASE_URL+'art/'+id+'.png';
   return img;
 }

@@ -37,7 +37,7 @@ export function attach(transport: Transport, stage: Stage, landscape: Landscape,
     'landscape.vxc': () => landscape.bytes,
     'landscape.json': () => ({ scene: landscapeSource(landscape.models), layout }),
     'performance.json': () => record(cast),
-    'stride.webp': async () => {
+    'stride.png': async () => {
       if (!live?.scene) throw Error('Courier scene unavailable');
       const { renderStride } = await import('./dragon/sheet');
       return renderStride(live.scene.bytes, 'walker', walkX);

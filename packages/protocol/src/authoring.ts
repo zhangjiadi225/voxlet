@@ -79,8 +79,9 @@ export interface VoxletParticleSurface {
   nodes: Record<string, {
     offset?: XYZ;
     axis?: XYZ | null;
-    /** Segment in part coordinates from full parent to full part influence. */
-    binding?: { kind: 'rigid' } | { kind: 'blend'; start: XYZ; end: XYZ };
+    /** In part coordinates, blend runs from parent to part. Chain starts at
+     * the grandparent and reaches the parent at the midpoint. */
+    binding?: { kind: 'rigid' } | { kind: 'blend' | 'chain'; start: XYZ; end: XYZ };
     anchors?: Record<string, XYZ>;
     patches?: Record<string, VoxletSurfacePatch>;
   }>;

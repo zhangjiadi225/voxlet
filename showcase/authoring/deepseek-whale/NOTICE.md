@@ -1,6 +1,6 @@
 # Third-Party Asset Notice & Attribution (`deepseek-whale`)
 
-> **Important:** While Voxlet's engine code (`crates/*`, `packages/*`, `native/*`) is licensed under MIT (see [`../../../LICENSE`](../../../LICENSE)), the bundled **DeepSeek "大肥鱼"** sprite artwork in this directory (`cards/`, `rigs/`, `pack.json`, and rendered previews under `docs/media/deepseek-whale-*`) is **third-party community artwork** subject to **non-commercial + attribution** terms below.
+> **Important:** While Voxlet's engine code (`crates/*`, `packages/*`, `native/*`) is licensed under MIT (see [`../../../LICENSE`](../../../LICENSE)), the bundled **DeepSeek "大肥鱼"** artwork in [this entity](./entity.json) and the [native preview loops](../../previews/README.md) is **third-party community artwork** subject to **non-commercial + attribution** terms below.
 
 ## Bundled Asset Source
 

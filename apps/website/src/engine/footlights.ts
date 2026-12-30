@@ -1,4 +1,4 @@
-import type {VoxletEffectCommand,VoxletEffectTrack} from '@voxlet/web-full/runtime';
+import type {VoxletEffectCommand,VoxletEffectTrack} from '@voxlet/web/runtime';
 import {cycle} from '../dragon/timing';
 import {contacts,cycles,landing,direction,walkerScale,type Frame} from '../story/shots';
 

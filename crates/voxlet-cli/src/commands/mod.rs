@@ -124,10 +124,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "build",
         category: "compose",
-        usage: "build <scene.json> --out <bundle.vxc> [--json]",
-        summary: "Compile and validate a scene recipe into a compressed .vxc bundle",
+        usage: "build <scene.json | input.vxc> --out <bundle.vxc> [--compact] [--json]",
+        summary: "Build a .vxc scene. --compact adds lossless surface and motion layouts requiring a compatible reader",
         examples: &[
             "voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc --json",
+            "voxlet build input.vxc --compact --out target/compact.vxc",
         ],
         run: build::run,
     },

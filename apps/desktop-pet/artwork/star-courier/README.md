@@ -31,12 +31,13 @@
 
 `live.mjs` 采样左右跑、回望、转身、展翼、探头、提起、落地、入睡和醒来等独立片段。引擎按关节混合前后姿势。桌面和模型共用 `pace.ts` 的步相和加减速曲线。头部跟随鼠标时只覆盖头和子骨骼。可点区域和灯光依据实际提交的关节位置投影。日常系统只在最后一段动作结束时记录完成，拖动会取消尚未完成的打算。
 
-在本目录使用 Node 24 和现有 Voxlet 命令行生成资源。
+在本目录使用 Node 24 和工作区的 Voxlet 命令行生成资源。先烘焙网格，再用 `build --compact` 无损压缩表面粒子和动作数据。只更新压缩方式时，可以将现有的 `../../src/art/visitor/starbridge.vxc` 直接作为 `build` 输入，跳过原画和网格生成。桌面端的原生读取器与网页播放器都需支持该压缩方式。
 
 ```sh
 out=$(mktemp -d)
 node --experimental-strip-types live.mjs "$out"
-voxlet bake-mesh "$out/desktop.glb" --out-vxc "$out/starbridge.vxc" --resolution 384 --representation surfel --max-surfels 595000 --id starbridge --json
+voxlet bake-mesh "$out/desktop.glb" --out-vxc "$out/starbridge.baked.vxc" --resolution 384 --representation surfel --max-surfels 595000 --id starbridge --json
+voxlet build "$out/starbridge.baked.vxc" --compact --out "$out/starbridge.vxc" --json
 voxlet check "$out/starbridge.vxc"
 voxlet render-qa "$out/starbridge.vxc" --out "$out/qa" --clip idle --transparent --width 400 --height 400 --upscale 1 --seek-ms 1800 --gif-frames 0
 ```
@@ -64,7 +65,8 @@ done
 ```sh
 out=$(mktemp -d)
 node courier.mjs "$out"
-voxlet bake-mesh "$out/courier.glb" --out-vxc "$out/study.vxc" --resolution 384 --representation surfel --max-surfels 595000 --id starbridge --json
+voxlet bake-mesh "$out/courier.glb" --out-vxc "$out/study.baked.vxc" --resolution 384 --representation surfel --max-surfels 595000 --id starbridge --json
+voxlet build "$out/study.baked.vxc" --compact --out "$out/study.vxc" --json
 voxlet check "$out/study.vxc"
 node review.mjs "$out" "$THREE_PACKAGE_DIR"
 ```

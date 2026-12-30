@@ -28,7 +28,7 @@ export function dawn(surface:HTMLCanvasElement){
       b.drawImage(img,0,0);
       b.clip(new Path2D(aperture));
       // At low bandwidth use the adjacent lit panes until the empty room
-      // arrives. Never reveal the former, baked-in figure in harbor.webp.
+      // arrives. Never reveal the earlier figure in the harbor plate.
       if(room)b.drawImage(room,...roomOrigin,room.width*roomScale,room.height*roomScale);
       else b.drawImage(img,1180,400,115,202,1170,320,440,310);
     });

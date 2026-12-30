@@ -3557,16 +3557,26 @@ dependencies = [
  "ureq",
  "uuid",
  "voxlet-format",
+ "voxlet-pet-icons",
 ]
 
 [[package]]
 name = "voxlet-format"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bincode",
+ "flate2",
  "lz4_flex",
  "serde",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "voxlet-pet-icons"
+version = "0.1.0"
+dependencies = [
+ "ico",
+ "voxlet-format",
 ]
 
 [[package]]

@@ -15,10 +15,13 @@ export function carving(scene, { width, height, data, cutout, stride: sample = 0
   function pivot(name, parent, origin) {
     const p = onBank(...origin);
     const bone = scene.joint(name, parent, parent ? diff(p, nodes.get(parent).p) : p);
-    // Empty articulation points also serve as named sockets for live FX.
-    bone.dot([0,0,0], [0,-1,0], .002, '713126');
     nodes.set(name, { p, bone });
     return bone;
+  }
+  function bone(name,parent,origin) {
+    const pen=pivot(name,parent,origin);
+    pen.dot([0,0,0], [0,-1,0], .002, '713126');
+    return pen;
   }
   // Camera-space registration enables a stepped relief on curved surfaces
   // without distorting the expressions on the chosen oblique view.
@@ -81,7 +84,7 @@ export function carving(scene, { width, height, data, cutout, stride: sample = 0
       const u=i%width, v=Math.floor(i/width);
       const local=diff(onBank(u,v,y),node);
       const color=tint([data[src],data[src+1],data[src+2]],shade);
-      if (detail && eye?.(u,v,local,color,size)) return;
+      if (eye?.(u,v,local,color,size,detail)) return;
       pen.dot(local,normal,size,color);
     };
     const gap = step*.1;
@@ -106,7 +109,14 @@ export function carving(scene, { width, height, data, cutout, stride: sample = 0
       }
     }
   }
-  return {bone:pivot, coat};
+  // Continue a small patch of painted fur under a moving feature.
+  function swatch(u,v,w,h) {
+    return (x,y)=>{
+      const i=4*(Math.round(u+w*x)+Math.round(v+h*y)*width);
+      return [data[i],data[i+1],data[i+2]];
+    };
+  }
+  return {bone, socket:pivot, coat, swatch};
 }
 
 // Interpolate the depth of a few measured landmarks on each anatomical axis.

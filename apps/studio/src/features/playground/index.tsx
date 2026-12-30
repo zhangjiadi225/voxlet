@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Grid2X2, Maximize, Minimize, R
 import { VoxletStage, type VoxletCamera } from '@voxlet/web';
 import { BESTIARY, COLLECTION, FEATURED, loadScroll, type Exhibit } from '../../registries/featured';
 import { portScale, scaleShot } from '../../registries/featured/nightport';
+import { STAR_FIELD } from '../../shared/assetUrl';
 import { useI18n } from '../../shared/i18n';
 import { loadStudioWasm } from '../../shared/studioWasm';
 import { LibraryCache } from '../projects/libraryCache';
@@ -71,7 +72,8 @@ export function Playground({ show, autoplay }: { show: string | null; autoplay: 
     {missing && <a href={'?lang=' + lang}>{tr('Back', '返回')}</a>}
   </main>;
 
-  return <main className="pg" data-work={work.id} data-spirit={work.spirit} data-focus={focus}>
+  return <main className="pg" data-work={work.id} data-spirit={work.spirit} data-focus={focus}
+    style={{ '--star-field': STAR_FIELD } as CSSProperties}>
     <header className="pg-head">
       <div className="pg-brand"><svg viewBox="0 0 27 27" aria-hidden="true">
         <path fill="currentColor" d="M0 18h9v9H0zm9-9h9v9H9z" /><path fill="var(--sun)" d="M18 0h9v9h-9z" />
@@ -84,7 +86,8 @@ export function Playground({ show, autoplay }: { show: string | null; autoplay: 
         <button onClick={toggleLang} aria-label={tr('中文', 'English')}>{tr('中', 'EN')}</button>
       </nav>
     </header>
-    <Performance work={work} key={work.asset.id + retry}
+    {/* Keep one stage for all spirits so the renderer can retain shared scenery. */}
+    <Performance work={work} key={work.id + retry}
       chooseSpirit={name=>{
         const next=BESTIARY.find(w=>w.spirit===name);
         if(next) {
@@ -128,16 +131,13 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
   const player = usePerformance(work, cache);
   const { stage, ready, asset, source, error } = player;
   const orbit = asset.category === '3d-voxel' && !asset.isMacroScene;
-  const [revealed, setRevealed] = useState(false);
-  const shown = useRef(false);
+  const [painted, setPainted] = useState('');
+  const revealed = ready && painted === asset.id;
   useEffect(() => {
-    if (!ready || shown.current) return;
-    const frame = requestAnimationFrame(() => {
-      shown.current = true;
-      setRevealed(true);
-    });
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => setPainted(asset.id));
     return () => cancelAnimationFrame(frame);
-  }, [ready]);
+  }, [ready, asset.id]);
   const available = 'gpu' in navigator;
   const label = tr(...work.title);
   const tap = useRef<{ x: number; y: number; id: number; drag?: VoxletCamera } | undefined>(undefined);

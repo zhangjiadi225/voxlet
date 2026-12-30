@@ -1,4 +1,4 @@
-import type {VoxletAuthorRequest,VoxletEntitySource,VoxletTrsKey,VoxletLiveLayers} from '@voxlet/web-full/runtime';
+import type {VoxletAuthorRequest,VoxletEntitySource,VoxletTrsKey,VoxletLiveLayers} from '@voxlet/web/runtime';
 import {type Cast,local,origin,type Pose} from '../parts';
 import { greetingSection } from './art';
 import { greet } from './motion';

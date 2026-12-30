@@ -1,9 +1,9 @@
-import init, { WasmVoxletEngine } from '@voxlet/web-full/wasm';
-import binary from '@voxlet/web-full/wasm/voxlet_ffi_bg.wasm?url';
+import init, { WasmVoxletEngine } from '#voxlet-engine';
+import binary from '#voxlet-binary?url';
 import {
   sendEffectCommand, stepObserved, VoxletEffects,
   type VoxletHostPacket,
-} from '@voxlet/web-full/runtime';
+} from '@voxlet/web/runtime';
 import { sceneFile } from '../story/assets';
 import { arrival, direction, ease, seedAt, sideActor, type Frame } from '../story/shots';
 import { pixelX, prepareScene, walkX } from './source';

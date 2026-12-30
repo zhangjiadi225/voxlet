@@ -62,15 +62,16 @@ export function foxLight(c: Pen, engine: VoxletStageHandle, view: VoxletCamera, 
   for(const actor of ['cub','guardian'] as const){
     const alpha=actor==='cub'?cub:guardian;
     if(alpha<=0) continue;
-    const pose=engine.getActorPose(actor);
-    if(!pose.ok) continue;
+    const pose=engine.getActorJoints(actor);
+    if(!pose) continue;
     const socket=(key:string)=>pose.bones.find(b=>b.id===key)?.world;
     const flame=socket('flame');
     if(flame) sparks(flame,actor==='cub'?ice:gold,alpha,actor==='cub'?37:12,19);
     if(actor==='cub') {
       const pad=socket('pad');
       if(!flame || !pad) continue;
-      const contact=1-ease(Math.hypot(pad[0]-flame[0],pad[2]-flame[2]),2.2,6.7);
+      // Use the same baked contact that flexes the pads and the flame.
+      const contact=pose.resolvedParams?.find(p=>p.id==='touch')?.value ?? 0;
       const [x,y]=project(pad);
       glow(c,x,-y,6/h,ice,contact*alpha*.44);
     } else {

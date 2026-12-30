@@ -278,6 +278,33 @@ impl LiveArt {
 }
 
 impl PngTile {
+    /// Encode straight RGBA8 samples for a portable live drawing.
+    pub fn from_rgba(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        origin: [u16; 2],
+    ) -> Result<Self, String> {
+        use image::ImageEncoder;
+        if width == 0
+            || height == 0
+            || (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|px| px.checked_mul(4))
+                != Some(rgba.len())
+        {
+            return Err("Invalid drawing dimensions".into());
+        }
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            png: STANDARD.encode(png),
+            origin,
+        })
+    }
+
     pub(crate) fn image(&self, [w, h]: [u16; 2]) -> Result<image::RgbaImage, String> {
         let [x, y] = self.origin;
         if x >= w || y >= h || self.png.len() > VoxletLimits::default().max_uncompressed_bytes {

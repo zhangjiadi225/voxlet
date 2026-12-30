@@ -216,6 +216,11 @@ impl WasmVoxletEngine {
         self.runtime.actor_overrides_json()
     }
 
+    #[wasm_bindgen(js_name = getLayerFrameRgba)]
+    pub fn get_layer_frame_rgba(&self, actor: &str, part: &str, frame: u32) -> Vec<u8> {
+        self.runtime.layer_frame_rgba(actor, part, frame)
+    }
+
     #[wasm_bindgen(js_name = getLiveLayersJson)]
     pub fn get_live_layers_json(&self, actor_id: &str) -> String {
         self.runtime.live_layers_json(actor_id)
@@ -319,6 +324,11 @@ impl WasmVoxletEngine {
     #[wasm_bindgen(js_name = getPlaybackTelemetryJson)]
     pub fn get_playback_telemetry_json(&mut self) -> String {
         self.runtime.playback_telemetry_json()
+    }
+
+    #[wasm_bindgen(js_name = getActorJointsJson)]
+    pub fn get_actor_joints_json(&self, actor_id: &str) -> Option<String> {
+        self.runtime.actor_joints_json(actor_id)
     }
 
     #[wasm_bindgen(js_name = getActorPoseJson)]

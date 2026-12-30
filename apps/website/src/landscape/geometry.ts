@@ -1,4 +1,4 @@
-import type { VoxletEntitySource, VoxletSurfacePoint } from '@voxlet/web-full/runtime';
+import type { VoxletEntitySource, VoxletSurfacePoint } from '@voxlet/web/runtime';
 import { clamp } from '../story/shots';
 import { catalog, type Asset } from './catalog';
 

@@ -1,4 +1,4 @@
-import { projectWorld, type VoxletObservedFrame, type VoxletEffects } from '@voxlet/web-full/runtime';
+import { projectWorld, type VoxletObservedFrame, type VoxletEffects } from '@voxlet/web/runtime';
 
 // Use the wick's actual joint for the upcoming frame, including camera motion.
 export function lanternGlow(frame: VoxletObservedFrame, lights: VoxletEffects, actor: string, scale: number, power: number, tint=0xff9720) {

@@ -5,7 +5,9 @@ use super::{
     SourceMap, COMPILER_VERSION,
 };
 use crate::{
-    entity::Edit, media::storage::content_hash, pipelines::surface::PartMap,
+    entity::Edit,
+    media::storage::content_hash,
+    pipelines::surface::{JointBinding, PartMap},
     validator::validate_world_bundle,
 };
 use serde::{Deserialize, Serialize};
@@ -186,6 +188,17 @@ fn part_keys(doc: &Document, key: &str) -> Result<BTreeMap<String, u64>, String>
             node,
         ))
         .map_err(|e| e.to_string())?;
+        // A three-joint skin also bakes the parent's rest offset into
+        // its grandparent inverse bind. Motion keys never affect the mesh.
+        if matches!(node.binding, JointBinding::Chain { .. }) {
+            let p = doc.parts[part]
+                .parent
+                .as_deref()
+                .ok_or("missing chain parent")?;
+            let grandparent = doc.parts[p].parent.as_deref().map(|g| indices[g]);
+            serde_json::to_writer(&mut bytes, &(grandparent, model.nodes[p].offset))
+                .map_err(|e| e.to_string())?;
+        }
         if !model.morph_targets.is_empty() || !model.materials.is_empty() {
             let part_morphs: BTreeMap<_, _> = model
                 .morph_targets

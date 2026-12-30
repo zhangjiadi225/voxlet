@@ -1,4 +1,4 @@
-import type { VoxletEntitySource, VoxletTrsKey } from '@voxlet/web-full/runtime';
+import type { VoxletEntitySource, VoxletTrsKey } from '@voxlet/web/runtime';
 import { leg, mix, rad, rhythm, tau, type Beat } from './gait';
 import { duration, type Clip } from '../timing';
 import { runner } from './runner';

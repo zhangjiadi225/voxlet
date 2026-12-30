@@ -63,16 +63,14 @@ try {
   }
   for (const [owner, name, title] of sources.studies) {
     const dir = join(root, owner, 'authoring', name);
-    const input = join(dir, 'entity.json');
-    const out = join(work, name);
-    run('entity', 'build', input, '--out', out);
-    const entity = read(join(out, 'entity-build.json'));
+    const entity = read(join(dir, 'layers.json'));
     for (const [key, rep] of Object.entries(entity.representations)) {
       const pixels = rep.kind === 'pixels';
       const kind = pixels ? '2D' : '3D';
-      stage(join(out, rep.vxc_path), {
+      const scene = join(dir, key + '.vxc');
+      stage(scene, {
         id: 'study-' + name + '-' + key, en: entity.display_name + ' · ' + kind, zh: title + ' · ' + kind,
-        spec: rep.resolution, pixels, group: 'studies', localOnly: owner === 'showcase', license: entity.license,
+        spec: rep.canvas.join('x'), pixels, group: 'studies', localOnly: owner === 'showcase', license: entity.license,
       }, 500);
     }
   }

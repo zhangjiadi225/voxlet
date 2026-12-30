@@ -1,5 +1,5 @@
-import { WasmVoxletEngine } from '@voxlet/web-full/wasm';
-import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import { WasmVoxletEngine } from '#voxlet-engine';
+import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web/runtime';
 import { extent, origin, columns, exposures } from './frames';
 import { lanternGlow } from './light';
 import { walkX } from '../engine/source';
@@ -34,8 +34,8 @@ export async function renderStride(bytes: Uint8Array, actor: string, originX: nu
       if (!result.frame) throw Error('Missing exposure ' + i);
       ctx.drawImage(canvas, (i%columns)*cell, Math.floor(i/columns)*cell);
     }
-    const blob = await new Promise<Blob|null>(resolve => sheet.toBlob(resolve,'image/webp',.95));
-    if (!blob || blob.type !== 'image/webp') throw Error('WebP export unavailable');
+    const blob = await new Promise<Blob|null>(resolve => sheet.toBlob(resolve, 'image/png'));
+    if (!blob || blob.type !== 'image/png') throw Error('PNG export unavailable');
     return blob;
   } finally {
     engine.free();
@@ -47,7 +47,7 @@ export async function exportStride(bytes: Uint8Array) {
   const blob = await renderStride(bytes, 'walker', walkX);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'stride.webp';
+  link.download = 'stride.png';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

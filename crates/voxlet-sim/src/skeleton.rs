@@ -1154,18 +1154,17 @@ pub(crate) fn evaluate_compiled_actor_skeleton(
         let morph_weight_offset = out_morph_weights.len() as u32;
         let mut morph_weight_count = 0u32;
         let (eff_bmin, eff_bmax) = if let Some(table) = &surfel.morph_table {
-            let mut weights = Vec::with_capacity(table.targets.len());
+            let start = out_morph_weights.len();
             for ti in 0..table.targets.len() {
                 let w = morph_weight_map
                     .get(&(s_idx as u16, ti as u16))
                     .copied()
                     .unwrap_or(0.0)
                     .clamp(0.0, 1.0);
-                weights.push(w);
+                out_morph_weights.push(w);
             }
-            morph_weight_count = weights.len() as u32;
-            out_morph_weights.extend_from_slice(&weights);
-            surfel.expanded_bounds_for_weights(&weights)
+            morph_weight_count = table.targets.len() as u32;
+            surfel.expanded_bounds_for_weights(&out_morph_weights[start..])
         } else {
             (surfel.bounds_min, surfel.bounds_max)
         };

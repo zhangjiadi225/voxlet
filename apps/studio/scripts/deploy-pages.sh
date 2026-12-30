@@ -15,8 +15,12 @@ fi
 
 echo "=== [1/4] Building the homepage and Playground under $BASE_PATH ==="
 cd "$REPO_ROOT"
-VITE_BASE_PATH="$BASE_PATH" pnpm --filter '@voxlet/website' run build
-VITE_BASE_PATH="${BASE_PATH}playground/" pnpm -r --filter '@voxlet/protocol' --filter '@voxlet/web' --filter '@voxlet/studio' build
+pnpm -r --filter '@voxlet/protocol' --filter '@voxlet/web' build
+# The homepage type checker and bundler need the same bindings as Studio.
+mkdir -p "$REPO_ROOT/apps/website/wasm"
+cp -R "$STUDIO_DIR/wasm/." "$REPO_ROOT/apps/website/wasm/"
+VITE_BASE_PATH="$BASE_PATH" VOXLET_WASM_DIR="$STUDIO_DIR/wasm" pnpm --filter '@voxlet/website' run build
+VITE_BASE_PATH="${BASE_PATH}playground/" pnpm --filter '@voxlet/studio' run build
 
 echo "=== [2/4] Verifying required GitHub Pages artifacts ==="
 for required in \
@@ -25,13 +29,16 @@ for required in \
   "$SITE_DIR/art/welcome.vxc" \
   "$SITE_DIR/art/after-rain.vxc" \
   "$SITE_DIR/art/landscape.vxc" \
-  "$SITE_DIR/art/stride.webp" \
+  "$SITE_DIR/art/window.json" \
+  "$SITE_DIR/art/harbor.png" \
+  "$SITE_DIR/art/islands.png" \
+  "$SITE_DIR/art/horizon.png" \
+  "$SITE_DIR/art/stride.png" \
   "$DIST_DIR/index.html" \
   "$DIST_DIR/playground/index.json" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/playground/featured-regalia.vxc" \
   "$DIST_DIR/playground/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/juniper.glb" \
   "$DIST_DIR/playground/shanhai-jiuwei.png" \
@@ -41,6 +48,11 @@ for required in \
     exit 1
   fi
 done
+node --experimental-strip-types --input-type=module - "$DIST_DIR/playground" <<'JS'
+import { readScene } from './apps/studio/scripts/featured/library.mjs';
+import { sharedScenes } from './apps/studio/src/registries/featured/bestiary.ts';
+for (const id of sharedScenes) await readScene(process.argv[2], id);
+JS
 if [[ -s "$DIST_DIR/factory/factory-report.json" ]]; then
   for opt in \
     "$DIST_DIR/factory/bundles/nailong_3d.vxc" \

@@ -1,4 +1,4 @@
-import type { VoxletAuthorRequest, VoxletEntitySource, VoxletSurfacePoint, VoxletSurfaceMaterial } from '@voxlet/web-full/runtime';
+import type { VoxletAuthorRequest, VoxletEntitySource, VoxletSurfacePoint, VoxletSurfaceMaterial } from '@voxlet/web/runtime';
 import type { Atlas, Vec } from '../atlas';
 
 export type Outline = [id:string,parent:string|null,x:number,y:number,depth:number,radius:number,contour:string];

@@ -6,6 +6,7 @@
 
 - **MIT-licensed core & examples**: `crates/`, `packages/`, `native/`, `xtask/`, `apps/`, and `examples/` (`shanhai-dex`, `authoring/{inspector,flex,vessel,shanhai}`).
 - **Non-commercial showcase (this directory)**:
+  - [`showcase/previews/`](./previews/README.md) — Native pixel-card loops subject to the same terms as the whale and Song packs below.
   - [`showcase/scenes/qingming-living-scroll/`](./scenes/qingming-living-scroll/) — Bian River animation and editable particle studies. See the [source and reuse notice](./scenes/qingming-living-scroll/NOTICE.md).
   - `showcase/packs/song-bianjing/` & `showcase/scenes/qingming-rainbow-bridge/` — **CC BY-NC-SA 4.0** (see [`packs/song-bianjing/NOTICE.md`](./packs/song-bianjing/NOTICE.md)).
   - `showcase/packs/deepseek-whale/`, `showcase/scenes/deepseek-whale-stage/`, & `showcase/authoring/deepseek-whale/` — **CC BY-NC-SA 4.0** community spritesheets (`hunmer/aboutme-pets` / `PC2005-cloud/dsh-pet`, see [`packs/deepseek-whale/NOTICE.md`](./packs/deepseek-whale/NOTICE.md)).

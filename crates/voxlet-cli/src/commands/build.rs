@@ -6,12 +6,13 @@ use serde_json::json;
 use voxlet_compiler::validate_world_bundle;
 use voxlet_format::VoxletLimits;
 
-use super::load_or_compile_world;
+use super::read_or_compile_world;
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut source: Option<String> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut as_json = false;
+    let mut compact = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -21,6 +22,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     args.get(i).ok_or("missing path after --out")?,
                 ));
             }
+            "--compact" => compact = true,
             "--json" => {
                 as_json = true;
             }
@@ -32,10 +34,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let src = source.ok_or("missing <scene.json> input path")?;
+    let src = source.ok_or("missing <scene.json | input.vxc> input path")?;
     let out = out_path.ok_or("--out <bundle.vxc> is required")?;
     let t0 = Instant::now();
-    let bundle = load_or_compile_world(&src)?;
+    let path = std::path::Path::new(&src);
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{src}': {e}"))?;
+    let (bundle, repacked) = if compact && bytes.starts_with(&voxlet_format::VXC_MAGIC) {
+        let (world, packed) = voxlet_format::v6::repack_compact(&bytes, &VoxletLimits::default())
+            .map_err(|e| format!("failed to repack .vxc: {e}"))?;
+        (world, Some(packed))
+    } else {
+        (read_or_compile_world(path, &bytes)?, None)
+    };
+    drop(bytes);
     let report = validate_world_bundle(&bundle, &VoxletLimits::default());
     for w in &report.warnings {
         eprintln!("warning: {w}");
@@ -48,7 +59,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ));
     }
 
-    let encoded = bundle.encode_vxc().map_err(|e| e.to_string())?;
+    let encoded = if let Some(bytes) = repacked {
+        Ok(bytes)
+    } else if compact {
+        voxlet_format::v6::encode_compact(&bundle)
+    } else {
+        bundle.encode_vxc()
+    }
+    .map_err(|e| e.to_string())?;
     if let Some(parent) = out.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -58,31 +76,47 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if as_json {
+        let mut result = json!({
+            "ok": true,
+            "id": bundle.meta.id,
+            "title": bundle.meta.title,
+            "out_vxc": out.display().to_string(),
+            "vxc_bytes": encoded.len(),
+            "warnings": report.warnings,
+            "counts": {
+                "chunks": bundle.chunks.len(),
+                "bricks": bundle.bricks.len(),
+                "cards": bundle.cards.len(),
+                "placed_cards": bundle.placed_cards.len(),
+                "surfels": bundle.surfels.len(),
+                "actors": bundle.actors.len(),
+                "director_cues": bundle.director_cues.len(),
+            },
+            "elapsed_ms": elapsed_ms,
+        });
+        if compact {
+            use voxlet_format::chunks::VxcChunkKind::*;
+            let sections = voxlet_format::v6::storage_ranges(&encoded, &VoxletLimits::default())
+                .map_err(|e| e.to_string())?;
+            result["storage"] = json!(sections
+                .into_iter()
+                .map(|(kind, range)| {
+                    let role = match kind {
+                        SurfelLodTier => "geometry",
+                        SurfelMorphTable => "morph",
+                        _ => "motion",
+                    };
+                    (role, range.start, range.len())
+                })
+                .collect::<Vec<_>>());
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({
-                "ok": true,
-                "id": bundle.meta.id,
-                "title": bundle.meta.title,
-                "out_vxc": out.display().to_string(),
-                "vxc_bytes": encoded.len(),
-                "warnings": report.warnings,
-                "counts": {
-                    "chunks": bundle.chunks.len(),
-                    "bricks": bundle.bricks.len(),
-                    "cards": bundle.cards.len(),
-                    "placed_cards": bundle.placed_cards.len(),
-                    "surfels": bundle.surfels.len(),
-                    "actors": bundle.actors.len(),
-                    "director_cues": bundle.director_cues.len(),
-                },
-                "elapsed_ms": elapsed_ms,
-            }))
-            .map_err(|e| e.to_string())?
+            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
         );
     } else {
         println!(
-            "Built Scene '{}' -> {} ({:.1} KB LZ4 .vxc in {:.1} ms)\n  chunks: {}, dynamic bricks: {}, 2.5D cards: {} ({} placed), actors: {}, director cues: {}",
+            "Built Scene '{}' -> {} ({:.1} KiB .vxc in {:.1} ms)\n  chunks: {}, dynamic bricks: {}, 2.5D cards: {} ({} placed), actors: {}, director cues: {}",
             bundle.meta.title,
             out.display(),
             encoded.len() as f64 / 1024.0,
@@ -97,4 +131,3 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
-

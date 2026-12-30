@@ -6,7 +6,7 @@ use crate::{
     SurfelAsset, SurfelLodLevel, SurfelSkinStream,
 };
 
-const BLOCK: usize = 64;
+pub(super) const BLOCK: usize = 64;
 
 pub fn tiers(levels: &[SurfelLodLevel], n: usize) -> usize {
     levels.len() + usize::from(levels.last().is_none_or(|l| (l.count as usize) < n))
@@ -47,7 +47,13 @@ pub(super) fn header_bytes(a: &SurfelAsset) -> Result<Vec<u8>> {
     serialize(&(meta, narrow(a.points.len())?))
 }
 
-pub fn encode(a: &SurfelAsset, tier: usize) -> Result<Vec<u8>> {
+pub(super) struct Tier<'a> {
+    pub raw: Vec<u8>,
+    pub points: &'a [[u32; 4]],
+    pub attributes: usize,
+}
+
+pub(super) fn encode(a: &SurfelAsset, tier: usize) -> Result<Tier<'_>> {
     let n = a.points.len();
     let start = if tier == 0 { 0 } else { end(a, tier - 1, n) };
     let range = start..end(a, tier, n);
@@ -64,6 +70,7 @@ pub fn encode(a: &SurfelAsset, tier: usize) -> Result<Vec<u8>> {
     for block in points.chunks(BLOCK) {
         pack_block(block, &mut out);
     }
+    let attributes = out.len();
     for channel in 0..8 {
         let mut prev = 0u8;
         for p in points {
@@ -81,7 +88,11 @@ pub fn encode(a: &SurfelAsset, tier: usize) -> Result<Vec<u8>> {
         let ext = (!s.extended_joints.is_empty()).then(|| &s.extended_joints[range.clone()]);
         encode_skin(&s.influences[range], ext, &mut out);
     }
-    Ok(out)
+    Ok(Tier {
+        raw: out,
+        points,
+        attributes,
+    })
 }
 
 pub fn header(bytes: &[u8]) -> Result<(SurfelAsset, usize, &[u8])> {
@@ -101,11 +112,19 @@ pub fn header(bytes: &[u8]) -> Result<(SurfelAsset, usize, &[u8])> {
     Ok((asset, n as usize, input.0))
 }
 
-pub fn append(
+// Dense tiers restore positions while reconstructing the canonical bytes
+// for checksum verification. Carry them through so playback reads them once.
+pub(super) struct Positions {
+    pub points: Vec<[u32; 4]>,
+    pub packed_len: usize,
+}
+
+pub(super) fn append(
     asset: &mut SurfelAsset,
     tier: usize,
     total: usize,
     data: &[u8],
+    positions: Option<Positions>,
     budget: &mut usize,
 ) -> Result<()> {
     let mut input = Reader(data);
@@ -118,11 +137,23 @@ pub fn append(
     if len > data.len() / 8 {
         return Err(bad("truncated point planes"));
     }
-    asset.points.resize(stop, [0; 4]);
-    let points = &mut asset.points[start..];
-    for block in points.chunks_mut(BLOCK) {
-        unpack_block(&mut input, block)?;
+    if let Some(decoded) = positions {
+        if decoded.points.len() != len {
+            return Err(bad("dense tier count mismatch"));
+        }
+        input.take(decoded.packed_len)?;
+        if start == 0 {
+            asset.points = decoded.points.into();
+        } else {
+            asset.points.extend_from_slice(&decoded.points);
+        }
+    } else {
+        asset.points.resize(stop, [0; 4]);
+        for block in asset.points[start..].chunks_mut(BLOCK) {
+            unpack_block(&mut input, block)?;
+        }
     }
+    let points = &mut asset.points[start..];
     for channel in 0..8 {
         let mut prev = 0u8;
         for (p, &zz) in points.iter_mut().zip(input.take(len)?) {
@@ -136,7 +167,7 @@ pub fn append(
     input.finish()
 }
 
-fn components(p: &[u32; 4]) -> [u16; 4] {
+pub(super) fn components(p: &[u32; 4]) -> [u16; 4] {
     [
         p[0] as u16,
         (p[0] >> 16) as u16,
@@ -145,7 +176,7 @@ fn components(p: &[u32; 4]) -> [u16; 4] {
     ]
 }
 
-fn pack_block(block: &[[u32; 4]], out: &mut Vec<u8>) {
+pub(super) fn pack_block(block: &[[u32; 4]], out: &mut Vec<u8>) {
     let mut min = [u16::MAX; 4];
     let mut max = [0u16; 4];
     for p in block {
