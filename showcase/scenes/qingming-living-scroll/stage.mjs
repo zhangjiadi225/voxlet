@@ -243,7 +243,7 @@ export function finish() {
       pack.cards.reduce((n, c) => n + Math.max(1, c.frames.length), 0) +
       ' drawings',
   )
-  run('build', join(out, 'scene.json'), '--out', join(out, 'bianhe.vxc'))
+  run('build', join(out, 'scene.json'), '--compact', '--out', join(out, 'bianhe.vxc'))
   run('check', join(out, 'bianhe.vxc'))
   console.log('Checked ' + join(out, 'bianhe.vxc'))
 }

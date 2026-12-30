@@ -3,7 +3,7 @@ import { assetUrl } from '../../shared/assetUrl';
 import { preparedAssets } from '../playground';
 import { STYLE_ASSETS, activeStudies } from '../styleStudies';
 
-import { spirits } from './bestiary';
+import { sharedScenes, spiritScene, spirits } from './bestiary';
 
 export type Title = readonly [string, string];
 export interface Exhibit {
@@ -27,7 +27,7 @@ function featured(id: string, title: Title, actorId = 'subject'): Exhibit {
   const image = path + '.png';
   const asset: StudioAsset = { id: 'featured-' + id, label: title[0], labelZh: title[1],
     category: '3d-voxel', specBadge: '3D', actorId, frame: [16, 9], upscale: 1,
-    dayImage: image, nightImage: image, bundleUrl: path + '.vxc',
+    dayImage: image, nightImage: image, bundleUrl: path + (sharedScenes.includes(id) ? '.vxc.json' : '.vxc'),
     clips: [], notice: 'MIT', startClip: id === 'particle' ? 'flight' : 'idle' };
   return { id, asset, title, image, aspect: 16 / 9 };
 }
@@ -35,7 +35,7 @@ function featured(id: string, title: Title, actorId = 'subject'): Exhibit {
 export const BESTIARY: Exhibit[] = [
   { ...featured('qingqiu-lake', ['Starfall Lake','万灵泽'], 'baize_cub'), id:'qingqiu', spirit:'lake' },
   ...spirits.map(s=>({
-    ...featured(s.id==='jiuwei'?'qingqiu':'qingqiu-'+s.id,s.id==='jiuwei'?['Qingqiu · Nine Tails','青丘九尾']:s.name, 'cub'),
+    ...featured(spiritScene(s.id),s.id==='jiuwei'?['Qingqiu · Nine Tails','青丘九尾']:s.name, 'cub'),
     id:'qingqiu',spirit:s.id,
   })),
 ];

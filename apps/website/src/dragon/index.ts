@@ -1,4 +1,4 @@
-import type { VoxletEntitySource } from '@voxlet/web-full/runtime';
+import type { VoxletEntitySource } from '@voxlet/web/runtime';
 import { entities, localArtwork, original } from '../story/assets';
 import { Atlas } from './atlas';
 import { runner } from './study/runner';

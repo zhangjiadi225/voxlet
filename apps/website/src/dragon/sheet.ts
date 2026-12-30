@@ -1,5 +1,5 @@
-import { WasmVoxletEngine } from '@voxlet/web-full/wasm';
-import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import { WasmVoxletEngine } from '#voxlet-engine';
+import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web/runtime';
 import { extent, origin, columns, exposures } from './frames';
 import { lanternGlow } from './light';
 import { walkX } from '../engine/source';

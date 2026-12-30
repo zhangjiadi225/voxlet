@@ -40,6 +40,11 @@ export const spirits: Spirit[] = [
     cub:[129,488,529,817], guardian:[453,14,1681,820], face:[898,439]},
 ];
 
+// Keep the original URL stem for nine tails and use one registry for both
+// the offline library and the browser. The lake cast has its own sampling.
+export const spiritScene = (id: string) => id === 'jiuwei' ? 'qingqiu' : 'qingqiu-' + id;
+export const sharedScenes = [...spirits.map(s => spiritScene(s.id)), 'qingqiu-lake', 'regalia'];
+
 export function spiritOf(id: string) {
   return spirits.find(s=>s.id===id) ?? spirits[0];
 }

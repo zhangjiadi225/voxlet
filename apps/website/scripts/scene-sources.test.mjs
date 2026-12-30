@@ -1,18 +1,48 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
-import { initSync, WasmVoxletEngine } from '@voxlet/web-full/wasm';
+import { pathToFileURL } from 'node:url';
+import { authorEntity } from '@voxlet/web/runtime';
 import { sceneSources, windowSources } from './scene-sources.mjs';
 
-const binary = new URL(import.meta.resolve('@voxlet/web-full/wasm/voxlet_ffi_bg.wasm'));
-initSync({ module: readFileSync(binary) });
+const local = process.env.VOXLET_WASM_DIR;
+const wasm = await import(local ? pathToFileURL(resolve(local, 'voxlet_ffi.js')).href : '#voxlet-engine');
+const binary = local ? resolve(local, 'voxlet_ffi_bg.wasm') : new URL(import.meta.resolve('#voxlet-binary'));
+wasm.initSync({ module: readFileSync(binary) });
 
 function scene(t, name) {
-  const engine = WasmVoxletEngine.createHeadless();
+  const engine = wasm.WasmVoxletEngine.createHeadless();
   t.after(() => engine.free());
-  engine.loadVxc(readFileSync(new URL('../public/art/' + name + '.vxc', import.meta.url)));
+  const folder = name === 'greeting' ? '../assets/' : '../public/art/';
+  engine.loadVxc(readFileSync(new URL(folder + name + '.vxc', import.meta.url)));
   return { engine, ...JSON.parse(engine.getInspectionMetaJson()) };
 }
+
+test('the website compiler rebuilds an archived window layer without original artwork', t => {
+  const { source } = windowSources().find(part => part.source.entity_id === 'ledge');
+  const { files } = authorEntity(wasm, {
+    op: 'scene', sources: { ledge: source },
+    cast: {
+      id: 'study', assets: { ledge: { directory: 'ledge', rep: 'stage' } },
+      actors: { ledge: { asset: 'ledge', action: 'directed' } },
+    },
+  });
+  const engine = wasm.WasmVoxletEngine.createHeadless();
+  t.after(() => engine.free());
+  engine.loadVxc(files.get('scene.vxc'));
+  assert.deepEqual(JSON.parse(engine.getInspectionMetaJson()).actors[0].layerCanvas,
+    source.representations.stage.canvas);
+});
+
+test('the independent greeting and the island set load with their original controls', t => {
+  const portrait = scene(t, 'greeting');
+  assert.equal(portrait.cameraPresets[0].id, 'portrait');
+  assert.ok(portrait.actors[0].clips.some(clip => clip.id === 'wave'));
+  const world = scene(t, 'landscape');
+  assert.equal(world.cameraPresets[0].id, 'landscape');
+  assert.equal(world.actors.length, 59);
+});
 
 test('visitor cels and director-only reverse angle match the live scene', t => {
   const { engine, actors } = scene(t, 'welcome');

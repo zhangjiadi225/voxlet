@@ -1,5 +1,5 @@
-import * as wasm from '@voxlet/web-full/wasm';
-import { authorEntity, stepObserved, type VoxletHostPacket, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web-full/runtime';
+import * as wasm from '#voxlet-engine';
+import { authorEntity, stepObserved, type VoxletHostPacket, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web/runtime';
 import type { Cast, Actor, Pose, Source } from './parts';
 import { canvas } from './parts';
 import {release,type Frame} from '../story/shots';

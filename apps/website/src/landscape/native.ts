@@ -1,5 +1,5 @@
-import * as wasm from '@voxlet/web-full/wasm';
-import { authorEntity, stepObserved, type VoxletAuthorRequest, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import * as wasm from '#voxlet-engine';
+import { authorEntity, stepObserved, type VoxletAuthorRequest, type VoxletHostPacket } from '@voxlet/web/runtime';
 import { catalog } from './catalog';
 import { entity, width, height, type Model } from './geometry';
 import { poses, growth, restPose, type Pose } from './layout';

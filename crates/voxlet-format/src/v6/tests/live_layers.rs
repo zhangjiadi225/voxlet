@@ -132,7 +132,7 @@ fn forged_table(raw: &[u8]) -> Vec<u8> {
     let entry = &mut bytes[end - ENTRY_SIZE..end];
     assert_eq!(entry[0], VxcChunkKind::LiveLayers as u8);
     let offset = u64::from_le_bytes(entry[12..20].try_into().unwrap()) as usize;
-    entry[2] = VxcChunkCodec::Raw as u8;
+    entry[2] = crate::VxcChunkCodec::Raw as u8;
     entry[20..24].copy_from_slice(&(raw.len() as u32).to_le_bytes());
     entry[24..28].copy_from_slice(&(raw.len() as u32).to_le_bytes());
     entry[28..36].copy_from_slice(&fnv1a_64(raw).to_le_bytes());

@@ -36,11 +36,11 @@ rm -rf "$PUB_DIR/wasm"
 
 if [[ -s "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" ]]; then
   echo "Using factory bundle deepseek_whale.vxc -> $PUB_DIR/deepseek-whale-stage.vxc ..."
-  cp "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" "$PUB_DIR/deepseek-whale-stage.vxc"
+  "$BIN" build "$REPO_ROOT/showcase/factory/out/bundles/deepseek_whale.vxc" --compact --out "$PUB_DIR/deepseek-whale-stage.vxc"
 else
   echo "Compiling deepseek-whale-stage.vxc from the checked-in pack -> $PUB_DIR/ ..."
   "$BIN" build "$REPO_ROOT/showcase/scenes/deepseek-whale-stage/scene.json" \
-    --out "$PUB_DIR/deepseek-whale-stage.vxc"
+    --compact --out "$PUB_DIR/deepseek-whale-stage.vxc"
 fi
 
 if [[ -s "$REPO_ROOT/showcase/factory/out/factory-report.json" ]]; then
@@ -48,7 +48,10 @@ if [[ -s "$REPO_ROOT/showcase/factory/out/factory-report.json" ]]; then
   rm -rf "$PUB_DIR/factory"
   mkdir -p "$PUB_DIR/factory/bundles" "$PUB_DIR/factory/qa"
   cp "$REPO_ROOT/showcase/factory/out/factory-report.json" "$PUB_DIR/factory/factory-report.json"
-  cp -f "$REPO_ROOT/showcase/factory/out/bundles/"*.vxc "$PUB_DIR/factory/bundles/" 2>/dev/null || true
+  for bundle in "$REPO_ROOT/showcase/factory/out/bundles/"*.vxc; do
+    [[ -f "$bundle" ]] || continue
+    "$BIN" build "$bundle" --compact --out "$PUB_DIR/factory/bundles/${bundle##*/}"
+  done
   cp -f "$REPO_ROOT/showcase/factory/out/qa/"*.png "$PUB_DIR/factory/qa/" 2>/dev/null || true
 fi
 

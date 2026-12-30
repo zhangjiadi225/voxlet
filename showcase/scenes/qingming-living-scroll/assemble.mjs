@@ -68,7 +68,7 @@ function build(name, recipe) {
   const file = name + '.json'
   write(file, recipe)
   const output = join(out, name + '.vxc')
-  run('build', join(out, file), '--out', output)
+  run('build', join(out, file), '--compact', '--out', output)
   run('check', output)
   console.log(
     'Checked',

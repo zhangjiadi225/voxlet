@@ -15,7 +15,7 @@ files.set('/', files.get('/index.html'));
 // contain index.js without any of the newer controller or effect modules.
 const required = {
   web: [
-    'runtime', 'wasmLoader', 'authoring', 'frame', 'gestures', 'control', 'turnTools', 'effects',
+    'runtime', 'bundle', 'wasmLoader', 'authoring', 'frame', 'gestures', 'control', 'turnTools', 'effects',
     'recording/index', 'recording/session', 'recording/edits', 'recording/inputs', 'recording/format',
     'recording/replay', 'recording/clock', 'recording/storyboard',
   ],

@@ -1,3 +1,4 @@
+import { omitUnusedPlayer } from '../vite/wasm.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +72,7 @@ const hasAuthoring =
 
 export default defineConfig({
   define: { __DESKTOP_AUTHORING__: JSON.stringify(hasAuthoring) },
-  plugins: [react(), voxletWasmAssetsPlugin()],
+  plugins: [react(), voxletWasmAssetsPlugin(), omitUnusedPlayer()],
   worker: { format: 'es', plugins: () => [voxletWasmAssetsPlugin()] },
   // A fresh workspace can open the offline companion without prebuilding SDK distributions.
   resolve: {

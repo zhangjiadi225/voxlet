@@ -1159,11 +1159,20 @@ fn actor_milliseconds_and_sampled_points_are_scoped_to_the_evaluated_frame() {
         seek(&mut rt, "hero_0", a).unwrap();
         seek(&mut rt, "echo", b).unwrap();
         assert_eq!(pose(&mut rt, "echo", "")["reason"], "noSample");
+        assert!(rt.actor_joints_json("echo").is_none());
         rt.step_and_render(16.).unwrap();
+        assert!(rt.actor_joints_json("missing").is_none());
         for (actor, ms, origin) in [("hero_0", a, 0.), ("echo", b, 14.)] {
             rt.set_actor_inspection_target(actor);
             let status = data(rt.playback_telemetry_json());
+            let joints = data(rt.actor_joints_json(actor).unwrap());
             let now = pose(&mut rt, actor, "hand_patch");
+            assert_eq!(joints["actorId"], actor);
+            assert_eq!(joints["sampleId"], now["sampleId"]);
+            assert_eq!(joints["loadGeneration"], now["loadGeneration"]);
+            assert_eq!(joints["bones"][1]["world"], now["bones"][1]["world"]);
+            assert_eq!(joints["resolvedParams"], now["resolvedParams"]);
+            assert!(joints.get("samples").is_none());
             assert_eq!(now["ok"], true);
             assert_eq!(now["sampleId"], status["sampleId"]);
             assert_eq!(now["loadGeneration"], meta["loadGeneration"]);

@@ -9,9 +9,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length !== 3) throw Error('Usage: pnpm sync:assets <export-directory>');
+const poses = process.argv[3] === '--poses';
+if (process.argv.length !== (poses ? 4 : 3)) throw Error('Usage: pnpm sync:assets <export-directory> [--poses]');
 const input = resolve(process.argv[2]);
 const site = fileURLToPath(new URL('../', import.meta.url));
+const cli = resolve(process.env.VOXLET_BIN || join(site, '../../target/debug/voxlet'));
 const json = name => JSON.parse(readFileSync(join(input, name + '.json'), 'utf8'));
 const outputs = new Map();
 const catalog = [];
@@ -24,22 +26,15 @@ function unchanged(path, bytes) {
 
 function sceneFile(folder, name) {
   const file = name + '.vxc';
-  const bytes = readFileSync(join(input, file));
-  if (bytes.toString('ascii', 0, 4) !== 'VXC1') throw Error('Invalid scene ' + file);
-  outputs.set(folder + '/' + file, bytes);
-}
-
-const welcome = json('welcome');
-const landscape = json('landscape');
-const street = json('after-rain');
-const performance = json('performance');
-if (!performance.frames?.length) throw Error('Missing performance frames');
-deepStrictEqual(performance.direction, street.direction, 'Mismatched film settings');
-deepStrictEqual(performance.islands, landscape.layout, 'Mismatched island layout');
-for (const [path, data] of [
-  ['story/direction', street.direction], ['stage/placement', welcome.placement], ['landscape/layout', landscape.layout],
-]) {
-  deepStrictEqual(data, JSON.parse(readFileSync(join(site, 'src', path + '.json'), 'utf8')), 'Stale export for ' + path);
+  const source = join(input, file);
+  // The CLI also accepts editable JSON. This import only accepts native scenes.
+  if (readFileSync(source).toString('ascii', 0, 4) !== 'VXC1') throw Error('Invalid scene ' + file);
+  const compact = join(temp, file);
+  // Compare the shipped representation, even when the browser exports
+  // the same scene using the default lossless layout.
+  execFileSync(cli, ['build', source, '--compact', '--out', compact]);
+  execFileSync(cli, ['check', compact]);
+  outputs.set(folder + '/' + file, readFileSync(compact));
 }
 
 const temp = mkdtempSync(join(tmpdir(), 'voxlet-website-'));
@@ -70,7 +65,20 @@ function entities(scene, folder, sources) {
   }
 }
 
-try {
+function film() {
+  const welcome = json('welcome');
+  const landscape = json('landscape');
+  const street = json('after-rain');
+  const performance = json('performance');
+  if (!performance.frames?.length) throw Error('Missing performance frames');
+  deepStrictEqual(performance.direction, street.direction, 'Mismatched film settings');
+  deepStrictEqual(performance.islands, landscape.layout, 'Mismatched island layout');
+  for (const [path, data] of [
+    ['story/direction', street.direction], ['stage/placement', welcome.placement], ['landscape/layout', landscape.layout],
+  ]) {
+    deepStrictEqual(data, JSON.parse(readFileSync(join(site, 'src', path + '.json'), 'utf8')), 'Stale export for ' + path);
+  }
+
   for (const [name, folder, { scene }] of [
     ['welcome', 'stage', welcome], ['landscape', 'islands', landscape], ['after-rain', 'actors', street],
   ]) {
@@ -104,13 +112,20 @@ try {
   });
   outputs.set('assets/catalog.json', readFileSync(join(temp, 'catalog.json')));
   outputs.set('assets/first-light-sources.zip', readFileSync(join(temp, 'sources.zip')));
+  console.log(catalog.length, 'entities,', performance.frames.length, 'frames');
+}
 
+try {
+  if (poses) {
+    for (const pose of ['courier-stand', 'courier-stride']) sceneFile('public/art', pose);
+  } else {
+    film();
+  }
   for (const [path, data] of outputs) {
     if (unchanged(path, data)) continue;
     writeFileSync(join(site, path), data);
     console.log('Updated', path);
   }
-  console.log(catalog.length, 'entities,', performance.frames.length, 'frames');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

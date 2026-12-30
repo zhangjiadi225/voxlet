@@ -1,6 +1,7 @@
-import { onBank, plumeStart } from '../../../../src/registries/featured/qingqiu.ts';
-import { tau,trs } from '../surface.mjs';
+import { plumeStart } from '../../../../src/registries/featured/qingqiu.ts';
+import { trs } from '../surface.mjs';
 import { across } from './acting.mjs';
+import { brush } from './fox.mjs';
 
 // Traced plates, in occlusion order. Tips, bends and roots are measured on
 // the same drawing. The third coordinate carries the curls forward and back.
@@ -15,13 +16,14 @@ const brushes = [
     edge:[443,412,460,323,525,284,625,263,761,323,885,359,1036,385,1021,420,796,434,
       678,377,562,364,521,364,466,410] },
   { id:4, tip:[1213,25,4], bend:[1246,216,7], root:[1150,382,5],
-    edge:[1196,7,1338,26,1350,132,1312,228,1248,301,1211,386,1145,395,1127,336,1159,243,
+    edge:[1196,7,1338,26,1350,132,1326,187,1314,200,1278,211,1248,231,1222,260,
+      1211,285,1206,323,1182,343,1168,371,1145,395,1127,336,1159,243,
       1165,150,1204,87,1230,59] },
   { id:3, tip:[1146,61,15], bend:[1110,201,12], root:[1113,373,10],
     edge:[1014,212,1027,96,1119,33,1177,46,1124,115,1178,209,1209,336,1170,378,
       1084,374,1094,309,1050,272] },
   { id:5, tip:[1399,81,12], bend:[1392,236,11], root:[1180,399,9],
-    edge:[1174,395,1185,325,1231,255,1318,193,1382,139,1369,54,1503,82,1504,244,1392,353,
+    edge:[1174,395,1179,315,1201,245,1268,194,1332,172,1382,139,1369,54,1503,82,1504,244,1392,353,
       1269,370,1237,423] },
   { id:6, tip:[1680,383,6], bend:[1459,415,9], root:[1178,397,7],
     edge:[1150,367,1289,366,1377,333,1456,350,1537,258,1673,286,1702,402,1645,364,1606,360,
@@ -34,23 +36,9 @@ const brushes = [
       1296,502,1158,468] },
 ];
 
-export function plumes(scene,{bone,coat}) {
+export function plumes(scene,rig) {
   for(const {id,root,bend,tip,edge} of brushes) {
-    const stalk=bone('fan_'+id,'root',root);
-    const wind=bone('wave_'+id,stalk.key,bend);
-    bone('tip_'+id,wind.key,tip);
-    const delta = p=>onBank(...p).map((n,i)=>n-onBank(...bend)[i]);
-    // At the base, the entire brush follows its mount. Distal cells bend
-    // into the wind with a smoothly increasing weight towards the tip.
-    scene.source.representations.solid.nodes[wind.key].binding={
-      kind:'blend',start:delta(root).map(n=>n*.6),end:delta(tip).map(n=>n*.86),
-    };
-    coat(wind.key,edge,[root,bend,tip],id===2?4.5:7.4);
-    wind.animate(128,q=>{
-      const a=q*tau-id*.41;
-      const sweep=4.8*Math.sin(2*a)+1.27*Math.sin(3*a);
-      return trs([0,1.19*Math.sin(a),.27*Math.sin(a*2)],1,sweep,across);
-    });
+    const stalk=brush(scene,rig,root,bend,tip,edge,id,true);
     const start=plumeStart[id];
     const sign=id<4?-1:1;
     stalk.drive('unfurl',[

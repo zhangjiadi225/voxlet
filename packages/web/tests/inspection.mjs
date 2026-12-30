@@ -2,7 +2,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { supportsVoxletExport } from '@voxlet/protocol';
-import { liveLayerHitRegions, getLiveLayers, inspectTake, inspectView, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from '../dist/inspection.js';
+import { actorJoints, liveLayerHitRegions, getLiveLayers, inspectTake, inspectView, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from '../dist/inspection.js';
+
+test('joint reads never fall through to point inspection on an invalidated frame', () => {
+  const frame = { actorId: 'arm', loadGeneration: 1, sampleId: 3, bones: [{ id: 'tip', world: [1,2,3] }] };
+  let scans = 0;
+  const legacy = { getActorPoseJson: () => { scans++; return JSON.stringify(frame); } };
+  const current = { ...legacy, getActorJointsJson: () => JSON.stringify(frame) };
+  assert.deepEqual(actorJoints(current, 'arm'), frame);
+  assert.equal(actorJoints(current, 'leg'), null);
+  current.getActorJointsJson = () => undefined;
+  assert.equal(actorJoints(current, 'arm'), null);
+  assert.equal(scans, 0);
+  assert.deepEqual(actorJoints(legacy, 'arm'), frame);
+  assert.equal(scans, 1);
+});
 
 test('coarse picks skip live candidates before depth selection and verify legacy results', () => {
   const options = { excludeLiveLayers: true };

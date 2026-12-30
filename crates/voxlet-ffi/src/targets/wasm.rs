@@ -321,6 +321,11 @@ impl WasmVoxletEngine {
         self.runtime.playback_telemetry_json()
     }
 
+    #[wasm_bindgen(js_name = getActorJointsJson)]
+    pub fn get_actor_joints_json(&self, actor_id: &str) -> Option<String> {
+        self.runtime.actor_joints_json(actor_id)
+    }
+
     #[wasm_bindgen(js_name = getActorPoseJson)]
     pub fn get_actor_pose_json(&mut self, actor_id: &str, surface_id: &str) -> String {
         self.runtime.actor_pose_json(actor_id, surface_id)

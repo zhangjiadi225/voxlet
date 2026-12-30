@@ -1,3 +1,5 @@
+import { matchesBundle } from './bundlePath.ts';
+import { fetchVoxletBundle } from '@voxlet/web/runtime';
 import type { VoxletStoryboardSequence as Board } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
 import { parseStoryboard, type SceneState } from '../../playback/index.ts';
@@ -31,7 +33,7 @@ export function sourceOf(asset: StudioAsset, bytes: Uint8Array): Source {
 export function resolveAsset(assets: StudioAsset[], key: string) {
   const exact = assets.find(a => a.id === key);
   if (exact) return exact;
-  const matches = assets.filter(a => a.bundleUrl === key || a.label === key);
+  const matches = assets.filter(a => matchesBundle(a.bundleUrl, key) || a.label === key);
   if (matches.length !== 1) throw Error(`${matches.length ? 'Ambiguous' : 'Missing'} · ${key}`);
   return matches[0];
 }
@@ -51,9 +53,7 @@ export async function readSource(asset: StudioAsset, signal: AbortSignal): Promi
   signal.throwIfAborted();
   let bytes = asset.bundleBytes;
   if (!bytes && asset.bundleUrl) {
-    const response = await fetch(asset.bundleUrl, { signal });
-    if (!response.ok) throw Error(`${asset.label} · HTTP ${response.status}`);
-    bytes = new Uint8Array(await response.arrayBuffer());
+    bytes = await fetchVoxletBundle(asset.bundleUrl, signal);
   }
   if (!bytes?.length) throw Error(`Missing .vxc · ${asset.label}`);
   signal.throwIfAborted();

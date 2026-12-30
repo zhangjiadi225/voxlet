@@ -9,7 +9,7 @@ import {bridge,pave} from '../journey/street';
 import {dissolve} from '../journey/dissolve';
 import {entities,image,localArtwork,original,sceneFile} from '../story/assets';
 import {direction,referenceScreen,sample,pushMs,crouch,sillClip,turnAt,dark,type Frame} from '../story/shots';
-import type {VoxletEntitySource} from '@voxlet/web-full/runtime';
+import type {VoxletEntitySource} from '@voxlet/web/runtime';
 
 async function windowArt(cast:Cast,editing:boolean){
   if(editing&&localArtwork){

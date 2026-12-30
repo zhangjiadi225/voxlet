@@ -2,6 +2,7 @@
 //!
 //! The 20-byte header is followed by 36 bytes per directory entry (including
 //! the full 64-bit offset and both 32-bit lengths). All integers are little-endian.
+//! The optional dense layout retains independent chunk addresses and budgets.
 //! A raw or LZ4 block has no length prefix. Integrity covers the directory and
 //! the uncompressed bytes of each requested block independently.
 //!
@@ -9,6 +10,7 @@
 //! known indices directly. Partial reads require no manifest or cross-GOP state.
 mod brick;
 mod card_blocks;
+mod dense;
 mod directory;
 mod rig_codec;
 mod surfel_cache;
@@ -227,13 +229,24 @@ impl VxcManifest {
     }
 }
 
-pub(crate) fn encode(bundle: &VoxletWorldBundle) -> Result<Vec<u8>> {
-    encode_with(bundle, None)
-}
-
-fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    bundle: &VoxletWorldBundle,
+    cache: Option<&SurfelCache>,
+    caps: u16,
+    extensions: Vec<(VxcChunkKind, u32, u32, Vec<u8>)>,
+    compact: bool,
+) -> Result<Vec<u8>> {
     let manifest = VxcManifest::from_world(bundle)?;
-    let mut out = directory::Writer::new(manifest.chunk_count()?)?;
+    let count = manifest
+        .chunk_count()?
+        .checked_add(extensions.len())
+        .ok_or_else(|| limit("scene chunk count overflow"))?;
+    if caps != 0 && count > crate::VoxletLimits::default().max_chunks {
+        return Err(limit("too many scene chunks"));
+    }
+    // A single directory covers core and extension records. Point data is
+    // written once at its final offset, including tiers reused from the cache.
+    let mut out = directory::Writer::new(count, caps, compact)?;
     out.push(Manifest, 0, 0, &serialize(&manifest)?)?;
     out.push(WorldChunks, 0, 0, &serialize(&bundle.chunks)?)?;
     for (i, brick) in bundle.bricks.iter().enumerate() {
@@ -277,10 +290,35 @@ fn encode_with(bundle: &VoxletWorldBundle, cache: Option<&SurfelCache>) -> Resul
             }
         }
         for j in 0..surfel_codec::tier_count(asset) {
-            out.push(SurfelLodTier, i, j, &surfel_codec::encode(asset, j)?)?;
+            out.push_tier(i, j, &surfel_codec::encode(asset, j)?)?;
         }
     }
+    for (kind, asset, sub, raw) in extensions {
+        out.push(kind, asset as usize, sub as usize, &raw)?;
+    }
     Ok(out.finish())
+}
+
+#[cfg(feature = "compact")]
+pub(crate) fn repack(
+    bytes: &[u8],
+    caps: u16,
+    core: &[VxcChunkEntry],
+    extensions: &[VxcChunkEntry],
+    world: &VoxletWorldBundle,
+) -> Result<Vec<u8>> {
+    let mut entries: Vec<_> = core.iter().chain(extensions).copied().collect();
+    entries.sort_unstable_by_key(|e| e.offset);
+    let mut writer = directory::Writer::new(entries.len(), caps, true)?;
+    for entry in entries {
+        let start = entry.offset as usize;
+        writer.repack(
+            entry,
+            &bytes[start..start + entry.compressed_len as usize],
+            world,
+        )?;
+    }
+    Ok(writer.finish())
 }
 
 impl VxcCoreArchive<'_> {
@@ -342,17 +380,23 @@ impl VxcCoreArchive<'_> {
     }
 
     fn read_surfel(&self, idx: u32, max_tier: u32, budget: &mut usize) -> Result<SurfelAsset> {
-        let first = self.payload(SurfelLodTier, idx, 0)?;
+        let tier = |j| {
+            let (entry, bytes) = self.stored(SurfelLodTier, idx, j)?;
+            let mut positions = None;
+            let raw = entry.unpack_with_positions(bytes, &mut positions)?;
+            Ok::<_, FormatError>((raw, positions))
+        };
+        let (first, positions) = tier(0)?;
         let (mut asset, total, data) = surfel_codec::header(&first)?;
         if total > self.limits.max_surfel_points_per_asset {
             return Err(limit("too many surfel points"));
         }
         let tiers = surfel_codec::tiers(&asset.lod_levels, total);
-        surfel_codec::append(&mut asset, 0, total, data, budget)?;
+        surfel_codec::append(&mut asset, 0, total, data, positions, budget)?;
         drop(first);
         for j in 1..tiers.min((max_tier as usize).saturating_add(1)) {
-            let data = self.payload(SurfelLodTier, idx, narrow(j)?)?;
-            surfel_codec::append(&mut asset, j, total, &data, budget)?;
+            let (data, positions) = tier(narrow(j)?)?;
+            surfel_codec::append(&mut asset, j, total, &data, positions, budget)?;
         }
         asset
             .lod_levels

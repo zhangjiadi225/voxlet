@@ -366,6 +366,8 @@ node examples/authoring/vessel/exercise.mjs target/debug/voxlet target/qa --rend
 
 A [flexible sleeve](../examples/authoring/flex/entity.json) uses two bones. Each node defaults to `{"kind":"rigid"}`. A child can specify `"binding":{"kind":"blend","start":[0,0,-10],"end":[0,0,10]}` in its own rest coordinates. The projected distance along this segment sets the child's smoothstep weight from zero to one. The parent takes the remainder. A `bind` edit replaces this rule under the part's motion lock. The compiler recalculates weights after drawing or resampling and rejects a segment without mixed particles. Joint limits are part of the target document.
 
+For one strip that bends twice, set `"binding":{"kind":"chain","start":[0,0,-10],"end":[0,0,10]}` on the last of three consecutive joints. Author the whole surface in that joint's rest space. The start follows its grandparent, the midpoint follows its parent and the end follows the joint itself. Each half interpolates between adjacent joints with smoothstep. Keep mixed samples on both halves even at the coarsest authoring density. If an overlapping part conceals the first half, move the start into the visible strip. The compiler emits the existing skinned surface format with three palette entries. Older authoring tools need the updated compiler for this source binding.
+
 ```sh
 S=examples/authoring/flex/entity.json
 "$V" entity query "$S" --request '{"op":"pick","rep":"shell","origin":[0,-24,16],"direction":[0,1,0]}'

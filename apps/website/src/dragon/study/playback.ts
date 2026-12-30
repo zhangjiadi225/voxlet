@@ -1,6 +1,6 @@
-import init,* as wasm from '@voxlet/web-full/wasm';
-import binary from '@voxlet/web-full/wasm/voxlet_ffi_bg.wasm?url';
-import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import init,* as wasm from '#voxlet-engine';
+import binary from '#voxlet-binary?url';
+import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web/runtime';
 import { sceneFile } from '../../story/assets';
 import { prepareScene, walkX } from '../../engine/source';
 import { lanternGlow } from '../light';

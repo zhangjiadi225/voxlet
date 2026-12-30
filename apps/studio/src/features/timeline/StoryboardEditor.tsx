@@ -22,6 +22,7 @@ import {
   useI18n,
 } from '../../shared';
 
+import { matchesBundle } from '../projects/bundlePath';
 import { PARTICLE_MOTIONS } from '../../registries';
 import { PARTICLE_EFFECT, reuseParticleEffect } from '../projects';
 import { AGENT_STATES, parseStoryboard, sparkParams, standaloneEvents } from '../../playback';
@@ -237,7 +238,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
       }
       case 'set_shatter': return label + ' · ' + Math.round(event.amount * 100) + '%';
       case 'cross_form_morph': {
-        const target = availableAssets.find(a => a.id === event.target_bundle_path || a.bundleUrl === event.target_bundle_path);
+        const target = availableAssets.find(a => a.id === event.target_bundle_path || matchesBundle(a.bundleUrl, event.target_bundle_path));
         const style = MORPH_STYLE_OPTIONS.find(s => s.value === event.style);
         return (style ? tr(style.label, style.labelZh) : label) + ' → ' + (target?.title ?? event.target_bundle_path);
       }
@@ -258,7 +259,7 @@ export const StoryboardEditor: React.FC<StoryboardEditorProps> = ({
     sorted.length > 0 ? Math.min(Math.max(0, selectedIndex), sorted.length - 1) : -1;
   const activeEvent = clampedSelected >= 0 ? sorted[clampedSelected] : null;
   const morphTarget = activeEvent?.event.kind === 'cross_form_morph' ? activeEvent.event.target_bundle_path : undefined;
-  const boundTarget = availableAssets.find(a => morphTarget && (a.id === morphTarget || a.bundleUrl === morphTarget));
+  const boundTarget = availableAssets.find(a => morphTarget && (a.id === morphTarget || matchesBundle(a.bundleUrl, morphTarget)));
   const binding = useCueBinding(sorted, clampedSelected, meta, inspectBinding);
   const selected = activeEvent?.event;
 

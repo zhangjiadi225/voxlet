@@ -1,4 +1,4 @@
-import type { VoxletEffects } from '@voxlet/web-full/runtime';
+import type { VoxletEffects } from '@voxlet/web/runtime';
 
 export type LightBrush = Pick<VoxletEffects, 'clear' | 'ellipse' | 'rect' | 'segment'>;
 

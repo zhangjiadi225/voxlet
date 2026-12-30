@@ -1,3 +1,4 @@
+import { standalonePath } from './bundlePath.ts';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
 import type { Source } from './sources';
@@ -25,7 +26,7 @@ export class LibraryCache {
     const sizes = new Map<string, number>();
     for (const a of assets) {
       if (a.study && a.bundleBytes) sizes.set(a.id, a.bundleBytes.byteLength);
-      if (pinned.has(a.label) || (a.bundleUrl && pinned.has(a.bundleUrl))) pinned.add(a.id);
+      if (pinned.has(a.label) || (a.bundleUrl && (pinned.has(a.bundleUrl) || pinned.has(standalonePath(a.bundleUrl))))) pinned.add(a.id);
     }
     for (const [id, source] of this.downloads) sizes.set(id, source.bytes.byteLength);
     let bytes = 0;

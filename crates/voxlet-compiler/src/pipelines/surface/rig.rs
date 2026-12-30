@@ -200,12 +200,7 @@ impl SurfaceModel {
                         .map_err(|e| format!("{part}: {e}"))?;
                     let skin = node
                         .binding
-                        .skin(
-                            parent.map(|p| indices[p]),
-                            indices[part],
-                            node.offset,
-                            &samples.points,
-                        )
+                        .skin(&bones, indices[part], &samples.points)
                         .map_err(|e| format!("{part}: {e}"))?;
                     let draw = if !samples.points.is_empty() && !inactive.contains(part) {
                         samples.rank_tiers()?;

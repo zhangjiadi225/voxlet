@@ -6,7 +6,8 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ffmpeg, plate } from './images.mjs';
 import { morpho } from './morpho.mjs';
-import { spirits } from '../../src/registries/featured/bestiary.ts';
+import { installLibrary, readScene, writeLibrary } from './library.mjs';
+import { sharedScenes, spiritScene, spirits } from '../../src/registries/featured/bestiary.ts';
 import { qingqiu } from './models/qingqiu/index.mjs';
 import { qingqiuCamera } from '../../src/registries/featured/qingqiu.ts';
 import { portCamera } from '../../src/registries/featured/nightport.ts';
@@ -40,7 +41,7 @@ const entries = {
     return scene;
   } },
   ...Object.fromEntries([...spirits.map(s => s.id), 'lake'].map(id => [
-    id === 'jiuwei' ? 'qingqiu' : 'qingqiu-' + id,
+    spiritScene(id),
     { camera: qingqiuCamera, build: () => qingqiu(id) },
   ])),
 };
@@ -48,12 +49,14 @@ const fromArt = process.argv[2] === '--from-art';
 mkdirSync(dest, { recursive: true });
 mkdirSync(join(root, 'target'), { recursive: true });
 const work = mkdtempSync(join(root, 'target/studio-featured-'));
+const library = fromArt ? join(work, 'shared') : join(studio, 'art/featured/shared');
+const authored = [];
 async function prepare(id) {
   const { ms = 0, camera, bundle, build } = entries[id];
   const dir = join(work, id);
   mkdirSync(dir);
   const name = 'featured-' + id;
-  const file = bundle ?? (fromArt ? join(dir, 'scene/scene.vxc') : join(work, name + '.vxc'));
+  const file = bundle ?? join(work, name + '.vxc');
   if (fromArt && !bundle) {
     const { source, cast, extra } = await build();
     for (const { directory } of Object.values(cast.assets)) {
@@ -62,6 +65,14 @@ async function prepare(id) {
       run('entity', 'build', json, '--out', join(dir, directory));
     }
     run('entity', 'edit', dir, '--request', JSON.stringify({ mode: 'compose', output: 'scene', cast }));
+    // Pay for denser surface tiers once at authoring time, before visual QA.
+    const args = ['build', join(dir, 'scene/scene.vxc'), '--compact', '--out', file];
+    if (sharedScenes.includes(id)) {
+      const { storage } = JSON.parse(execFileSync(cli, [...args, '--json'], { maxBuffer: 8 << 20 }));
+      authored.push({ id, bytes: readFileSync(file), storage });
+    } else run(...args);
+  } else if (sharedScenes.includes(id)) {
+    writeFileSync(file, (await readScene(library, id)).bytes);
   }
   run('check', file);
   const qa = join(dir, 'qa');
@@ -84,27 +95,31 @@ async function prepare(id) {
   const cover = id === 'lake' ? readFileSync(picture) : ffmpeg(['-i', picture,
     '-vf', 'scale=640:360:flags=lanczos', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe']);
   writeFileSync(join(dest, name + '.png'), cover);
-  copyFileSync(file, join(dest, name + '.vxc'));
+  if (!sharedScenes.includes(id)) copyFileSync(file, join(dest, name + '.vxc'));
   console.log('Checked', id);
 }
 
 try {
   const requested = process.argv.slice(fromArt ? 3 : 2);
-  const ids = requested.length ? requested : Object.keys(entries);
+  const ids = [...new Set(requested.length ? requested : Object.keys(entries))];
+  const shared = sharedScenes.filter(id => ids.includes(id));
   for (const id of ids) {
     if (!Object.hasOwn(entries, id)) throw Error('Unknown Studio scene ' + id);
   }
   if (!fromArt) {
-    for (const archive of ['performances', 'bestiary']) {
-      const files = ids.filter(id => {
-        if (entries[id].bundle) return false;
-        const group = id.startsWith('qingqiu') ? 'bestiary' : 'performances';
-        return group === archive;
-      }).map(id => 'featured-' + id + '.vxc');
-      if (files.length) execFileSync('tar', ['-xf', join(studio, 'art/featured', archive + '.tar.xz'), '-C', work, ...files]);
-    }
+    const files = ids.filter(id => !entries[id].bundle && !sharedScenes.includes(id))
+      .map(id => 'featured-' + id + '.vxc');
+    if (files.length) execFileSync('tar', ['-xf', join(studio, 'art/featured/performances.tar.xz'), '-C', work, ...files]);
   }
   for (const id of ids) await prepare(id);
+  if (shared.length) {
+    if (fromArt) {
+      // A different command-line order must not change the shared file names.
+      authored.sort((a, b) => sharedScenes.indexOf(a.id) - sharedScenes.indexOf(b.id));
+      await writeLibrary(library, authored);
+    }
+    installLibrary(library, dest, shared);
+  }
 } finally {
   rmSync(work, { recursive: true });
 }

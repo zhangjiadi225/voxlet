@@ -5,8 +5,14 @@ edition.workspace = true
 license.workspace = true
 description = "Compact .vxc binary format and universal pixel/voxel world data structures for Voxlet"
 
+[features]
+# Only the offline writer needs the native high-compression encoder.
+compact = ["dep:lz4"]
+
 [dependencies]
+lz4 = { version = "1.28.1", optional = true }
 bincode.workspace = true
+flate2 = "1"
 lz4_flex.workspace = true
 serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true

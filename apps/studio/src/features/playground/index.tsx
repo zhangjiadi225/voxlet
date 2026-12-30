@@ -84,7 +84,8 @@ export function Playground({ show, autoplay }: { show: string | null; autoplay: 
         <button onClick={toggleLang} aria-label={tr('中文', 'English')}>{tr('中', 'EN')}</button>
       </nav>
     </header>
-    <Performance work={work} key={work.asset.id + retry}
+    {/* Keep one stage for all spirits so the renderer can retain shared scenery. */}
+    <Performance work={work} key={work.id + retry}
       chooseSpirit={name=>{
         const next=BESTIARY.find(w=>w.spirit===name);
         if(next) {
@@ -128,16 +129,13 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
   const player = usePerformance(work, cache);
   const { stage, ready, asset, source, error } = player;
   const orbit = asset.category === '3d-voxel' && !asset.isMacroScene;
-  const [revealed, setRevealed] = useState(false);
-  const shown = useRef(false);
+  const [painted, setPainted] = useState('');
+  const revealed = ready && painted === asset.id;
   useEffect(() => {
-    if (!ready || shown.current) return;
-    const frame = requestAnimationFrame(() => {
-      shown.current = true;
-      setRevealed(true);
-    });
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => setPainted(asset.id));
     return () => cancelAnimationFrame(frame);
-  }, [ready]);
+  }, [ready, asset.id]);
   const available = 'gpu' in navigator;
   const label = tr(...work.title);
   const tap = useRef<{ x: number; y: number; id: number; drag?: VoxletCamera } | undefined>(undefined);

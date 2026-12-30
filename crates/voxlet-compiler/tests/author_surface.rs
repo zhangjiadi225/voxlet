@@ -622,3 +622,58 @@ fn sparse_morph_targets_compile_by_stable_point_id_across_lod_reorder() {
     let addr = &parts["axle"].points[idx];
     assert_eq!(parts["axle"].point_id(addr), Some("dot"));
 }
+
+#[test]
+fn morph_index_preserves_patch_names_generated_uvs_and_missing_addresses() {
+    use voxlet_compiler::pipelines::surface::MorphTargetSpec;
+    let mut doc = spindle();
+    let Representation::Surface(model) = doc.representations.get_mut("solid").unwrap() else {
+        panic!()
+    };
+    let node = model.nodes.get_mut("axle").unwrap();
+    node.patches
+        .insert("other".into(), node.patches["mark"].clone());
+    let built = doc.encode("solid").unwrap().decode().unwrap();
+    let SourceMap::Surface { parts } = &built.locations else {
+        panic!()
+    };
+    let map = &parts["axle"];
+    let asset = built
+        .bundle
+        .surfels
+        .iter()
+        .find(|s| s.id.ends_with(".axle"))
+        .unwrap();
+    let find = |name: &str| {
+        map.points
+            .iter()
+            .position(|a| map.patches[a.patch as usize] == name)
+            .unwrap()
+    };
+    let generated = &map.points[find("cylinder")];
+    let mut spec: MorphTargetSpec = serde_json::from_value(json!({
+        "base_geometry_revision":"r","part":"axle","deltas":[
+            {"address":{"kind":"named","patch":"other","point_id":"dot"},"pos_delta":[0,1,0]},
+            {"address":{"kind":"generated","patch":"cylinder","section":generated.section,
+              "uv":generated.uv},"pos_delta":[1,0,0]}
+        ],
+        "critical_points":[{"kind":"named","patch":"mark","point_id":"dot"}]
+    }))
+    .unwrap();
+    let (target, _) = spec.compile_for_part("bend", map, asset).unwrap();
+    let mut expected = [find("other"), find("cylinder")];
+    expected.sort();
+    assert_eq!(
+        target
+            .deltas
+            .iter()
+            .map(|d| d.point_index as usize)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let mut erased = map.clone();
+    erased.points.remove(find("mark"));
+    assert!(spec.compile_for_part("bend", &erased, asset).is_err());
+    spec.critical_points.clear();
+    assert!(spec.compile_for_part("bend", &erased, asset).is_ok());
+}

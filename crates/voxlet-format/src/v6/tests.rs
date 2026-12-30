@@ -191,6 +191,31 @@ fn core_scene_and_extensions_use_v6_and_roundtrip_driver_morph_and_appearance() 
         VXC_SCHEMA_VERSION_V6
     );
     assert!(VxcCoreArchive::open(&encoded, &limits).is_err());
+    let (_, core, _) = split_v6(&encoded, &limits).unwrap();
+    let entry = core
+        .chunks()
+        .iter()
+        .find(|e| e.kind == VxcChunkKind::SurfelLodTier)
+        .unwrap();
+    let record = encoded[HEADER_SIZE..]
+        .as_chunks::<ENTRY_SIZE>()
+        .0
+        .iter()
+        .find(|r| r[0] == VxcChunkKind::SurfelLodTier as u8)
+        .unwrap();
+    assert_eq!(
+        entry.offset,
+        u64::from_le_bytes(record[12..20].try_into().unwrap())
+    );
+    let (world, cache) = decode_reusable(&encoded, &limits).unwrap();
+    assert_eq!(encode_with_cache(&world, Some(&cache)).unwrap(), encoded);
+
+    #[cfg(feature = "compact")]
+    {
+        let (_, packed) = repack_compact(&encoded, &limits).unwrap();
+        let restored = decode(&packed, &limits).unwrap();
+        assert_eq!(restored.encode_vxc().unwrap(), encoded);
+    }
 
     let decoded = VoxletWorldBundle::decode_vxc(&encoded, &limits).unwrap();
     assert_eq!(decoded.rigs[0].extensions, ext_bundle.rigs[0].extensions);

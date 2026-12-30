@@ -118,6 +118,38 @@ impl VoxletEngineRuntime {
         .to_string()
     }
 
+    /// Attachment points and controls from the last completed world pose.
+    /// Unlike geometry inspection this never visits a particle or changes
+    /// the displacement baseline. An invalidated sample stays unavailable.
+    pub fn actor_joints_json(&self, actor_id: &str) -> Option<String> {
+        let observed = self.actor_sample(actor_id)?;
+        let pose = observed.actors.iter().find(|a| a.actor_id == actor_id)?;
+        let rig = self
+            .sim
+            .as_ref()?
+            .bundle
+            .rigs
+            .iter()
+            .find(|r| r.id == pose.rig_id)?;
+        if rig.bones.len() != pose.bones.len() {
+            return None;
+        }
+        let bones: Vec<_> = rig
+            .bones
+            .iter()
+            .zip(&pose.bones)
+            .map(|(bone, m)| json!({"id": bone.id, "world": m.w_axis.truncate().to_array()}))
+            .collect();
+        Some(
+            json!({
+                "actorId": actor_id, "loadGeneration": self.load_generation,
+                "sampleId": observed.frame.frame_id, "bones": bones,
+                "resolvedParams": pose.resolved_params,
+            })
+            .to_string(),
+        )
+    }
+
     /// An empty surface ID selects all surfaces bound to this actor (world scope, no camera offsets).
     pub fn actor_pose_json(&mut self, actor_id: &str, surface_id: &str) -> String {
         let param_version = self

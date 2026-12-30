@@ -201,6 +201,7 @@ name = "voxlet-format"
 version = "1.3.0"
 dependencies = [
  "bincode",
+ "flate2",
  "lz4_flex",
  "serde",
  "thiserror",

@@ -70,7 +70,9 @@ try {
     for (const [key, rep] of Object.entries(entity.representations)) {
       const pixels = rep.kind === 'pixels';
       const kind = pixels ? '2D' : '3D';
-      stage(join(out, rep.vxc_path), {
+      const scene = join(work, name + '-' + key + '.vxc');
+      run('build', join(out, rep.vxc_path), '--compact', '--out', scene);
+      stage(scene, {
         id: 'study-' + name + '-' + key, en: entity.display_name + ' · ' + kind, zh: title + ' · ' + kind,
         spec: rep.resolution, pixels, group: 'studies', localOnly: owner === 'showcase', license: entity.license,
       }, 500);

@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   decodeVoxletEvents,
   encodeVoxletPacket,
+  type VoxletActorJoints,
   type VoxletActorOverrides,
   type VoxletAuthorRequest,
   type VoxletController,
@@ -26,7 +27,7 @@ import {
   type WasmVoxletModule,
 } from '@voxlet/protocol';
 import { authorEntity, type VoxletWebAuthoringOutput } from './authoring.js';
-import { getLiveLayers, inspectionMeta, inspectTake, inspectView, liveLayerHitRegions, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from './inspection.js';
+import { actorJoints, getLiveLayers, inspectionMeta, inspectTake, inspectView, liveLayerHitRegions, pickActorAt, pickLiveLayerAt, runtimeCapabilities, setLayerOverride } from './inspection.js';
 import { loadBundledVoxletWasm } from './wasmLoader.js';
 import { stepObserved, type VoxletComposeEffects } from './frame.js';
 import { createVoxletController } from './control.js';
@@ -72,6 +73,8 @@ export interface VoxletStageHandle extends VoxletController {
   setLayerOverride: (actorId: string, part: string, edit: VoxletLayerOverride | null) => void;
   getPlaybackTelemetry: () => VoxletPlaybackTelemetry | null;
   getPerformance: () => VoxletStagePerformance | null;
+  /** Last completed world pose. Returns null after invalidation until the next frame. */
+  getActorJoints: (actorId: string) => VoxletActorJoints | null;
   getActorPose: (actorId: string, surfaceId?: string) => VoxletPoseResult;
   getActorPoseForView: (
     actorId: string,
@@ -490,6 +493,7 @@ export const VoxletStage = React.forwardRef<VoxletStageHandle, VoxletStageProps>
           return null;
         }
       },
+      getActorJoints: actorId => actorJoints(loaded(), actorId),
       getActorPose: (actorId: string, surfaceId = ''): VoxletPoseResult => {
         const engine = loaded();
         if (!engine) return { ok: false, reason: 'noScene' };

@@ -1,3 +1,4 @@
+import { omitUnusedPlayer } from '../vite/wasm.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,7 +125,7 @@ const external = ['../wasm/voxlet_ffi.js'];
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
-  plugins: [voxletAssetsPlugin(), react()],
+  plugins: [voxletAssetsPlugin(), react(), omitUnusedPlayer()],
   optimizeDeps: {
     exclude: hasBundledWasm ? [] : ['@voxlet/web'],
   },

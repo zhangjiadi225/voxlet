@@ -1,3 +1,4 @@
+import { fetchVoxletBundle } from './bundle.js';
 import type { VoxletHostPacket } from '@voxlet/protocol';
 
 /** One declarative source selection. The engine may still contain the previous
@@ -68,9 +69,7 @@ export class StageSource {
     try {
       let data = this.input;
       if (typeof data === 'string') {
-        const response = await fetch(data, { signal: request.signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status} loading ${data}`);
-        data = new Uint8Array(await response.arrayBuffer());
+        data = await fetchVoxletBundle(data, request.signal);
       }
       if (request.signal.aborted) return false;
       install(data);

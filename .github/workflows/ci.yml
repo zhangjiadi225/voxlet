@@ -118,18 +118,23 @@ jobs:
               exit 1
             fi
           done
-      - name: Check website layers and courier poses
-        run: node --test apps/website/scripts/scene-sources.test.mjs
       - name: Check Studio projects, playback and export
         run: |
           cargo build --locked --manifest-path examples/packs/shanhai-dex/extract/Cargo.toml --target-dir target
           node --experimental-strip-types --test apps/studio/tests/*.mjs
-      - name: Exercise Studio with the matching development compiler
+      - name: Build the matching development compiler for all apps
         run: |
           version=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
           test -n "$version"
           cargo install --locked wasm-bindgen-cli --version "$version"
           cargo build --locked -p voxlet-ffi --target wasm32-unknown-unknown --features web-compiler
           wasm-bindgen --target web --out-dir apps/studio/wasm target/wasm32-unknown-unknown/debug/voxlet_ffi.wasm
-          node --experimental-strip-types --test apps/studio/tests/wasm/*.mjs
+          for app in website desktop-pet; do
+            mkdir -p "apps/$app/wasm"
+            cp -R apps/studio/wasm/. "apps/$app/wasm/"
+          done
+      - name: Check engine packaging, website scenes and authoring
+        run: node --test apps/vite/wasm.test.mjs apps/website/scripts/scene-sources.test.mjs
+      - name: Exercise Studio with the matching development compiler
+        run: node --experimental-strip-types --test apps/studio/tests/wasm/*.mjs
       - run: pnpm run build:apps
