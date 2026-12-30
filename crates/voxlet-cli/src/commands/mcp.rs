@@ -5,6 +5,7 @@
 
 mod convert;
 mod definitions;
+mod effects;
 mod entity;
 mod loop_tools;
 mod placement;
@@ -353,6 +354,7 @@ fn handle_tools_call(session: &mut McpSession, req_id: Value, params: &Value) ->
         "voxlet_render_view" => render::call_render_view(session, args),
         "voxlet_convert_asset" => call_convert_asset(session, args),
         "voxlet_craft_pixel" => call_craft_pixel(session, args),
+        "voxlet_effects" => effects::call(session, args),
         name if entity::NAMES.contains(&name) => entity::call(name, args),
         name if loop_tools::NAMES.contains(&name) => loop_tools::call(session, name, args),
         name if video::NAMES.contains(&name) => video::call(&mut session.media_jobs, name, args)

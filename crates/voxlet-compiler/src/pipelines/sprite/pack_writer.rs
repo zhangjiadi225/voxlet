@@ -10,7 +10,7 @@ use voxlet_format::{
 };
 
 use super::types::{ActionClipRange, DissectSpriteReport};
-use crate::pack::{use_indexed_delta, AssetPackManifest, CardManifestEntry, CompileError};
+use crate::pack::{encode_sprite_palette, AssetPackManifest, CardManifestEntry, CompileError};
 use crate::recipe::SceneRecipeSpec;
 
 pub(crate) fn load_rgba_file(path: &Path) -> Result<RgbaImage, CompileError> {
@@ -236,9 +236,7 @@ pub(crate) fn build_dissected_world_bundle(
         card_palette: Vec::new(),
         indexed_delta_frames: Vec::new(),
     };
-    if use_indexed_delta(params.indexed_delta, card.rgba_frames.len()) {
-        card.encode_indexed_delta(255);
-    }
+    encode_sprite_palette(&mut card, params.indexed_delta);
 
     let bundle = sprite_stage(params.id, rig, &clip_ids, card_h, vec![card]);
     let report = DissectSpriteReport {

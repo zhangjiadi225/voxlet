@@ -10,7 +10,7 @@ import { STAGE_ASSETS } from './registries/featured';
 import {
   ACTION_DURATION_MS, type ShatterOrImplode, playActions, Regalia,
 } from './features/showcase';
-import { VideoExportModal } from './features/exporter';
+import { requireLakeFrame, VideoExportModal } from './features/exporter';
 import {
   MaterialPanel, ProjectPanel, ProjectStatus, useStudioProjects, useWardrobe, Wardrobe,
 } from './features/projects';
@@ -1415,6 +1415,8 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           if (snapshot && calibration.project) {
             const input = captureTake(stage, calibration.project.source.entity_id);
             renderTake(stage, calibration.project, input);
+          } else if (snapshot && presentation?.lake && !transparentBg) {
+            requireLakeFrame(stage.stepObserved);
           } else {
             stage.stepDeterministic(0);
           }

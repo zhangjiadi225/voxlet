@@ -89,6 +89,8 @@ impl crate::VoxletGpuRenderer {
                 stats.write(&self.queue, buffer, &old.points, range);
             }
         }
+        // Particle records include source colors, even at a paused pose.
+        self.surfel_state.pose_revision = self.surfel_state.pose_revision.wrapping_add(1);
         Some(stats)
     }
 }

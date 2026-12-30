@@ -43,7 +43,7 @@ fn mcp_initialize_and_tools_list() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools must be array");
-    assert_eq!(tools.len(), 31);
+    assert_eq!(tools.len(), 32);
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     for name in entity::NAMES {
         assert!(names.contains(&name));
@@ -68,6 +68,7 @@ fn mcp_initialize_and_tools_list() {
         "voxlet_render_view",
         "voxlet_convert_asset",
         "voxlet_craft_pixel",
+        "voxlet_effects",
     ] {
         assert!(names.contains(&expected), "missing MCP tool '{expected}'");
     }

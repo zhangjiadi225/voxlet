@@ -128,13 +128,19 @@ fn card_luma(c: vec3<f32>) -> f32 {
 
 fn sample_card_rgba(tex_meta: vec4<u32>, frame_off: u32, pix_idx: u32) -> vec4<f32> {
     if ((tex_meta.w & 128u) != 0u) {
-        return unpack4x8unorm(s_voxel_pool[frame_off + pix_idx]);
+        return grid_rgba(frame_off | tex_meta.y, pix_idx);
     }
     if ((tex_meta.w & 64u) != 0u) {
         let pal_idx = read_pool_byte(frame_off + pix_idx);
         return unpack4x8unorm(s_voxel_pool[tex_meta.y + pal_idx]);
     }
     return vec4<f32>(0.0);
+}
+
+fn grid_material(grid: vec4u, frame: u32, id: u32) -> u32 {
+    if (grid.y == 0u) { return read_pool_byte(frame + id); }
+    let slot = grid_slot(frame, id);
+    return read_pool_byte(slot);
 }
 
 fn sample_card_bevel_height(
@@ -238,10 +244,10 @@ fn fs_card(in: CardVsOut) -> RaymarchedGbufferOutput {
 
     // Shared-palette cards use index zero for air. Apply the same half-coverage
     // cutout as RGBA cards, blending only when both samples contain material.
-    let dst_idx = read_pool_byte(in.tex_meta.z + pix_idx);
+    let dst_idx = grid_material(in.tex_meta, in.tex_meta.z, pix_idx);
     var src_idx = dst_idx;
     if (blending) {
-        src_idx = read_pool_byte(in.blend_meta.x + pix_idx);
+        src_idx = grid_material(in.tex_meta, in.blend_meta.x, pix_idx);
     }
     let mat_idx = select(src_idx, dst_idx, b >= 0.5);
     if (mat_idx == 0u) {
@@ -328,7 +334,7 @@ fn vs_card_shatter(@builtin(vertex_index) vid: u32, @location(0) pid: u32) -> Sh
         }
         rgb = rgba.rgb;
     } else {
-        let mat_idx = read_pool_byte(inst.tex_meta.z + pid);
+        let mat_idx = grid_material(inst.tex_meta, inst.tex_meta.z, pid);
         if (mat_idx == 0u) {
             return empty;
         }

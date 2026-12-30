@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use voxlet_compiler::inspect_world_bundle;
-use voxlet_format::SpatialInspectReport;
+use voxlet_format::{grid::GridAddress, SpatialInspectReport};
 
 use super::{bundle_summary_json, load_or_compile_world};
 
@@ -100,8 +100,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut as_json = false;
     let mut summary = false;
 
-    for arg in args {
+    let mut particle = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--particle" => {
+                let raw = args.next().ok_or("missing grid address after --particle")?;
+                particle = Some(
+                    serde_json::from_str::<GridAddress>(raw)
+                        .map_err(|e| format!("invalid grid address: {e}"))?,
+                );
+            }
             "--json" => as_json = true,
             "--summary" => summary = true,
             other if !other.starts_with('-') => input = Some(other.to_string()),
@@ -109,11 +118,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
 
+    if summary && particle.is_some() {
+        return Err("choose either --summary or --particle".into());
+    }
     let target = input.ok_or("missing <scene.json | bundle.vxc>")?;
     let bundle = load_or_compile_world(&target)?;
 
     let stdout = io::stdout();
     let mut out = stdout.lock();
+    if let Some(at) = particle {
+        let color = at.read(&bundle).map_err(|e| e.to_string())?;
+        return match writeln!(
+            out,
+            "{}",
+            serde_json::json!({"at": at, "color": color, "occupied": color.occupied()})
+        ) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            Err(e) => Err(format!("failed writing particle: {e}")),
+        };
+    }
     if summary {
         let val = bundle_summary_json(&bundle, Some(&target));
         let res = if as_json {

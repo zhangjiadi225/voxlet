@@ -1,6 +1,6 @@
 import type { VoxletCamera } from '@voxlet/web';
 import type { SceneSettings } from '../../playback/scene.ts';
-import { lakeBackground } from './lake.ts';
+import { lakeBase, lakeSampling } from './lake.ts';
 import { spirits } from './bestiary.ts';
 import { qingqiuCamera } from './qingqiu.ts';
 
@@ -8,7 +8,7 @@ export const visitorCamera: VoxletCamera = {
   target: [0, -97, 213], yaw_rad: 0, pitch_rad: .055, ortho_height_voxels: 526,
 };
 
-const full = { detail: 'full', particleBudget: 1_500_000 } as const;
+const full = lakeSampling;
 
 export interface FeaturedPresentation {
   /** Paint only behind the editor's canvas. Never part of the saved scene. */
@@ -48,9 +48,10 @@ const presentations = new Map<string, FeaturedPresentation>([
     raw: false,
   }],
 ]);
-// Use the original lake painting as scenery only. The editable sprites
-// keep their own camera, pixel scale, lighting and transparent exports.
-const cub = { background: lakeBackground, raw: false, lake: true };
+// Render the native lake scene behind editable sprites on a GPU backdrop.
+// Keep only the solid base colour in CSS; the editable sprites keep their
+// own camera, pixel scale, lighting and transparent exports.
+const cub = { background: lakeBase, raw: false, lake: true };
 for (const spirit of spirits) {
   presentations.set('shanhai-' + spirit.id, cub);
   if (spirit.id !== 'jiuwei') presentations.set('featured-qingqiu-' + spirit.id, qingqiu);

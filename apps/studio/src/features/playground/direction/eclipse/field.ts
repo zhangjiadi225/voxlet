@@ -1,161 +1,142 @@
-import tracks from '../../../../../art/featured/eclipse-tracks.json';
-import particles from './particles.vert?raw';
-import exposure from './exposure.frag?raw';
-import type { chamber } from './timing';
+// Art direction from orbit.py and movement.py (c) 2026 zhangjiadi225, MIT.
+// These pure samples are also used by the native comparison tool.
+import type {
+  VoxletCamera, VoxletColorGrade, VoxletLightEmitter, VoxletLightField, VoxletLightFlare, VoxletLightSample,
+} from '@voxlet/web';
+import tracks from '../../../../../art/featured/eclipse-tracks.json' with { type: 'json' };
+import { framing } from '../../../../playback/framing.ts';
+import { ease, pulse, ramp, turn } from '../light.ts';
+import { chamber, ECLIPSE_SECONDS, wingExposure } from './timing.ts';
 
 type Sample = ReturnType<typeof chamber>;
-const common = `#version 300 es
-precision highp float;
-precision highp int;
-const float tau = 6.28318530718;
-uniform float t, radius, angle, tilt, edge, seal, cut, power;
-uniform vec2 centre, view;
-vec2 heading(float a) { return vec2(cos(a),sin(a)); }
-vec2 rotate(vec2 p, float a) {
-    vec2 dir = heading(a);
-    return dir*p.x + vec2(-dir.y,dir.x)*p.y;
-}
-float bell(float x) { return exp(-x*x); }
-`;
+type Color = [number, number, number];
 
-const pointSpread = `
-in vec3 energy;
-out vec4 light;
-void main() {
-    vec2 w = 1. - abs(2.*gl_PointCoord-1.);
-    light = vec4(energy*w.x*w.y,0.);
-}`;
+const honey: Color = [1, .415, .076], ice: Color = [.063, .41, 1];
+const tint = ([r, g, b]: Color, a: number): Color => [r * a, g * a, b * a];
+const filaments: VoxletLightField['tracks'] = tracks.map(([u, v, intensity, angle, dx, dy, speed]) =>
+  [u, v, intensity, angle, dx, dy, speed]);
 
-const fullscreen = `
-out vec2 uv;
-void main() {
-    uv = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.);
-    gl_Position = vec4(uv*2.-1.,0.,1.);
-}`;
-
-function pipeline(gl: WebGL2RenderingContext, vs: string, fs: string) {
-  const program = gl.createProgram()!;
-  for (const [kind, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
-    const shader = gl.createShader(kind)!;
-    gl.shaderSource(shader, common + source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const info = gl.getAttachedShaders(program)?.map(shader => gl.getShaderInfoLog(shader)).join('\n');
-    gl.deleteProgram(program);
-    throw Error('Eclipse shader: ' + info);
-  }
-  const names = ['t', 'radius', 'angle', 'tilt', 'edge', 'seal', 'cut', 'power'] as const;
-  const floats = names.map(name => [gl.getUniformLocation(program, name), name] as const);
-  const centre = gl.getUniformLocation(program, 'centre');
-  const view = gl.getUniformLocation(program, 'view');
+export function eclipseField(camera: VoxletCamera, points: readonly { world: VoxletCamera['target'] }[]): VoxletLightField {
+  const view = framing({ ...camera, yaw_rad: 0 });
   return {
-    program,
-    use(s: Sample) {
-      gl.useProgram(program);
-      gl.uniform2f(centre, s.x, s.y);
-      gl.uniform2f(view, gl.drawingBufferWidth, gl.drawingBufferHeight);
-      for (const [location, name] of floats) gl.uniform1f(location, s[name]);
-    },
+    tracks: filaments,
+    anchors: points.map(({ world }) => {
+      const [x, y] = view.project(world);
+      return [x, y];
+    }),
+    referenceHeight: 1080, response: .663,
+    diffusion: [[0, .86], [1.44, .42 * 1.23], [2.36, .32 * 1.23], [3.36, .38 * 1.23],
+      [4.9, .41 * 1.23], [6.5, .55 * 1.23]],
   };
 }
 
-// The study's light field is additive and can exceed white by several stops.
-// Without a blendable floating-point target keep the native eclipse visible.
-export function createField(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false });
-  if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) return;
-  const dots = pipeline(gl, particles, pointSpread);
-  const lens = pipeline(gl, fullscreen, exposure);
-  const layer = gl.getUniformLocation(dots.program, 'layer');
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tracks.flat()), gl.STATIC_DRAW);
-  for (const index of [0, 1]) {
-    gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, 4 - index, gl.FLOAT, false, 7 * 4, index * 16);
-    gl.vertexAttribDivisor(index, 1);
+function emitters({ t, edge, power, radius }: Sample, seeded: boolean) {
+  const layers: VoxletLightEmitter[] = [{
+    kind: 'stars', count: 5760, colors: [[.19, .53, 1], [1, .56, .26]],
+    gain: (.6 + .86 * pulse(t, 5.92, .35)) * (1 - .83 * edge * (1 - ease(t, 5.56, 5.95))),
+    controls: [t * turn / ECLIPSE_SECONDS, ease(t, 1.55, 3.71) * (1 - edge),
+      .16 * ease(t, 5.63, 6.47) * (1 - ease(t, 6.47, 8.73)), .33 * pulse(t, 2.69, 1.15)],
+  }];
+  if (seeded && ((t > 1 && t < 3.38) || (t > 5.6 && t < 7.25))) {
+    const release = t < 4;
+    layers.push({
+      kind: release ? 'release' : 'gather', count: 24, samples: 64, seed: 5703,
+      controls: [t - (release ? 1.045 : 5.605), .22, 0, 0],
+      colors: [[.26, .095, 1], [.12, .56, 1], [1, .64, .21], [1, .28, .05], ice, [1, .9, .82]],
+    });
   }
-  const anchors = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, anchors);
-  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
-  gl.vertexAttribDivisor(2, 1);
-  let count = 0;
-  const target = gl.createFramebuffer();
-  const field = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, field);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, field, 0);
-  gl.blendFunc(gl.ONE, gl.ONE);
-  let width = 0, height = 0;
-  return {
-    seed(points: number[]) {
-      count = points.length / 2;
-      gl.bindBuffer(gl.ARRAY_BUFFER, anchors);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
-    },
-    paint(s: Sample) {
-      if (width !== canvas.width || height !== canvas.height) {
-        width = canvas.width;
-        height = canvas.height;
-        gl.viewport(0, 0, width, height);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.enable(gl.BLEND);
-      dots.use(s);
-      gl.uniform1i(layer, 7);
-      gl.drawArrays(gl.POINTS, 0, 5760);
-      if (count && ((s.t > 1 && s.t < 3.38) || (s.t > 5.6 && s.t < 7.25))) {
-        gl.uniform1i(layer, 5);
-        gl.disableVertexAttribArray(0);
-        gl.disableVertexAttribArray(1);
-        gl.enableVertexAttribArray(2);
-        gl.drawArraysInstanced(gl.POINTS, 0, 64 * 24, count);
-        gl.disableVertexAttribArray(2);
-        gl.enableVertexAttribArray(0);
-        gl.enableVertexAttribArray(1);
-      }
-      if (s.power > .0001) {
-        gl.uniform1i(layer, 0);
-        gl.drawArraysInstanced(gl.POINTS, 0, 525, tracks.length);
-        gl.uniform1i(layer, 1);
-        gl.drawArrays(gl.POINTS, 0, 21500);
-        if (s.radius > .001) {
-          gl.uniform1i(layer, 2);
-          gl.drawArrays(gl.POINTS, 0, 51000);
-        }
-      }
-      if (s.t > 5.652 && s.t < 6.7) {
-        gl.uniform1i(layer, 3);
-        gl.drawArrays(gl.POINTS, 0, 46750);
-        gl.uniform1i(layer, 4);
-        gl.drawArrays(gl.POINTS, 0, 1450 * 60);
-      }
-      if (s.t > 5.648 && s.t < 7.77) {
-        gl.uniform1i(layer, 6);
-        gl.drawArrays(gl.POINTS, 0, 46750);
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.disable(gl.BLEND);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      lens.use(s);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    },
-    dispose() {
-      gl.deleteFramebuffer(target);
-      gl.deleteTexture(field);
-      gl.deleteBuffer(buffer);
-      gl.deleteBuffer(anchors);
-      gl.deleteProgram(dots.program);
-      gl.deleteProgram(lens.program);
+  if (power > .0001) {
+    const spread = ease(t, 2.1, 3.27);
+    layers.push({
+      kind: 'filaments', count: 525, gain: power,
+      controls: [t - 3.12, 1 - spread, .9 + .1 * ease(t, 2.34, 3.65), 0],
+      colors: [honey, [1, .183, .036], ice, [.13, .84, 1], [1, .72, .31], [1, .87, .62]],
+    }, {
+      kind: 'dust', count: 21500, gain: power, colors: [honey, [.039, .33, 1]],
+      controls: [t - 3.4, .34 + .66 * spread, 0, 0],
+    });
+    if (radius > .001) layers.push({
+      kind: 'rim', count: 51000, gain: power,
+      colors: [[1, .275, .033], [.034, .38, 1], [1, .71, .22], [1, .85, .62]],
+    });
+  }
+  const age = Math.max(t - 5.652, 0);
+  const ignition = ease(t, 5.648, 5.746);
+  if (t > 5.652 && t < 6.7) {
+    const gain = ignition * (1 - ease(t, 5.96, 6.697));
+    const controls = [age, 1 - Math.exp(-3.26 * age), 0, 0] as const;
+    layers.push({
+      kind: 'shell', count: 46750, controls, gain, colors: [[.24, .67, 1], [1, .54, .12]],
+    }, {
+      kind: 'streaks', count: 1450, samples: 60, seed: 2847, controls, gain,
+      colors: [[.048, .25, 1], [1, .72, .31]],
+    });
+  }
+  if (t > 5.648 && t < 7.77) layers.push({
+    kind: 'fan', count: 46750, gain: ignition * (1 - ease(t, 6.29, 7.77)), colors: [[.041, .38, 1], honey],
+    controls: [age, 1 - (1 - ramp(t, 5.64, 6.92)) ** 3, 0, 0],
+  });
+  return layers;
+}
+
+function flares({ t, angle, power, cut, radius }: Sample) {
+  const result: VoxletLightFlare[] = [];
+  const thin = pulse(t, 5.293, .11), birth = pulse(t, 5.753, .091), echo = pulse(t, 6.515, .267);
+  const amp = 1.39 * pulse(t, 1.21, .096) + 2.5 * thin + 9 * birth + 1.8 * echo;
+  if (amp >= .002) {
+    const cool = Math.min(1, birth * 1.94 + echo * .87);
+    const span = .21 + .57 * thin + .66 * birth + .12 * echo;
+    const q = -.04 * echo, b = q + .7854;
+    result.push({
+      center: [0, 0], color: tint([1 - .72 * cool, .64 - .04 * cool, .25 + .75 * cool], amp),
+      rays: [[q, span, 1, 1], [q + turn / 4, span * .5, .8, .68],
+        [b, span * .33, .66, .18], [b + turn / 4, span * .33, .66, .18],
+        [0, .28 + .71 * birth + .31 * echo, 3.5, .33], [turn / 4, .16 + .37 * birth, 11, .11]],
+      glow: [[.045, .097], [.18, .014]],
+    });
+  }
+  if (power > .001 && radius > .001) {
+    const a = 2.1 + t * 1.32 + angle;
+    const q = -angle - .12;
+    for (const i of [0, 1]) {
+      const r = (i === 0 ? 1 : -1) * 1.022 * radius;
+      const strength = power * (1 - cut) * (.79 + .58 * Math.sin(5 * t + i * 2));
+      result.push({
+        center: [r * Math.cos(a), r * Math.sin(a)], color: tint(i === 0 ? honey : [.085, .42, 1], strength),
+        rays: [[q, .178, .82, 2.8], [-angle, .33, 2, 1.2],
+          [q + turn / 4, .089, .72, 1.8], [q + .7854, .059, .75, .45]],
+        glow: [[.017, .62], [.057, .14]],
+      });
+    }
+  }
+  return result;
+}
+
+export function eclipseFrame(t: number, camera: VoxletCamera, seeded: boolean, mode: 'show' | 'interactive' = 'show') {
+  const s = chamber(t);
+  const disc = ease(t, 1.12, 2.88) * (1 - ease(t, 5.75, 7.55));
+  const zoom = .96 - .34 * disc;
+  const yaw = .19 * (1 - ease(t, .3, 1.8)) - .21 * pulse(t, 7.28, .56);
+  const view = { ...camera, yaw_rad: yaw, ortho_height_voxels: camera.ortho_height_voxels / zoom };
+  const grade: VoxletColorGrade = {
+    brightness: wingExposure(t), saturation: 1.3, sepia: .38 * pulse(t, 6.51, .34),
+  };
+  // The wider show uses the full height. The interactive viewport softens
+  // all four edges, including while the user holds a sample.
+  if (mode === 'interactive') grade.feather = [.07, .06, .07, .06];
+  else grade.frameFeather = [.08, 0, .08, 0];
+  const sample: VoxletLightSample = {
+    time: t, center: [s.x, s.y], angle: s.angle, tilt: s.tilt, radius: s.radius,
+    stretch: s.edge, flatten: s.cut, collapse: s.seal,
+    emitters: emitters(s, seeded), flares: flares(s),
+    atmosphere: {
+      power: s.power, intensity: .76 * (1 - ease(t, 4.84, 5.46) * (1 - ease(t, 5.54, 5.84))),
+      gradient: [[.0025, .015, .047], [.057, .009, .004]],
+      horizon: [.001, .005, .019], cloud: [.014, .002, .012],
+      penumbra: [[.006, .1, .26], [.23, .041, .002]],
+      accents: [tint([.007, .045, .105], pulse(t, 5.89, .28)), tint([.023, .014, .053], pulse(t, 2.22, .55)),
+        tint([.105, .048, .013], pulse(t, 6.33, .38))],
     },
   };
+  return { camera: { ...view, target: framing(view).point(-s.x, -s.y, 0) }, grade, sample };
 }

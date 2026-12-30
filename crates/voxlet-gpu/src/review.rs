@@ -2,7 +2,7 @@
 //! or compute fallback decisions are repeated after removing the target.
 use crate::{GpuError, RenderStats, VoxletGpuRenderer};
 use voxlet_format::VoxletWorldBundle;
-use voxlet_sim::{observation::ActorPose, SimFrameSnapshot};
+use voxlet_sim::{observation::ActorPose, EvaluatedViewFrame, SimFrameSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfelAllocation {
@@ -34,6 +34,7 @@ pub(crate) enum DrawPass<'a> {
     Observation {
         live: bool,
         upscale: u32,
+        poses: Option<&'a [ActorPose]>,
     },
     Capture(&'a mut Vec<SurfelAllocation>),
     Reference {
@@ -47,10 +48,35 @@ impl VoxletGpuRenderer {
     /// Read a frame without advancing emitters or updating per-view LOD history.
     /// Only a live observation may display particles already simulated on this GPU.
     /// Independent replays must not borrow transient effects from the live scene.
+    /// For an alternate camera use `render_view_observation` to rebind actor effects.
     pub fn render_observation(
         &mut self,
         bundle: &VoxletWorldBundle,
         snapshot: &SimFrameSnapshot,
+        size: [u32; 2],
+        upscale: u32,
+        live: bool,
+    ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        self.observe(bundle, snapshot, None, size, upscale, live)
+    }
+
+    /// Read an evaluated camera view, using its own poses for live actor presets.
+    pub fn render_view_observation(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        view: &EvaluatedViewFrame,
+        size: [u32; 2],
+        upscale: u32,
+        live: bool,
+    ) -> Result<(Vec<u8>, RenderStats), GpuError> {
+        self.observe(bundle, &view.frame, Some(&view.actors), size, upscale, live)
+    }
+
+    fn observe(
+        &mut self,
+        bundle: &VoxletWorldBundle,
+        snapshot: &SimFrameSnapshot,
+        poses: Option<&[ActorPose]>,
         [w, h]: [u32; 2],
         upscale: u32,
         live: bool,
@@ -64,7 +90,11 @@ impl VoxletGpuRenderer {
                 snapshot,
                 w,
                 h,
-                DrawPass::Observation { live, upscale },
+                DrawPass::Observation {
+                    live,
+                    upscale,
+                    poses,
+                },
             )
         })
     }

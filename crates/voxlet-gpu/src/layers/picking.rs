@@ -3,7 +3,7 @@
 use super::{Batch, Control, Quad, Source};
 use crate::{GpuError, VoxletGpuRenderer};
 use glam::{Mat2, Vec2};
-use voxlet_format::VoxletWorldBundle;
+use voxlet_format::{grid::GridAddress, VoxletWorldBundle};
 
 mod regions;
 #[cfg(test)]
@@ -17,6 +17,14 @@ pub struct LiveLayerHit<'a> {
     pub frame: u16,
     /// Pointer in the untransformed source canvas, including the crop origin.
     pub local: [f32; 2],
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct LiveParticleHit<'a> {
+    #[serde(flatten)]
+    pub layer: LiveLayerHit<'a>,
+    /// A real contributing source, even on a filtered edge or reduced hole.
+    pub particle: GridAddress,
 }
 
 impl VoxletGpuRenderer {
@@ -45,6 +53,27 @@ impl VoxletGpuRenderer {
     ) -> Result<Option<LiveLayerHit<'a>>, GpuError> {
         self.live_batch(frame_id, output)?
             .pick(bundle, Vec2::from_array(ndc))
+    }
+
+    /// Like pick_live_layer_at, with an editable source address. The drawing
+    /// belongs to the rig. The hit's actor ID identifies its displayed use.
+    pub fn pick_live_particle_at<'a>(
+        &self,
+        bundle: &'a VoxletWorldBundle,
+        frame_id: u64,
+        output: [u32; 2],
+        ndc: [f32; 2],
+    ) -> Result<Option<LiveParticleHit<'a>>, GpuError> {
+        self.live_batch(frame_id, output)?.pick_with(
+            bundle,
+            Vec2::from_array(ndc),
+            |layer, address| {
+                Ok(LiveParticleHit {
+                    layer,
+                    particle: address()?,
+                })
+            },
+        )
     }
 
     fn live_batch(&self, frame_id: u64, output: [u32; 2]) -> Result<&Batch, GpuError> {
@@ -81,6 +110,19 @@ impl Batch {
         bundle: &'a VoxletWorldBundle,
         ndc: Vec2,
     ) -> Result<Option<LiveLayerHit<'a>>, GpuError> {
+        self.pick_with(bundle, ndc, |layer, _| Ok(layer))
+    }
+
+    // Old layer-only probes never allocate IDs or resample large footprints.
+    fn pick_with<'a, T>(
+        &self,
+        bundle: &'a VoxletWorldBundle,
+        ndc: Vec2,
+        hit: impl FnOnce(
+            LiveLayerHit<'a>,
+            &dyn Fn() -> Result<GridAddress, GpuError>,
+        ) -> Result<T, GpuError>,
+    ) -> Result<Option<T>, GpuError> {
         if !ndc.is_finite() || ndc.abs().max_element() > 1. {
             return Err(GpuError::Inspection("invalid live layer coordinates"));
         }
@@ -110,24 +152,35 @@ impl Batch {
                 .find(|r| r.id == actor.rig_id)
                 .ok_or_else(stale)?;
             let part = &rig.bones.get(src.bone).ok_or_else(stale)?.id;
-            let tile = rig
+            let live = rig
                 .extensions
                 .as_ref()
                 .and_then(|ext| ext.live_layers.as_ref())
-                .and_then(|live| {
-                    live.layers
-                        .iter()
-                        .find(|l| usize::from(l.bone_index) == src.bone)
-                })
+                .ok_or_else(stale)?;
+            let tile = live
+                .layers
+                .iter()
+                .find(|l| usize::from(l.bone_index) == src.bone)
                 .and_then(|layer| layer.frames.get(usize::from(src.frame)))
                 .filter(|tile| tile.card_id == card.id)
                 .ok_or_else(stale)?;
-            return Ok(Some(LiveLayerHit {
+            let drawing = LiveLayerHit {
                 actor_id: &actor.id,
                 part,
                 frame: src.frame,
                 local: (local + Vec2::from_array(tile.origin.map(f32::from))).to_array(),
-            }));
+            };
+            return hit(drawing, &|| {
+                let [x, y] = layer.contributor(pixel, step).ok_or_else(stale)?;
+                let [ox, oy] = tile.origin.map(u32::from);
+                Ok(GridAddress::Part {
+                    rig_id: rig.id.clone(),
+                    part: part.clone(),
+                    frame: src.frame,
+                    id: (y + oy) * u32::from(live.canvas[0]) + x + ox,
+                })
+            })
+            .map(Some);
         }
         Ok(None)
     }
@@ -179,11 +232,45 @@ impl<'a> LayerSample<'a> {
             .map_or(p, |(c, _)| c.unbend(p, self.quad.size()))
     }
 
-    fn alpha(&self, at: Vec2) -> f32 {
+    fn source(&self, at: Vec2) -> (Vec2, f32) {
         let sample = ((at + 0.5) / self.size - 0.5) * Vec2::new(2., -2.);
         let p = self.inverse * (sample - self.quad.origin());
         let opacity = self.control.map_or(1., |(c, mask)| c.opacity(mask, p));
-        self.quad.alpha(self.rgba, self.unbend(p)) * opacity
+        (self.unbend(p), opacity)
+    }
+
+    fn alpha(&self, at: Vec2) -> f32 {
+        let (p, opacity) = self.source(at);
+        self.quad.alpha(self.rgba, p) * opacity
+    }
+
+    /// The strongest individual tap of the visible filter footprint. A
+    /// linear fringe can cover the cursor from outside a cropped drawing.
+    fn contributor(&self, pixel: Vec2, step: Vec2) -> Option<[u32; 2]> {
+        let lo = pixel * step;
+        let hi = (pixel + Vec2::ONE) * step;
+        let start = lo.max(self.start).floor().as_uvec2();
+        let end = hi.min(self.end).ceil().max(Vec2::ZERO).as_uvec2();
+        let mut best = None;
+        let mut score = 0.;
+        for y in start.y..end.y {
+            for x in start.x..end.x {
+                let at = Vec2::new(x as f32, y as f32);
+                let (p, opacity) = self.source(at);
+                let size = (at + Vec2::ONE).min(hi) - at.max(lo);
+                self.quad.taps(p, |xy, weight| {
+                    let slot = xy[1] * self.quad.tile[1] + xy[0];
+                    if let Some(&alpha) = self.rgba.get(slot as usize * 4 + 3) {
+                        let coverage = weight * f32::from(alpha) * opacity * size.x * size.y;
+                        if coverage > score {
+                            best = Some(xy);
+                            score = coverage;
+                        }
+                    }
+                });
+            }
+        }
+        best
     }
 
     fn covers(&self, pixel: Vec2, step: Vec2) -> bool {

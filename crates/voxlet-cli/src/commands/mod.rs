@@ -12,6 +12,7 @@ mod craft_pixel;
 mod dissect_layers;
 mod dissect_sprite;
 mod dissect_video;
+mod effects;
 mod entity;
 mod image;
 mod inspect;
@@ -124,11 +125,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "build",
         category: "compose",
-        usage: "build <scene.json | input.vxc> --out <bundle.vxc> [--compact] [--json]",
+        usage: "build <scene.json | input.vxc> --out <bundle.vxc> [--grid-edits <edits.json>] [--compact] [--json]",
         summary: "Build a .vxc scene. --compact adds lossless surface and motion layouts requiring a compatible reader",
         examples: &[
             "voxlet build examples/packs/shanhai-dex/creatures/jiuwei/scene.json --out target/jiuwei.vxc --json",
             "voxlet build input.vxc --compact --out target/compact.vxc",
+            "voxlet build input.vxc --grid-edits changes.json --out target/edited.vxc",
         ],
         run: build::run,
     },
@@ -175,9 +177,21 @@ pub const COMMANDS: &[CommandSpec] = &[
         run: video::run,
     },
     CommandSpec {
+        name: "effects",
+        category: "compose",
+        usage: "effects [<fx.json> ...] [--scene <bundle.vxc | scene.json>] [--example] [--drop-id <id> ...] [--replace-clips] [--shift-ms <i64>] [--out <file.json>] [--json]",
+        summary: "Author, combine, transform, and GPU-free check independent EffectCommand JSON arrays",
+        examples: &[
+            "voxlet effects --example > fx.json",
+            "voxlet effects fx.json --scene target/pet.vxc --json",
+            "voxlet effects base.json overlay.json --scene target/pet.vxc --replace-clips --shift-ms 250 --out target/combined.json",
+        ],
+        run: effects::run,
+    },
+    CommandSpec {
         name: "schema",
         category: "inspect",
-        usage: "schema [<pixel-grid|scene|pack|entity|entity-source|entity-query|entity-edit|planes|storyboard|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
+        usage: "schema [<pixel-grid|scene|pack|entity|entity-source|entity-query|entity-edit|planes|storyboard|effects|host-packet|batch-manifest>] [--example | --schema | --list] [--json]",
         summary: "Print JSON Schema and minimal copy-pasteable valid JSON examples for Voxlet recipes & HostPackets",
         examples: &[
             "voxlet schema --list",
@@ -190,10 +204,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "inspect",
         category: "inspect",
-        usage: "inspect <scene.json | bundle.vxc> [--summary] [--json]",
+        usage: "inspect <scene.json | bundle.vxc> [--summary | --particle <address-json>] [--json]",
         summary: "Export semantic 3D scene graph, spatial diagnostics, or compact --summary host-integration IDs (actors/clips/sockets/presets)",
         examples: &[
             "voxlet inspect bundle.vxc --summary --json",
+            r#"voxlet inspect bundle.vxc --particle '{"rigId":"hero","part":"wing","frame":0,"id":42}'"#,
             "voxlet inspect bundle.vxc --json",
         ],
         run: inspect::run,
@@ -236,11 +251,13 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "render-video",
         category: "export",
-        usage: "render-video <bundle.vxc | scene.json> --out <path> [--storyboard <sb.json> --clock legacy|exact --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent --format mp4|webm|mov|gif|webp|png-seq --json]",
-        summary: "Deterministically render HD animated videos or storyboards via headless GPU",
+        usage: "render-video <bundle.vxc | scene.json> --out <path> [--performance <record.json> | --storyboard <sb.json> --clock legacy|exact --fps 30 --duration-ms 4000 --aspect 16:9|9:16|1:1 --upscale 2 --transparent] [--effects <fx.json> --format mp4|webm|mov|gif|webp|png-seq --json]",
+        summary: "Render videos, storyboards and recorded performances via headless GPU",
         examples: &[
             "voxlet render-video target/pet.vxc --out target/pet.gif --fps 12 --duration-ms 2000 --json",
+            "voxlet render-video target/pet.vxc --effects fx.json --clock exact --out target/pet-fx.mp4",
             "voxlet render-video target/stage.vxc --storyboard reel.json --out target/demo.mp4",
+            "voxlet render-video target/stage.vxc --performance show.json --out target/frames --format png-seq",
         ],
         run: render_video::run,
     },
@@ -443,9 +460,31 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
         .rigs
         .iter()
         .map(|r| {
+            let mut parts = r
+                .bones
+                .iter()
+                .filter_map(|bone| {
+                    let voxlet_format::BoneVisual::PixelCard { card_id, .. } = &bone.visual else {
+                        return None;
+                    };
+                    Some(json!({"part": bone.id, "cardId": card_id}))
+                })
+                .collect::<Vec<_>>();
+            if let Some(live) = r.extensions.as_ref().and_then(|e| e.live_layers.as_ref()) {
+                parts.extend(live.layers.iter().filter_map(|layer| {
+                    let bone = r.bones.get(usize::from(layer.bone_index))?;
+                    Some(json!({
+                        "part": bone.id, "canvas": live.canvas,
+                        "drawings": layer.frames.iter().map(|tile| json!({
+                            "cardId": tile.card_id, "origin": tile.origin,
+                        })).collect::<Vec<_>>()
+                    }))
+                }));
+            }
             json!({
                 "id": r.id,
                 "bones": r.bones.len(),
+                "gridParts": parts,
                 "clips": r.clips.iter().map(|c| &c.id).collect::<Vec<_>>(),
                 "sockets": r.sockets.iter().map(|s| &s.id).collect::<Vec<_>>(),
             })
@@ -486,6 +525,9 @@ pub(crate) fn bundle_summary_json(bundle: &VoxletWorldBundle, source_path: Optio
         },
         "actors": actors,
         "rigs": rigs,
+        "grids": bundle.cards.iter().map(|card| json!({
+            "cardId": card.id, "size": [card.width, card.height], "frames": card.frame_count(), "codec": card.codec_name(),
+        })).collect::<Vec<_>>(),
         "camera_presets": bundle.camera_presets.iter().map(|p| &p.id).collect::<Vec<_>>(),
         "quick_embed": {
             "web_tsx": format!("<VoxletStage bundleUrl={{{bundle_ref}}}{prop} />"),

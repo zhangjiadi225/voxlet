@@ -1,4 +1,5 @@
-import { canvas, cut, local, type Brush, type Cast, type Pose } from './parts';
+import type { VoxletCompositor } from '@voxlet/web/runtime';
+import { canvas, cut, local, type Cast, type Pose } from './parts';
 import { clamp, ease, introMs, mix, type Frame, type Point } from '../story/shots';
 
 // Fill the strips exposed by the moving sail and train with adjacent
@@ -22,25 +23,28 @@ const paths={
   sail:'M8 36L24 11L37 36L42 36L35 41L27 68L17 42L5 36Z',
   city_train:'M10 87L11 34L17 29L40 28L200 6L218 8L219 42L63 86Z',
 };
-const clips=new WeakMap<HTMLCanvasElement,HTMLCanvasElement>();
-export function traffic(c:Brush,cast:Cast){
-  for(const id of ['city_train','sail'] as const){
-    const actor=cast.poses.get(id);
-    if(!actor)continue;
-    const source=cast.sources.get(id)!.tiles[actor.frame];
-    let ink=clips.get(source);
-    if(!ink){
-      ink=cut(source,[0,0,source.width,source.height],paths[id]);
-      clips.set(source,ink);
+export function traffic(c: VoxletCompositor, cast: Cast, firstTexture: number) {
+  // Clip the two source drawings once, keeping every edited animation cel.
+  const layers = (['city_train', 'sail'] as const).map(id => {
+    const frames = cast.sources.get(id)!.tiles.map(source => {
+      const { width, height } = source;
+      const texture = firstTexture++;
+      c.upload(texture, cut(source, [0, 0, width, height], paths[id]));
+      return { texture, width, height };
+    });
+    return { id, frames };
+  });
+  return () => {
+    for (const { id, frames } of layers) {
+      const actor = cast.poses.get(id);
+      if (!actor) continue;
+      const { texture, width, height } = frames[actor.frame];
+      c.quad(actor.x, actor.y, width * actor.scale, height * actor.scale, {
+        texture, angle: actor.angle * Math.PI / 180,
+      });
+      cast.poses.delete(id);
     }
-    c.save();
-    c.translate(actor.x,actor.y);
-    c.rotate(actor.angle*Math.PI/180);
-    c.scale(actor.scale,actor.scale);
-    c.drawImage(ink,0,0);
-    c.restore();
-    cast.poses.delete(id);
-  }
+  };
 }
 
 // A close framing can crop the boat completely. Preserve its place on

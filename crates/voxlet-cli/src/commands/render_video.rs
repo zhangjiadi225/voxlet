@@ -17,14 +17,16 @@ use voxlet_format::{
     AspectPreset, StoryboardEvent, StoryboardEventKind, StoryboardSequence, VoxletWorldBundle,
 };
 use voxlet_gpu::morph::extract_snapshot_morph_points;
-use voxlet_gpu::{HeadlessFramePipeliner, VoxletGpuRenderer};
+use voxlet_gpu::{EffectCommand, HeadlessFramePipeliner, VoxletGpuRenderer};
+use voxlet_sim::observation::ObservedFrame;
 use voxlet_sim::packet::HostPacket;
 use voxlet_sim::timeline::{sample_times, Timeline};
 use voxlet_sim::{CameraState, SimFrameSnapshot, VoxletSimulation};
 
-use super::load_or_compile_world;
+use super::{effects, load_or_compile_world};
 
 mod output;
+mod performance;
 mod storyboard;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,8 @@ struct VideoRenderArgs {
     clock: VideoClock,
     out: PathBuf,
     storyboard: Option<PathBuf>,
+    performance: Option<PathBuf>,
+    effects: Option<PathBuf>,
     fps: Option<u32>,
     duration_ms: Option<u64>,
     width: u32,
@@ -95,6 +99,7 @@ pub(crate) struct RenderVideoRequest {
     pub initial_camera: Option<CameraState>,
     pub initial_night_blend: Option<f32>,
     pub initial_packets: Vec<HostPacket>,
+    pub effects: Vec<EffectCommand>,
 }
 
 pub(crate) struct RenderVideoSummary {
@@ -120,8 +125,14 @@ struct VideoEncoderCtx {
 }
 
 enum FrameSink {
-    PngSequence { dir: PathBuf, index: u32 },
-    Gif { encoder: GifEncoder<fs::File>, delay_ms: u32 },
+    PngSequence {
+        dir: PathBuf,
+        index: u32,
+    },
+    Gif {
+        encoder: GifEncoder<fs::File>,
+        delay_ms: u32,
+    },
     Ffmpeg(Child),
 }
 
@@ -237,9 +248,9 @@ impl FrameSink {
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit());
 
-                let child = cmd.spawn().map_err(|e| {
-                    format!("failed spawning ffmpeg ({}): {e}", ffmpeg.display())
-                })?;
+                let child = cmd
+                    .spawn()
+                    .map_err(|e| format!("failed spawning ffmpeg ({}): {e}", ffmpeg.display()))?;
                 Ok(Self::Ffmpeg(child))
             }
         }
@@ -298,30 +309,53 @@ impl Drop for FrameSink {
 
 pub(crate) fn render_bundle_video(
     bundle: VoxletWorldBundle,
+    req: RenderVideoRequest,
+) -> Result<RenderVideoSummary, String> {
+    render(bundle, req, None)
+}
+
+fn render(
+    bundle: VoxletWorldBundle,
     mut req: RenderVideoRequest,
+    performance: Option<performance::Performance>,
 ) -> Result<RenderVideoSummary, String> {
     if let Some(seq) = req.storyboard.as_mut() {
         sort_storyboard_events(&mut seq.events);
     }
-    let fps = req
-        .fps
+    let fps = performance
+        .as_ref()
+        .map(|p| p.fps)
+        .or(req.fps)
         .or_else(|| req.storyboard.as_ref().map(|s| s.fps))
         .unwrap_or(30)
         .clamp(1, 120);
-    let duration_ms = req
-        .duration_ms
-        .or_else(|| req.storyboard.as_ref().map(|s| s.duration_ms))
-        .unwrap_or(4000)
-        .max(16);
-    let samples = sample_times(duration_ms, fps)?;
-    let total_frames = samples.len() as u32;
+    let duration_ms = if let Some(p) = &performance {
+        req.width = p.width;
+        req.height = p.height;
+        req.upscale = p.upscale;
+        req.transparent = p.transparent;
+        p.duration_ms()
+    } else {
+        req.duration_ms
+            .or_else(|| req.storyboard.as_ref().map(|s| s.duration_ms))
+            .unwrap_or(4000)
+            .max(16)
+    };
+    let mut samples = sample_times(duration_ms, fps)?;
+    let total_frames = performance
+        .as_ref()
+        .map_or(samples.len(), |p| p.frames.len()) as u32;
     let transparent = req.transparent || req.storyboard.as_ref().is_some_and(|s| s.transparent_bg);
     let format = match req.format.as_deref() {
         Some(f) => parse_format(f)?,
         None => infer_output_format(&req.out)?,
     };
 
-    let (width, height) = match req.aspect.or_else(|| req.storyboard.as_ref().map(|s| s.aspect)) {
+    let (width, height) = match req
+        .aspect
+        .or_else(|| req.storyboard.as_ref().map(|s| s.aspect))
+    {
+        _ if performance.is_some() => (req.width, req.height),
         Some(aspect) => aspect.resolve_dimensions(req.width, req.height),
         None => match format {
             OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mov | OutputFormat::Webp => {
@@ -331,6 +365,27 @@ pub(crate) fn render_bundle_video(
         },
     };
 
+    // A recording owns its pixel grid. Never silently rescale it for a video encoder.
+    if performance.is_some()
+        && matches!(format, OutputFormat::Mp4 | OutputFormat::Webm)
+        && (!width.is_multiple_of(2) || !height.is_multiple_of(2))
+    {
+        return Err(
+            "yuv420p needs even dimensions; choose PNG output to preserve an odd canvas".into(),
+        );
+    }
+
+    if !req.effects.is_empty() {
+        let check = effects::check_commands(Some(&bundle), &req.effects);
+        if !check.errors.is_empty() {
+            return Err(format!(
+                "invalid effects ({} error(s)): {}",
+                check.errors.len(),
+                check.errors.join("; ")
+            ));
+        }
+    }
+
     let t_start = Instant::now();
     let mut renderer = VoxletGpuRenderer::new_headless(req.upscale.clamp(1, 8))
         .map_err(|e| format!("wgpu init error: {e}"))?;
@@ -339,6 +394,11 @@ pub(crate) fn render_bundle_video(
         .map_err(|e| format!("GPU upload failed for '{}': {e}", bundle.meta.id))?;
 
     let mut sim = VoxletSimulation::new(bundle);
+    for (idx, cmd) in req.effects.into_iter().enumerate() {
+        renderer
+            .apply_effect_command(&sim.bundle, cmd)
+            .map_err(|e| format!("effects[{idx}]: {e}"))?;
+    }
     if let Some(cam) = req.initial_camera {
         sim.camera = cam;
     }
@@ -403,18 +463,24 @@ pub(crate) fn render_bundle_video(
     let mut pipeliner = HeadlessFramePipeliner::new(dispatch_ctx.renderer, width, height);
     let mut last_snapshot: Option<SimFrameSnapshot> = None;
 
-    for (frame_idx, sample_ms) in samples.enumerate() {
+    let mut recorded = performance.map(|p| p.frames.into_iter());
+    for frame_idx in 0..total_frames {
         if pipeliner.is_full() {
             let (rgba, _stats) = pipeliner
                 .recv_oldest(dispatch_ctx.renderer)
                 .map_err(|e| format!("GPU readback failed at frame {frame_idx}: {e}"))?;
             sink.write_frame(&rgba, width, height)?;
         }
-        let snap = match req.clock {
-            VideoClock::Exact => {
-                dispatch_ctx.sample_exact(&mut timeline, sample_ms, &mut pipeliner)?
-            }
-            VideoClock::Legacy => {
+        let evaluated = match &mut recorded {
+            Some(frames) => dispatch_ctx
+                .replay(frames.next().expect("validated performance frame count"))
+                .map_err(|e| format!("performance frames[{frame_idx}]: {e}"))?,
+            None if req.clock == VideoClock::Exact => dispatch_ctx.sample_exact(
+                &mut timeline,
+                samples.next().expect("validated timeline frame count"),
+                &mut pipeliner,
+            )?,
+            None => {
                 let now = ((frame_idx as f64 * 1000.0) / fps as f64).round() as u64;
                 let start = legacy_cursor;
                 while legacy_cursor < events.len() && events[legacy_cursor].time_ms <= now {
@@ -425,10 +491,22 @@ pub(crate) fn render_bundle_video(
             }
         };
 
+        if dispatch_ctx.renderer.has_effects() {
+            dispatch_ctx.renderer.prepare_effects(
+                &dispatch_ctx.sim.bundle,
+                &evaluated.frame,
+                &evaluated.actors,
+                [width, height],
+            );
+        }
         pipeliner
-            .submit_frame(dispatch_ctx.renderer, &dispatch_ctx.sim.bundle, &snap)
+            .submit_frame(
+                dispatch_ctx.renderer,
+                &dispatch_ctx.sim.bundle,
+                &evaluated.frame,
+            )
             .map_err(|e| format!("GPU render failed at frame {frame_idx}: {e}"))?;
-        last_snapshot = Some(snap);
+        last_snapshot = Some(evaluated.frame);
     }
 
     while pipeliner.in_flight() > 0 {
@@ -442,7 +520,10 @@ pub(crate) fn render_bundle_video(
     output
         .publish()
         .map_err(|e| format!("failed to publish '{}': {e}", req.out.display()))?;
-    let bytes = fs::metadata(&req.out).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let bytes = fs::metadata(&req.out)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.len());
     Ok(RenderVideoSummary {
         out_path: req.out.display().to_string(),
         format: format!("{format:?}"),
@@ -459,6 +540,11 @@ pub(crate) fn render_bundle_video(
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let parsed = parse_args(args)?;
+    let performance = parsed
+        .performance
+        .as_deref()
+        .map(performance::Performance::load)
+        .transpose()?;
     let storyboard = match &parsed.storyboard {
         Some(path) => {
             let text = fs::read_to_string(path)
@@ -475,8 +561,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .and_then(Path::parent)
         .map(Path::to_path_buf);
 
+    let effects = match &parsed.effects {
+        Some(path) => effects::load_effects_file(path)?,
+        None => Vec::new(),
+    };
+
     let bundle = load_or_compile_world(&parsed.input)?;
-    let summary = render_bundle_video(
+    let summary = render(
         bundle,
         RenderVideoRequest {
             out: parsed.out,
@@ -504,7 +595,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             initial_camera: None,
             initial_night_blend: None,
             initial_packets: Vec::new(),
+            effects,
         },
+        performance,
     )?;
 
     if parsed.as_json {
@@ -535,7 +628,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             summary.fps,
             summary.duration_ms,
             summary.format,
-            if summary.transparent { ", transparent" } else { "" },
+            if summary.transparent {
+                ", transparent"
+            } else {
+                ""
+            },
             summary.out_path,
         );
     }
@@ -546,6 +643,9 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
     let mut input: Option<String> = None;
     let mut out: Option<PathBuf> = None;
     let mut storyboard: Option<PathBuf> = None;
+    let mut performance = None;
+    let mut replay_conflict = None;
+    let mut effects: Option<PathBuf> = None;
     let mut clock = VideoClock::default();
     let mut fps: Option<u32> = None;
     let mut duration_ms: Option<u64> = None;
@@ -562,6 +662,23 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
 
     let mut i = 0;
     while i < args.len() {
+        if matches!(
+            args[i].as_str(),
+            "--clock"
+                | "--storyboard"
+                | "--fps"
+                | "--duration-ms"
+                | "--width"
+                | "--height"
+                | "--aspect"
+                | "--upscale"
+                | "--clip"
+                | "--preset"
+                | "--tour"
+                | "--transparent"
+        ) {
+            replay_conflict = Some(&args[i]);
+        }
         match args[i].as_str() {
             "--out" | "-o" => {
                 i += 1;
@@ -577,6 +694,18 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
                 i += 1;
                 storyboard = Some(PathBuf::from(
                     args.get(i).ok_or("missing --storyboard <file.json>")?,
+                ));
+            }
+            "--performance" => {
+                i += 1;
+                performance = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --performance <file.json>")?,
+                ));
+            }
+            "--effects" => {
+                i += 1;
+                effects = Some(PathBuf::from(
+                    args.get(i).ok_or("missing --effects <file.json>")?,
                 ));
             }
             "--fps" => {
@@ -630,11 +759,7 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
             }
             "--clip" => {
                 i += 1;
-                clip = Some(
-                    args.get(i)
-                        .ok_or("missing --clip <clip_id>")?
-                        .to_string(),
-                );
+                clip = Some(args.get(i).ok_or("missing --clip <clip_id>")?.to_string());
             }
             "--preset" => {
                 i += 1;
@@ -662,11 +787,16 @@ fn parse_args(args: &[String]) -> Result<VideoRenderArgs, String> {
         i += 1;
     }
 
+    if let (Some(_), Some(option)) = (&performance, replay_conflict) {
+        return Err(format!("--performance supplies the recorded timing, view and controls and cannot be combined with {option}"));
+    }
     Ok(VideoRenderArgs {
         input: input.ok_or("missing <scene.json | bundle.vxc> input path")?,
         clock,
         out: out.ok_or("--out <output_path> is required")?,
         storyboard,
+        performance,
+        effects,
         fps,
         duration_ms,
         width,
@@ -739,17 +869,46 @@ struct DispatchCtx<'a> {
 }
 
 impl DispatchCtx<'_> {
-    fn evaluate(&mut self, dt_ms: f32) -> SimFrameSnapshot {
-        if dt_ms == 0. {
-            return self.sim.evaluate_snapshot();
+    fn evaluate(&mut self, dt_ms: f32) -> ObservedFrame {
+        if !self.renderer.has_effects() {
+            let frame = if dt_ms == 0. {
+                self.sim.evaluate_snapshot()
+            } else {
+                self.renderer.advance_cross_form_morph(
+                    dt_ms,
+                    self.sim.curve_p1,
+                    self.sim.curve_p2,
+                    self.sim.morph_arc_strength,
+                );
+                self.sim.step(dt_ms)
+            };
+            return ObservedFrame {
+                frame,
+                actors: Vec::new(),
+            };
         }
-        self.renderer.advance_cross_form_morph(
-            dt_ms,
-            self.sim.curve_p1,
-            self.sim.curve_p2,
-            self.sim.morph_arc_strength,
-        );
-        self.sim.step(dt_ms)
+        let base = if dt_ms == 0. {
+            self.sim.evaluate_rendered()
+        } else {
+            self.renderer.advance_cross_form_morph(
+                dt_ms,
+                self.sim.curve_p1,
+                self.sim.curve_p2,
+                self.sim.morph_arc_strength,
+            );
+            self.sim.step_rendered(dt_ms)
+        };
+        self.main_view(base)
+    }
+
+    fn main_view(&self, base: ObservedFrame) -> ObservedFrame {
+        match self.sim.evaluated_main_view(&base) {
+            Some(view) => ObservedFrame {
+                frame: view.frame,
+                actors: view.actors,
+            },
+            None => base,
+        }
     }
 
     fn sample_exact(
@@ -757,16 +916,20 @@ impl DispatchCtx<'_> {
         timeline: &mut Timeline<'_, StoryboardEvent>,
         target_ms: u64,
         pipeliner: &mut HeadlessFramePipeliner,
-    ) -> Result<SimFrameSnapshot, String> {
+    ) -> Result<ObservedFrame, String> {
         for step in timeline.steps_to(target_ms)? {
             self.dispatch(step.events, None)?;
-            let snapshot = self.evaluate(step.dt_ms as f32);
+            let evaluated = self.evaluate(step.dt_ms as f32);
             if step.present {
-                return Ok(snapshot);
+                return Ok(evaluated);
+            }
+            if self.renderer.has_effects() {
+                self.renderer
+                    .advance_unpresented_effects(evaluated.frame.time_ms, &evaluated.actors);
             }
             // Keep the final viewport for LOD and shatter history. A burst
             // starts at its own zero-delta boundary before its age advances.
-            pipeliner.advance_frame(self.renderer, &self.sim.bundle, &snapshot);
+            pipeliner.advance_frame(self.renderer, &self.sim.bundle, &evaluated.frame);
         }
         unreachable!("a timeline always yields its target sample")
     }
@@ -1119,7 +1282,7 @@ mod tests {
         assert!(parse_args(&args).is_err());
     }
 
-    fn pixel_scene() -> VoxletWorldBundle {
+    pub(super) fn pixel_scene() -> VoxletWorldBundle {
         let recipe = crate::commands::schema::lookup("pixel-grid").unwrap();
         let grid = serde_json::from_value((recipe.example)()).unwrap();
         let (bytes, _) = voxlet_compiler::craft_pixel_grid_to_vxc(&grid).unwrap();
@@ -1274,7 +1437,10 @@ mod tests {
             sim: &mut sim,
             renderer: &mut renderer,
         };
-        let first = ctx.sample_exact(&mut timeline, 0, &mut pipeline).unwrap();
+        let first = ctx
+            .sample_exact(&mut timeline, 0, &mut pipeline)
+            .unwrap()
+            .frame;
         assert_eq!(first.time_ms, 0);
         assert_eq!(first.night_blend, 0.25);
         assert!(ctx.renderer.is_cross_form_morph_active());
@@ -1282,7 +1448,10 @@ mod tests {
         pipeline
             .submit_frame(ctx.renderer, &ctx.sim.bundle, &first)
             .unwrap();
-        let snapshot = ctx.sample_exact(&mut timeline, 100, &mut pipeline).unwrap();
+        let snapshot = ctx
+            .sample_exact(&mut timeline, 100, &mut pipeline)
+            .unwrap()
+            .frame;
         assert_eq!(pipeline.in_flight(), 1);
         assert!(ctx.renderer.persistent_particles_active());
         assert!(ctx.renderer.is_cross_form_morph_active());
@@ -1295,7 +1464,10 @@ mod tests {
         pipeline
             .submit_frame(ctx.renderer, &ctx.sim.bundle, &snapshot)
             .unwrap();
-        let later = ctx.sample_exact(&mut timeline, 120, &mut pipeline).unwrap();
+        let later = ctx
+            .sample_exact(&mut timeline, 120, &mut pipeline)
+            .unwrap()
+            .frame;
         assert!(later.particle_bursts.is_empty());
         assert!(!ctx.renderer.is_cross_form_morph_active());
         assert_eq!(pipeline.in_flight(), 2);
@@ -1339,5 +1511,134 @@ mod tests {
         assert_eq!(collect_due(&mut cursor, 1000), vec![500]);
         assert_eq!(collect_due(&mut cursor, 2000), vec![1500]);
         assert_eq!(collect_due(&mut cursor, 3000), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn parse_args_accepts_effects_flag_and_rejects_missing_value() {
+        let missing: Vec<String> = ["a.vxc", "--out", "frames", "--effects"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert!(parse_args(&missing).is_err());
+
+        let valid: Vec<String> = ["a.vxc", "--out", "frames", "--effects", "fx.json"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let parsed = parse_args(&valid).unwrap();
+        assert_eq!(parsed.effects, Some(PathBuf::from("fx.json")));
+    }
+
+    #[test]
+    fn render_bundle_video_rejects_invalid_effects_before_gpu_or_output() {
+        let dir = voxlet_compiler::media::storage::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let out_dir = dir.path().join("frames");
+        let bad = effects::parse_effects_value(&json!([{
+            "op": "play",
+            "id": "bad",
+            "startMs": 0,
+            "tracks": [{
+                "durationMs": 200,
+                "at": { "actor": "missing_actor" },
+                "color": 0xff0000u32,
+                "effect": { "kind": "glow", "radius": 8.0 }
+            }]
+        }]))
+        .unwrap();
+        let err = render_bundle_video(
+            pixel_scene(),
+            RenderVideoRequest {
+                out: out_dir.clone(),
+                clock: VideoClock::Exact,
+                storyboard: None,
+                storyboard_dir: None,
+                fps: Some(10),
+                duration_ms: Some(200),
+                width: 64,
+                height: 64,
+                aspect: None,
+                upscale: 1,
+                clip: None,
+                preset: None,
+                tour: false,
+                transparent: false,
+                format: Some("png-seq".into()),
+                initial_camera: None,
+                initial_night_blend: None,
+                initial_packets: Vec::new(),
+                effects: bad,
+            },
+        );
+        assert!(err.is_err());
+        assert!(!out_dir.exists());
+    }
+
+    #[test]
+    fn render_bundle_video_schedules_effects_with_unpresented_steps_and_preserves_empty_output() {
+        if matches!(
+            VoxletGpuRenderer::new_headless(1),
+            Err(voxlet_gpu::GpuError::NoAdapter)
+        ) {
+            return;
+        }
+        let dir = voxlet_compiler::media::storage::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let scene = pixel_scene();
+        let actor_id = scene.actors[0].id.clone();
+
+        let render_frames = |name: &str, fx: Vec<EffectCommand>| -> Vec<Vec<u8>> {
+            let out_dir = dir.path().join(name);
+            let summary = render_bundle_video(
+                scene.clone(),
+                RenderVideoRequest {
+                    out: out_dir.clone(),
+                    clock: VideoClock::Exact,
+                    storyboard: None,
+                    storyboard_dir: None,
+                    fps: Some(10),
+                    duration_ms: Some(200),
+                    width: 64,
+                    height: 64,
+                    aspect: None,
+                    upscale: 1,
+                    clip: None,
+                    preset: None,
+                    tour: false,
+                    transparent: false,
+                    format: Some("png-seq".into()),
+                    initial_camera: None,
+                    initial_night_blend: None,
+                    initial_packets: Vec::new(),
+                    effects: fx,
+                },
+            )
+            .unwrap();
+            assert_eq!(summary.frames, 2);
+            (0..2)
+                .map(|i| fs::read(out_dir.join(format!("frame_{i:05}.png"))).unwrap())
+                .collect()
+        };
+
+        let baseline_a = render_frames("base_a", Vec::new());
+        let baseline_b = render_frames("base_b", Vec::new());
+        assert_eq!(baseline_a, baseline_b);
+
+        // Expires during the 50 ms unpresented substep between 0 ms and 100 ms.
+        let fx = effects::parse_effects_value(&json!([{
+            "op": "play",
+            "id": "flash",
+            "startMs": 0,
+            "tracks": [{
+                "durationMs": 40,
+                "at": { "actor": actor_id },
+                "color": 0xffd700u32,
+                "alpha": 1.0,
+                "depth": 0.0,
+                "effect": { "kind": "glow", "radius": 24.0 }
+            }]
+        }]))
+        .unwrap();
+        let with_fx = render_frames("with_fx", fx);
+        assert_ne!(with_fx[0], baseline_a[0]);
+        assert_eq!(with_fx[1], baseline_a[1]);
     }
 }

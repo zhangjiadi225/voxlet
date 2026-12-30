@@ -114,8 +114,8 @@ pub struct CardInstanceGpu {
     pub anchor_yaw: [f32; 4],
     pub size_pivot: [f32; 4],
     /// `[0] = (width & 0xFFFF) | ((height & 0xFFFF) << 16)`,
-    /// `[1] = palette_word_offset` (`u32` word offset for per-card indexed palette, `0` otherwise),
-    /// `[2] = frame_offset` (`u32` word offset for RGBA8, byte offset for indexed/material-palette),
+    /// `[1]` = palette word offset, sparse grid flag, or zero for direct columns,
+    /// `[2]` = word offset for RGBA8 and sparse tables, byte offset for direct index columns,
     /// `[3] = (outline_group << 8) | facing_code` (bits 0..5 = facing, bit 6 = card-indexed, bit 7 = rgba8).
     pub tex_meta: [u32; 4],
     pub wind_pitch: [f32; 4],
@@ -228,9 +228,9 @@ pub(crate) struct CardPoolMeta {
     pub pivot_uv: [f32; 2],
     /// Low 6 bits (`& 63`) = `CardFacing` code (0/1/2); bit 6 (`64`) = per-card 256-color indexed palette; bit 7 (`128`) = true-color RGBA8 `u32` word pool.
     pub facing_code: u32,
-    /// `u32` word offset in `s_voxel_pool` of this card's 256-entry RGBA8 palette (`0` for non-indexed cards).
+    /// Word offset of the 256-entry palette, SPARSE for page tables, otherwise zero.
     pub palette_word_offset: u32,
-    /// Byte offsets for material-palette and per-card indexed cards, or `u32` word offsets for RGBA8 true-color cards.
+    /// Byte offsets for dense indices, word offsets for RGBA8 and sparse tables.
     pub frame_offsets: Vec<u32>,
 }
 

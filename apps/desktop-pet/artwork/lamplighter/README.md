@@ -1,6 +1,6 @@
 # The lamplighter
 
-The live desktop uses the [Starbridge Courier](../star-courier/). Its [seated fallback](../../src/art/visitor/poses.pixel.json) is a pixel-grid pose adapted from the original painting. The local artwork archive retains the painting, the portrait and clothing layers, and seven animation sheets. The [timings](clips.ts) and [compiler](build.mjs) can still rebuild the previous animation.
+The live desktop uses the [Starbridge Courier](../star-courier/). The local artwork archive retains the painting, the portrait and clothing layers, and seven animation sheets. The [timings](clips.ts) and [compiler](build.mjs) can still rebuild the previous animation.
 
 [Landmarks](../../src/art/visitor/rig.ts) guide the [reference builder](rig/build.mjs). The builder assembles an entity with 30 parented layers. It registers the wrist, elbow, ankle and neck pivots, separate eye, mouth and hand drawings, book and lantern, ponytail and eleven tail joints. The engine handles parent transforms, filtering and compositing.
 

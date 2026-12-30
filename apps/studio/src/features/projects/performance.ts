@@ -6,7 +6,7 @@ import {
   applyScene, assertApplied, equipmentPackets, eventPacket, playbackClock,
   type Equipment, type SceneState,
 } from '../../playback/index.ts';
-import { lakeCanvas } from '../exporter/lake.ts';
+import { lakeCanvas, renderLakeFrame, type LakeCanvas } from '../exporter/lake.ts';
 import { featuredPresentation } from '../../registries/featured/presentation.ts';
 import type { StudioProject } from './sources.ts';
 import { cueProblem, ProjectProblem } from '../../shared/problem.ts';
@@ -221,6 +221,7 @@ export async function createPerformance(
   const { scene, board } = project;
   const renderer = await openRenderer(mod, size, scene.upscale, signal);
   const { engine, canvas, close } = renderer;
+  let backdrop: LakeCanvas | undefined;
   try {
     // Leave room for motion on square and portrait output without changing the editor camera.
     const frameCamera = (camera: VoxletCamera) => scene.fitFrame ? {
@@ -246,7 +247,8 @@ export async function createPerformance(
       }
     }
     const hasLake = onLake || [...destinations].some(([id, meta]) => featuredPresentation(id, meta.bundleId)?.lake);
-    const backdrop = !particlesOnly && !board.transparent_bg && hasLake ? await lakeCanvas(size) : undefined;
+    backdrop = !particlesOnly && !board.transparent_bg && hasLake
+      ? await lakeCanvas(size, mod, signal) : undefined;
     signal.throwIfAborted();
     const applyStyle = () => send(engine, {
       cmd: 'setRenderStyle', ...style, transparent_bg: onLake || style.transparent_bg,
@@ -277,10 +279,13 @@ export async function createPerformance(
       if (packet.cmd === 'setNightBlend') night = packet.value;
       send(engine, packet);
     };
-    const step = playbackClock(board.events, dt => engine.stepDeterministic!(dt), dispatch);
+    const step = playbackClock(board.events, dt => {
+      if (backdrop) renderLakeFrame(engine, dt);
+      else engine.stepDeterministic!(dt);
+    }, dispatch);
     return {
       canvas: backdrop?.canvas ?? canvas, allLayersHidden,
-      close() { backdrop?.canvas.remove(); close(); },
+      close() { backdrop?.close(); close(); },
       render(time) {
         signal.throwIfAborted();
         if (renderer.closed) throw Error('Preview closed');
@@ -289,6 +294,7 @@ export async function createPerformance(
       },
     };
   } catch (error) {
+    backdrop?.close();
     close();
     throw error;
   }

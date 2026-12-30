@@ -59,6 +59,70 @@ The equivalent timed storyboard event works in Studio and `voxlet render-video`.
   The actor clock keeps advancing. Playing or scrubbing an actor in Studio clears a
   global shatter or implode. At rest the renderer uses the original asset path.
 
+## Composing motion, surface transfer and weather
+
+Use a `preset` track to sweep any of the eight actor motions between two phases.
+The last active preset on an actor overrides its manual cue. Other actors keep their
+own cues. At the end of the preset the underlying cue resumes at its current phase.
+The original material and surface samples still belong to the actor. A preset's
+`color` and `glow` apply to an optional glow at the anchor.
+
+```ts
+import { weatherTrack } from '@voxlet/web/runtime';
+
+stage.sendEffectCommand({
+  op: 'play', id: 'handoff', startMs: 0,
+  tracks: [
+    { at: { actor: 'left' }, durationMs: 1600, color: 0xb1eeff,
+      effect: { kind: 'preset', motion: 'wind', from: 0, to: 1, ease: 'smooth' } },
+    { at: { actor: 'left' }, durationMs: 1400, delayMs: 100, color: 0xb1eeff,
+      fadeOutMs: 240, effect: {
+        kind: 'field', count: 180, seed: 73, size: 2, endSize: 0.6,
+        to: { actor: 'right' }, curve: [0, 0, 8], spread: 1.2, vortex: 2,
+        release: 0.04, stagger: 0.32, ease: 'smooth', endColor: 0xffbe50,
+      } },
+    weatherTrack('splash', { at: { actor: 'right' }, delayMs: 1350 }),
+  ],
+});
+```
+
+The two actors must exist. Either endpoint can also name a bone or socket. For
+`field`, the default source is one point. Use `source: {kind:'line', end:[5,0,0]}`,
+`{kind:'plane', u:[5,0,0], v:[0,5,0]}` or `{kind:'model', asset:'body'}` for a
+line, parallelogram or a local surface. `targetModel` with `to` maps the same
+particle indices onto a second surface. The model points are bound once at play
+time. Each sample uses the two current attachment transforms. Movement of the
+entire anchor after release still moves the analytical path. For independently
+simulated debris use the persistent emitter.
+
+The GPU evaluates each lane from its seed and cycle time. `release` holds it
+at its source, `stagger` spreads departures across a cycle and their sum must
+be below one. `cycles` is a positive integer no greater than `durationMs`.
+`flow` distributes phases for continuous emission. A negative `attraction`
+repels. `wind`, `acceleration`, `velocity`, `curve`, `vortex`, `turbulence`,
+and `spread` control the trajectory. Use `material` (`pixel`, `disc` or
+`mist`), `glow` and the optional end size, alpha and color for appearance.
+`weatherTrack` builds ordinary editable field tracks for rain, snow, smoke,
+fire, splash and ash. A field reserves `count` of the shared instance budget.
+
+## Optical layers and transparent composition
+
+`lightField` installs reusable orbit and anchor data. `lightSample` supplies a
+complete instant with a time in seconds, emitters, atmosphere and optional flares.
+The renderer computes point energy into a floating-point target, combines up
+to six diffusion scales, applies the response curve and screens the light over
+the scene. Replacing the field clears its last sample. Send `field: null` to
+remove it. `grade` controls subject exposure, saturation, contrast, sepia, edge
+masks, a crop and up to three successive alpha shadows. Use `grade: null` to
+reset. The [optical types](../packages/protocol/src/post.ts) specify units.
+
+For multiple canvases, `createVoxletCompositor` in `@voxlet/web/runtime` accepts
+premultiplied grids and captures from a live surface, then draws ordered quads,
+gradients and timed masks. `draw()` returns false on a skipped presentation.
+Retry the same time when exporting and release the compositor with `free()`.
+Concurrent canvases in one browser module and thread share the GPU device.
+Each retains its own scene and frame state. The final release destroys the device.
+
 ## Mounted renderers
 
 The Web stage and React Native view expose `sendEffectCommand(command)` on the mounted handle.
@@ -177,7 +241,7 @@ a visible shadow by itself. Leave `depth` unset to preserve floor occlusion.
 A new `play` with the same ID replaces all tracks in place and resets history. The renderer
 checks every binding, number range and allocation budget first. Invalid input returns an
 error and preserves the previous clip. `{ op: 'cancel', id: 'relay' }` rejects unknown or
-retired IDs. `{ op: 'clear' }` removes all scheduled clips and restores the scene clock.
+retired IDs. `{ op: 'clear' }` removes all scheduled clips, resets optical layers and restores the scene clock.
 Loading a new bundle resets tracks, clock, host primitives and card projections.
 
 Time defaults to the scene's integer milliseconds. For controlled playback send
@@ -224,7 +288,10 @@ poses at the same boundaries and prepare effects before each draw.
 ## Host primitives and Rust integration
 
 For a custom view-space overlay, fill a reusable `new VoxletEffects(width, height)` with
-`ellipse`, `rect` or `segment`. Call `clear()` before refilling it. Return the batch from
+`ellipse`, `rect`, `segment`, `ring`, `glow`, `cone`, `star` or `flare`. Pass `'screen'`
+as the third constructor argument to screen light over the scene. An optional fourth
+argument sets left/right, top and bottom edge widths in whole percentages for that
+light layer. Call `clear()` before refilling it. Return the batch from
 the optional synchronous `stepObserved` callback or call `batch.submit(engine)` before a
 step. Never re-enter the engine from the callback. This layer draws after scheduled tracks
 for one playback submission only. Omitting the next batch removes it. Live observations using

@@ -11,6 +11,7 @@
 //! - [`types`]          — Pod GPU buffer layouts, error types, and render statistics.
 
 mod camera_uniform;
+pub mod composition;
 pub mod effects;
 use effects::actor_particles;
 pub use effects::{EffectCommand, STRIDE as VIEW_EFFECT_STRIDE};
@@ -21,7 +22,7 @@ mod headless;
 pub use headless::HeadlessFramePipeliner;
 mod layers;
 pub use hand_drawn::HandDrawnProof;
-pub use layers::LiveLayerHit;
+pub use layers::{LiveLayerHit, LiveParticleHit};
 #[cfg(all(feature = "native-media", not(target_arch = "wasm32")))]
 pub mod media;
 pub mod mesher;
@@ -194,6 +195,16 @@ impl<K: Copy + Eq + std::hash::Hash> CardBufferCache<K> {
         key: K,
         build: impl FnOnce() -> Option<Vec<T>>,
     ) -> Option<CardBuffer> {
+        self.get_or_upload_with(device, key, wgpu::BufferUsages::VERTEX, build)
+    }
+
+    fn get_or_upload_with<T: bytemuck::Pod>(
+        &mut self,
+        device: &wgpu::Device,
+        key: K,
+        usage: wgpu::BufferUsages,
+        build: impl FnOnce() -> Option<Vec<T>>,
+    ) -> Option<CardBuffer> {
         self.clock += 1;
         if let Some(hit) = self.entries.get_mut(&key) {
             hit.last_used = self.clock;
@@ -209,7 +220,7 @@ impl<K: Copy + Eq + std::hash::Hash> CardBufferCache<K> {
             buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("voxlet-card-effect-instances"),
                 contents: bytes,
-                usage: wgpu::BufferUsages::VERTEX,
+                usage,
             }),
             pair_count: data.len() as u32,
             byte_len,
@@ -238,33 +249,16 @@ fn opaque_pixel_indices(
     meta: &mut CardPoolMeta,
     frame: usize,
 ) -> Option<Vec<u32>> {
-    let pixels = card.width as usize * card.height as usize;
-    let mut indices = Vec::new();
-    if card.is_indexed_palette() {
-        let mut decoder = meta.accessor.as_mut()?.frames(card);
-        for (i, &idx) in decoder.decode_indices(frame)?.iter().enumerate() {
-            if card
-                .card_palette
-                .get(idx as usize)
-                .is_some_and(|rgba| rgba[3] >= 128)
-            {
-                indices.push(i as u32);
-            }
-        }
-    } else if let Some(rgba) = card.rgba_frames.get(frame) {
-        for (i, px) in rgba.as_chunks::<4>().0.iter().take(pixels).enumerate() {
-            if px[3] >= 128 {
-                indices.push(i as u32);
-            }
-        }
-    } else {
-        for (i, &mat) in card.frames.get(frame)?.iter().take(pixels).enumerate() {
-            if mat != 0 {
-                indices.push(i as u32);
-            }
-        }
-    }
-    Some(indices)
+    use voxlet_format::grid::{GridColor, GridFrame};
+    let grid = GridFrame::new(card, frame, meta.accessor.as_mut())?;
+    Some(
+        grid.particles()
+            .filter_map(|(id, color)| match color {
+                GridColor::Rgba([_, _, _, alpha]) if alpha < 128 => None,
+                _ => Some(id),
+            })
+            .collect(),
+    )
 }
 
 #[derive(Default)]
@@ -345,6 +339,8 @@ pub struct VoxletGpuRenderer {
     view_effects: Option<effects::ViewEffects>,
     actor_particles: Option<actor_particles::Renderer>,
     timeline: effects::EffectTimeline,
+    post: Option<Box<effects::post::Processor>>,
+    submitted_post: effects::post::PostState,
 
     brick_inst_buf: wgpu::Buffer,
     brick_inst_cap: usize,
@@ -657,6 +653,8 @@ impl VoxletGpuRenderer {
             view_effects: None,
             actor_particles: None,
             timeline: effects::EffectTimeline::default(),
+            post: None,
+            submitted_post: effects::post::PostState::default(),
             brick_shatter_cache: None,
             chunk_meshes: Vec::new(),
             brick_frame_offsets: Vec::new(),
@@ -814,23 +812,37 @@ impl VoxletGpuRenderer {
         };
         let (vw, vh) = Self::view_size(upscale, output_w, output_h);
         let mut frustum = compute_camera_frustum(bundle, snapshot, vw, vh, self.light_count);
+        let cues = match self.view_effects.as_mut() {
+            Some(fx) if show_live_effects => fx.actor_cues(
+                &pass,
+                snapshot,
+                &frustum.uniform.view_proj,
+                &self.timeline.presets,
+            ),
+            _ => &snapshot.actor_particles,
+        };
         // Whole-scene transitions own the source geometry. Paired measurement
         // passes also need the unmodified draws on both sides of the comparison.
-        let actor_fx = if !snapshot.actor_particles.is_empty()
+        let actor_fx = if !cues.is_empty()
             && snapshot.shatter_amount <= 0.001
             && self.cross_form_morph.is_none()
             && self.surfel_state.surfel_morph.is_none()
             && !matches!(&pass, DrawPass::Capture(_) | DrawPass::Reference { .. })
         {
             let renderer = self.actor_particles.get_or_insert_with(|| {
-                actor_particles::Renderer::new(&self.device, &self.scene_bgl)
+                actor_particles::Renderer::new(
+                    &self.device,
+                    &self.scene_bgl,
+                    &self.surfel_compute_pipeline,
+                )
             });
             renderer.prepare(
                 &self.device,
-                &self.queue,
                 actor_particles::Sources {
+                    cues,
                     bundle,
                     snapshot,
+                    surfaces: &self.surfel_state,
                     bricks: &self.brick_frame_offsets,
                     cards: &mut self.card_frame_offsets,
                     live: show_live_effects,
@@ -1302,6 +1314,16 @@ impl VoxletGpuRenderer {
                 })
         };
         let mut encoder = new_encoder();
+        if let Some(renderer) = self.actor_particles.as_mut().filter(|_| actor_fx.is_some()) {
+            renderer.encode(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.scene_bg,
+                &self.surfel_cam_bg,
+                &self.surfel_state,
+            );
+        }
 
         if !observing {
             particle_emitter::encode_step(
@@ -1647,6 +1669,7 @@ impl VoxletGpuRenderer {
                     &self.device,
                     &self.queue,
                     &mut self.timeline,
+                    snapshot,
                     frustum.uniform.view_proj,
                 );
             }
@@ -1691,6 +1714,23 @@ impl VoxletGpuRenderer {
             }
         }
 
+        // A live observation must use the last submitted controls, including
+        // during a pending clear. Reference and geometry passes bypass grading.
+        if show_live_effects && !observing {
+            self.submitted_post.clone_from(&self.timeline.post);
+        }
+        let post = if show_live_effects {
+            effects::post::Processor::prepare(
+                &mut self.post,
+                &self.device,
+                self.surface_format,
+                [output_w, output_h],
+                &self.submitted_post,
+            )
+        } else {
+            None
+        };
+        let scene_output = post.as_ref().map_or(output_view, |p| &p.scene);
         if layers.len() > 0 {
             self.layers
                 .get_or_insert_with(|| layers::Compositor::new(&self.device, self.surface_format))
@@ -1699,14 +1739,14 @@ impl VoxletGpuRenderer {
                     &mut encoder,
                     &self.voxel_pool_sbuf,
                     targets,
-                    output_view,
+                    scene_output,
                     &layers,
                 );
         } else {
             let mut bpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("voxlet-blit-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: output_view,
+                    view: scene_output,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1722,6 +1762,16 @@ impl VoxletGpuRenderer {
             bpass.set_pipeline(&self.blit_pipeline);
             bpass.set_bind_group(0, &targets.blit_bind_group, &[]);
             bpass.draw(0..3, 0..1);
+        }
+        if let Some(post) = post {
+            post.encode(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                output_view,
+                &self.submitted_post,
+                playback || layers.len() == 0,
+            );
         }
 
         let _submission = self.queue.submit(std::iter::once(encoder.finish()));
@@ -1740,7 +1790,7 @@ impl VoxletGpuRenderer {
             persistent_particles_capacity: self
                 .persistent
                 .as_ref()
-                .map_or(0, |_| particle_emitter::CAPACITY),
+                .map_or(0, |emitter| emitter.capacity()),
             #[cfg(not(target_arch = "wasm32"))]
             surfel_compute_draws,
             #[cfg(not(target_arch = "wasm32"))]

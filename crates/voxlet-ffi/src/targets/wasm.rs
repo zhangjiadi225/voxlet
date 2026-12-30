@@ -2,6 +2,8 @@
 
 #[cfg(feature = "web-compiler")]
 mod authoring;
+#[cfg(feature = "player")]
+mod surface;
 
 #[cfg(feature = "web-compiler")]
 use voxlet_compiler::{
@@ -23,6 +25,8 @@ use {
 #[wasm_bindgen]
 pub struct WasmVoxletEngine {
     runtime: VoxletEngineRuntime,
+    // Release the shared device after this engine's renderer and surface.
+    _canvas_device: Option<std::rc::Rc<surface::SharedDevice>>,
 }
 
 #[cfg(feature = "player")]
@@ -33,6 +37,7 @@ impl WasmVoxletEngine {
     pub fn create_headless() -> WasmVoxletEngine {
         WasmVoxletEngine {
             runtime: VoxletEngineRuntime::new(256, 1),
+            _canvas_device: None,
         }
     }
 
@@ -48,68 +53,26 @@ impl WasmVoxletEngine {
         canvas: HtmlCanvasElement,
         pixel_upscale: u32,
     ) -> Result<WasmVoxletEngine, JsValue> {
-        let width = canvas.width().max(16);
-        let height = canvas.height().max(16);
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::BROWSER_WEBGPU,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let surface = instance
-            .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
-
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| JsValue::from_str(&format!("No WebGPU adapter available: {e}")))?;
-
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("voxlet-web-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::Performance,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
-
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.has_srgb_suffix())
-            .or_else(|| caps.formats.first().copied())
-            .unwrap_or(wgpu::TextureFormat::Rgba8Unorm);
-
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width,
-            height,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            present_mode: wgpu::PresentMode::Fifo,
-            // Preserve transparent pixels and composited effects over page content.
-            alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
-        surface.configure(&device, &config);
-
+        let surface::CanvasSurface {
+            shared,
+            surface,
+            config,
+            device,
+            queue,
+        } = surface::CanvasSurface::new(canvas).await?;
+        let format = config.format;
         let renderer = VoxletGpuRenderer::with_device(device, queue, format, pixel_upscale);
         let mut runtime = VoxletEngineRuntime::new(256, pixel_upscale);
         runtime.gpu = Some(EmbeddedSurfaceState {
-            instance,
+            instance: shared.instance.clone(),
             surface,
             config,
             renderer,
         });
-        Ok(WasmVoxletEngine { runtime })
+        Ok(WasmVoxletEngine {
+            runtime,
+            _canvas_device: Some(shared),
+        })
     }
 
     #[wasm_bindgen(js_name = loadVxc)]

@@ -15,13 +15,13 @@ export function actorPhase(progress: number) {
 
 // The native point sprites cover less of a pixel than the solid wing.
 // Balance their luminous energy across both changes of renderer.
-export function wingExposure(t: number, hasField: boolean) {
+export function wingExposure(t: number) {
   const phase = actorPhase(t / ECLIPSE_SECONDS);
   const landed = ECLIPSE_SECONDS - returnLead;
   if (phase === 0) return 1.24;
   if (phase === 1) return .96 + .28 * ease(t, landed, landed + .35);
   const dim = ease(t, 1.56, 2.49) * (1 - ease(t, 6.34, 6.57));
-  return 1.87 * (1 - dim) + (hasField ? .03 : .64) * dim;
+  return 1.87 * (1 - dim) + .03 * dim;
 }
 
 // Time is the sampled score in seconds. All lengths are fractions of

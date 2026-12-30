@@ -320,6 +320,9 @@ export type VoxletLiveLayerPick =
         actorId: string;
         part: string;
         frame: number;
+        /** Rig drawing and row-major source canvas ID of a contributing particle.
+         * Older engines provide only the continuous pointer coordinates. */
+        particle?: { rigId: string; part: string; frame: number; id: number };
         /** Original drawing canvas coordinates, top-left origin, positive Y down. */
         local: [number, number];
       } | null;
@@ -783,6 +786,7 @@ export interface VoxletObservedFrame {
     position: VoxletPoint3;
     clip: string | null;
     progress: number;
+    resolvedParams?: VoxletResolvedParamValue[];
     bones: { id: string; position: VoxletPoint3 }[];
     sockets: {
       id: string;
@@ -851,6 +855,15 @@ export interface WasmVoxletEngineInstance {
 }
 
 export interface WasmVoxletModule {
+  WasmVoxletCompositor?: {
+    createOnCanvas(canvas: HTMLCanvasElement): Promise<{
+      uploadGrid(id: number, width: number, height: number, rgba: Uint8Array): void;
+      capture(id: number, surface: HTMLCanvasElement): void;
+      remove(id: number): void;
+      draw(width: number, height: number, quads: Float32Array): boolean;
+      free(): void;
+    }>;
+  };
   sceneCompilerVersion?(): string;
   authorEntity?(requestJson: string): WasmAuthoringOutput;
   createAuthoringSession?(): WasmAuthoringSession;

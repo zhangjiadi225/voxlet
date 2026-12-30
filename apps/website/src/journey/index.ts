@@ -1,3 +1,7 @@
+import * as wasm from '#voxlet-engine';
+import { createVoxletCompositor } from '@voxlet/web/runtime';
+import { uploadSky } from '../stage/air';
+import { frameSkipped } from '../story/assets';
 import { duration } from '../dragon/timing';
 import { clamp, direction, ease, end, overlook, worldAt, type Frame } from '../story/shots';
 import { stamp } from '../engine/beacon';
@@ -11,10 +15,11 @@ import type { Landscape } from '../landscape';
 
 export type Road = Crossing & { assemble?: (batch: LightBrush) => void };
 
-export function street(canvas:HTMLCanvasElement,landscape:Landscape,cast:Cast){
-  const c=canvas.getContext('2d')!;
+export async function street(canvas: HTMLCanvasElement, landscape: Landscape, cast: Cast) {
+  const c = await createVoxletCompositor(canvas, wasm);
+  try { uploadSky(c, cast); } catch (error) { c.free(); throw error; }
   let heldAt=0,breath=0;
-  return (f:Frame,density:number):Road|undefined=>{
+  function paint(f: Frame, density: number): Road | undefined {
     const {width:w,height:h}=f;
     // The page can wait at the links for any length of time. Keep
     // breathing, then unwind only the residual phase during a rewind.
@@ -31,13 +36,14 @@ export function street(canvas:HTMLCanvasElement,landscape:Landscape,cast:Cast){
     if(canvas.width!==Math.round(w*density)||canvas.height!==Math.round(h*density)){
       canvas.width=Math.round(w*density);
       canvas.height=Math.round(h*density);
-      c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     }
     const a=crossing(f,breath*ease(overlook,end,f.ms));
-    c.clearRect(0,0,w,h);
+    c.frame(w, h);
     const assemble=sky(c,f,a,landscape,cast);
+    if (!c.draw()) throw frameSkipped;
     return {...a,assemble};
-  };
+  }
+  return { paint, close: () => c.free() };
 }
 
 export function embers(batch: LightBrush, f: Frame, a: Road) {

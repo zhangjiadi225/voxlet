@@ -24,7 +24,7 @@ pub const DEFAULT_MAX_SURFEL_POINTS_PER_FRAME: u32 = 650_000;
 mod patch;
 mod pose;
 pub use patch::SurfaceUpload;
-use pose::PoseUpload;
+pub(crate) use pose::PoseUpload;
 mod sampling;
 pub(crate) use sampling::Sampling;
 
@@ -66,6 +66,86 @@ pub(crate) struct GpuSurfelAsset {
     pub double_sided: bool,
     pub unlit_shading: bool,
     pub lod_levels: Vec<SurfelLodLevel>,
+}
+
+impl GpuSurfelAsset {
+    // Surface draws and actor effects must address the same point, matrix,
+    // morph and material streams. Only ordinary draws apply staging and PBR.
+    pub(crate) fn source_uniform(
+        &self,
+        inst: &EvaluatedSurfelInstance,
+        sampling: Sampling,
+        slot: u32,
+        weights: &[f32],
+        prefix: u32,
+    ) -> SurfelDrawUniformGpu {
+        let start = inst.morph_weight_offset as usize;
+        let count = inst.morph_weight_count.min(self.morph_target_count);
+        // A neutral expression needs no per-point morph lookups.
+        let morph = self.morph_data_buf.is_some()
+            && weights
+                .get(start..start + count as usize)
+                .is_some_and(|w| w.iter().any(|&v| v != 0.));
+        let flags = u32::from(inst.is_skinned && self.is_skinned)
+            | (u32::from(self.has_ext_joints) << 1)
+            | (u32::from(morph) << 7)
+            | (u32::from(inst.material_override.is_some()) << 8);
+        let (rgb, pbr) = material_fields(inst.material_override);
+        let [base, end] = sampling.interval.unwrap_or([sampling.count; 2]);
+        SurfelDrawUniformGpu {
+            bounds_min_rscale: glam::Vec3::from(self.bounds_min)
+                .extend(self.radius_scale)
+                .to_array(),
+            bounds_max_lodmul: glam::Vec3::from(self.bounds_max)
+                .extend(sampling.radius)
+                .to_array(),
+            meta_counts: [
+                inst.matrix_offset,
+                inst.matrix_count,
+                inst.outline_group as u32,
+                flags,
+            ],
+            weight_ramp: inst.weight_ramp.to_array(),
+            sample_params: [sampling.count, base, end, slot],
+            morph_params: [
+                prefix + inst.morph_weight_offset,
+                count,
+                self.point_count,
+                0,
+            ],
+            material_override_rgb: rgb,
+            material_override_pbr: pbr,
+            ..SurfelDrawUniformGpu::zeroed()
+        }
+    }
+
+    pub(crate) fn bindings<'a>(
+        &'a self,
+        uniform: &'a wgpu::Buffer,
+        matrices: &'a wgpu::Buffer,
+        weights: &'a wgpu::Buffer,
+        dummy: &'a wgpu::Buffer,
+        output: Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
+    ) -> Vec<wgpu::BindGroupEntry<'a>> {
+        let mut entries = Vec::with_capacity(8);
+        let mut bind = |binding, buffer: &'a wgpu::Buffer| {
+            entries.push(wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            });
+        };
+        bind(0, uniform);
+        bind(1, &self.points_buf);
+        bind(2, &self.skin_buf);
+        bind(4, matrices);
+        if let Some((points, indirect)) = output {
+            bind(5, points);
+            bind(6, indirect);
+        }
+        bind(7, self.morph_data_buf.as_ref().unwrap_or(dummy));
+        bind(8, weights);
+        entries
+    }
 }
 
 /// Packs sparse morph targets into a CSR-like `Vec<u32>` matching `surfel.wgsl`:
@@ -197,6 +277,7 @@ pub(crate) struct SurfelRendererState {
     low_usage_frames: u8,
     pub indirect_buf: wgpu::Buffer,
     pub buf_generation: u64,
+    pub pose_revision: u64,
     cached_draw_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
     cached_compute_bgs: Vec<Option<(usize, u64, Arc<wgpu::BindGroup>)>>,
     pub max_points_per_frame: u32,
@@ -212,6 +293,10 @@ pub(crate) struct SurfelRendererState {
 }
 
 impl SurfelRendererState {
+    pub(crate) fn weight_prefix(&self) -> u32 {
+        self.stage.prefix.len() as u32
+    }
+
     pub(crate) fn release_scratch(&mut self) {
         self.low_usage_frames = 0;
         self.pretransformed_buf = None;
@@ -269,6 +354,7 @@ impl SurfelRendererState {
             low_usage_frames: 0,
             indirect_buf,
             buf_generation: 1,
+            pose_revision: 0,
             cached_draw_bgs: Vec::new(),
             cached_compute_bgs: Vec::new(),
             max_points_per_frame: DEFAULT_MAX_SURFEL_POINTS_PER_FRAME,
@@ -1057,7 +1143,9 @@ impl SurfelRendererState {
             }
         };
         self.trim_scratch(scratch);
-        if visible.is_empty() {
+        // Replaced surfaces still need the exact pose for the actor particle
+        // pass, including frames where no ordinary surface draws remain.
+        if visible.is_empty() && !hidden.contains(&true) {
             return (Vec::new(), 0);
         }
 
@@ -1076,7 +1164,7 @@ impl SurfelRendererState {
             self.cached_draw_bgs.clear();
             self.cached_compute_bgs.clear();
         }
-        self.skin_upload.write(
+        let skin_changed = self.skin_upload.write(
             queue,
             &self.skin_mats_buf,
             0,
@@ -1106,12 +1194,18 @@ impl SurfelRendererState {
             );
             self.stage.pending = false;
         }
-        self.weight_upload.write(
+        let weights_changed = self.weight_upload.write(
             queue,
             &self.morph_weights_buf,
             prefix,
             bytemuck::cast_slice(&snapshot.surfel_morph_weights),
         );
+        if skin_changed || weights_changed {
+            self.pose_revision = self.pose_revision.wrapping_add(1);
+        }
+        if visible.is_empty() {
+            return (Vec::new(), 0);
+        }
         if scratch > self.pretransformed_cap {
             self.pretransformed_cap = scratch
                 .next_power_of_two()
@@ -1185,25 +1279,6 @@ impl SurfelRendererState {
             total_active_surfels += active_count as usize;
 
             let use_ewa = intact && !use_point_list;
-            // A neutral expression needs no per-particle morph lookups.
-            // Keep its slot so later weights never move when it wakes up.
-            let start = inst.morph_weight_offset as usize;
-            let count = inst.morph_weight_count.min(asset.morph_target_count);
-            let use_morph = asset.morph_data_buf.is_some()
-                && snapshot
-                    .surfel_morph_weights
-                    .get(start..start + count as usize)
-                    .is_some_and(|weights| weights.iter().any(|&w| w != 0.));
-            let has_mat_override = inst.material_override.is_some();
-            let flags = (if inst.is_skinned && asset.is_skinned { 1u32 } else { 0 })
-                | (if asset.has_ext_joints { 2u32 } else { 0 })
-                | (if inst.outline_enabled { 4u32 } else { 0 })
-                | 8u32 // 4-vertex tangent quad for both EWA and circular disc shatter
-                | (if asset.double_sided { 16u32 } else { 0 })
-                | (if asset.unlit_shading { 32u32 } else { 0 })
-                | (if use_ewa { 64u32 } else { 0 })
-                | (if use_morph { 128u32 } else { 0 })
-                | (if has_mat_override { 256u32 } else { 0 });
             let slot = if ordered && v.compute {
                 let start = output_offset;
                 output_offset += active_count;
@@ -1213,48 +1288,30 @@ impl SurfelRendererState {
             };
             let vertex_count = 4u32;
 
-            let (mat_rgb, mat_pbr) = material_fields(inst.material_override);
-            let [base, end] = v.sample_interval.unwrap_or([active_count, active_count]);
-            let uniform = SurfelDrawUniformGpu {
-                bounds_min_rscale: [
-                    asset.bounds_min[0],
-                    asset.bounds_min[1],
-                    asset.bounds_min[2],
-                    asset.radius_scale,
-                ],
-                bounds_max_lodmul: [
-                    asset.bounds_max[0],
-                    asset.bounds_max[1],
-                    asset.bounds_max[2],
-                    lod_mul,
-                ],
-                // Only the shatter/implode branch reads these bounds. Keeping
-                // them neutral otherwise avoids a uniform write per moving part.
-                centroid_extent: if intact {
-                    [0.; 4]
-                } else {
-                    inst.world_centroid.extend(inst.bounds_radius).to_array()
+            let mut uniform = asset.source_uniform(
+                inst,
+                Sampling {
+                    count: active_count,
+                    radius: lod_mul,
+                    interval: v.sample_interval,
                 },
-                meta_counts: [
-                    inst.matrix_offset,
-                    inst.matrix_count,
-                    inst.outline_group as u32,
-                    flags,
-                ],
-                weight_ramp: inst.weight_ramp.to_array(),
-                sample_params: [active_count, base, end, slot],
-                morph_params: [
-                    prefix as u32 + inst.morph_weight_offset,
-                    count,
-                    asset.point_count,
-                    0,
-                ],
-                material_override_rgb: mat_rgb,
-                material_override_pbr: mat_pbr,
-                staging: self
-                    .stage
-                    .uniform(snapshot, inst.actor_index, inst.binding_index),
-            };
+                slot,
+                &snapshot.surfel_morph_weights,
+                prefix as u32,
+            );
+            uniform.meta_counts[3] |= (if inst.outline_enabled { 4u32 } else { 0 })
+                | 8u32 // 4-vertex tangent quad for both EWA and circular disc shatter
+                | (if asset.double_sided { 16u32 } else { 0 })
+                | (if asset.unlit_shading { 32u32 } else { 0 })
+                | (if use_ewa { 64u32 } else { 0 });
+            // Only shatter/implode reads these bounds. Keep the other
+            // uniforms unchanged when only joint transforms move.
+            if !intact {
+                uniform.centroid_extent = inst.world_centroid.extend(inst.bounds_radius).to_array();
+            }
+            uniform.staging = self
+                .stage
+                .uniform(snapshot, inst.actor_index, inst.binding_index);
             let (buffer, params) = &mut self.draw_ubufs[i];
             params.write(
                 queue,
@@ -1280,56 +1337,19 @@ impl SurfelRendererState {
             let bg = match cached {
                 Some((idx, gen, bg)) if *idx == asset_idx && *gen == generation => Arc::clone(bg),
                 _ => {
-                    // Direct and compute paths have identical inputs. Only compute writes
-                    // the shared output records and atomic draw arguments.
-                    let mut entries = vec![
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: buffer.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: asset.points_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: asset.skin_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: self.skin_mats_buf.as_entire_binding(),
-                        },
-                    ];
-                    if v.compute {
-                        entries.extend([
-                            wgpu::BindGroupEntry {
-                                binding: 5,
-                                resource: self
-                                    .pretransformed_buf
-                                    .as_ref()
-                                    .unwrap()
-                                    .as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 6,
-                                resource: self.indirect_buf.as_entire_binding(),
-                            },
-                        ]);
-                    }
-                    entries.extend([
-                        wgpu::BindGroupEntry {
-                            binding: 7,
-                            resource: asset
-                                .morph_data_buf
-                                .as_ref()
-                                .unwrap_or(&self.dummy_u32_buf)
-                                .as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 8,
-                            resource: self.morph_weights_buf.as_entire_binding(),
-                        },
-                    ]);
+                    let output = v.compute.then(|| {
+                        (
+                            self.pretransformed_buf.as_ref().unwrap(),
+                            &self.indirect_buf,
+                        )
+                    });
+                    let entries = asset.bindings(
+                        buffer,
+                        &self.skin_mats_buf,
+                        &self.morph_weights_buf,
+                        &self.dummy_u32_buf,
+                        output,
+                    );
                     let bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some(label),
                         layout,

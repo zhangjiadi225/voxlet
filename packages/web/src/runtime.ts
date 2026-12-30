@@ -8,4 +8,7 @@ export * from './gestures.js';
 export * from './control.js';
 export { createVoxletTurnTools } from './turnTools.js';
 export * from './effects.js';
+export * from './weather.js';
+export * from './particleLayer.js';
 export * from './recording/index.js';
+export * from './compositor.js';

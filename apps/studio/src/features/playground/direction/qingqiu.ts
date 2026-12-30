@@ -1,11 +1,11 @@
-import type { VoxletCamera, VoxletStageHandle } from '@voxlet/web';
-import { onBank, plumeStart, qingqiuCamera } from '../../../registries/featured/qingqiu';
-import { framing } from '../../../playback/framing';
-import { viewBetween } from '../stage';
-import { ease, flare, glow, gold, ice, pulse, ramp, seed, turn, type Pen } from './light';
+import type { VoxletCamera, VoxletEffects, VoxletStageHandle, VoxletObservedFrame } from '@voxlet/web';
+import { onBank, plumeStart, qingqiuCamera } from '../../../registries/featured/qingqiu.ts';
+import { framing } from '../../../playback/framing.ts';
+import { viewBetween } from '../stage.ts';
+import { dot, ease, flare, glow, gold, hex, ice, pulse, ramp, seed, turn, type Ink } from './light.ts';
 
-import { placement, portrait, spirits, type Spirit } from '../../../registries/featured/bestiary';
-import { ember, disperse, presence, groupPose, lakeLight, processionTime } from './metamorphosis';
+import { placement, portrait, spirits, type Spirit } from '../../../registries/featured/bestiary.ts';
+import { ember, disperse, presence, groupPose, lakeLight, processionTime } from './metamorphosis.ts';
 type Point = VoxletCamera['target'];
 
 const shot=(u:number,v:number,h:number,yaw:number,pitch=.115): VoxletCamera =>
@@ -39,32 +39,31 @@ export function encounterView(t: number,s:Spirit) {
 
 // Sample real sockets so breath, tilting ears, camera turns and scale all
 // agree with the location of a flame. The host only adds radiance and sparks.
-export function foxLight(c: Pen, engine: VoxletStageHandle, view: VoxletCamera, t: number,
+export function foxLight(fx: VoxletEffects, frame: VoxletObservedFrame, view: VoxletCamera, t: number,
   cub=1, guardian=1, fan=1) {
   const {project}=framing(view);
   const h=view.ortho_height_voxels;
-  function sparks(p:Point, color:string, strength:number, phase:number, count:number) {
+  function sparks(p:Point, color:Ink, strength:number, phase:number, count:number) {
     const [x,v]=project(p);
     if(Math.abs(x)>1 || Math.abs(v)>.67) return;
     const y=-v;
-    glow(c,x,y,(8.5+.85*Math.sin(9*t+phase))/h,color,strength*.39);
+    const col=hex(color);
+    glow(fx,x,y,(8.5+.85*Math.sin(9*t+phase))/h,col,strength*.39);
     for (let n=0;n<count;n++) {
       const k=n+phase;
       const a=(t*(.43+seed(k+78)*.53)+seed(k*7))%1;
       const dx=(seed(k)-.5)*(3+11*a)+.87*Math.sin(t*6.1+k);
       const dy=a*(5+8*seed(k+93));
       const r=(.081+seed(k+2)*.19)/h;
-      c.globalAlpha=strength*Math.sin(Math.PI*a)**1.5;
-      c.fillStyle=n%3===1?'#fff6ce':color;
-      c.fillRect(x+dx/h,y-dy/h,r,r);
+      dot(fx,x+dx/h,y-dy/h,r,n%3===1?0xfff6ce:col,strength*Math.sin(Math.PI*a)**1.5);
     }
   }
   for(const actor of ['cub','guardian'] as const){
     const alpha=actor==='cub'?cub:guardian;
     if(alpha<=0) continue;
-    const pose=engine.getActorJoints(actor);
+    const pose=frame.actors.find(a=>a.id===actor);
     if(!pose) continue;
-    const socket=(key:string)=>pose.bones.find(b=>b.id===key)?.world;
+    const socket=(key:string)=>pose.bones.find(b=>b.id===key)?.position;
     const flame=socket('flame');
     if(flame) sparks(flame,actor==='cub'?ice:gold,alpha,actor==='cub'?37:12,19);
     if(actor==='cub') {
@@ -73,7 +72,7 @@ export function foxLight(c: Pen, engine: VoxletStageHandle, view: VoxletCamera, 
       // Use the same baked contact that flexes the pads and the flame.
       const contact=pose.resolvedParams?.find(p=>p.id==='touch')?.value ?? 0;
       const [x,y]=project(pad);
-      glow(c,x,-y,6/h,ice,contact*alpha*.44);
+      glow(fx,x,-y,6/h,ice,contact*alpha*.44);
     } else {
       for(let i=0;i<9;i++){
         const p=socket('tip_'+i);
@@ -81,16 +80,16 @@ export function foxLight(c: Pen, engine: VoxletStageHandle, view: VoxletCamera, 
         const onset=plumeStart[i];
         const spark=pulse(fan,onset+.24,.067);
         const amount=(.24+.13*Math.sin(4*t+i)+.62*spark)*ease(fan,onset+.12,onset+.24);
-        sparks(p,'#ff762d',amount*alpha,i*26+101,13);
+        sparks(p,0xff762d,amount*alpha,i*26+101,13);
         const [x,y]=project(p);
-        glow(c,x,-y,19/h,'#ff6521',spark*.54*alpha);
+        glow(fx,x,-y,19/h,0xff6521,spark*.54*alpha);
         if(spark>.056) {
           for(let j=0;j<19;j++){
             const age=(t*1.6+seed(i*53+j))%1;
             const a=seed(70*j+i)*turn;
             const radius=age*(3.8+seed(j)*8);
             const dx=x+radius*Math.cos(a)/h,dy=-y+radius*(Math.sin(a)-.31)/h;
-            glow(c,dx,dy,(.58+seed(j)*.41)/h,j%2?'#ff8140':'#ffb33e',spark*.87*(1-age));
+            glow(fx,dx,dy,(.58+seed(j)*.41)/h,j%2?0xff8140:0xffb33e,spark*.87*(1-age));
           }
         }
       }
@@ -98,7 +97,7 @@ export function foxLight(c: Pen, engine: VoxletStageHandle, view: VoxletCamera, 
   }
 }
 
-function crossing(c: Pen, view: VoxletCamera, t:number,s:Spirit) {
+function crossing(fx: VoxletEffects, view: VoxletCamera, t:number,s:Spirit) {
   if(t<1.5 || t>5) return;
   const {project}=framing(view);
   const h=view.ortho_height_voxels;
@@ -113,17 +112,18 @@ function crossing(c: Pen, view: VoxletCamera, t:number,s:Spirit) {
   const burn=pulse(t,3.61,.28);
   const [x,y]=path(transfer);
   const power=pulseAtClaw+burn+.91*pulse(t,2.4,.21)+.21*pulse(t,3.15,.51);
-  const color=s.colors[Number(t>=3.19)];
+  const color0=hex(s.colors[0]), color1=hex(s.colors[1]);
+  const color=t>=3.19?color1:color0;
   const [headX,headY]=project(onBank(372,577,-7));
-  glow(c,headX,-headY,28/h,s.colors[0],.94*pulse(t,2.414,.19));
-  flare(c,x,-y,24/h,color,power*.76);
-  glow(c,x,-y,21/h,color,power*.55);
+  glow(fx,headX,-headY,28/h,color0,.94*pulse(t,2.414,.19));
+  flare(fx,x,-y,24/h,color,power*.76);
+  glow(fx,x,-y,21/h,color,power*.55);
   if (t>3.39) {
     // A second hotter beat catches the bell as the adult coat condenses.
     const [bx,by]=path(1);
     const flash=pulse(t,4.013,.273);
-    glow(c,bx,-by,46/h,s.colors[1],flash*.79);
-    flare(c,bx,-by,31/h,gold,flash*.69);
+    glow(fx,bx,-by,46/h,color1,flash*.79);
+    flare(fx,bx,-by,31/h,gold,flash*.69);
   }
   // Two curved ribbons follow the same wind as the native grains.
   for(let i=0;i<145;i++) {
@@ -133,13 +133,11 @@ function crossing(c: Pen, view: VoxletCamera, t:number,s:Spirit) {
     const r=(36+43*seed(i+10))*Math.sin(Math.PI*u);
     const [px,py]=path(u,r*Math.sin(angle),r*Math.cos(angle));
     const w=(.6+2*seed(i+90))*.1/h;
-    c.fillStyle=i%4?'#fffada':color;
-    c.globalAlpha=Math.sin(Math.PI*a)*.83*Math.sin(Math.PI*u);
-    c.fillRect(px,-py,w,w);
+    dot(fx,px,-py,w,i%4?0xfffada:color,Math.sin(Math.PI*a)*.83*Math.sin(Math.PI*u));
   }
 }
 
-export function encounter(c:Pen,engine:VoxletStageHandle,last:number,t:number,s:Spirit) {
+export function encounter(fx:VoxletEffects,engine:VoxletStageHandle,last:number,t:number,s:Spirit) {
   const view=encounterView(t,s);
   engine.sendPacket({cmd:'setCamera',...view});
   const cub=ramp(t,2.31,3.66)*(1-ramp(t,11.06,12.57));
@@ -151,22 +149,27 @@ export function encounter(c:Pen,engine:VoxletStageHandle,last:number,t:number,s:
   if(last<0 || (t>5.43 && last<8.45)) {
     engine.sendPacket({cmd:'setAgentParam',actor_id:'guardian',name:'unfurl',value:fan});
     const [x,y]=framing(view).project(onBank(1150,372,3));
-    glow(c,x,-y,28/view.ortho_height_voxels,s.colors[1],pulse(t,6.57,.55)*.8);
+    glow(fx,x,-y,28/view.ortho_height_voxels,s.colors[1],pulse(t,6.57,.55)*.8);
   }
-  const baby=1-ease(cub,.05,.43);
-  if(s.id==='jiuwei')foxLight(c,engine,view,t,baby,ease(guardian,.4,.95),fan);
-  else {
-    ember(c,engine,view,s,'cub',t,baby,pulse(t,1.95,.24)+pulse(t,13.5,.29));
-    ember(c,engine,view,s,'guardian',t,guardian,pulse(t,5.53,.25)+pulse(t,7.29,.49));
-  }
-  crossing(c,view,t,s);
-  if(t>11){
-    const [x,y]=framing(view).project(onBank(442,554,-4));
-    flare(c,x,-y,.31,s.colors[0],.82*pulse(t,12.07,.25)+.56*pulse(t,13.56,.19));
-  }
+  // Finish the batch inside the presentation callback, once this frame's
+  // animation, view drivers and joint transforms have been evaluated.
+  return (frame: VoxletObservedFrame) => {
+    const baby=1-ease(cub,.05,.43);
+    if(s.id==='jiuwei')foxLight(fx,frame,view,t,baby,ease(guardian,.4,.95),fan);
+    else {
+      ember(fx,frame,view,s,'cub',t,baby,pulse(t,1.95,.24)+pulse(t,13.5,.29));
+      ember(fx,frame,view,s,'guardian',t,guardian,pulse(t,5.53,.25)+pulse(t,7.29,.49));
+    }
+    crossing(fx,view,t,s);
+    if(t>11){
+      const [x,y]=framing(view).project(onBank(442,554,-4));
+      flare(fx,x,-y,.31,s.colors[0],.82*pulse(t,12.07,.25)+.56*pulse(t,13.56,.19));
+    }
+    return fx;
+  };
 }
 
-export function gatheringScene(c:Pen,engine:VoxletStageHandle,last:number,t:number) {
+export function gatheringScene(fx:VoxletEffects,engine:VoxletStageHandle,last:number,t:number) {
   const low=shot(887,526,94,-.041,.127),mid=shot(894,478,101,.071,.136);
   const high=shot(880,387,101,-.069,.104);
   const view=t<3.6?viewBetween(low,mid,ease(t,0,3.6)):
@@ -177,5 +180,5 @@ export function gatheringScene(c:Pen,engine:VoxletStageHandle,last:number,t:numb
     const f=processionTime(t,i);
     if(processionTime(last,i)!==f)groupPose(engine,s,f);
   }
-  lakeLight(c,view,t,id=>processionTime(t,spirits.findIndex(s=>s.id===id)));
+  lakeLight(fx,view,t,id=>processionTime(t,spirits.findIndex(s=>s.id===id)));
 }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use voxlet_format::{
     AssetPackMeta, CardFacing, FormatError, MaterialKind, MaterialPalette, MaterialSlot,
-    RigTemplate, VoxletAssetPack, VoxletLimits, VXPACK_MAGIC,
+    PixelCardAsset, RigTemplate, VoxletAssetPack, VoxletLimits, VXPACK_MAGIC,
 };
 
 use crate::importers::{
@@ -152,6 +152,14 @@ pub fn use_indexed_delta(requested: Option<bool>, frame_count: usize) -> bool {
     frame_count != 0 && requested.unwrap_or(frame_count >= 4)
 }
 
+/// Use exact RGBA slots first, even for partially transparent drawings.
+/// Only the existing indexed sprite option may fall back to quantization.
+pub(crate) fn encode_sprite_palette(card: &mut PixelCardAsset, requested: Option<bool>) {
+    if use_indexed_delta(requested, card.rgba_frames.len()) && !card.try_encode_grid_palette() {
+        card.encode_indexed_delta(255);
+    }
+}
+
 /// Source Asset Pack manifest (`pack.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetPackManifest {
@@ -264,9 +272,7 @@ pub fn compile_asset_pack_from_dir(
                         path: base_dir.join(&frame_paths[0]).display().to_string(),
                         source,
                     })?;
-            if use_indexed_delta(entry.indexed_delta, card.rgba_frames.len()) {
-                card.encode_indexed_delta(255);
-            }
+            encode_sprite_palette(&mut card, entry.indexed_delta);
             cards.push(card);
         } else {
             let png_path = base_dir.join(&entry.file);

@@ -518,6 +518,26 @@ mod tests {
     }
 
     #[test]
+    fn pixel_grid_keeps_alpha_in_exact_index_slots() {
+        let recipe: PixelGridRecipe = serde_json::from_value(serde_json::json!({
+            "padding":0, "palette": {"a":"#f3204501","b":"#f320457f","c":"#f32045fe"},
+            "frames":[[".abc"],["c.ba"]]
+        }))
+        .unwrap();
+        let (bytes, _) = craft_pixel_grid_to_vxc(&recipe).unwrap();
+        let decoded = VoxletWorldBundle::decode_vxc(&bytes, &VoxletLimits::default()).unwrap();
+        let card = &decoded.cards[0];
+        assert!(card.is_indexed_palette());
+        let (source, _) = render_pixel_grid_frames(&recipe).unwrap();
+        for (frame, expected) in source.iter().enumerate() {
+            assert_eq!(
+                &card.decode_true_color_frame_rgba(frame).unwrap(),
+                expected.as_raw()
+            );
+        }
+    }
+
+    #[test]
     fn pixel_grid_rejects_unknown_palette_char() {
         let recipe: PixelGridRecipe = serde_json::from_value(serde_json::json!({
             "id": "bad_grid",

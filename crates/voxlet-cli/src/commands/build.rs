@@ -1,18 +1,34 @@
 use std::fs;
+use std::io::{BufReader, Read};
 use std::path::PathBuf;
 use std::time::Instant;
 
 use serde_json::json;
 use voxlet_compiler::validate_world_bundle;
-use voxlet_format::VoxletLimits;
+use voxlet_format::{
+    grid::{GridAddress, GridColor, GridEdit, GridFlight},
+    VoxletLimits,
+};
 
 use super::read_or_compile_world;
+
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum GridOperation {
+    Paint(GridEdit),
+    Motion {
+        at: GridAddress,
+        flight: GridFlight,
+        expected: Option<GridColor>,
+    },
+}
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut source: Option<String> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut as_json = false;
     let mut compact = false;
+    let mut grid_edits = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -21,6 +37,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 out_path = Some(PathBuf::from(
                     args.get(i).ok_or("missing path after --out")?,
                 ));
+            }
+            "--grid-edits" => {
+                i += 1;
+                grid_edits = Some(args.get(i).ok_or("missing path after --grid-edits")?);
             }
             "--compact" => compact = true,
             "--json" => {
@@ -37,17 +57,46 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let src = source.ok_or("missing <scene.json | input.vxc> input path")?;
     let out = out_path.ok_or("--out <bundle.vxc> is required")?;
     let t0 = Instant::now();
+    let limits = VoxletLimits::default();
     let path = std::path::Path::new(&src);
     let bytes = fs::read(path).map_err(|e| format!("failed to read '{src}': {e}"))?;
-    let (bundle, repacked) = if compact && bytes.starts_with(&voxlet_format::VXC_MAGIC) {
-        let (world, packed) = voxlet_format::v6::repack_compact(&bytes, &VoxletLimits::default())
-            .map_err(|e| format!("failed to repack .vxc: {e}"))?;
-        (world, Some(packed))
-    } else {
-        (read_or_compile_world(path, &bytes)?, None)
-    };
+    let (mut bundle, repacked) =
+        if compact && grid_edits.is_none() && bytes.starts_with(&voxlet_format::VXC_MAGIC) {
+            let (world, packed) = voxlet_format::v6::repack_compact(&bytes, &limits)
+                .map_err(|e| format!("failed to repack .vxc: {e}"))?;
+            (world, Some(packed))
+        } else {
+            (read_or_compile_world(path, &bytes)?, None)
+        };
     drop(bytes);
-    let report = validate_world_bundle(&bundle, &VoxletLimits::default());
+    let mut flights = Vec::new();
+    if let Some(file) = grid_edits {
+        let input = fs::File::open(file).map_err(|e| format!("failed to read '{file}': {e}"))?;
+        let meta = input.metadata().map_err(|e| e.to_string())?;
+        let budget = limits.max_uncompressed_bytes as u64;
+        if !meta.is_file() || meta.len() > budget {
+            return Err(format!(
+                "expected a regular grid edit file of at most {budget} bytes"
+            ));
+        }
+        let edits: Vec<GridOperation> =
+            serde_json::from_reader(BufReader::new(input.take(budget + 1)))
+                .map_err(|e| format!("invalid grid edits: {e}"))?;
+        for (index, edit) in edits.iter().enumerate() {
+            match edit {
+                GridOperation::Paint(edit) => edit.apply(&mut bundle, &limits).map(|_| ()),
+                GridOperation::Motion {
+                    at,
+                    flight,
+                    expected,
+                } => flight
+                    .apply(&mut bundle, at, *expected, &limits)
+                    .map(|part| flights.push(json!({"at": at, "clip":flight.clip,"part":part}))),
+            }
+            .map_err(|e| format!("grid edit {index}: {e}"))?;
+        }
+    }
+    let report = validate_world_bundle(&bundle, &limits);
     for w in &report.warnings {
         eprintln!("warning: {w}");
     }
@@ -94,10 +143,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             },
             "elapsed_ms": elapsed_ms,
         });
+        if !flights.is_empty() {
+            result["grid_flights"] = json!(flights);
+        }
         if compact {
             use voxlet_format::chunks::VxcChunkKind::*;
-            let sections = voxlet_format::v6::storage_ranges(&encoded, &VoxletLimits::default())
-                .map_err(|e| e.to_string())?;
+            let sections =
+                voxlet_format::v6::storage_ranges(&encoded, &limits).map_err(|e| e.to_string())?;
             result["storage"] = json!(sections
                 .into_iter()
                 .map(|(kind, range)| {
@@ -128,6 +180,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             bundle.actors.len(),
             bundle.director_cues.len(),
         );
+        for flight in flights {
+            println!("  grid flight {} -> {}", flight["clip"], flight["part"]);
+        }
     }
     Ok(())
 }

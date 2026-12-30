@@ -53,11 +53,14 @@ test('live picks distinguish visible parts, transparent pixels and unavailable s
       return JSON.stringify(value);
     },
   }, -0.5, 1);
-  for (const response of [picked, { ...picked, hit: null }, { ...picked, hit: null, hasLiveLayers: false },
+  const particle = { rigId: 'hero', part: 'hat', frame: 0, id: 12 };
+  for (const response of [picked, { ...picked, hit: { ...hit, particle } }, { ...picked, hit: null }, { ...picked, hit: null, hasLiveLayers: false },
     { ok: false, reason: 'staleSample' }, { ok: false, reason: 'noFrame' }]) {
     assert.deepEqual(call(response), response);
   }
-  for (const invalid of [{ ...picked, frameId: -1 }, { ...picked, hasLiveLayers: false },
+  for (const invalid of [{ ...picked, frameId: -1 },
+    { ...picked, hit: { ...hit, particle: { ...particle, part: 'arm' } } },
+    { ...picked, hit: { ...hit, particle: { ...particle, id: -1 } } }, { ...picked, hasLiveLayers: false },
     { ...picked, hit: { ...hit, actorId: '*' } }, { ...picked, hit: { ...hit, local: [NaN, 0] } }]) {
     assert.equal(call(invalid).reason, 'invalidResponse');
   }

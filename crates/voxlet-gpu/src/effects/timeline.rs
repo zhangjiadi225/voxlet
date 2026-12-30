@@ -1,13 +1,16 @@
 //! Absolute scene-time clips. Sampling reads the same frame as the geometry pass.
 //! The sole historical input is a bounded sequence of world-space trail positions.
+use super::field;
 use super::geometry::{Canvas, Paint, Trail};
+use super::post::{ColorGrade, LightField, LightSample, PostState};
 use super::STRIDE;
 use crate::types::CameraUniformGpu;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use voxlet_format::VoxletWorldBundle;
+use voxlet_format::{ParticleMotion, VoxletWorldBundle};
 use voxlet_sim::observation::ActorPose;
+use voxlet_sim::ActorParticleFrame;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(
@@ -17,6 +20,20 @@ use voxlet_sim::observation::ActorPose;
     deny_unknown_fields
 )]
 pub enum EffectCommand {
+    /// Grade the composed image. Explicit null restores the identity grade.
+    Grade {
+        #[serde(deserialize_with = "Option::deserialize")]
+        grade: Option<ColorGrade>,
+    },
+    /// Replace static controls and retire the previous sample. Null removes the field.
+    LightField {
+        #[serde(deserialize_with = "Option::deserialize")]
+        field: Option<Box<LightField>>,
+    },
+    /// A complete sample in the host's current score, retained until replaced.
+    LightSample {
+        sample: Box<LightSample>,
+    },
     /// Absolute start time in the current clock. Reusing an ID restarts the entire clip.
     Play {
         id: String,
@@ -73,6 +90,10 @@ pub struct EffectTrack {
     pub effect: EffectKind,
 }
 
+fn once() -> u32 {
+    1
+}
+
 fn opaque() -> f32 {
     1.0
 }
@@ -93,6 +114,22 @@ fn shadow_falloff() -> f32 {
     deny_unknown_fields
 )]
 pub enum EffectKind {
+    /// Drive the actor's existing particle preset and optionally light its anchor.
+    /// The evaluated source retains its own material and particle colours.
+    Preset {
+        motion: ParticleMotion,
+        #[serde(default)]
+        from: f32,
+        #[serde(default = "opaque")]
+        to: f32,
+        #[serde(default = "once")]
+        cycles: u32,
+        #[serde(default)]
+        ease: field::Ease,
+        #[serde(default)]
+        glow: f32,
+    },
+    Field(Box<field::ParticleField>),
     /// Elliptical footprint projected along a downward light ray onto a
     /// horizontal plane. Dimensions are world units, including caster height.
     Shadow {
@@ -216,6 +253,22 @@ impl Binding {
         matches!(self, Self::Attachment { actor, .. } if actor == id)
     }
 
+    fn frame(&self, poses: &Poses<'_>) -> Option<Mat4> {
+        let mut frame = match self {
+            Self::World(p) => Mat4::from_translation(*p),
+            Self::Attachment { actor, joint, .. } => {
+                let pose = poses.get(actor.as_str())?;
+                match joint {
+                    Joint::Root => pose.root,
+                    Joint::Bone(i) => *pose.bones.get(*i)?,
+                    Joint::Socket(i) => pose.socket_transform(*i)?,
+                }
+            }
+        };
+        frame.w_axis = self.position(poses)?.extend(1.);
+        frame.is_finite().then_some(frame)
+    }
+
     fn position(&self, poses: &Poses<'_>) -> Option<Vec3> {
         let point = match self {
             Self::World(p) => *p,
@@ -246,6 +299,7 @@ struct Track {
     origin: Binding,
     endpoint: Option<Binding>,
     trail: Trail,
+    cloud: Option<field::Cloud>,
 }
 
 impl Track {
@@ -262,7 +316,34 @@ impl Track {
             return Err("invalid effect duration, color, alpha, depth or fade".into());
         }
         let mut endpoint = None;
+        let mut cloud = None;
         let cost = match &recipe.effect {
+            EffectKind::Preset {
+                from,
+                to,
+                cycles,
+                glow,
+                ..
+            } => {
+                if !matches!(recipe.at, EffectAnchor::Actor { .. })
+                    || !(0.0..=1.).contains(from)
+                    || !(0.0..=1.).contains(to)
+                    || *cycles == 0
+                    || *cycles > recipe.duration_ms
+                    || !glow.is_finite()
+                    || *glow < 0.
+                {
+                    return Err(
+                        "preset requires an actor, valid phase range, cycles and glow".into(),
+                    );
+                }
+                1
+            }
+            EffectKind::Field(field) => {
+                endpoint = field.to.as_ref().map(|to| to.bind(bundle)).transpose()?;
+                cloud = field.bind(bundle, recipe.duration_ms)?;
+                field.count as usize
+            }
             EffectKind::Shadow {
                 width,
                 length,
@@ -319,12 +400,20 @@ impl Track {
                 origin,
                 endpoint,
                 trail: Trail::default(),
+                cloud,
             },
             cost,
         ))
     }
 
-    fn sample(&mut self, elapsed: u64, poses: &Poses<'_>, canvas: Option<&mut Canvas<'_>>) {
+    fn sample(
+        &mut self,
+        elapsed: u64,
+        poses: &Poses<'_>,
+        canvas: Option<&mut Canvas<'_>>,
+        fields: &mut Vec<field::Sample>,
+        presets: &mut Vec<ActorParticleFrame>,
+    ) {
         let recipe = &self.recipe;
         let duration = u64::from(recipe.duration_ms);
         let Some(age) = elapsed
@@ -354,8 +443,70 @@ impl Track {
                 (t as f32 / ms as f32).min(1.0)
             }
         };
-        let alpha =
-            recipe.alpha * fade(age, recipe.fade_in_ms) * fade(duration - age, recipe.fade_out_ms);
+        let opacity = fade(age, recipe.fade_in_ms) * fade(duration - age, recipe.fade_out_ms);
+        if let EffectKind::Field(field) = &recipe.effect {
+            if let (Some(a), Some(b)) = (
+                self.origin.frame(poses),
+                self.endpoint.as_ref().unwrap_or(&self.origin).frame(poses),
+            ) {
+                fields.push(field.sample(recipe, &self.cloud, [a, b], age, opacity));
+            }
+            return;
+        }
+        if let EffectKind::Preset {
+            motion,
+            from,
+            to,
+            cycles,
+            ease,
+            glow,
+        } = recipe.effect
+        {
+            let EffectAnchor::Actor { actor, .. } = &recipe.at else {
+                unreachable!()
+            };
+            let Some(pose) = poses.get(actor.as_str()) else {
+                return;
+            };
+            let phase = ((age * u64::from(cycles)) % duration) as f32 / duration as f32;
+            let u = match ease {
+                field::Ease::Linear => phase,
+                field::Ease::Smooth => phase * phase * (3. - 2. * phase),
+                field::Ease::In => phase * phase,
+                field::Ease::Out => phase * (2. - phase),
+            };
+            let progress = from + (to - from) * u;
+            // Last active track owns this actor. A host clock resumes as soon
+            // as the track ends. A held endpoint deliberately shows solid art.
+            let cue = ActorParticleFrame {
+                actor_index: pose.actor_index,
+                motion,
+                progress,
+                cards: pose.cards.clone(),
+                layers: pose.layers.clone(),
+                bricks: pose.bricks.clone(),
+                surfels: pose.surfels.clone(),
+            };
+            if let Some(entry) = presets
+                .iter_mut()
+                .find(|p| p.actor_index == pose.actor_index)
+            {
+                *entry = cue;
+            } else {
+                presets.push(cue);
+            }
+            if glow > 0. {
+                if let Some(at) = canvas.project(world, recipe.depth) {
+                    canvas.glow(
+                        at.truncate(),
+                        glow,
+                        Paint::new(recipe.color, recipe.alpha * opacity, recipe.depth),
+                    );
+                }
+            }
+            return;
+        }
+        let alpha = recipe.alpha * opacity;
         let paint = Paint::new(recipe.color, alpha, recipe.depth);
         if let EffectKind::Trail {
             width, history_ms, ..
@@ -420,7 +571,10 @@ impl Track {
                     paint,
                 );
             }
-            EffectKind::Trail { .. } | EffectKind::Shadow { .. } => unreachable!(),
+            EffectKind::Trail { .. }
+            | EffectKind::Shadow { .. }
+            | EffectKind::Field(_)
+            | EffectKind::Preset { .. } => unreachable!(),
         }
     }
 }
@@ -436,8 +590,11 @@ struct Clip {
 
 #[derive(Clone, Default)]
 pub(crate) struct EffectTimeline {
+    pub(crate) post: PostState,
     clips: Vec<Clip>,
     clock_ms: Option<u64>,
+    pub(super) fields: Vec<field::Sample>,
+    pub(crate) presets: Vec<ActorParticleFrame>,
     pub(super) quads: Vec<[f32; STRIDE]>,
 }
 
@@ -464,6 +621,27 @@ impl EffectTimeline {
         budget: usize,
     ) -> Result<(), String> {
         match command {
+            EffectCommand::Grade { grade } => {
+                let grade = grade.unwrap_or_default();
+                grade.check()?;
+                self.post.grade = grade;
+            }
+            EffectCommand::LightField { field } => {
+                if let Some(field) = &field {
+                    field.check()?;
+                }
+                self.post.field = field.map(Into::into);
+                self.post.sample = None;
+            }
+            EffectCommand::LightSample { sample } => {
+                let field = self
+                    .post
+                    .field
+                    .as_deref()
+                    .ok_or("no light field installed")?;
+                sample.check(Some(field))?;
+                self.post.sample = Some(sample.into());
+            }
             EffectCommand::Clock { time_ms } => self.clock_ms = time_ms,
             EffectCommand::Clear {} => *self = Self::default(),
             EffectCommand::Cancel { id } => {
@@ -540,6 +718,8 @@ impl EffectTimeline {
     ) {
         let time = self.clock_ms.unwrap_or(scene_ms);
         self.quads.clear();
+        self.fields.clear();
+        self.presets.clear();
         self.clips.retain(|c| time < c.end_ms);
         if !self.clips.is_empty() {
             let poses = actors
@@ -552,7 +732,13 @@ impl EffectTimeline {
                     if time < clip.start_ms {
                         track.trail.clear();
                     } else {
-                        track.sample(time - clip.start_ms, &poses, canvas.as_mut());
+                        track.sample(
+                            time - clip.start_ms,
+                            &poses,
+                            canvas.as_mut(),
+                            &mut self.fields,
+                            &mut self.presets,
+                        );
                     }
                 }
             }

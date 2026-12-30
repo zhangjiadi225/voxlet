@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { VoxletStoryboardSequence } from '@voxlet/web';
-import { lakeCanvas } from './lake';
+import { lakeCanvas, type LakeCanvas } from './lake';
+import { loadStudioWasm } from '../../shared/studioWasm';
 import type { FrameSize, Performance } from '../projects';
 import {
   BORDER,
@@ -104,6 +105,11 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (!open) abortRef.current?.abort();
+    return () => abortRef.current?.abort();
+  }, [open]);
+
+  useEffect(() => {
     if (!open) return;
     setAspect(aspectFromStoryboard(storyboard.aspect));
     setFps(storyboard.fps);
@@ -185,53 +191,74 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({
   if (!open) return null;
 
   const handleRecord = async () => {
-    let canvas: HTMLCanvasElement | null;
+    if (recording) return;
     const snapshot = format === 'png';
-    let began = false;
-    try {
-      const lake = snapshot && !transparentBg && lakeNight !== undefined ? await lakeCanvas(dims) : undefined;
-      if (snapshot) {
-        onBeginDeterministicExport?.(dims, true);
-        began = true;
-      }
-      canvas = renderSourceCanvas(snapshot);
-      if (canvas && lake) canvas = lake.draw(canvas, lakeNight);
-    } catch (error) {
-      if (began) onEndDeterministicExport?.();
-      setErrorMsg(String(error));
-      return;
-    }
-    if (!canvas) {
-      if (began) onEndDeterministicExport?.();
-      setErrorMsg(tr('Load a scene in WebGPU before exporting.', '请先在 WebGPU 舞台载入场景，再导出。'));
-      return;
-    }
+    const stem = sanitizeStem(bundleName);
+    const controller = new AbortController();
+    abortRef.current = controller;
     setErrorMsg(null);
     setStatusMsg(null);
     setProgress(0);
     setRecording(true);
 
-    const stem = sanitizeStem(bundleName);
+    let began = false;
 
-    if (format === 'png') {
+    if (snapshot) {
+      let lake: LakeCanvas | undefined;
       try {
+        // Freeze at the click. The lake may take time to load, and the foreground
+        // must be redrawn immediately before its WebGPU surface is captured.
+        onBeginDeterministicExport?.(dims, true);
+        began = true;
+        if (!transparentBg && lakeNight !== undefined) {
+          const wasm = await loadStudioWasm();
+          controller.signal.throwIfAborted();
+          lake = await lakeCanvas(dims, wasm, controller.signal);
+          controller.signal.throwIfAborted();
+        }
+        let canvas = renderSourceCanvas(true);
+        if (!canvas) {
+          setErrorMsg(tr('Load a scene in WebGPU before exporting.', '请先在 WebGPU 舞台载入场景，再导出。'));
+          return;
+        }
+        if (lake) canvas = lake.draw(canvas, lakeNight);
         const blob = await captureCanvasPng(canvas, dims.width, dims.height, transparentBg);
+        controller.signal.throwIfAborted();
         const filename = `${stem}_${dims.width}x${dims.height}.png`;
         triggerDownload(blob, filename);
         const msg = `Saved ${filename} (${(blob.size / 1024).toFixed(1)} KB)`;
         setStatusMsg(msg);
         onExportDone?.(msg);
       } catch (err) {
-        setErrorMsg((err as Error).message || 'PNG export failed');
+        if ((err as Error).name === 'AbortError') {
+          setStatusMsg('Export cancelled.');
+        } else {
+          setErrorMsg((err as Error).message || 'PNG export failed');
+        }
       } finally {
+        lake?.close();
         if (began) onEndDeterministicExport?.();
+        if (abortRef.current === controller) abortRef.current = null;
         setRecording(false);
       }
       return;
     }
 
-    const controller = new AbortController();
-    abortRef.current = controller;
+    let canvas: HTMLCanvasElement | null;
+    try {
+      canvas = renderSourceCanvas(false);
+    } catch (error) {
+      setErrorMsg(String(error));
+      if (abortRef.current === controller) abortRef.current = null;
+      setRecording(false);
+      return;
+    }
+    if (!canvas) {
+      setErrorMsg(tr('Load a scene in WebGPU before exporting.', '请先在 WebGPU 舞台载入场景，再导出。'));
+      if (abortRef.current === controller) abortRef.current = null;
+      setRecording(false);
+      return;
+    }
 
     let completedOrCancelled = false;
     let webCodecsError: unknown = null;

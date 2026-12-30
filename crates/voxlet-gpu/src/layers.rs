@@ -8,7 +8,7 @@ use wgpu::{TextureFormat, TextureUsages};
 mod coverage;
 mod picking;
 pub(crate) use coverage::{Control, Projection};
-pub use picking::LiveLayerHit;
+pub use picking::{LiveLayerHit, LiveParticleHit};
 
 const LINEAR: TextureFormat = TextureFormat::Rgba16Float;
 
@@ -134,6 +134,8 @@ impl Compositor {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("shaders/srgb.wgsl"),
+                    "\n",
+                    include_str!("shaders/grid.wgsl"),
                     "\n",
                     include_str!("shaders/layers.wgsl")
                 )

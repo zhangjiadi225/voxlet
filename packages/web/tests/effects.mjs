@@ -49,3 +49,29 @@ test('one-draw primitives preserve normalized axes, alpha, depth and submission 
   assert.throws(() => fx.submit({}), /does not support/);
   assert.throws(() => new VoxletEffects(0, 100), RangeError);
 });
+
+test('screen primitives keep the native blend bit and the cone starts at the requested point', () => {
+  const fx = new VoxletEffects(200, 100, 'screen');
+  const warm = { color: 0xff8000, alpha: 0.5 };
+  fx.glow(100, 50, 10, 5, warm);
+  fx.flare(100, 50, 10, 5, warm);
+  fx.cone(50, 50, 100, 25, warm);
+  const data = fx.packed();
+  assert.deepEqual([data[12], data[28], data[44]], [20, 21, 22]);
+  assert.deepEqual([...data.slice(32, 38)], [0.5, 0.5, 0.25, 0, -0, 0.25]);
+  assert.equal(data[43], 0.5);
+});
+
+test('independent light mask, star and non-circular ring occupy one record per shape', () => {
+  const fx = new VoxletEffects(500, 300, 'screen', [10, 9, 6]);
+  const style = { color: 0xffc882 };
+  fx.star(100, 20, 8, 8, style);
+  fx.ring(120, 80, 20, 4, 2, style);
+  const data = fx.packed();
+  assert.equal(data.length, 32);
+  assert.equal(data[12], (6 << 17) | (9 << 11) | (10 << 5) | 16 | 7);
+  assert.equal(data[28], data[12] + 1);
+  assert.equal(data[23], Math.fround(1 / 21));
+  assert.equal(data[29], Math.fround(1 / 5));
+  assert.throws(() => new VoxletEffects(1, 1, 'screen', [0, -1, 0]), RangeError);
+});

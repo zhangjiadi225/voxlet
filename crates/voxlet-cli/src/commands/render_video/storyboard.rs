@@ -23,6 +23,10 @@ pub(super) fn apply(sim: &mut VoxletSimulation, mut packet: HostPacket) -> Resul
             return Err(format!("unknown actor '{actor_id}'"));
         }
     }
+    apply_checked(sim, packet)
+}
+
+pub(super) fn apply_checked(sim: &mut VoxletSimulation, packet: HostPacket) -> Result<(), String> {
     for receipt in sim.try_apply_packet_with_receipt(packet)? {
         if let PacketEffect::Skipped { reason } | PacketEffect::Unresolved { reason } =
             receipt.effect

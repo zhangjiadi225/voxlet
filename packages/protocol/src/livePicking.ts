@@ -21,6 +21,12 @@ export function decodeVoxletLiveLayerPick(raw: string): VoxletLiveLayerPick {
       return result;
     }
     const hit = result?.hit;
+    const particle = hit?.particle;
+    if (particle !== undefined && !(typeof particle?.rigId === 'string' && particle.rigId.trim() &&
+        particle.part === hit.part && particle.frame === hit.frame &&
+        Number.isSafeInteger(particle.id) && particle.id >= 0 && particle.id <= 0xffffffff)) {
+      return { ok: false, reason: 'invalidResponse' };
+    }
     if (result?.ok === true && Number.isSafeInteger(result.loadGeneration) && result.loadGeneration >= 0 &&
         Number.isSafeInteger(result.frameId) && result.frameId >= 0 && typeof result.hasLiveLayers === 'boolean' &&
         (hit === null || (result.hasLiveLayers && typeof hit?.actorId === 'string' && hit.actorId.trim() && hit.actorId.trim() !== '*' &&

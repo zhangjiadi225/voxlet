@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   VoxletCamera, VoxletHostPacket, VoxletStageHandle,
 } from '@voxlet/web';
@@ -8,7 +8,8 @@ import { PARTICLE_MOTIONS } from '../../registries/particleMotions';
 import { prepareStage, foxAt, foxViews, type FoxView, viewBetween } from './stage';
 import { rail } from '../../registries/featured/nightport';
 import { dispatch } from './direction/world';
-import { disperse, groupPose, spiritAt, ageAt } from './direction/metamorphosis';
+import { exhibitionGrade } from './direction/grade';
+import { disperse, groupPose, spiritAt, ageAt, transfer } from './direction/metamorphosis';
 import { portrait, spiritOf, spirits } from '../../registries/featured/bestiary';
 import { portAt } from './direction/port';
 import { LibraryCache } from '../projects/libraryCache';
@@ -49,6 +50,10 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   const id = work.id;
   const effects = useActorEffects(stage, actor, ready, setPaused, id === 'particle');
   const send = (command: VoxletHostPacket) => stage.current?.sendPacket(command);
+  const effectCommand = (command: Parameters<VoxletStageHandle['sendEffectCommand']>[0]) => {
+    try { stage.current?.sendEffectCommand(command); }
+    catch (error) { setError(String(error)); }
+  };
 
   useEffect(() => {
     if (!hasWebGPU()) return;
@@ -71,10 +76,16 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
     const state = channels.current.get(channel) ?? { frame: 0, value: initial };
     cancelAnimationFrame(state.frame);
     const start = state.value;
+    const origin = timed ? stage.current?.getPlaybackTelemetry()?.sceneTimeMs : undefined;
     let last=performance.now(), elapsed=-delay;
     const draw = (now: number) => {
       if (reduced()) elapsed=ms;
-      else if (!timed || (!suspended.current && !document.hidden)) elapsed+=Math.max(0,Math.min(80,now-last));
+      else if (origin !== undefined) {
+        // Sample the same clock as the native transfer, including pauses,
+        // scaled time, and mid-flight changes of playback speed.
+        const sceneTime = stage.current?.getPlaybackTelemetry()?.sceneTimeMs;
+        if (sceneTime !== undefined) elapsed = sceneTime - origin - delay;
+      } else if (!timed || (!suspended.current && !document.hidden)) elapsed+=Math.max(0,Math.min(80,now-last));
       last=now;
       const t = Math.min(1, Math.max(0,elapsed/ms));
       state.value = start + (end - start) * (timed ? t : t*t*(3-2*t));
@@ -92,6 +103,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   }
 
   function portLight(value: number) {
+    effectCommand({ op: 'grade', grade: exhibitionGrade(id, { daylight: 1 - value }) });
     send({cmd:'setAgentParam',actor_id:'sunset',name:'day',value:1-value});
     send({cmd:'setActorParticles',actor_id:'koi',motion:'scan',progress:value});
     send({cmd:'setNightBlend',value:.72*value});
@@ -162,6 +174,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
       setSelected('');
       if (!initial && stage.current) {
         if(book) {
+          effectCommand({ op: 'clear' });
           for(const s of spirits)groupPose(stage.current,s,0);
           setAdults(new Set());
         } else {
@@ -197,6 +210,24 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
     send({ cmd: 'setRenderStyle', transparent_bg: !asset.isMacroScene, sprite_lighting: 0,
       parallax_strength: asset.hasParallax ? 0.35 : 0, dof_strength: 0 });
   }
+
+  const close = detail || !!selected;
+  useLayoutEffect(() => {
+    if (!ready || showing || (id === 'particle' && effects.effect === 'eclipse')) return;
+    const engine = stage.current!;
+    const canvas = engine.getCanvasElement();
+    if (!canvas) return;
+    const apply = () => effectCommand({ op: 'grade', grade: exhibitionGrade(id, {
+      effect: effects.effect || undefined, close,
+      pixelRatio: canvas.width && canvas.clientWidth ? canvas.width / canvas.clientWidth : 1,
+      daylight: 1 - (channels.current.get('light')?.value ?? 1),
+    }) });
+    apply();
+    if (id !== 'particle' && !effects.effect) return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [ready, showing, id, take, close, effects.effect, asset.id]);
 
   function onLoad(bytes: Uint8Array) {
     if (source?.bytes !== bytes || source.id !== asset.id) return;
@@ -308,7 +339,13 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
     const was=channels.current.get(pet)?.value ?? 0;
     const target=adult?1:0;
     const s=spiritOf(pet);
-    ease(pet,target,Math.max(1,Math.abs(target-was)*1870),f=>groupPose(stage.current!,s,f),{timed:true,delay});
+    const duration = Math.max(1, Math.round(Math.abs(target-was)*1870));
+    const time = stage.current?.getPlaybackTelemetry()?.sceneTimeMs;
+    if (time !== undefined && target !== was && !reduced()) {
+      effectCommand({ op:'play', id:'evolve-' + pet, startMs:Math.round(time + delay),
+        tracks:[transfer(s,true,duration,!adult)] });
+    }
+    ease(pet,target,duration,f=>groupPose(stage.current!,s,f),{timed:true,delay});
   }
 
   function evolve(pet: string) {

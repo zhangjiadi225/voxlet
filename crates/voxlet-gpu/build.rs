@@ -16,6 +16,8 @@ fn main() {
                 "\n",
                 include_str!("src/shaders/brick_dda.wgsl"),
                 "\n",
+                include_str!("src/shaders/grid.wgsl"),
+                "\n",
                 include_str!("src/shaders/card.wgsl"),
                 "\n",
                 include_str!("src/shaders/composite.wgsl"),

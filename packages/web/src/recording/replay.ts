@@ -1,4 +1,4 @@
-import type { VoxletAgentPacket, VoxletEffectCommand, WasmVoxletEngineInstance } from '@voxlet/protocol';
+import type { VoxletAgentPacket, VoxletEffectCommand, VoxletEffectTrack, WasmVoxletEngineInstance } from '@voxlet/protocol';
 import { checkEffect, onlyFields, validPacket } from './inputs.js';
 import {
   atEntry, sameValue, timeline, validateVoxletSession,
@@ -78,13 +78,12 @@ function sameEffectScope(before: VoxletEffectCommand, after: VoxletEffectCommand
   if (before.op !== after.op) return false;
   if ('id' in before && (!('id' in after) || before.id !== after.id)) return false;
   if (before.op !== 'play' || after.op !== 'play') return true;
-  const targets = new Set<string | undefined>();
-  for (const { at, effect } of before.tracks) {
-    targets.add(at.actor);
-    if (effect.kind === 'beam') targets.add(effect.to.actor);
+  function targets({ at, effect }: VoxletEffectTrack) {
+    const endpoint = effect.kind === 'beam' || effect.kind === 'field' ? effect.to : undefined;
+    return endpoint ? [at.actor, endpoint.actor] : [at.actor];
   }
-  return after.tracks.every(({ at, effect }) => targets.has(at.actor) &&
-    (effect.kind !== 'beam' || targets.has(effect.to.actor)));
+  const allowed = new Set(before.tracks.flatMap(targets));
+  return after.tracks.every(track => targets(track).every(target => allowed.has(target)));
 }
 
 function replace(entry: VoxletSessionEntry, change: VoxletSessionReplacement, actors: Set<string>) {

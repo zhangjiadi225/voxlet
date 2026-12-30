@@ -128,8 +128,11 @@ impl PetHitState {
     }
 
     pub fn set_legacy_hit_regions(&mut self, regions: Vec<[f64; 4]>) {
+        // A transparent Home waiting for its first frame has no hit targets.
+        // Invalid rectangles or a late clear from Home must not disable a player.
+        let clear = regions.is_empty() && self.last_frame.is_none();
         let regions = sanitize(regions);
-        if self.destroyed || regions.is_empty() {
+        if self.destroyed || (regions.is_empty() && !clear) {
             return;
         }
         if self.last_frame.take().is_some() {
@@ -288,6 +291,24 @@ mod tests {
         let ignore = state.poll_cursor(screen, cursor)?;
         state.apply_ignore(ignore, |_| Ok::<_, ()>(())).unwrap();
         Some(ignore)
+    }
+
+    #[test]
+    fn loading_home_clears_stale_targets_without_affecting_an_imported_player() {
+        let mut state = PetHitState::default();
+        let center = [-1440., 280.];
+        state.set_legacy_hit_regions(vec![]);
+        assert_eq!(poll(&mut state, SCREEN, center), Some(true));
+        state.set_legacy_hit_regions(vec![DEFAULT_HIT_REGION]);
+        assert_eq!(poll(&mut state, SCREEN, center), Some(false));
+        state.set_legacy_hit_regions(vec![[0., 0., f64::NAN, 1.]]);
+        assert_eq!(state.regions, [DEFAULT_HIT_REGION]);
+
+        let epoch = state.begin_player();
+        state.apply_hit_sample(sample(epoch, 1, 1));
+        state.set_legacy_hit_regions(vec![]);
+        assert_eq!(state.player_revision(), Some([epoch, 0]));
+        assert_eq!(state.regions, [[0.25, 0., 0.5, 1.]]);
     }
 
     #[test]

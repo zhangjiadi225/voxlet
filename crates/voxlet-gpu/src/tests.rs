@@ -165,6 +165,8 @@ fn surfel_shaders_validate_without_adapter() {
         pipelines::surfel_wgsl().as_ref(),
         pipelines::PARTICLE_EMITTER_WGSL_SOURCE,
         pipelines::VIEW_EFFECTS_WGSL_SOURCE,
+        pipelines::ACTOR_PREPARE_WGSL_SOURCE,
+        pipelines::ACTOR_PARTICLES_WGSL_SOURCE,
         pipelines::SURFEL_PRETRANSFORMED_WGSL_SOURCE,
         pipelines::surfel_morph_wgsl().as_ref(),
         pipelines::SURFEL_EWA_RESOLVE_WGSL_SOURCE,

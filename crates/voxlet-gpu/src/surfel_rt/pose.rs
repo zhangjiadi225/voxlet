@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 #[derive(Default)]
-pub(super) struct PoseUpload {
+pub(crate) struct PoseUpload {
     words: Vec<u32>,
 }
 
@@ -14,14 +14,16 @@ impl PoseUpload {
         buffer: &wgpu::Buffer,
         offset: usize,
         next: &[u32],
-    ) {
+    ) -> bool {
         if let Some(range) = self.update(next) {
             queue.write_buffer(
                 buffer,
                 ((offset + range.start) * 4) as u64,
                 bytemuck::cast_slice(&next[range]),
             );
+            return true;
         }
+        false
     }
 
     // Compare float bits exactly. Keep scattered edits in one write instead

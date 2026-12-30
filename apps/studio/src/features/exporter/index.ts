@@ -1,4 +1,5 @@
 export { VideoExportModal, type VideoExportModalProps } from './VideoExportModal';
+export { requireLakeFrame } from './lake';
 export {
   captureCanvasPng,
   pickSupportedWebMMime,

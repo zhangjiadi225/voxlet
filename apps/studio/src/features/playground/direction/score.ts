@@ -1,13 +1,13 @@
-import type { VoxletCamera, VoxletStageHandle } from '@voxlet/web';
-import { ECLIPSE_SECONDS } from './eclipse/timing';
-import { ease, flare, gold, pulse, ramp, type Pen } from './light';
-import { scaleShot } from '../../../registries/featured/nightport';
-import { spiritOf } from '../../../registries/featured/bestiary';
-import { encounter, encounterSeconds, gatheringScene } from './qingqiu';
-import { starfield } from './sky';
-import { dispatch } from './world';
-import { nightTrain, neon } from './port';
-import { bridge, lift, stride } from './bridge';
+import type { VoxletCamera, VoxletEffects, VoxletStageHandle } from '@voxlet/web';
+import { ECLIPSE_SECONDS } from './eclipse/timing.ts';
+import { ease, flare, gold, pulse, ramp } from './light.ts';
+import { scaleShot } from '../../../registries/featured/nightport.ts';
+import { spiritOf } from '../../../registries/featured/bestiary.ts';
+import { encounter, encounterSeconds, gatheringScene } from './qingqiu.ts';
+import { starfield } from './sky.ts';
+import { dispatch } from './world.ts';
+import { nightTrain, neon } from './port.ts';
+import { bridge, lift, stride } from './bridge.ts';
 
 interface Score { name: [string, string]; duration: number }
 export const scores: Record<string, Score> = {
@@ -32,7 +32,7 @@ export interface Stage {
 
 // Both clocks below are in seconds. Edge-triggered events cannot be skipped
 // by a slow frame or repeated by a pause at the peak of an impact.
-export function direct(id: string, stage: Stage, c: Pen, previous: number, t: number) {
+export function direct(id: string, stage: Stage, fx: VoxletEffects, previous: number, t: number) {
   const { player, actor, camera } = stage;
   const hit = (mark: number) => previous < mark && t >= mark;
   const setView = (view: VoxletCamera) => player.sendPacket({ cmd: 'setCamera', ...view });
@@ -56,13 +56,13 @@ export function direct(id: string, stage: Stage, c: Pen, previous: number, t: nu
       pitch_rad:.106+.12*flight };
     setView(view);
     const [clip,elapsed] = t<3.16 ? ['glance',t] as const : t<9.36 ? ['fly',t-3.16] as const : ['celebrate',t-9.36] as const;
-    bridge(c,view,t,x,z,clip,elapsed);
-    flare(c,0,.354,.48,gold,pulse(t,4.24,.19)+pulse(t,8.24,.21));
+    bridge(fx,view,t,x,z,clip,elapsed);
+    flare(fx,0,.354,.48,gold,pulse(t,4.24,.19)+pulse(t,8.24,.21));
   } else if (id === 'isometric') {
     const view=scaleShot(nightTrain(t));
     setView(view);
     dispatch(player,actor,t,previous);
-    neon(c,view,t,t,1);
+    neon(fx,view,t,t,1);
   } else if (id === 'hibit-3d') {
     // Both actors, the tip reveal and the light track share the inspection clock.
     const ms = 6800 + 5550 * ramp(t, 0, 3.47) + 2040 * ease(t, 3.47, 4.68) + 2630 * ramp(t, 4.68, 8.7);
@@ -70,10 +70,10 @@ export function direct(id: string, stage: Stage, c: Pen, previous: number, t: nu
     const orbit = ease(t, 4.7, 8.4);
     lens(1 + .28 * pulse(t, .2, 1.13) - .09 * pulse(t, 4.32, .9) - .20 * pulse(t, 6.75, 1.15), -.18 * (1 - ease(t, 0, 2))
       + Math.sin(orbit * Math.PI) * 1.05, .22 * Math.sin(orbit * 6.28));
-    starfield(c, t);
-    flare(c, -.105, -.066, .39, gold, pulse(t, 4.5, .23));
+    starfield(fx, t);
+    flare(fx, -.105, -.066, .39, gold, pulse(t, 4.5, .23));
   } else if (id === 'qingqiu') {
-    if(stage.spirit==='lake') gatheringScene(c,player,previous,t);
-    else encounter(c,player,previous,t,spiritOf(stage.spirit??''));
+    if(stage.spirit==='lake') gatheringScene(fx,player,previous,t);
+    else return encounter(fx,player,previous,t,spiritOf(stage.spirit??''));
   }
 }
