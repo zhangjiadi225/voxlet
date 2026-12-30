@@ -99,7 +99,7 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 
 ## GitHub Pages 发布
 
-[官网](https://zhangjiadi225.github.io/voxlet/) 位于项目根路径。[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery) 直接打开演示库，关闭后留在 [Studio 工作台](https://zhangjiadi225.github.io/voxlet/playground/)。开发时单独启动官网也可以通过导航访问线上演示库。
+[官网](https://zhangjiadi225.github.io/voxlet/) 位于项目根路径。[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery) 打开精选作品，右上角进入作品库或 [Studio 工作台](https://zhangjiadi225.github.io/voxlet/playground/?studio=style-particle)。开发时单独启动官网也可以通过导航访问线上 Playground。
 
 从仓库根目录按 [Studio 指南](../../docs/studio/README.md) 准备带编译功能的引擎和演示素材。发布脚本会分别构建两套页面，按各自的路径加载静态资源。可选的工厂示例需要提前准备 `showcase/factory/out`。
 

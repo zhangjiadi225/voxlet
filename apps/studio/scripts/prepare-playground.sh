@@ -62,6 +62,7 @@ echo "Baking the Juniper mesh sample -> $PUB_DIR/juniper-stage.vxc ..."
   --out-vxc "$PUB_DIR/juniper-stage.vxc"
 
 VOXLET_BIN="$BIN" node "$SCRIPT_DIR/prepare-gallery.mjs"
+VOXLET_BIN="$BIN" node --experimental-strip-types "$SCRIPT_DIR/featured/index.mjs"
 
 VIDEO_SHOWCASE_DIR="${VOXLET_VIDEO_SHOWCASE_DIR:-$PUB_DIR/video-showcase}"
 VIDEO_RELEASE_TAG="${VOXLET_VIDEO_SHOWCASE_TAG:-studio-media-v1}"

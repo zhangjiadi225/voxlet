@@ -57,8 +57,9 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-    document.title =
-      lang === 'zh'
+    document.title = !new URLSearchParams(window.location.search).has('studio')
+      ? 'Voxlet Playground'
+      : lang === 'zh'
         ? 'Voxlet Studio — GPU 像素与体素创作工作台'
         : 'Voxlet Studio — GPU Pixel & Voxel Workstation';
   }, [lang]);

@@ -5,6 +5,7 @@ import type {
   VoxletStoryboardSequence,
 } from '@voxlet/web';
 import { supportsVoxletExport } from '@voxlet/web';
+import { STAGE_ASSETS } from './registries/featured';
 import {
   ACTION_DURATION_MS, demoTarget, type ShatterOrImplode, playActions, playAgent, playMorph, playNightTour, useShowcase,
 } from './features/showcase';
@@ -95,15 +96,17 @@ function captureStageThumbnail(canvas: HTMLCanvasElement | null): string | null 
   }
 }
 
-export const App: React.FC = () => {
+export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset }) => {
   const { lang } = useI18n();
   const stageRef = useRef<VoxletStageHandle | null>(null);
 
   // Asset library state (driven by unified assetRegistry)
-  const [assets, setAssets] = useState<StudioAsset[]>(BUILTIN_ASSETS);
+  const [assets, setAssets] = useState<StudioAsset[]>(() =>
+    [...BUILTIN_ASSETS, ...STAGE_ASSETS.filter(item => item.id === initialAsset)]);
   const playbackAssets = useMemo(() => [...assets, ...DEMO_ASSETS], [assets]);
   const [collection, setCollection] = useState<'loading' | 'ready' | 'missing'>('loading');
-  const [selectedAssetId, setSelectedAssetId] = useState<string>(BUILTIN_ASSETS[0].id);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>(() =>
+    playbackAssets.find(a => a.id === initialAsset && !a.study)?.id ?? 'shanhai-jiuwei');
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
   const [assetSearch, setAssetSearch] = useState<string>('');
   const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>('grid2');
@@ -936,6 +939,19 @@ export const App: React.FC = () => {
       selectAsset(ready);
     });
   };
+
+  // Workbench links can target prepared scenes that arrive after startup.
+  // Temporary camera and effect choices stay in the Playground tab.
+  const pending = useRef(initialAsset);
+  useEffect(() => {
+    const entry = playbackAssets.find(a => a.id === pending.current);
+    if (!entry) return;
+    const frame = requestAnimationFrame(() => {
+      pending.current = undefined;
+      handleUserSelectAsset(entry);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [playbackAssets]);
 
   const handleImportVxc = async (file: File) => {
     stopShowcase();

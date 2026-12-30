@@ -90,7 +90,7 @@ npx voxlet inspect public/actor.vxc --summary --json
 
 - **导入素材。** [切分精灵表](docs/SPRITE_PLAN.md)、[把图片拆成部件](docs/MODEL_PLANES.md)，或用 `npx voxlet bake-mesh model.glb --representation surfel --out-vxc public/model.vxc` 将网格转成表面粒子。视频和导出选项见[命令参考](docs/CLI.md)。
 - **修改源稿。** [云端邮差](examples/authoring/airmail/README.md)演示两个角色如何共用一份画稿并独立改色。请随[可编辑工程](docs/AUTHORING.md)保留 `entity.json` 和 `checks.json`。
-- **试用工作台。** 在 [Voxlet Studio 创作台](https://zhangjiadi225.github.io/voxlet/playground/)里[试播案例](docs/studio/showcases.md)，再[保存工程或导出](docs/studio/export.md)。
+- **试用工作台。** 在 [Voxlet Studio 创作台](https://zhangjiadi225.github.io/voxlet/playground/?lang=zh&studio=style-particle)里[试播案例](docs/studio/showcases.md)，再[保存工程或导出](docs/studio/export.md)。
 - **从源码控制角色。** [双席接力示例](packages/web/examples/agent-runtime/)使用带编译器的网页开发版。参见[智能体接入](docs/AGENT_RUNTIME.md)、[动作时序](docs/ANIMATION.md)与[角色粒子动画](docs/EFFECTS.md#particle-animation-on-a-single-actor)。源码中的新功能可能尚未发布。
 
 ### 按需接入智能体

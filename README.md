@@ -90,7 +90,7 @@ The [baseline release jobs](https://github.com/zhangjiadi225/voxlet/actions/runs
 
 - **Bring your own artwork.** [Plan a sprite sheet](docs/SPRITE_PLAN.md), [split a picture into parts](docs/MODEL_PLANES.md) or convert a mesh with `npx voxlet bake-mesh model.glb --representation surfel --out-vxc public/model.vxc`. See the [CLI reference](docs/CLI.md) for video and export.
 - **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows how two actors share one drawing and change colors independently. Keep `entity.json` and `checks.json` with the [editable project](docs/AUTHORING.md).
-- **Try Studio.** Open [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/), [try a scene](docs/studio/showcases.md) and [save or export the project](docs/studio/export.md).
+- **Try Studio.** Open [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/?studio=style-particle), [try a scene](docs/studio/showcases.md) and [save or export the project](docs/studio/export.md).
 - **Control actors from source.** The [two-seat example](packages/web/examples/agent-runtime/) uses a local compiler-enabled web build. See [agent control](docs/AGENT_RUNTIME.md), [timing](docs/ANIMATION.md) and [particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor). Source features can differ from published packages.
 
 ### Agent setup is optional
