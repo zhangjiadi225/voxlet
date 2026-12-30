@@ -41,7 +41,7 @@ export function sky(c:Brush,f:Frame,a:Crossing,landscape:Landscape,cast:Cast){
     c.save();
     c.translate(view.x, view.y);
     c.scale(view.scale, view.scale);
-    sea=landscape.render(c,progress,!!f.finale.wide);
+    sea=landscape.render(c,progress);
     c.globalAlpha = 1;
     if(view.x>0||view.x+1672*view.scale<w){
       const side=c.createLinearGradient(0,0,1672,0);
@@ -108,6 +108,6 @@ export function sky(c:Brush,f:Frame,a:Crossing,landscape:Landscape,cast:Cast){
   c.restore();
   if (progress > 0 && !f.reduced) {
     const strength = ease(0, .034, progress);
-    return (batch: LightBrush) => assemble(batch, view, progress, strength, time, landscape.models);
+    return (batch: LightBrush) => assemble(batch, view, progress, strength, time, landscape.fragments);
   }
 }

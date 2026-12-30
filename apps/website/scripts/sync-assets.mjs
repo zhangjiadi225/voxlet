@@ -8,7 +8,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packPreview, readPreview } from '../../../scripts/authoring/preview-card.mjs';
 import { layerManifest } from '../../../scripts/authoring/layer-source.mjs';
 
 const poses = process.argv[3] === '--poses';
@@ -95,23 +94,6 @@ function film() {
   sceneFile('assets', 'greeting');
   entities('greeting', 'actors', { greeting: json('greeting') }, { courier: { asset: 'greeting' } });
 
-  // Import each exposure at native size, including its transparent margins.
-  const runner = 'public/art/after-rain.vxc';
-  const sheetPath = 'assets/plates/stride.vxc.br';
-  const stride = join(input, 'stride.png');
-  if (existsSync(stride) || !existsSync(join(site, sheetPath)) || !unchanged(runner, outputs.get(runner))) {
-    const raw = join(temp, 'exposures.vxc');
-    const compact = join(temp, 'stride.vxc');
-    const report = JSON.parse(execFileSync(cli, [
-      'dissect-sprite', stride, '--hand-drawn', '--grid', '13x13', '--id', 'stride', '--out-vxc', raw, '--json',
-    ]));
-    deepStrictEqual(report.frame_size, [384, 384], 'Export the original 4992×4992 stride.png');
-    execFileSync(cli, ['build', raw, '--compact', '--out', compact]);
-    execFileSync(cli, ['check', compact]);
-    const bytes = readFileSync(compact);
-    const current = join(site, sheetPath);
-    if (!existsSync(current) || !readPreview(current).equals(bytes)) outputs.set(sheetPath, packPreview(bytes));
-  }
   save('settings/direction.json', street.direction, 2);
   save('settings/layout.json', landscape.layout);
   save('settings/placement.json', welcome.placement);

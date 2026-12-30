@@ -18,7 +18,9 @@ import {
   EMPTY_STORYBOARD, drawingSceneTime, eventPacket, restoreScene, seekScope, timelineSeek,
   type SceneState, type SeekScope,
 } from './playback';
-import { TopBar, type ViewMode } from './features/header';
+import { TopBar } from './features/header';
+import { hasWebGPU } from './shared/studioWasm';
+import type { StageIssue } from './shared/StageNotice';
 import { AssetImporterModal } from './features/importer';
 import { ActorParticles, InspectorPanel, PerformanceCard, McpSpatialModal, useAgentControls, type CubicBezierCurve } from './features/inspector';
 import { MaterialsPanel, type AssetFilter, type AssetViewMode } from './features/materials';
@@ -32,7 +34,6 @@ import {
   BUILTIN_ASSETS,
   activeStudies, matchesAsset,
   pickActionsSequence,
-  VOXEL_3D_PLACEHOLDER,
   createConvertedAsset,
   createImportedVxcAsset,
   defaultInspectorTabForCategory,
@@ -143,8 +144,11 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
   ), [assets, assetFilter, assetSearch]);
 
   // Engine & viewport state
-  const [viewMode, setViewMode] = useState<ViewMode>('live');
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [stageError, setStageError] = useState<string | null>(null);
+  const stageIssue: StageIssue | null = !hasWebGPU() ? 'webgpu'
+    : !selectedAsset.bundleUrl && !selectedAsset.bundleBytes?.length ? 'missing'
+    : stageError ? { message: stageError } : null;
+  const live = selectedAsset.category !== 'video-particle' && !stageIssue;
   const [fps, setFps] = useState<number | null>(null);
   const readPerformance = useRef<(() => void) | null>(null);
   const [paused, setPaused] = useState(false);
@@ -197,10 +201,9 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
     setActive: setStateMachineActive } = agent;
   const inspection = useActorInspection({
     stage: stageRef,
-    live: viewMode === 'live',
+    live,
     paused,
     timelineVisible: dockMode === 'frames' && !exporterOpen,
-    onBubble: agent.setEngineBubble,
     onClip: (clipId) => {
       if (clipId === activeClipIdRef.current) return;
       if (activeClipIdRef.current) setPrevClipId(activeClipIdRef.current);
@@ -213,7 +216,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
   } = inspection;
   React.useLayoutEffect(() => {
     setFps(null);
-  }, [selectedAssetId, selectedAsset.bundleUrl, selectedAsset.bundleBytes, viewMode, inspectionMeta?.loadGeneration]);
+  }, [selectedAssetId, selectedAsset.bundleUrl, selectedAsset.bundleBytes, live, inspectionMeta?.loadGeneration]);
   const layerView = useLayerPreview(inspectionMeta);
   const presentation = featured ?? (selectedAsset.id.startsWith('import-')
     ? featuredPresentation(selectedAsset.id, inspectionMeta?.bundleId) : undefined);
@@ -255,8 +258,6 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
   const thumbCaptureTimersRef = useRef<number[]>([]);
   const selectedAssetRef = useRef<StudioAsset>(selectedAsset);
   selectedAssetRef.current = selectedAsset;
-  const viewModeRef = useRef<ViewMode>(viewMode);
-  viewModeRef.current = viewMode;
   const pausedRef = useRef<boolean>(paused);
   pausedRef.current = paused;
   const storyboardRef = useRef<VoxletStoryboardSequence>(storyboard);
@@ -357,7 +358,6 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           requestAnimationFrame(() => {
             if (
               selectedAssetRef.current.id !== assetId ||
-              viewModeRef.current !== 'live' ||
               capturedThumbIdsRef.current.has(assetId)
             ) {
               return;
@@ -368,7 +368,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
             clearThumbCaptureTimers();
             setAssets((prev) =>
               prev.map((a) =>
-                a.id === assetId ? { ...a, dayImage: dataUrl, nightImage: dataUrl } : a
+                a.id === assetId ? { ...a, dayImage: dataUrl } : a
               )
             );
           });
@@ -552,44 +552,10 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
-        if (!cancelled) {
-          setViewMode('preview');
-          setFallbackReason('Browser lacks WebGPU; showing native Metal GPU renders.');
-        }
-        return;
-      }
-      try {
-        const res = await fetch(assetUrl('voxlet-wasm/voxlet_ffi.js'), { method: 'HEAD' });
-        if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) {
-          if (!cancelled) {
-            setViewMode('preview');
-            setFallbackReason('WASM glue missing (/voxlet-wasm/voxlet_ffi.js).');
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setViewMode('preview');
-          setFallbackReason('WASM glue unreachable.');
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
-      clearThumbCaptureTimers();
-    };
+  useEffect(() => () => {
+    if (animTimerRef.current !== null) cancelAnimationFrame(animTimerRef.current);
+    clearThumbCaptureTimers();
   }, [clearThumbCaptureTimers]);
-
-  useEffect(() => {
-    if (viewMode !== 'live') return;
-    if (selectedAssetId.startsWith('converted-') || selectedAssetId.startsWith('import-')) {
-      scheduleThumbnailCapture(selectedAssetId);
-    }
-  }, [selectedAssetId, viewMode, scheduleThumbnailCapture]);
 
   const handleSelectInspectActor = useCallback((actorId: string) => {
     selectionRequestRef.current += 1;
@@ -606,7 +572,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
       stopActions();
       const prev = activeClipIdRef.current;
       if (prev && clipId !== prev) setPrevClipId(prev);
-      if (viewModeRef.current !== 'live' || !inspectionMeta) setActiveClipId(clipId);
+      if (!inspectionMeta) setActiveClipId(clipId);
       setDeformAmount(0);
       const actorId = inspectionMeta?.actorId || selectedAsset.actorId;
       stageRef.current?.sendPacket({ cmd: 'setShatter', amount: 0 });
@@ -813,19 +779,15 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
   const selectAsset = useCallback((asset: StudioAsset) => {
     selectionRequestRef.current += 1;
     stopStoryboard();
-    const hasBundle = Boolean(asset.bundleUrl || asset.bundleBytes);
-    const isVideoCompare = asset.category === 'video-particle';
     setSelectedAssetId(asset.id);
-    setViewMode(hasBundle ? 'live' : 'preview');
-    setFallbackReason(
-      hasBundle || isVideoCompare ? null : 'No .vxc bundle attached; showing preview/placeholder.'
-    );
-    if (asset.id === selectedAssetRef.current.id && asset.bundleBytes === selectedAssetRef.current.bundleBytes && hasBundle && viewModeRef.current === 'live') {
+    setStageError(null);
+    if (asset.id === selectedAssetRef.current.id && asset.bundleBytes === selectedAssetRef.current.bundleBytes
+      && asset.bundleUrl === selectedAssetRef.current.bundleUrl) {
       refreshInspection();
       return;
     }
     const previousId = selectedAssetRef.current.id;
-    if (viewModeRef.current === 'live') {
+    if (stageRef.current) {
       const edited = draft.current(restoredScenes.current.has(previousId));
       if (edited) restoredScenes.current.set(previousId, edited);
     }
@@ -948,7 +910,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
 
   const playCurrentActions = () => {
     const meta = stageRef.current?.getInspectionMeta();
-    if (!meta || viewModeRef.current !== 'live') return;
+    if (!meta) return;
     const clips = meta.clips.length ? meta.clips : selectedAsset.clips;
     if (clips.length < 2) return;
     stopStoryboard();
@@ -974,90 +936,44 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
     };
   };
 
-  const convertImageToVxc = useCallback(
-    (bytes: Uint8Array, configJson: string) =>
-      stageRef.current?.convertImageToVxc(bytes, configJson) ?? null,
-    []
-  );
-
-  const convertMeshToVxc = useCallback(
-    (bytes: Uint8Array, id: string, resolution: number) =>
-      stageRef.current?.convertMeshToVxc(bytes, id, resolution) ?? null,
-    []
-  );
-
-  const convertMeshToSurfelVxc = useCallback(
-    (
-      bytes: Uint8Array,
-      id: string,
-      resolution: number,
-      outlineEnabled: boolean,
-      retargetPresets = false
-    ) =>
-      stageRef.current?.convertMeshToSurfelVxc(
-        bytes,
-        id,
-        resolution,
-        outlineEnabled,
-        retargetPresets
-      ) ?? null,
-    []
-  );
-
   const handleConvertImage = useCallback(
     (
       name: string,
-      vxcBytes: Uint8Array | null,
+      vxcBytes: Uint8Array,
       previewDataUrl: string,
-      specBadge: string,
-      cliCmd: string
+      specBadge: string
     ) => {
       stopActions();
       const converted = createConvertedAsset({
         label: name,
         category: '2d-sprite',
-        specBadge: vxcBytes ? specBadge : `${specBadge} (preview)`,
-        bundleBytes: vxcBytes ?? undefined,
+        specBadge,
+        bundleBytes: vxcBytes,
         previewUrl: previewDataUrl,
-        notice: vxcBytes
-          ? `Converted image in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`
-          : `Preview only · Run CLI: ${cliCmd}`,
+        notice: `Converted image in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`,
         upscale: 2,
       });
       setAssets((prev) => [...prev, converted]);
       selectAsset(converted);
-      if (vxcBytes) {
-        setStatusText(`${name} | converting...`);
-      } else {
-        setFallbackReason('WASM converter unavailable; showing pixelized preview.');
-        setStatusText(`${name} | preview only`);
-      }
+      setStatusText(`${name} | converting...`);
     },
     [selectAsset, stopActions]
   );
 
   const handleConvertMesh = useCallback(
-    (name: string, vxcBytes: Uint8Array | null, specBadge: string, cliCmd: string) => {
+    (name: string, vxcBytes: Uint8Array, specBadge: string) => {
       stopActions();
       const converted = createConvertedAsset({
         label: name,
         category: '3d-voxel',
-        specBadge: vxcBytes ? specBadge : `${specBadge} (placeholder)`,
-        bundleBytes: vxcBytes ?? undefined,
-        previewUrl: VOXEL_3D_PLACEHOLDER,
-        notice: vxcBytes
-          ? `Baked 3D mesh in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`
-          : `CLI required · Run: ${cliCmd}`,
+        specBadge,
+        bundleBytes: vxcBytes,
+        notice: `Baked 3D mesh in-browser: ${name} · ${(vxcBytes.byteLength / 1024).toFixed(1)} KB .vxc`,
         upscale: 1,
       });
       setAssets((prev) => [...prev, converted]);
       selectAsset(converted);
-      if (vxcBytes) {
-        setStatusText(`${name} | 3D baked`);
-      } else {
-        setFallbackReason('WASM 3D baker unavailable; copy CLI command from importer.');
-        setStatusText(`${name} | CLI required`);
-      }
+      setStatusText(`${name} | 3D baked`);
     },
     [selectAsset, stopActions]
   );
@@ -1109,12 +1025,6 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
     (gIdx: number) => stageRef.current?.getFrameRgba(gIdx) ?? null,
     []
   );
-
-  const previewMedia = useMemo(() => {
-    if (nightBlend >= 0.5) return selectedAsset.nightImage;
-    const clip = selectedAsset.clips.find((c) => c.id === activeClipId) ?? selectedAsset.clips[0];
-    return paused || !clip ? selectedAsset.dayImage : clip.previewGif;
-  }, [activeClipId, nightBlend, paused, selectedAsset]);
 
   const clipList = useMemo(() => {
     if (inspectionMeta) {
@@ -1171,14 +1081,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
       <TopBar
         selectedAsset={selectedAsset}
         inspectionMeta={inspectionMeta}
-        viewMode={viewMode}
         fps={fps}
-        onChangeViewMode={(m) => {
-          stopStoryboard();
-          setViewMode(m);
-          if (m === 'live') setFallbackReason(null);
-          else stopActions();
-        }}
         onOpenExporter={() => { stopStoryboard(); setExporterOpen(true); }}
         onOpenMcpModal={() => setMcpModalOpen(true)}
       />
@@ -1211,12 +1114,11 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           stageRef={stageRef}
           selectedAsset={selectedAsset}
           presentation={presentation}
-          viewMode={viewMode}
-          previewMedia={previewMedia}
+          issue={stageIssue}
+          onRetry={() => setStageError(null)}
           waitingForStage={!inspectionMeta}
           nightBlend={nightBlend}
           transparentBg={transparentBg}
-          activeBubble={agent.bubble}
           paused={paused}
           pixelUpscale={effectivePixelUpscale}
           onSourceLoaded={projects.onSourceLoaded}
@@ -1227,7 +1129,6 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           dragMode={dragMode}
           tourPlaying={tourPlaying}
           statusText={statusText}
-          fallbackReason={fallbackReason}
           activeClipId={activeClipId}
           surfaceView={surfaceView && inspectionMeta !== null && !layerView}
           layerPreview={layerView?.preview}
@@ -1242,8 +1143,8 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           }}
           onError={(msg) => {
             stopActions();
-            setFallbackReason(msg);
-            setViewMode('preview');
+            stopStoryboard();
+            setStageError(msg);
           }}
           onToggleDragMode={() => setDragMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
           onToggleTour={() => changeTour(!tourPlaying)}
@@ -1275,7 +1176,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
         />
 
         <InspectorPanel
-          performance={viewMode === 'live' && selectedAsset.category !== 'video-particle' && (
+          performance={live && (
             <PerformanceCard stage={stageRef} cacheBytes={cacheBytes} sampled={fps !== null} read={readPerformance} />
           )}
           creationStatus={<ProjectStatus controls={projects} />}
@@ -1489,9 +1390,6 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
         onImportVxc={handleImportVxc}
         onConvertImage={handleConvertImage}
         onConvertMesh={handleConvertMesh}
-        convertImageToVxc={convertImageToVxc}
-        convertMeshToVxc={convertMeshToVxc}
-        convertMeshToSurfelVxc={convertMeshToSurfelVxc}
       />
 
       <McpSpatialModal
@@ -1500,7 +1398,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
         selectedAsset={selectedAsset}
         inspectionMeta={inspectionMeta}
         activePresetId={activePresetId}
-        viewMode={viewMode}
+        live={live}
       />
 
       <VideoExportModal
@@ -1511,7 +1409,7 @@ export const App: React.FC<{ initialAsset?: string }> = ({ initialAsset: request
           const stage = stageRef.current;
           // Selection clears inspection until the new bundle reports ready.
           // The canvas can still contain the previous asset during that gap.
-          if (!stage || !inspectionMeta || viewMode !== 'live') return null;
+          if (!stage || !inspectionMeta || !live) return null;
           // A presented WebGPU canvas no longer holds the frame visible on screen.
           // Redraw without advancing the selected actor or replaying the storyboard.
           if (snapshot && calibration.project) {

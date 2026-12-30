@@ -6,7 +6,6 @@
     <meta name="theme-color" content="#071730" />
     <meta name="description" content="Voxlet is an open-source Rust engine for compiling, animating and playing pixel art and voxel scenes." />
     <link rel="icon" href="%BASE_URL%mark.svg" type="image/svg+xml" />
-    <link rel="preload" as="image" href="%BASE_URL%art/harbor.png" fetchpriority="high" />
     <link rel="stylesheet" href="./src/style.css" />
     <title>Voxlet — Worlds that live.</title>
   </head>
@@ -38,7 +37,7 @@
       <canvas id="light" aria-hidden="true"></canvas>
       <div class="shade"></div>
       <section class="headline">
-        <h1 aria-label="Worlds that live.">Worlds<br /><span id="line">that live<i id="period" aria-hidden="true"><span><b></b><b></b><b></b><b></b><b></b></span></i></span></h1>
+        <h1 aria-label="Worlds that live.">Worlds<br /><span id="line">that live<i id="period" aria-hidden="true"></i></span></h1>
         <p>An open-source pixel engine.</p>
       </section>
       <button id="sail" aria-label="Ripple the sky" hidden></button>
@@ -59,13 +58,7 @@
         <button id="give"><span>Light her lantern</span><svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
       </section>
       <section class="closing" inert hidden>
-        <button id="turn-pixel" aria-label="Light up the islands" title="Light up the islands">
-          <svg class="cube" viewBox="0 0 32 36" aria-hidden="true">
-            <path fill="#fff2a2" d="M0 9 16 0l16 9-16 9z"/>
-            <path fill="#ffbd34" d="M0 9l16 9v18L0 27z"/>
-            <path fill="#f8851a" d="M16 18l16-9v18l-16 9z"/>
-          </svg>
-        </button>
+        <button id="turn-pixel" aria-label="Light up the islands" title="Light up the islands"></button>
         <h2>Build your <span>world</span><i id="full-stop"></i></h2>
         <div class="links">
           <a class="primary" href="%PLAYGROUND_URL%">Open Playground <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
@@ -96,6 +89,7 @@
       </button>
       <p id="narration" class="sr" role="status"></p>
     </main>
+    <p id="unavailable" role="alert" hidden></p>
     <dialog id="about" aria-labelledby="engine-title">
       <form method="dialog"><button class="control" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></form>
       <p class="eyebrow">Voxlet Engine</p>

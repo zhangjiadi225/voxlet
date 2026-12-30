@@ -1,19 +1,21 @@
 import { omitUnusedPlayer } from '../vite/wasm.mjs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { sceneSources } from './scripts/scene-sources.mjs';
-import { canvasPlates } from './scripts/plates.mjs';
 
 export default defineConfig(({ command, isPreview }) => {
   const local = process.env.VOXLET_WASM_DIR || fileURLToPath(new URL('./wasm/', import.meta.url));
   const artwork = command === 'serve' && !isPreview && process.env.VOXLET_ARTWORK_DIR;
+  const provided = name => artwork && existsSync(resolve(artwork, 'apps/website/public/art', name));
   return {
     base: process.env.VITE_BASE_PATH || './',
-    plugins: [canvasPlates(local), sceneSources(artwork), omitUnusedPlayer()],
+    plugins: [sceneSources(artwork), omitUnusedPlayer()],
     // The standalone dev server only serves the story. Pages hosts both apps.
     define: {
-      'import.meta.env.LOCAL_ARTWORK': JSON.stringify(!!artwork),
+      'import.meta.env.LOCAL_ARTWORK': JSON.stringify(!!provided('courier.png')),
+      'import.meta.env.LOCAL_SCENERY': JSON.stringify(!!provided('harbor.webp')),
       'import.meta.env.PLAYGROUND_URL': JSON.stringify(
         command === 'serve' ? 'https://zhangjiadi225.github.io/voxlet/playground/#gallery' : './playground/#gallery',
       ),

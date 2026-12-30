@@ -1,10 +1,9 @@
 import { canvas, cut, local, type Brush, type Cast, type Pose } from './parts';
 import { clamp, ease, introMs, mix, type Frame, type Point } from '../story/shots';
 
-// The original cutouts contain a few pixels of sky and track. Restore the
-// exposed strips from their immediate surroundings once, before the train
-// leaves its mark. Keep the unmodified tiles for scene exports.
-export function harborBacking(source:HTMLImageElement){
+// Fill the strips exposed by the moving sail and train with adjacent
+// pixels sampled directly from the rendered harbor.
+export function harborBacking(source:HTMLCanvasElement){
   return canvas(1672,941,c=>{
     c.drawImage(source,994,80,48,74,1048,80,48,74);
     c.save();
@@ -19,7 +18,6 @@ export function harborBacking(source:HTMLImageElement){
 }
 
 // These clips are specific to the moving camera, not the source cutouts.
-// Use the same painter in both modes, on top of the cached harbor pass.
 const paths={
   sail:'M8 36L24 11L37 36L42 36L35 41L27 68L17 42L5 36Z',
   city_train:'M10 87L11 34L17 29L40 28L200 6L218 8L219 42L63 86Z',

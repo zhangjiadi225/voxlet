@@ -27,7 +27,7 @@ function featured(id: string, title: Title, actorId = 'subject'): Exhibit {
   const image = path + '.png';
   const asset: StudioAsset = { id: 'featured-' + id, label: title[0], labelZh: title[1],
     category: '3d-voxel', specBadge: '3D', actorId, frame: [16, 9], upscale: 1,
-    dayImage: image, nightImage: image, bundleUrl: path + (sharedScenes.includes(id) ? '.vxc.json' : '.vxc'),
+    dayImage: image, bundleUrl: path + (sharedScenes.includes(id) ? '.vxc.json' : '.vxc'),
     clips: [], notice: 'MIT', startClip: id === 'particle' ? 'flight' : 'idle' };
   return { id, asset, title, image, aspect: 16 / 9 };
 }

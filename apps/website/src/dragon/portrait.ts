@@ -5,7 +5,7 @@ const preview = query.has('study')
 preview.catch(error => {
   const status = document.querySelector('p')!;
   status.hidden = false;
-  status.textContent = '角色预览需要支持 WebGPU 的浏览器。可返回官网观看兼容动画。';
+  status.textContent = '无法启动实时角色预览。请确认浏览器支持 WebGPU 后刷新重试。';
   document.querySelector('nav')!.hidden = true;
   console.error(error);
 });

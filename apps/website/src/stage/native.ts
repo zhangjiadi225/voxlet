@@ -1,6 +1,7 @@
 import * as wasm from '#voxlet-engine';
 import binary from '#voxlet-binary?url';
-import { authorEntity, stepObserved, type VoxletHostPacket, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web/runtime';
+import { authorEntity, stepObserved, type VoxletHostPacket, type VoxletInspectionMeta, type VoxletAuthorRequest, type VoxletEntitySource } from '@voxlet/web/runtime';
+import { frameSkipped } from '../story/assets';
 import type { Cast, Actor, Pose, Source } from './parts';
 import { canvas } from './parts';
 import {release,type Frame} from '../story/shots';
@@ -17,23 +18,46 @@ export function entity(part:Source):VoxletEntitySource{
 }
 
 // Canvas compositing and native playback share the same VXC drawings.
-// A headless decoder also works without a WebGPU adapter.
 type WindowLayer={section:string;actor:string;id:string;title:string;canvas:[number,number]};
+function readPart(engine:wasm.WasmVoxletEngine,{actor,id,title,canvas:size}:WindowLayer,readPixels:boolean):Source{
+  const [layer]=JSON.parse(engine.getLiveLayersJson(actor));
+  if(layer?.part!=='art'||!layer.frames)throw Error('缺少舞台分件 · '+id);
+  const [w,h]=size;
+  const tiles=readPixels?Array.from({length:layer.frames},(_,i)=>{
+    const rgba=engine.getLayerFrameRgba(actor,layer.part,i);
+    const image=new ImageData(new Uint8ClampedArray(rgba),w,h);
+    return canvas(w,h,c=>c.putImageData(image,0,0));
+  }):[];
+  return {id,title,pivot:layer.pivot,size,tiles};
+}
+
+// Bind to the same renderer that owns the live layers. Only read back
+// sources sampled by the moving sky, train and sail compositors.
+function bindScene(engine:wasm.WasmVoxletEngine,cast:Cast,instances:Record<string,Actor>){
+  const meta:VoxletInspectionMeta=JSON.parse(engine.getInspectionMetaJson());
+  if(!meta.actors?.length)throw Error('缺少舞台实体');
+  const sizes=new Map(meta.actors.map(a=>[a.id,a.layerCanvas]));
+  const sampled=new Set(['sail','city_train','night','haze','dawn','shade','stars','horizon']);
+  for(const actor of Object.values(instances)){
+    const id=key(actor);
+    const size=sizes.get(id);
+    if(!size)throw Error('缺少舞台实体 · '+id);
+    cast.actors.set(actor.id,actor);
+    if(!cast.sources.has(actor.asset)){
+      const spec={section:actor.section,actor:id,id:actor.asset,title:actor.title,canvas:size};
+      cast.sources.set(actor.asset,readPart(engine,spec,sampled.has(actor.asset)));
+    }
+  }
+  if(cast.actors.size!==sizes.size)throw Error('舞台实体与场景不一致');
+  cast.validate();
+}
+
 export async function windowParts(bytes:Uint8Array,files:WindowLayer[]){
   await wasm.default({module_or_path:binary});
   const engine=wasm.WasmVoxletEngine.createHeadless();
   try{
     engine.loadVxc(bytes);
-    return files.map(({section,actor,id,title,canvas:[w,h]})=>{
-      const [layer]=JSON.parse(engine.getLiveLayersJson(actor));
-      if(layer?.part!=='art'||!layer.frames)throw Error('缺少窗口分件 · '+id);
-      const tiles=Array.from({length:layer.frames},(_,i)=>{
-        const rgba=engine.getLayerFrameRgba(actor,layer.part,i);
-        const image=new ImageData(new Uint8ClampedArray(rgba),w,h);
-        return canvas(w,h,c=>c.putImageData(image,0,0));
-      });
-      return {section,part:{id,title,pivot:layer.pivot,tiles} satisfies Source};
-    });
+    return files.map(file=>({section:file.section,part:readPart(engine,file,true)}));
   }finally{engine.free();}
 }
 
@@ -54,14 +78,14 @@ export async function readEntity(data:VoxletEntitySource,base?:Source):Promise<S
     if(image.naturalWidth!==rep.canvas[0]||image.naturalHeight!==rep.canvas[1])throw Error('画格尺寸不一致');
     return canvas(...rep.canvas,c=>c.drawImage(image,0,0));
   }));
-  return {id,title,pivot:layer.pivot,tiles:images};
+  return {id,title,pivot:layer.pivot,size:rep.canvas,tiles:images};
 }
 // The live card pass composites transparent cels in cast order. Stable
 // padded keys preserve painter order when the scene map is serialized.
 function key(a:Actor){return 'c'+String((360-a.depth)/2).padStart(4,'0')+'_'+a.id;}
 function transform(part:Source,actor:Actor,p:Pose){
   const [u,v]=part.pivot;
-  const {width,height}=part.tiles[0];
+  const [width,height]=part.size;
   const position:[number,number,number]=[p.x+(width/2-u)*p.scale,actor.depth*2,941-p.y-(height-v)*p.scale];
   return {position,scale:p.scale};
 }
@@ -110,12 +134,13 @@ export function compose(request:Request){
   return bytes;
 }
 
-export async function open(bytes:Uint8Array){
+export async function open(bytes:Uint8Array,cast:Cast,instances?:Record<string,Actor>){
   const target=document.createElement('canvas');
   const engine=await wasm.WasmVoxletEngine.createOnCanvas(target,1);
   const send=(p:VoxletHostPacket)=>engine.sendPacket(JSON.stringify(p));
   try{
     engine.loadVxc(bytes);
+    if(instances)bindScene(engine,cast,instances);
     send({cmd:'setRenderStyle',transparent_bg:true,sprite_lighting:0,parallax_strength:0,dof_strength:0});
   }catch(e){engine.free();throw e;}
   let last=new Map<string,Pose>();
@@ -162,7 +187,8 @@ export async function open(bytes:Uint8Array){
       }
       dirty=false;
       last=poses;
-      return stepObserved(engine,0).frame?target:undefined;
+      if(!stepObserved(engine,0).frame)throw frameSkipped;
+      return target;
     },
   };
 }

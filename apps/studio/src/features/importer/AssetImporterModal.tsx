@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { WasmVoxletModule } from '@voxlet/web';
+import { loadStudioWasm } from '../../shared/studioWasm';
 import {
   assetUrl,
   BORDER,
@@ -31,26 +33,15 @@ export interface AssetImporterModalProps {
   onImportVxc: (file: File) => void | Promise<void>;
   onConvertImage: (
     name: string,
-    vxcBytes: Uint8Array | null,
+    vxcBytes: Uint8Array,
     previewDataUrl: string,
-    specBadge: string,
-    cliCmd: string
+    specBadge: string
   ) => void;
   onConvertMesh: (
     name: string,
-    vxcBytes: Uint8Array | null,
-    specBadge: string,
-    cliCmd: string
+    vxcBytes: Uint8Array,
+    specBadge: string
   ) => void;
-  convertImageToVxc: (bytes: Uint8Array, configJson: string) => Uint8Array | null;
-  convertMeshToVxc: (bytes: Uint8Array, id: string, resolution: number) => Uint8Array | null;
-  convertMeshToSurfelVxc?: (
-    bytes: Uint8Array,
-    id: string,
-    resolution: number,
-    outlineEnabled: boolean,
-    retargetPresets?: boolean
-  ) => Uint8Array | null;
 }
 
 type ImporterMode = 'empty' | 'image' | 'mesh';
@@ -78,9 +69,6 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   onImportVxc,
   onConvertImage,
   onConvertMesh,
-  convertImageToVxc,
-  convertMeshToVxc,
-  convertMeshToSurfelVxc,
 }) => {
   const { lang, tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -109,7 +97,18 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
   const [surfelOutline, setSurfelOutline] = useState<boolean>(false);
   const [autoRetargetHumanoid, setAutoRetargetHumanoid] = useState<boolean>(true);
 
-  // Conversion fallback & sample loading state
+  // A conversion error belongs to the importer. Keep the active stage
+  // running while the user fixes a file or tries another conversion.
+  const [compiler, setCompiler] = useState<WasmVoxletModule | null>();
+  useEffect(() => {
+    if (!open || mode === 'empty') return;
+    let active = true;
+    void loadStudioWasm().catch(() => null).then(module => {
+      if (active) setCompiler(module);
+    });
+    return () => { active = false; };
+  }, [open, mode]);
+
   const [cliFallback, setCliFallback] = useState<string | null>(null);
   const [copiedCli, setCopiedCli] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -353,15 +352,15 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     });
 
     try {
-      const vxcBytes = convertImageToVxc(fileBytes, configJson);
+      const vxcBytes = compiler?.convertImageToVxc?.(fileBytes, configJson);
       if (vxcBytes && vxcBytes.byteLength > 0) {
-        onConvertImage(assetId, vxcBytes, preview.dataUrl, specBadge, cliCmd);
+        onConvertImage(assetId, vxcBytes, preview.dataUrl, specBadge);
         onClose();
       } else {
         setCliFallback(cliCmd);
       }
     } catch (err) {
-      setErrorMsg((err as Error).message);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
       setCliFallback(cliCmd);
     } finally {
       setConverting(false);
@@ -381,22 +380,22 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
     try {
       const vxcBytes =
         meshRepresentation === 'surfel'
-          ? (convertMeshToSurfelVxc?.(
+          ? compiler?.convertMeshToSurfelVxc?.(
               fileBytes,
               assetId,
               meshResolution,
               surfelOutline,
               autoRetargetHumanoid
-            ) ?? null)
-          : convertMeshToVxc(fileBytes, assetId, meshResolution);
+            )
+          : compiler?.convertMeshToVxc?.(fileBytes, assetId, meshResolution);
       if (vxcBytes && vxcBytes.byteLength > 0) {
-        onConvertMesh(assetId, vxcBytes, specBadge, cliCmd);
+        onConvertMesh(assetId, vxcBytes, specBadge);
         onClose();
       } else {
         setCliFallback(cliCmd);
       }
     } catch (err) {
-      setErrorMsg((err as Error).message);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
       setCliFallback(cliCmd);
     } finally {
       setConverting(false);
@@ -1211,7 +1210,8 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
               }}
             >
               <div style={{ fontSize: 11.5, color: COLORS.amber }}>
-                Built-in WASM converter is unavailable in this build. Use the local CLI command below or add a preview placeholder:
+                {tr('Conversion failed. Run this command locally and import the resulting .vxc file.',
+                  '转换失败。请在本地运行下面的命令，再导入生成的 .vxc 文件。')}
               </div>
               <pre
                 style={{
@@ -1237,37 +1237,8 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                   style={{ color: copiedCli ? COLORS.green : undefined }}
                 >
                   {copiedCli ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                  <span>{copiedCli ? 'Copied' : 'Copy CLI'}</span>
+                  <span>{copiedCli ? tr('Copied', '已复制') : tr('Copy command', '复制命令')}</span>
                 </button>
-                {mode === 'image' && preview && (
-                  <button
-                    type="button"
-                    className="vx-btn vx-btn-primary"
-                    onClick={() => {
-                      const specBadge = `${preview.width}×${preview.height} RGBA8 · ${downscaleMode}`;
-                      onConvertImage(assetId, null, preview.dataUrl, specBadge, cliFallback);
-                      onClose();
-                    }}
-                  >
-                    Add Preview Only
-                  </button>
-                )}
-                {mode === 'mesh' && (
-                  <button
-                    type="button"
-                    className="vx-btn vx-btn-primary"
-                    onClick={() => {
-                      const specBadge =
-                        meshRepresentation === 'surfel'
-                          ? `${meshBudget.estimatedVoxels.toLocaleString()} surfels · ${meshResolution}³${surfelOutline ? ' · 1px' : ''}`
-                          : `${meshBudget.estimatedVoxels.toLocaleString()} vox · ${meshResolution}³`;
-                      onConvertMesh(assetId, null, specBadge, cliFallback);
-                      onClose();
-                    }}
-                  >
-                    Add Placeholder
-                  </button>
-                )}
               </div>
             </div>
           )}
@@ -1297,11 +1268,11 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 <button
                   type="button"
                   className="vx-btn vx-btn-primary"
-                  disabled={converting || !preview}
+                  disabled={compiler === undefined || converting || !preview}
                   onClick={handleConvertImageClick}
                   style={{ padding: '6px 14px', fontWeight: 600 }}
                 >
-                  {converting
+                  {compiler === undefined ? tr('Loading compiler…', '正在载入转换工具…') : converting
                     ? tr('Converting...', '转换中...')
                     : tr('Convert & Load on Stage', '转换并加载到舞台')}
                 </button>
@@ -1309,11 +1280,11 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
                 <button
                   type="button"
                   className="vx-btn vx-btn-primary"
-                  disabled={converting}
+                  disabled={compiler === undefined || converting}
                   onClick={handleConvertMeshClick}
                   style={{ padding: '6px 14px', fontWeight: 600 }}
                 >
-                  {converting
+                  {compiler === undefined ? tr('Loading compiler…', '正在载入转换工具…') : converting
                     ? tr('Baking...', '烘焙中...')
                     : tr('Bake 3D & Load on Stage', '烘焙 3D 并加载到舞台')}
                 </button>

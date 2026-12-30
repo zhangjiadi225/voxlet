@@ -1,4 +1,3 @@
-import { exposureIndex, exposures } from '../dragon/frames';
 import { duration, prep, ramp, type Clip } from '../dragon/timing';
 import { runner } from '../dragon/study/runner';
 import { travel } from '../dragon/study/gait';
@@ -11,7 +10,7 @@ export type Flight=ReturnType<typeof ascent>;
 // A single projection handles the window, all six steps and the exit.
 // The camera follows the climb. In her local frame adjacent stones are
 // always a half stride apart, even when the screen is very narrow.
-function ascent(f:Frame,native:boolean){
+function ascent(f:Frame){
   const {ms:t,width:w,height:h,portrait}=f;
   const [u,v]=f.sill!;
   const size=Math.min(h/326,w/191);
@@ -64,13 +63,11 @@ function ascent(f:Frame,native:boolean){
     feet=trackY+(q-level)*lift+pads[n].load*size*(n===count?3.2:1.5)
       -(lastY+size*8)*push*(1.53-.53*push);
   }
-  const exposure=exposureIndex(clip,phase);
-  const clipTime=native?Math.min(duration[clip]-1,Math.round(phase)):exposures[exposure].ms;
-  if(!native&&run>=0&&age<toeOff)x+=speed*(phase-clipTime);
-  return {x,feet,scale,clip,clipTime,exposure,pads,push};
+  const clipTime=Math.min(duration[clip]-1,Math.round(phase));
+  return {x,feet,scale,clip,clipTime,pads,push};
 }
 
-export function across(f:Frame,native:boolean){
+export function across(f:Frame){
   if(!f.sill||f.ms<turnAt||f.ms>=dark)return;
-  return ascent(f,native);
+  return ascent(f);
 }

@@ -14,6 +14,7 @@ import { portAt } from './direction/port';
 import { LibraryCache } from '../projects/libraryCache';
 import { loadExhibit } from './sources';
 import type { Source } from '../projects/sources';
+import { hasWebGPU } from '../../shared/studioWasm';
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -50,7 +51,7 @@ export function usePerformance(work: Exhibit, cache: LibraryCache) {
   const send = (command: VoxletHostPacket) => stage.current?.sendPacket(command);
 
   useEffect(() => {
-    if (!('gpu' in navigator)) return;
+    if (!hasWebGPU()) return;
     const request = new AbortController();
     loadExhibit(cache, asset, request.signal).then(result => {
       if (!request.signal.aborted) setSource(result);

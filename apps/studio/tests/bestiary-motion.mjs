@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readCards } from '../../../examples/packs/shanhai-dex/cards.mjs';
-import { BESTIARY_MOTION, BESTIARY_FRAME_COUNT, bestiaryClips } from '../src/registries/bestiaryMotion.ts';
+import { BESTIARY_MOTION, BESTIARY_FRAME_COUNT } from '../src/registries/bestiaryMotion.ts';
 import { originals } from '../scripts/bestiary/ink.mjs';
 import { cast } from '../scripts/bestiary/landmarks.mjs';
 import { margin, crown } from '../scripts/bestiary/parts.mjs';
@@ -13,18 +13,17 @@ import { perform } from '../scripts/bestiary/perform.mjs';
 
 const creatures = fileURLToPath(new URL('../../../examples/packs/shanhai-dex/creatures/', import.meta.url));
 const read = path => JSON.parse(readFileSync(path));
-const clips = bestiaryClips('awake.png', 'asleep.png');
 
 test('the Studio clock covers all seven states of every original creature rig', () => {
   assert.equal(Object.keys(cast).length, 10);
-  assert.equal(clips.length, 7);
-  assert.equal(clips.reduce((n, c) => n + c.frames, 0), BESTIARY_FRAME_COUNT);
-  assert.deepEqual(clips.filter(c => c.previewGif === 'asleep.png').map(c => c.id), ['sleep']);
+  assert.equal(BESTIARY_MOTION.length, 7);
+  assert.equal(BESTIARY_FRAME_COUNT, 180);
+  assert.equal(BESTIARY_MOTION.find(c => c.id === 'sleep')?.frames, 28);
   for (const id of Object.keys(cast)) {
     const dir = join(creatures, id);
     const pack = read(join(dir, 'pack.json'));
     const rig = read(join(dir, pack.rigs[0]));
-    assert.deepEqual(rig.clips.map(c => c.id), clips.map(c => c.id));
+    assert.deepEqual(rig.clips.map(c => c.id), BESTIARY_MOTION.map(c => c.id));
     const scene = read(join(dir, 'scene.json'));
     assert.deepEqual(scene.packs, ['./pack.vxpack']);
     assert.ok(readFileSync(join(dir, scene.packs[0])).length > 0);

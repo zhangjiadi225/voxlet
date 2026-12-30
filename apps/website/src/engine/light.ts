@@ -102,13 +102,13 @@ function afterglow(batch: LightBrush, f: Frame) {
   }
 }
 
-export function paintLight(batch: LightBrush, f: Frame, native = false) {
+export function paintLight(batch: LightBrush, f: Frame) {
   batch.clear();
   const { shot, portrait, view, time, reduced, width, height } = f;
   const power = direction.light;
   f.fragments?.(batch);
   if (shot <= 2 || f.flight) {
-    harborLight(batch,f,native);
+    harborLight(batch,f);
     return;
   }
   seed(batch,f);

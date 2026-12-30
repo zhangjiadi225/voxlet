@@ -1,4 +1,4 @@
-import { BESTIARY_FRAME_COUNT, bestiaryClips } from './bestiaryMotion';
+import { BESTIARY_FRAME_COUNT, BESTIARY_MOTION } from './bestiaryMotion';
 import { assetUrl } from '../shared';
 import type { Drawing } from '../shared/drawing';
 import { SHOWROOM_3D_PRESETS, type StudioCameraPreset } from './clipCatalog';
@@ -30,7 +30,6 @@ export interface StudioClip {
   id: string;
   label: string;
   frames?: number;
-  previewGif: string;
 }
 
 export interface StudioAsset {
@@ -66,7 +65,6 @@ export interface StudioAsset {
   dayImage: string;
   /** Show just the centered frame of a square atlas in the material library. */
   coverScale?: number;
-  nightImage: string;
   clips: StudioClip[];
   notice: string;
   voxels?: number;
@@ -107,7 +105,6 @@ const SHANHAI_DEX_SPECS: ShanhaiSpec[] = [
 
 function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
   const dayImg = assetUrl(`playground/shanhai-${spec.id}.png`);
-  const nightImg = assetUrl(`playground/shanhai-${spec.id}.night.png`);
   return {
     id: `shanhai-${spec.id}`, shanhaiDrawing: spec.id,
     label: `${spec.dexNo} ${spec.enName}`,
@@ -118,8 +115,7 @@ function createShanhaiAsset(spec: ShanhaiSpec): StudioAsset {
     upscale: 1,
     actorId: 'hero_sprite',
     dayImage: dayImg,
-    nightImage: nightImg,
-    clips: bestiaryClips(dayImg, nightImg),
+    clips: [...BESTIARY_MOTION],
     notice: `MIT Official · ShanHai VoxDex ${spec.dexNo} · ${spec.source} · 2D Sprites`,
     defaultPreset: 'sprite_overview',
   };
@@ -136,12 +132,11 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     upscale: 2,
     actorId: 'hero_sprite',
     dayImage: assetUrl('playground/deepseek-whale.png'),
-    nightImage: assetUrl('playground/deepseek-whale.night.png'),
     clips: [
-      { id: 'idle', label: 'idle · Idle', previewGif: assetUrl('media/deepseek-whale-idle.png') },
-      { id: 'coding', label: 'coding · Coding', previewGif: assetUrl('media/deepseek-whale-coding.png') },
-      { id: 'eat_rice', label: 'eat_rice · Eating', previewGif: assetUrl('media/deepseek-whale-eat-rice.png') },
-      { id: 'pout', label: 'pout · Pout', previewGif: assetUrl('media/deepseek-whale-pout.png') },
+      { id: 'idle', label: 'idle · Idle' },
+      { id: 'coding', label: 'coding · Coding' },
+      { id: 'eat_rice', label: 'eat_rice · Eating' },
+      { id: 'pout', label: 'pout · Pout' },
     ],
     notice: 'CC BY-NC-SA 4.0 · DeepSeek Whale (Non-Commercial)',
     defaultPreset: 'sprite_overview',
@@ -212,7 +207,6 @@ export async function loadFactoryAssets(): Promise<StudioAsset[]> {
           defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
           defaultDragMode: isMesh ? 'orbit' : 'pan',
           dayImage: assetUrl(`factory/qa/${j.id}.png`),
-          nightImage: assetUrl(`factory/qa/${j.id}.png`),
           clips: [],
           notice: [j.license ?? 'Non-Commercial', j.label ?? j.id, vxcKb != null && `${vxcKb.toFixed(1)} KiB .vxc`]
             .filter(Boolean).join(' · '),
@@ -242,7 +236,6 @@ export function createImportedVxcAsset(
     upscale: 1,
     actorId: '*',
     dayImage: VXC_BUNDLE_PLACEHOLDER,
-    nightImage: VXC_BUNDLE_PLACEHOLDER,
     clips: [],
     notice: `Imported local bundle: ${fileName}`,
   };
@@ -252,7 +245,7 @@ export function createConvertedAsset(opts: {
   label: string;
   category: StudioAssetCategory;
   specBadge: string;
-  bundleBytes?: Uint8Array;
+  bundleBytes: Uint8Array;
   previewUrl?: string;
   notice: string;
   upscale?: number;
@@ -269,11 +262,10 @@ export function createConvertedAsset(opts: {
     upscale: opts.upscale ?? (isMesh ? 1 : 2),
     actorId: isMesh ? 'baked_mesh' : 'hero_sprite',
     dayImage: thumb,
-    nightImage: thumb,
     clips: [],
     notice: opts.notice,
     resolution: opts.resolution,
-    vxcKb: opts.bundleBytes ? opts.bundleBytes.byteLength / 1024 : undefined,
+    vxcKb: opts.bundleBytes.byteLength / 1024,
     defaultPreset: isMesh ? 'surface_overview' : 'sprite_overview',
     cameraPresets: isMesh ? SHOWROOM_3D_PRESETS : undefined,
   };
@@ -324,7 +316,6 @@ export async function loadVideoShowcaseAssets(): Promise<StudioAsset[]> {
         upscale: 1,
         actorId: 'video_stage',
         dayImage: thumb,
-        nightImage: thumb,
         clips: [],
         notice: item.notice ?? 'Non-Commercial Local Preview',
         resolution: item.resolution,

@@ -11,9 +11,3 @@ export const BESTIARY_MOTION = [
 ] as const;
 
 export const BESTIARY_FRAME_COUNT = BESTIARY_MOTION.reduce((sum, clip) => sum + clip.frames, 0);
-
-export function bestiaryClips(day: string, night: string) {
-  return BESTIARY_MOTION.map(({ id, label, frames }) => ({
-    id, label, frames, previewGif: id === 'sleep' ? night : day,
-  }));
-}

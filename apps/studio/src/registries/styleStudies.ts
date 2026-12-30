@@ -54,7 +54,7 @@ export const STYLE_ASSETS = STYLE_STUDIES.map(study => {
   const image = assetUrl(`playground/styles/${study.id}.png`);
   return {
     id: 'style-' + study.id, study, label: study.caption[0], labelZh: study.caption[1],
-    category: study.category, specBadge: study.title[0], dayImage: image, nightImage: image,
+    category: study.category, specBadge: study.title[0], dayImage: image,
     frame: [16, 9], upscale: 1, actorId: '*', clips: [], notice: 'MIT',
   } satisfies StudioAsset;
 });

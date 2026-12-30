@@ -14,7 +14,7 @@ export type Road = Crossing & { assemble?: (batch: LightBrush) => void };
 export function street(canvas:HTMLCanvasElement,landscape:Landscape,cast:Cast){
   const c=canvas.getContext('2d')!;
   let heldAt=0,breath=0;
-  return (f:Frame,native:boolean,density:number):Road|undefined=>{
+  return (f:Frame,density:number):Road|undefined=>{
     const {width:w,height:h}=f;
     // The page can wait at the links for any length of time. Keep
     // breathing, then unwind only the residual phase during a rewind.
@@ -33,7 +33,7 @@ export function street(canvas:HTMLCanvasElement,landscape:Landscape,cast:Cast){
       canvas.height=Math.round(h*density);
       c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     }
-    const a=crossing(f,native,breath*ease(overlook,end,f.ms));
+    const a=crossing(f,breath*ease(overlook,end,f.ms));
     c.clearRect(0,0,w,h);
     const assemble=sky(c,f,a,landscape,cast);
     return {...a,assemble};

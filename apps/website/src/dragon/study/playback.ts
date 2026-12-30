@@ -93,24 +93,6 @@ export async function playback(){
   const bytes=editing?(await prepareScene()).bytes:await sceneFile('after-rain');
   const engine=await wasm.WasmVoxletEngine.createOnCanvas(canvas,1);
   engine.loadVxc(bytes);
-  if (editing) {
-    const button = document.createElement('button');
-    button.id = 'export-stride';
-    button.textContent = '导出兼容画格';
-    button.onclick = async () => {
-      button.disabled = true;
-      button.textContent = '正在逐帧渲染';
-      try {
-        const { exportStride } = await import('../sheet');
-        await exportStride(bytes);
-        button.textContent = '导出兼容画格';
-      } catch (error) {
-        button.textContent = '导出失败，重试';
-        console.error(error);
-      } finally { button.disabled = false; }
-    };
-    canvas.parentElement!.append(button);
-  }
   const send=(command:VoxletHostPacket)=>engine.sendPacket(JSON.stringify(command));
   send({cmd:'setRenderStyle',transparent_bg:true,sprite_lighting:0,parallax_strength:0,dof_strength:0});
   send({cmd:'setSurfelStyle',outline:false,lod_bias:1,use_compute_skin:true});

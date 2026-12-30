@@ -17,7 +17,7 @@ export function halo(batch:LightBrush,x:number,y:number,size:number,color:number
   batch.ellipse(x,y,size,size,{color,alpha:alpha*.61,falloff:2});
 }
 
-export function harborLight(batch:LightBrush,f:Frame,native:boolean){
+export function harborLight(batch:LightBrush,f:Frame){
   const {width:w,height:h,flight,view,ms}=f;
   const unit=Math.min(w,h);
   if(f.intro){
@@ -91,7 +91,6 @@ export function harborLight(batch:LightBrush,f:Frame,native:boolean){
   if(f.gift&&f.cubeSize>0){
     const {cubeSize:d,cubeX:x,cubeY:y}=f;
     halo(batch,x,y,d*1.45,0xffbd53,.9);
-    if(!native)batch.rect(x,y,d*.65,d*.65,{color:0xffbd45,rotation:f.yaw});
   }
   if(!flight){
     palmLight(batch,f);
@@ -103,7 +102,7 @@ export function harborLight(batch:LightBrush,f:Frame,native:boolean){
     if(age<=-385||age>=592)continue;
     const d=size*12;
     halo(batch,x,y,d,tint,solid*(.32+.6*load));
-    if(!native||i<flight.pads.length-1){
+    if(i<flight.pads.length-1){
       batch.rect(x,y+d*.45,d,d*.9,{color:0xd87529,alpha:solid,depth:.95});
       batch.rect(x-d*.11,y+d*.37,d*.78,d*.72,{color:tint,alpha:solid,depth:.94});
       batch.rect(x,y+d*.12,d,d*.24,{color:0xfff7c5,alpha:solid,depth:.93});

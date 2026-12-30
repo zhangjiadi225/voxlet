@@ -6,7 +6,8 @@ import { BESTIARY, COLLECTION, FEATURED, loadScroll, type Exhibit } from '../../
 import { portScale, scaleShot } from '../../registries/featured/nightport';
 import { STAR_FIELD } from '../../shared/assetUrl';
 import { useI18n } from '../../shared/i18n';
-import { loadStudioWasm } from '../../shared/studioWasm';
+import { hasWebGPU, loadStudioWasm } from '../../shared/studioWasm';
+import { StageNotice } from '../../shared/StageNotice';
 import { LibraryCache } from '../projects/libraryCache';
 import { Ambience } from './direction/Ambience';
 import { EclipseLight, PerformanceTrack, scores } from './direction';
@@ -138,7 +139,7 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
     const frame = requestAnimationFrame(() => setPainted(asset.id));
     return () => cancelAnimationFrame(frame);
   }, [ready, asset.id]);
-  const available = 'gpu' in navigator;
+  const issue = !hasWebGPU() ? 'webgpu' : error ? { message: error } : null;
   const label = tr(...work.title);
   const tap = useRef<{ x: number; y: number; id: number; drag?: VoxletCamera } | undefined>(undefined);
   const lights = useRef<HTMLCanvasElement>(null);
@@ -171,7 +172,7 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
     : work.id === 'isometric' ? tr('Tap to visit · Scroll to zoom', '点店铺近看 · 滚轮缩放')
     : work.id === 'anime' ? tr('Tap to play · Drag to orbit', '点她互动 · 拖动环视')
     : tr('Drag to rotate', '拖动旋转');
-  return <section className="pg-work" aria-label={label} data-ready={revealed && !error} data-detail={player.detail || !!player.selected} data-night={player.night} data-showing={showing || (autoplay && available && !error)} data-effect={player.effects.effect}>
+  return <section className="pg-work" aria-label={label} data-ready={revealed} data-detail={player.detail || !!player.selected} data-night={player.night} data-showing={showing || (autoplay && !issue)} data-effect={player.effects.effect}>
     <div className="pg-space">
       <div className="pg-frame"
         onWheel={event=>{
@@ -192,9 +193,9 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
             y*relax, Math.min(99-next*.48,Math.max(next*.46,47.2+(z-47.2+(top+height*.5-event.clientY)*f)*relax))]})});
         }}
         onPointerDownCapture={event => {
-          if (showing || event.button !== 0) return;
+          if (!ready || showing || event.button !== 0) return;
           if (scene) {
-            if (framed && (!ready || !event.isPrimary)) return;
+            if (framed && !event.isPrimary) return;
             if (framed) event.currentTarget.setPointerCapture(event.pointerId);
             else player.releaseCamera();
             tap.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -225,8 +226,7 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
           player.explore((event.clientX - left - width / 2) / height, .5 - (event.clientY - top) / height);
         }}
         style={{ '--ratio': work.aspect } as CSSProperties}>
-        {(!revealed || error) && <img alt={label} className="pg-poster" src={work.image} />}
-        {available && !error && <VoxletStage ref={stage} wasmModuleLoader={loadStudioWasm}
+        {!issue && <VoxletStage ref={stage} wasmModuleLoader={loadStudioWasm}
           bundleBytes={source?.bytes} onSourceLoaded={player.onLoad} onError={player.setError}
           transparent={!asset.isMacroScene} pixelUpscale={asset.upscale} interactive={!framed && !showing && !lunar && (orbit || !!asset.isMacroScene)}
           defaultDragMode={orbit ? 'orbit' : 'pan'} paused={player.paused || covered}
@@ -237,24 +237,19 @@ function Performance({ work, chooseSpirit, cache, covered, retry, autoplay, next
         {lunar && <EclipseLight player={player} />}
         {scene && !showing && ready && <Ambience key={player.take} player={player} id={work.id} />}
       </div>
+      {!revealed && <StageNotice issue={issue} retry={retry} />}
     </div>
     {showing && <PerformanceTrack work={work} player={player} lights={lights} end={end} />}
     {!showing && score && ready && <button className="pg-special" onClick={player.perform}
       title={tr('Play performance', '播放招牌演出')}><Sparkles />{tr(...score.name)}</button>}
     <div className="pg-caption">
       <h1 aria-live="polite">{label}</h1>
-      {orbit && !lunar && revealed && !error && <span><Rotate3D />{hint}</span>}
-      {asset.localOnly && <span>{tr('Drag to pan · Non-commercial only', '拖动平移 · 仅限非商业演示')}</span>}
+      {orbit && !lunar && revealed && <span><Rotate3D />{hint}</span>}
+      {asset.localOnly && revealed && <span>{tr('Drag to pan · Non-commercial only', '拖动平移 · 仅限非商业演示')}</span>}
     </div>
-    <div className="pg-panel" inert={!ready && !error && available} aria-busy={!ready && !error && available}>
-      {!available || error ? <div className="pg-feedback" role="status">
-        <span title={error}>{!available ? tr('Preview only · WebGPU required for interaction', '静态预览 · 互动需要浏览器支持 WebGPU')
-          : tr('Could not open this work', '作品加载失败')}</span>
-        {available && <button onClick={retry}>{tr('Retry', '重试')}</button>}
-      </div> : !ready && !revealed ? <div className="pg-loading" role="status">{tr('Loading', '加载中')}</div> : <>
-        <Transport paused={player.paused} toggle={player.toggle} restart={player.restart} />
-        <WorkControls work={work} player={player} chooseSpirit={chooseSpirit} />
-      </>}
-    </div>
+    {revealed && <div className="pg-panel">
+      <Transport paused={player.paused} toggle={player.toggle} restart={player.restart} />
+      <WorkControls work={work} player={player} chooseSpirit={chooseSpirit} />
+    </div>}
   </section>;
 }

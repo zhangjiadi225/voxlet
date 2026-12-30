@@ -62,7 +62,7 @@ function slice(cast:Cast,image:HTMLImageElement,list:Piece[],exclude?:string){
   for(const {id,title,tile,pivot} of pieces.reverse())cast.add(id,title,tile,pivot);
 }
 
-export const aperture='M1175 393 L1518 339 L1595 328 V617 H1175Z';
+const aperture='M1175 393 L1518 339 L1595 328 V617 H1175Z';
 export function opening(cast:Cast,city:HTMLImageElement){
   cast.section=harborSection;
   cast.add('twilight','天光',canvas(1672,941,c=>{
@@ -82,14 +82,8 @@ export function returnWindow(cast:Cast){
   cast.section='山顶的窗';
   for(const [id,title] of home)cast.instance('return_'+id,id,'山顶 · '+title);
 }
-export function roomPreview(cast:Cast){
-  return canvas(1670,941,c=>{
-    for(const [id,,[x,y]] of home)c.drawImage(cast.sources.get(id)!.tiles[0],x,y);
-  });
-}
-
-export const roomOrigin:Point=[1012,340];
-export const roomScale=.38;
+const roomOrigin:Point=[1012,340];
+const roomScale=.38;
 function place(base:Pose,[id,,[u,v],,pivot]:Piece,cast:Cast,angle=0,x=0,y=0){
   return cast.put(id,local(base,(pivot?.[0]??u)+x,(pivot?.[1]??v)+y,angle));
 }

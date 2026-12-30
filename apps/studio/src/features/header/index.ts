@@ -1,1 +1,1 @@
-export { TopBar, type TopBarProps, type ViewMode } from './TopBar';
+export { TopBar, type TopBarProps } from './TopBar';

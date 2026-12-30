@@ -14,22 +14,16 @@ function chunks(png, name) {
   return result;
 }
 
-test('Studio preserves the five preview clocks and translucent stars without a GPU', async () => {
+test('Studio emits only interface cards and preserves star transparency', async () => {
   const plugin = studioPreviews(fileURLToPath(new URL('../../wasm/', import.meta.url)));
   const files = new Map();
   await plugin.generateBundle.call({ emitFile: ({ fileName, source }) => files.set(fileName, source) });
 
-  function loop(name, count, hold) {
-    const png = files.get('media/' + name + '.png');
-    const [header] = chunks(png, 'acTL');
-    assert.equal(header.readUInt32BE(0), count);
-    assert.equal(header.readUInt32BE(4), 0); // infinite repeat
-    const delays = chunks(png, 'fcTL').map(b => 1000 * b.readUInt16BE(20) / b.readUInt16BE(22));
-    assert.deepEqual(delays, Array(count).fill(hold));
-    assert.equal(chunks(png, 'fdAT').length, count - 1); // first frame uses IDAT
-  }
-  for (const action of ['idle', 'coding', 'eat-rice', 'pout']) loop('deepseek-whale-' + action, 20, 120);
-  loop('qingming-living-scroll', 24, 90);
+  assert.deepEqual([...files.keys()].sort(), [
+    'media/placeholder-video-particle.png', 'media/placeholder-voxel-3d.png',
+    'media/placeholder-vxc-bundle.png', 'media/stars.png',
+  ]);
+  for (const file of files.values()) assert.equal(chunks(file, 'acTL').length, 0);
 
   const stars = files.get('media/stars.png');
   const rows = inflateSync(Buffer.concat(chunks(stars, 'IDAT')));

@@ -1,10 +1,7 @@
 import { canvas } from './parts';
 import { clamp, ease, introMs, introFade, prologueMs, mix, screenPoint, type Frame, type Point } from '../story/shots';
 import { random } from '../journey/random';
-import { aperture, roomOrigin, roomScale } from './home';
-
-// The inexpensive harbor preview must never expose the old figure in the art.
-// Cut the same opening as the live set before taking either level of detail.
+// The reveal samples the live harbor pass at the size of the mask.
 export function dawn(surface:HTMLCanvasElement){
   const c=surface.getContext('2d')!;
   const cols=186,rows=105;
@@ -19,24 +16,11 @@ export function dawn(surface:HTMLCanvasElement){
     const room=.64+.46*Math.hypot(u-.875,(v-.426)*.68);
     return Math.min(.84,mix(mix(skyline,street,ease(.38,.68,v)),room,window)+random(i)*.075);
   });
-  let small:HTMLCanvasElement|undefined;
-  function city(img:HTMLImageElement,room?:HTMLCanvasElement){
-    // A coarse colour field can be shown before the room or the rig can
-    // be decoded. Only the live set ever supplies detailed window pixels.
-    small=canvas(cols,rows,b=>{
-      b.scale(cols/1672,rows/941);
-      b.drawImage(img,0,0);
-      b.clip(new Path2D(aperture));
-      // At low bandwidth use the adjacent lit panes until the empty room
-      // arrives. Never reveal the earlier figure in the harbor plate.
-      if(room)b.drawImage(room,...roomOrigin,room.width*roomScale,room.height*roomScale);
-      else b.drawImage(img,1180,400,115,202,1170,320,440,310);
-    });
-  }
-  function paint(f:Frame,ms:number,ready:boolean){
+  const small=canvas(cols,rows,()=>{});
+  function paint(f:Frame,ms:number,harbor?:HTMLCanvasElement){
     const {width:w,height:h,view:{x,y,scale:s}}=f;
     const t=clamp((ms-prologueMs)/(introMs-prologueMs));
-    surface.hidden=ready&&(t>=1||f.ms>=introFade);
+    surface.hidden=t>=1||f.ms>=introFade;
     if(surface.hidden){
       if(surface.width>1)surface.width=surface.height=1;
       return;
@@ -46,10 +30,11 @@ export function dawn(surface:HTMLCanvasElement){
     const bg=c.createLinearGradient(0,0,0,h);
     bg.addColorStop(0,'#020c22');bg.addColorStop(.76,'#061c42');bg.addColorStop(1,'#030f28');
     c.fillStyle=bg;c.fillRect(0,0,w,h);
-    if(t>0&&small){
+    if(t>0&&harbor){
+      small.getContext('2d')!.drawImage(harbor,0,0,cols,rows);
       c.imageSmoothingEnabled=false;
-      c.globalAlpha=(ready?.38:.7)*ease(0,.48,t);
-      c.drawImage(small,x,y,1672*s,941*s);
+      c.globalAlpha=.38*ease(0,.48,t);
+      c.drawImage(small,0,0,w,h);
       c.imageSmoothingEnabled=true;
     }
     const stars=Math.round(46+Math.min(100,w*h/13500));
@@ -62,7 +47,7 @@ export function dawn(surface:HTMLCanvasElement){
       c.fillRect(Math.round(u*w),Math.round(v*h),r,r);
     }
     c.globalAlpha=1;
-    if(!ready||!t)return;
+    if(!t)return;
     for(let i=0;i<start.length;i++){
       cells.data[i*4+3]=255*ease(start[i],start[i]+.16,t);
     }
@@ -71,7 +56,7 @@ export function dawn(surface:HTMLCanvasElement){
     c.drawImage(mask,x,y,1672*s,941*s);
     c.globalCompositeOperation='source-over';
   }
-  return {city,paint};
+  return {paint};
 }
 
 function curve(a:Point,b:Point,c:Point,d:Point,t:number):Point{

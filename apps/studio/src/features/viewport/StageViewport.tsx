@@ -2,7 +2,6 @@ import React from 'react';
 import {
   VoxletStage,
   type VoxletEngineEvent,
-  type VoxletSpeechBubble,
   type VoxletStageHandle,
 } from '@voxlet/web';
 import type { StudioAsset } from '../../registries';
@@ -22,7 +21,7 @@ import {
   STAR_FIELD,
   useI18n,
 } from '../../shared';
-import type { ViewMode } from '../header';
+import { StageNotice, type StageIssue } from '../../shared/StageNotice';
 import { VideoCompareStage } from '../videoCompare';
 import { ClipPickerPopover, type ClipPickerItem } from './ClipPickerPopover';
 import { loadStudioWasm } from '../../shared/studioWasm';
@@ -45,12 +44,11 @@ export interface StageViewportProps {
   stageRef: React.RefObject<VoxletStageHandle | null>;
   selectedAsset: StudioAsset;
   presentation?: FeaturedPresentation;
-  viewMode: ViewMode;
-  previewMedia: string;
+  issue: StageIssue | null;
+  onRetry: () => void;
   waitingForStage: boolean;
   nightBlend: number;
   transparentBg: boolean;
-  activeBubble: VoxletSpeechBubble | null;
   paused: boolean;
   pixelUpscale: number;
   morphOnSwitch: boolean;
@@ -59,7 +57,6 @@ export interface StageViewportProps {
   dragMode: 'pan' | 'orbit';
   tourPlaying: boolean;
   statusText: string;
-  fallbackReason: string | null;
   activeClipId: string;
   surfaceView: boolean;
   clips: ClipPickerItem[];
@@ -89,12 +86,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   stageRef,
   selectedAsset,
   presentation,
-  viewMode,
-  previewMedia,
+  issue,
+  onRetry,
   waitingForStage,
   nightBlend,
   transparentBg,
-  activeBubble,
   paused,
   pixelUpscale,
   morphOnSwitch,
@@ -102,7 +98,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   morphStyle,
   dragMode,
   tourPlaying,
-  fallbackReason,
   activeClipId,
   surfaceView,
   clips,
@@ -129,7 +124,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 }) => {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const pickGestureRef = React.useRef<LayerPickGesture | null>(null);
-  const picking = viewMode === 'live' && !clipPickerOpen && !chaining && !calibrationView &&
+  const picking = !waitingForStage && !clipPickerOpen && !chaining && !calibrationView &&
     !showCalibrationOverlay && !performancePreview ? layerPick : undefined;
   React.useEffect(() => {
     pickGestureRef.current = null;
@@ -144,6 +139,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   const { tr } = useI18n();
   if (selectedAsset.category === 'video-particle') {
     return <VideoCompareStage asset={selectedAsset} />;
+  }
+  if (issue) {
+    return <main style={{ position: 'relative', minWidth: 0, minHeight: 0, borderRight: BORDER }}>
+      <StageNotice issue={issue} retry={onRetry} />
+      {performancePreview}
+    </main>;
   }
   const showDragToggle =
     surfaceView || selectedAsset.category === '3d-voxel' ||
@@ -214,137 +215,57 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          ...(transparentBg
+          ...(waitingForStage ? { background: COLORS.bgApp } : transparentBg
             ? TRANSPARENT_CHECKERBOARD
             : { background: presentation?.background ?? (nightBlend >= 0.5 ? NIGHT_STAGE_BG : DAY_STAGE_BG) }),
         }}
       >
-        {!transparentBg && cub && <div aria-hidden="true" style={{
+        {!waitingForStage && !transparentBg && cub && <div aria-hidden="true" style={{
           position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 1 - nightBlend,
           background: dusk,
         }} />}
-        {!transparentBg && presentation?.stars && <div aria-hidden="true" style={{
+        {!waitingForStage && !transparentBg && presentation?.stars && <div aria-hidden="true" style={{
           position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: STAR_FIELD,
           maskImage: 'linear-gradient(#0004, black 32%, #000a 68%, transparent)',
         }} />}
-        {viewMode === 'live' ? (
-          <VoxletStage
-            ref={stageRef}
-            wasmModuleLoader={loadStudioWasm}
-            renderSize={renderSize}
-            style={frame ? {
+        <VoxletStage
+          ref={stageRef}
+          wasmModuleLoader={loadStudioWasm}
+          renderSize={renderSize}
+          style={{
+            visibility: waitingForStage ? 'hidden' : undefined,
+            ...(frame && {
               width: `min(100cqw, ${availableHeight} * ${frame[0] / frame[1]})`,
               height: `min(${availableHeight}, ${100 * frame[1] / frame[0]}cqw)`, flexShrink: 0,
               marginBottom: reserveToolbar ? 56 : undefined,
               maxWidth: layerPreview && frame[0] / layerPreview.density,
               maxHeight: layerPreview && frame[1] / layerPreview.density,
               imageRendering: layerPreview || presentation ? 'auto' : undefined,
-            } : undefined}
-            interactive={!calibrationView?.locked}
-            bundleUrl={selectedAsset.bundleUrl}
-            bundleBytes={selectedAsset.bundleBytes ?? null}
-            pixelUpscale={pixelUpscale}
-            rawSurfelColor={Boolean(calibrationView || presentation?.raw)}
-            surfelSampling={calibrationView?.camera ?? presentation?.sampling}
-            transparent={transparentBg || !!presentation}
-            morphOnSwitch={!calibrationView && morphOnSwitch}
-            morphDurationMs={morphDurationMs}
-            morphStyle={morphStyle}
-            defaultDragMode={dragMode}
-            paused={paused}
-            onEvents={onEvents}
-            onSourceLoaded={onSourceLoaded}
-            onFpsSample={onFpsSample}
-            onError={onError}
-          />
-        ) : (
-          <img
-            src={previewMedia}
-            alt={selectedAsset.label}
-            style={{
-              maxHeight: '86%',
-              maxWidth: '86%',
-              objectFit: 'contain',
-              borderRadius: 6,
-              imageRendering: selectedAsset.hasLiveLayers || (presentation && !cub) ? 'auto' : 'pixelated',
-            }}
-          />
-        )}
-
-        {viewMode === 'live' && waitingForStage && (
-          <div role="status" style={{
-            position: 'absolute', inset: reserveToolbar ? '8px 0 64px' : '8%', pointerEvents: 'none',
-            display: 'grid', placeItems: 'center',
-          }}>
-            <img src={previewMedia} alt="" style={{
-              position: 'absolute', width: '100%', height: '100%', objectFit: 'contain',
-            }} />
-            <span className="vx-glass-dock" style={{ position: 'absolute', bottom: 10, fontSize: 11, padding: '5px 10px', borderRadius: 10 }}>
-              {tr('Loading live scene…', '正在载入实时舞台…')}
-            </span>
-          </div>
-        )}
+            }),
+          }}
+          interactive={!waitingForStage && !calibrationView?.locked}
+          bundleUrl={selectedAsset.bundleUrl}
+          bundleBytes={selectedAsset.bundleBytes ?? null}
+          pixelUpscale={pixelUpscale}
+          rawSurfelColor={Boolean(calibrationView || presentation?.raw)}
+          surfelSampling={calibrationView?.camera ?? presentation?.sampling}
+          transparent={transparentBg || !!presentation}
+          morphOnSwitch={!calibrationView && morphOnSwitch}
+          morphDurationMs={morphDurationMs}
+          morphStyle={morphStyle}
+          defaultDragMode={dragMode}
+          paused={paused}
+          onEvents={onEvents}
+          onSourceLoaded={onSourceLoaded}
+          onFpsSample={onFpsSample}
+          onError={onError}
+        />
+        {waitingForStage && <StageNotice issue={null} retry={onRetry} />}
         {performancePreview}
 
-        {viewMode !== 'live' && fallbackReason && (
-          <div
-            className="vx-glass-dock"
-            style={{
-              position: 'absolute',
-              top: 12,
-              left: 14,
-              zIndex: 12,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '4px 10px',
-              borderRadius: 999,
-              pointerEvents: 'none',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: COLORS.amber,
-                flexShrink: 0,
-              }}
-            />
-            <span style={{ fontSize: 10.5, color: COLORS.textSecondary }}>{fallbackReason}</span>
-          </div>
-        )}
-
-        {/* Fallback DOM speech bubble when in non-live Preview mode */}
-        {viewMode !== 'live' && activeBubble && (
-          <div
-            className="vx-glass-dock"
-            style={{
-              position: 'absolute',
-              top: '18%',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              maxWidth: '62%',
-              padding: '8px 14px',
-              color: COLORS.textPrimary,
-              borderRadius: 10,
-              fontSize: 12,
-              fontWeight: 500,
-              lineHeight: 1.4,
-              pointerEvents: 'none',
-              zIndex: 12,
-              textAlign: 'center',
-            }}
-          >
-            <span>{activeBubble.text}</span>
-          </div>
-        )}
-
-        {/* Quick Clip Picker Popover (opened via hotkey C) */}
         <CalibrationOverlay
           containerRef={stageContainerRef}
-          view={viewMode === 'live' && showCalibrationOverlay ? calibrationView : null}
+          view={!waitingForStage && showCalibrationOverlay ? calibrationView : null}
           canvasPixelWidth={calibrationView?.camera.size[0] ?? 640}
           canvasPixelHeight={calibrationView?.camera.size[1] ?? 640}
           onMoveAnchor={onMoveCalibrationAnchor}
@@ -353,7 +274,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         <ClipPickerPopover
           clips={clips}
           activeClipId={activeClipId}
-          open={clipPickerOpen}
+          open={!waitingForStage && clipPickerOpen}
           onToggle={onToggleClipPicker}
           onClose={onCloseClipPicker}
           onSelectClip={onSelectClip}
@@ -369,7 +290,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 15,
-            display: 'flex',
+            display: waitingForStage ? 'none' : 'flex',
             alignItems: 'center',
             gap: 2,
             padding: '4px 6px',

@@ -18,11 +18,11 @@ export function record(live:Cast){
     const ms=Math.min(Math.round(i*1000/rate),end);
     const f=sample(screen,ms,ms,false,[0,0]);
     if(ms>=worldAt){
-      f.road=crossing(f,true);
+      f.road=crossing(f);
       f.view=worldCamera(f,f.road);
     }
     layout(cast,f);
-    f.flight=across(f,true);
+    f.flight=across(f);
     const finale=f.finale.rise?{...f.finale,cubeY:f.cubeY,cubeSize:f.cubeSize}:undefined;
     frames.push({
       ms,view:f.view,finale,star:f.star,light:f.light,

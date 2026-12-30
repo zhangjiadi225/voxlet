@@ -1,5 +1,6 @@
 import * as wasm from '#voxlet-engine';
 import { authorEntity, stepObserved, type VoxletAuthorRequest, type VoxletHostPacket } from '@voxlet/web/runtime';
+import { frameSkipped } from '../story/assets';
 import { catalog } from './catalog';
 import { entity, width, height, type Model } from './geometry';
 import { poses, growth, restPose, type Pose } from './layout';
@@ -79,7 +80,7 @@ export async function open(bytes: Uint8Array) {
         }
       }
       if(update){
-        if(!stepObserved(engine,0).frame) {levels.clear();return;}
+        if(!stepObserved(engine,0).frame) {levels.clear();throw frameSkipped;}
         c.clearRect(0,0,width,height);
         c.drawImage(canvas,0,0);
       }

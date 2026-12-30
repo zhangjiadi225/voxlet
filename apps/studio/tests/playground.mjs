@@ -104,7 +104,7 @@ test('archived studies remain addressable without duplicating the featured art i
     assert.equal(asset.bundleBytes, undefined);
     assert.equal(resolveAsset(STYLE_ASSETS, asset.id), asset);
     assert.equal(asset.dayImage, '/playground/styles/' + asset.study.id + '.png');
-    assert.equal(asset.nightImage, asset.dayImage);
+    assert.ok(!('nightImage' in asset));
     const study = new URL('../../../examples/styles/' + asset.study.id + '/', import.meta.url);
     const cast = JSON.parse(readFileSync(new URL('cast.json', study)));
     assert.ok(cast.cameras.length);

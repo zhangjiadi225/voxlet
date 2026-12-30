@@ -1,4 +1,4 @@
-// The gait, the fallback sheet and the street all use the same milliseconds.
+// The gait and the street all use the same milliseconds.
 export const cycle = 640;
 export const prep = 200, ramp = 570;
 export const settleMs = 230;

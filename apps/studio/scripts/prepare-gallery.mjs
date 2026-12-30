@@ -1,4 +1,4 @@
-// Stage only runtime bundles and QA frames. The full editable scroll library
+// Stage only runtime bundles and navigation thumbnails. The full editable scroll library
 // stays outside public/ and is never included in an SDK or project archive.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync,
@@ -25,8 +25,7 @@ const index = join(dest, 'index.json');
 
 function preparePreviews() {
   const whale = join(studio, 'public/deepseek-whale-stage.vxc');
-  const preview = render(whale, 'deepseek-whale', [640, 400], '--clip', 'idle', '--seek-ms', '1200');
-  copyFileSync(join(preview, 'scroll-night.png'), join(dest, 'deepseek-whale.night.png'));
+  render(whale, 'deepseek-whale', [640, 400], '--clip', 'idle', '--seek-ms', '1200');
 
   renderPreview('airmail', join(dest, 'airmail.png'));
   for (const id of styleIds) renderPreview(id, join(dest, 'styles', id + '.png'));
@@ -37,7 +36,6 @@ function render(file, id, [width, height], ...options) {
   run('render-qa', file, '--out', preview, '--width', String(width), '--height', String(height),
     '--upscale', '1', '--gif-frames', '0', ...options);
   copyFileSync(join(preview, 'scroll-day.png'), join(dest, id + '.png'));
-  return preview;
 }
 
 function stage(file, entry, ms = 0) {
@@ -48,10 +46,9 @@ function stage(file, entry, ms = 0) {
   const actor = info.actors[0];
   const clip = actor.clips.find(c => c.id === 'idle') ?? actor.clips.find(c => c.id !== '__rest');
   const startClip = group === 'studies' ? clip?.id : undefined;
-  const preview = render(file, id, frame ?? [640, 384],
+  render(file, id, frame ?? [640, 384],
     '--seek-ms', String(ms), ...(frame ? ['--preset', 'scroll'] : []), ...(startClip ? ['--clip', startClip] : []));
   copyFileSync(file, join(dest, id + '.vxc'));
-  copyFileSync(join(preview, 'scroll-night.png'), join(dest, id + '.night.png'));
   catalog.push({ ...entry, actor: actor.id, preset: info.camera_presets[0], startClip,
     bytes: info.file_bytes, frame });
 }

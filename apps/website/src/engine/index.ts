@@ -4,7 +4,7 @@ import {
   sendEffectCommand, stepObserved, VoxletEffects,
   type VoxletHostPacket,
 } from '@voxlet/web/runtime';
-import { sceneFile } from '../story/assets';
+import { frameSkipped, sceneFile } from '../story/assets';
 import { arrival, direction, ease, seedAt, sideActor, type Frame } from '../story/shots';
 import { pixelX, prepareScene, walkX } from './source';
 import { lanternGlow } from '../dragon/light';
@@ -15,8 +15,6 @@ import { footlights } from './footlights';
 import { paintLight } from './light';
 
 export type LiveStage = Awaited<ReturnType<typeof mount>>;
-type Rendering = 'scene' | 'lights';
-
 function camera(f: Frame): VoxletHostPacket {
   const actor = sideActor(f);
   if (actor) {
@@ -60,22 +58,12 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
   const engine = await WasmVoxletEngine.createOnCanvas(canvas, 1);
   const send = (packet: VoxletHostPacket) => engine.sendPacket(JSON.stringify(packet));
   let scene: Awaited<ReturnType<typeof prepareScene>> | undefined;
-  let loaded = false;
   try {
-    try {
-      if (import.meta.env.DEV && editing) {
-        const composed=await prepareScene();
-        engine.loadVxc(composed.bytes);
-        scene = composed;
-      } else {
-        // Director exports the same bytes it loaded. Visitors only decode
-        // the scene, never serialise the 320k individual painted points.
-        engine.loadVxc(await sceneFile('after-rain'));
-      }
-      loaded = true;
-    } catch (error) {
-      console.warn('Voxlet artwork unavailable. Keeping the native light pass.', error);
-      engine.loadEmptyStage();
+    if (import.meta.env.DEV && editing) {
+      scene = await prepareScene();
+      engine.loadVxc(scene.bytes);
+    } else {
+      engine.loadVxc(await sceneFile('after-rain'));
     }
     send({ cmd: 'setRenderStyle', transparent_bg: true, sprite_lighting: 0, parallax_strength: 0, dof_strength: 0 });
   } catch (error) {
@@ -140,9 +128,7 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
   let frameId = 0;
   let submissions = 0;
   let lights = new VoxletEffects(1, 1);
-  const mode: Rendering = loaded ? 'scene' : 'lights';
   return {
-    mode,
     scene,
     inspect() {
       const perf = engine.getPerformanceJson();
@@ -164,17 +150,17 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
         lastShot = f.shot;
       }
       send(camera(f));
-      if (loaded) perform(f);
+      perform(f);
       const timeMs = Math.floor(f.ms);
       sendEffectCommand(engine, { op: 'clock', timeMs });
-      if(loaded)sparks(f,density);
+      sparks(f,density);
       const actor=sideActor(f);
       const brush=f.flight?leftFacing(lights,f.width):lights;
-      paintLight(brush, f,loaded);
+      paintLight(brush, f);
       // One submission owns pose, effects and camera. A lost surface does not
       // count as a frame and the next tick samples the current playhead again.
       const { frame } = stepObserved(engine, 0, observed => {
-        if (loaded && actor) {
+        if (actor) {
           const {scale}=actor;
           const power=.66*direction.light*direction.wick;
           const wick=lanternGlow(observed, lights, 'walker', scale, power, f.drawing?.tint);
@@ -186,11 +172,9 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
         }
         return lights;
       });
-      if (frame) {
-        frameId = frame.frameId;
-        submissions++;
-      }
-      return !!frame;
+      if (!frame) throw frameSkipped;
+      frameId = frame.frameId;
+      submissions++;
     },
     close: () => engine.free(),
   };
