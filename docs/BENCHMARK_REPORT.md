@@ -4,6 +4,44 @@
 
 `voxlet bench` renders into a texture. It measures offscreen throughput and the time to simulate, submit and wait for a frame. It never presents to a display. The results below provide no phone, browser or sustained thermal measurements.
 
+## Voxlet 1.3.0
+
+Measured on December 30, 2026 using a local release build of [`205d230`](https://github.com/zhangjiadi225/voxlet/commit/205d230) on macOS 26.6.2, Apple M4, Metal. We used the deployed scenes with their default cameras at 1280×720 internally and at output. The Playground camera scripts and additional effects did not run.
+
+| Scene | File bytes | Actors | Active surface points on last frame | Sync p50 by run (ms) | Sync p95 by run (ms) |
+| --- | ---: | ---: | ---: | --- | --- |
+| `featured-particle.vxc` | 1,298,689 | 1 | 49,838 | 1.472 / 1.476 / 1.482 | 1.854 / 1.834 / 1.649 |
+| `featured-isometric.vxc` | 6,281,223 | 7 | 650,000 | 7.419 / 7.445 / 7.465 | 8.347 / 8.326 / 8.165 |
+
+Each series lists three runs in order. The README takes the median of each series. Each run warms up for 8 frames, pipelines 150 frames, then waits on each of 150 frames. Timings come from the final pass. All six runs succeeded, alternating between the butterfly and the city. The city passed validation with warnings about overlapping actor bounds. We kept the original layout.
+
+Run with `voxlet` 1.3.0 on your path. The commands pin both scene files to the measured deployment.
+
+```sh
+base=https://raw.githubusercontent.com/zhangjiadi225/voxlet/d66c0fc1a7669dd0cf899756340af45c1e4f1621/playground/playground
+mkdir -p target
+for name in particle isometric; do
+  curl -fsSL "$base/featured-$name.vxc" -o "target/featured-$name.vxc" || exit 1
+done
+for run in 1 2 3; do
+  for name in particle isometric; do
+    voxlet bench "target/featured-$name.vxc" --actors 1 --frames 150 \
+      --width 1280 --height 720 --upscale 1 --json
+  done
+done
+```
+
+### Shared scene storage
+
+The [Studio library at `b7727b0`](https://github.com/zhangjiadi225/voxlet/tree/b7727b0f755aec837631cac921f3d665a6c58dec/apps/studio/art/featured/shared) contains ten solo creatures, Starfall Lake and the fox wardrobe. All 12 scenes were reconstructed and passed their checksum checks. Each comparison uses those same scene bytes.
+
+| Storage layout | Bytes | MiB |
+| --- | ---: | ---: |
+| 12 standalone `.vxc` files | 48,851,789 | 46.59 |
+| 52 distinct data files and 12 manifests | 39,125,314 | 37.31 |
+
+To reproduce, sum the `size` fields in the 12 `.vxc.json` manifests for the standalone total. For the shared total, count each file under `parts/` once (39,096,548 bytes) and add the manifests (28,766 bytes). The [loader](../packages/web/src/bundle.ts) restores the original scene bytes before playback. The **19.9%** saving measures stored files only. Runtime memory and network traffic depend on the player and cache.
+
 ## Reusable MIT examples
 
 Measure a sprite and a particle surface using [Jiuwei](../examples/packs/shanhai-dex/creatures/jiuwei/scene.json) and [Juniper](../apps/studio/public/samples/juniper.glb). Run the commands below from the repository root with a supported GPU. Historical timings used different scenes before the wgpu upgrade. Compare each input only against the same input and settings.

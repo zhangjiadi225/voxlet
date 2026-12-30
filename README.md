@@ -1,18 +1,34 @@
 # Voxlet
 
-**Compile sprite sheets, pixel art and 3D meshes into playable scenes.** Load a `.vxc` file in your app and control the actors from your own code. The Rust engine uses `wgpu` for drawing. Keep the original artwork and recipes for future edits.
+**Voxlet is an open-source engine for interactive characters and scenes.** Turn pixel art, a sprite sheet or a 3D model into a character you can reuse across web, mobile and desktop apps. Your app or an AI agent can direct the action, move the camera and trigger particle effects in real time.
 
-**English** · [简体中文](README.zh-CN.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Benchmarks](docs/BENCHMARK_REPORT.md) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery)
+[**Play the demos**](https://zhangjiadi225.github.io/voxlet/playground/?lang=en) · [**Open Studio**][studio] · [**Desktop app**](apps/desktop-pet/README.md#start-locally) · [**Quick start**](#quick-start) · [Website](https://zhangjiadi225.github.io/voxlet/) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
-Use Voxlet to bring a sprite sheet into an app, script an actor’s movements and costume changes, or turn a mesh into an interactive voxel scene. Scripts and optional AI tools can generate, edit and check assets in batches.
+[![A barge approaches Rainbow Bridge as crowds gather along the Bian River](https://zhangjiadi225.github.io/voxlet/playground/playground/bianhe-particles.png)][qingming]
 
-For drawing pixels by hand, consider Aseprite. For building an entire game, consider Godot. For general-purpose 3D graphics in a browser, consider Three.js.
+**[Qingming · The Bian River][qingming]** · 40-second real-time tour · Requires WebGPU · [Non-commercial artwork](showcase/scenes/qingming-living-scroll/NOTICE.md)
+
+Click the image, pan to Rainbow Bridge and switch to night. Each of the [103 people in the scene](showcase/scenes/qingming-living-scroll/README.md) has an individual animation. As the crew lowers the mast, onlookers lean over the railing and travelers hurry past the stalls.
+
+[studio]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&studio=featured-anime
+[qingming]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingming
+[flight]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=particle
+[spirits]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=qingqiu&spirit=lake
+[city]: https://zhangjiadi225.github.io/voxlet/playground/?lang=en&show=isometric
+
+## One character file, two apps
+
+The people in the scroll follow a script. The [Star courier](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=anime) can respond to you, too. The web demo and desktop app load her model and animations from the same [`starbridge.vxc` file](apps/studio/art/featured/README.md). Each app decides what she does next.
+
+**Press Lantern in the web demo and she raises her lantern.** Want the sparks to appear half a second later? Open [Studio][studio] and choose **Create → Open original storyboard**. In [your copy of *The last lantern*](docs/studio/showcases.md), change the first event’s **Trigger Time (ms)** from `650` to `1150`, then press **Play**.
+
+**Tap her on your desktop and she greets you.** In [Voxlet Desktop Pet](apps/desktop-pet/README.md#living-on-the-desktop), the courier watches your pointer and takes walks and naps on her own schedule. Editing the storyboard in Studio leaves her daily routine untouched.
+
+You can also [pair your AI agent with Desktop Pet](apps/desktop-pet/README.md#pair-an-external-agent). Try “Build her a reading room with a bench by the window and a door to the garden.” Preview and approve the room on your desktop, then ask the agent to seat her by the window.
 
 ## Quick Start
 
-### Play a sprite in React
-
-Start in a React 18+ project that serves `public/` at the site root. Use Node.js 18+, npm and curl. The first CLI invocation downloads and caches a matching desktop binary. These commands install project dependencies only and leave agent settings untouched.
+Create a two-frame star and play the same file on your desktop and on the web. You’ll need Node.js 18+, npm, curl and a React 18+ project that serves `public/` at the site root. The first command that runs `voxlet` downloads and caches the matching command-line tool.
 
 ```sh
 npm install --save-exact @voxlet/web
@@ -22,12 +38,14 @@ npx voxlet craft-pixel star.json --out-vxc public/actor.vxc
 npx voxlet check public/actor.vxc
 ```
 
-Mount this component on a page in a WebGPU browser. The example plays a two-frame star. Change a color in `star.json`, repeat the last two commands and reload the page to see the edit.
+**Try the star on desktop.** Drag `public/actor.vxc` into [Desktop Pet](apps/desktop-pet/README.md#imported-bundles-and-compatibility) to play it without replacing your saved companion. File playback requires the Voxlet WebAssembly player and WebGPU.
+
+**Embed it on the web.** Mount the component in a WebGPU browser. Edit the palette in `star.json`, repeat the last two commands and reload to see your changes.
 
 ```tsx
 import { VoxletStage } from '@voxlet/web';
 
-export function Avatar() {
+export function Star() {
   return (
     <VoxletStage
       bundleUrl="/actor.vxc"
@@ -39,77 +57,81 @@ export function Avatar() {
 }
 ```
 
-**Already have a sprite sheet?** For a four-column, two-row `sheet.png` with idle frames on top and walk frames below, use these commands in place of the star example. The component can keep the same URL.
+**Make the star scatter and reassemble.** Eclipse is one of [eight particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor) available since Voxlet 1.3.0. Define this command outside `Star` and add `packet={eclipse}` to `<VoxletStage>`. The effect starts when the scene loads and lasts nine seconds.
+
+```ts
+const eclipse = {
+  cmd: 'playActorParticles', actor_id: 'hero_sprite',
+  motion: 'eclipse', duration_ms: 9000,
+} as const;
+```
+
+For your own scene, find the actor ID with `npx voxlet inspect public/actor.vxc --summary --json`. Try [Flight of light][flight], choose **Eclipse** and drag the slider to 42% to see particles from the butterfly form a disk.
+
+<details>
+<summary>Start with a sprite sheet instead</summary>
+
+For a four-column, two-row sheet with idle frames on top and walk frames below, replace the star recipe and conversion with these commands. Keep the same component and URL.
 
 ```sh
 npx voxlet dissect-sprite sheet.png --grid 4x2 --clips idle:0-3,walk:4-7 --out-vxc public/actor.vxc
 npx voxlet check public/actor.vxc
-npx voxlet inspect public/actor.vxc --summary --json
+npx voxlet render-qa public/actor.vxc --out qa --sprite-qa
 ```
 
-Use `actors` for the available clips and `quick_embed.host_packet_example` for a [playback command](packages/protocol/src/index.ts). Keep the browser URL `/actor.vxc` even if the example prints a local path. Before sharing a scene, also run `npx voxlet render-qa public/actor.vxc --out qa --sprite-qa` and review the rendered frames.
+Review the rendered frames before sharing. Keep the artwork and [editable sources](docs/AUTHORING.md) for later changes.
 
-### Choose a package
+</details>
 
-Choose one column per host. The combined packages let the app generate assets locally. Both variants include the protocol dependency.
+## Direct characters with an agent
 
-| Host | Playback | Generation and playback |
+An agent can use the [Voxlet Craft skill](skills/voxlet-craft/SKILL.md) to edit parts and actions in a character’s [source files](docs/AUTHORING.md). In a running scene, it can [inspect available actions, issue a command and check the result](docs/AGENT_RUNTIME.md). In the [relay example](packages/web/examples/agent-runtime/), two agents each control one character. Record a round and replay it in Studio.
+
+## Performance
+
+Voxlet renders pixels, voxels and particles in real time with Rust and `wgpu`.
+
+When [Nine Tails](https://zhangjiadi225.github.io/voxlet/playground/?lang=en&work=qingqiu) spreads her tails, [joints move the existing particles](docs/ARCHITECTURE.md#粒子原型与动作). Local deformations store offsets only for the affected points. Across 12 scenes including [Starfall Lake][spirits], sharing identical data cut [file storage by 19.9%](docs/BENCHMARK_REPORT.md#shared-scene-storage), from 46.59 to 37.31 MiB.
+
+Voxlet 1.3.0 on Apple M4 with Metal, 1280×720 at 1×. Each column of timings reports the median of three runs of 150 synchronous frames. These are **offscreen** scene timings, excluding the Playground show controls and browser presentation.
+
+| Scene | Scene file | Active surface points on the last frame | Median frame | 95th percentile |
+| --- | ---: | ---: | ---: | ---: |
+| [Flight of light][flight] | 1.24 MiB | 49,838 | 1.48 ms | 1.83 ms |
+| [Vertical city][city] | 5.99 MiB | 650,000 | 7.45 ms | 8.33 ms |
+
+[Reproduce the measurements](docs/BENCHMARK_REPORT.md#voxlet-130) · [Inspect live playback](docs/AGENT_RUNTIME.md#inspect-performance)
+
+## Packages and documentation
+
+Choose one package per app platform. All players include the shared protocol dependency.
+
+| Platform | Playback | Compile and play |
 | --- | --- | --- |
-| React on the web | `@voxlet/web` | `@voxlet/web-full` |
-| React Native with Expo modules | `@voxlet/react-native-player` | `@voxlet/react-native` |
+| React with WebGPU | [`@voxlet/web`](packages/web/README.md) | [`@voxlet/web-full`](packages/web/README.web-full.md) |
+| React Native with Expo modules | [`@voxlet/react-native-player`](packages/react-native/README.player.md) | [`@voxlet/react-native`](packages/react-native/README.md) |
 
-For web generation alone, use `@voxlet/compiler`. For React Native, pass a local file URI to `<VoxletView bundleUri={uri} style={{ width: 240, height: 240 }} />`. Native builds fetch the matching libraries from [GitHub Releases](https://github.com/zhangjiadi225/voxlet/releases) and check them against hashes in the npm package. See [native integration and caching](docs/INTEGRATION.md#native-distribution) for Swift, Kotlin and offline builds.
+Use [`@voxlet/compiler`](packages/web/README.compiler.md) for browser compilation alone, [`@voxlet/cli`](packages/cli/README.md) for conversion and checks, and [`@voxlet/protocol`](packages/protocol/README.md) for TypeScript commands and events.
 
-## Files to keep
+### Compatibility
 
-| File | What it is for |
-| --- | --- |
-| `entity.json` | Edit the actor’s parts, drawings and motion. |
-| `checks.json` | Keep edit constraints and acceptance checks with the source. |
-| `.vxpack` | Reuse assets as compiler input when building other scenes. |
-| `.vxc` | Load a compiled scene directly in the player. |
-| `.voxlet.zip` | Reopen a Studio project with its assets, edits and storyboard. |
+Match the CLI, player and native library versions. The star works from [1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0). Per-actor particle effects require [1.3.0](CHANGELOG.md#130). Newer releases in the same major line read existing sources, projects, packs and scenes. New capabilities may require a newer player. [Compatibility policy](docs/ARCHITECTURE.md#兼容性约定).
 
-## Compatibility
+### Platform evidence
 
-[Voxlet 1.3.0](CHANGELOG.md) adds [native particle effects](docs/EFFECTS.md), performance replay, wgpu 31, `voxlet --version` and `schema entity-source`. The quick start also works with [1.2.0](https://github.com/zhangjiadi225/voxlet/releases/tag/v1.2.0), the compatibility baseline.
+Web playback requires WebGPU. On iOS and Android, native builds fetch and verify [versioned libraries](docs/INTEGRATION.md#native-distribution). [Build checks](.github/workflows/ci.yml) cover desktop, web and mobile targets. Phone frame times and sustained thermal performance remain unmeasured here.
 
-Use matching CLI, player and SDK releases. Within the same major release, newer tools must open existing sources and Studio projects, compilers must read existing packs and players must load existing scenes. A scene using new capabilities may require a newer player. Breaking changes require a new major release and a [migration path](docs/ARCHITECTURE.md#兼容性约定).
+[Examples](examples/README.md) · [Integration](docs/INTEGRATION.md) · [Studio projects and export](docs/studio/export.md) · [Agent control](docs/AGENT_RUNTIME.md) · [Architecture](docs/ARCHITECTURE.md)
 
-## Platform evidence
+<details>
+<summary>Source files, development and agent setup</summary>
 
-The [baseline release jobs](https://github.com/zhangjiadi225/voxlet/actions/runs/52316094457) built the artifacts below before the wgpu upgrade. The [CI workflow](.github/workflows/ci.yml) includes Linux tests, Rust compile checks for Windows, iOS, Android and WebAssembly, binding tests and app builds. Cross-compilation does not measure playback on a device.
+- Keep `entity.json` and `checks.json` for edits. Reuse assets from a `.vxpack`, play a `.vxc` or reopen a Studio project from a `.voxlet.zip`.
+- From the repository root, run `pnpm run check` for the engine and SDKs and `pnpm run build:apps` for the independent apps.
+- `npx voxlet mcp` starts a local tool server. The optional [`setup`](docs/CLI.md#npm-launcher-management) installs the CLI globally, links skills and writes client settings. Playback and conversion work without setup. See the [agent trials and limitations](docs/AGENT_BENCHMARK.md).
 
-| Target | Evidence | Limits |
-| --- | --- | --- |
-| Desktop CLI | macOS, Linux and Windows builds. [Offscreen timings](docs/BENCHMARK_REPORT.md) on Apple M4 with Metal. | No comparable Vulkan or DX12 timings here. |
-| Web | WebAssembly builds and [Studio playback and export checks](docs/archive/asset-motion/p0-acceptance.md#工作台实测与修复) with WebGPU. | Live playback requires WebGPU. The component can show a fallback on failure. No browser presentation benchmark. |
-| iOS and Android | iOS framework and Android native library builds, plus [host-side checks](docs/archive/asset-motion/p0-acceptance.md#构建与覆盖边界). | No phone frame times, sustained load or thermal measurements in these records. |
+</details>
 
-## Authoring and optional tools
+### License
 
-- **Bring your own artwork.** [Plan a sprite sheet](docs/SPRITE_PLAN.md), [split a picture into parts](docs/MODEL_PLANES.md) or convert a mesh with `npx voxlet bake-mesh model.glb --representation surfel --out-vxc public/model.vxc`. See the [CLI reference](docs/CLI.md) for video and export.
-- **Edit the source.** [Airmail](examples/authoring/airmail/README.md) shows how two actors share one drawing and change colors independently. Keep `entity.json` and `checks.json` with the [editable project](docs/AUTHORING.md).
-- **Try Studio.** Open [Voxlet Studio](https://zhangjiadi225.github.io/voxlet/playground/?studio=style-particle), [try a scene](docs/studio/showcases.md) and [save or export the project](docs/studio/export.md).
-- **Control actors from source.** The [two-seat example](packages/web/examples/agent-runtime/) uses a local compiler-enabled web build. See [agent control](docs/AGENT_RUNTIME.md), [timing](docs/ANIMATION.md) and [particle motions](docs/EFFECTS.md#particle-animation-on-a-single-actor). Source features can differ from published packages.
-
-### Agent setup is optional
-
-To start a local Model Context Protocol (MCP) server, run `npx voxlet mcp` from the project. [Automatic setup](docs/CLI.md#npm-launcher-management) installs a **global** CLI, links skills and writes MCP server entries to detected Codex, Claude Code and Cursor configurations. Review the file paths and use `--agent` to select a single client. Playback and asset conversion work without setup.
-
-In the [December 29 handoff trials](docs/AGENT_BENCHMARK.md), three of six stages timed out, both recolor attempts needed intervention and some 3D motion checks failed. Later fixture replays did not repeat the autonomous trials.
-
-## Development
-
-The [architecture guide](docs/ARCHITECTURE.md) maps the Rust engine, compiler, host packages and applications. See [project vision](docs/VISION.md), [Studio development](docs/studio/README.md) and [authoring capacity](docs/AUTHORING_CAPACITY.md).
-
-```sh
-pnpm run check        # Rust checks and tests, then the TypeScript packages
-pnpm run build:apps   # Independent applications
-```
-
-## License
-
-Engine code (`crates/`, `packages/`, `native/`, `apps/`, `xtask/`) and `examples/` are licensed under the **[MIT License](./LICENSE)**.
-
-Third-party/community demonstration assets under [`showcase/`](./showcase/NOTICE.md), including the [Whale and Qingming preview loops](./showcase/previews/README.md), are **strictly non-commercial** and are not covered by the MIT license.
+The engine, SDKs, apps and [official examples](examples/) use the [MIT license](LICENSE). Community assets under [`showcase/`](showcase/NOTICE.md), including [Qingming][qingming], are **strictly non-commercial**.
