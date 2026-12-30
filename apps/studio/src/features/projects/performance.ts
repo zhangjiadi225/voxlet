@@ -6,6 +6,8 @@ import {
   applyScene, assertApplied, equipmentPackets, eventPacket, playbackClock,
   type Equipment, type SceneState,
 } from '../../playback/index.ts';
+import { lakeCanvas } from '../exporter/lake.ts';
+import { featuredPresentation } from '../../registries/featured/presentation.ts';
 import type { StudioProject } from './sources.ts';
 import { cueProblem, ProjectProblem } from '../../shared/problem.ts';
 
@@ -202,6 +204,15 @@ export async function openRenderer(
   return { engine, canvas, close, get closed() { return closed; } };
 }
 
+// Copies receive new library IDs. Use the decoded scene to recover the
+// viewport's colour and detail settings, including after a morph.
+function present(engine: Engine, id: string, meta: Meta) {
+  const look = featuredPresentation(id, meta.bundleId);
+  engine.setRawSurfelColor?.(look?.raw ?? false);
+  engine.setSurfelSampling?.(look?.sampling?.detail, look?.sampling?.particleBudget);
+  return look;
+}
+
 export async function createPerformance(
   mod: WasmVoxletModule, project: StudioProject, size: FrameSize, signal: AbortSignal, particlesOnly = false,
 ): Promise<Performance> {
@@ -218,6 +229,7 @@ export async function createPerformance(
     let actor = scene.actor;
     let style = { ...scene.style, transparent_bg: particlesOnly || board.transparent_bg };
     let night = scene.night;
+    let onLake = false;
     let allLayersHidden: Performance['allLayersHidden'];
     if (particlesOnly) {
       if (!engine.loadEmptyStage) throw Error('Empty stage unavailable');
@@ -227,12 +239,19 @@ export async function createPerformance(
     } else {
       engine.loadVxc(project.primary.bytes);
       const meta = initialize(engine, { ...scene, camera: frameCamera(scene.camera), style });
+      onLake = !!present(engine, project.primary.id, meta)?.lake;
       if (meta.actors?.some(a => a.layerCanvas) && board.events.every(({ event }) =>
         ['play_clip', 'camera_preset', 'pixel_upscale', 'night_blend', 'set_render_style'].includes(event.kind))) {
         allLayersHidden = () => hiddenLayerFrame(engine, meta);
       }
     }
-    send(engine, { cmd: 'setRenderStyle', ...style });
+    const hasLake = onLake || [...destinations].some(([id, meta]) => featuredPresentation(id, meta.bundleId)?.lake);
+    const backdrop = !particlesOnly && !board.transparent_bg && hasLake ? await lakeCanvas(size) : undefined;
+    signal.throwIfAborted();
+    const applyStyle = () => send(engine, {
+      cmd: 'setRenderStyle', ...style, transparent_bg: onLake || style.transparent_bg,
+    });
+    applyStyle();
 
     const dispatch = ({ event: cue }: VoxletStoryboardEvent) => {
       if (particlesOnly && cue.kind !== 'spawn_particle_burst' && cue.kind !== 'set_particle_emitter' &&
@@ -242,25 +261,31 @@ export async function createPerformance(
         if (!engine.morphToVxc || !target) throw Error(`Unavailable · ${cue.target_bundle_path}`);
         engine.morphToVxc(target.bytes, cue.duration_ms, cue.style);
         const destination = destinations.get(target.id)!;
+        onLake = !!present(engine, target.id, destination)?.lake;
         actor = destination.actorId;
         if (scene.fitFrame && destination.camera)
           send(engine, { cmd: 'setCamera', ...frameCamera(destination.camera) });
-        send(engine, { cmd: 'setRenderStyle', ...style });
+        applyStyle();
         send(engine, { cmd: 'setNightBlend', value: night });
         return;
       }
       const packet = eventPacket(cue, actor);
-      if (packet.cmd === 'setRenderStyle') style = packet;
+      if (packet.cmd === 'setRenderStyle') {
+        style = packet;
+        return applyStyle();
+      }
       if (packet.cmd === 'setNightBlend') night = packet.value;
       send(engine, packet);
     };
     const step = playbackClock(board.events, dt => engine.stepDeterministic!(dt), dispatch);
     return {
-      canvas, close, allLayersHidden,
+      canvas: backdrop?.canvas ?? canvas, allLayersHidden,
+      close() { backdrop?.canvas.remove(); close(); },
       render(time) {
         signal.throwIfAborted();
         if (renderer.closed) throw Error('Preview closed');
         step(time);
+        backdrop?.draw(canvas, onLake && !style.transparent_bg ? night : undefined);
       },
     };
   } catch (error) {

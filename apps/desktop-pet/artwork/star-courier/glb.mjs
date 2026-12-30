@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { original } from '../originals.mjs';
 import { bones, skins, groups, normals, mul, add, dot, unit, turn, qmul, rotate, sub } from './geometry.mjs';
 
 const scale = 1 / 560;
@@ -132,7 +133,7 @@ export function save(file, frames, fps, cues) {
       ];
     } else {
       if (!atlas.has(label)) {
-        const raw = readFileSync(new URL('art/' + label + '.png', import.meta.url));
+        const raw = readFileSync(original('artwork/star-courier/art', label + '.png'));
         const source = data.images.push({ name: label, bufferView: view(raw), mimeType: 'image/png' }) - 1;
         atlas.set(label, {
           index: data.textures.push({ source, sampler: 0 }) - 1,

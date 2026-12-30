@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { VoxletInspectionMeta as Meta, VoxletStoryboardSequence as Board } from '@voxlet/web';
-import { EFFECTS, EFFECT_TINTS, type StudioAsset } from '../../registries';
+import { EFFECTS, EFFECT_TINTS, STUDIO_EXAMPLES, type StudioAsset, type StudioExample } from '../../registries';
 import {
   cardTitleStyle, COLORS, IconClose, IconDownload, IconPlay, IconPlus, IconReset, IconSparkles,
   IconTrash, IconUpload, localizeAssetLabel, shortClipLabel, useI18n,
@@ -85,7 +85,8 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
 
   const position = !board.events.length || reuseMode === 'replace' ? undefined
     : reuseMode === 'append' ? board.duration_ms : insert;
-  const reuse = (input: File | string) => controls.reuse(input, next => {
+  const original = STUDIO_EXAMPLES.find(spec => spec.subject === asset.id);
+  const reuse = (input: File | string | StudioExample) => controls.reuse(input, next => {
     setOptions(effectDefaults(next, asset.id));
     change(next);
   }, position);
@@ -291,6 +292,12 @@ export function ProjectPanel({ controls, asset, assets, meta, board, clip, chang
         ? tr('Reuse replaces the storyboard and keeps your subject.', '套用分镜时保留角色与造型，替换当前分镜。')
         : tr(`Keep the current cues and add the new ones at ${position} ms.`,
           `保留已有分镜，从 ${position} 毫秒起套用新分镜。`)}</div>
+      {original && <div style={row}>
+        <button type="button" className="vx-btn" style={fill} disabled={!!busy}
+          onClick={() => controls.openOriginal(original)}>{tr('Open original storyboard', '打开原作分镜')}</button>
+        <button type="button" className="vx-btn" disabled={disabled} onClick={() => reuse(original)}
+          title={tr('Use original particles', '套用原作粒子')}><IconSparkles size={12} /></button>
+      </div>}
       <div style={muted}>{tr('In this browser', '此浏览器中')} · {works.length}</div>
       {works.map(work => <div key={work.id} style={row}>
         <button type="button" aria-label={tr('Open ', '打开') + work.title} title={new Date(work.created).toLocaleString()} style={{ ...fill, justifyContent: 'flex-start' }}

@@ -28,7 +28,9 @@ showcase/factory/out/
 .DS_Store
 *.tsbuildinfo
 
+# Keep source artwork local. Previews and exported frames are generated.
+*.[pP][nN][gG]
+
 # Private calibration inputs and reconstructed surfaces stay on the author's machine.
-examples/authoring/bust/*.png
 examples/authoring/bust/courier.json
 examples/authoring/bust/calibration.json

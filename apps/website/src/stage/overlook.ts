@@ -12,7 +12,15 @@ const parts:[string,string,Point,string][]=[
 // Keep the existing view and foreground assets in the editable cast.
 // Their indices are part of welcome.vxc, even when the live camera
 // stays on the runner all the way through the last shot.
-export function overlookAssets(cast:Cast,sheet:HTMLImageElement,horizon:HTMLImageElement,house:HTMLImageElement){
+// Keep the unused angle's actor IDs in their original slots. Only the
+// director needs its source cels to author the complete cast.
+export function reserveOverlook(cast:Cast){
+  cast.section='望向远方';
+  for(const [id,title] of [...parts].reverse())cast.instance(id,id,title);
+  cast.instance('back','back','龙女孩 · 斜后方');
+  cast.instance('pillar','pillar','观景台 · 近景铜管');
+}
+export function overlookAssets(cast:Cast,sheet:HTMLImageElement,house:HTMLImageElement){
   cast.section='望向远方';
   const base=cut(sheet,[1160,0,614,886]);
   const ctx=base.getContext('2d')!;
@@ -26,6 +34,8 @@ export function overlookAssets(cast:Cast,sheet:HTMLImageElement,horizon:HTMLImag
   }
   cast.add('back','龙女孩 · 斜后方',base,[329,857]);
   cast.add('pillar','观景台 · 近景铜管',cut(house,[1565,0,105,934]),[52,430]);
+}
+export function horizonAsset(cast:Cast,horizon:HTMLImageElement){
   cast.section='片尾';
   const sky=canvas(1672,941,()=>{});
   const fill=()=>sky.getContext('2d')!.drawImage(horizon,0,0);

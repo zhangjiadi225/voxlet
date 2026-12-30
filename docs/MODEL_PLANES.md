@@ -66,7 +66,8 @@ v=target/debug/voxlet
 adapter="$PWD/scripts/authoring/planes-vision.swift"
 project=target/sky-study
 printf '%s\n' '{"labels":["people"]}' > target/vision-options.json
-"$v" entity segment examples/styles/anime/preview.png --id sky_study --license MIT \
+VOXLET_BIN="$v" node examples/styles/preview.mjs anime
+"$v" entity segment target/style-previews/anime.png --id sky_study --license MIT \
   --out "$project" --provider "$adapter" --inpaint "$adapter" \
   --options target/vision-options.json > target/vision-report.json
 scene=$(node -p "require('./target/vision-report.json').build.primary_vxc_path")

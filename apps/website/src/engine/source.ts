@@ -37,8 +37,8 @@ const pixel: VoxletEntitySource = {
 
 export const walkX = 3500;
 type Scene = Extract<VoxletAuthorRequest, { op: 'scene' }>;
-export function prepareScene(courier: HTMLImageElement) {
-  const walker = dragon(courier);
+export async function prepareScene() {
+  const walker = await dragon();
   // Keep the editable reveal track for existing asset consumers. The live
   // crossing uses the complete actor throughout, including the first stone.
   walker.params = { arrival: { kind: 'scalar', min: 0, max: 1, default_value: 1, allow_host: true } };

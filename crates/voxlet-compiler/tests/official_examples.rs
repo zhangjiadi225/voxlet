@@ -139,9 +139,9 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     let root = repo_root();
     let limits = VoxletLimits::default();
 
-    // 1. Validate standalone `song-bianjing` Asset Pack (`pack.json` -> `.vxpack` v2 roundtrip)
-    let pack_path = root.join("showcase/packs/song-bianjing/pack.json");
-    let pack = load_asset_pack(&pack_path, &limits).expect("load song-bianjing pack.json");
+    // 1. Validate standalone `song-bianjing` Asset Pack (native pack roundtrip)
+    let pack_path = root.join("showcase/packs/song-bianjing/pack.vxpack");
+    let pack = load_asset_pack(&pack_path, &limits).expect("load song-bianjing pack.vxpack");
     let pack_report = validate_asset_pack(&pack, &limits);
     assert!(
         pack_report.is_valid(),
@@ -185,7 +185,7 @@ fn official_song_bianjing_asset_pack_and_showcase_scenes_compile_and_roundtrip()
     assert_eq!(decoded_vxc.actors.len(), 68);
 
     // 3. Validate `deepseek-whale` true-color RGBA8 sprite pack & stage scene if present
-    let ds_pack_path = root.join("showcase/packs/deepseek-whale/pack.json");
+    let ds_pack_path = root.join("showcase/packs/deepseek-whale/pack.vxpack");
     if ds_pack_path.exists() {
         let ds_pack = load_asset_pack(&ds_pack_path, &limits).expect("load deepseek-whale pack");
         let ds_rep = validate_asset_pack(&ds_pack, &limits);

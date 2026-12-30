@@ -15,14 +15,16 @@ export function entity(part:Source):VoxletEntitySource{
         layers:[{part:'art',pivot,sampling:'linear',frames:names}]}}}};
 }
 
-export async function readEntity(base:Source,data:VoxletEntitySource):Promise<Source>{
+export async function readEntity(data:VoxletEntitySource,base?:Source):Promise<Source>{
   const rep=data.representations?.stage;
-  if(data.entity_id!==base.id || rep?.kind!=='pixels'||!rep.live) throw Error('请选择对应的场景实体');
+  const id=data.entity_id;
+  if(!id || (base&&id!==base.id) || rep?.kind!=='pixels'||!rep.live) throw Error('请选择对应的场景实体');
+  const title=base?.title??data.display_name??id;
   const {tiles,layers}=rep.live;
   const layer=layers.find(l=>l.part==='art');
-  if(!layer||layer.frames.length!==base.tiles.length||!layer.pivot.every((v,i)=>
+  if(!layer||!layer.frames.length||(base&&layer.frames.length!==base.tiles.length)||!layer.pivot.every((v,i)=>
     Number.isInteger(v)&&v>=0&&v<=rep.canvas[i]))
-    throw Error('请保留画格数量和支点 · '+base.title);
+    throw Error('请保留画格数量和支点 · '+title);
   const images=await Promise.all(layer.frames.map(async name=>{
     const image=new Image();
     image.src='data:image/png;base64,'+tiles[name].png;
@@ -30,7 +32,7 @@ export async function readEntity(base:Source,data:VoxletEntitySource):Promise<So
     if(image.naturalWidth!==rep.canvas[0]||image.naturalHeight!==rep.canvas[1])throw Error('画格尺寸不一致');
     return canvas(...rep.canvas,c=>c.drawImage(image,0,0));
   }));
-  return {...base,pivot:layer.pivot,tiles:images};
+  return {id,title,pivot:layer.pivot,tiles:images};
 }
 // The live card pass composites transparent cels in cast order. Stable
 // padded keys preserve painter order when the scene map is serialized.

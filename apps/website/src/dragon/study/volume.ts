@@ -1,4 +1,4 @@
-import type { VoxletEntitySource, VoxletSurfacePoint, VoxletSurfaceMaterial } from '@voxlet/web-full/runtime';
+import type { VoxletAuthorRequest, VoxletEntitySource, VoxletSurfacePoint, VoxletSurfaceMaterial } from '@voxlet/web-full/runtime';
 import type { Atlas, Vec } from '../atlas';
 
 export type Outline = [id:string,parent:string|null,x:number,y:number,depth:number,radius:number,contour:string];
@@ -139,4 +139,10 @@ export function volume(art:Atlas,pose:KeyPose,representation='study'):VoxletEnti
     schema_version:5,entity_id:'courier_'+pose.name,parts,license:'MIT',
     representations:{[representation]:{kind:'surface',spacing:.105,double_sided:true,nodes}},
   };
+}
+
+export function poseScene(art: Atlas, pose: KeyPose): VoxletAuthorRequest {
+  return {op:'scene',sources:{keeper:volume(art,pose)},
+    cast:{id:'study_'+pose.name,assets:{keeper:{directory:'keeper',rep:'study'}},
+      actors:{keeper:{asset:'keeper'}},cameras:[{id:'main',name:'Key pose',target:[0,0,29],yaw_rad:0,pitch_rad:0,ortho_height_voxels:70}]}};
 }

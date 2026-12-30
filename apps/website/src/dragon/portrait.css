@@ -25,12 +25,13 @@ button[aria-pressed=true] { background: #dae8ff16; color: #ffdfa1; }
 .study a { color: #c6c7e2; }
 .study figure, .study .labels { display: none; }
 .study.compare a { display: none; }
-.study.compare canvas, .study.compare figure {
+.study.compare > canvas, .study.compare figure {
   position: absolute; margin: 0; display: block; overflow: hidden;
   top: calc(49.5% - var(--plate-h) / 2); width: var(--plate-w); height: var(--plate-h);
 }
-.study.compare canvas { left: calc(50% + .8vw); }
+.study.compare > canvas { left: calc(50% + .8vw); }
 .study.compare figure { right: calc(50% + .8vw); }
+.study.compare figure canvas { cursor: default; pointer-events: none; }
 .study.compare figure img { position: absolute; max-width: none; }
 .study.compare .labels {
   position: absolute; left: 50%; translate: -50%; bottom: calc(52.5% + var(--plate-h) / 2);

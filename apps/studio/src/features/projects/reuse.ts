@@ -41,6 +41,23 @@ export function changeDestination(board: Board, index: number, key: string, from
   return { ...board, events };
 }
 
+/** A gallery cut and its named animation belong to the original cast. When
+ * applying the effect to a different subject, express every light in the
+ * opening frame so reuseBoard can place all shots in one destination view. */
+export function galleryEffects(work: StudioProject, cameras: Map<number, VoxletCamera>): Board {
+  const events: Cue[] = [];
+  for (const [i, cue] of work.board.events.entries()) {
+    const { kind } = cue.event;
+    if (kind === 'play_actor_particles') events.push(cue);
+    if (kind === 'spawn_particle_burst' || kind === 'set_particle_emitter') {
+      const camera = cameras.get(i);
+      if (!camera) throw Error('Missing particle camera');
+      events.push(rebind({ actor: work.scene.actor, camera }, work.scene)(cue));
+    }
+  }
+  return { ...work.board, events };
+}
+
 /** Copy only the performance. Preserve the active subject, framing and initial state. */
 export function reuseBoard(work: StudioProject, current: StudioProject, placement?: Subject & { id: string }): Board {
   if (!work.board.events.length) throw new ProjectProblem('No cues in this project', '该作品尚未添加分镜。');

@@ -109,7 +109,8 @@
       ],
       "pivot_uv": [0.5, 0.0],
       "facing": "CameraBillboardYaw",
-      "true_color": true
+      "true_color": true,
+      "indexed_delta": false
     },
     {
       "id": "foxfire_jade_card",

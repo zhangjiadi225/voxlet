@@ -6,7 +6,7 @@
     "description": "Pedestal-free 2D+2.5D stage for ShanHai VoxDex #08 帝江小团子 (《西山经》天山)."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

@@ -31,10 +31,11 @@ for required in \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi.js" \
   "$DIST_DIR/voxlet-wasm/voxlet_ffi_bg.wasm" \
   "$DIST_DIR/deepseek-whale-stage.vxc" \
-  "$DIST_DIR/juniper-stage.vxc" \
-  "$DIST_DIR/samples/shanhai-jiuwei-sample.png" \
+  "$DIST_DIR/playground/featured-regalia.vxc" \
+  "$DIST_DIR/playground/shanhai-jiuwei-sample.png" \
   "$DIST_DIR/samples/juniper.glb" \
-  "$DIST_DIR/shanhai-media/jiuwei-day.png"; do
+  "$DIST_DIR/playground/shanhai-jiuwei.png" \
+  "$DIST_DIR/playground/shanhai-jiuwei.night.png"; do
   if [[ ! -s "$required" ]]; then
     echo "error: missing required build output: $required" >&2
     exit 1
@@ -70,7 +71,8 @@ for creature in jiuwei bifang danfeng feiyi huodou yinglong dijiang kun feifei b
   fi
 done
 
-for asset in media/juniper-day.png media/juniper-night.png; do
+for asset in playground/featured-lake.png playground/airmail.png playground/deepseek-whale{,.night}.png \
+  playground/styles/{anime,cinematic,classic,cozy,hibit-3d,illustration,isometric,particle,retro,voxel}.png; do
   if [[ ! -s "$DIST_DIR/$asset" ]]; then
     echo "error: missing required build output: $DIST_DIR/$asset" >&2
     exit 1

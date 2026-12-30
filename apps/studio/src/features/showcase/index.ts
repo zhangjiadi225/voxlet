@@ -1,2 +1,2 @@
-export { useShowcase } from './useShowcase';
-export { ACTION_DURATION_MS, demoTarget, type ShatterOrImplode, playActions, playAgent, playMorph, playNightTour } from './sequences';
+export { ACTION_DURATION_MS, type ShatterOrImplode, playActions } from './sequences';
+export { Regalia } from './Regalia';

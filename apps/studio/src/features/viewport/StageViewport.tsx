@@ -2,22 +2,20 @@ import React from 'react';
 import {
   VoxletStage,
   type VoxletEngineEvent,
-  type VoxletPlaybackTelemetry,
   type VoxletSpeechBubble,
   type VoxletStageHandle,
 } from '@voxlet/web';
-import type { LiveShowcase, ShowcaseId, StudioAsset } from '../../registries';
+import type { StudioAsset } from '../../registries';
+import { dusk } from '../../registries/featured/lake';
+import type { FeaturedPresentation } from '../../registries/featured/presentation';
 import {
   BORDER,
   COLORS,
-  IconBurst,
-  IconConverge,
   IconHand,
   IconMoon,
   IconOrbit,
   IconPlay,
   IconReset,
-  IconShuffle,
   IconStop,
   IconSun,
   SANS,
@@ -41,15 +39,16 @@ const TRANSPARENT_CHECKERBOARD: React.CSSProperties = {
 
 const DAY_STAGE_BG = 'radial-gradient(circle at 50% 42%, #f4f6fa 0%, #e7ebf2 100%)';
 const NIGHT_STAGE_BG = 'radial-gradient(circle at 50% 42%, #171a22 0%, #0d0f14 100%)';
+const STARS = new URL('../playground/stars.svg', import.meta.url).href;
 
-const MORPH_STYLE_NAMES_EN = ['Flow', 'Vortex', 'Reform'] as const;
-const MORPH_STYLE_NAMES_ZH = ['流散', '旋涡', '重构'] as const;
 
 export interface StageViewportProps {
   stageRef: React.RefObject<VoxletStageHandle | null>;
   selectedAsset: StudioAsset;
+  presentation?: FeaturedPresentation;
   viewMode: ViewMode;
   previewMedia: string;
+  waitingForStage: boolean;
   nightBlend: number;
   transparentBg: boolean;
   activeBubble: VoxletSpeechBubble | null;
@@ -63,24 +62,15 @@ export interface StageViewportProps {
   statusText: string;
   fallbackReason: string | null;
   activeClipId: string;
-  telemetry: VoxletPlaybackTelemetry | null;
   surfaceView: boolean;
   clips: ClipPickerItem[];
   clipPickerOpen: boolean;
-  activeShowcase: LiveShowcase | null;
-  showcaseCaption: string;
-  onRunShowcase: (id: ShowcaseId) => void;
-  onStopShowcase: () => void;
+  chaining: boolean;
   onEvents: (events: VoxletEngineEvent[]) => void;
   onSourceLoaded?: (bytes: Uint8Array) => void;
   performancePreview?: React.ReactNode;
   onFpsSample: (fps: number) => void;
   onError: (msg: string) => void;
-  onToggleMorphOnSwitch: () => void;
-  onCycleMorphStyle: () => void;
-  onMorphNext: () => void;
-  onTriggerShatter: () => void;
-  onTriggerImplode: () => void;
   onToggleDragMode: () => void;
   onToggleTour: () => void;
   onToggleDayNight: () => void;
@@ -99,8 +89,10 @@ export interface StageViewportProps {
 export const StageViewport: React.FC<StageViewportProps> = ({
   stageRef,
   selectedAsset,
+  presentation,
   viewMode,
   previewMedia,
+  waitingForStage,
   nightBlend,
   transparentBg,
   activeBubble,
@@ -113,22 +105,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   tourPlaying,
   fallbackReason,
   activeClipId,
-  telemetry,
   surfaceView,
   clips,
   clipPickerOpen,
-  activeShowcase,
-  showcaseCaption,
+  chaining,
   onEvents,
   onSourceLoaded,
   performancePreview,
   onFpsSample,
   onError,
-  onToggleMorphOnSwitch,
-  onCycleMorphStyle,
-  onMorphNext,
-  onTriggerShatter,
-  onTriggerImplode,
   onToggleDragMode,
   onToggleTour,
   onToggleDayNight,
@@ -145,18 +130,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 }) => {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const pickGestureRef = React.useRef<LayerPickGesture | null>(null);
-  const picking = viewMode === 'live' && !clipPickerOpen && !activeShowcase && !calibrationView &&
+  const picking = viewMode === 'live' && !clipPickerOpen && !chaining && !calibrationView &&
     !showCalibrationOverlay && !performancePreview ? layerPick : undefined;
   React.useEffect(() => {
     pickGestureRef.current = null;
   }, [picking?.meta]);
   const renderSize = calibrationView?.camera.size ?? layerPreview?.size;
-  const frame = renderSize ?? selectedAsset.frame;
+  const cub = !!presentation?.lake;
+  const frame = renderSize ?? selectedAsset.frame ?? (presentation && !cub ? [16, 9] : undefined);
   // Keep drawings and wide compositions above the toolbar without changing
   // the pixel dimensions used by calibration or PNG exports.
-  const reserveToolbar = layerPreview || (!calibrationView && selectedAsset.frame);
+  const reserveToolbar = layerPreview || (!calibrationView && frame);
   const availableHeight = reserveToolbar ? 'calc(100cqh - 72px)' : '100cqh';
-  const { lang, tr } = useI18n();
+  const { tr } = useI18n();
   if (selectedAsset.category === 'video-particle') {
     return <VideoCompareStage asset={selectedAsset} />;
   }
@@ -165,23 +151,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     selectedAsset.hasParallax ||
     selectedAsset.defaultDragMode === 'orbit';
   const showTourToggle = surfaceView || selectedAsset.category === '3d-voxel' || tourPlaying;
-  const morphNames = lang === 'zh' ? MORPH_STYLE_NAMES_ZH : MORPH_STYLE_NAMES_EN;
-  const morphStyleLabel = morphNames[morphStyle % morphNames.length] ?? morphNames[0];
   const isLightStage =
-    !transparentBg && nightBlend < 0.5 && selectedAsset.defaultPreset !== 'surface_overview';
-
-  const dockDivider = (
-    <span
-      aria-hidden="true"
-      style={{
-        width: 1,
-        height: 16,
-        background: 'rgba(255, 255, 255, 0.12)',
-        margin: '0 2px',
-        flexShrink: 0,
-      }}
-    />
-  );
+    !presentation && !transparentBg && nightBlend < 0.5 && selectedAsset.defaultPreset !== 'surface_overview';
 
   return (
     <main
@@ -246,9 +217,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           justifyContent: 'center',
           ...(transparentBg
             ? TRANSPARENT_CHECKERBOARD
-            : { background: nightBlend >= 0.5 ? NIGHT_STAGE_BG : DAY_STAGE_BG }),
+            : { background: presentation?.background ?? (nightBlend >= 0.5 ? NIGHT_STAGE_BG : DAY_STAGE_BG) }),
         }}
       >
+        {!transparentBg && cub && <div aria-hidden="true" style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 1 - nightBlend,
+          background: dusk,
+        }} />}
+        {!transparentBg && presentation?.stars && <div aria-hidden="true" style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: `url("${STARS}")`,
+          maskImage: 'linear-gradient(#0004, black 32%, #000a 68%, transparent)',
+        }} />}
         {viewMode === 'live' ? (
           <VoxletStage
             ref={stageRef}
@@ -260,15 +239,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               marginBottom: reserveToolbar ? 56 : undefined,
               maxWidth: layerPreview && frame[0] / layerPreview.density,
               maxHeight: layerPreview && frame[1] / layerPreview.density,
-              imageRendering: layerPreview ? 'auto' : undefined,
+              imageRendering: layerPreview || presentation ? 'auto' : undefined,
             } : undefined}
             interactive={!calibrationView?.locked}
             bundleUrl={selectedAsset.bundleUrl}
             bundleBytes={selectedAsset.bundleBytes ?? null}
             pixelUpscale={pixelUpscale}
-            rawSurfelColor={Boolean(calibrationView)}
-            surfelSampling={calibrationView?.camera}
-            transparent={transparentBg}
+            rawSurfelColor={Boolean(calibrationView || presentation?.raw)}
+            surfelSampling={calibrationView?.camera ?? presentation?.sampling}
+            transparent={transparentBg || !!presentation}
             morphOnSwitch={!calibrationView && morphOnSwitch}
             morphDurationMs={morphDurationMs}
             morphStyle={morphStyle}
@@ -288,69 +267,27 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               maxWidth: '86%',
               objectFit: 'contain',
               borderRadius: 6,
-              imageRendering: selectedAsset.hasLiveLayers ? 'auto' : 'pixelated',
+              imageRendering: selectedAsset.hasLiveLayers || (presentation && !cub) ? 'auto' : 'pixelated',
             }}
           />
         )}
 
-        {performancePreview}
-
-        {/* Top-Left unobtrusive floating caption pill ONLY while a Showcase Demo is active */}
-        {activeShowcase !== null && showcaseCaption && (
-          <div
-            className="vx-glass-dock"
-            style={{
-              position: 'absolute',
-              top: 12,
-              left: 14,
-              zIndex: 12,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 7,
-              padding: '5px 11px',
-              borderRadius: 999,
-              maxWidth: 'calc(100% - 28px)',
-              pointerEvents: 'none',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: COLORS.accent,
-                boxShadow: '0 0 8px rgba(10, 132, 255, 0.85)',
-                flexShrink: 0,
-              }}
-            />
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 500,
-                color: COLORS.textPrimary,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {showcaseCaption}
+        {viewMode === 'live' && waitingForStage && (
+          <div role="status" style={{
+            position: 'absolute', inset: reserveToolbar ? '8px 0 64px' : '8%', pointerEvents: 'none',
+            display: 'grid', placeItems: 'center',
+          }}>
+            <img src={previewMedia} alt="" style={{
+              position: 'absolute', width: '100%', height: '100%', objectFit: 'contain',
+            }} />
+            <span className="vx-glass-dock" style={{ position: 'absolute', bottom: 10, fontSize: 11, padding: '5px 10px', borderRadius: 10 }}>
+              {tr('Loading live scene…', '正在载入实时舞台…')}
             </span>
           </div>
         )}
+        {performancePreview}
 
-        {surfaceView && viewMode === 'live' && !activeShowcase && telemetry?.sampledTimeMs !== undefined && (
-          <div
-            className="vx-glass-dock vx-num"
-            style={{ position: 'absolute', top: 12, left: 14, padding: '4px 10px', fontSize: 11,
-              color: COLORS.textPrimary, pointerEvents: 'none', maxWidth: 'calc(100% - 28px)', overflow: 'hidden' }}
-          >
-            {telemetry.actorId} · {telemetry.resolvedClipId ?? '—'} · {Math.round(telemetry.sampledTimeMs)} ms
-          </div>
-        )}
-
-        {/* Quiet fallback badge only when preview fallback is active and no showcase pill */}
-        {activeShowcase === null && viewMode !== 'live' && fallbackReason && (
+        {viewMode !== 'live' && fallbackReason && (
           <div
             className="vx-glass-dock"
             style={{
@@ -423,7 +360,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           onSelectClip={onSelectClip}
         />
 
-        {/* ONE Sleek Centered Apple Floating Glass Dock */}
         <div
           role="toolbar"
           aria-label={tr('Stage quick controls', '舞台快捷控制')}
@@ -442,64 +378,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             overflowX: 'auto',
           }}
         >
-          <button
-            type="button"
-            className="vx-dock-btn"
-            onClick={onTriggerShatter}
-            title={tr('Particle shatter · Universal VFX across all assets', '粒子炸开 · 全素材通用粒子特效')}
-          >
-            <IconBurst size={13} color={COLORS.amber} />
-            <span>{tr('Shatter', '炸开')}</span>
-          </button>
-
-          <button
-            type="button"
-            className="vx-dock-btn"
-            onClick={onTriggerImplode}
-            title={tr('Singularity implode · Universal particle convergence VFX', '归于一点 · 全素材通用粒子聚拢特效')}
-          >
-            <IconConverge size={13} color={COLORS.ice} />
-            <span>{tr('Singularity', '归于一点')}</span>
-          </button>
-
-          {dockDivider}
-
-          <button
-            type="button"
-            className="vx-dock-btn"
-            data-active={morphOnSwitch ? 'true' : 'false'}
-            onClick={onToggleMorphOnSwitch}
-            title={tr('Enable Oklab particle morph when switching assets', '切换素材时启用 Oklab 粒子平滑变形')}
-          >
-            <IconShuffle size={13} />
-            <span>{tr('Morph', '变形')}</span>
-          </button>
-
-          <button
-            type="button"
-            className="vx-dock-btn"
-            onClick={onCycleMorphStyle}
-            title={tr('Cycle morph style: Flow / Vortex / Reform', '切换变形模式：流散 / 旋涡 / 重构')}
-            style={{
-              opacity: morphOnSwitch ? 1 : 0.48,
-              minWidth: 50,
-              justifyContent: 'center',
-            }}
-          >
-            <span>{morphStyleLabel}</span>
-          </button>
-
-          <button
-            type="button"
-            className="vx-dock-btn"
-            onClick={onMorphNext}
-            title={tr('Morph to next asset', '变形切换到下一个素材')}
-          >
-            <span>{tr('Next', '下一个')}</span>
-          </button>
-
-          {dockDivider}
-
           {showDragToggle && (
             <button
               type="button"

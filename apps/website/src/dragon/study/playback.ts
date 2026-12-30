@@ -1,16 +1,15 @@
 import init,* as wasm from '@voxlet/web-full/wasm';
 import binary from '@voxlet/web-full/wasm/voxlet_ffi_bg.wasm?url';
-import { authorEntity, projectWorld, stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
-import { imageUrl } from '../../story/assets';
+import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
+import { sceneFile } from '../../story/assets';
+import { prepareScene, walkX } from '../../engine/source';
 import { lanternGlow } from '../light';
-import { motionScene } from '../index';
 import { runner } from './runner';
 import { ease, mix, rhythm, travel } from './gait';
 import { duration, type Clip } from '../timing';
 
-// One scene stays loaded for all four clips. Translate the actor by the
-// integral of the cadence, then follow with the camera. A road marker and
-// a planted shoe move by the same distance between adjacent frames.
+// Keep the courier at the street preset's anchor. Scroll the road by the
+// integral of the cadence so a planted shoe stays on its marker.
 class Take {
   clip:Clip='rest';
   ms=duration.rest-1060;
@@ -89,14 +88,12 @@ export async function playback(){
   const status=document.querySelector('p')!;
   canvas.setAttribute('aria-label','星桥信使 · 站立、起跑、交替跑步、收步');
   document.querySelector('main')!.classList.add('motion');
-  const image=new Image();
-  image.src=imageUrl('courier');
-  await Promise.all([init({module_or_path:binary}),image.decode()]);
-  const {files}=authorEntity(wasm,motionScene(image));
+  const editing=import.meta.env.DEV && new URLSearchParams(location.search).has('director');
+  await init({module_or_path:binary});
+  const bytes=editing?(await prepareScene()).bytes:await sceneFile('after-rain');
   const engine=await wasm.WasmVoxletEngine.createOnCanvas(canvas,1);
-  const bytes = files.get('scene.vxc')!;
   engine.loadVxc(bytes);
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has('director')) {
+  if (editing) {
     const button = document.createElement('button');
     button.id = 'export-stride';
     button.textContent = '导出兼容画格';
@@ -129,16 +126,13 @@ export async function playback(){
     const lead=mix(5.4,-6.2,narrow)-mix(7,2,narrow)*take.beat.intensity;
     const center=29.3;
     const sx=w*.5-lead*s,sy=h*.5+center*s;
-    send({cmd:'setActorTransform',actor_id:'keeper',position:[x,0,0],yaw:0,scale:1,duration_ms:0});
-    send({cmd:'seekActorTimeMs',actor_id:'keeper',clip_id:clip,time_ms:ms});
-    send({cmd:'setCamera',target:[x+lead,0,center],yaw_rad:0,pitch_rad:0,ortho_height_voxels:span});
+    send({cmd:'seekActorTimeMs',actor_id:'walker',clip_id:clip,time_ms:ms});
+    send({cmd:'setCamera',target:[walkX+lead,0,center],yaw_rad:0,pitch_rad:0,ortho_height_voxels:span});
     light.clear();
     road(light,sx,sy,s,x);
     stepObserved(engine,0,frame=>{
-      lanternGlow(frame,light,'keeper',s,.66);
-      const wick=frame.actors[0]?.bones.find(b=>b.id==='wick');
-      const pos=wick&&projectWorld(frame,wick.position);
-      if(pos)light.ellipse(pos[0]*w,sy,7*s,1.18*s,{color:0xffad57,alpha:.38,falloff:1.9,depth:.96});
+      const lamp=lanternGlow(frame,light,'walker',s,.66);
+      if(lamp)light.ellipse(lamp[0],sy,7*s,1.18*s,{color:0xffad57,alpha:.38,falloff:1.9,depth:.96});
       return light;
     });
     canvas.dataset.clip=clip;

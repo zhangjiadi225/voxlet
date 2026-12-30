@@ -20,7 +20,7 @@ export function dawn(surface:HTMLCanvasElement){
     return Math.min(.84,mix(mix(skyline,street,ease(.38,.68,v)),room,window)+random(i)*.075);
   });
   let small:HTMLCanvasElement|undefined;
-  function city(img:HTMLImageElement,room?:HTMLImageElement){
+  function city(img:HTMLImageElement,room?:HTMLCanvasElement){
     // A coarse colour field can be shown before the room or the rig can
     // be decoded. Only the live set ever supplies detailed window pixels.
     small=canvas(cols,rows,b=>{

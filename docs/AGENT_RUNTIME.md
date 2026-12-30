@@ -1,6 +1,6 @@
 # Directing actors with agents
 
-This guide follows the repository sources. Use matching Rust and TypeScript builds. The [two-seat example](../packages/web/examples/agent-runtime/) uses the first four [Jiuwei frames](../examples/packs/shanhai-dex/creatures/jiuwei/cards/) from the [MIT collection](../examples/packs/shanhai-dex/NOTICE.md). It does not load a service, game, model or key from outside the checkout.
+This guide follows the repository sources. Use matching Rust and TypeScript builds. The [two-seat example](../packages/web/examples/agent-runtime/) decodes the first four frames of the [Jiuwei pack](../examples/packs/shanhai-dex/creatures/jiuwei/pack.vxpack) from the [MIT collection](../examples/packs/shanhai-dex/NOTICE.md). It does not load a service, game, model or key from outside the checkout.
 
 ## Run the example from source
 

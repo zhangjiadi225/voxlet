@@ -29,6 +29,6 @@ For a naturalistic figure, reserve enough pixels for the jaw, gaze, hand grip, c
 
 For detailed figures, begin with original or supplied key art. Inspect the silhouette on its own. Split moving locks, overlapping fabric and props at their attachments. Draw replacement cels for folds and changing silhouettes. A shifted whole figure with two blinking pixels leaves the performance unresolved.
 
-On the [wind courier](../../examples/styles/anime/preview.png), follow the planted boots and the contact between glove and hilt. Step through the gust in [the source](../../examples/styles/anime/entity.json). The silk catches it first, the heavier coat follows, and the eyes can blink through either pose. Check for orphaned pixels from an earlier outline and exposed gaps under the new one. Try the same checks on a completely different character.
+On the [wind courier](../../examples/styles/anime/cast.json), follow the planted boots and the contact between glove and hilt. Step through the gust in [the source](../../examples/styles/anime/entity.json). The silk catches it first, the heavier coat follows, and the eyes can blink through either pose. Check for orphaned pixels from an earlier outline and exposed gaps under the new one. Try the same checks on a completely different character.
 
 [Original study](../../examples/styles/anime/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

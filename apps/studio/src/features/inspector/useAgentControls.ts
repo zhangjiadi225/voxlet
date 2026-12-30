@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { VoxletAgentState, VoxletSpeechBubble, VoxletStageHandle } from '@voxlet/web';
 import { buildAgentStateMachineSpec, type AgentStateMachinePresetId, type StudioClip } from '../../registries';
 import { eventPacket } from '../../playback';
@@ -12,9 +12,6 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
   const [active, setActive] = useState(false);
   const [localBubble, setLocalBubble] = useState<{ bubble: VoxletSpeechBubble; expiresAt: number } | null>(null);
   const [engineBubble, setEngineBubble] = useState<VoxletSpeechBubble | null>(null);
-  // An already scheduled demo can start after the user changes this switch.
-  const secondaryRef = useRef(secondary);
-  secondaryRef.current = secondary;
 
   function syncMotion() {
     stage.current?.sendPacket({
@@ -33,7 +30,7 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
   }, [localBubble]);
 
   function install(next: AgentStateMachinePresetId, clips: string[], initial: VoxletAgentState) {
-    const spec = buildAgentStateMachineSpec(next, clips, initial, secondaryRef.current);
+    const spec = buildAgentStateMachineSpec(next, clips, initial, secondary);
     stage.current?.sendPacket({ cmd: 'setAgentStateMachine', spec });
     return spec.rules.length;
   }
@@ -46,12 +43,6 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
   function onReady(fallback: StudioClip[]) {
     syncMotion();
     if (active) install(preset, currentClipIds(fallback), state);
-  }
-
-  function beginDemo(fallback: StudioClip[]) {
-    setPreset('expressive');
-    setActive(true);
-    install('expressive', currentClipIds(fallback), 'thinking');
   }
 
   function selectPreset(next: AgentStateMachinePresetId, clips: string[]) {
@@ -111,6 +102,6 @@ export function useAgentControls(stage: RefObject<VoxletStageHandle | null>, sta
   return {
     state, audio, emotion, preset, active, secondary, setSecondary, setActive,
     bubble: engineBubble ?? localBubble?.bubble ?? null, setEngineBubble,
-    onReady, beginDemo, selectPreset, applyPreset, changeState, changeAudio, triggerEmotion, say,
+    onReady, selectPreset, applyPreset, changeState, changeAudio, triggerEmotion, say,
   };
 }

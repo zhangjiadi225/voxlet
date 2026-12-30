@@ -6,7 +6,7 @@
     "description": "Data-driven Song Dynasty flagship handscroll scene consuming the standalone song-bianjing Asset Pack: hollow woven-timber Rainbow Bridge, mast-lowering cargo ship choreography, Bian River reflections, swaying 2.5D willows & banners, and 68 continuously animated citizens."
   },
   "packs": [
-    "../../packs/song-bianjing/pack.json"
+    "../../packs/song-bianjing/pack.vxpack"
   ],
   "environment": {
     "world_min": [

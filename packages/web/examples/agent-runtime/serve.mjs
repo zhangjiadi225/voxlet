@@ -3,6 +3,7 @@
 import { createServer } from 'node:http';
 import { readFile, access } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { buildReader, readCards } from '../../../../examples/packs/shanhai-dex/cards.mjs';
 
 const root = new URL('../../../../', import.meta.url);
 const files = new Map();
@@ -32,10 +33,6 @@ for (const [pkg, modules] of Object.entries(required)) {
 for (const name of ['voxlet_ffi.js', 'voxlet_ffi_bg.wasm']) {
   files.set('/wasm/' + name, new URL('target/wasm-compiler/' + name, root));
 }
-for (let i = 0; i < 4; i++) {
-  const name = 'shanhai_jiuwei_f0' + i + '.png';
-  files.set('/cards/' + name, new URL('examples/packs/shanhai-dex/creatures/jiuwei/cards/' + name, root));
-}
 await Promise.all([...new Set(files.values())].map(async url => {
   try {
     await access(url);
@@ -52,6 +49,11 @@ if (missing.length) {
   ].join('\n'));
   process.exit(1);
 }
+// Expose only the four source cells that compileRelay needs. Keep the
+// decoded drawings in memory so there is no public artwork directory.
+buildReader();
+const { pack, images } = readCards('jiuwei');
+const idle = new Map(pack.cards[0].frames.slice(0, 4).map(name => ['/' + name, images.get(name)]));
 const types = {
   '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm',
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.png': 'image/png',
@@ -59,10 +61,11 @@ const types = {
 
 createServer(async (req, res) => {
   const file = files.get(req.url);
-  if (req.method !== 'GET' || !file) return res.writeHead(404).end();
+  const frame = idle.get(req.url);
+  if (req.method !== 'GET' || (!file && !frame)) return res.writeHead(404).end();
   try {
-    const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': types[extname(file.pathname)], 'Cache-Control': 'no-store' });
+    const data = frame ?? await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[extname(file?.pathname ?? req.url)], 'Cache-Control': 'no-store' });
     res.end(data);
   } catch {
     res.writeHead(500).end('File not available');

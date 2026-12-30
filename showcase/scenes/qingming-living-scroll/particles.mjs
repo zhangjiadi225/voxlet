@@ -2,7 +2,7 @@
 // user can run on an individual prop. Never overwrite a revised entity.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { here, run, out } from './stage.mjs'
+import { artwork, run, out } from './stage.mjs'
 import { regions } from './regions.mjs'
 
 const folder = join(out, 'library')
@@ -10,7 +10,7 @@ if (existsSync(folder))
   throw Error(
     'Keep the existing library and edits. Use a fresh output directory for a new split, or run assemble.mjs to reuse it.',
   )
-const { sections } = regions(join(here, 'art/bianhe.png'))
+const { sections } = regions(artwork('bianhe'))
 if (sections.reduce((n, p) => n + p.pixels, 0) !== 1953 * 805) throw Error('Incomplete partition')
 // Opaque bounds (alpha >= 128) on the original 1920 x 819 canvas.
 const cargo = { id: 'barge', title: '漕船船体', left: 54, top: 58, right: 1888, bottom: 773 }
@@ -24,14 +24,14 @@ function importPart(p) {
   mkdirSync(dir, { recursive: true })
   mkdirSync(work, { recursive: true })
   const t = performance.now()
-  let source = 'art/barge.png'
+  let source = artwork('barge')
   if (id !== 'barge') {
     // First extract our label via the native depth splitter. A second,
     // single-layer import trims transparent columns as well as rows.
     run(
       'dissect-layers',
       '--from-image',
-      'art/bianhe.png',
+      artwork('bianhe'),
       '--id',
       id,
       '--bg-tolerance',

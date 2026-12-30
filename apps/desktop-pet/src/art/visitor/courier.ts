@@ -1,14 +1,11 @@
 import { projectWorld, type VoxletObservedFrame, type VoxletStageHandle } from '@voxlet/web';
 import type { Director } from './director.ts';
-import { height, overscan } from './pace.ts';
+import { camera, overscan } from './pace.ts';
 import { sleepDescent } from './timing.ts';
 import { present } from './webkit.ts';
 import { clamp, grounded, type Point } from './travel.ts';
 
 const actor = 'baked_mesh';
-// The source is 1005 drawing units tall. bake-mesh reserves one voxel of
-// padding on either side, with the bind origin offset by the tail.
-const unit = 382 / 1005;
 export const view = [840, 840] as const;
 
 export function configure(stage: VoxletStageHandle) {
@@ -23,13 +20,7 @@ export function configure(stage: VoxletStageHandle) {
     },
     { cmd: 'setSurfelStyle', outline: false, lod_bias: 1, use_compute_skin: true },
     { cmd: 'setSecondaryMotion', enabled: false, breathing_amp: 0, sway_amp: 0 },
-    {
-      cmd: 'setCamera',
-      target: [0, -254.5 * unit, 506 * unit],
-      yaw_rad: 0,
-      pitch_rad: 0.054,
-      ortho_height_voxels: height * overscan * unit,
-    },
+    { cmd: 'setCamera', ...camera },
     { cmd: 'seekActorTimeMs', actor_id: actor, clip_id: 'idle', time_ms: 0 },
   ]);
 }

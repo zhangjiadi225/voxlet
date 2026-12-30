@@ -172,7 +172,8 @@
         0.0
       ],
       "facing": "CameraBillboardYaw",
-      "true_color": true
+      "true_color": true,
+      "indexed_delta": false
     },
     {
       "id": "danfeng_aura_a_card",

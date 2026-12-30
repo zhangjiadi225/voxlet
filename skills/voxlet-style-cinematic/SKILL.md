@@ -25,6 +25,6 @@ Use independent artwork layers and timed cues. In a moving camera shot, inspect 
 
 Trace a change that the viewer can describe without seeing the timeline. Check the key light, the surface it hits and the character's response in that order. Reduce atmospheric effects until the focal action survives on its own. If the moment needs a cut, match screen direction and eyelines on both sides.
 
-In [The last watch](../../examples/styles/cinematic/preview.png), a meteor draws the gaze out across the harbor. Follow the eye upward and through the blink. Check a frame without the meteor as well. A warm rim should still separate the face from the dark window frame. Scrub the steam, flame and reflections independently in [the layer keys](../../examples/styles/cinematic/entity.json) to see how the room holds together.
+In [The last watch](../../examples/styles/cinematic/cast.json), a meteor draws the gaze out across the harbor. Follow the eye upward and through the blink. Check a frame without the meteor as well. A warm rim should still separate the face from the dark window frame. Scrub the steam, flame and reflections independently in [the layer keys](../../examples/styles/cinematic/entity.json) to see how the room holds together.
 
 [Original study](../../examples/styles/cinematic/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

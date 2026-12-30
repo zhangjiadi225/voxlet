@@ -6,7 +6,7 @@
     "description": "Pedestal-free 2D+2.5D stage for ShanHai VoxDex #06 云翼小应龙 (《大荒东经》有翼之龙)."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

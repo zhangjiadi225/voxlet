@@ -19,9 +19,9 @@
 | `src/light/` | 画板、调色、撤销和下载。掌心、灯芯和片尾共用同一份像素和颜色 |
 | `src/journey/`、`src/landscape/` | 港湾消散、桥面生长、行进路线、远景实体生长、红帆归航与水面倒影 |
 | `src/engine/` | 官网与引擎之间的场景装载、投影、实时光效和兼容播放 |
-| `public/art/` | 六张原画、三个访客场景和兼容动作图集。原画文件名由 `src/story/assets.ts` 统一管理 |
+| `public/art/` | 三个主线场景、两套独立姿势的粒子模型、港湾与远景用图和兼容动作图集。地址由 `src/story/assets.ts` 管理 |
 | `src/director.ts`、`scripts/sync-assets.mjs` | 仅在开发时从源码导出，按一批素材同步到对应目录 |
-| `assets/` | 原画记录、独立角色、实体目录和源稿快照。访客页面不读取这里的文件 |
+| `assets/` | 原画记录、独立角色、实体目录和源稿快照。`scripts/scene-sources.mjs` 在开发和构建时从已有归档提取窗口分件，浏览器无需下载整个归档 |
 
 ## 按改动找到源头
 
@@ -46,7 +46,13 @@
 
 ## 预览和导出
 
-访客直接载入 `public/art` 中的三个场景。开发服务的[源稿预览](http://127.0.0.1:5174/?director)用当前源码和原画生成场景。完整导出需要 WebGPU（浏览器实时图形接口）。等待 `window.voxlet` 就绪，在浏览器上下文中调用以下方法。
+访客直接载入 `public/art` 中的三个场景。[跑步预览](http://127.0.0.1:5174/character.html)复用 `after-rain.vxc` 中的侧视骨架。港湾远景、窗台遮挡和兼容播放还需要在二维画布上合成画格，开发服务器和构建过程会从 `assets/first-light-sources.zip` 按舞台顺序读取 39 个分件，生成 `art/window.json`。修改画稿后需成套同步场景和归档，检查两者是否一致可在官网目录运行 `node --test scripts/scene-sources.test.mjs`。
+
+[源稿预览](http://127.0.0.1:5174/?director)默认读取归档中的全部窗口分件与侧视女孩，结合当前动作代码生成场景。需要从本机原画重新切件时，将 `VOXLET_ARTWORK_DIR` 设为保留仓库相对路径的备份根目录，再启动开发服务。服务只读取该目录下 `apps/website/public/art/` 内的 `home.png`、`greeting.png` 和 `courier.png`。启用原画时请使用默认的本机回环地址。原画不会被复制到构建产物。
+
+[独立姿势](http://127.0.0.1:5174/character.html?study&compare)按需载入 `courier-stand.vxc` 或 `courier-stride.vxc`。普通对照视图左侧固定模型正面，右侧可拖动。配置原画目录后打开[原画对照](http://127.0.0.1:5174/character.html?study&director&compare)，左侧显示本机画稿，右侧从原画重新生成。此页可分别调用 `await window.voxlet.file('courier-stand.vxc')` 和 `await window.voxlet.file('courier-stride.vxc')`，将结果保存到 `public/art/`。这两个独立模型不参与主线归档同步。
+
+主线完整导出需要 WebGPU（浏览器实时图形接口）。在官网首页的源稿预览等待 `window.voxlet` 就绪，在浏览器上下文中调用以下方法。
 
 ```js
 const film = window.voxlet
@@ -99,7 +105,7 @@ const data = await film.file('welcome.vxc') // 返回 Blob（浏览器内的文�
 
 ## GitHub Pages 发布
 
-[官网](https://zhangjiadi225.github.io/voxlet/) 位于项目根路径。[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery) 直接打开演示库，关闭后留在 [Studio 工作台](https://zhangjiadi225.github.io/voxlet/playground/)。开发时单独启动官网也可以通过导航访问线上演示库。
+[官网](https://zhangjiadi225.github.io/voxlet/) 位于项目根路径。[Playground](https://zhangjiadi225.github.io/voxlet/playground/#gallery) 打开精选作品，右上角进入作品库或 [Studio 工作台](https://zhangjiadi225.github.io/voxlet/playground/?studio=style-particle)。开发时单独启动官网也可以通过导航访问线上 Playground。
 
 从仓库根目录按 [Studio 指南](../../docs/studio/README.md) 准备带编译功能的引擎和演示素材。发布脚本会分别构建两套页面，按各自的路径加载静态资源。可选的工厂示例需要提前准备 `showcase/factory/out`。
 

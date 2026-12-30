@@ -6,7 +6,6 @@ import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const docsMediaDir = path.resolve(__dirname, '../../docs/media');
-const shanhaiMediaDir = path.resolve(__dirname, '../../examples/packs/shanhai-dex/media');
 const studioWasmDir = path.resolve(__dirname, 'wasm');
 const webWasmDir = path.resolve(__dirname, '../../packages/web/wasm');
 const wasmDir = fs.existsSync(path.join(studioWasmDir, 'voxlet_ffi.js')) ? studioWasmDir : webWasmDir;
@@ -99,14 +98,12 @@ function voxletAssetsPlugin(): Plugin {
     },
     configureServer(server) {
       mountStaticDir(server, '/media', docsMediaDir);
-      mountStaticDir(server, '/shanhai-media', shanhaiMediaDir);
       mountStaticDir(server, '/voxlet-wasm', wasmDir);
       mountStaticDir(server, '/factory', factoryOutDir);
       mountStaticDir(server, '/video-showcase', videoShowcaseDir);
     },
     closeBundle() {
       copyDirFlat(docsMediaDir, path.resolve(__dirname, 'dist/media'));
-      copyDirFlat(shanhaiMediaDir, path.resolve(__dirname, 'dist/shanhai-media'));
       copyDirFlat(wasmDir, path.resolve(__dirname, 'dist/voxlet-wasm'));
       if (fs.existsSync(factoryOutDir)) {
         const outFactory = path.resolve(__dirname, 'dist/factory');

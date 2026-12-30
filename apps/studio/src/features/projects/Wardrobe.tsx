@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import type { VoxletSocketMeta } from '@voxlet/web';
 import { COLORS, IconGrid3, IconReset, useI18n } from '../../shared';
 import type { useWardrobe } from './useWardrobe';

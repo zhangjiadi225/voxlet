@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 
 const unix = { skip: process.platform === 'win32' && 'this example uses a Node shebang' };
 const adapter = fileURLToPath(new URL('planes-http.mjs', import.meta.url));
-const image = fileURLToPath(new URL('../../examples/authoring/airmail/preview.png', import.meta.url));
+const cli = process.env.VOXLET_BIN ?? 'target/debug/voxlet';
 
 async function importWithServer(t, reply, manifest) {
   const project = await mkdtemp(join(tmpdir(), 'voxlet-planes-'));
@@ -25,13 +25,20 @@ async function importWithServer(t, reply, manifest) {
   });
   await new Promise((resolve, reject) => server.on('error', reject).listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
+  // A bright centre with a dark rim exercises both known and missing pixels.
+  const recipe = join(project, 'mask.json');
+  await writeFile(recipe, JSON.stringify({ id: 'wing', palette: { x: '#ffffff', b: '#000000' },
+    frames: [['bbbb', 'bxxb', 'bxxb', 'bbbb']], padding: 0 }));
+  const pack = join(project, 'pack');
+  await promisify(execFile)(cli, ['craft-pixel', recipe, '--out-pack', pack, '--out-scene', join(project, 'scene')]);
+  const image = join(pack, 'cards/wing_f00.png');
   const parts = join(project, 'planes.json');
   if (manifest) {
     await copyFile(image, join(project, 'art.png'));
     await writeFile(parts, JSON.stringify(manifest));
   }
   const source = manifest ? ['--parts', parts] : ['--provider', adapter];
-  const { stdout } = await promisify(execFile)(process.env.VOXLET_BIN ?? 'target/debug/voxlet',
+  const { stdout } = await promisify(execFile)(cli,
     ['entity', 'segment', image, '--id', 'plane', ...source, '--inpaint', adapter,
       '--out', join(project, 'entity'), '--max-vxc-bytes', '1'],
     { env: { ...process.env, VOXLET_PLANES_URL: 'http://127.0.0.1:' + server.address().port, VOXLET_PLANES_TOKEN: '' } });
@@ -64,7 +71,7 @@ test('reviewed masks and layers send only an inpainting request with PNG bytes',
   });
   assert.deepEqual(requests.map(r => r.stage), ['inpaint']);
   const [input] = requests;
-  assert.deepEqual(input.size, [512, 512]);
+  assert.deepEqual(input.size, [4, 4]);
   assert.equal(input.source, input.parts[1].image);
   assert.equal(input.targets.rear, input.parts[1].mask);
   for (const file of [input.source, input.parts[0].mask, input.targets.rear]) {

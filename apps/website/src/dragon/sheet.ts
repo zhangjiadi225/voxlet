@@ -2,6 +2,7 @@ import { WasmVoxletEngine } from '@voxlet/web-full/wasm';
 import { stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
 import { extent, origin, columns, exposures } from './frames';
 import { lanternGlow } from './light';
+import { walkX } from '../engine/source';
 
 // Regenerate the fallback directly from the model being previewed. Use a
 // separate target so the visible pose and camera stay untouched.
@@ -43,7 +44,7 @@ export async function renderStride(bytes: Uint8Array, actor: string, originX: nu
 
 // The standalone motion study keeps its existing download button.
 export async function exportStride(bytes: Uint8Array) {
-  const blob = await renderStride(bytes, 'keeper', 0);
+  const blob = await renderStride(bytes, 'walker', walkX);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = 'stride.webp';

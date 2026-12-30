@@ -2,18 +2,11 @@
 
 > **License:** **MIT** (100% original pixel artwork inspired by public-domain *Shan Hai Jing* / 《山海经》 mythology). Commercial-friendly, zero trademark restrictions, zero pedestals (`chunks = 0`).
 
-An official 2D + 2.5D hybrid pixel creature collection crafted in a **Nintendo DS Pokémon Gen 4/5 aesthetic** with **bright Song-Dynasty mineral palettes** and colored dark outlines. Every creature includes **5 full animated clips** (`idle`, `thinking`, `working`, `celebrate`, `sleep` — 20 lossless RGBA8 frames aligned to a shared baseline) paired with **2 depth-layered 2.5D emissive elemental aura cards** that glow automatically in Voxlet nighttime mode (`night_blend`).
-
-<div align="center">
-
-<img src="./media/shanhai_dex_10_day.png" width="100%" alt="ShanHai VoxDex Wave 1 Daylight (10 Creatures)" />
-<img src="./media/shanhai_dex_10_night.png" width="100%" alt="ShanHai VoxDex Wave 1 Nighttime Emissive Auras (10 Creatures)" />
-
-</div>
+Each `scene.json` loads a local `pack.vxpack`. The pack stores twenty lossless RGBA8 drawings, the rig for seven states, and two palette-based aura cards that glow at night. The ten stages run directly from a checkout.
 
 ---
 
-## Shipped Wave 1 Roster (10 Creatures · 50 Animated Clips · 200 Lossless RGBA8 Frames)
+## Shipped Wave 1 Roster (10 Creatures · 70 Animated Clips · 200 Lossless RGBA8 Frames)
 
 | # | ID | Name | Element | 2.5D Emissive Auras | Classic Source | Pack & Stage |
 | :---: | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -28,37 +21,57 @@ An official 2D + 2.5D hybrid pixel creature collection crafted in a **Nintendo D
 | `#20` | `feifei` | **朏朏小狸猫** (Feifei Comfort Wildcat) | 草木 · 丰饶 | Spring Sprout & Pollen Seed | 《中山经》霍山（养之可以已忧） | [`creatures/feifei/`](./creatures/feifei/) |
 | `#29` | `baize` | **白泽小玉兽** (Baize Sage Beast) | 金石 · 祥瑞 | Imperial Sun-Orb & Jade Knot | 古代瑞兽 · 通晓万物白泽 | [`creatures/baize/`](./creatures/baize/) |
 
-> The complete 30-creature specification (including all 6 elemental palettes & 12 shared 2.5D emissive aura icons under [`shared/auras/`](./shared/auras/)) lives in [`dex.json`](./dex.json) for future wave expansions.
+[dex.json](./dex.json) describes the larger roster of 30 creatures, six elemental palettes and twelve aura designs. The ten packs above include their own aura cards.
 
 ---
 
 ## Standard 7-Clip Agent State Machine (Identical Across All Creatures)
 
-Every rig (`creatures/<id>/rigs/<id>_rig.rig.json`) exposes the same 7 semantic clips (covering all 7 `AgentBehaviorState` states) and asymmetric left/right 2.5D emissive aura depth separation (`y = -4.2` foreground / `y = +4.4` background) so host apps can swap companions without changing any state-machine code:
+Every [rig](./creatures/jiuwei/rigs/jiuwei_rig.rig.json) exposes the same seven `AgentBehaviorState` clips. The first aura moves in front of the creature and the other behind it. The timings below refer to these example packs. Studio builds a separate 180-frame performance from each pack.
 
 | Clip ID | Duration | Behavior |
 | :--- | :---: | :--- |
-| `idle` | `1000 ms` | Calm breathing, soft blink, subtle sway; counter-phase 2.5D aura orbit |
-| `thinking` | `1000 ms` | Curious head tilt, paw/wing/tail to chin, thought dots `1→2→3→2`; high aura orbit |
-| `working` | `800 ms` | Fast-tapping miniature pixel keyboard with golden sparks; rhythmic left/right aura pulse |
-| `talking` | `720 ms` | Lively conversational bounce & bend; expressive aura sway synced with Agent dialogue |
-| `celebrate` | `800 ms` | Ready crouch → joyful hop (`^ ^` eyes, pixel stars & heart) → landing; upward aura spiral |
-| `error` | `700 ms` | Startled recoil shake with outward warning aura jitter |
-| `sleep` | `1400 ms` | Cozy curled-up nap with `z Z`; both 2.5D emissive auras lower into serene night-lights |
+| `idle` | 1000 ms | Blink, sway and orbiting lights |
+| `thinking` | 1000 ms | Tilt the head as thought bubbles rise |
+| `working` | 720 ms | Tap the keyboard |
+| `talking` | 760 ms | Bounce and respond |
+| `celebrate` | 760 ms | Jump, cheer and land |
+| `error` | 680 ms | Recoil as the lights flick out |
+| `sleep` | 1360 ms | Curl up as the lights settle |
 
 ---
 
-## Build & Verify Any Creature
+## Build and verify a stage
+
+Run the following from the repository root with a development build of the CLI.
 
 ```bash
-# Example: validate, compile, and GPU-QA #06 yinglong
-./target/release/voxlet check examples/packs/shanhai-dex/creatures/yinglong/pack.json
-./target/release/voxlet build examples/packs/shanhai-dex/creatures/yinglong/scene.json \
-  --out target/shanhai-dex/yinglong.vxc
-./target/release/voxlet check target/shanhai-dex/yinglong.vxc
-./target/release/voxlet render-qa target/shanhai-dex/yinglong.vxc --out target/qa/yinglong \
-  --width 520 --height 520 --upscale 1 --clip idle
+dex=examples/packs/shanhai-dex
+target/debug/voxlet check "$dex/creatures/yinglong/pack.vxpack"
+target/debug/voxlet build "$dex/creatures/yinglong/scene.json" --out target/yinglong.vxc
+target/debug/voxlet check target/yinglong.vxc
+target/debug/voxlet render-qa target/yinglong.vxc --out target/qa/yinglong \
+  --width 640 --height 480 --upscale 1 --clip idle --sprite-qa
 ```
+
+## Export drawings and rebuild packs
+
+The [card reader](./extract/src/main.rs) uses `voxlet-format`. Studio and the two-seat development server build it automatically during preparation. For a single drawing, give the reader a pack, a destination directory, a zero-based card index and a frame index. This example writes `0-2.png` in the destination. Omit both indices to export every drawing, including palette cards in their daytime colours.
+
+```bash
+dex=examples/packs/shanhai-dex
+out="${CARGO_TARGET_DIR:-target}"
+cargo build --locked --manifest-path "$dex/extract/Cargo.toml" --target-dir "$out"
+"$out/debug/shanhai-cards" "$dex/creatures/jiuwei/pack.vxpack" "$out/fox" 0 2
+```
+
+The [pack recipe](./creatures/jiuwei/pack.json) lists the local artwork filenames in drawing order. Keep those source files under `$VOXLET_ARTWORK_DIR/examples/packs/shanhai-dex/creatures/<id>/cards/`. With the full local art tree available, use the following command to replace all ten packs from the local drawings and the checked-in rig recipes. Set `VOXLET_BIN` to select another development CLI.
+
+```bash
+VOXLET_ARTWORK_DIR=/path/to/local/artwork node examples/packs/shanhai-dex/bake.mjs
+```
+
+Run the stage checks above on each changed creature. Leave `VOXLET_ARTWORK_DIR` unset for normal use so Studio and the two-seat example read the baked packs.
 
 ## Host Integration Snippet
 
@@ -74,7 +87,7 @@ export function ShanHaiCompanion({
   state,
 }: {
   creature: ShanHaiId;
-  state: 'idle' | 'thinking' | 'working' | 'celebrate' | 'sleep';
+  state: 'idle' | 'thinking' | 'working' | 'talking' | 'celebrate' | 'error' | 'sleep';
 }) {
   return (
     <VoxletView

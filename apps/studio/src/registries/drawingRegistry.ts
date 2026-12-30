@@ -1,3 +1,4 @@
+import { assetUrl } from '../shared/assetUrl.ts';
 import type { VoxletAuthorPolicy, VoxletEntitySource } from '@voxlet/web';
 import type { Drawing } from '../shared/drawing';
 import entity from '../../../../examples/authoring/airmail/entity.json' with { type: 'json' };
@@ -21,7 +22,7 @@ export const loadMotionExample = async () => ({ ...await loadStudy('hibit-3d'), 
 
 export const AIRMAIL = {
   en: 'Airmail · Cloud couriers', zh: '云端邮差 · 双人组',
-  image: new URL('../../../../examples/authoring/airmail/preview.png', import.meta.url).href,
+  image: assetUrl('playground/airmail.png'),
   artwork: { source: entity as unknown as VoxletEntitySource, policy: checks as VoxletAuthorPolicy },
   cast: duet as unknown as Drawing['cast'],
   part: 'scarf',

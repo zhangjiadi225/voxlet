@@ -140,7 +140,7 @@ function render(now:number){
 }
 async function start(){
   wake();
-  await stage.prepare((img,room)=>{arrival.city(img,room);wake()});
+  await stage.prepare((img,room)=>{arrival.city(img,room);wake()},previewSources);
   if(closed)return;
   if(!firstAct)landscape.load(image('islands'));
   prepared=true;
