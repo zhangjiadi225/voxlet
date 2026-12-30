@@ -6,7 +6,7 @@
     "description": "Original MIT-licensed Shan Hai Jing nine-tailed spirit fox showcase combining 20 lossless RGBA8 frames across 5 clips with 2.5D depth-layered emissive jade & gold foxfire cards."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

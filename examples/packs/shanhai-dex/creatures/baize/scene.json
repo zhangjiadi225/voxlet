@@ -6,7 +6,7 @@
     "description": "Pedestal-free 2D+2.5D stage for ShanHai VoxDex #29 白泽小玉兽 (古代瑞兽 · 通晓万物白泽)."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

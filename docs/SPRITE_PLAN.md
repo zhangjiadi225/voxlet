@@ -4,12 +4,15 @@
 
 ## Try it with Jiuwei
 
-The first four idle frames of [Jiuwei](../examples/packs/shanhai-dex/creatures/jiuwei/cards/) are separate PNGs. This example uses FFmpeg to arrange them into one row and jq to select fields. Set `V` to the CLI built from this source. Run from the repository root.
+Export the first four idle frames from the [Jiuwei pack](../examples/packs/shanhai-dex/creatures/jiuwei/pack.vxpack) with the [card reader](../examples/packs/shanhai-dex/README.md#export-drawings-and-rebuild-packs). This example uses FFmpeg to arrange them into one row and jq to select fields. Set `V` to the CLI built from this source. Run from the repository root.
 
 ```sh
 V=target/debug/voxlet
 D=$(mktemp -d)
-ffmpeg -loglevel error -i 'examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f%02d.png' \
+dex=examples/packs/shanhai-dex
+cargo build --locked --manifest-path "$dex/extract/Cargo.toml" --target-dir target
+target/debug/shanhai-cards "$dex/creatures/jiuwei/pack.vxpack" "$D" 0
+ffmpeg -loglevel error -i "$D/0-%d.png" \
   -vf 'format=rgba,tile=4x1' -frames:v 1 "$D/sheet.png"
 "$V" entity query "$D/sheet.png" --request '{"op":"sprite_plan"}' \
   | jq '{grid_candidates,grid,clips,cells}'

@@ -12,7 +12,17 @@
 
 主场景中的 103 个人物包括 41 名往返行人、15 名摊贩、21 名顾客、19 名围观者、1 名赶驴人和 6 名船上人物。行人会进出画面。摊贩和围观者在原地招呼、俯身或张望。船工和赶驴人分别随船、驮队整体移动。每个身体有独立的姿态序列，船和驮队共用各自的移动轨道。船头上方的索会随船移动收放，桅杆绕底座转动。人物均按预先编排的路径和节奏表演。
 
-## 从仓库根目录复现
+## 直接使用粒子场景
+
+[主场景](bianhe-particles.vxc)已包含画面、动作和镜头。无需原画即可播放或检查。
+
+```sh
+target/debug/voxlet check showcase/scenes/qingming-living-scroll/bianhe-particles.vxc
+```
+
+## 从本地原稿重新装配
+
+只有重做分区、拆装样片或对照场景才需要原稿。将环境变量 `VOXLET_ARTWORK_DIR` 指向本机原稿根目录，保持相对路径 `showcase/scenes/qingming-living-scroll/art/{bianhe,barge}.png`。
 
 本次使用 Node.js 24、FFmpeg 和本仓库的开发版命令行工具。需要能运行 Voxlet 图形渲染器的环境。制作脚本只调用本地程序。若工具在其他位置，可设置 `VOXLET_BIN`。所有生成物默认写入 `target/hongqiao/scene`。四个脚本接受同一个可选输出目录。
 

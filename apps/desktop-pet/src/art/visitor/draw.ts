@@ -1,6 +1,6 @@
 import type { Mood } from '../../world/schema.ts';
 import { glow, type Brush } from '../pixels.ts';
-import { expression } from './face.ts';
+import { expression, portraitSize } from './face.ts';
 import { flightProgress, lights, reflection } from './light.ts';
 
 // All contours use the 1254 px painting. Clearance for the horns and for the
@@ -36,10 +36,10 @@ const neck = new Path2D('M674 534 L689 477 L780 531 Q746 566 738 588Z');
 const bootShadow = new Path2D('M353 983 L445 997 L439 1053 L378 1080Z');
 const lap = new Path2D('M416 864 L440 805 Q546 693 684 828 L710 900 H550Z');
 
-function paint(c: Brush, image: HTMLImageElement, cut: Path2D) {
+function paint(c: Brush, image: HTMLCanvasElement, cut: Path2D) {
   c.save();
   c.clip(cut);
-  c.drawImage(image, 0, 0);
+  c.drawImage(image, 0, 0, portraitSize, portraitSize);
   c.restore();
 }
 
@@ -67,7 +67,7 @@ export type Pose = {
   reduced: boolean;
 };
 
-export function draw(c: Brush, art: HTMLImageElement, time: number, pose: Pose) {
+export function draw(c: Brush, art: HTMLCanvasElement, time: number, pose: Pose) {
   const { mood, gazeX, gazeY, attention, reduced } = pose;
   const t = reduced ? 0 : time;
   const tap = reduced ? Infinity : pose.tap;

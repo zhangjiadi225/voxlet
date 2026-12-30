@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildReader, readCards } from '../../../../examples/packs/shanhai-dex/cards.mjs';
 import { BESTIARY_MOTION, BESTIARY_FRAME_COUNT } from '../../src/registries/bestiaryMotion.ts';
 import { originals } from './ink.mjs';
 import { cast } from './landmarks.mjs';
@@ -12,25 +13,31 @@ const root = resolve(studio, '../..');
 const cli = resolve(process.env.VOXLET_BIN || join(root, 'target/debug/voxlet'));
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const run = (...args) => execFileSync(cli, args, { stdio: ['ignore', 'ignore', 'inherit'] });
-const scratch = join(root, 'target/playground-review/studio/creatures');
+const scratch = join(root, 'target');
 mkdirSync(scratch, { recursive: true });
 const previews = join(studio, 'public/playground');
 mkdirSync(previews, { recursive: true });
 
 function prepare(id, dir) {
-  const source = join(root, 'examples/packs/shanhai-dex/creatures', id);
+  const { source, pack, images } = readCards(id);
   const stage = read(join(source, 'scene.json'));
-  const pack = read(join(source, 'pack.json'));
+  stage.packs = ['./pack.json'];
   const rig = read(join(source, pack.rigs[0]));
   const [body, ...auras] = pack.cards;
-  const drawings = originals(source, body);
+  const drawings = originals(images, body);
+  if (id === 'jiuwei') {
+    writeFileSync(join(previews, 'shanhai-jiuwei-sample.png'), images.get(body.frames[0]));
+  }
   const { width, height, frames } = perform(id, drawings);
   mkdirSync(join(dir, 'cards'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', width+'x'+height,
     '-i', 'pipe:0', '-start_number', '0', join(dir, 'cards/%03d.png')], { input: Buffer.concat(frames) });
   body.frames = frames.map((_, i) => 'cards/' + String(i).padStart(3, '0') + '.png');
   body.file = body.frames[0];
-  for (const card of auras) copyFileSync(join(source, card.file), join(dir, card.file));
+  // The source pack preserves true colour for the rig. The prepared Studio
+  // performance uses its existing compact indexed animation codec.
+  body.indexed_delta = true;
+  for (const card of auras) writeFileSync(join(dir, card.file), images.get(card.file));
 
   // Wide pets' light orbits run off the edges of the original square view.
   // Keep a voxel of room for them, with the same centre and camera paths.
@@ -85,7 +92,8 @@ function prepare(id, dir) {
   console.log('Checked', id, frames.length, 'drawings');
 }
 
-const work = mkdtempSync(join(scratch, 'build-'));
+buildReader();
+const work = mkdtempSync(join(scratch, 'studio-creatures-'));
 try {
   for (const id of Object.keys(cast)) prepare(id, join(work, id));
 } finally {

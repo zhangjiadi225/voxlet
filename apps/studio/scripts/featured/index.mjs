@@ -1,5 +1,5 @@
-// Studio-only art. Build each authored scene in its own project, run the same
-// structural checks as the gallery and take the cover from its GPU output.
+// Normal preparation only decodes native scenes. --from-art rebuilds a
+// selected scene from an external art directory for an authoring session.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -8,7 +8,11 @@ import { ffmpeg, plate } from './images.mjs';
 import { morpho } from './morpho.mjs';
 import { spirits } from '../../src/registries/featured/bestiary.ts';
 import { qingqiu } from './models/qingqiu/index.mjs';
-import { regalia } from './models/qingqiu/regalia.mjs';
+import { qingqiuCamera } from '../../src/registries/featured/qingqiu.ts';
+import { portCamera } from '../../src/registries/featured/nightport.ts';
+import { lake } from './models/qingqiu/lake.mjs';
+import { sculpture } from './models/surface.mjs';
+import { regalia, regaliaCamera } from './models/qingqiu/regalia.mjs';
 import { backdrop, enamel } from './nocturne.mjs';
 import { nightPort } from './models/night/index.mjs';
 
@@ -19,26 +23,39 @@ const dest = join(studio, 'public/playground');
 const run = (...args) => execFileSync(cli, args, { stdio: ['ignore', 'ignore', 'inherit'] });
 const study = (id, file) => JSON.parse(readFileSync(join(root, 'examples/styles', id, file + '.json')));
 const entries = {
-  'hibit-3d': () => ({ source: enamel(study('hibit-3d', 'entity')), cast: study('hibit-3d', 'cast'),
-    extra: { setting: () => backdrop(study('hibit-3d', 'setting/entity')) }, ms: 15570 }),
-  isometric: () => ({ ...nightPort(), ms: 420 }),
-  qingqiu: () => qingqiu(),
-  ...Object.fromEntries([...spirits.map(s => s.id).filter(id => id !== 'jiuwei'), 'lake']
-    .map(id => ['qingqiu-' + id, () => qingqiu(id)])),
-  regalia: () => ({ ...regalia(), ms: 720 }),
-  anime: () => ({ bundle: join(root, 'apps/desktop-pet/src/art/visitor/starbridge.vxc'), ms: 1200 }),
-  particle: () => ({ source: morpho(study('particle', 'entity'), plate('morpho')), cast: study('particle', 'cast'), ms: 3120 }),
+  'hibit-3d': { ms: 15570, build: () => ({
+    source: enamel(study('hibit-3d', 'entity')), cast: study('hibit-3d', 'cast'),
+    extra: { setting: () => backdrop(study('hibit-3d', 'setting/entity')) },
+  }) },
+  isometric: { ms: 420, camera: portCamera, build: nightPort },
+  particle: { ms: 3120, build: () => ({
+    source: morpho(study('particle', 'entity'), plate('morpho')), cast: study('particle', 'cast'),
+  }) },
+  anime: { ms: 1200, bundle: join(root, 'apps/desktop-pet/src/art/visitor/starbridge.vxc') },
+  regalia: { ms: 720, camera: regaliaCamera, build: regalia },
+  lake: { camera: qingqiuCamera, build: () => {
+    // The library and opaque exports need an empty lake, without the perches or actors.
+    const scene = sculpture('lake', 'Starfall Lake', qingqiuCamera);
+    lake(scene, plate('lake'), true);
+    return scene;
+  } },
+  ...Object.fromEntries([...spirits.map(s => s.id), 'lake'].map(id => [
+    id === 'jiuwei' ? 'qingqiu' : 'qingqiu-' + id,
+    { camera: qingqiuCamera, build: () => qingqiu(id) },
+  ])),
 };
+const fromArt = process.argv[2] === '--from-art';
 mkdirSync(dest, { recursive: true });
 mkdirSync(join(root, 'target'), { recursive: true });
 const work = mkdtempSync(join(root, 'target/studio-featured-'));
 async function prepare(id) {
-  const { source, cast, ms = 0, extra, bundle } = await entries[id]();
+  const { ms = 0, camera, bundle, build } = entries[id];
   const dir = join(work, id);
   mkdirSync(dir);
-  // Read the shipped character without linking the desktop host into Studio.
-  const file = bundle ?? join(dir, 'scene/scene.vxc');
-  if (!bundle) {
+  const name = 'featured-' + id;
+  const file = bundle ?? (fromArt ? join(dir, 'scene/scene.vxc') : join(work, name + '.vxc'));
+  if (fromArt && !bundle) {
+    const { source, cast, extra } = await build();
     for (const { directory } of Object.values(cast.assets)) {
       const json = join(dir, directory + '.json');
       writeFileSync(json, JSON.stringify(directory === 'base' ? source : extra[directory]()));
@@ -48,10 +65,8 @@ async function prepare(id) {
   }
   run('check', file);
   const qa = join(dir, 'qa');
-  const compare=[];
-  const raw=id.startsWith('qingqiu')||id==='isometric'||id==='regalia';
-  if(raw) {
-    const camera=cast.cameras[0];
+  const compare = [];
+  if (camera) {
     const config=join(dir,'cover.json');
     writeFileSync(config,JSON.stringify({
       frozen_camera:{projection:'orthographic',target:camera.target,yaw_deg:camera.yaw_rad*180/Math.PI,
@@ -64,18 +79,31 @@ async function prepare(id) {
     compare.push('--shading','raw');
   }
   run('render-qa', file, '--out', qa, '--width', '960', '--height', '540', '--upscale', '1', '--transparent',
-    '--gif-frames', '0', ...(cast ? ['--preset', cast.cameras[0].id] : []), '--clip', 'idle', '--seek-ms', String(ms), ...compare);
-  const name = join(dest, 'featured-' + id);
-  const picture = bundle ? join(root, 'apps/desktop-pet/src/art/visitor/starbridge.png') : join(qa, 'scroll-day.png');
-  const cover = ffmpeg(['-i', picture, '-vf', bundle ? 'scale=456:456,crop=456:360,pad=640:360:92:0:black@0' : 'scale=640:360:flags=lanczos',
-    '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe']);
-  writeFileSync(name + '.png', cover);
-  copyFileSync(file, name + '.vxc');
+    '--gif-frames', '0', ...(bundle ? [] : ['--preset', 'study']), '--clip', 'idle', '--seek-ms', String(ms), ...compare);
+  const picture = join(qa, 'scroll-day.png');
+  const cover = id === 'lake' ? readFileSync(picture) : ffmpeg(['-i', picture,
+    '-vf', 'scale=640:360:flags=lanczos', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe']);
+  writeFileSync(join(dest, name + '.png'), cover);
+  copyFileSync(file, join(dest, name + '.vxc'));
   console.log('Checked', id);
 }
 
 try {
-  const ids = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(entries);
+  const requested = process.argv.slice(fromArt ? 3 : 2);
+  const ids = requested.length ? requested : Object.keys(entries);
+  for (const id of ids) {
+    if (!Object.hasOwn(entries, id)) throw Error('Unknown Studio scene ' + id);
+  }
+  if (!fromArt) {
+    for (const archive of ['performances', 'bestiary']) {
+      const files = ids.filter(id => {
+        if (entries[id].bundle) return false;
+        const group = id.startsWith('qingqiu') ? 'bestiary' : 'performances';
+        return group === archive;
+      }).map(id => 'featured-' + id + '.vxc');
+      if (files.length) execFileSync('tar', ['-xf', join(studio, 'art/featured', archive + '.tar.xz'), '-C', work, ...files]);
+    }
+  }
   for (const id of ids) await prepare(id);
 } finally {
   rmSync(work, { recursive: true });

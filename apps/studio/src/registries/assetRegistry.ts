@@ -183,8 +183,8 @@ export const BUILTIN_ASSETS: StudioAsset[] = [
     bundleUrl: assetUrl('deepseek-whale-stage.vxc'),
     upscale: 2,
     actorId: 'hero_sprite',
-    dayImage: assetUrl('media/deepseek-whale-showcase.png'),
-    nightImage: assetUrl('media/deepseek-whale-night.png'),
+    dayImage: assetUrl('playground/deepseek-whale.png'),
+    nightImage: assetUrl('playground/deepseek-whale.night.png'),
     clips: [
       { id: 'idle', label: 'idle · Idle', previewGif: assetUrl('media/deepseek-whale-idle.gif') },
       { id: 'coding', label: 'coding · Coding', previewGif: assetUrl('media/deepseek-whale-coding.gif') },

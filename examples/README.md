@@ -7,7 +7,7 @@ These examples use the repository’s [MIT license](../LICENSE). The [community 
 | Goal · 目标 | Start here · 从这里开始 |
 | --- | --- |
 | Play a first sprite or import a sprite sheet · 播放像素角色或导入精灵表 | [React quick start](../README.md#quick-start) · [中文示例](../README.zh-CN.md#快速开始) |
-| Build a scene from a reusable pack · 从素材包制作场景 | [Jiuwei · 九尾](packs/shanhai-dex/creatures/jiuwei/scene.json) · [Pack](packs/shanhai-dex/creatures/jiuwei/pack.json) |
+| Build a scene from a reusable pack · 从素材包制作场景 | [Jiuwei · 九尾](packs/shanhai-dex/creatures/jiuwei/scene.json) · [Pack](packs/shanhai-dex/creatures/jiuwei/pack.vxpack) |
 | Convert a mesh · 导入三维模型 | [Juniper · 杜松狐](../apps/studio/public/samples/juniper.glb) · [Mesh conversion](../docs/CLI.md#6-voxlet-bake-mesh) |
 | Recolor two actors independently · 两个角色共用画稿并独立改色 | [Airmail · 云端邮差](authoring/airmail/README.md) |
 | Try guarded edits · 按约束修改源稿 | [Inspector](authoring/inspector/) · [Walkthrough · 操作步骤](../docs/AUTHORING.md#first-run) |

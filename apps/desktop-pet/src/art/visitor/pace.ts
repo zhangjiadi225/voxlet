@@ -2,6 +2,17 @@
 // room around this square for wing tips and the end of the tail.
 export const height = 1240;
 export const overscan = 1.5;
+
+// Both the warm-up frame and the live camera use the baked mesh's unit scale,
+// one voxel of padding on either side and an origin offset by the tail.
+const unit = 382 / 1005;
+export const camera = {
+  target: [0, -254.5 * unit, 506 * unit] as [number, number, number],
+  yaw_rad: 0,
+  pitch_rad: 0.054,
+  ortho_height_voxels: height * overscan * unit,
+};
+
 export const clamp = (x: number, lower = 0, upper = 1) => Math.max(lower, Math.min(upper, x));
 export function ease(x: number) {
   const p = clamp(x);

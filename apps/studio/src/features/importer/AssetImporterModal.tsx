@@ -243,7 +243,7 @@ export const AssetImporterModal: React.FC<AssetImporterModalProps> = ({
       const sample =
         kind === 'image'
           ? {
-              url: assetUrl('samples/shanhai-jiuwei-sample.png'),
+              url: assetUrl('playground/shanhai-jiuwei-sample.png'),
               name: 'shanhai-jiuwei-sample.png',
               mime: 'image/png',
             }

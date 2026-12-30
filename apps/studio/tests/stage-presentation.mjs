@@ -39,7 +39,7 @@ test('lake and every pair of spirits share the full-detail, unlit artwork and op
 test('all ten sprite previews share the lake without borrowing the 3D camera or sampling', () => {
   for (const { id } of spirits) {
     const look = featuredPresentation('shanhai-' + id);
-    assert.match(look.background, /featured\/lake\.png/);
+    assert.match(look.background, /playground\/featured-lake\.png/);
     assert.equal(featuredPresentation('import-3', 'shanhai_' + id + '-stage'), look);
     assert.ok(lakeThumbnail.endsWith(look.background));
     assert.equal(previewRenderStyle({ transparent_bg: false }, look).transparent_bg, true);

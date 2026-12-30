@@ -137,7 +137,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         usage: "pack-build <pack.json | pack_dir> --out <pack.vxpack>",
         summary: "Validate and pack a reusable Asset Pack into LZ4 .vxpack",
         examples: &[
-            "voxlet pack-build examples/packs/shanhai-dex/creatures/jiuwei/pack.json --out target/jiuwei.vxpack",
+            "voxlet pack-build examples/packs/shanhai-dex/creatures/jiuwei/pack.vxpack --out target/jiuwei.vxpack",
         ],
         run: pack_build::run,
     },

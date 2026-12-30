@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readCards } from '../../../examples/packs/shanhai-dex/cards.mjs';
 import { BESTIARY_MOTION, BESTIARY_FRAME_COUNT, bestiaryClips } from '../src/registries/bestiaryMotion.ts';
 import { originals } from '../scripts/bestiary/ink.mjs';
 import { cast } from '../scripts/bestiary/landmarks.mjs';
@@ -24,7 +25,11 @@ test('the Studio clock covers all seven states of every original creature rig', 
     const pack = read(join(dir, 'pack.json'));
     const rig = read(join(dir, pack.rigs[0]));
     assert.deepEqual(rig.clips.map(c => c.id), clips.map(c => c.id));
-    assert.equal(read(join(dir, 'scene.json')).actors[0].id, 'hero_sprite');
+    const scene = read(join(dir, 'scene.json'));
+    assert.deepEqual(scene.packs, ['./pack.vxpack']);
+    assert.ok(readFileSync(join(dir, scene.packs[0])).length > 0);
+    assert.equal(pack.cards[0].indexed_delta, false);
+    assert.equal(scene.actors[0].id, 'hero_sprite');
     for (const { id, frames, durationMs } of BESTIARY_MOTION) {
       assert.ok(frames >= 16 && durationMs > 0);
       const track = rig.clips.find(c => c.id === id).tracks.find(t => t.bone_id === 'sprite_body');
@@ -41,8 +46,9 @@ test('the baked poses are unique, feet stay planted and jumps clear the floor', 
   skip: decoderMissing && 'Requires FFmpeg, as used by Studio asset preparation',
 }, () => {
   for (const [id, rig] of Object.entries(cast)) {
-    const dir = join(creatures, id);
-    const drawings = originals(dir, read(join(dir, 'pack.json')).cards[0]);
+    const { pack, images } = readCards(id);
+    assert.equal(images.size, 22, id);
+    const drawings = originals(images, pack.cards[0]);
     const { frames, width } = perform(id, drawings);
     assert.equal(frames.length, BESTIARY_FRAME_COUNT, id);
     assert.equal(new Set(frames.map(f => f.toString('base64'))).size, frames.length, id);

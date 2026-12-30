@@ -6,7 +6,7 @@
     "description": "Pedestal-free 2D+2.5D stage for ShanHai VoxDex #20 朏朏小狸猫 (《中山经》霍山（养之可以已忧）)."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

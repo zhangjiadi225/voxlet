@@ -12,3 +12,7 @@
   - `showcase/factory/` — Multi-asset factory benchmark and third-party demo models (`CarConcept.glb` CC-BY 4.0, `nailong.fbx` fan-art demo, `aboutme-pets` CC BY-NC-SA 4.0, see [`factory/NOTICE.md`](./factory/NOTICE.md)).
 
 Removing this directory does not affect core engine compilation, SDK packaging, or MIT example usage.
+
+## Rebuilding local card packs
+
+The whale and Song scenes load `pack.vxpack` directly. To rebuild a pack from a private artwork backup, copy its `pack.json`, `rigs/` and any `bricks/` into a scratch directory under `target/`. Restore the matching `cards/` directory from `$VOXLET_ARTWORK_DIR/showcase/packs/<name>/` next to the recipe. Run `voxlet pack-build <scratch> --out target/<name>.vxpack`, then check the pack and visually inspect a rendered scene before replacing the playback data. Keep the frame files local.

@@ -3,10 +3,13 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { original } from '../originals.mjs';
 import { clips, duration } from './clips.ts';
 
-const [source, work, output] = process.argv.slice(2).map((p) => resolve(p));
-if (!output) throw Error('Expected <sheet-directory> <working-directory> <output.vxc>');
+const paths = process.argv.slice(2).map((p) => resolve(p));
+if (paths.length === 2) paths.unshift(original('artwork/lamplighter/sheets'));
+const [source, work, output] = paths;
+if (!output) throw Error('Expected [sheet-directory] <working-directory> <output.vxc>');
 mkdirSync(work, { recursive: true });
 const run = (bin, args, input) => execFileSync(bin, args, { input, maxBuffer: 128 * 1024 * 1024 });
 const codec = (args, input) => run('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', ...args], input);

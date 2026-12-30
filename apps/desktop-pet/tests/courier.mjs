@@ -4,8 +4,27 @@ import { test } from 'node:test';
 import { actions } from '../src/art/visitor/actions.ts';
 import { strideAt, height } from '../src/art/visitor/pace.ts';
 import { length } from '../src/art/visitor/timing.ts';
-
+import { posePixels } from '../src/art/visitor/poses.ts';
 import { withDepthLoad } from '../src/art/visitor/webkit.ts';
+
+test('courier poses survive startup without a player and keep a transparent background', () => {
+  for (const id of ['arrival', 'seated']) {
+    const { width, height, pixels } = posePixels(id);
+    const alpha = (x, y) => pixels[(y * width + x) * 4 + 3];
+    assert.equal(width, height);
+    assert.ok(width > 0 && width <= 256);
+    for (let i = 0; i < width; i++) {
+      assert.equal(alpha(i, 0) + alpha(i, height - 1) + alpha(0, i) + alpha(width - 1, i), 0);
+    }
+    assert.equal(alpha(width / 2, height / 2), 255);
+    // The animated eyes and lamp are defined in the 1254-unit seated portrait.
+    if (id === 'seated') {
+      for (const [x, y] of [[741, 422], [870, 475], [1090, 777]]) {
+        assert.equal(alpha(Math.round((x * width) / 1254), Math.round((y * height) / 1254)), 255);
+      }
+    }
+  }
+});
 
 test('WebKit loads only the visitor accumulation depth and restores the encoder on failure', () => {
   const beginRenderPass = function (pass) {

@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { original } from '../../originals.mjs';
 import { rig as r, rad, sides, sideName } from '../../../src/art/visitor/rig.ts';
 
 const [work, output] = process.argv.slice(2).map((p) => resolve(p));
@@ -12,7 +13,7 @@ mkdirSync(work, { recursive: true });
 const run = (bin, args, input) => execFileSync(bin, args, { input, maxBuffer: 64 * 1024 * 1024 });
 const ffmpeg = (args, input) => run('ffmpeg', ['-loglevel', 'error', '-nostdin', ...args], input);
 function load(file) {
-  const data = ffmpeg(['-i', join(import.meta.dirname, file), '-pix_fmt', 'rgba', '-f', 'rawvideo', '-']);
+  const data = ffmpeg(['-i', original('artwork/lamplighter/rig', file), '-pix_fmt', 'rgba', '-f', 'rawvideo', '-']);
   if (data.length !== 1254 ** 2 * 4) throw Error('Unexpected atlas dimensions');
   return data;
 }

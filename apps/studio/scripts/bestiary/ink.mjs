@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { ffmpeg } from '../featured/images.mjs';
 
 // Keep the original transparent canvas. In particular the one-footed bird,
 // puff and whale have different ground lines. Work on whole RGBA pixels.
-export function originals(directory, card) {
-  const files = card.frames.map(name => readFileSync(join(directory, name)));
+export function originals(images, card) {
+  const files = card.frames.map(name => images.get(name));
   const width = files[0].readUInt32BE(16), height = files[0].readUInt32BE(20);
   const bytes = ffmpeg(['-f', 'image2pipe', '-c:v', 'png', '-i', 'pipe:0',
     '-pix_fmt', 'rgba', '-f', 'rawvideo'], Buffer.concat(files));

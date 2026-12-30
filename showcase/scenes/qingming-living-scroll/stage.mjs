@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 
 export const here = fileURLToPath(new URL('.', import.meta.url))
+export function artwork(name) {
+  const root = process.env.VOXLET_ARTWORK_DIR
+  if (!root) throw Error('Set VOXLET_ARTWORK_DIR to rebuild the scroll from local art. For playback use bianhe-particles.vxc.')
+  return resolve(root, 'showcase/scenes/qingming-living-scroll/art', name + '.png')
+}
 const cli = resolve(process.env.VOXLET_BIN || join(here, '../../../target/debug/voxlet'))
 export const out = resolve(process.argv[2] || join(here, '../../../target/hongqiao/scene'))
 mkdirSync(out, { recursive: true })
@@ -131,7 +136,7 @@ function png(id, file, pivot = [0, 0]) {
 }
 export function scenery() {
   for (const name of ['bianhe', 'barge'])
-    copyFileSync(join(here, 'art', name + '.png'), join(out, name + '.png'))
+    copyFileSync(artwork(name), join(out, name + '.png'))
   png('bianhe', 'bianhe.png')
   png('barge', 'barge.png')
   function layer(card_id, y, d) {
@@ -154,7 +159,7 @@ export function scenery() {
     run(
       'dissect-layers',
       '--from-image',
-      'art/bianhe.png',
+      artwork('bianhe'),
       '--bg-tolerance',
       '0',
       '--auto-layers',

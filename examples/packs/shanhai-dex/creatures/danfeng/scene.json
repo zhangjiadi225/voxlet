@@ -6,7 +6,7 @@
     "description": "Pedestal-free 2D+2.5D stage for ShanHai VoxDex #03 丹穴小凤 (《南山经》丹穴之山)."
   },
   "packs": [
-    "./pack.json"
+    "./pack.vxpack"
   ],
   "palette": null,
   "environment": {

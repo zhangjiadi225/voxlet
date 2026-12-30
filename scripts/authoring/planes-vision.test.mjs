@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { renderPreview } from '../../examples/preview.mjs';
 
 const mac = { skip: (process.platform !== 'darwin' || parseInt(release(), 10) < 23) && 'requires macOS 14+' };
 const cli = process.env.VOXLET_BIN ?? 'target/debug/voxlet';
@@ -16,7 +17,8 @@ const run = promisify(execFile);
 async function segment(t, fixture, options) {
   const dir = await mkdtemp(join(tmpdir(), 'voxlet-vision-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const image = fileURLToPath(new URL('../../examples/' + fixture + '/preview.png', import.meta.url));
+  const image = join(dir, 'preview.png');
+  renderPreview(fixture, image);
   const project = join(dir, 'entity');
   const flags = join(dir, 'options.json');
   await writeFile(flags, JSON.stringify(options));
@@ -28,7 +30,7 @@ async function segment(t, fixture, options) {
 }
 
 test('Vision segments opaque artwork and infers only the hidden background', mac, async t => {
-  const { project, importProject } = await segment(t, 'styles/anime', { labels: ['people'] });
+  const { project, importProject } = await segment(t, 'anime', { labels: ['people'] });
   const result = await importProject();
   assert.equal(result.provider_protocol, 'voxlet.planes/1');
   assert.ok(result.warnings.length > 0);
@@ -54,7 +56,7 @@ test('Vision segments opaque artwork and infers only the hidden background', mac
 });
 
 test('transparent cutouts keep distinct IDs and receive no guessed backing', mac, async t => {
-  const { importProject } = await segment(t, 'authoring/airmail', { labels: [] });
+  const { importProject } = await segment(t, 'airmail', { labels: [] });
   const { source_point_counts: counts } = await importProject();
   assert.ok(counts.foreground_1.ink > 0);
   assert.ok(counts.foreground_2.ink > 0);
@@ -62,7 +64,7 @@ test('transparent cutouts keep distinct IDs and receive no guessed backing', mac
 });
 
 test('invalid mask confidence stops before project creation', mac, async t => {
-  const { project, importProject } = await segment(t, 'authoring/airmail', { threshold: 2 });
+  const { project, importProject } = await segment(t, 'airmail', { threshold: 2 });
   await assert.rejects(importProject, /expected threshold/);
   assert.equal(existsSync(project), false);
 });

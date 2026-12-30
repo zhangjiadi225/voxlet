@@ -145,7 +145,10 @@ This example imports a single plane, then selects and animates a region in one t
 ```sh
 V=target/debug/voxlet
 P=target/library/split-example
-"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png"]}}'
+dex=examples/packs/shanhai-dex
+cargo build --locked --manifest-path "$dex/extract/Cargo.toml" --target-dir target
+target/debug/shanhai-cards "$dex/creatures/jiuwei/pack.vxpack" target/fox 0 0
+"$V" entity edit "$P" --request '{"mode":"split","entity_id":"sample","license":"MIT","input":{"kind":"layers","layers":["target/fox/0-0.png"]}}'
 REV=$("$V" entity query "$P" --request '{"op":"history"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).active_revision')
 "$V" entity edit "$P" --request '{
   "mode":"trial","operation_id":"rotate","base_revision":"'"$REV"'",
@@ -332,7 +335,10 @@ Start from a PNG or a row-major sheet. A numbered map is optional. It writes sid
 
 ```sh
 mkdir -p target/regions
-cp examples/packs/shanhai-dex/creatures/jiuwei/cards/shanhai_jiuwei_f00.png target/regions/unit.png
+dex=examples/packs/shanhai-dex
+cargo build --locked --manifest-path "$dex/extract/Cargo.toml" --target-dir target
+target/debug/shanhai-cards "$dex/creatures/jiuwei/pack.vxpack" target/regions 0 0
+cp target/regions/0-0.png target/regions/unit.png
 "$V" entity query target/regions/unit.png --request '{"op":"regions","options":{"group":"rgba"},"map":{"frame":0,"ids":[768,935,1095,1096,1189]}}'
 ```
 

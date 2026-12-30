@@ -1,0 +1,13 @@
+[package]
+name = "shanhai-cards"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Keep this example independent of the engine workspace and releases.
+[workspace]
+
+[dependencies]
+voxlet-format = { path = "../../../../crates/voxlet-format" }
+png = "0.18"

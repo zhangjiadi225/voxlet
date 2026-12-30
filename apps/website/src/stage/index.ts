@@ -3,13 +3,34 @@ import * as native from './native';
 import {harborBacking,traffic} from './harbor';
 import {skyAssets} from './air';
 import {greetingSection} from './greeting/art';
-import {opening,windowScene,distantWindow,harborSection} from './home';
-import {overlookAssets} from './overlook';
+import {opening,roomAssets,roomPreview,returnWindow,windowScene,distantWindow,harborSection} from './home';
+import {overlookAssets,reserveOverlook,horizonAsset} from './overlook';
 import {bridge,pave} from '../journey/street';
 import {dissolve} from '../journey/dissolve';
-import {image,sceneFile} from '../story/assets';
+import {entities,image,localArtwork,original,sceneFile} from '../story/assets';
 import {direction,referenceScreen,sample,pushMs,crouch,sillClip,turnAt,dark,type Frame} from '../story/shots';
 import type {VoxletEntitySource} from '@voxlet/web-full/runtime';
+
+async function windowArt(cast:Cast,editing:boolean){
+  if(editing&&localArtwork){
+    const [room,girl]=await Promise.all([original('home'),original('greeting')]);
+    return {
+      room:()=>roomAssets(cast,room,girl),
+      overlook:()=>overlookAssets(cast,girl,room),
+    };
+  }
+  const files:{section:string;source:VoxletEntitySource}[]=await entities(
+    import.meta.env.DEV&&editing?'__edit/window.json':'art/window.json');
+  const parts=await Promise.all(files.map(async ({section,source})=>({section,part:await native.readEntity(source)})));
+  function add(overlook:boolean){
+    for(const {section,part} of parts){
+      if((section==='望向远方')!==overlook)continue;
+      cast.section=section;
+      cast.add(part.id,part.title,part.tiles,part.pivot);
+    }
+  }
+  return {room:()=>add(false),overlook:()=>editing?add(true):reserveOverlook(cast)};
+}
 
 export function layout(cast:Cast,f:Frame){
   cast.poses.clear();
@@ -36,25 +57,28 @@ export class Stage {
   status='舞台准备中';
   private disintegrate=dissolve();
   constructor(private surface:HTMLCanvasElement){}
-  async prepare(preview:(image:HTMLImageElement,room?:HTMLImageElement)=>void){
+  async prepare(preview:(image:HTMLImageElement,room?:HTMLCanvasElement)=>void,editing=false){
     const city=image('harbor');
     await city.decode();
     preview(city);
     this.backing=harborBacking(city);
-    const art=[city,image('home'),image('greeting')];
+    const art=windowArt(this.cast,editing);
     const horizon=image('horizon');
-    await Promise.all(art.slice(1).map(img=>img.decode()));
-    preview(city,art[1]);
-    opening(this.cast,art[0],art[1],art[2]);
+    opening(this.cast,city);
+    const windows=await art;
+    windows.room();
+    preview(city,roomPreview(this.cast));
+    returnWindow(this.cast);
     skyAssets(this.cast);
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
     bridge(this.cast);
     // Reserve the existing horizon actor, even on a slow or missing late image.
-    overlookAssets(this.cast,art[2],horizon,art[1]);
+    windows.overlook();
+    horizonAsset(this.cast,horizon);
     const edits=import.meta.glob<VoxletEntitySource>('./edits/*.json',{eager:true,import:'default'});
     for(const [id,part] of this.cast.sources){
       const source=edits['./edits/'+id+'.json'];
-      if(source)this.cast.sources.set(id,await native.readEntity(part,source));
+      if(source)this.cast.sources.set(id,await native.readEntity(source,part));
     }
     this.cast.validate();
     for(const actor of this.cast.actors.values()){

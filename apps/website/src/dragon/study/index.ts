@@ -1,12 +1,12 @@
 import init,* as wasm from '@voxlet/web-full/wasm';
 import binary from '@voxlet/web-full/wasm/voxlet_ffi_bg.wasm?url';
 import { authorEntity, projectWorld, stepObserved, VoxletEffects, type VoxletHostPacket } from '@voxlet/web-full/runtime';
-import { imageUrl } from '../../story/assets';
+import { localArtwork, original, sceneFile } from '../../story/assets';
 import { lanternGlow } from '../light';
 import { Atlas } from '../atlas';
 import { standing } from './stand';
 import { running } from './run';
-import { volume, type KeyPose } from './volume';
+import { poseScene, type KeyPose } from './volume';
 
 export async function study(){
   const stage=document.querySelector('main')!;
@@ -17,25 +17,43 @@ export async function study(){
   const toolbar=document.querySelector('nav')!;
   toolbar.setAttribute('aria-label','Key poses');
   toolbar.replaceChildren();
-  const original=new Image();
-  original.src=imageUrl('courier');
-  await Promise.all([init({module_or_path:binary}),original.decode()]);
-  const art=new Atlas(original);
   const query=new URLSearchParams(location.search);
+  const editing=localArtwork&&query.has('director');
+  const [,sheet]=await Promise.all([init({module_or_path:binary}),editing?original('courier'):undefined]);
+  const art=sheet&&new Atlas(sheet);
   let compare=query.has('compare');
   const ref=document.createElement('figure');
   const label=document.createElement('div');
   label.className='labels';
-  label.innerHTML='<span>D · 原画</span><span>Voxlet · 实时渲染</span>';
-  original.alt='D · 星桥信使原画';
-  ref.append(original);
+  label.innerHTML='<span>'+(sheet?'D · 原画':'固定正面')+'</span><span>Voxlet · 实时渲染</span>';
+  if(sheet)sheet.alt='D · 星桥信使原画';
+  const frontal=document.createElement('canvas');
+  frontal.setAttribute('aria-label','星桥信使 · 固定正面');
+  ref.append(sheet??frontal);
   stage.append(ref,label);
   const engine=await wasm.WasmVoxletEngine.createOnCanvas(canvas,1);
   const send=(packet:VoxletHostPacket)=>engine.sendPacket(JSON.stringify(packet));
-  const models=new Map<KeyPose,Uint8Array>();
+  const models=new Map<KeyPose,Promise<Uint8Array>>();
+  function model(next:KeyPose){
+    const ready=models.get(next);
+    if(ready)return ready;
+    const bytes=art?Promise.resolve(authorEntity(wasm,poseScene(art,next)).files.get('scene.vxc')!)
+      :sceneFile(next===standing?'courier-stand':'courier-stride');
+    models.set(next,bytes);
+    bytes.catch(()=>models.delete(next));
+    return bytes;
+  }
+  if(editing){
+    const files=['courier-stand.vxc','courier-stride.vxc'];
+    Object.assign(window,{voxlet:{files,async file(name:string){
+      if(!files.includes(name))throw Error('Unknown pose: '+name);
+      const bytes=await model(name===files[0]?standing:running);
+      return new Blob([bytes.slice()]);
+    }}});
+  }
   let pose:KeyPose=standing, yaw=0, pitch=0, zoom=1;
   const controls=new Map<KeyPose,HTMLButtonElement>();
-  function draw() {
+  function draw(front=false) {
     const h=canvas.height, w=canvas.width;
     const still=pose===standing;
     const span=(compare?(still?1024:744)/pose.unit:
@@ -45,13 +63,13 @@ export async function study(){
     const centreY=compare?(still?512:464):pose.origin[1]-pose.unit*(still?29.7:23.8);
     const x=(centreX-pose.origin[0])/pose.unit+(zoom-1)*(still?1.1:5.95);
     const z=(pose.origin[1]-centreY)/pose.unit+(zoom-1)*(still?8.93:7.42);
-    if(compare){
+    if(compare&&sheet){
       const ratio=canvas.clientHeight/(span*pose.unit);
-      original.style.width=1536*ratio+'px';
-      original.style.left=canvas.clientWidth/2-(pose.origin[0]+x*pose.unit)*ratio+'px';
-      original.style.top=canvas.clientHeight/2-(pose.origin[1]-z*pose.unit)*ratio+'px';
+      sheet.style.width=1536*ratio+'px';
+      sheet.style.left=canvas.clientWidth/2-(pose.origin[0]+x*pose.unit)*ratio+'px';
+      sheet.style.top=canvas.clientHeight/2-(pose.origin[1]-z*pose.unit)*ratio+'px';
     }
-    send({cmd:'setCamera',yaw_rad:yaw,pitch_rad:pitch,ortho_height_voxels:span,target:[x,0,z]});
+    send({cmd:'setCamera',yaw_rad:front?0:yaw,pitch_rad:front?0:pitch,ortho_height_voxels:span,target:[x,0,z]});
     const light=new VoxletEffects(w,h);
     light.ellipse(w/2-x*s,h/2+s*z,s*18,s*1.12,{color:0x010321,alpha:.94,falloff:1.54});
     stepObserved(engine,0,frame=>{
@@ -73,6 +91,16 @@ export async function study(){
       return light;
     });
   }
+  function refresh(){
+    if(compare&&!sheet){
+      draw(true);
+      frontal.width=canvas.width;
+      frontal.height=canvas.height;
+      frontal.getContext('2d')!.drawImage(canvas,0,0);
+      if(!yaw&&!pitch)return;
+    }
+    draw();
+  }
   function resize(){
     stage.classList.toggle('compare',compare);
     const ratio=pose===standing?750/1024:750/744;
@@ -84,18 +112,14 @@ export async function study(){
     canvas.width=Math.round(canvas.clientWidth*dpr);
     canvas.height=Math.round(canvas.clientHeight*dpr);
     engine.resize(canvas.width,canvas.height);
-    draw();
+    refresh();
   }
-  function show(next:KeyPose){
+  let selection=0;
+  async function show(next:KeyPose){
+    const token=++selection;
+    const bytes=await model(next);
+    if(token!==selection)return;
     pose=next;
-    let bytes=models.get(pose);
-    if(!bytes) {
-      const {files}=authorEntity(wasm,{op:'scene',sources:{keeper:volume(art,pose)},
-        cast:{id:'study_'+pose.name,assets:{keeper:{directory:'keeper',rep:'study'}},
-          actors:{keeper:{asset:'keeper'}},cameras:[{id:'main',name:'Key pose',target:[0,0,29],yaw_rad:0,pitch_rad:0,ortho_height_voxels:70}]}});
-      bytes=files.get('scene.vxc')!;
-      models.set(pose,bytes);
-    }
     engine.loadVxc(bytes);
     send({cmd:'setRenderStyle',transparent_bg:true,sprite_lighting:0,parallax_strength:0,dof_strength:0});
     send({cmd:'setSurfelStyle',outline:false,lod_bias:1,use_compute_skin:true});
@@ -112,13 +136,15 @@ export async function study(){
     toolbar.append(button);
     return button;
   }
-  const add=(pose:KeyPose,label:string)=>controls.set(pose,button(label,()=>{
-    if(models.has(pose)){show(pose);return;}
+  const add=(pose:KeyPose,label:string)=>controls.set(pose,button(label,async ()=>{
     const control=controls.get(pose)!;
     control.textContent='…';
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      try{show(pose);}finally{control.textContent=label;}
-    }));
+    try{await show(pose);}
+    catch(error){
+      status.hidden=false;
+      status.textContent='姿势未载入，点选姿势可重试。';
+      console.error(error);
+    }finally{control.textContent=label;}
   }));
   add(standing,'Stand');
   add(running,'Stride');
@@ -129,9 +155,9 @@ export async function study(){
     zoom=1;
     resize();
   });
-  button('Detail',()=>{zoom=zoom===1?2.62:1;draw()});
-  button('Reset',()=>{yaw=pitch=0;zoom=1;draw()});
-  show(query.has('stride')?running:standing);
+  button('Detail',()=>{zoom=zoom===1?2.62:1;refresh()});
+  button('Reset',()=>{yaw=pitch=0;zoom=1;refresh()});
+  await show(query.has('stride')?running:standing);
   const limit=(v:number)=>Math.min(.18,Math.max(-.18,v));
   canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
   canvas.onpointermove=e=>{
@@ -143,7 +169,7 @@ export async function study(){
   canvas.onwheel=e=>{
     e.preventDefault();
     zoom=Math.min(2.7,Math.max(1,zoom-e.deltaY*.002));
-    draw();
+    refresh();
   };
   window.onkeydown=e=>{
     if(!['ArrowRight','ArrowLeft'].includes(e.key))return;

@@ -6,7 +6,7 @@ const seed=i=>{const x=Math.sin(i*148.72+85.4)*8624; return x-Math.floor(x);};
 
 // The distant ridge is registered behind the bowl of the valley. The
 // foreground water strips have independent phases and parallax.
-export function lake(scene,{width,height,data}) {
+export function lake(scene,{width,height,data}, backdropOnly=false) {
   const base=scene.joint('lake');
   const ripples=Array.from({length:6},(_,i)=>{
     const wave=scene.joint('ripple_'+i,'lake');
@@ -18,12 +18,13 @@ export function lake(scene,{width,height,data}) {
     const u=887+(i/width-.5)*2010,v=443+(j/height-.5)*1080;
     const y=106-20*Math.abs(i/width-.5);
     const color=[data[k],data[k+1],data[k+2]];
-    if(j>height*.55 && color[2]<48 && color[1]<30)continue;
+    if(!backdropOnly && j>height*.55 && color[2]<48 && color[1]<30)continue;
     const far=j<height*.51;
     const at=onBank(u,v,y);
-    const pigment=tint(color,far?.68:.85);
+    const pigment=backdropOnly ? color : tint(color,far?.68:.85);
     (far?base:ripples[Math.floor(j/3)%6]).dot(at,[0,-1,0],far?.368:.4,pigment);
   }
+  if (backdropOnly) return;
   for(const [id,[u,v,y,w]] of Object.entries(perches)) {
     // The sky whale swims above a luminous eddy. All land animals have
     // a shadow, a mossy top, hanging strata and reflected splinters.

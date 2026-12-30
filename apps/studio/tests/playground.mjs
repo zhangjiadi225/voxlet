@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { matchesAsset, preparedAssets } from '../src/registries/playground.ts';
 import { activeStudies, STYLE_ASSETS } from '../src/registries/styleStudies.ts';
 import { resolveAsset } from '../src/features/projects/sources.ts';
@@ -103,8 +103,12 @@ test('archived studies remain addressable without duplicating the featured art i
   for (const asset of STYLE_ASSETS) {
     assert.equal(asset.bundleBytes, undefined);
     assert.equal(resolveAsset(STYLE_ASSETS, asset.id), asset);
-    assert.ok(asset.dayImage.endsWith('/' + asset.study.id + '/preview.png'));
-    assert.ok(existsSync(new URL(asset.dayImage)));
+    assert.equal(asset.dayImage, '/playground/styles/' + asset.study.id + '.png');
+    assert.equal(asset.nightImage, asset.dayImage);
+    const study = new URL('../../../examples/styles/' + asset.study.id + '/', import.meta.url);
+    const cast = JSON.parse(readFileSync(new URL('cast.json', study)));
+    assert.ok(cast.cameras.length);
+    assert.ok(JSON.parse(readFileSync(new URL('entity.json', study))).representations[cast.assets.base.rep]);
   }
 });
 

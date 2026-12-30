@@ -1,5 +1,7 @@
 import type { Brush } from '../pixels.ts';
 
+export const portraitSize = 1254;
+
 // Sockets, iris outlines and the crease under each brow in master coordinates.
 // Keep the artist's highlights attached to the iris while looking around.
 const eyes = [
@@ -25,7 +27,7 @@ const eyes = [
 
 export function expression(
   c: Brush,
-  art: HTMLImageElement,
+  art: HTMLCanvasElement,
   x: number,
   y: number,
   lids: number,
@@ -43,7 +45,7 @@ export function expression(
       c.fill(eye.socket);
       c.translate(x, y);
       c.clip(eye.iris);
-      c.drawImage(art, 0, 0);
+      c.drawImage(art, 0, 0, portraitSize, portraitSize);
       c.restore();
     }
     if (!lids) continue;

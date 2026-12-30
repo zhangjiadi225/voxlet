@@ -1,10 +1,11 @@
 // Stage only runtime bundles and QA frames. The full editable scroll library
 // stays outside public/ and is never included in an SDK or project archive.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync,
+  rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderPreview, styleIds } from '../../../examples/preview.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
 const root = resolve(studio, '../..');
@@ -20,33 +21,15 @@ mkdirSync(dest, { recursive: true });
 mkdirSync(join(root, 'target'), { recursive: true });
 const work = mkdtempSync(join(root, 'target/studio-playground-'));
 
-// Splitting the scroll takes much longer than starting Vite. Reuse the
-// generated scroll only while its inputs, tool and every output still match.
 const index = join(dest, 'index.json');
-function prepareScroll() {
-  const inputs = [cli, fileURLToPath(import.meta.url), sourceFile,
-    ...readdirSync(scroll).filter(f => f.endsWith('.mjs')).map(f => join(scroll, f)),
-    ...readdirSync(join(scroll, 'art')).map(f => join(scroll, 'art', f))];
-  const lastBuild = statSync(index, { throwIfNoEntry: false })?.mtimeMs;
-  if (lastBuild && inputs.every(f => statSync(f).mtimeMs <= lastBuild)) {
-    const byId = new Map(read(index).map(entry => [entry.id, entry]));
-    const cached = sources.scenes.map(([id]) => byId.get(id));
-    const size = file => statSync(join(dest, file), { throwIfNoEntry: false })?.size;
-    if (cached.every(entry => entry && size(entry.id + '.vxc') === entry.bytes
-      && size(entry.id + '.png') && size(entry.id + '.night.png'))) {
-      catalog.push(...cached);
-      return;
-    }
-  }
-  const output = join(work, 'scroll');
-  for (const script of ['make', 'particles', 'assemble']) {
-    execFileSync(process.execPath, [join(scroll, script + '.mjs'), output], {
-      stdio: 'inherit', env: { ...process.env, VOXLET_BIN: cli },
-    });
-  }
-  for (const [id, en, zh, spec, ms] of sources.scenes) {
-    stage(join(output, id + '.vxc'), { id, en, zh, spec, group: 'scenes', localOnly: true }, ms);
-  }
+
+function preparePreviews() {
+  const whale = join(studio, 'public/deepseek-whale-stage.vxc');
+  const preview = render(whale, 'deepseek-whale', [640, 400], '--clip', 'idle', '--seek-ms', '1200');
+  copyFileSync(join(preview, 'scroll-night.png'), join(dest, 'deepseek-whale.night.png'));
+
+  renderPreview('airmail', join(dest, 'airmail.png'));
+  for (const id of styleIds) renderPreview(id, join(dest, 'styles', id + '.png'));
 }
 
 function render(file, id, [width, height], ...options) {
@@ -74,7 +57,10 @@ function stage(file, entry, ms = 0) {
 }
 
 try {
-  prepareScroll();
+  preparePreviews();
+  for (const [id, en, zh, spec, ms] of sources.scenes) {
+    stage(join(scroll, id + '.vxc'), { id, en, zh, spec, group: 'scenes', localOnly: true }, ms);
+  }
   for (const [owner, name, title] of sources.studies) {
     const dir = join(root, owner, 'authoring', name);
     const input = join(dir, 'entity.json');

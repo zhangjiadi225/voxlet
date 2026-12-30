@@ -19,6 +19,6 @@ Stage the anticipation, action and recovery as distinct poses. Reuse held drawin
 
 Use palette layers or a sprite sheet with aligned contact points. Sample the action in front of the busiest decoration. Check contact shadows, repeating tile seams and the wrap from the last pose to the first.
 
-In [Gale Express](../../examples/styles/classic/preview.png), track the cap at the center of the propeller. It stays attached through six drawings while the moving shoreline and faster streaks of wind convey speed.
+In [Gale Express](../../examples/styles/classic/cast.json), track the cap at the center of the propeller. It stays attached through six drawings while the moving shoreline and faster streaks of wind convey speed.
 
 [Original study](../../examples/styles/classic/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

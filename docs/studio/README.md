@@ -101,7 +101,7 @@ Studio 是 Voxlet 的引擎演示和试用入口。用户可以替换角色、�
 
 ## 本地运行
 
-在仓库根目录执行以下开发流程。需要 Node.js 22 的近期版本、pnpm、FFmpeg（含 ffprobe）、Rust、`wasm32-unknown-unknown` 目标，以及与 `Cargo.lock` 对应的 `wasm-bindgen`。
+在仓库根目录执行以下开发流程。需要 Node.js 22 的近期版本、pnpm、能解压 XZ 的 tar、FFmpeg（含 ffprobe）、Rust、`wasm32-unknown-unknown` 目标，以及与 `Cargo.lock` 对应的 `wasm-bindgen`。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -111,6 +111,6 @@ wasm-bindgen --target web --out-dir apps/studio/wasm target/wasm32-unknown-unkno
 pnpm --filter @voxlet/studio run playground
 ```
 
-最后一条命令会准备示例并启动本地服务。需要 FFmpeg 和可运行 `voxlet render-qa` 的图形环境。默认使用仓库的开发版命令行工具，也可用 `VOXLET_BIN` 指定可执行文件的绝对路径。首次准备需要拆分长卷、检查播放包并渲染封面。脚本会复用输入未变化的长卷，读取可选的 `showcase/factory/out` 产物，并在本地缺少视频时生成示例。
+最后一条命令会准备示例并启动本地服务。需要 FFmpeg 和可运行 `voxlet render-qa` 的图形环境。默认使用仓库的开发版命令行工具，也可用 `VOXLET_BIN` 指定可执行文件的绝对路径。脚本读取已经装配好的长卷，检查播放包并渲染封面。它也会读取可选的 `showcase/factory/out` 产物，并在本地缺少视频时生成示例。
 
-只准备文件可用 `pnpm --filter @voxlet/studio run prepare:assets`。[精选作品脚本](../../apps/studio/scripts/featured/index.mjs)读取[原画](../../apps/studio/art/featured/)和风格画廊源稿，在临时目录里装配、检查并渲染封面。生成的播放包和预览图保存在本地，重新克隆后需要再次准备。后续可用 `pnpm --filter @voxlet/studio dev` 直接启动。[本地视频脚本](../../apps/studio/scripts/prepare-video-showcase.mjs)从流光蝶生成 4.92 秒的双轨无声样片。已有自定义视频清单时沿用清单。公开站点仍按原规则排除本地视频。开发页面需要 WebGPU（浏览器图形接口）进行实时绘制。静态预览只能用于看参考画面。需要检查源稿编辑时，请加载带 `web-compiler` 的版本。
+只准备文件可用 `pnpm --filter @voxlet/studio run prepare:assets`。[精选作品脚本](../../apps/studio/scripts/featured/index.mjs)从[场景归档](../../apps/studio/art/featured/)解出原生播放文件。十只幼兽的动画从素材包解码，湖面背景、封面和导入样张在本地生成。普通播放和导出无需原图。后续可用 `pnpm --filter @voxlet/studio dev` 直接启动。[本地视频脚本](../../apps/studio/scripts/prepare-video-showcase.mjs)从流光蝶生成 4.92 秒的双轨无声样片。已有自定义视频清单时沿用清单。公开站点仍按原规则排除本地视频。开发页面需要 WebGPU（浏览器图形接口）进行实时绘制。静态预览只能用于看参考画面。需要检查源稿编辑时，请加载带 `web-compiler` 的版本。

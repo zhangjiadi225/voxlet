@@ -9,10 +9,12 @@ const sets = ['phoenix', 'lotus', 'moon'];
 
 // Fit the enamels around the brow and the embroidered hems around the shoulders.
 // The collar turns with the chest. Only the free end of the cape sways.
+export const regaliaCamera = {
+  target: onBank(322, 590), yaw_rad: 0, pitch_rad: .115, ortho_height_voxels: 46,
+};
+
 export function regalia() {
-  const scene = sculpture('regalia', 'Qingqiu · Regalia', {
-    target: onBank(322, 590), yaw_rad: 0, pitch_rad: .115, ortho_height_voxels: 46,
-  });
+  const scene = sculpture('regalia', 'Qingqiu · Regalia', regaliaCamera);
   cub(scene, pairedPlate('jiuwei'));
   const art = plate('regalia');
   if (art.width !== 1536 || art.height !== 1024) throw Error('Unexpected embroidery atlas');

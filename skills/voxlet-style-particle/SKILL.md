@@ -23,6 +23,6 @@ Use named oriented points with poses or morph targets for recoverable shapes. Us
 
 Trace point identity between forms and preserve negative space at intermediate weights. Inspect the outermost points including their radii. For input-driven work, check rest, a sustained input, rapid changes and release. Keep a way to return control to the underlying animation.
 
-In [Flight of light](../../examples/styles/particle/preview.png), the [same points](../../examples/styles/particle/entity.json) describe a spiral, a wave and wings. Try overriding `pulse` on actor `subject` with 0, 0.5 and 1. Watch how the joints can still move while the shape is held. Clear the override to resume the transition.
+In [Flight of light](../../examples/styles/particle/cast.json), the [same points](../../examples/styles/particle/entity.json) describe a spiral, a wave and wings. Try overriding `pulse` on actor `subject` with 0, 0.5 and 1. Watch how the joints can still move while the shape is held. Clear the override to resume the transition.
 
 [Original study](../../examples/styles/particle/) · [Authoring and release checks](../voxlet-craft/SKILL.md#standard-production-loop)

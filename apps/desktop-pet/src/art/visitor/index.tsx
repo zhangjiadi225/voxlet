@@ -5,8 +5,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Desktop, Snapshot } from '../../world/runtime.ts';
 import type { Life } from '../../life/index.ts';
 import type { Mood } from '../../world/schema.ts';
-import master from './lamplighter.png';
-import firstFrame from './starbridge.png';
+import { poseCanvas } from './poses.ts';
 import bundle from './starbridge.vxc?url';
 import { draw } from './draw.ts';
 import { Director } from './director.ts';
@@ -31,7 +30,6 @@ type Props = {
 
 export function Visitor(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const loading = useRef<HTMLImageElement>(null);
   const stage = useRef<VoxletStageHandle>(null);
   const status = useRef<'loading' | 'ready' | 'failed'>('loading');
   const input = useRef(props);
@@ -74,7 +72,8 @@ export function Visitor(props: Props) {
     const c = el.getContext('2d');
     if (!c) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    const art = new Image();
+    let arrival: HTMLCanvasElement | undefined = poseCanvas('arrival');
+    let seated: HTMLCanvasElement | undefined;
     const d = new Director(life);
     const courier = new Courier();
     let clock = 0,
@@ -113,18 +112,16 @@ export function Visitor(props: Props) {
       const layer = player?.getCanvasElement()?.parentElement;
       if (status.current === 'failed') {
         if (layer) layer.style.opacity = '0';
-        if (!art.src) art.src = master;
-        if (art.naturalWidth) {
-          if (loading.current) loading.current.hidden = true;
-          draw(c!, art, clock, {
-            mood,
-            gazeX: focus?.x ?? 0,
-            gazeY: focus?.y ?? 0,
-            attention: Number(awake),
-            tap: clock - tapped,
-            reduced: reduce.matches,
-          });
-        }
+        arrival = undefined;
+        seated ??= poseCanvas('seated');
+        draw(c!, seated, clock, {
+          mood,
+          gazeX: focus?.x ?? 0,
+          gazeY: focus?.y ?? 0,
+          attention: Number(awake),
+          tap: clock - tapped,
+          reduced: reduce.matches,
+        });
         position(0, 0, 'idle', space.size);
         return;
       }
@@ -165,7 +162,7 @@ export function Visitor(props: Props) {
         failed(e);
         return;
       }
-      if (loading.current && !loading.current.hidden) loading.current.hidden = true;
+      arrival = undefined;
       layer.style.opacity = '1';
       accents(c!, d, drawing, clock, clock - tapped);
       const f = screen.present(frozen || reduce.matches);
@@ -182,6 +179,10 @@ export function Visitor(props: Props) {
       if (document.hidden || !el.clientWidth) return;
       const size = Math.round(el.clientWidth * devicePixelRatio);
       if (size !== el.width) el.width = el.height = size;
+      if (arrival) {
+        c!.clearRect(0, 0, size, size);
+        c!.drawImage(arrival, 0, 0, size, size);
+      }
       last = performance.now();
       paint(last);
       if (!reduce.matches && !input.current.paused) animation = requestAnimationFrame(tick);
@@ -189,7 +190,6 @@ export function Visitor(props: Props) {
     refresh.current = reset;
     const resize = new ResizeObserver(reset);
     resize.observe(el);
-    art.onload = reset;
     document.addEventListener('visibilitychange', reset);
     const motionChanged = () => {
       screen.recenterDrawing();
@@ -199,7 +199,6 @@ export function Visitor(props: Props) {
     reset();
     return () => {
       refresh.current = () => {};
-      art.onload = null;
       desktop.visitor = undefined;
       life.cancel();
       screen.dispose();
@@ -214,19 +213,6 @@ export function Visitor(props: Props) {
 
   return (
     <div className="visitor" aria-hidden="true">
-      <img
-        ref={loading}
-        src={firstFrame}
-        alt=""
-        draggable={false}
-        style={{
-          position: 'absolute',
-          width: overscan * 100 + '%',
-          left: '50%',
-          top: '50%',
-          transform: 'translate(-50%, -50%)',
-        }}
-      />
       <canvas ref={canvas} width={500} height={500} />
       <VoxletStage
         ref={stage}

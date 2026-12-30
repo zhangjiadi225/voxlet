@@ -102,12 +102,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts
-      - name: Check Studio projects, playback and export
-        run: node --experimental-strip-types --test apps/studio/tests/*.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - name: Keep source images out of the repository
+        run: |
+          if git ls-files -- ':(icase)*.png' | grep -i '[.]png$'; then
+            echo "Keep original artwork local and commit reusable Voxlet data."
+            exit 1
+          fi
+          for archive in apps/studio/art/featured/*.tar.xz; do
+            tar -tf "$archive" > "$RUNNER_TEMP/scenes.txt"
+            if grep -vE '^featured-[a-z0-9-]+[.]vxc$' "$RUNNER_TEMP/scenes.txt"; then
+              exit 1
+            fi
+          done
+      - name: Check website layers and courier poses
+        run: node --test apps/website/scripts/scene-sources.test.mjs
+      - name: Check Studio projects, playback and export
+        run: |
+          cargo build --locked --manifest-path examples/packs/shanhai-dex/extract/Cargo.toml --target-dir target
+          node --experimental-strip-types --test apps/studio/tests/*.mjs
       - name: Exercise Studio with the matching development compiler
         run: |
           version=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)

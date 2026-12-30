@@ -63,7 +63,7 @@ function slice(cast:Cast,image:HTMLImageElement,list:Piece[],exclude?:string){
 }
 
 export const aperture='M1175 393 L1518 339 L1595 328 V617 H1175Z';
-export function opening(cast:Cast,city:HTMLImageElement,room:HTMLImageElement,actor:HTMLImageElement){
+export function opening(cast:Cast,city:HTMLImageElement){
   cast.section=harborSection;
   cast.add('twilight','天光',canvas(1672,941,c=>{
     const grad=c.createLinearGradient(0,0,0,941);
@@ -72,11 +72,20 @@ export function opening(cast:Cast,city:HTMLImageElement,room:HTMLImageElement,ac
     c.fillStyle=grad;c.fillRect(0,0,1672,941);
   }));
   slice(cast,city,harbor,aperture);
+}
+export function roomAssets(cast:Cast,room:HTMLImageElement,actor:HTMLImageElement){
   cast.section='窗与房间';
   slice(cast,room,home);
   portrait(cast,actor);
+}
+export function returnWindow(cast:Cast){
   cast.section='山顶的窗';
   for(const [id,title] of home)cast.instance('return_'+id,id,'山顶 · '+title);
+}
+export function roomPreview(cast:Cast){
+  return canvas(1670,941,c=>{
+    for(const [id,,[x,y]] of home)c.drawImage(cast.sources.get(id)!.tiles[0],x,y);
+  });
 }
 
 export const roomOrigin:Point=[1012,340];

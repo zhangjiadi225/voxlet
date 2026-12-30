@@ -1,3 +1,4 @@
+import { assetUrl } from '../shared/assetUrl.ts';
 import type { StudioAsset } from './assetRegistry';
 import { fourthStorey, glide, jadeSilk, type StudyVariation } from './studyVariations.ts';
 
@@ -50,7 +51,7 @@ export const STYLE_STUDIES: StyleStudy[] = [
 ];
 
 export const STYLE_ASSETS = STYLE_STUDIES.map(study => {
-  const image = new URL(`../../../../examples/styles/${study.id}/preview.png`, import.meta.url).href;
+  const image = assetUrl(`playground/styles/${study.id}.png`);
   return {
     id: 'style-' + study.id, study, label: study.caption[0], labelZh: study.caption[1],
     category: study.category, specBadge: study.title[0], dayImage: image, nightImage: image,

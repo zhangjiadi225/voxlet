@@ -4,7 +4,7 @@ import {
   sendEffectCommand, stepObserved, VoxletEffects,
   type VoxletHostPacket,
 } from '@voxlet/web-full/runtime';
-import { image, sceneFile } from '../story/assets';
+import { sceneFile } from '../story/assets';
 import { arrival, direction, ease, seedAt, sideActor, type Frame } from '../story/shots';
 import { pixelX, prepareScene, walkX } from './source';
 import { lanternGlow } from '../dragon/light';
@@ -59,14 +59,12 @@ export async function mount(canvas: HTMLCanvasElement, editing: boolean) {
   await init({ module_or_path: binary });
   const engine = await WasmVoxletEngine.createOnCanvas(canvas, 1);
   const send = (packet: VoxletHostPacket) => engine.sendPacket(JSON.stringify(packet));
-  let scene: ReturnType<typeof prepareScene> | undefined;
+  let scene: Awaited<ReturnType<typeof prepareScene>> | undefined;
   let loaded = false;
   try {
     try {
-      if (editing) {
-        const courier=image('courier');
-        await courier.decode();
-        const composed=prepareScene(courier);
+      if (import.meta.env.DEV && editing) {
+        const composed=await prepareScene();
         engine.loadVxc(composed.bytes);
         scene = composed;
       } else {
